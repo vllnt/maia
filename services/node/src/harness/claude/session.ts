@@ -44,6 +44,7 @@ import type { SessionItemSink } from "../../session/stream/index.js";
 import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
+  type BackgroundJobSink,
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -181,6 +182,8 @@ export type ClaudeExecutorDependencies = {
 
 type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
+  /** Where the conversation reports the background jobs Claude runs past a turn. */
+  readonly background?: BackgroundJobSink;
   readonly dependencies: ClaudeExecutorDependencies;
   /** Where the conversation reports its items, when the Node streams them. */
   readonly items?: SessionItemSink;
@@ -689,7 +692,7 @@ const turnsFor = (input: OpenInput) =>
       ? undefined
       : new ClaudeItemStream(input.items, input.activation.executor.model),
     input.signals,
-    input.wakes,
+    { background: input.background, wakes: input.wakes },
   );
 
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
@@ -1394,6 +1397,20 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
   };
 });
 
+/**
+ * Stops one background task through Claude's own per-task stop, which ends
+ * that task's process tree alone; its end arrives as a task notification.
+ */
+const stopTask = (started: Started, taskId: string) =>
+  Effect.tryPromise({
+    catch: () =>
+      makeNodeRuntimeError(
+        "outcome_unknown",
+        "Claude did not acknowledge the stop of the background job.",
+      ),
+    try: () => started.query.stopTask(taskId),
+  });
+
 const closeQuery = (started: Started) =>
   Effect.sync(() => {
     started.turns.prompts.close();
@@ -1460,6 +1477,7 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
         })),
       ),
       prompt: (request) => prompt({ applied, input, started }, request),
+      stopBackgroundJob: (taskId) => stopTask(started, taskId),
     };
   },
 );

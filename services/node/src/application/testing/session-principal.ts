@@ -57,6 +57,7 @@ import {
   executeChildSessionDrive,
   executeLocalControlRequest,
   goalSteer,
+  sessionBackgroundServices,
 } from "../control-request.js";
 import {
   githubRequestServicesOf,
@@ -498,6 +499,7 @@ const lineageReads = (database: NodeDatabaseResource) => ({
 const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   ...optionalGithub(input.services),
   approvals: input.database.approvals,
+  background: sessionBackgroundServices(input.services),
   board: input.database.board,
   capsAdmitChild: input.database.capsAdmitChildOf,
   createChild: (child, creator) =>

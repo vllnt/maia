@@ -741,6 +741,150 @@ export const SESSION_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "call" },
   },
   {
+    method: "session.background.list",
+    nodeHandler: "sessionBackground",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request session reads yet.",
+      },
+      cli: true,
+      coordinator: {
+        description:
+          "List the background jobs a Session's harness still runs after its turn ended (shell commands, monitors, tasks): kind, label, start time, state, whether the Session waits on it and whether it can be stopped.",
+        destructive: false,
+        readOnly: true,
+      },
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      session: {
+        description:
+          "List the background jobs your harness still runs, or a child's (sessionId): id, kind, label, start time, state, whether it is marked and whether it can be stopped.",
+        group: "runtime",
+        readOnly: true,
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "session.background.mark",
+    nodeHandler: "sessionBackground",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "A Session marks its own background jobs with its Session tools.",
+      },
+      cli: false,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      session: {
+        description:
+          "Mark one of your own running background jobs (jobId from session_background_list) as work you wait on: you show as working until it ends, then a wake turn tells you it ended.",
+        group: "runtime",
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "session.background.cancel.preview",
+    nodeHandler: "sessionBackground",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person or a parent Session reviews the stop before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      session: {
+        description:
+          "Preview the stop of one running background job of a child (sessionId, jobId); confirm it with session_background_cancel_confirm.",
+        group: "queue",
+        reach: "children",
+        readOnly: true,
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
+    method: "session.background.cancel.confirm",
+    nodeHandler: "sessionBackground",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "destructive",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person or a parent Session confirms the stop it previewed.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: "reviewed-renderer-local-node",
+      mobile: false,
+      paired: true,
+      session: {
+        description:
+          "Stop exactly the background job a child's preview named, with that preview's inputDigest, proof and validUntil; the harness ends that job's process tree alone.",
+        destructive: true,
+        group: "queue",
+        reach: "children",
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "call" },
+  },
+  {
     method: "session.observe",
     nodeHandler: "session",
     policy: {

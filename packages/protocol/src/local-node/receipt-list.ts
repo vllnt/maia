@@ -147,6 +147,8 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "session.adopt.confirm",
   "session.agent-permission.confirm",
   "session.archive",
+  "session.background.cancel.confirm",
+  "session.background.mark",
   "session.create",
   "session.detach.confirm",
   "session.inbox.ack",

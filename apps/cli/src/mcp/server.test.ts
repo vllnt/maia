@@ -549,6 +549,9 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * BACKGROUND-WORK puts its tools in the on-demand `runtime` and `queue`
+ * groups, so no starting list grows; the lists-once budgets rise to the
+ * measured 44,483 B (a worker's two) and 68,328 B (an orchestrator's four).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -586,13 +589,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    43_293,
+    44_483,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    65_311,
+    68_328,
   ],
 ];
 
@@ -644,6 +647,8 @@ void test("a Session loads a group: the server says the list changed before the 
       "port_lease_list",
       "port_lease_release",
       "port_lease_renew",
+      "session_background_list",
+      "session_background_mark",
     ].toSorted(),
   );
   assert.deepEqual(seen.quiet, []);

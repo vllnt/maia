@@ -139,6 +139,13 @@
     "session.adopt.confirm": ["shell-data/onboarding/commands.ts"],
     "session.adopt.preview": ["shell-data/onboarding/commands.ts"],
     "session.archive": ["threads/session-commands.ts"],
+    "session.background.cancel.confirm": [
+      "shell-data/session-tab/background.ts"
+    ],
+    "session.background.cancel.preview": [
+      "shell-data/session-tab/background.ts"
+    ],
+    "session.background.list": ["shell-data/session-tab/background.ts"],
     "session.command.confirm": ["shell-data/session-commands/programs.ts"],
     "session.command.list": ["shell-data/session-commands/programs.ts"],
     "session.command.preview": ["shell-data/session-commands/programs.ts"],

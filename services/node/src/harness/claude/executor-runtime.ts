@@ -125,15 +125,8 @@ const claudeConversations = (
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "claude-code",
-      openConversation: ({ activation, items, preparation, signals, wakes }) =>
-        openClaudeConversation({
-          activation,
-          dependencies,
-          ...(items === undefined ? {} : { items }),
-          ...(preparation === undefined ? {} : { preparation }),
-          ...(signals === undefined ? {} : { signals }),
-          ...(wakes === undefined ? {} : { wakes }),
-        }),
+      openConversation: (input) =>
+        openClaudeConversation({ ...input, dependencies }),
       requireUsable: usableAt(dependencies),
       runtimeName: "claude_session",
     },

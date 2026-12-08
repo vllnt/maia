@@ -31,7 +31,7 @@ Picked MCP servers and tools: a Session created with `--mcp` gets each server fr
 
 Native commands: `/compact` runs after a person confirms it; `/add-dir`, `/login`, `/logout`, `/mcp` and `/permissions` are refused, from Claude Code 2.1.302 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
-Background tasks: when a background task the agent started ends between turns, Claude Code answers its own task notification. The Node records that answer as a turn, through `turn.send` as the Node acting for that Session, so it has its events, its receipt and its parent's wake. A prompt that arrives while that answer runs waits for it to end.
+Background tasks: when a background task the agent started ends between turns, Claude Code answers its own task notification. The Node records that answer as a turn, through `turn.send` as the Node acting for that Session, so it has its events, its receipt and its parent's wake. A prompt that arrives while that answer runs waits for it to end. The Node lists each background task while it runs, and a person stops one through Claude Code's own task stop ([background jobs](../getting-started/session-background-jobs.mdx)).
 
 Approval and sign-in: an approval covers two process owners, `claude-code-session` for Sessions and `claude-code-login` for a new Maia-managed account's `claude auth login`, which the Node runs under the shared process manager in that account's own config folder. An approval made before the sign-in owner existed covers Sessions alone, and Maia never widens it: signing an account in is refused, with the command to run, until the owner runs `maia integration plan claude-code` and `maia integration apply claude-code --plan <plan-id>` again.
 

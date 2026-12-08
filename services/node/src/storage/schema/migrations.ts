@@ -178,6 +178,7 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
@@ -1084,6 +1085,12 @@ const migrations: readonly Migration[] = [
     name: "editable-session-tool-selections",
     sql: migrationOneHundredFortySixSql,
     version: 146,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyEightSql),
+    name: "session-background-marks",
+    sql: migrationOneHundredFortyEightSql,
+    version: 148,
   },
 ];
 

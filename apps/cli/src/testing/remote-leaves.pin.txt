@@ -226,6 +226,8 @@ session approval list
 session approval show
 session archive
 session attach
+session background list
+session background stop
 session browser act
 session browser close
 session browser navigate

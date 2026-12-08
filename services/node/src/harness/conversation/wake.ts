@@ -13,6 +13,8 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
  */
 export type ConversationWake = {
   readonly adopted: boolean;
+  /** The background jobs whose end this wake reports, by their harness keys; queuing it releases them. */
+  readonly jobIds?: readonly string[];
   readonly key: string;
   readonly text: string;
 };
@@ -64,7 +66,8 @@ export const makeWakeInbox = (worker: Queue.Queue<boolean>): WakeInbox => {
  * the next turn, so the worker knows the adopting turn before any claim can
  * take it. A wake the Session refuses (not running, a full queue, a stale
  * revision twice) goes to the log, and no further: the runtime's own history
- * still holds it.
+ * still holds it. Returns the harness keys of the background jobs those wakes
+ * reported, queued or refused, whose wait is now over.
  */
 export const queuePendingWakes = Effect.fn("Conversation.queuePendingWakes")(
   function* (
@@ -73,7 +76,8 @@ export const queuePendingWakes = Effect.fn("Conversation.queuePendingWakes")(
     sessionId: string,
   ) {
     const wakes = inbox.pending.splice(0);
-    if (queue === undefined) return;
+    const jobIds = wakes.flatMap((wake) => wake.jobIds ?? []);
+    if (queue === undefined) return jobIds;
     yield* Effect.forEach(
       wakes,
       (wake) =>
@@ -94,5 +98,6 @@ export const queuePendingWakes = Effect.fn("Conversation.queuePendingWakes")(
         ),
       { discard: true },
     );
+    return jobIds;
   },
 );

@@ -50,9 +50,11 @@ const maximumDeclarationBytes = 256 * 1024;
  * Session triggers (SESSION-TRIGGERS A: `trigger.create`, `list`, `show`
  * and `cancel`, the `waiting` status and the `trigger.*` events) bring it to
  * 2,370,912 B.
+ * A Session's background jobs (`session.background.list`, `.mark` and
+ * `.cancel.preview`/`.confirm`) bring it to 2,394,978 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_370_912 + 8 * 1024;
+const maximumGraphBytes = 2_394_978 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -180,17 +182,19 @@ const maximumGraphBytes = 2_370_912 + 8 * 1024;
  * The Node lifecycle, status and shutdown schemas leave the local Node
  * contract at its size limit for the Session tool-set edit, one more file
  * on the package entry, measured (269 and 233).
+ * The Session background-job sub-scope (entry, contract and schemas) adds
+ * two more to both, measured (271 and 235).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 269,
+      ["."]: 271,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 233,
+      ["./feature-registry"]: 235,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

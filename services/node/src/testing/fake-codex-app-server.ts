@@ -144,9 +144,12 @@ process.stdin.on("data", (chunk) => {
       } else if (mode === "terminal-limit") {
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: { codexErrorInfo: "usageLimitExceeded" }, id: "turn_native", status: "failed" } } });
       } else if (mode === "background") {
+        send({ method: "item/started", params: { item: backgroundCommand("inProgress", null), threadId: "thread_01", turnId: "turn_native" } });
         complete();
         setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("completed", 0), threadId: "thread_01", turnId: "turn_native" } }), 50);
-      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask" && mode !== "background-interrupt") {
+      } else if (mode === "background-interrupt") {
+        send({ method: "item/started", params: { item: backgroundCommand("inProgress", null), threadId: "thread_01", turnId: "turn_native" } });
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
         complete();
       }
     } else if (message.method === "review/start") {

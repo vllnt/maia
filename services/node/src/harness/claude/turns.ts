@@ -14,6 +14,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  type BackgroundJobSink,
   ConversationActivityTracker,
   type ConversationAttachment,
   type ConversationSettlement,
@@ -26,6 +27,10 @@ import {
   type WorkerApprovalOutcome,
 } from "../conversation/index.js";
 
+import {
+  claudeBackgroundEnd,
+  claudeBackgroundStarts,
+} from "./background/index.js";
 import {
   type ClaudeItemStream,
   type ClaudeModelCall,
@@ -233,6 +238,8 @@ type ActiveTurn = {
 const MAX_UNADOPTED_LOOPS = 8;
 /** The most task notifications one wake names. */
 const MAX_WAKE_TASKS = 4;
+/** The most ended background jobs one wake reports, which bounds what the Node holds for it. */
+const MAX_WAKE_JOBS = 32;
 
 /** The task a non-ambient task notification names, with how it ended. */
 const endedTask = (message: SDKMessage): string | undefined =>
@@ -391,11 +398,18 @@ export class ClaudeTurns {
   readonly #unadopted = new Map<string, ActiveTurn>();
   /** Task notifications Claude reported while no loop ran, which the next loop answers. */
   #endedTasks: string[] = [];
+  /** The background jobs those notifications ended, which the wake of that loop reports. */
+  #endedJobs: string[] = [];
 
   constructor(
     private readonly items?: ClaudeItemStream,
     private readonly signals?: TurnSignalSink,
-    private readonly wakes?: ConversationWakeSink,
+    private readonly sinks: {
+      /** Where the conversation's background jobs go. */
+      readonly background?: BackgroundJobSink;
+      /** Where a loop Claude started itself asks for a wake turn. */
+      readonly wakes?: ConversationWakeSink;
+    } = {},
   ) {}
 
   /** Ends the conversation and fails a turn that was still waiting. */
@@ -638,6 +652,7 @@ export class ClaudeTurns {
     this.noteModelCall(message);
     this.reportSignal(message);
     if (isPromptReplay(message)) this.#echoed += 1;
+    this.noteBackground(message);
     if (this.#active === undefined) this.noteSelfStart(message);
     const active = this.#active;
     const resetAt =
@@ -670,6 +685,25 @@ export class ClaudeTurns {
   }
 
   /**
+   * Reports the background jobs a frame starts or ends. A running turn reads
+   * an ended job's notice itself, so nothing waits on that job any more; with
+   * no turn running, the loop Claude starts to answer the notice reports it
+   * as its wake.
+   */
+  private noteBackground(message: SDKMessage): void {
+    claudeBackgroundStarts(message).forEach((job) => {
+      this.sinks.background?.started(job);
+    });
+    const ended = claudeBackgroundEnd(message);
+    if (ended === undefined) return;
+    this.sinks.background?.ended(ended.nativeId, ended.end);
+    if (this.#active !== undefined)
+      this.sinks.background?.released([ended.nativeId]);
+    else if (this.#endedJobs.length < MAX_WAKE_JOBS)
+      this.#endedJobs.push(ended.nativeId);
+  }
+
+  /**
    * With no turn running, a task notification is background work that ended,
    * and the loop Claude then starts on its own answers it: the Node records
    * that loop as a wake turn, which adopts it. Ambient tasks wake nothing.
@@ -698,8 +732,15 @@ export class ClaudeTurns {
     if (this.#unadopted.size > MAX_UNADOPTED_LOOPS && oldest !== undefined)
       this.#unadopted.delete(oldest);
     const text = claudeBackgroundWakeText(this.#endedTasks);
+    const jobIds = this.#endedJobs;
     this.#endedTasks = [];
-    this.wakes?.({ adopted: true, key, text });
+    this.#endedJobs = [];
+    this.sinks.wakes?.({
+      adopted: true,
+      ...(jobIds.length === 0 ? {} : { jobIds }),
+      key,
+      text,
+    });
   }
 
   /** The loop Claude started itself and no turn adopted yet, while it runs. */
@@ -742,7 +783,7 @@ export class ClaudeTurns {
     if (adopted !== undefined) return adopted;
     if (this.#active !== undefined) return;
     this.limitedUntil = undefined;
-    this.#endedTasks = [];
+    this.forgetEnded();
     const deferred = Deferred.makeUnsafe<
       ConversationSettlement,
       NodeRuntimeError
@@ -759,6 +800,13 @@ export class ClaudeTurns {
     };
     this.push(text, this.promptOptions(turnId, attachments));
     return deferred;
+  }
+
+  /** A prompt that starts takes Claude's notice of every task that ended, and releases their jobs. */
+  private forgetEnded(): void {
+    this.#endedTasks = [];
+    this.sinks.background?.released(this.#endedJobs);
+    this.#endedJobs = [];
   }
 
   private promptOptions(

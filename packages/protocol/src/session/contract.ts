@@ -6,6 +6,12 @@ import {
   namedRuntimeSchema,
 } from "../runtime-schema/index.js";
 
+import type {
+  SessionBackgroundCancelConfirmResult,
+  SessionBackgroundCancelPreviewResult,
+  SessionBackgroundListResult,
+  SessionBackgroundMarkResult,
+} from "./background/index.js";
 import type { SessionDefaultsShowResult } from "./defaults/index.js";
 import {
   sessionArchiveResultEffectSchema,
@@ -256,6 +262,10 @@ export type SessionStartResult = InferRuntimeSchema<
 
 export type SessionResult =
   | SessionArchiveResult
+  | SessionBackgroundCancelConfirmResult
+  | SessionBackgroundCancelPreviewResult
+  | SessionBackgroundListResult
+  | SessionBackgroundMarkResult
   | SessionCreateResult
   | SessionDefaultsShowResult
   | SessionDiffResult

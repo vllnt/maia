@@ -5,6 +5,7 @@ import { join } from "node:path";
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Deferred, Effect, Schedule, Semaphore } from "effect";
+import { constVoid } from "effect/Function";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeApprovalService } from "../../approval/index.js";
@@ -12,14 +13,19 @@ import {
   insertSession,
   openPortLeaseDatabase,
 } from "../../testing/port-lease-database.js";
-import type { ConversationWake } from "../conversation/index.js";
+import {
+  BackgroundJobs,
+  type ConversationWake,
+} from "../conversation/index.js";
 
 import {
+  backgroundTasksChanged,
   interruptedResult,
   loopInit,
   promptEcho,
   successResult,
   taskNotification,
+  taskStarted,
   toolResultFrame,
 } from "./testing/sdk-frames.js";
 import {
@@ -762,8 +768,10 @@ describe("Claude native steer", () => {
 /** A conversation whose first turn ended, and the wakes it reports. */
 const idleConversation = () => {
   const wakes: ConversationWake[] = [];
-  const turns = new ClaudeTurns(undefined, undefined, (wake) => {
-    wakes.push(wake);
+  const turns = new ClaudeTurns(undefined, undefined, {
+    wakes: (wake) => {
+      wakes.push(wake);
+    },
   });
   turns.start({ requestId: "claude.turn.1", text: "first", turnId: "turn_1" });
   const feed = (...messages: readonly SDKMessage[]) => {
@@ -795,6 +803,7 @@ describe("Claude background wake", () => {
     expect(wakes).toEqual([
       {
         adopted: true,
+        jobIds: ["task_1"],
         key: "claude:loop-1",
         text: expect.stringContaining("Task task_1: completed"),
       },
@@ -848,8 +857,10 @@ describe("Claude background wake", () => {
 
   it("reports no wake for a task its running turn answers, an ambient task or a loop without a task", () => {
     const wakes: ConversationWake[] = [];
-    const turns = new ClaudeTurns(undefined, undefined, (wake) => {
-      wakes.push(wake);
+    const turns = new ClaudeTurns(undefined, undefined, {
+      wakes: (wake) => {
+        wakes.push(wake);
+      },
     });
     turns.start({
       requestId: "claude.turn.1",
@@ -883,5 +894,85 @@ describe("Claude background wake", () => {
     turns.observe(promptEcho("wake"));
     turns.observe(successResult("ANSWERED", 3));
     expect(await settledText(deferred)).toBe("ANSWERED");
+  });
+});
+
+/** A conversation whose jobs a tracker records, and the wakes it reports. */
+const trackedConversation = () => {
+  const wakes: ConversationWake[] = [];
+  const jobs = new BackgroundJobs(constVoid);
+  const turns = new ClaudeTurns(undefined, undefined, {
+    background: jobs.sink,
+    wakes: (wake) => {
+      wakes.push(wake);
+    },
+  });
+  const feed = (...messages: readonly SDKMessage[]) => {
+    messages.forEach((message) => {
+      turns.observe(message);
+    });
+  };
+  turns.start({ requestId: "claude.turn.1", text: "first", turnId: "turn_1" });
+  feed(loopInit("loop-first"), promptEcho("first"));
+  return { feed, jobs, turns, wakes };
+};
+
+const states = (jobs: BackgroundJobs) =>
+  jobs.list().map(({ id, kind, state }) => `${id}:${kind}:${state}`);
+
+describe("Claude background jobs", () => {
+  it("tracks a background task from its start to its end and holds it for the wake that reports it", () => {
+    const { feed, jobs, wakes } = trackedConversation();
+    feed(
+      taskStarted("task_shell"),
+      taskStarted("task_fg", { backgrounded: false }),
+      backgroundTasksChanged([
+        {
+          description: "sleep 30",
+          taskId: "task_shell",
+          taskType: "local_bash",
+        },
+        {
+          description: "watch CI",
+          taskId: "task_watch",
+          taskType: "monitor_mcp",
+        },
+        {
+          ambient: true,
+          description: "index",
+          taskId: "task_ambient",
+          taskType: "local_agent",
+        },
+      ]),
+      successResult("STARTED", 5),
+    );
+    expect(states(jobs)).toEqual([
+      "task_shell:shell:running",
+      "task_watch:monitor:running",
+    ]);
+    feed(taskNotification("task_shell"));
+    expect(jobs.find("task_shell")).toMatchObject({
+      held: true,
+      state: "completed",
+    });
+    feed(loopInit("loop-wake"));
+    expect(wakes).toEqual([
+      expect.objectContaining({
+        jobIds: ["task_shell"],
+        key: "claude:loop-wake",
+      }),
+    ]);
+    expect(jobs.held()).toEqual(["task_shell", "task_watch"]);
+  });
+
+  it("releases a task whose end a running turn read, or whose notice a prompt took", () => {
+    const { feed, jobs, turns } = trackedConversation();
+    feed(taskStarted("task_a"), taskStarted("task_b"));
+    feed(taskNotification("task_a"));
+    expect(jobs.find("task_a")).toMatchObject({ held: false });
+    feed(successResult("DONE", 5), taskNotification("task_b"));
+    expect(jobs.held()).toEqual(["task_b"]);
+    turns.start({ requestId: "claude.turn.2", text: "next", turnId: "turn_2" });
+    expect(jobs.held()).toEqual([]);
   });
 });

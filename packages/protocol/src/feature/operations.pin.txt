@@ -274,6 +274,10 @@ session.adopt.preview
 session.agent-permission.confirm
 session.agent-permission.preview
 session.archive
+session.background.cancel.confirm
+session.background.cancel.preview
+session.background.list
+session.background.mark
 session.command.confirm
 session.command.list
 session.command.preview

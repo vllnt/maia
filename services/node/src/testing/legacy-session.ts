@@ -263,6 +263,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    DROP TABLE session_background_marks;
     ${dropToolSelectionRevisionSql}
     ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}

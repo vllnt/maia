@@ -1689,6 +1689,8 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     yield* failClosedTestReconciliationIfRequested();
     // No runtime survived the previous Node, so neither does its credential.
     yield* resources.sessionCredentials.revokeAtStart;
+    // Nor does any background job, so no mark holds a Session working.
+    yield* resources.database.clearBackgroundMarksAtStart;
     yield* reconcileSessionActivations(
       sessionActivationServices(input, resources),
     );

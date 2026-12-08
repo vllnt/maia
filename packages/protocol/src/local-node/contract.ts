@@ -549,6 +549,10 @@ import type {
   AgentPermissionPreviewParameters,
   AgentPermissionPreviewResult,
   SessionArchiveParameters,
+  SessionBackgroundCancelConfirmParameters,
+  SessionBackgroundCancelPreviewParameters,
+  SessionBackgroundListParameters,
+  SessionBackgroundMarkParameters,
   SessionCreateParameters,
   SessionDefaultsShowParameters,
   SessionDiffParameters,
@@ -1264,6 +1268,16 @@ export type LocalNodeRequestPayload =
       AgentPermissionPreviewParameters
     >
   | LocalNodeRequest<"session.archive", SessionArchiveParameters>
+  | LocalNodeRequest<
+      "session.background.cancel.confirm",
+      SessionBackgroundCancelConfirmParameters
+    >
+  | LocalNodeRequest<
+      "session.background.cancel.preview",
+      SessionBackgroundCancelPreviewParameters
+    >
+  | LocalNodeRequest<"session.background.list", SessionBackgroundListParameters>
+  | LocalNodeRequest<"session.background.mark", SessionBackgroundMarkParameters>
   | LocalNodeRequest<"session.command.confirm", SessionCommandConfirmParameters>
   | LocalNodeRequest<"session.command.list", SessionCommandListParameters>
   | LocalNodeRequest<"session.command.preview", SessionCommandPreviewParameters>

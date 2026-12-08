@@ -32,6 +32,7 @@ import {
 } from "../../worker-skill/index.js";
 import {
   type ActivationPreparation,
+  type BackgroundJobSink,
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -64,7 +65,10 @@ import {
   codexQuestionResult,
   isCodexHostApprovalMethod,
 } from "./approvals/index.js";
-import { codexBackgroundWake } from "./background-wake/index.js";
+import {
+  CodexBackgroundCommands,
+  codexBackgroundWake,
+} from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { readCodexModelDefault } from "./models/index.js";
 import { codexRejection } from "./rejection/index.js";
@@ -171,6 +175,8 @@ export type CodexExecutorDependencies = {
 
 type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
+  /** Where the conversation reports the commands Codex runs past their turn. */
+  readonly background?: BackgroundJobSink;
   readonly dependencies: CodexExecutorDependencies;
   readonly items?: SessionItemSink;
   /** What the activation's preparation gave this launch. */
@@ -647,6 +653,8 @@ type OpenThread = Effect.Success<ReturnType<typeof openThread>>;
 type PromptContext = OpenThread & {
   readonly activation: ExecutorSessionActivationInput;
   readonly channel: CodexSessionChannel;
+  /** The commands of running turns, and those that outlived their turn. */
+  readonly commands: CodexBackgroundCommands;
   readonly dependencies: CodexExecutorDependencies;
   /** The Codex turns this conversation already ended, newest last. */
   readonly endedTurns: Set<string>;
@@ -670,17 +678,27 @@ type PromptContext = OpenThread & {
   readonly wakes?: ConversationWakeSink;
 };
 
-/** Reports the wake a background command's end owes the Session, if any. */
+/**
+ * Ends the background job a command's late end names and reports the wake
+ * it owes the Session, if any; a command no wake reports holds no wait.
+ */
 const reportBackgroundEnd = (
   context: PromptContext,
   record: CodexRpcRecord,
 ): void => {
   if (record.kind !== "notification") return;
+  const turnId = codexNotificationTurnId(record.params);
+  const key =
+    turnId !== undefined && context.endedTurns.has(turnId)
+      ? context.commands.ended(record, context.stoppedTurns.has(turnId))
+      : undefined;
   const wake = codexBackgroundWake(record, {
     ended: context.endedTurns,
     stopped: context.stoppedTurns,
   });
-  if (wake !== undefined) context.wakes?.(wake);
+  if (wake !== undefined && context.wakes !== undefined)
+    context.wakes({ ...wake, ...(key === undefined ? {} : { jobIds: [key] }) });
+  else if (key !== undefined) context.commands.release([key]);
 };
 
 const readAccountLimit = (context: PromptContext) =>
@@ -769,8 +787,10 @@ const observedBy =
     }
     context.usage.observe(record);
     context.items?.observe(record);
-    if (record.kind === "notification")
+    if (record.kind === "notification") {
       context.files.observe(record.method, record.params);
+      context.commands.observe(record);
+    }
     handler(record);
   };
 
@@ -1005,6 +1025,7 @@ const ENDED_TURNS_KEPT = 16;
 const rememberEnded = (context: PromptContext, turnId: string | undefined) => {
   if (turnId === undefined) return;
   context.endedTurns.add(turnId);
+  context.commands.turnEnded(turnId);
   const [oldest] = context.endedTurns;
   if (context.endedTurns.size > ENDED_TURNS_KEPT && oldest !== undefined) {
     context.endedTurns.delete(oldest);
@@ -1541,6 +1562,7 @@ const promptContext = ({
     ...input,
     ...thread,
     channel,
+    commands: new CodexBackgroundCommands(input.background),
     endedTurns: new Set(),
     files: new CodexFileChanges(),
     gateway,

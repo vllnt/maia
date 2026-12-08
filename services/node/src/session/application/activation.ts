@@ -854,14 +854,17 @@ const executorInstructionsInput = Effect.fn(
   };
 });
 
-/** The Session's own wake sender, when the Node gives one. */
-const queueWakeField = (
+/** The Session's own wake sender, when the Node gives one, and how its background-job marks settle. */
+const wakeFields = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-) =>
-  services.queueWake === undefined
+) => ({
+  keepBackgroundMarks: (jobIds: readonly string[]) =>
+    services.database.keepBackgroundMarks(activation.sessionId, jobIds),
+  ...(services.queueWake === undefined
     ? {}
-    : { queueWake: services.queueWake(activation.sessionId) };
+    : { queueWake: services.queueWake(activation.sessionId) }),
+});
 
 const executorTurnOperations = (
   services: SessionActivationServices,
@@ -900,7 +903,7 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       ...(yield* executorInstructionsInput(services, activation, request)),
-      ...queueWakeField(services, activation),
+      ...wakeFields(services, activation),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),
