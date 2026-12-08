@@ -64,6 +64,7 @@ import {
 } from "../../storage/migrations/v120-v129/index.js";
 import {
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
@@ -549,6 +550,7 @@ describe("session activation application recovery", () => {
               migrationOneHundredFortySql +
               migrationOneHundredFortyOneSql +
               migrationOneHundredFortyFourSql +
+              migrationOneHundredFortyNineSql +
               seedTriggersTableSql,
           );
         } finally {
@@ -584,6 +586,7 @@ describe("session activation application recovery", () => {
     await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
+      DROP TABLE session_background_marks;
       ${dropTurnUsageRecordSql}
       ${dropSessionUsageLimitSql}
       DROP TABLE triggers;

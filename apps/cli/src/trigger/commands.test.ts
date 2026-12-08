@@ -63,7 +63,7 @@ const armed = (parameters: unknown, count: number): Trigger => {
     everyMinutes,
     expiresInMinutes: _expires,
     repeat: _repeat,
-    until: _until,
+    until,
     ...rest
   } = parameters as Readonly<Record<string, unknown>>;
   const schedule = scheduleOf(due, everyMinutes);
@@ -76,7 +76,7 @@ const armed = (parameters: unknown, count: number): Trigger => {
     maxFires: 1,
     origin: "person",
     ...(schedule === undefined
-      ? { topics: [] }
+      ? { topics: until === undefined ? [] : ["merged"] }
       : { schedule, topics: ["due"] }),
     ...rest,
     state: "armed",

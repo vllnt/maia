@@ -6,6 +6,7 @@ export {
   nodeSnapshotCreateResultSchema,
   type NodeSnapshotManifest,
   nodeSnapshotManifestSchema,
+  type NodeSnapshotRequestPayload,
   type NodeSnapshotRestorePreviewParameters,
   nodeSnapshotRestorePreviewParametersSchema,
   type NodeSnapshotRestorePreviewResult,

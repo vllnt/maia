@@ -1717,6 +1717,7 @@ export {
   sessionArchiveParametersSchema,
   sessionArchiveResultSchema,
   sessionAttachFrameSchema,
+  sessionBackgroundCancelConfirmParametersSchema,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
   sessionCommandConfirmParametersSchema,
