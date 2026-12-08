@@ -218,6 +218,11 @@ export type ResumeOutcome =
 
 /** The Session snapshot the composer uses for sending. */
 export type ControlSnapshot = {
+  /**
+   * The open goal's state as the page's Session list holds it. A goal moves
+   * without the Session's revision, so its change reads the bar again.
+   */
+  readonly goal?: SessionControl["goal"];
   readonly revision: string;
   readonly sessionId: string;
   readonly starting: boolean;

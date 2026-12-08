@@ -156,7 +156,12 @@ import {
   settingsDataOf,
   type SettingsReading,
 } from "./settings";
-import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
+import {
+  controlSessionOf,
+  targetOf,
+  transcriptIdOf,
+  transcriptSessionOf,
+} from "./target";
 import { LiveUpdateCard } from "./update-card";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
@@ -757,7 +762,7 @@ const sourceOf = ({
     control: controlPortOf({
       fork,
       refresh,
-      sessionOf: (route) => transcriptSessionOf(targetOf(route, live)),
+      sessionOf: (route) => controlSessionOf(targetOf(route, live)),
     }),
     dataOf: (workspaceId) => ({
       ...shellDataOf(

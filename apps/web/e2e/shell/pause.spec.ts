@@ -173,7 +173,10 @@ test.describe(
         },
         { messageId: `request_web_goal_${sessionId}` },
       );
-      await expect(stateOf(page)).toHaveText("Running", { timeout: 15_000 });
+      // The goal moves no Session revision: Pause shows once the page reads it.
+      const pause = page.getByRole("button", { exact: true, name: "Pause" });
+      await expect(pause).toBeVisible({ timeout: 15_000 });
+      await expect(stateOf(page)).toHaveText("Running");
       const { activeTurn, queue } = await client.listTurnQueue(
         { sessionId },
         { messageId: `request_web_pause_queue_${sessionId}` },
@@ -184,7 +187,7 @@ test.describe(
         "/goal Keep the tree tidy",
       ]);
 
-      await page.getByRole("button", { exact: true, name: "Pause" }).click();
+      await pause.click();
       const confirm = page.getByRole("group", { name: "Pause this Session" });
       // The running turn and both native goal commands are open.
       await expect(confirm).toContainText("3 open turns stop");
@@ -220,8 +223,9 @@ test.describe(
         },
         { messageId: `request_web_goal_${sessionId}` },
       );
-      await expect(stateOf(page)).toHaveText("Running", { timeout: 15_000 });
-      await page.getByRole("button", { exact: true, name: "Pause" }).click();
+      const pause = page.getByRole("button", { exact: true, name: "Pause" });
+      await expect(pause).toBeVisible({ timeout: 15_000 });
+      await pause.click();
       const confirm = page.getByRole("group", { name: "Pause this Session" });
       await confirm.getByRole("button", { name: "Cancel" }).click();
       await expect(confirm).toHaveCount(0);
