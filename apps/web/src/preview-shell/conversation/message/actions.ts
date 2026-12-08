@@ -1,6 +1,6 @@
-import type { ConversationMessage, ForkPoint } from "../..";
+import { codeBlocksOf } from "@maiaos/client-core/markdown";
 
-import { codeBlocksOf } from "./blocks";
+import type { ConversationMessage, ForkPoint } from "../..";
 
 export type ActionId =
   | "copy"

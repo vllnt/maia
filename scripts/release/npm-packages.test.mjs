@@ -136,6 +136,7 @@ const clientCoreModules = [
   { modulePath: "workspace-scope/index", subpath: "workspace-scope" },
   { modulePath: "session-view/index", subpath: "session-view" },
   { modulePath: "status-tone/index", subpath: "status-tone" },
+  { modulePath: "markdown/index", subpath: "markdown" },
 ];
 
 /** @param {string} name */
