@@ -15,7 +15,7 @@ import {
   type ExecutorSessionActivationInput,
   makeConversationRuntimeService,
 } from "../conversation/index.js";
-import { declareCapabilities } from "../registry/index.js";
+import { declareCapabilities, unavailableUnless } from "../registry/index.js";
 
 import {
   openPiExecutorConversation,
@@ -67,19 +67,11 @@ export const authorizedPiExecutable = (
  * on the Node's PATH, then none a person approved or one fenced; undefined
  * while it can. `executors show` and `executors list` report it.
  */
-export const piExecutorUnavailable =
-  (
-    findOnPath: () => Effect.Effect<unknown, NodeRuntimeError>,
-    resolveExecutable: () => Effect.Effect<unknown, NodeRuntimeError>,
-  ) =>
-  (): Effect.Effect<string | undefined> =>
-    findOnPath().pipe(
-      Effect.andThen(resolveExecutable),
-      Effect.flip,
-      Effect.map(({ message }) => message),
-      Effect.option,
-      Effect.map(Option.getOrUndefined),
-    );
+export const piExecutorUnavailable = (
+  findOnPath: () => Effect.Effect<unknown, NodeRuntimeError>,
+  resolveExecutable: () => Effect.Effect<unknown, NodeRuntimeError>,
+) =>
+  unavailableUnless(() => findOnPath().pipe(Effect.andThen(resolveExecutable)));
 
 /** Launches the `maia` executable a person approved, and no other. */
 export const authorizedMaiaAgentExecutable = (

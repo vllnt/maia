@@ -10,6 +10,7 @@ import { beforeEach, describe, expect } from "vitest";
 
 import { makeAgentsDatabaseOperations } from "../agents/index.js";
 import { makeDiscoveryDatabaseOperations } from "../discovery/index.js";
+import { declareCapabilities } from "../harness/registry/index.js";
 import { makeRoutineDatabaseOperations } from "../routine/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
@@ -191,6 +192,61 @@ describe("migration.plan.check", () => {
         ]);
         const other = yield* check([agent(projectId)], "actor_someone_else");
         expect(codesOf(other)).toEqual(["configuration_invalid"]);
+      }),
+  );
+
+  it.effect(
+    "refuses an Agent or a routine whose executor cannot run on this Node yet, naming the integration to approve",
+    () =>
+      Effect.gen(function* () {
+        const reason =
+          "Codex is not authorized on this node. Run 'maia integration plan codex' and 'apply'.";
+        let approved = false;
+        const executors = {
+          registrations: [
+            { capabilities: declareCapabilities({}), id: "claude-code" },
+            {
+              capabilities: declareCapabilities({}),
+              id: "codex-cli",
+              unavailable: () =>
+                Effect.sync(() => (approved ? undefined : reason)),
+            },
+          ],
+          runtime: () => Effect.void,
+        };
+        const services = servicesOf((base) => ({ ...base, executors }));
+        const items: readonly MigrationPlanCheckItem[] = [
+          agent(projectId),
+          routed({ harness: "claude-code" }),
+          agent("project_missing"),
+          { class: "routines", schedule: hourly, template },
+          { class: "routines", schedule: hourly },
+          { class: "routines", schedule: everyFourMinutes, template },
+        ];
+        const forecasts = yield* check(items, actorId, services);
+        const unavailable = {
+          code: "executor_unavailable",
+          fix: "Approve the codex-cli executor on this Node: run 'maia integration plan codex' and 'maia integration apply codex --plan <plan-id>', then plan again.",
+          forecast: "refuse",
+          reason,
+        };
+        expect(forecasts).toEqual([
+          unavailable,
+          { forecast: "create" },
+          expect.objectContaining({ code: "resource_not_found" }),
+          unavailable,
+          { forecast: "create" },
+          expect.objectContaining({ code: "routine_interval_too_short" }),
+        ]);
+        approved = true;
+        expect(codesOf(yield* check(items, actorId, services))).toEqual([
+          "create",
+          "create",
+          "resource_not_found",
+          "create",
+          "create",
+          "routine_interval_too_short",
+        ]);
       }),
   );
 
