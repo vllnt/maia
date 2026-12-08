@@ -8,10 +8,12 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
+  NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
   type NodeApiObservationFrame,
   PAIRING_AGGREGATE_TYPE,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   Effect,
@@ -34,8 +36,15 @@ import {
   makePairingDatabaseOperations,
   makePanelSessions,
 } from "../../../pairing/index.js";
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+} from "../../../session/stream/index.js";
 import { makeObservationCommitSignal } from "../../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import {
+  makeSessionTestDatabase,
+  sessionTestRecordedAt,
+} from "../../../testing/database.js";
 import {
   freePort,
   listenersSince,
@@ -185,6 +194,30 @@ const operate = (
 
 type Database = ReturnType<typeof makeSessionTestDatabase>;
 
+const ATTACHED_SESSION = "session_panel_attach";
+
+/** One stored Session and the real item streams over it, for `session.attach`. */
+const attachInput = (database: Database) =>
+  Effect.gen(function* () {
+    database
+      .prepare(
+        `INSERT INTO sessions(
+          session_id, workspace_id, workspace_revision, runtime, profile,
+          state, revision, created_at, updated_at
+        ) VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
+      )
+      .run(ATTACHED_SESSION, sessionTestRecordedAt, sessionTestRecordedAt);
+    const store = makeSessionStreamDatabaseOperations(
+      database,
+      yield* Semaphore.make(1),
+    );
+    const hub = yield* makeSessionStreamHub({
+      epoch: "instance_panel_attach",
+      store,
+    });
+    return { hub, sessionExists: store.sessionStreamSessionExists };
+  });
+
 /** What the executor of a panel operation sees of its request: the authority kind on its span and on its log annotations. */
 type Seen = { readonly annotation: unknown; readonly attribute: unknown };
 
@@ -205,6 +238,7 @@ const seeing = <TValue, TError, TRequirements>(
 const openNode = (
   database: Database,
   options: {
+    readonly attach?: boolean;
     readonly origin?: string;
     readonly panel?: boolean;
     readonly reach?: boolean;
@@ -220,6 +254,9 @@ const openNode = (
     const base = input();
     const serverInput = {
       ...base,
+      ...(options.attach === true
+        ? { attach: yield* attachInput(database) }
+        : {}),
       database: {
         listObservationRecords: (page: {
           readonly afterCursor: string;
@@ -1461,6 +1498,102 @@ describe("panel change records (OBS-1)", () => {
             ({ aggregateId }) => aggregateId,
           ),
         ).toEqual([session.pairingId]);
+      }),
+    );
+  });
+});
+
+/** The first thing a socket does next: a frame's kind, or its close code. */
+const nextEvent = (socket: NodeWS.WebSocket) =>
+  new Promise<{ readonly close: number } | { readonly frame: string }>(
+    (resolve) => {
+      socket.once("message", (data) => {
+        resolve({
+          frame: String(
+            (JSON.parse(String(data)) as { readonly kind: unknown }).kind,
+          ),
+        });
+      });
+      socket.once("close", (code) => {
+        resolve({ close: code });
+      });
+    },
+  );
+
+/** Opens a panel socket for `session` and asks to attach to the stored Session. */
+const attachThroughPanel = (node: Node, session: Session) =>
+  Effect.gen(function* () {
+    const issued = yield* ticket(node.loopback, session);
+    const socket = yield* openPanelSocket(node.loopback, issued.ticket);
+    const event = nextEvent(socket);
+    socket.send(
+      JSON.stringify({
+        authentication: { scheme: "maia.node.bearer/v1", token: issued.ticket },
+        kind: "subscribe",
+        messageId: "attach_request_01",
+        operationId: "session.attach",
+        parameters: { sessionId: ATTACHED_SESSION },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+        schemaVersion: NODE_API_SCHEMA_VERSION,
+      }),
+    );
+    return yield* Effect.promise(() => event);
+  });
+
+describe("panel stream roles", () => {
+  it("refuses a reader's Session attachment before any item, and attaches an operator's", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { attach: true });
+        const reader = yield* signedIn(node, "command_pair_1", "reader");
+        expect(yield* attachThroughPanel(node, reader)).toEqual({
+          close: NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+        });
+        const operator = yield* signedIn(node, "command_pair_2", "operator");
+        expect(yield* attachThroughPanel(node, operator)).toEqual({
+          frame: "attached",
+        });
+      }),
+    );
+  });
+});
+
+const editorList = JSON.stringify({
+  kind: "request",
+  messageId: "request_panel_editor",
+  payload: { method: "editor.list", parameters: {} },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+});
+
+describe("panel remote origin: loopback-only operations", () => {
+  it("refuses a loopback-only operation through the configured origin before it runs, and runs it from the Node's own origin", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const seen: Seen[] = [];
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN, seen });
+        const remote = yield* signedInRemote(node);
+        const refused = yield* send(node.loopback, {
+          body: editorList,
+          headers: [JSON_CONTENT, ...viaRemote(), ...factors(remote)],
+          method: "POST",
+          path: "/panel/api/operations",
+        });
+        expect(JSON.parse(refused.body)).toMatchObject({
+          payload: {
+            error: { code: SESSION_ROLE_DENIED_ERROR_CODE },
+            ok: false,
+          },
+        });
+        expect(seen).toEqual([]);
+        const local = yield* signedIn(node, "command_pair_local");
+        const ran = yield* send(node.loopback, {
+          body: editorList,
+          headers: [JSON_CONTENT, ...factors(local)],
+          method: "POST",
+          path: "/panel/api/operations",
+        });
+        expect(ran.status).toBe(200);
+        expect(seen).toHaveLength(1);
       }),
     );
   });

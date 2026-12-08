@@ -46,7 +46,11 @@ expose a Node outside `127.0.0.1` except through that reach.
   there. The Node never binds a wildcard or public address. The transport is
   cleartext HTTP, for an encrypted overlay or a trusted segment only (D-238).
   An enabled setting persists and re-opens at every restart. A bind that fails
-  to open leaves the Node on loopback. A client connects to it through the
+  to open leaves the Node on loopback. On the private-network listener, an observation
+  upgrade whose subscribe frame has not yet authenticated holds one of four
+  pending-handshake slots and no connection or observation slot; it takes
+  those once its subscription authenticates, and its 5-second subscribe
+  deadline frees the pending slot. A client connects to it through the
   SDK's `origin` option: the CLI reads it in test mode, and a paired client
   names it to `maia node pair redeem`. The client sends its bearer, code or
   credential before it checks the Node's identity, so a mistyped or reassigned
@@ -119,7 +123,11 @@ expose a Node outside `127.0.0.1` except through that reach.
   survives a restart and lasts at most 12 hours. Operations run at
   `/panel/api/operations` with the operator role's gate; the existing operation
   path still refuses every browser request. The observation stream opens with
-  a one-use ticket valid for 30 seconds. A cursor belongs to the principal
+  a one-use ticket valid for 30 seconds, and each stream it opens follows the
+  role rule of the read that serves its data: the journal streams that of
+  `events.read`, which a reader holds, and a Session's live items
+  (`session.attach`), which no paired read serves, the operator role's alone.
+  A cursor belongs to the principal
   that read it: the panel session's own or the operator's bearer, and resuming
   another principal's cursor answers a reset with `principal_changed`. Signing out or revoking the pairing
   ends the session and closes its streams. `--node` is not supported yet.
@@ -133,7 +141,10 @@ expose a Node outside `127.0.0.1` except through that reach.
   or trailing dot, and an `http://` origin are refused. The socket must still
   be the loopback listener, `X-Forwarded-*` and `Forwarded` are never read, the
   private-network listener still serves no panel, and the operation API, the
-  observation socket and the triggers keep their own guard. A sign-in through
+  observation socket and the triggers keep their own guard. A request through
+  the configured origin is refused every operation the registry marks
+  `loopbackOnly`, as on the private-network listener, before it runs; the
+  Node's own origin alone runs them. A sign-in through
   the configured origin sets the cookie with `Secure`, and sign-out clears it
   the same way. Use a dedicated hostname for the panel: the session cookie is
   scoped to the host, not the port, so another service on the same hostname
