@@ -105,10 +105,18 @@ const sessionIdOf = (stdout: string) => {
   return id;
 };
 
-/** The `createdAt` of the first `receipt` in a CLI answer, at any depth. */
+/**
+ * The `createdAt` of the first receipt in a CLI answer, at any depth: its
+ * `receipt`, or the earliest of its `receipts` (`session create` answers
+ * with one receipt per step: create, then start).
+ */
 const receiptAtOf = (value: unknown): unknown => {
   const record = recordOf(value);
-  const at = recordOf(record.receipt).createdAt;
+  const steps = Object.values(recordOf(record.receipts))
+    .map((receipt) => recordOf(receipt).createdAt)
+    .filter((at): at is string => typeof at === "string")
+    .toSorted();
+  const at = recordOf(record.receipt).createdAt ?? steps[0];
   return at ?? Object.values(record).map(receiptAtOf).find(Boolean);
 };
 
@@ -120,7 +128,9 @@ const receiptAtOf = (value: unknown): unknown => {
 const committedAt = (stdout: string) => {
   const at = receiptAtOf(JSON.parse(stdout));
   if (typeof at !== "string" || Number.isNaN(Date.parse(at)))
-    throw new Error("The CLI answer holds no receipt time.");
+    throw new Error(
+      `The CLI answer holds no receipt time: ${stdout.slice(0, 800)}`,
+    );
   return Date.parse(at);
 };
 
