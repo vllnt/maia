@@ -38,6 +38,7 @@ import {
   type ConversationSettlement,
   type ConversationTurnSettings,
   type ConversationWakeSink,
+  declineFeedbackMessage,
   type ExecutorSessionActivationInput,
   injectsWorkerSkill,
   type SessionConversation,
@@ -836,6 +837,29 @@ const heldRequest = (
 };
 
 /**
+ * Codex's reply to a request is accept or decline alone, so a decline's
+ * feedback follows as a `turn/steer` into the same turn. Its answer is not
+ * awaited: a turn that already ended keeps the decline unchanged.
+ */
+const steerFeedback = (
+  context: PromptContext,
+  state: TurnState,
+  outcome?: WorkerApprovalOutcome,
+): void => {
+  const message = declineFeedbackMessage(outcome);
+  if (message === undefined || state.turnId === undefined || state.ended)
+    return;
+  state.replayable = false;
+  context.channel.send(
+    steerRequest(context, {
+      id: context.channel.nextId(),
+      message,
+      turnId: state.turnId,
+    }),
+  );
+};
+
+/**
  * Holds one approval request or question of the running turn for a person
  * and answers the app-server with the decision. A request no person can
  * read, or any failure, declines. No retry window runs while a person decides.
@@ -855,6 +879,7 @@ const holdRequest =
     const answer = (outcome?: WorkerApprovalOutcome) =>
       Effect.sync(() => {
         channel.respond(request.id, held.result(outcome));
+        steerFeedback(context, state, outcome);
       });
     requests.run(
       whileHeld(

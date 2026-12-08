@@ -677,6 +677,37 @@ describe("Codex host-authority approvals", () => {
     });
   });
 
+  it("steers a person's decline feedback into the turn after the decline", async () => {
+    const asking = await hostAsking("ask-command");
+    await askedTurn(asking, (pending) =>
+      asking.approvals.respond("actor_local_user", {
+        approvalId: pending.approvalId,
+        commandId: "command_deny_feedback",
+        decision: "deny",
+        reason: "Write it under the worktree instead.",
+        requestDigest: pending.requestDigest,
+      }),
+    );
+    const sent = await received(asking.harness.log);
+    const reply = sent.findIndex(
+      (message) => (message as { id?: unknown }).id === "server_1",
+    );
+    const steer = sent.findIndex((message) => message.method === "turn/steer");
+    expect(sent[reply]).toEqual({
+      id: "server_1",
+      result: { decision: "decline" },
+    });
+    expect(steer).toBeGreaterThan(reply);
+    expect(sent[steer]?.params).toMatchObject({
+      input: [
+        {
+          text: "I declined that request. My feedback: Write it under the worktree instead.",
+          type: "text",
+        },
+      ],
+    });
+  });
+
   it("brings its question to a person, its launch turning the question tool on", async () => {
     const asking = await hostAsking("ask-question-default");
     const { approval } = await askedTurn(asking, (pending) =>

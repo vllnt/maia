@@ -4,6 +4,7 @@ export type {
   WorkerApprovals,
 } from "./approvals.js";
 export {
+  declineFeedbackMessage,
   firstQuestionFields,
   questionHeaderOf,
   questionOptionsOf,
