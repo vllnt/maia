@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import type { TriggerCancelResult, TriggerOrigin } from "@maiaos/protocol";
@@ -68,8 +69,12 @@ export type TriggerDatabaseOperations = TriggerWakeStore & {
 
 type TriggerStore = {
   readonly database: DatabaseSync;
+  /** What makes a wake batch's key unguessable: 64 random bits unless a test gives its own. */
+  readonly nonce?: () => string;
   readonly semaphore: Semaphore.Semaphore;
 };
+
+const randomNonce = (): string => randomBytes(8).toString("hex");
 
 /** One trigger request against the store: changes under the write semaphore, reads beside it. */
 const executeRequest = (
@@ -110,15 +115,17 @@ const writeWith =
 
 /** The sender's wakes: revived, batched and listed in one write, matched to a turn, and settled. */
 const wakeOperations = (store: TriggerStore): TriggerWakeStore => {
-  const { database } = store;
+  const { database, nonce = randomNonce } = store;
   const write = writeWith(store);
   return {
+    currentTriggerWake: ({ batchKey }) =>
+      wrapStoreRead(() => listPendingTriggerWakes(database, batchKey)[0]),
     findTriggerWakeTurn: (wake) =>
       wrapStoreRead(() => findTriggerWakeTurn(database, wake)),
     nextTriggerWakes: () =>
       write((now) => {
         reviveUnreadTriggerWakes(database, now);
-        assignTriggerWakeBatches(database);
+        assignTriggerWakeBatches(database, nonce);
         return listPendingTriggerWakes(database);
       }),
     settleTriggerWake: ({ batchKey }, outcome) =>

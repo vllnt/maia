@@ -4,6 +4,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { WITHDRAWN_TURN } from "../../session/activity/index.js";
+
 /**
  * The wakes of the triggers a person or a Session armed. Each fire waits
  * `pending` until a turn carries it. One batch per Session is in flight at a
@@ -129,9 +131,13 @@ const groupBy = <TKey>(
  * Names one batch for each Session with pending fires and none in flight:
  * its oldest fires, in order, up to what one turn carries. The key holds
  * the round of its first fire, so a fire revived after its turn never ran
- * goes out under new commands.
+ * goes out under new commands, and a `nonce` no client can guess, so no
+ * other command can take or stand in for the batch's turn.
  */
-export const assignTriggerWakeBatches = (database: DatabaseSync): void => {
+export const assignTriggerWakeBatches = (
+  database: DatabaseSync,
+  nonce: () => string,
+): void => {
   const pending = readPending(database);
   const busy = new Set(
     pending
@@ -147,7 +153,7 @@ export const assignTriggerWakeBatches = (database: DatabaseSync): void => {
   ).forEach((rows, sessionId) => {
     const [first] = rows;
     if (first === undefined) return;
-    const batchKey = `trg:${sessionId}:${String(first.rowId)}:${String(first.round)}`;
+    const batchKey = `trg:${sessionId}:${String(first.rowId)}:${String(first.round)}:${nonce()}`;
     rows.slice(0, takenOf(rows)).forEach(({ rowId }) => {
       assign.run(batchKey, rowId);
     });
@@ -165,14 +171,19 @@ export type PendingTriggerWake = {
   readonly triggerId: string;
 };
 
-/** Each batch in flight with its turn's text, oldest first. */
+/** Each batch in flight with its turn's text, oldest first; with `batchKey`, that batch alone, if any of its fires still waits. */
 export const listPendingTriggerWakes = (
   database: DatabaseSync,
+  batchKey?: string,
 ): readonly PendingTriggerWake[] =>
   [
     ...groupBy(
-      readPending(database).filter(({ batchKey }) => batchKey !== null),
-      ({ batchKey }) => batchKey ?? "",
+      readPending(database).filter((row) =>
+        batchKey === undefined
+          ? row.batchKey !== null
+          : row.batchKey === batchKey,
+      ),
+      (row) => row.batchKey ?? "",
     ),
   ].flatMap(([batchKey, rows]) => {
     const [first] = rows;
@@ -243,8 +254,9 @@ export const findTriggerWakeTurn = (
 
 /**
  * Returns to `pending`, in a new round, each fire whose wake turn the queue
- * ended before it ran, as a stop does to queued turns: the Session never
- * read it. Returns the count it revived.
+ * withdrew before it ran, as a stop does to queued turns: the Session never
+ * read it. A turn whose runtime refused to start stays delivered, so a
+ * failing runtime is not woken again and again. Returns the count it revived.
  */
 export const reviveUnreadTriggerWakes = (
   database: DatabaseSync,
@@ -259,7 +271,7 @@ export const reviveUnreadTriggerWakes = (
             COALESCE(json_extract(detail_json, '$.round'), 0) + 1)
         WHERE outcome = 'delivered' AND ${ownFireSql("f")}
           AND wake_turn_id IN (SELECT turn_id FROM session_turns
-            WHERE state = 'failed' AND runtime_turn_id IS NULL)`,
+            WHERE ${WITHDRAWN_TURN})`,
       )
       .run(recordedAt).changes,
   );

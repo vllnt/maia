@@ -101,7 +101,11 @@ const requireOwner = (database: DatabaseSync, sessionId: string) => {
   return owner;
 };
 
-/** A `session` trigger watches another live Session of the owner's own Project on this Node. */
+/**
+ * A `session` trigger watches another live Session of the owner's own
+ * Project on this Node. An unknown Session and another Project's are
+ * refused alike, so a refusal reveals no Session outside the Project.
+ */
 const requireSessionTarget = (
   database: DatabaseSync,
   owner: ReturnType<typeof requireOwner>,
@@ -110,12 +114,11 @@ const requireSessionTarget = (
   if (input.targetId === input.ownerId)
     throw refuseTarget("A Session cannot wait on its own events.");
   const target = readSession(database, input.targetId);
-  if (target === undefined)
-    throw makeNodeRuntimeError(
-      "resource_not_found",
-      `No Session ${input.targetId} exists on this Node.`,
-    );
-  if (owner.projectId === null || target.projectId !== owner.projectId)
+  if (
+    target === undefined ||
+    owner.projectId === null ||
+    target.projectId !== owner.projectId
+  )
     throw refuseTarget(
       "A trigger watches a Session of its own Session's Project.",
     );
@@ -472,8 +475,9 @@ export const TRIGGER_CANCELLED_CODE = "trigger_cancelled";
 
 /**
  * Cancels the named triggers that are still armed, refuses every fire of
- * theirs still waiting to wake the Session, so a cancel never fires, and
- * settles their Session's status.
+ * theirs still waiting to wake the Session, so a cancelled trigger never
+ * wakes it, and settles their Session's status. A trigger that already
+ * ended keeps its state and its waiting wake.
  */
 const cancelArmed = (
   database: DatabaseSync,
@@ -494,8 +498,8 @@ const cancelArmed = (
     WHERE trigger_id = ? AND outcome = 'pending'`,
   );
   input.triggerIds.forEach((triggerId) => {
-    cancel.run(input.now, triggerId);
-    refuse.run(TRIGGER_CANCELLED_CODE, input.now, triggerId);
+    if (cancel.run(input.now, triggerId).changes > 0)
+      refuse.run(TRIGGER_CANCELLED_CODE, input.now, triggerId);
   });
   markSessionActivity(database, input.sessionId, input.now);
 };

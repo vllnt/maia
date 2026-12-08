@@ -29,6 +29,10 @@ export type TriggerWakeSend = (wake: {
 
 /** The wake rows the sender reads and settles. */
 export type TriggerWakeStore = {
+  /** The batch as it stands now, with the fires that still wait and their text; none once every fire settled, by a cancel or otherwise. */
+  readonly currentTriggerWake: (
+    wake: PendingTriggerWake,
+  ) => Effect.Effect<PendingTriggerWake | undefined, NodeRuntimeError>;
   /** Finds the turn an earlier send of the batch reached, if any. */
   readonly findTriggerWakeTurn: (
     wake: PendingTriggerWake,
@@ -70,6 +74,21 @@ const logged =
       new Map<string, unknown>([["code", error.code]]),
     );
 
+/** Sends the batch as it stands now, re-read at once before the send, so a cancel earlier in the pass leaves its fires out; nothing when none still waits. */
+const sendCurrent = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
+  Effect.gen(function* () {
+    const current = yield* input.store.currentTriggerWake(wake);
+    if (current === undefined) return;
+    return yield* input.send({
+      commandIdAt: (revision) =>
+        triggerWakeCommandId(current.batchKey, revision),
+      delivery: current.delivery,
+      sessionId: current.sessionId,
+      text: current.text,
+      triggerId: current.triggerId,
+    });
+  });
+
 /**
  * Delivers one batch: finds the turn an earlier send reached, or sends one,
  * then settles the batch with it. A refusal no retry changes settles it
@@ -77,18 +96,11 @@ const logged =
  */
 const deliverWake = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
   Effect.gen(function* () {
-    const reached = yield* input.store.findTriggerWakeTurn(wake);
     const wakeTurnId =
-      reached ??
-      (yield* input.send({
-        commandIdAt: (revision) =>
-          triggerWakeCommandId(wake.batchKey, revision),
-        delivery: wake.delivery,
-        sessionId: wake.sessionId,
-        text: wake.text,
-        triggerId: wake.triggerId,
-      }));
-    yield* input.store.settleTriggerWake(wake, { wakeTurnId });
+      (yield* input.store.findTriggerWakeTurn(wake)) ??
+      (yield* sendCurrent(input, wake));
+    if (wakeTurnId !== undefined)
+      yield* input.store.settleTriggerWake(wake, { wakeTurnId });
   }).pipe(
     Effect.catch((error) =>
       FINAL_REFUSALS.has(error.code)

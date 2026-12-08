@@ -175,7 +175,7 @@ describe("trigger wakes", () => {
             result.method === "trigger.create" ? result.trigger.triggerId : "",
           ),
         );
-    return { answer, arm, pass, sent, store };
+    return { answer, arm, pass, send, sent, store };
   });
 
   it.effect(
@@ -276,32 +276,73 @@ describe("trigger wakes", () => {
       }),
   );
 
+  const cancelOf = (
+    store: Effect.Success<typeof setup>["store"],
+    triggerId: string,
+  ) =>
+    store.executeTriggerRequest(
+      operator,
+      {
+        method: "trigger.cancel",
+        parameters: {
+          commandId: `command_cancel_${triggerId}`,
+          triggerIds: [triggerId],
+        },
+      },
+      "person",
+    );
+
   it.effect(
-    "refuses a cancelled trigger's pending fire and never sends it",
+    "refuses a cancelled trigger's pending fire and never sends it, and keeps the wake of one that already ended",
     () =>
       Effect.gen(function* () {
         const { arm, pass, sent, store } = yield* setup;
-        const triggerId = yield* arm("command_arm_01");
+        const repeating = yield* arm("command_arm_01", {
+          maxFires: 3,
+          repeat: true,
+        });
+        const ended = yield* arm("command_arm_02");
         settleTurn(database, watched, "turn_watched_01");
-        yield* store.executeTriggerRequest(
-          operator,
-          {
-            method: "trigger.cancel",
-            parameters: {
-              commandId: "command_cancel_01",
-              triggerIds: [triggerId],
-            },
-          },
-          "person",
-        );
+        yield* cancelOf(store, repeating);
+        yield* cancelOf(store, ended);
         yield* pass;
-        expect(sent).toEqual([]);
-        expect(firesOf(database, triggerId)).toEqual([
+        expect(firesOf(database, repeating)).toEqual([
           {
             outcome: "refused",
             refusalCode: "trigger_cancelled",
             wakeTurnId: undefined,
           },
+        ]);
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.text).toContain(ended);
+        expect(sent[0]?.text).not.toContain(repeating);
+      }),
+  );
+
+  it.effect(
+    "sends nothing for a batch whose trigger a cancel ended after the pass listed it",
+    () =>
+      Effect.gen(function* () {
+        const { arm, send, sent, store } = yield* setup;
+        const triggerId = yield* arm("command_arm_01", {
+          maxFires: 3,
+          repeat: true,
+        });
+        settleTurn(database, watched, "turn_watched_01");
+        const racing = {
+          ...store,
+          nextTriggerWakes: () =>
+            store
+              .nextTriggerWakes()
+              .pipe(Effect.tap(() => cancelOf(store, triggerId))),
+        };
+        yield* deliverTriggerWakes(
+          { send, store: racing },
+          yield* Ref.make(""),
+        );
+        expect(sent).toEqual([]);
+        expect(firesOf(database, triggerId)).toMatchObject([
+          { outcome: "refused" },
         ]);
       }),
   );
@@ -326,6 +367,60 @@ describe("trigger wakes", () => {
         expect(firesOf(database, triggerId)).toMatchObject([
           { outcome: "delivered" },
         ]);
+      }),
+  );
+
+  it.effect(
+    "never sends a wake again whose turn a runtime refused to start",
+    () =>
+      Effect.gen(function* () {
+        const { arm, pass, sent } = yield* setup;
+        const triggerId = yield* arm("command_arm_01");
+        settleTurn(database, watched, "turn_watched_01");
+        yield* pass;
+        database
+          .prepare(
+            "UPDATE session_turns SET state = 'failed', failure_reason = 'runtime_failed' WHERE turn_id = ?",
+          )
+          .run(String(firesOf(database, triggerId)[0]?.wakeTurnId));
+        yield* pass;
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        expect(firesOf(database, triggerId)).toMatchObject([
+          { outcome: "delivered" },
+        ]);
+      }),
+  );
+
+  it.effect(
+    "keys a batch with the store's nonce, so its command names no guessable ID",
+    () =>
+      Effect.gen(function* () {
+        yield* atStart;
+        const store = makeTriggerDatabaseOperations({
+          database,
+          nonce: () => "n0nce",
+          semaphore: Semaphore.makeUnsafe(1),
+        });
+        yield* store.executeTriggerRequest(
+          operator,
+          {
+            method: "trigger.create",
+            parameters: {
+              commandId: "command_arm_01",
+              sessionId: owner,
+              source: "session",
+              target: { sessionId: watched },
+              topics: ["turn.settled"],
+            },
+          },
+          "agent",
+        );
+        settleTurn(database, watched, "turn_watched_01");
+        const [wake] = yield* store.nextTriggerWakes();
+        expect(wake?.batchKey).toMatch(
+          new RegExp(`^trg:${owner}:\\d+:0:n0nce$`, "u"),
+        );
       }),
   );
 

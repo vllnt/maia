@@ -539,7 +539,7 @@ describe("trigger operations", () => {
   );
 
   it.effect(
-    "refuses a target it may not watch, and a Session the Node does not hold",
+    "refuses a target it may not watch, an unknown one alike, and an owner the Node does not hold",
     () =>
       Effect.gen(function* () {
         yield* atStart;
@@ -558,7 +558,7 @@ describe("trigger operations", () => {
             }),
           ),
         );
-        expect(missing.code).toBe("resource_not_found");
+        expect(missing.code).toBe("trigger_target_refused");
         const noOwner = yield* Effect.flip(
           create(database, {
             ...onTarget("command_create_03"),

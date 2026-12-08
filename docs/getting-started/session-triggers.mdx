@@ -24,8 +24,9 @@ a fixed set of sources:
 - `time`: the clock. Give either `at`, one instant, or `everyMinutes`,
   from 5 to 10080, for a repeating trigger. Its topic is `due`.
 
-A Session cannot watch itself, a Session of another Project, or an
-archived Session: the Node refuses those with `trigger_target_refused`.
+A Session cannot watch itself, a Session of another Project, a Session
+the Node does not hold, or an archived Session: the Node refuses those
+alike with `trigger_target_refused`.
 
 ## Operations
 
@@ -85,14 +86,16 @@ A stopped Session resumes to hear its own trigger, as it does for a
 person's message. A Session that can never run the turn refuses the fire
 for good: an archived Session, one whose goal spent its budget, or one
 that takes a person's prompts alone. Any other failure waits for the next
-pass. If a stop ends the wake turn before it runs, the Node sends the
-fires again in a new turn. One pass sends at most 16 wake turns and
+pass. If a stop withdraws the wake turn before it runs, the Node sends
+the fires again in a new turn; a turn whose runtime failed to start stays
+delivered. One pass sends at most 16 wake turns and
 serves the Sessions it skipped first on the next pass.
 
 The Node checks for an earlier turn of a wake before it sends one, so a
 restart or a retry never delivers a fire twice. A cancelled trigger never
 wakes its Session: the cancel refuses its waiting fires with
-`trigger_cancelled`.
+`trigger_cancelled`, and the Node reads a batch again just before it sends
+it. A trigger that already ended keeps its state and its waiting wake.
 
 ## Limits
 
