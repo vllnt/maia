@@ -18,6 +18,7 @@ import { addSessionExecutorSettingsSql } from "../../../testing/legacy-session.j
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import {
+  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySixSql,
@@ -251,6 +252,7 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     database.exec(migrationOneHundredFortyOneSql);
     database.exec(migrationOneHundredFortyFourSql);
     database.exec(migrationOneHundredFortySixSql);
+    database.exec(migrationOneHundredFortyEightSql);
     database.exec(seedTriggersTableSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",

@@ -42,6 +42,7 @@ import {
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySixSql,
@@ -251,6 +252,7 @@ const writerRelationsSql =
   migrationOneHundredFortyOneSql +
   migrationOneHundredFortyFourSql +
   migrationOneHundredFortySixSql +
+  migrationOneHundredFortyEightSql +
   seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>

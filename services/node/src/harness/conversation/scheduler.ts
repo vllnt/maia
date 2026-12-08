@@ -786,19 +786,26 @@ const keepHeldMarks = (
     ),
   );
 
+/** Queues the pending wakes, then releases the jobs whose ends they report and drops the marks no job holds. */
+const queueWakesAndSettleMarks = (context: TurnContext) =>
+  queuePendingWakes(
+    context.wakes,
+    context.activation.queueWake,
+    context.activation.sessionId,
+  ).pipe(
+    Effect.andThen((reported) => {
+      context.background.release(reported.map(backgroundJobId));
+      return keepHeldMarks(context.activation, context.background.held());
+    }),
+  );
+
 const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
   context: TurnContext,
 ): Effect.fn.Return<boolean, NodeRuntimeError> {
   // A stopping Node claims nothing: a queued turn stays queued for the next start.
   if (yield* context.state.sharedAdmission.stopping) return false;
   yield* context.activation.turns.beforeDispatch();
-  const reported = yield* queuePendingWakes(
-    context.wakes,
-    context.activation.queueWake,
-    context.activation.sessionId,
-  );
-  context.background.release(reported.map(backgroundJobId));
-  yield* keepHeldMarks(context.activation, context.background.held());
+  yield* queueWakesAndSettleMarks(context);
   // The validation above is asynchronous, so look again right before the claim.
   if (yield* context.state.sharedAdmission.stopping) return false;
   const turn = yield* context.activation.turns.claimNext(
