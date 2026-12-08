@@ -88,7 +88,7 @@ const hintFor = (message: string) =>
   rejection({ message }).then(({ failure }) => failure.failure?.message);
 
 /** A synthetic credential with no label or known prefix in front of it. */
-const UNLABELLED_CREDENTIAL = "Qz7mP2xK9vL4nR8tW3yB6cJ1";
+const UNLABELLED_CREDENTIAL = `fake${"0a".repeat(10)}`;
 
 describe("a rejection", () => {
   it("lets no part of an unlabelled credential in Codex's error reach a log record or the failure", async () => {
@@ -125,7 +125,7 @@ describe("a rejection", () => {
   it("logs once, with the cause class, lengths and a redacted excerpt, and stores Maia's words with that excerpt", async () => {
     const { failure, logged } = await rejection({
       code: -32_603,
-      data: { secret: "sk-data-9999" },
+      data: { secret: "not-a-secret" },
       message: "boom with password=hunter2",
     });
     expect(logged).toHaveLength(1);
