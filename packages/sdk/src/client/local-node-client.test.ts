@@ -300,7 +300,7 @@ const checkout = {
   workspaceId: workspace.id,
 } as const;
 const operation = {
-  checkoutId: checkout.id,
+  checkoutFolderId: checkout.id,
   cleanup: "clean",
   commandId: "command_worktree_create",
   id: "operation_worktree",
@@ -402,7 +402,7 @@ const resultFor = (method: string): unknown => {
         method,
         plan: {
           blockers: [],
-          checkoutId: checkout.id,
+          checkoutFolderId: checkout.id,
           checkoutRevision: checkout.revision,
           digest: `sha256:${"c".repeat(64)}`,
           eligible: true,

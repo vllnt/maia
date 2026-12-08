@@ -117,16 +117,16 @@ export const readTarget = (
       `SELECT workspaces.workspace_id AS workspaceId,
          workspaces.project_id AS projectId,
          projects.name AS projectName,
-         workspace_checkouts.path AS checkoutPath,
+         checkout_folders.path AS checkoutPath,
          repositories.git_common_directory AS gitCommonDirectory
        FROM workspaces
        JOIN projects ON projects.project_id = workspaces.project_id
-       JOIN workspace_checkouts
-         ON workspace_checkouts.workspace_id = workspaces.workspace_id
-         AND workspace_checkouts.role = 'primary'
-         AND workspace_checkouts.state = 'ready'
+       JOIN checkout_folders
+         ON checkout_folders.workspace_id = workspaces.workspace_id
+         AND checkout_folders.role = 'primary'
+         AND checkout_folders.state = 'ready'
        JOIN repositories
-         ON repositories.repository_id = workspace_checkouts.repository_id
+         ON repositories.repository_id = checkout_folders.repository_id
        WHERE workspaces.workspace_id = ? AND workspaces.state = 'ready'`,
     )
     .get(workspaceId);
@@ -149,11 +149,11 @@ export const readWorkspacesAt = (
       .prepare(
         `SELECT workspaces.workspace_id AS workspaceId
          FROM workspaces
-         JOIN workspace_checkouts
-           ON workspace_checkouts.workspace_id = workspaces.workspace_id
-           AND workspace_checkouts.role = 'primary'
-           AND workspace_checkouts.state = 'ready'
-         WHERE workspace_checkouts.path = ? AND workspaces.state = 'ready'
+         JOIN checkout_folders
+           ON checkout_folders.workspace_id = workspaces.workspace_id
+           AND checkout_folders.role = 'primary'
+           AND checkout_folders.state = 'ready'
+         WHERE checkout_folders.path = ? AND workspaces.state = 'ready'
          ORDER BY workspaces.workspace_id LIMIT 2`,
       )
       .all(checkoutPath),

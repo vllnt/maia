@@ -1321,7 +1321,7 @@ void test("workspace repository attach sends one compare-and-set request with an
         result: {
           command: "workspace.repository.attach",
           result: {
-            checkoutId: "checkout_01",
+            checkoutFolderId: "checkout_01",
             delivery: "new",
             receipt: attachment.receipt,
             repositoryId: "repository_01",

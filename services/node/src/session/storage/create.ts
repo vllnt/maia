@@ -193,7 +193,7 @@ const hostLaunchDirectory = (
   if (parameters.cwd !== undefined) return parameters.cwd;
   const row = database
     .prepare(
-      `SELECT path FROM workspace_checkouts
+      `SELECT path FROM checkout_folders
        WHERE workspace_id = ? AND role = 'primary' AND state = 'ready'`,
     )
     .get(session.workspaceId);

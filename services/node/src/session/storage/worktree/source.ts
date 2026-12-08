@@ -47,11 +47,11 @@ const sourceSelect = `SELECT workspaces.project_id AS projectId,
     workspaces.state AS workspaceState
   FROM workspaces
   JOIN projects ON projects.project_id = workspaces.project_id
-  JOIN workspace_checkouts ON
-    workspace_checkouts.workspace_id = workspaces.workspace_id
-    AND workspace_checkouts.role = 'primary'
+  JOIN checkout_folders ON
+    checkout_folders.workspace_id = workspaces.workspace_id
+    AND checkout_folders.role = 'primary'
   JOIN repositories ON
-    repositories.repository_id = workspace_checkouts.repository_id
+    repositories.repository_id = checkout_folders.repository_id
   WHERE workspaces.workspace_id = ?`;
 
 const sourceFromRow = (row: unknown): SessionWorktreeSource => {

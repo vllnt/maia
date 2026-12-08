@@ -118,7 +118,7 @@ export type CliProjectResult =
   | {
       readonly command: "project.register";
       readonly result: {
-        readonly checkoutId: string;
+        readonly checkoutFolderId: string;
         readonly delivery: ProjectRegisterResult["delivery"];
         readonly projectId: string;
         readonly receipt: ProjectRegisterResult["receipt"];
@@ -159,7 +159,7 @@ export type CliWorkspaceResult =
   | {
       readonly command: "workspace.repository.attach";
       readonly result: {
-        readonly checkoutId: string;
+        readonly checkoutFolderId: string;
         readonly delivery: WorkspaceRepositoryAttachResult["delivery"];
         readonly receipt: WorkspaceRepositoryAttachResult["receipt"];
         readonly repositoryId: string;

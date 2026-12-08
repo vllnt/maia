@@ -75,8 +75,8 @@ const seed = (): DatabaseSync => {
   );
   run(
     database,
-    `INSERT INTO workspace_checkouts(checkout_id, workspace_id, repository_id,
-       role, location_id, path, path_key, checkout_mode, branch, base_revision,
+    `INSERT INTO checkout_folders(checkout_folder_id, workspace_id, repository_id,
+       role, location_id, path, path_key, folder_mode, branch, base_revision,
        head_revision, dirty, ownership_kind, cleanup_policy, state, revision,
        created_at, updated_at)
      VALUES ('checkout_1', ?, 'repository_1', 'primary', 'location_2', ?, ?,
@@ -338,7 +338,7 @@ describe("reference.resolve", () => {
       const database = seed();
       run(
         database,
-        "UPDATE workspace_checkouts SET state = 'removing' WHERE checkout_id = 'checkout_1'",
+        "UPDATE checkout_folders SET state = 'removing' WHERE checkout_folder_id = 'checkout_1'",
       );
       yield* Effect.promise(() =>
         mkdir(join(featureCheckout, "lib"), { recursive: true }),

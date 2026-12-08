@@ -150,7 +150,7 @@ const readSession = (database: DatabaseSync, sessionId: string) => {
 const readPrimaryCheckout = (database: DatabaseSync, workspaceId: string) => {
   const row = statementWithBigInts(
     database,
-    `SELECT dirty, head_revision AS headRevision FROM workspace_checkouts
+    `SELECT dirty, head_revision AS headRevision FROM checkout_folders
      WHERE workspace_id = ? AND role = 'primary'`,
   ).get(workspaceId);
   if (row === undefined) {

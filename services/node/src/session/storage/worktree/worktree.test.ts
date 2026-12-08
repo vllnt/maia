@@ -803,7 +803,7 @@ describe("coding Session worktree storage", () => {
       const hex = "a".repeat(40);
       raw
         .prepare(
-          `INSERT INTO execution_worktree_identities(checkout_id, workspace_id,
+          `INSERT INTO execution_worktree_identities(checkout_folder_id, workspace_id,
            repository_id, instance_id, root_path, root_path_key, root_device,
            root_inode, git_directory, git_directory_key, git_directory_device,
            git_directory_inode, git_common_directory, git_common_device,

@@ -843,8 +843,8 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
         'workspace_v8', 'project_v8', 'main', 'local-main', 'ready', 1,
         '2026-08-11T00:00:00.000Z', '2026-08-11T00:00:00.000Z'
       );
-      INSERT INTO workspace_checkouts(checkout_id, workspace_id, repository_id,
-      role, location_id, path, path_key, checkout_mode, branch, base_revision,
+      INSERT INTO checkout_folders(checkout_folder_id, workspace_id, repository_id,
+      role, location_id, path, path_key, folder_mode, branch, base_revision,
       head_revision, dirty, ownership_kind, cleanup_policy, creation_receipt_id,
       state, revision, created_at, updated_at) VALUES ('checkout_v8', 'workspace_v8',
       'repository_v8', 'primary', 'location_v8', '/repositories/v8',
@@ -1804,7 +1804,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
                 WHERE aggregate_type = 'workspace' AND aggregate_id = ?)
                 AS aggregateRevision,
               (SELECT count(*) FROM repositories) AS repositoryCount,
-              (SELECT count(*) FROM workspace_checkouts) AS checkoutCount,
+              (SELECT count(*) FROM checkout_folders) AS checkoutCount,
               (SELECT count(*) FROM command_receipts) AS receiptCount,
               (SELECT count(*) FROM domain_events) AS eventCount`,
           )
@@ -2098,7 +2098,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       expect(
         database
           .prepare(
-            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('projects','repositories','sessions','session_runtime_activations','workspaces','workspace_checkouts') ORDER BY name",
+            "SELECT name FROM sqlite_schema WHERE type = 'table' AND name IN ('projects','repositories','sessions','session_runtime_activations','workspaces','checkout_folders') ORDER BY name",
           )
           .all(),
       ).toEqual([
@@ -2106,7 +2106,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
         { name: "repositories" },
         { name: "session_runtime_activations" },
         { name: "sessions" },
-        { name: "workspace_checkouts" },
+        { name: "checkout_folders" },
         { name: "workspaces" },
       ]);
     } finally {

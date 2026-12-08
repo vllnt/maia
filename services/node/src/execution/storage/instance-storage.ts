@@ -103,7 +103,7 @@ const decodeWorktreeBindIdentityRow = Schema.decodeUnknownSync(
 const decodeInstanceRow = Schema.decodeUnknownSync(instanceRowSchema);
 
 const checkoutRowSchema = Schema.Struct({
-  checkoutId: Schema.String,
+  checkoutFolderId: Schema.String,
   mode: Schema.String,
   rootPath: Schema.String,
   state: Schema.String,
@@ -153,7 +153,7 @@ const selectBindIdentity = (
        repository.root_inode AS rootInode,
        repository.git_common_device AS gitCommonDevice,
        repository.git_common_inode AS gitCommonInode
-     FROM workspace_checkouts AS checkout
+     FROM checkout_folders AS checkout
      JOIN repositories AS repository
        ON repository.repository_id = checkout.repository_id
      WHERE checkout.workspace_id = ? AND checkout.role = 'primary'`,
@@ -265,12 +265,12 @@ export const findExecutionInstanceForWorkspace = (
 const requireCanonicalPrimaryCheckout = (
   database: DatabaseSync,
   workspaceId: string,
-): { readonly checkoutId: string; readonly rootPath: string } => {
+): { readonly checkoutFolderId: string; readonly rootPath: string } => {
   const row = statementWithBigInts(
     database,
-    `SELECT checkout_id AS checkoutId, path AS rootPath,
-       checkout_mode AS mode, state
-     FROM workspace_checkouts
+    `SELECT checkout_folder_id AS checkoutFolderId, path AS rootPath,
+       folder_mode AS mode, state
+     FROM checkout_folders
      WHERE workspace_id = ? AND role = 'primary'`,
   ).get(workspaceId);
   if (row === undefined) {
@@ -286,7 +286,7 @@ const requireCanonicalPrimaryCheckout = (
       "The workspace primary checkout is not a registered canonical folder.",
     );
   }
-  return { checkoutId: checkout.checkoutId, rootPath: checkout.rootPath };
+  return { checkoutFolderId: checkout.checkoutFolderId, rootPath: checkout.rootPath };
 };
 
 const folderBoundInstance = (workspaceId: string): ExecutionInstance =>
@@ -313,7 +313,7 @@ const insertInstanceRevision = (
 };
 
 const insertInstance = (input: {
-  readonly checkoutId: string;
+  readonly checkoutFolderId: string;
   readonly database: DatabaseSync;
   readonly instance: ExecutionInstance;
   readonly recordedAt: string;
@@ -322,7 +322,7 @@ const insertInstance = (input: {
   input.database
     .prepare(
       `INSERT INTO execution_instances(
-        instance_id, workspace_id, checkout_id, root_path, profile_id,
+        instance_id, workspace_id, checkout_folder_id, root_path, profile_id,
         provider_id, state, unavailable_reason, revision, created_at,
         updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, 'registered_workspace_folder', 1, ?, ?)`,
@@ -330,7 +330,7 @@ const insertInstance = (input: {
     .run(
       input.instance.id,
       input.instance.workspaceId,
-      input.checkoutId,
+      input.checkoutFolderId,
       input.rootPath,
       input.instance.profileId,
       input.instance.providerId,
@@ -358,7 +358,7 @@ export const bindExecutionInstanceForWorkspace = (
   const checkout = requireCanonicalPrimaryCheckout(database, workspaceId);
   const instance = folderBoundInstance(workspaceId);
   insertInstance({
-    checkoutId: checkout.checkoutId,
+    checkoutFolderId: checkout.checkoutFolderId,
     database,
     instance,
     recordedAt,
@@ -379,8 +379,8 @@ export const requireBranchUnused = (
   if (input.branch === undefined) return;
   const live = database
     .prepare(
-      `SELECT 1 FROM workspace_checkouts
-       WHERE repository_id = ? AND branch = ? AND checkout_mode = 'git-worktree'
+      `SELECT 1 FROM checkout_folders
+       WHERE repository_id = ? AND branch = ? AND folder_mode = 'git-worktree'
          AND state IN ('provisioning', 'ready', 'removing')`,
     )
     .get(input.repositoryId, input.branch);

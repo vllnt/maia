@@ -65,13 +65,13 @@ const readLaunchContextRows = (
           repository.git_common_inode) AS gitCommonInode,
         CAST(workspace.revision AS TEXT) AS workspaceRevision
        FROM workspaces workspace
-       JOIN workspace_checkouts checkout
+       JOIN checkout_folders checkout
          ON checkout.workspace_id = workspace.workspace_id
         AND checkout.role = 'primary' AND checkout.state = 'ready'
        JOIN repositories repository
          ON repository.repository_id = checkout.repository_id
        LEFT JOIN execution_worktree_identities worktree
-         ON worktree.checkout_id = checkout.checkout_id
+         ON worktree.checkout_folder_id = checkout.checkout_folder_id
         AND worktree.lifecycle_state = 'ready'
        WHERE workspace.workspace_id = ? AND workspace.state = 'ready'
        LIMIT 2`,

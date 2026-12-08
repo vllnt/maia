@@ -125,9 +125,9 @@ const insertWorkspace = (database: DatabaseSync): void => {
 const insertCheckout = (database: DatabaseSync, root: string): void => {
   database
     .prepare(
-      `INSERT INTO workspace_checkouts(
-        checkout_id, workspace_id, repository_id, role, location_id, path,
-        path_key, checkout_mode, branch, base_revision, head_revision, dirty,
+      `INSERT INTO checkout_folders(
+        checkout_folder_id, workspace_id, repository_id, role, location_id, path,
+        path_key, folder_mode, branch, base_revision, head_revision, dirty,
         ownership_kind, cleanup_policy, state, revision, created_at, updated_at
       ) VALUES (
         'checkout_live_node', 'workspace_live_node', 'repository_live_node',

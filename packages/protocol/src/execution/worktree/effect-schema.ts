@@ -7,7 +7,7 @@ import {
   recordedAtEffectSchema,
 } from "../../envelope/effect-schema.js";
 import {
-  workspaceCheckoutEffectSchema,
+  checkoutFolderEffectSchema,
   workspaceEffectSchema,
 } from "../../project-workspace/effect-schema.js";
 import {
@@ -86,7 +86,7 @@ export const executionWorktreeImportParametersEffectSchema = Schema.Struct({
 });
 
 const worktreeOperationCommonFields = {
-  checkoutId: protocolIdentifierEffectSchema,
+  checkoutFolderId: protocolIdentifierEffectSchema,
   commandId: protocolIdentifierEffectSchema,
   id: protocolIdentifierEffectSchema,
   kind: Schema.Literals(["create", "import", "remove"]),
@@ -140,7 +140,7 @@ export const executionWorktreeOperationEffectSchema = Schema.Union([
 ]);
 
 const worktreeMutationResultFields = {
-  checkout: workspaceCheckoutEffectSchema,
+  checkout: checkoutFolderEffectSchema,
   delivery: Schema.Literals(["duplicate", "new"]),
   operation: executionWorktreeOperationEffectSchema,
   receipt: commandReceiptEffectSchema,
@@ -156,7 +156,7 @@ type WorktreeMutationProjection = {
   };
   readonly method: string;
   readonly operation: {
-    readonly checkoutId: string;
+    readonly checkoutFolderId: string;
     readonly commandId: string;
     readonly kind: string;
     readonly repositoryId: string;
@@ -187,7 +187,7 @@ const worktreeMutationReceiptMatches = (
 ): boolean =>
   result.workspace.kind === "git-worktree" &&
   result.workspace.id === result.operation.workspaceId &&
-  result.checkout.id === result.operation.checkoutId &&
+  result.checkout.id === result.operation.checkoutFolderId &&
   result.checkout.mode === "git-worktree" &&
   result.checkout.repositoryId === result.operation.repositoryId &&
   result.checkout.workspaceId === result.workspace.id &&
@@ -233,7 +233,7 @@ export const executionWorktreeStatusParametersEffectSchema = Schema.Struct({
   workspaceId: protocolIdentifierEffectSchema,
 });
 export const executionWorktreeStatusResultEffectSchema = Schema.Struct({
-  checkout: workspaceCheckoutEffectSchema,
+  checkout: checkoutFolderEffectSchema,
   instance: Schema.optional(executionWorktreeInstanceEffectSchema),
   latestOperation: executionWorktreeOperationEffectSchema,
   method: Schema.Literal("execution.worktree.status"),
@@ -244,7 +244,7 @@ export const executionWorktreeStatusResultEffectSchema = Schema.Struct({
   Schema.makeFilter(
     (result) =>
       result.workspace.kind === "git-worktree" &&
-      result.checkout.id === result.latestOperation.checkoutId &&
+      result.checkout.id === result.latestOperation.checkoutFolderId &&
       result.checkout.mode === "git-worktree" &&
       result.checkout.repositoryId === result.latestOperation.repositoryId &&
       result.checkout.workspaceId === result.workspace.id &&
@@ -294,7 +294,7 @@ const removePlanEffectSchema = Schema.Struct({
   blockers: Schema.Array(executionWorktreeRemoveBlockerEffectSchema).check(
     Schema.isMaxLength(MAX_EXECUTION_WORKTREE_REMOVE_BLOCKERS),
   ),
-  checkoutId: protocolIdentifierEffectSchema,
+  checkoutFolderId: protocolIdentifierEffectSchema,
   checkoutRevision: revisionEffectSchema,
   digest: sha256DigestEffectSchema,
   eligible: Schema.Boolean,

@@ -145,7 +145,7 @@ describe("W2.5 local safe-point relocation storage", () => {
     const { session } = seedPlacedIdleSession(database);
     database
       .prepare(
-        "UPDATE workspace_checkouts SET dirty = 1 WHERE workspace_id = ?",
+        "UPDATE checkout_folders SET dirty = 1 WHERE workspace_id = ?",
       )
       .run("workspace_01");
     expect(
@@ -162,7 +162,7 @@ describe("W2.5 local safe-point relocation storage", () => {
     });
     database
       .prepare(
-        "UPDATE workspace_checkouts SET dirty = 0 WHERE workspace_id = ?",
+        "UPDATE checkout_folders SET dirty = 0 WHERE workspace_id = ?",
       )
       .run("workspace_01");
     const plan = planExecutionRelocation(database, {

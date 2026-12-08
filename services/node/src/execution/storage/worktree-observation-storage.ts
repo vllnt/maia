@@ -24,7 +24,7 @@ export type ImportedWorktreeIdentity = {
 
 export type ExecutionWorktreeStoredIdentity = ImportedWorktreeIdentity & {
   readonly baseRevision: string;
-  readonly checkoutId: string;
+  readonly checkoutFolderId: string;
   readonly instanceId: string;
   readonly lifecycleState:
     "missing" | "moved" | "ready" | "removed" | "removing";
@@ -40,7 +40,7 @@ export type ExecutionWorktreeObservation =
 const identityRowSchema = Schema.Struct({
   baseRevision: Schema.String,
   branch: Schema.String,
-  checkoutId: Schema.String,
+  checkoutFolderId: Schema.String,
   dirty: Schema.BigInt,
   gitCommonDevice: Schema.String,
   gitCommonDirectory: Schema.String,
@@ -78,7 +78,7 @@ const statementWithBigInts = (
 const readIdentity = (database: DatabaseSync, workspaceId: string) => {
   const row = statementWithBigInts(
     database,
-    `SELECT checkout_id AS checkoutId, workspace_id AS workspaceId,
+    `SELECT checkout_folder_id AS checkoutFolderId, workspace_id AS workspaceId,
      repository_id AS repositoryId, instance_id AS instanceId,
      root_path AS rootPath, root_device AS rootDevice, root_inode AS rootInode,
      git_directory AS gitDirectory,
@@ -108,7 +108,7 @@ const storedIdentity = (
 ): ExecutionWorktreeStoredIdentity => ({
   baseRevision: row.baseRevision,
   branch: row.branch,
-  checkoutId: row.checkoutId,
+  checkoutFolderId: row.checkoutFolderId,
   dirty: row.dirty === 1n,
   gitCommonDirectory: row.gitCommonDirectory,
   gitCommonDirectoryIdentity: storedDirectoryIdentity(
@@ -164,15 +164,15 @@ type ReadyObservationWrite = {
 const updateObservedCheckout = (input: ReadyObservationWrite): void => {
   input.database
     .prepare(
-      `UPDATE workspace_checkouts SET head_revision = ?, dirty = ?,
+      `UPDATE checkout_folders SET head_revision = ?, dirty = ?,
        revision = revision + 1, updated_at = ?
-       WHERE checkout_id = ? AND state = 'ready'`,
+       WHERE checkout_folder_id = ? AND state = 'ready'`,
     )
     .run(
       input.identity.headRevision,
       input.identity.dirty ? 1 : 0,
       input.recordedAt,
-      input.current.checkoutId,
+      input.current.checkoutFolderId,
     );
 };
 

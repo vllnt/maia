@@ -337,7 +337,7 @@ it.effect(
       expect(showProject(database, prepared.projectId).repositories).toEqual(
         [],
       );
-      ["repositories", "workspaces", "workspace_checkouts", "sessions"].forEach(
+      ["repositories", "workspaces", "checkout_folders", "sessions"].forEach(
         (table) => {
           expect(rows(database, table)).toEqual([]);
         },

@@ -19,10 +19,10 @@ import {
   REPOSITORY_SCHEMA_VERSION,
   repositorySchema,
   type Workspace,
-  WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
-  type WorkspaceCheckout,
-  workspaceCheckoutSchema,
+  type CheckoutFolder,
+  checkoutFolderSchema,
   type WorkspaceListParameters,
   workspaceListParametersSchema,
   type WorkspaceListResult,
@@ -58,11 +58,11 @@ import { insertContainer } from "./container-store.js";
 import { insertInitialWorkspaceContext } from "./context.js";
 
 const MAX_REPOSITORIES_PER_PROJECT = 64;
-const MAX_WORKSPACE_CHECKOUTS = 64;
+const MAX_CHECKOUT_FOLDERS = 64;
 
-const insertCanonicalCheckoutSql = `INSERT INTO workspace_checkouts(
-  checkout_id, workspace_id, repository_id, role, location_id, path,
-  path_key, checkout_mode, branch, base_revision, head_revision, dirty,
+const insertCanonicalCheckoutSql = `INSERT INTO checkout_folders(
+  checkout_folder_id, workspace_id, repository_id, role, location_id, path,
+  path_key, folder_mode, branch, base_revision, head_revision, dirty,
   ownership_kind, cleanup_policy, creation_receipt_id, state, revision,
   created_at, updated_at
 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
@@ -213,7 +213,7 @@ const toWorkspace = (row: unknown): Workspace => {
 
 const toCheckoutOwnership = (
   row: typeof checkoutRowSchema.Type,
-): WorkspaceCheckout["ownership"] => {
+): CheckoutFolder["ownership"] => {
   if (row.ownershipKind === "canonical") {
     return { cleanup: "never", kind: "canonical" };
   }
@@ -233,9 +233,9 @@ const toCheckoutOwnership = (
   };
 };
 
-const toCheckout = (row: unknown): WorkspaceCheckout => {
+const toCheckout = (row: unknown): CheckoutFolder => {
   const decoded = decodeCheckoutRow(row);
-  return workspaceCheckoutSchema.parse({
+  return checkoutFolderSchema.parse({
     baseRevision: decoded.baseRevision,
     branch: decoded.branch,
     createdAt: decoded.createdAt,
@@ -248,7 +248,7 @@ const toCheckout = (row: unknown): WorkspaceCheckout => {
     repositoryId: decoded.repositoryId,
     revision: decoded.revision.toString(),
     role: decoded.role,
-    schemaVersion: WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+    schemaVersion: CHECKOUT_FOLDER_SCHEMA_VERSION,
     state: decoded.state,
     updatedAt: decoded.updatedAt,
     workspaceId: decoded.workspaceId,
@@ -306,7 +306,7 @@ export const projectRegisterResultFromCommand = (
     () => {
       const payload = decodeRegisterPayload(JSON.parse(result.resultJson));
       return projectRegisterResultSchema.parse({
-        checkout: workspaceCheckoutSchema.parse(payload.checkout),
+        checkout: checkoutFolderSchema.parse(payload.checkout),
         delivery: result.duplicate ? "duplicate" : "new",
         method: "project.register",
         project: projectSchema.parse(payload.project),
@@ -326,7 +326,7 @@ export const workspaceAttachResultFromCommand = (
     () => {
       const payload = decodeAttachPayload(JSON.parse(result.resultJson));
       return workspaceRepositoryAttachResultSchema.parse({
-        checkout: workspaceCheckoutSchema.parse(payload.checkout),
+        checkout: checkoutFolderSchema.parse(payload.checkout),
         delivery: result.duplicate ? "duplicate" : "new",
         method: "workspace.repository.attach",
         receipt: commandReceiptFromPersisted(commandId, result),
@@ -337,7 +337,7 @@ export const workspaceAttachResultFromCommand = (
   );
 
 type ProjectGraph = {
-  readonly checkout: WorkspaceCheckout;
+  readonly checkout: CheckoutFolder;
   readonly project: Project;
   readonly repository: Repository;
   readonly workspace: Workspace;
@@ -448,7 +448,7 @@ const insertWorkspaceRow = (
 };
 
 const insertCanonicalCheckoutRow = (input: {
-  readonly checkout: WorkspaceCheckout;
+  readonly checkout: CheckoutFolder;
   readonly database: DatabaseSync;
   readonly inspected: InspectedRepository;
 }): void => {
@@ -564,8 +564,8 @@ const makeCanonicalCheckout = (input: {
   readonly recordedAt: string;
   readonly repository: Repository;
   readonly workspace: Workspace;
-}): WorkspaceCheckout =>
-  workspaceCheckoutSchema.parse({
+}): CheckoutFolder =>
+  checkoutFolderSchema.parse({
     baseRevision: input.inspected.headRevision,
     branch: input.inspected.branch,
     createdAt: input.recordedAt,
@@ -578,7 +578,7 @@ const makeCanonicalCheckout = (input: {
     repositoryId: input.repository.id,
     revision: "1",
     role: "primary",
-    schemaVersion: WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+    schemaVersion: CHECKOUT_FOLDER_SCHEMA_VERSION,
     state: "ready",
     updatedAt: input.recordedAt,
     workspaceId: input.workspace.id,
@@ -671,13 +671,13 @@ const workspaceSelect = `SELECT sequence, workspace_id AS id,
   project_id AS projectId, name, kind, state, revision,
   created_at AS createdAt, updated_at AS updatedAt FROM workspaces`;
 
-const checkoutSelect = `SELECT checkout_id AS id, workspace_id AS workspaceId,
+const checkoutSelect = `SELECT checkout_folder_id AS id, workspace_id AS workspaceId,
   repository_id AS repositoryId, role, location_id AS locationId, path,
-  checkout_mode AS mode,
+  folder_mode AS mode,
   branch, base_revision AS baseRevision, head_revision AS headRevision,
   dirty, ownership_kind AS ownershipKind, cleanup_policy AS cleanupPolicy,
   creation_receipt_id AS creationReceiptId, state, revision,
-  created_at AS createdAt, updated_at AS updatedAt FROM workspace_checkouts`;
+  created_at AS createdAt, updated_at AS updatedAt FROM checkout_folders`;
 
 /** The path key of every registered repository's root, as `repositoryPathKey` makes it. */
 export const listRepositoryRootKeys = (
@@ -787,8 +787,8 @@ export const showWorkspace = (
   const checkouts = statementWithBigInts(
     database,
     `${checkoutSelect} WHERE workspace_id = ? ORDER BY sequence LIMIT ?`,
-  ).all(workspaceId, MAX_WORKSPACE_CHECKOUTS + 1);
-  if (checkouts.length > MAX_WORKSPACE_CHECKOUTS) {
+  ).all(workspaceId, MAX_CHECKOUT_FOLDERS + 1);
+  if (checkouts.length > MAX_CHECKOUT_FOLDERS) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
       "The workspace checkout set exceeds its resource limit.",
@@ -802,7 +802,7 @@ export const showWorkspace = (
 };
 
 type AttachedRepositoryWrite = {
-  readonly checkout: WorkspaceCheckout;
+  readonly checkout: CheckoutFolder;
   readonly database: DatabaseSync;
   readonly inspected: InspectedRepository;
   readonly repository: Repository;
@@ -861,9 +861,9 @@ const insertImportedCheckoutRow = (input: AttachedRepositoryWrite): void => {
   const { checkout, database, inspected } = input;
   database
     .prepare(
-      `INSERT INTO workspace_checkouts(
-        checkout_id, workspace_id, repository_id, role, location_id, path,
-        path_key, checkout_mode, branch, base_revision, head_revision, dirty,
+      `INSERT INTO checkout_folders(
+        checkout_folder_id, workspace_id, repository_id, role, location_id, path,
+        path_key, folder_mode, branch, base_revision, head_revision, dirty,
         ownership_kind, cleanup_policy, creation_receipt_id, state, revision,
         created_at, updated_at
       ) VALUES (?, ?, ?, 'attached', ?, ?, ?, 'canonical', ?, ?, ?, ?,
@@ -951,8 +951,8 @@ const makeImportedCheckout = (input: {
   readonly recordedAt: string;
   readonly repository: Repository;
   readonly workspace: Workspace;
-}): WorkspaceCheckout =>
-  workspaceCheckoutSchema.parse({
+}): CheckoutFolder =>
+  checkoutFolderSchema.parse({
     baseRevision: input.inspected.headRevision,
     branch: input.inspected.branch,
     createdAt: input.recordedAt,
@@ -965,14 +965,14 @@ const makeImportedCheckout = (input: {
     repositoryId: input.repository.id,
     revision: "1",
     role: "attached",
-    schemaVersion: WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+    schemaVersion: CHECKOUT_FOLDER_SCHEMA_VERSION,
     state: "ready",
     updatedAt: input.recordedAt,
     workspaceId: input.workspace.id,
   });
 
 type AttachmentGraph = {
-  readonly checkout: WorkspaceCheckout;
+  readonly checkout: CheckoutFolder;
   readonly repository: Repository;
   readonly workspace: Workspace;
 };
@@ -1013,7 +1013,7 @@ const makeAttachmentCommand = (input: {
   aggregateType: "workspace",
   commandId: input.command.parameters.commandId,
   eventPayloadJson: JSON.stringify({
-    checkoutId: input.graph.checkout.id,
+    checkoutFolderId: input.graph.checkout.id,
     repositoryId: input.graph.repository.id,
     workspaceId: input.graph.workspace.id,
   }),

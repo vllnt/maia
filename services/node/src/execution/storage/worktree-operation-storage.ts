@@ -6,10 +6,10 @@ import {
   EXECUTION_SCHEMA_VERSION,
   LOCAL_HOST_PROVIDER_ID,
   type Workspace,
-  WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
-  type WorkspaceCheckout,
-  workspaceCheckoutSchema,
+  type CheckoutFolder,
+  checkoutFolderSchema,
   workspaceSchema,
 } from "@maiaos/protocol";
 import {
@@ -88,7 +88,7 @@ const statementWithBigInts = (
 };
 
 const operationRowSchema = Schema.Struct({
-  checkoutId: Schema.String,
+  checkoutFolderId: Schema.String,
   cleanup: Schema.String,
   commandId: Schema.String,
   failure: Schema.NullOr(Schema.String),
@@ -136,7 +136,7 @@ const decodeRepositoryAuthorityRow = Schema.decodeUnknownSync(
 const identityRowSchema = Schema.Struct({
   baseRevision: Schema.String,
   branch: Schema.String,
-  checkoutId: Schema.String,
+  checkoutFolderId: Schema.String,
   dirty: Schema.BigInt,
   gitCommonDevice: Schema.String,
   gitCommonDirectory: Schema.String,
@@ -160,14 +160,14 @@ const instanceRevisionRowSchema = Schema.Struct({ revision: Schema.BigInt });
 
 const operationSelect = `SELECT operation_id AS id, command_id AS commandId,
  operation_kind AS kind, workspace_id AS workspaceId,
- workspace_revision AS workspaceRevision, checkout_id AS checkoutId,
+ workspace_revision AS workspaceRevision, checkout_folder_id AS checkoutFolderId,
  repository_id AS repositoryId, instance_id AS instanceId, state,
  cleanup_state AS cleanup, failure_reason AS failure, revision
  FROM execution_worktree_operations`;
 
 const operationProjection = (row: typeof operationRowSchema.Type): unknown => {
   const common = {
-    checkoutId: row.checkoutId,
+    checkoutFolderId: row.checkoutFolderId,
     cleanup: row.cleanup,
     commandId: row.commandId,
     id: row.id,
@@ -400,7 +400,7 @@ const makeWorktreeWorkspace = (input: {
 type WorktreeCheckoutInput = {
   readonly baseRevision: string;
   readonly branch: string;
-  readonly checkoutId: string;
+  readonly checkoutFolderId: string;
   readonly creationReceiptId: string;
   readonly dirty: boolean;
   readonly headRevision: string;
@@ -422,21 +422,21 @@ const checkoutOwnership = (input: WorktreeCheckoutInput) =>
 
 const makeWorktreeCheckout = (
   input: WorktreeCheckoutInput,
-): WorkspaceCheckout =>
-  workspaceCheckoutSchema.parse({
+): CheckoutFolder =>
+  checkoutFolderSchema.parse({
     baseRevision: input.baseRevision,
     branch: input.branch,
     createdAt: input.recordedAt,
     dirty: input.dirty,
     headRevision: input.headRevision,
-    id: input.checkoutId,
+    id: input.checkoutFolderId,
     locationId: input.locationId,
     mode: "git-worktree",
     ownership: checkoutOwnership(input),
     repositoryId: input.repositoryId,
     revision: "1",
     role: "primary",
-    schemaVersion: WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+    schemaVersion: CHECKOUT_FOLDER_SCHEMA_VERSION,
     state: "provisioning",
     updatedAt: input.recordedAt,
     workspaceId: input.workspaceId,
@@ -463,7 +463,7 @@ const insertWorkspace = (
 };
 
 const checkoutInsertValues = (input: {
-  readonly checkout: WorkspaceCheckout;
+  readonly checkout: CheckoutFolder;
   readonly path: string;
 }) => {
   const ownership = input.checkout.ownership;
@@ -487,15 +487,15 @@ const checkoutInsertValues = (input: {
 };
 
 const insertCheckout = (input: {
-  readonly checkout: WorkspaceCheckout;
+  readonly checkout: CheckoutFolder;
   readonly database: DatabaseSync;
   readonly path: string;
 }): void => {
   input.database
     .prepare(
-      `INSERT INTO workspace_checkouts(
-        checkout_id, workspace_id, repository_id, role, location_id, path,
-        path_key, checkout_mode, branch, base_revision, head_revision, dirty,
+      `INSERT INTO checkout_folders(
+        checkout_folder_id, workspace_id, repository_id, role, location_id, path,
+        path_key, folder_mode, branch, base_revision, head_revision, dirty,
         ownership_kind, cleanup_policy, creation_receipt_id, state, revision,
         created_at, updated_at
       ) VALUES (?, ?, ?, 'primary', ?, ?, ?, 'git-worktree', ?, ?, ?, ?,
@@ -521,7 +521,7 @@ const insertWorktreeBinding = (
 type PreparedWorktreeWrite = {
   readonly baseRevision: string;
   readonly branch: string;
-  readonly checkoutId: string;
+  readonly checkoutFolderId: string;
   readonly commandId: string;
   readonly database: DatabaseSync;
   readonly dirty: boolean;
@@ -549,7 +549,7 @@ const preparedOperationValues = (input: PreparedWorktreeWrite) =>
     input.kind,
     input.workspaceId,
     BigInt(input.workspaceRevision),
-    input.checkoutId,
+    input.checkoutFolderId,
     input.repositoryId,
     input.projectId,
     input.path,
@@ -569,7 +569,7 @@ const insertPreparedOperation = (input: PreparedWorktreeWrite): void => {
     .prepare(
       `INSERT INTO execution_worktree_operations(
         operation_id, command_id, operation_kind, workspace_id,
-        workspace_revision, checkout_id, repository_id, instance_id,
+        workspace_revision, checkout_folder_id, repository_id, instance_id,
         project_id, planned_path, planned_path_key, branch, base_revision,
         ownership_kind, expected_git_common_directory,
         expected_git_common_device, expected_git_common_inode, state,
@@ -657,7 +657,7 @@ type PrepareMutationInput = {
 };
 
 type PreparedIds = {
-  readonly checkoutId: string;
+  readonly checkoutFolderId: string;
   readonly locationId: string;
   readonly operationId: string;
   readonly workspaceId: string;
@@ -703,7 +703,7 @@ const prepareWorktreeMutation = (
   input: PrepareMutationInput,
 ): ExecutionWorktreeCreateResult | ExecutionWorktreeImportResult => {
   const ids = {
-    checkoutId: newId("checkout"),
+    checkoutFolderId: newId("checkout"),
     locationId: newId("location"),
     operationId: newId("operation"),
     workspaceId: input.workspaceId ?? newId("workspace"),
@@ -1144,7 +1144,7 @@ const insertInstanceRow = (
   input.database
     .prepare(
       `INSERT INTO execution_instances(
-        instance_id, workspace_id, checkout_id, root_path, profile_id,
+        instance_id, workspace_id, checkout_folder_id, root_path, profile_id,
         provider_id, state, unavailable_reason, revision, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, 'folder-bound',
         'registered_workspace_folder', 1, ?, ?)`,
@@ -1152,7 +1152,7 @@ const insertInstanceRow = (
     .run(
       instanceId,
       input.current.workspaceId,
-      input.current.checkoutId,
+      input.current.checkoutFolderId,
       input.identity.rootPath,
       LOCAL_WORKTREE_PROFILE_ID,
       LOCAL_HOST_PROVIDER_ID,
@@ -1166,7 +1166,7 @@ const identityInsertValues = (
   instanceId: string,
 ) =>
   [
-    input.current.checkoutId,
+    input.current.checkoutFolderId,
     input.current.workspaceId,
     input.current.repositoryId,
     instanceId,
@@ -1198,7 +1198,7 @@ const insertIdentityRow = (
   input.database
     .prepare(
       `INSERT INTO execution_worktree_identities(
-        checkout_id, workspace_id, repository_id, instance_id, root_path,
+        checkout_folder_id, workspace_id, repository_id, instance_id, root_path,
         root_path_key, root_device, root_inode, git_directory,
         git_directory_key, git_directory_device, git_directory_inode,
         git_common_directory, git_common_device, git_common_inode, branch,
@@ -1232,16 +1232,16 @@ const updateCheckoutAfterSuccess = (input: {
 }): void => {
   const result = input.database
     .prepare(
-      `UPDATE workspace_checkouts SET branch = ?, head_revision = ?, dirty = ?,
+      `UPDATE checkout_folders SET branch = ?, head_revision = ?, dirty = ?,
        state = 'ready', revision = revision + 1, updated_at = ?
-       WHERE checkout_id = ? AND state = 'provisioning'`,
+       WHERE checkout_folder_id = ? AND state = 'provisioning'`,
     )
     .run(
       input.identity.branch,
       input.identity.headRevision,
       input.identity.dirty ? 1 : 0,
       input.recordedAt,
-      input.current.checkoutId,
+      input.current.checkoutFolderId,
     );
   if (result.changes !== 1) {
     throw makeNodeRuntimeError(
@@ -1348,11 +1348,11 @@ const failCreateOrImport = (input: CreateOrImportSettlementWrite): void => {
     .run(input.current.workspaceId);
   input.database
     .prepare(
-      `UPDATE workspace_checkouts SET state = 'failed',
+      `UPDATE checkout_folders SET state = 'failed',
        revision = revision + 1, updated_at = ?
-       WHERE checkout_id = ? AND state = 'provisioning'`,
+       WHERE checkout_folder_id = ? AND state = 'provisioning'`,
     )
-    .run(input.recordedAt, input.current.checkoutId);
+    .run(input.recordedAt, input.current.checkoutFolderId);
 };
 
 const settleCreateOrImport = (input: CreateOrImportSettlementWrite): void => {
@@ -1382,11 +1382,11 @@ const restoreFailedRemoval = (input: WorktreeSettlementWrite): void => {
     .run(input.current.workspaceId);
   input.database
     .prepare(
-      `UPDATE workspace_checkouts SET state = 'ready',
+      `UPDATE checkout_folders SET state = 'ready',
        revision = revision + 1, updated_at = ?
-       WHERE checkout_id = ? AND state = 'removing'`,
+       WHERE checkout_folder_id = ? AND state = 'removing'`,
     )
-    .run(input.recordedAt, input.current.checkoutId);
+    .run(input.recordedAt, input.current.checkoutFolderId);
   input.database
     .prepare(
       `UPDATE execution_worktree_identities SET lifecycle_state = 'ready',
@@ -1458,7 +1458,7 @@ export const settleExecutionWorktreeOperation = (
 const readIdentity = (database: DatabaseSync, workspaceId: string) => {
   const row = statementWithBigInts(
     database,
-    `SELECT checkout_id AS checkoutId, workspace_id AS workspaceId,
+    `SELECT checkout_folder_id AS checkoutFolderId, workspace_id AS workspaceId,
      repository_id AS repositoryId, instance_id AS instanceId,
      root_path AS rootPath, root_device AS rootDevice, root_inode AS rootInode,
      git_directory AS gitDirectory,
@@ -1527,7 +1527,7 @@ const removalPlanValue = (
   const blockers = removeBlockers(database, identity);
   const material = {
     blockers,
-    checkoutId: checkout.id,
+    checkoutFolderId: checkout.id,
     checkoutRevision: checkout.revision,
     instanceId: instance.id,
     instanceRevision: instance.revision,
@@ -1616,7 +1616,7 @@ const removalCommand = (
 });
 
 const markRemovalRows = (input: {
-  readonly checkoutId: string;
+  readonly checkoutFolderId: string;
   readonly database: DatabaseSync;
   readonly parameters: ExecutionWorktreeRemoveApplyParameters;
   readonly receiptRevision: string;
@@ -1635,11 +1635,11 @@ const markRemovalRows = (input: {
     );
   input.database
     .prepare(
-      `UPDATE workspace_checkouts SET state = 'removing',
+      `UPDATE checkout_folders SET state = 'removing',
        revision = revision + 1, updated_at = ?
-       WHERE checkout_id = ? AND state = 'ready'`,
+       WHERE checkout_folder_id = ? AND state = 'ready'`,
     )
-    .run(input.recordedAt, input.checkoutId);
+    .run(input.recordedAt, input.checkoutFolderId);
 };
 
 const markRemovalIdentity = (input: {
@@ -1669,7 +1669,7 @@ const removeOperationValues = (input: {
     input.parameters.commandId,
     input.parameters.workspaceId,
     BigInt(input.receiptRevision),
-    input.identity.checkoutId,
+    input.identity.checkoutFolderId,
     input.identity.repositoryId,
     input.identity.instanceId,
     input.projectId,
@@ -1699,7 +1699,7 @@ const insertRemoveOperation = (input: {
     .prepare(
       `INSERT INTO execution_worktree_operations(
         operation_id, command_id, operation_kind, workspace_id,
-        workspace_revision, checkout_id, repository_id, instance_id,
+        workspace_revision, checkout_folder_id, repository_id, instance_id,
         project_id, planned_path, planned_path_key, branch, base_revision,
         ownership_kind, expected_git_common_directory,
         expected_git_common_device, expected_git_common_inode, state,
@@ -1718,7 +1718,7 @@ const prepareRemovalMutation = (input: {
   readonly receiptRevision: string;
   readonly recordedAt: string;
 }): void => {
-  markRemovalRows({ ...input, checkoutId: input.identity.checkoutId });
+  markRemovalRows({ ...input, checkoutFolderId: input.identity.checkoutFolderId });
   markRemovalIdentity({
     database: input.database,
     recordedAt: input.recordedAt,

@@ -35,7 +35,7 @@ import {
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
-  WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
@@ -185,7 +185,7 @@ export const workspaceContextEffectSchema =
     }),
   );
 
-export const workspaceCheckoutEffectSchema = Schema.Struct({
+export const checkoutFolderEffectSchema = Schema.Struct({
   baseRevision: gitRevisionEffectSchema,
   branch: gitBranchEffectSchema,
   createdAt: recordedAtEffectSchema,
@@ -212,7 +212,7 @@ export const workspaceCheckoutEffectSchema = Schema.Struct({
   repositoryId: protocolIdentifierEffectSchema,
   revision: persistedRevisionEffectSchema,
   role: Schema.Literals(["primary", "attached"]),
-  schemaVersion: Schema.Literal(WORKSPACE_CHECKOUT_SCHEMA_VERSION),
+  schemaVersion: Schema.Literal(CHECKOUT_FOLDER_SCHEMA_VERSION),
   state: Schema.Literals(["provisioning", "ready", "removing", "failed"]),
   updatedAt: recordedAtEffectSchema,
   workspaceId: protocolIdentifierEffectSchema,
@@ -537,7 +537,7 @@ export const workspaceRepositoryAttachParametersEffectSchema = Schema.Struct({
 });
 
 export const projectRegisterResultEffectSchema = Schema.Struct({
-  checkout: workspaceCheckoutEffectSchema,
+  checkout: checkoutFolderEffectSchema,
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("project.register"),
   project: projectEffectSchema,
@@ -605,7 +605,7 @@ export const workspaceListResultEffectSchema = Schema.Struct({
 });
 
 export const workspaceShowResultEffectSchema = Schema.Struct({
-  checkouts: Schema.Array(workspaceCheckoutEffectSchema).check(
+  checkouts: Schema.Array(checkoutFolderEffectSchema).check(
     Schema.isMaxLength(MAX_PAGE_SIZE),
   ),
   method: Schema.Literal("workspace.show"),
@@ -703,7 +703,7 @@ export const workspaceContextShowResultEffectSchema =
   );
 
 export const workspaceRepositoryAttachResultEffectSchema = Schema.Struct({
-  checkout: workspaceCheckoutEffectSchema,
+  checkout: checkoutFolderEffectSchema,
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("workspace.repository.attach"),
   receipt: commandReceiptEffectSchema,

@@ -87,12 +87,12 @@ const readPrimaryWorkingDirectory = (
   decodePrimaryCheckout(
     statementWithBigInts(
       database,
-      `SELECT workspace_checkouts.path AS path, workspaces.revision AS revision
-         FROM workspaces JOIN workspace_checkouts
-           ON workspace_checkouts.workspace_id = workspaces.workspace_id
+      `SELECT checkout_folders.path AS path, workspaces.revision AS revision
+         FROM workspaces JOIN checkout_folders
+           ON checkout_folders.workspace_id = workspaces.workspace_id
          WHERE workspaces.workspace_id = ? AND workspaces.state = 'ready'
-           AND workspace_checkouts.role = 'primary'
-           AND workspace_checkouts.state = 'ready'`,
+           AND checkout_folders.role = 'primary'
+           AND checkout_folders.state = 'ready'`,
     ).get(session.workspaceId),
     session.workspaceRevision,
   );

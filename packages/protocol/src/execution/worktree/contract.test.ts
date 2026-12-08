@@ -52,7 +52,7 @@ const checkout = {
   workspaceId: workspace.id,
 } as const;
 const operation = {
-  checkoutId: checkout.id,
+  checkoutFolderId: checkout.id,
   cleanup: "pending",
   commandId: "command_worktree_create_01",
   id: "operation_worktree_create_01",
@@ -242,7 +242,7 @@ describe("execution worktree candidate contract", () => {
       method: "execution.worktree.remove.plan",
       plan: {
         blockers: [],
-        checkoutId: checkout.id,
+        checkoutFolderId: checkout.id,
         checkoutRevision: "1",
         digest: `sha256:${"b".repeat(64)}`,
         eligible: true,

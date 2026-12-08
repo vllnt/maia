@@ -320,13 +320,13 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   JOIN sessions ON sessions.session_id = activation.session_id
   LEFT JOIN session_executor_bindings AS binding
     ON binding.session_id = activation.session_id
-  JOIN workspace_checkouts ON
-    workspace_checkouts.workspace_id = sessions.workspace_id AND
-    workspace_checkouts.role = 'primary'
+  JOIN checkout_folders ON
+    checkout_folders.workspace_id = sessions.workspace_id AND
+    checkout_folders.role = 'primary'
   JOIN repositories ON
-    repositories.repository_id = workspace_checkouts.repository_id
+    repositories.repository_id = checkout_folders.repository_id
   LEFT JOIN execution_worktree_identities AS worktree_identity ON
-    worktree_identity.checkout_id = workspace_checkouts.checkout_id AND
+    worktree_identity.checkout_folder_id = checkout_folders.checkout_folder_id AND
     worktree_identity.lifecycle_state = 'ready'`;
 
 const instructionRowSchema = Schema.Struct({ instruction: Schema.String });

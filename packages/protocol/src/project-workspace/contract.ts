@@ -51,7 +51,7 @@ import {
   projectShowParametersEffectSchema,
   projectShowResultEffectSchema,
   repositoryEffectSchema,
-  workspaceCheckoutEffectSchema,
+  checkoutFolderEffectSchema,
   workspaceContextEffectSchema,
   workspaceContextShowParametersEffectSchema,
   workspaceContextShowResultEffectSchema,
@@ -155,11 +155,11 @@ export type Repository = InferRuntimeSchema<typeof repositorySchema>;
 export const workspaceSchema = makeEffectRuntimeSchema(workspaceEffectSchema);
 export type Workspace = InferRuntimeSchema<typeof workspaceSchema>;
 
-export const workspaceCheckoutSchema = makeEffectRuntimeSchema(
-  workspaceCheckoutEffectSchema,
+export const checkoutFolderSchema = makeEffectRuntimeSchema(
+  checkoutFolderEffectSchema,
 );
-export type WorkspaceCheckout = InferRuntimeSchema<
-  typeof workspaceCheckoutSchema
+export type CheckoutFolder = InferRuntimeSchema<
+  typeof checkoutFolderSchema
 >;
 
 export const workspaceMembershipSchema = makeEffectRuntimeSchema(
@@ -687,7 +687,7 @@ export {
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
-  WORKSPACE_CHECKOUT_SCHEMA_VERSION,
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
