@@ -42,7 +42,7 @@ maia session browser close session_0123
 
 Every request the browser makes goes through the Node's network gate, including redirects, images, scripts, WebSockets and the requests an action such as a click starts. The gate is the only network authority, whichever driver acts on the page. The gate resolves each host itself, checks every address it resolves to, and connects to the address it checked, so a name cannot switch to another address in between.
 
-By default a Session's browser reaches **public** addresses only. Loopback, private, link-local, carrier-grade NAT and other special ranges are refused, as is a redirect to one: the request fails with `browser_navigation_blocked`. `file:`, `data:`, `javascript:` and every scheme but `http` and `https` are refused before the browser sees them, and so is a URL with a user name or password.
+By default a Session's browser reaches **public** addresses only. Loopback, private, link-local, carrier-grade NAT and other special ranges are refused, whether written as IPv4 or carried inside an IPv6 address, as is a redirect to one. The browser applies the same address classes as webhook delivery: the request fails with `browser_navigation_blocked`. `file:`, `data:`, `javascript:` and every scheme but `http` and `https` are refused before the browser sees them, and so is a URL with a user name or password.
 
 To let a Project's Sessions reach local development servers, set its guard to `private`. A person confirms the change; an agent cannot make it:
 
