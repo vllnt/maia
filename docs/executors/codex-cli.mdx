@@ -21,6 +21,10 @@ The executor declares a native `steer`: the Node hands the new input to the runn
 
 Native commands: `/review` runs as a review of the uncommitted changes, or of the instructions its arguments give; `/cd`, `/logout`, `/mcp` and `/permissions` are refused, from Codex 0.153.0 on. See [Send a Session a native command](../getting-started/session-commands.mdx).
 
+## When it refuses to start
+
+When Codex rejects the Session's start, the Session's error keeps a short copy of what Codex said: control characters removed, home folders shown as `~`, values of `NAME=value` pairs, tokens, keys and long opaque strings replaced with `[redacted]`, and at most 240 characters. The Node's log keeps the same copy. A sandbox failure points at `maia status`, which shows whether the host gives Codex `bwrap` and user namespaces; any other reason points at `maia doctor`.
+
 ## Where it is registered
 
 - Adapter: [`services/node/src/harness/codex`](https://github.com/vllnt/maia/tree/main/services/node/src/harness/codex).

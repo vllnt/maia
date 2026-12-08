@@ -1836,25 +1836,28 @@ const replaceMaps = (_key: string, value: unknown): unknown =>
   value instanceof Map ? Object.fromEntries(value) : value;
 
 describe("Codex rejecting a request", () => {
-  it("logs the cause class but no vendor text and stores a Maia-written failure that names the sandbox helper", async () => {
+  it("logs the cause class and a redacted excerpt and stores a failure that names the sandbox helper and quotes the excerpt", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-sandbox",
     );
     expect(rejections).toBe(1);
-    expect(failureDetailOf(error)).toEqual({
-      code: "codex_thread_start_rejected",
-      message:
-        "Codex rejected thread/start. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.",
-    });
+    const failure = failureDetailOf(error);
+    expect(failure?.code).toBe("codex_thread_start_rejected");
+    expect(failure?.message).toMatch(
+      /^Codex rejected thread\/start: its sandbox helper failed \('maia status' checks the host\)\. It said: "fs sandbox helper failed: bwrap: Failed to make \/ slave: Operation not permitted \(execvp of codex failed\) api_key=\[redacted\] Authorization: \[redacted\]/u,
+    );
     expect(logged).toContain("maia.node.codex_request_rejected");
     expect(logged).toContain('"method":"thread/start"');
     expect(logged).toContain('"vendorCode":"-32603"');
     expect(logged).toContain('"cause":"sandbox_helper"');
     expect(logged).toContain('"vendorMessageLength":177');
-    expect(logged).not.toMatch(/bwrap|sk-|abcdef0123|abc\.def|\\u001b|\\n/u);
+    expect(logged).toContain("bwrap: Failed to make / slave");
+    [logged, JSON.stringify(failure)].forEach((written) => {
+      expect(written).not.toMatch(/sk-|abcdef0123|abc\.def|\\u001b|\[31m|\\n/u);
+    });
   });
 
-  it("points an unrecognised rejection of a resume to maia doctor and logs none of its text", async () => {
+  it("points an unrecognised rejection of a resume to maia doctor and keeps only a redacted excerpt", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-other",
       {
@@ -1867,11 +1870,11 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_resume_rejected",
       message:
-        "Codex rejected thread/resume for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
+        "Codex rejected thread/resume ('maia doctor' checks its account, executable and worker). It said: \"unexpected failure with [redacted] and [redacted]\"",
     });
     expect(logged).toContain('"cause":"unrecognised"');
     expect(logged).toContain('"vendorMessageLength":3042');
-    expect(logged).not.toMatch(/unexpected|sk-test|sk-data|x{40}|\\u0007/u);
+    expect(logged).not.toMatch(/sk-test|sk-data|x{40}|\\u0007/u);
   });
 
   it("does the same for a turn Codex refuses to start", async () => {
@@ -1888,10 +1891,10 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_turn_start_rejected",
       message:
-        "Codex rejected turn/start for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
+        "Codex rejected turn/start ('maia doctor' checks its account, executable and worker). It said: \"turn refused with [redacted]\"",
     });
     expect(logged).toContain('"vendorCode":"-32600"');
-    expect(logged).not.toMatch(/refused|sk-turn/u);
+    expect(logged).not.toMatch(/sk-turn/u);
     expect(rejections).toBe(1);
   });
 });
