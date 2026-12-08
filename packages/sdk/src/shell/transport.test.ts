@@ -6,6 +6,7 @@ import { Deferred, Effect } from "effect";
 
 import { createLocalNodeClient } from "../client/index.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
+import { statusResponse } from "../testing/node-status.js";
 
 import {
   createShellTransport,
@@ -62,6 +63,54 @@ const answered = response(ENVELOPE.messageId, {
   result: { accepted: true },
 });
 
+const legacyStatusError = {
+  kind: "response",
+  messageId: "response_shell",
+  payload: {
+    error: {
+      code: "frame_invalid",
+      message: "The Node API request does not match the protocol schema.",
+      retryable: false,
+    },
+    ok: false,
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+};
+
+void test("detailed status falls back after older native bridges refuse the option", async (t) => {
+  await t.test("native frame rejection", async () => {
+    await verifyLegacyStatus(() => refusal("request_denied"));
+  });
+  await t.test("forwarded uncorrelated frame rejection", async () => {
+    await verifyLegacyStatus(() => Promise.resolve(legacyStatusError));
+  });
+});
+
+const verifyLegacyStatus = async (rejectDetailed: () => Promise<unknown>) => {
+  let requests = 0;
+  const legacy = statusResponse(ENVELOPE.messageId);
+  const { calls, invoke } = standIn(() =>
+    requests++ === 0 ? rejectDetailed() : Promise.resolve(legacy),
+  );
+  const client = createLocalNodeClient(
+    createShellTransport(invoke, { newId: numbered() }),
+  );
+  assert.deepEqual(
+    await client.status({ hostHealth: true, messageId: ENVELOPE.messageId }),
+    legacy.payload.result,
+  );
+  assert.deepEqual(
+    calls.map(({ parameters }) => parameters.envelope),
+    [
+      {
+        ...ENVELOPE,
+        payload: { method: "node.status", parameters: { hostHealth: true } },
+      },
+      ENVELOPE,
+    ],
+  );
+};
+
 /** The error a request rejected with. */
 const failure = async (request: Promise<unknown>): Promise<MaiaClientError> => {
   const error: unknown = await request.then(
@@ -71,6 +120,20 @@ const failure = async (request: Promise<unknown>): Promise<MaiaClientError> => {
   assert.ok(error instanceof MaiaClientError, String(error));
   return error;
 };
+
+void test("detailed status never falls back after a mismatched response", async () => {
+  const { calls, invoke } = standIn(() =>
+    Promise.resolve(statusResponse("request_unrelated", true)),
+  );
+  const client = createLocalNodeClient(
+    createShellTransport(invoke, { newId: numbered() }),
+  );
+  const error = await failure(
+    client.status({ hostHealth: true, messageId: ENVELOPE.messageId }),
+  );
+  assert.equal(error.code, "outcome_unknown");
+  assert.equal(calls.length, 1);
+});
 
 void test("a request goes to node_request with the shell's deadline, the host's ID and no target, and its answer comes back", async () => {
   const { calls, invoke } = standIn(() => Promise.resolve(answered));

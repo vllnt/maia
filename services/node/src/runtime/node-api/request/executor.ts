@@ -57,7 +57,9 @@ export type NodeRequestExecutorInput = {
     invocationCredential?: Uint8Array,
   ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
   readonly localCredential: string;
-  readonly status: () => Effect.Effect<LocalNodeStatusResult>;
+  readonly status: (
+    hostHealthDetail?: "pressure" | true,
+  ) => Effect.Effect<LocalNodeStatusResult>;
 };
 
 export type LocalNodeRequestOutcome = {
@@ -184,8 +186,9 @@ export const statusResponse = Effect.fn("LocalServer.statusResponse")(
   function* (
     input: Pick<NodeRequestExecutorInput, "status">,
     correlationId: string,
+    hostHealthDetail?: "pressure" | true,
   ): Effect.fn.Return<LocalNodeResponseEnvelope> {
-    const status = yield* input.status();
+    const status = yield* input.status(hostHealthDetail);
     const parsed = localNodeResponseEnvelopeSchema.safeParse({
       ...responseMetadata(correlationId),
       payload: { ok: true, result: status },
@@ -357,29 +360,32 @@ const acceptsRequestOnChannel = (
 ): boolean =>
   channel === "ordinary" || localNodeRequestChannel(request) === "control";
 
-const authenticatedStatusOutcome = (
-  input: NodeRequestExecutorInput,
+export const authenticatedStatusOutcome = (
+  input: Pick<NodeRequestExecutorInput, "status">,
   correlationId: string,
+  payload: LocalNodeRequestPayload,
 ): Effect.Effect<LocalNodeRequestOutcome> =>
-  statusResponse(input, correlationId).pipe(
-    Effect.map((response) => ({ response, stop: false })),
-  );
+  statusResponse(
+    input,
+    correlationId,
+    payload.method === "node.status"
+      ? payload.parameters.hostHealth
+      : undefined,
+  ).pipe(Effect.map((response) => ({ response, stop: false })));
 
 const executeAuthenticatedRequest = (
   context: AuthenticatedRequestContext,
   invocationCredential?: Uint8Array,
 ): Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError> => {
   const { admission, channel, input, request } = context;
-  const correlationId = request.messageId;
-  if (
-    !acceptsInvocationCredential(invocationCredential, request.payload.method)
-  )
+  const { messageId: correlationId, payload } = request;
+  if (!acceptsInvocationCredential(invocationCredential, payload.method))
     return Effect.succeed(authenticationFailure(correlationId));
-  if (!acceptsRequestOnChannel(channel, request.payload))
+  if (!acceptsRequestOnChannel(channel, payload))
     return Effect.succeed(misdirectedRequest(correlationId));
-  if (request.payload.method === "node.status")
-    return authenticatedStatusOutcome(input, correlationId);
-  if (request.payload.method === "node.shutdown")
+  if (payload.method === "node.status")
+    return authenticatedStatusOutcome(input, correlationId, payload);
+  if (payload.method === "node.shutdown")
     return Effect.succeed({
       response: shutdownResponse(correlationId),
       stop: true,
@@ -389,7 +395,7 @@ const executeAuthenticatedRequest = (
     correlationId,
     input,
     ...(invocationCredential === undefined ? {} : { invocationCredential }),
-    request: request.payload,
+    request: payload,
   });
 };
 

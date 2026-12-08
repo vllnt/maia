@@ -29,7 +29,6 @@ const BASELINE: ReadonlyMap<string, number> = new Map([
   ["preview-shell/conversation/goal-bar/goal-mark.tsx", 5],
   ["preview-shell/conversation/marks/machine-dot.tsx", 2],
   ["preview-shell/conversation/picker/picker.tsx", 3],
-  ["preview-shell/conversation/picker/trigger.tsx", 2],
   ["preview-shell/conversation/read-notice.tsx", 1],
   ["preview-shell/conversation/transcript/messages.tsx", 1],
   ["preview-shell/conversation/transcript/notice.tsx", 2],
@@ -54,7 +53,6 @@ const BASELINE: ReadonlyMap<string, number> = new Map([
   ["preview-shell/review/badge.tsx", 5],
   ["preview-shell/review/chips.tsx", 2],
   ["preview-shell/review/pull-request-pane.tsx", 1],
-  ["preview-shell/sessions-panel/group-section.tsx", 3],
   ["preview-shell/sessions-panel/inline-answer.tsx", 1],
   ["preview-shell/sessions-panel/sessions-groups.tsx", 3],
   ["preview-shell/settings/access/members/invite.tsx", 1],
@@ -65,6 +63,8 @@ const BASELINE: ReadonlyMap<string, number> = new Map([
   ["preview-shell/topbar/topbar.tsx", 2],
   ["preview-shell/topbar/workspaces.tsx", 1],
   ["preview-shell/workspace-home/group-list.tsx", 3],
+  // The shared list group heading, moved from the Sessions panel.
+  ["rows/list-row.tsx", 3],
   ["sidebar/projects-section.tsx", 2],
 ]);
 

@@ -45,9 +45,12 @@ const FIELD_NAMES: Readonly<Record<string, string>> = {
 /** The picker's chords, from its own key map. */
 const pickerGroupOf = (): ShortcutGroup => ({
   id: "picker",
-  note: "In the message box and on the picker. Alt+Shift with the letter steps back, and it reaches the field where the browser keeps Alt with that letter for its own menu: Alt+E and Alt+H in Firefox on Windows and Linux, Alt+E in Chrome on Windows.",
-  shortcuts: FIELD_CHORDS.map(({ field, letter }) => ({
-    action: `Step the ${FIELD_NAMES[field] ?? field}`,
+  note: "In the message box and on the picker. Alt+M and Alt+E open the picker at the model or effort column; in it, Mod+1 to 9 picks a model, the arrows and Tab move and Esc closes. Alt+Shift with a stepping letter steps back, and it reaches the field where the browser keeps Alt with that letter for its own menu: Alt+E and Alt+H in Firefox on Windows and Linux, Alt+E in Chrome on Windows.",
+  shortcuts: FIELD_CHORDS.map(({ field, letter, opens }) => ({
+    action:
+      opens === true
+        ? `Open the picker at the ${FIELD_NAMES[field] ?? field}`
+        : `Step the ${FIELD_NAMES[field] ?? field}`,
     keys: [`Alt+${letter}`, `Alt+Shift+${letter}`],
   })),
   title: "Session picker",

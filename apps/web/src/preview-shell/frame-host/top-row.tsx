@@ -22,6 +22,15 @@ import { type InboxItem, inboxItemsOf, inboxPath } from "../inbox";
 import { useHistorySteps, useNavigate } from "../navigation";
 import { principalOf, type Roster, rosterOf } from "../people";
 import { newRoutinePathOf } from "../routines";
+import { relativeText } from "../settings";
+import {
+  type FleetHealth,
+  healthTransitionId,
+  healthTransitionTitle,
+  MACHINES_HREF,
+  pressureResources,
+  useFleetHealth,
+} from "../settings/machines";
 import {
   type CommandId,
   isCommandId,
@@ -158,13 +167,48 @@ const runCommand = (id: CommandId, parts: CommandParts) => {
 export const bellRowsOf = (
   workspaceId: string,
   items: readonly InboxItem[],
-  roster: Roster = rosterOf(workspaceId),
-) =>
-  notificationsOf(items, {
+  {
+    fleet,
+    roster = rosterOf(workspaceId),
+  }: {
+    readonly fleet?: FleetHealth | undefined;
+    readonly roster?: Roster;
+  } = {},
+): TopBarData["notifications"] => {
+  const now = new Date(fleet?.now ?? 0).toISOString();
+  const inbox = notificationsOf(items, {
     href: inboxPath(workspaceId),
     nameOf: (actorId) => principalOf(roster, actorId)?.name ?? actorId,
-    now: new Date(0).toISOString(),
+    now,
   });
+  if (fleet === undefined || fleet.transitions.length === 0) return inbox;
+  const dates = new Map(items.map(({ at, id }) => [id, Date.parse(at)]));
+  const health = fleet.transitions.map((transition) => ({
+    at: transition.at,
+    row: {
+      ...(transition.pressure === undefined
+        ? {}
+        : { detail: pressureResources(transition.pressure) }),
+      href: MACHINES_HREF,
+      id: healthTransitionId(transition),
+      kind:
+        transition.pressure === undefined
+          ? ("finished" as const)
+          : ("failure" as const),
+      read: false,
+      title: healthTransitionTitle(transition),
+      when:
+        relativeText(new Date(transition.at).toISOString(), fleet.now) ??
+        "Just now",
+    },
+  }));
+  return [
+    ...inbox.map((row) => ({ at: dates.get(row.id) ?? 0, row })),
+    ...health,
+  ]
+    .toSorted((left, right) => right.at - left.at)
+    .map(({ row }) => row);
+};
 
 /** How the Node's link stands: whether the page checks its sign-in again, and whether the Node's last read failed after it answered. */
 type Link = { readonly reconnecting: boolean; readonly unreachable: boolean };
@@ -252,6 +296,8 @@ export const TopRow = ({
   const unconfirmed = useShellUnconfirmedSignOut();
   const channel = useShellChannel();
   const checkout = useShellCheckout();
+  const fleet = useFleetHealth();
+  const workspaceId = workspaceIdOf(store.route, store.data);
   return (
     <TopBar
       data={{
@@ -260,8 +306,9 @@ export const TopRow = ({
         ...(channel === "dev" && checkout !== undefined ? { checkout } : {}),
         ...(unconfirmed ? { revocation: "unconfirmed" } : {}),
         notifications: bellRowsOf(
-          workspaceIdOf(store.route, store.data),
-          inboxItemsOf(store.data, workspaceIdOf(store.route, store.data)),
+          workspaceId,
+          inboxItemsOf(store.data, workspaceId),
+          { fleet },
         ),
         usage: store.data.usage,
       }}

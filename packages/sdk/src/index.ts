@@ -1077,6 +1077,24 @@ export {
   type TeamWorkspaceClient,
 } from "./team-workspace/index.js";
 export {
+  type Trigger,
+  type TriggerCancelParameters,
+  triggerCancelParametersSchema,
+  type TriggerCancelResult,
+  type TriggerClient,
+  type TriggerCreateParameters,
+  triggerCreateParametersSchema,
+  type TriggerCreateResult,
+  type TriggerFire,
+  type TriggerListParameters,
+  triggerListParametersSchema,
+  type TriggerListResult,
+  type TriggerShowParameters,
+  triggerShowParametersSchema,
+  type TriggerShowResult,
+  type TriggerState,
+} from "./trigger/index.js";
+export {
   makeWebhooksClient,
   MAX_WEBHOOK_PAGE_SIZE,
   MAX_WEBHOOKS,

@@ -194,6 +194,10 @@ const TONE_BORDER: Readonly<Record<StatusTone, string>> = {
   ok: "border-[oklch(var(--success)/0.5)]",
 };
 
+/** The tinted border and background for a warning banner. */
+export const WARNING_SURFACE =
+  "border border-[oklch(var(--warning)/0.6)] bg-[oklch(var(--warning)/0.12)]";
+
 /**
  * A status in words with a mark before them: a dot in the tone's colour,
  * or the ASCII spinner for a status in motion. The words carry the

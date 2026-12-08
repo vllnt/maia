@@ -32,6 +32,9 @@ type Detected = ConnectionDetectResult["executors"][number];
 /** The fixtures build the Node's records field by field; the SDK decodes the real ones. */
 const record = (value: object) => value as ConnectionRecord;
 
+/** Models as a Connection lists them, by id alone. */
+const listed = (...ids: readonly string[]) => ids.map((id) => ({ id }));
+
 const detected = (
   executor: Detected["executor"],
   fields: Partial<Detected> = {},
@@ -104,8 +107,8 @@ describe("pickerOfferOf", () => {
     const offer = pickerOfferOf(
       sourcesOf({
         models: new Map([
-          ["conn_claude", ["opus", "sonnet", "haiku"]],
-          ["conn_codex", ["gpt-5.5"]],
+          ["conn_claude", listed("opus", "sonnet", "haiku")],
+          ["conn_codex", listed("gpt-5.5")],
         ]),
       }),
     );
@@ -119,6 +122,44 @@ describe("pickerOfferOf", () => {
       ["conn_claude", true, ["opus", "sonnet", "haiku"]],
       ["conn_codex", true, ["gpt-5.5"]],
     ]);
+  });
+
+  it("keeps the Node's name and efforts of each model, the first list's where two name one", () => {
+    const offer = pickerOfferOf(
+      sourcesOf({
+        models: new Map([
+          [
+            "conn_codex",
+            [
+              {
+                defaultEffort: "medium" as const,
+                displayName: "GPT-5.5",
+                efforts: ["low", "medium"] as const,
+                id: "gpt-5.5",
+              },
+              { id: "gpt-5.5-mini" },
+              { displayName: "Again", id: "gpt-5.5" },
+            ],
+          ],
+        ]),
+      }),
+    );
+    const codex = offer.executors.find(
+      ({ connectionId }) => connectionId === "conn_codex",
+    );
+    expect(codex?.models).toEqual(["gpt-5.5", "gpt-5.5-mini"]);
+    expect(codex?.modelFacts).toEqual(
+      new Map([
+        [
+          "gpt-5.5",
+          {
+            defaultEffort: "medium",
+            efforts: ["low", "medium"],
+            name: "GPT-5.5",
+          },
+        ],
+      ]),
+    );
   });
 
   it("gives each detected executor its status: green ready, yellow update, red missing or signed out", () => {
@@ -259,8 +300,8 @@ describe("pickerOfferOf", () => {
           detected(EXECUTOR_IDS.codex, { binary: { found: false } }),
         ),
         models: new Map([
-          ["gw_a", ["m-1", "m-2"]],
-          ["gw_b", ["m-2", "m-3"]],
+          ["gw_a", listed("m-1", "m-2")],
+          ["gw_b", listed("m-2", "m-3")],
         ]),
       }),
     );

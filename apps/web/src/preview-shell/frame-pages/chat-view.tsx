@@ -232,8 +232,8 @@ const useSettingsOf = (chat: CentreChat | undefined, route: Route) => {
   if (sessionId === undefined) return {};
   const title = subjectOf(conversation, chat.show)?.title ?? "";
   return {
-    onSettings: (change: SettingsChange, onFailed: () => void) => {
-      edits.settings({ id: sessionId, title }, change, onFailed);
+    onSettings: (change: SettingsChange, onSettled: () => void) => {
+      edits.settings({ id: sessionId, title }, change, onSettled);
     },
   };
 };
@@ -286,7 +286,7 @@ const controlOn = (
   route: Route,
 ): Pick<ConversationProps, "control"> => {
   if (control === undefined) return {};
-  const stamp = control.stampOf(route);
+  const snapshot = control.snapshotOf(route);
   return {
     control: {
       pause: (onPreview) => {
@@ -298,7 +298,7 @@ const controlOn = (
       resume: (onOutcome) => {
         control.resume(route, onOutcome);
       },
-      ...(stamp === undefined ? {} : { stamp }),
+      ...(snapshot === undefined ? {} : { snapshot }),
     },
   };
 };
@@ -344,8 +344,8 @@ const useNodeActions = (route: Route): NodeActions => {
     ...(stop === undefined
       ? {}
       : {
-          onStop: (onOutcome) => {
-            stop(route, onOutcome);
+          onStop: (turnId, onOutcome) => {
+            stop(route, turnId, onOutcome);
           },
         }),
   };

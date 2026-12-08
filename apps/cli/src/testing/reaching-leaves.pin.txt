@@ -101,6 +101,7 @@ mcp server list
 node monitor
 node pair list
 node reach show
+node status
 node update check
 node update pause
 node update policy set
@@ -201,6 +202,7 @@ session interaction show
 session list
 session move
 session observe
+session open
 session pause
 session pin
 session placement show
@@ -232,6 +234,7 @@ session usage-limit set
 session wait
 setup
 source-control status
+status
 terminal close
 terminal controller acquire
 terminal controller release

@@ -222,9 +222,15 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     );
   };
 
-  const showSession = (sessionId: string): CliNodeEffect<SessionShowResult> => {
+  const showSession = (
+    sessionId: string,
+    includeWorktreePath?: true,
+  ): CliNodeEffect<SessionShowResult> => {
     return node.runValidatedNodeOperation(
-      { sessionId },
+      {
+        ...(includeWorktreePath === true ? { includeWorktreePath } : {}),
+        sessionId,
+      },
       sessionShowParametersSchema,
       (client, parameters, options) => client.showSession(parameters, options),
     );

@@ -235,6 +235,7 @@ import type { SessionMailboxClient } from "../session/index.js";
 import type { SessionResumeRequest } from "../session-supervision/index.js";
 import type { SkillsSyncClient } from "../skills-sync/index.js";
 import type { TeamWorkspaceClient } from "../team-workspace/index.js";
+import type { TriggerClient } from "../trigger/index.js";
 import type {
   VoiceManagedTurnClient,
   VoicePiRelayClient,
@@ -256,6 +257,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   GithubClient &
   BoardClient &
   GoalClient &
+  TriggerClient &
   ReachClient &
   NodeUpdateClient &
   SkillsSyncClient &
@@ -632,7 +634,9 @@ export type LocalNodeClient = ExecutionRelocationClient &
       options: LocalNodeRequestOptions,
     ) => Promise<SessionStartResult>;
     readonly status: (
-      options: LocalNodeRequestOptions,
+      options: LocalNodeRequestOptions & {
+        readonly hostHealth?: "pressure" | true;
+      },
     ) => Promise<LocalNodeStatusResult>;
     readonly statusAntigravityIntegration: (
       parameters: IntegrationStatusAntigravityParameters,

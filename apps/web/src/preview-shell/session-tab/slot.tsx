@@ -7,7 +7,14 @@ import type { ReviewRead } from "../review";
 import type { SessionTabReading } from "./model";
 
 /** What the Session tab shows of one Session: under way, failed with the words to show, or read. */
-export type SessionTabRead = ReviewRead<SessionTabReading>;
+export type SessionTabRead = ReviewRead<SessionTabReading> & {
+  readonly copyPath?: {
+    readonly feedback?: string;
+    readonly run: (path: string) => void;
+    readonly running: boolean;
+  };
+  readonly openEditor?: true;
+};
 
 type Reader = (sessionId: string) => SessionTabRead;
 

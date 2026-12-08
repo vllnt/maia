@@ -84,39 +84,70 @@ const installRegistry = (registry: typeof REGISTRY) => {
   });
 };
 
-/**
- * Runs in the page next: `__shellNodeRequest` records each request with
- * the Node it named in `__shellSent`, refuses `node-c` as unreachable,
- * answers the local Node's list itself and forwards every other request.
- */
-const installNodeRequest = () => {
+type ShellNodeRequest = {
+  readonly envelope: {
+    readonly payload: {
+      readonly method: string;
+      readonly parameters?: { readonly hostHealth?: "pressure" | true };
+    };
+  };
+  readonly target?: string;
+};
+
+/** Records each request, serves the local registry and forwards operations for reachable Nodes. */
+const installNodeRequest = (silentHealth: boolean) => {
   const sent: Sent[] = [];
   Reflect.set(globalThis, "__shellSent", sent);
-  const field = (value: unknown, key: string): unknown =>
-    typeof value === "object" && value !== null
-      ? Reflect.get(value, key)
-      : undefined;
-  Reflect.set(globalThis, "__shellNodeRequest", (parameters: unknown) => {
-    const envelope = field(parameters, "envelope");
-    const method = String(field(field(envelope, "payload"), "method"));
-    const target = field(parameters, "target");
-    sent.push({
-      method,
-      target: typeof target === "string" ? target : "local",
-    });
-    if (target === "remote:node-c")
-      throw Object.assign(new Error("unreachable"), {
-        reason: "node_unreachable",
-      });
+  const request = async ({ envelope, target }: ShellNodeRequest) => {
+    const { method, parameters } = envelope.payload;
+    const detailed =
+      method === "node.status" && parameters?.hostHealth !== undefined;
+    sent.push({ method, target: target ?? "local" });
+    if (target === "remote:node-c") {
+      if (silentHealth && detailed)
+        return new Promise(() => {
+          /* Wait for the read deadline. */
+        });
+      const reason = "node_unreachable";
+      throw Object.assign(new Error("unreachable"), { reason });
+    }
     const listed = target === undefined && method === "node.remote.list";
     const next: unknown = Reflect.get(
       globalThis,
       listed ? "__shellList" : "__shellForward",
     );
-    return typeof next === "function"
-      ? (Reflect.apply(next, undefined, [envelope]) as unknown)
-      : undefined;
-  });
+    if (typeof next !== "function") return;
+    const answer: unknown = await Reflect.apply(next, undefined, [envelope]);
+    const health: unknown = Reflect.get(globalThis, "__shellRemoteHealth");
+    if (target === "remote:node-b" && detailed && typeof health === "function")
+      return Reflect.apply(health, undefined, [answer]) as unknown;
+    return answer;
+  };
+  Reflect.set(globalThis, "__shellNodeRequest", request);
+};
+
+const withRemoteHealth = (read: () => unknown) => (response: unknown) => {
+  if (
+    typeof response !== "object" ||
+    response === null ||
+    !("payload" in response)
+  )
+    return response;
+  const { payload } = response;
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("ok" in payload) ||
+    payload.ok !== true ||
+    !("result" in payload) ||
+    typeof payload.result !== "object" ||
+    payload.result === null
+  )
+    return response;
+  return {
+    ...response,
+    payload: { ok: true, result: { ...payload.result, hostHealth: read() } },
+  };
 };
 
 /** Runs in the page last: the shell's mark and `invoke`, which answers each command from `answers` or sends a Node request. */
@@ -182,7 +213,9 @@ export type ShellApp = {
 type ShellOptions = {
   readonly app?: ShellApp;
   readonly folder?: string;
+  readonly remoteHealth?: () => unknown;
   readonly secretEntry?: boolean;
+  readonly silentHealth?: boolean;
   readonly update?: ReadyUpdate;
 };
 
@@ -323,13 +356,18 @@ export const openAsShell = async (
   await signIn(page);
   if (options.secretEntry === true)
     await page.exposeFunction("__shellOperator", secretStoreFor(page));
+  if (options.remoteHealth !== undefined)
+    await page.exposeFunction(
+      "__shellRemoteHealth",
+      withRemoteHealth(options.remoteHealth),
+    );
   await page.addInitScript(installForward, {
     header: NODE_API_PANEL_SESSION_HEADER,
     path: NODE_API_PANEL_OPERATION_PATH,
     sessionKey: "maia.panel.session",
   });
   await page.addInitScript(installRegistry, REGISTRY);
-  await page.addInitScript(installNodeRequest);
+  await page.addInitScript(installNodeRequest, options.silentHealth === true);
   await page.addInitScript(installBridge, answersOf(options));
   await page.goto(url);
   await whenHydrated(page);

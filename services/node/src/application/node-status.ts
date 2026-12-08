@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
-import { Clock, Config, DateTime, Effect } from "effect";
+import { Clock, Config, Effect } from "effect";
 import type { StateValue } from "xstate";
 
 import {
@@ -15,7 +15,7 @@ import {
 } from "../harness/sandbox-host/index.js";
 import { describeNodeLifecycle } from "../lifecycle/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
-import { HostCapacity, hostFactsOf } from "../session/admission/index.js";
+import { readHostStatus } from "../session/admission/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type {
   DatabaseHealth,
@@ -35,26 +35,6 @@ export const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
         Effect.provide(NodeFileSystem.layer),
       )
     : Effect.undefined;
-
-/**
- * The host's CPU load, memory and state disk, read now and stamped with the
- * time. A host that cannot read one of them, or reads one that is not a
- * number, gives none: the fleet view shows it as unknown, never as zero.
- */
-const readHost = (stateDirectory: string | undefined) =>
-  stateDirectory === undefined
-    ? Effect.undefined
-    : Effect.gen(function* () {
-        const { read } = yield* HostCapacity;
-        const facts = hostFactsOf(yield* read);
-        return Object.values(facts).every(Number.isFinite)
-          ? { ...facts, observedAt: DateTime.formatIso(yield* DateTime.now) }
-          : undefined;
-      }).pipe(
-        Effect.provide(HostCapacity.layer(stateDirectory)),
-        Effect.provide(NodeFileSystem.layer),
-        Effect.catch(() => Effect.undefined),
-      );
 
 /** The longest host name `node.status` sends, the most a DNS name holds. */
 const HOST_NAME_LIMIT = 253;
@@ -152,24 +132,33 @@ const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
   ...(version === undefined ? {} : { version }),
 });
 
+const statusOfHost = (
+  stateDirectory: string | undefined,
+  hostHealthDetail?: "pressure" | true,
+) =>
+  stateDirectory === undefined
+    ? Effect.succeed<Pick<LocalNodeStatusResult, "host" | "hostHealth">>({})
+    : readHostStatus(stateDirectory, hostHealthDetail).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      );
+
 /** Builds `node.status`; each run reads storage health and the host again. */
 export const createStatus = (
   input: StatusInput,
   readHealth: (nowMs: number) => DatabaseHealth,
   manager: Pick<ProcessResourceManager["Service"], "health">,
 ) =>
-  Effect.fn("DesktopNode.status")(function* () {
+  Effect.fn("DesktopNode.status")(function* (detail?: "pressure" | true) {
     const processResources = yield* manager.health;
     const executorHost = yield* nodeExecutorHost;
-    const { profile, stateDirectory } = input.paths;
-    const host = yield* readHost(stateDirectory);
+    const host = yield* statusOfHost(input.paths.stateDirectory, detail);
     const hostName = yield* readHostName;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
       ...buildFacts(input.options),
       ...(executorHost === undefined ? {} : { executorHost }),
       headlessApprovals: input.options?.headlessApprovals ?? "on",
-      ...(host === undefined ? {} : { host }),
+      ...host,
       ...(hostName === undefined ? {} : { hostName }),
       hostAuthority: input.options?.hostAuthority ?? "disabled",
       instanceId: input.context.instanceId,
@@ -177,7 +166,7 @@ export const createStatus = (
       method: "node.status",
       pid: process.pid,
       processResources,
-      profile,
+      profile: input.paths.profile,
       startedAt: input.startedAt,
       storage: readHealth(yield* Clock.currentTimeMillis),
     } satisfies LocalNodeStatusResult;

@@ -13,6 +13,7 @@ import {
   Effect,
   FiberSet,
   type FileSystem,
+  Ref,
   type Scope,
 } from "effect";
 
@@ -65,6 +66,7 @@ import {
 } from "./approvals/index.js";
 import { codexBackgroundWake } from "./background-wake/index.js";
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
+import { readCodexModelDefault } from "./models/index.js";
 import { codexRejection } from "./rejection/index.js";
 import {
   codexConfigBudget,
@@ -100,6 +102,7 @@ import {
   codexNotificationTurnId,
   codexSignal,
   codexThreadId,
+  codexThreadSettings,
   codexTurnInput,
   completedCodexItem,
   completedCodexTurn,
@@ -297,35 +300,41 @@ const threadIdFrom = (activation: ExecutorSessionActivationInput) => {
       : codexHostThreadId(result, policy ?? "");
 };
 
+const threadRequest = (activation: ExecutorSessionActivationInput) => {
+  const parameters = {
+    cwd: codexLaunchDirectory(activation),
+    ...hostPosture(activation),
+  };
+  const { request } = activation;
+  return request.kind === "start" || request.empty === true
+    ? { method: "thread/start", params: parameters }
+    : {
+        budget: codexThreadHistoryBudget,
+        method: "thread/resume",
+        params: { ...parameters, threadId: request.runtimeThreadId },
+      };
+};
+
 /** The thread takes its approval policy from the launch's worker profile, or from the host posture. */
-const openThread = (
+const openThread = Effect.fn("CodexSession.openThread")(function* (
   channel: CodexSessionChannel,
   activation: ExecutorSessionActivationInput,
-) =>
-  confirmLaunchDirectory(activation).pipe(
-    Effect.andThen(() =>
-      channel.request(
-        activation.request.kind === "start" || activation.request.empty === true
-          ? {
-              method: "thread/start",
-              params: {
-                cwd: codexLaunchDirectory(activation),
-                ...hostPosture(activation),
-              },
-            }
-          : {
-              budget: codexThreadHistoryBudget,
-              method: "thread/resume",
-              params: {
-                cwd: codexLaunchDirectory(activation),
-                threadId: activation.request.runtimeThreadId,
-                ...hostPosture(activation),
-              },
-            },
-      ),
-    ),
-    Effect.flatMap(threadIdFrom(activation)),
+) {
+  yield* confirmLaunchDirectory(activation);
+  const request = threadRequest(activation);
+  const result = yield* channel.request(request);
+  const threadId = yield* threadIdFrom(activation)(result);
+  const settings = codexThreadSettings(result);
+  const effort = settings?.reasoningEffort;
+  const appliedEffort = yield* Ref.make<AppliedEffort | undefined>(
+    typeof effort === "string" ? { value: effort } : undefined,
   );
+  return {
+    appliedEffort,
+    ...(settings?.model === undefined ? {} : { openedModel: settings.model }),
+    threadId,
+  };
+});
 
 /**
  * How long Codex may keep retrying its model provider with no progress on
@@ -400,6 +409,7 @@ const settleFromCompletion = (
   if (completion.status === "completed") {
     const tokenUsage = state.usage.settlement();
     return Effect.succeed({
+      ...(state.model === undefined ? {} : { model: state.model }),
       responseText: state.lastText,
       ...(tokenUsage === undefined ? {} : { tokenUsage }),
     });
@@ -627,7 +637,14 @@ const turnRouteHandler =
       Deferred.doneUnsafe(deferreds.settled, settlement);
   };
 
-type PromptContext = {
+type AppliedEffort = {
+  readonly defaultFor?: string;
+  readonly value: string;
+};
+
+type OpenThread = Effect.Success<ReturnType<typeof openThread>>;
+
+type PromptContext = OpenThread & {
   readonly activation: ExecutorSessionActivationInput;
   readonly channel: CodexSessionChannel;
   readonly dependencies: CodexExecutorDependencies;
@@ -649,7 +666,6 @@ type PromptContext = {
   readonly sink?: OpenInput["items"];
   /** The ended turns Maia asked Codex to stop; their commands' late ends wake nothing. */
   readonly stoppedTurns: Set<string>;
-  readonly threadId: string;
   readonly usage: CodexTurnUsage;
   readonly wakes?: ConversationWakeSink;
 };
@@ -882,50 +898,70 @@ const turnModel = (context: PromptContext, input: PromptInput) =>
   input.settings?.model ?? context.activation.executor.model;
 
 /**
- * The Session's effort rides every turn, so a resumed thread keeps it. A
- * model the Session holds rides too: Codex keeps a turn's model and effort
- * for the turns after it, so a change a person made since the last turn
- * (`session.settings.set`) takes effect here, and a change back as well.
+ * A concrete effort on a turn persists in the thread. Clearing it in Maia
+ * means explicitly sending the model's default from this account's catalogue.
  */
-const turnParameters = (context: PromptContext, input: PromptInput) => {
-  const effort = input.settings?.effort ?? context.activation.executor.effort;
+const effortFor = Effect.fn("CodexSession.effortFor")(function* (
+  context: PromptContext,
+  input: PromptInput,
+) {
+  const explicit =
+    input.settings === undefined
+      ? context.activation.executor.effort
+      : input.settings.effort;
+  if (explicit !== undefined) return { value: explicit };
+  if (input.settings?.useDefaultEffort !== true) return;
+
+  const applied = yield* Ref.get(context.appliedEffort);
+  const model = turnModel(context, input) ?? context.openedModel;
+  if (model !== undefined && applied?.defaultFor === model) return;
+  const value = yield* readCodexModelDefault(context.channel, model);
+  return { ...(model === undefined ? {} : { defaultFor: model }), value };
+});
+
+type StartRequest = {
+  readonly effort?: AppliedEffort;
+  readonly rpc: { readonly method: string; readonly params: object };
+};
+
+const reviewRequest = (threadId: string, instructions?: string) => ({
+  method: "review/start",
+  params: {
+    delivery: "inline",
+    target:
+      instructions === undefined
+        ? { type: "uncommittedChanges" }
+        : { instructions, type: "custom" },
+    threadId,
+  },
+});
+
+/** Native review and compaction have their own requests. Normal turns carry the Session's settings. */
+const startRequest = Effect.fn("CodexSession.startRequest")(function* (
+  context: PromptContext,
+  input: PromptInput,
+): Effect.fn.Return<StartRequest, NodeRuntimeError> {
+  const { threadId } = context;
+  const command = parseSessionCommandLine(input.message);
+  if (command?.name === "compact")
+    return { rpc: { method: "thread/compact/start", params: { threadId } } };
+  if (command?.name === "review")
+    return { rpc: reviewRequest(threadId, command.arguments) };
+  const effort = yield* effortFor(context, input);
   const model = input.settings?.model;
   return {
     ...(effort === undefined ? {} : { effort }),
-    input: codexTurnInput(input.message, input.attachments),
-    ...(model === undefined ? {} : { model }),
-    threadId: context.threadId,
-  };
-};
-
-/**
- * What starts the turn. Codex takes its native commands as requests, not as
- * text: a turn that carries the declared `/review` command line starts a
- * review on the thread, of the uncommitted changes or of the instructions
- * after it, and Codex answers with the turn as it does `turn/start`.
- * `/compact` compacts the thread's history with `thread/compact/start`.
- */
-const startRequest = (context: PromptContext, input: PromptInput) => {
-  const command = parseSessionCommandLine(input.message);
-  if (command?.name === "compact")
-    return {
-      method: "thread/compact/start",
-      params: { threadId: context.threadId },
-    };
-  if (command?.name !== "review")
-    return { method: "turn/start", params: turnParameters(context, input) };
-  return {
-    method: "review/start",
-    params: {
-      delivery: "inline",
-      target:
-        command.arguments === undefined
-          ? { type: "uncommittedChanges" }
-          : { instructions: command.arguments, type: "custom" },
-      threadId: context.threadId,
+    rpc: {
+      method: "turn/start",
+      params: {
+        ...(effort === undefined ? {} : { effort: effort.value }),
+        input: codexTurnInput(input.message, input.attachments),
+        ...(model === undefined ? {} : { model }),
+        threadId,
+      },
     },
   };
-};
+});
 
 const freshDeferreds = (): TurnDeferreds => ({
   accepted: Deferred.makeUnsafe(),
@@ -933,7 +969,11 @@ const freshDeferreds = (): TurnDeferreds => ({
   steers: new Map(),
 });
 
-const startTurn = (context: PromptContext, input: PromptInput) => {
+const startTurn = (
+  context: PromptContext,
+  input: PromptInput,
+  rpc: StartRequest["rpc"],
+) => {
   context.usage.begin();
   const state = freshTurnState(context.usage, turnModel(context, input));
   const deferreds = freshDeferreds();
@@ -955,7 +995,7 @@ const startTurn = (context: PromptContext, input: PromptInput) => {
     onRecord: observedBy(context, state, handler),
     onRequest: holdRequest(context, state, input.turnId),
   });
-  context.channel.send({ id: startId, ...startRequest(context, input) });
+  context.channel.send({ id: startId, ...rpc });
   return { deferreds, route, state };
 };
 
@@ -1177,10 +1217,13 @@ const prompt = Effect.fn("CodexSession.prompt")(function* (
         "Codex compacts the whole thread and takes no instructions after /compact; send /compact alone.",
       ),
     );
-  const turn = startTurn(context, input);
+  const request = yield* startRequest(context, input);
+  const turn = startTurn(context, input, request.rpc);
   const turnId = yield* Deferred.await(turn.deferreds.accepted).pipe(
     Effect.onError(() => endTurn(context, turn)),
   );
+  if (request.effort !== undefined)
+    yield* Ref.set(context.appliedEffort, request.effort);
   const interrupt = interruptTurn(context, turnId);
   return {
     interrupt,
@@ -1485,17 +1528,18 @@ const promptContext = ({
   gateway,
   input: { items, ...input },
   requests,
-  threadId,
+  thread,
 }: {
   readonly channel: CodexSessionChannel;
   readonly gateway: boolean;
   readonly input: OpenInput;
   readonly requests: PromptContext["requests"];
-  readonly threadId: string;
+  readonly thread: OpenThread;
 }): PromptContext => {
   const usage = new CodexTurnUsage();
   return {
     ...input,
+    ...thread,
     channel,
     endedTurns: new Set(),
     files: new CodexFileChanges(),
@@ -1505,7 +1549,6 @@ const promptContext = ({
       : { items: new CodexItemStream(items, usage), sink: items }),
     requests,
     stoppedTurns: new Set(),
-    threadId,
     usage,
   };
 };
@@ -1540,23 +1583,25 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   const { activation, dependencies } = input;
   const { channel, gateway, owned } = yield* launchCodexProcess(input);
   const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
-  const threadId = yield* openThread(channel, activation);
+  const thread = yield* openThread(channel, activation);
   channel.startIdle();
   const context = promptContext({
     channel,
     gateway,
     input,
     requests: yield* requestWaits(),
-    threadId,
+    thread,
   });
   channel.observeIdle((record) => {
     reportBackgroundEnd(context, record);
   });
+  const { openedModel, threadId } = thread;
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
     executableVersion,
     failure: channel.failure(),
     observe: observeProcess(channel, owned),
+    ...(openedModel === undefined ? {} : { openedModel }),
     prompt: (request) => prompt(context, request),
   };
 });

@@ -79,13 +79,21 @@ import {
   spawnDigest,
 } from "./delegate.js";
 import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
-import { showSessionHolding, withSessionHeldTasks } from "./held.js";
+import {
+  showSessionHolding,
+  showSessionWithWorktree,
+  withSessionHeldTasks,
+} from "./held.js";
 import {
   listSessionsWithAttention,
   observeSessions,
   sessionListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import {
+  type SessionSettingsServices,
+  setSessionSettingsRequest,
+} from "./settings/index.js";
 import { executeSetupRequest } from "./setup/index.js";
 import {
   isSameBinding,
@@ -132,7 +140,7 @@ type SessionRequest = Extract<
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-export type SessionRequestServices = {
+export type SessionRequestServices = SessionSettingsServices & {
   /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
   readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
   readonly database: NodeDatabaseResource;
@@ -148,6 +156,8 @@ export type SessionRequestServices = {
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
   readonly queueWake?: SessionActivationServices["queueWake"];
+  /** The authenticated operator's lookup for an opted-in Session read. */
+  readonly readWorktreePath?: SessionWorktreeService["path"];
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;
@@ -1797,7 +1807,7 @@ const executeSessionRead = (
     case "session.search":
       return services.database.searchSessions(request.parameters);
     case "session.show":
-      return showSessionHolding(services.database, request.parameters);
+      return showSessionWithWorktree(services, request.parameters);
     case "session.wait":
       return waitSessionHolding(services.database, request.parameters);
   }
@@ -1842,16 +1852,6 @@ const renameSessionRequest = (
     requestDigest: sessionRenameRequestDigest(request.parameters),
   });
 
-const setSessionSettingsRequest = (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.settings.set" }>,
-) =>
-  services.database.setSessionSettings({
-    actorId: LOCAL_USER_ACTOR_ID,
-    parameters: request.parameters,
-    requestDigest: sessionSettingsSetRequestDigest(request.parameters),
-  });
-
 /** An edit of the Session's own row: its pin, its title, its model and effort. */
 const editSessionRequest = (
   services: SessionRequestServices,
@@ -1872,7 +1872,10 @@ const editSessionRequest = (
     case "session.rename":
       return renameSessionRequest(services, request);
     case "session.settings.set":
-      return setSessionSettingsRequest(services, request);
+      return setSessionSettingsRequest(services, request.parameters, {
+        actorId: LOCAL_USER_ACTOR_ID,
+        requestDigest: sessionSettingsSetRequestDigest(request.parameters),
+      });
     case "session.usage-limit.set":
       return services.database.setSessionUsageLimit(request.parameters);
   }

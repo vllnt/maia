@@ -62,14 +62,18 @@ import {
   migrationOneHundredTwentyEightSql,
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
-import { migrationOneHundredThirtySixSql } from "../../storage/migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
-import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
+import {
+  seedSessionTestPrimaryCheckout,
+  seedTriggersTableSql,
+} from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
+  addSessionExecutorSettingsSql,
   addSessionStatusColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
@@ -84,6 +88,7 @@ import {
   dropSessionTitleColumnSql,
   dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
+  dropTurnUsageRecordSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
@@ -540,9 +545,11 @@ describe("session activation application recovery", () => {
               migrationOneHundredOneSql +
               sessionWakeOnChildSettleColumnSql +
               migrationOneHundredTwentyEightSql +
-              migrationOneHundredThirtySixSql +
+              addSessionExecutorSettingsSql +
               migrationOneHundredFortySql +
-              migrationOneHundredFortyOneSql,
+              migrationOneHundredFortyOneSql +
+              migrationOneHundredFortyFourSql +
+              seedTriggersTableSql,
           );
         } finally {
           fixtureSchema.close();
@@ -577,7 +584,9 @@ describe("session activation application recovery", () => {
     await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
+      ${dropTurnUsageRecordSql}
       ${dropSessionUsageLimitSql}
+      DROP TABLE triggers;
       DROP TABLE session_agent_definitions;
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;

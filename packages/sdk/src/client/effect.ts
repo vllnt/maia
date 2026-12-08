@@ -53,6 +53,7 @@ import {
   orchestrationRunShowResultSchema,
   orchestrationTaskListResultSchema,
   orchestrationTaskShowResultSchema,
+  protocolErrorEnvelopeSchema,
   receiptGetResultSchema,
   receiptListResultSchema,
   runtimeProbeResultSchema,
@@ -158,6 +159,7 @@ import { makeSecretOperations } from "../secret/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
+import { makeTriggerOperations } from "../trigger/effect.js";
 import {
   makeVoiceManagedTurnOperations,
   makeVoicePiRelayOperations,
@@ -184,6 +186,56 @@ const makeInvocationContextOperations = (
     ),
 });
 
+/** Older Nodes can refuse the optional status detail before they read the request ID. */
+const refusedHostHealth = (error: MaiaClientError): boolean => {
+  if (
+    error.remoteError?.code === "frame_invalid" ||
+    (error.synthetic && error.remoteError?.code === "protocol_incompatible")
+  )
+    return true;
+  const cause: unknown = error.cause;
+  if (error.code === "invalid_request")
+    return (
+      error.message === "The bridged request failed runtime validation." ||
+      (typeof cause === "object" &&
+        cause !== null &&
+        "reason" in cause &&
+        cause.reason === "request_denied")
+    );
+  if (error.code !== "outcome_unknown" && error.code !== "correlation_mismatch")
+    return false;
+  const response = protocolErrorEnvelopeSchema.safeParse(cause);
+  return (
+    response.success &&
+    response.data.correlationId === undefined &&
+    response.data.payload.error.code === "frame_invalid"
+  );
+};
+
+const makeStatus =
+  (request: LocalNodeEffectRequester): LocalNodeEffectClient["status"] =>
+  ({ hostHealth, ...options }) => {
+    const read = (parameters: { readonly hostHealth?: "pressure" | true }) =>
+      request(
+        { method: "node.status", parameters },
+        localNodeStatusResultSchema,
+        options,
+      );
+    if (hostHealth === undefined) return read({});
+    const legacy = read({ hostHealth: true }).pipe(
+      Effect.catch((error) =>
+        refusedHostHealth(error) ? read({}) : Effect.fail(error),
+      ),
+    );
+    return hostHealth === true
+      ? legacy
+      : read({ hostHealth }).pipe(
+          Effect.catch((error) =>
+            refusedHostHealth(error) ? legacy : Effect.fail(error),
+          ),
+        );
+  };
+
 const makeLifecycleOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<
@@ -202,12 +254,7 @@ const makeLifecycleOperations = (
       localNodeShutdownResultSchema,
       options,
     ),
-  status: (options) =>
-    request(
-      { method: "node.status", parameters: {} },
-      localNodeStatusResultSchema,
-      options,
-    ),
+  status: makeStatus(request),
 });
 
 const makeExecutionCatalogOperations = (
@@ -1331,6 +1378,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeGithubOperations(request),
   ...makeBoardOperations(request),
   ...makeGoalOperations(request),
+  ...makeTriggerOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
   ...makeSkillsSyncOperations(request),

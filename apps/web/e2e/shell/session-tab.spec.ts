@@ -152,6 +152,23 @@ const sessionTab = (page: Page) =>
 const tabPanel = (page: Page) =>
   page.getByRole("tabpanel", { name: /^Session$/u });
 
+const expectCopyPath = async (page: Page, sessionId: string) => {
+  const stack = await stackOf();
+  const client = await nodeClientOf(stack.node.root);
+  const { session } = await client.showSession(
+    { includeWorktreePath: true, sessionId },
+    { messageId: "request_web_tab_worktree_path" },
+  );
+  const path = session.worktree?.path;
+  if (path === undefined) throw new Error("The fixture has no worktree path.");
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  const worktree = tabPanel(page).getByRole("region", { name: "Worktree" });
+  await expect(worktree.getByText(path, { exact: true })).toBeVisible();
+  await worktree.getByRole("button", { name: "Copy path" }).click();
+  await expect(worktree.getByText("Path copied.")).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(path);
+};
+
 /** Runs the launcher row that `query` finds first, by its name. */
 const launch = async (
   page: Page,
@@ -177,6 +194,14 @@ const expectSections = async (panel: Locator, branch: string) => {
   const line = (name: string, label: string) =>
     section(name).locator(`dt:text-is("${label}") + dd`);
   await expect(line("Node", "Name")).toHaveText(HOST_NAME);
+  const worktree = section("Worktree");
+  await expect(worktree.getByText(HOST_NAME)).toBeVisible();
+  await expect(
+    worktree.getByRole("button", { name: "Open in editor" }),
+  ).toHaveCount(0);
+  await expect(
+    worktree.getByRole("button", { name: "Copy path" }),
+  ).toBeVisible();
   await expect(line("Node", "Sessions")).toHaveText(/^\d+ of \d+ active$/u);
   await expect(line("Branch", "Branch")).toHaveText(branch);
   await expect(line("Branch", "Head")).toHaveText(/^[0-9a-f]{7}$/u);
@@ -212,7 +237,7 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
       test.info().project.name !== "desktop",
       "The phone has its own test; the tablets take the drawer path the phone checks.",
     );
-    await page.setViewportSize({ height: 900, width: 1280 });
+    await page.setViewportSize({ height: 900, width: 1440 });
     const guards = watchPage(page);
     const session = await tabSession(page);
     await openIn(page, await projectUrl("docs", `/s/${session.id}`));
@@ -224,6 +249,7 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
       tabPanel(page),
       session.worktree?.branch ?? "",
     );
+    await expectCopyPath(page, session.id);
     const toggle = lineage.getByRole("button", { name: "11 earlier" });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await toggle.click();
@@ -239,7 +265,7 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
       lineage.getByText("Earlier child 1", { exact: true }),
     ).toBeVisible();
     await expectLayoutHolds(page);
-    await shoot(page, "session-tab-1280");
+    await shoot(page, "session-tab-1440");
 
     await tabPanel(page).getByRole("button", { name: "Open Changes" }).click();
     await expect(
@@ -304,6 +330,7 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
     await expect(page.getByRole("dialog", { name: "Panel" })).toBeVisible();
     await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
     await expectSections(tabPanel(page), session.worktree?.branch ?? "");
+    await expectCopyPath(page, session.id);
     await expectLayoutHolds(page);
     await shoot(page, "session-tab-390");
 

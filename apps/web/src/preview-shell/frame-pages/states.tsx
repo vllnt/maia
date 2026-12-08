@@ -1,4 +1,5 @@
 import type { MaiaFeatureOperationMethod } from "@maiaos/protocol/feature-registry";
+import type { ReactNode } from "react";
 
 import { ShellLink as Link } from "../navigation";
 
@@ -33,9 +34,12 @@ export const NotFoundPanel = ({ homeHref }: { readonly homeHref: string }) => (
 
 /** A read that failed: what happened, why when the Node said, and a retry. */
 export const ErrorPanel = ({
+  children,
   line = "Try again; the rest of the window keeps working.",
   onRetry,
 }: {
+  /** A way out besides Try again, such as picking another machine. */
+  readonly children?: ReactNode;
   readonly line?: string;
   readonly onRetry: () => void;
 }) => (
@@ -46,6 +50,7 @@ export const ErrorPanel = ({
       <button className={ACTION} onClick={onRetry} type="button">
         Try again
       </button>
+      {children}
     </div>
   </div>
 );

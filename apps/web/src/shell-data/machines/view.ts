@@ -18,11 +18,12 @@ import type { MachinesReading, Placement } from "./reads";
 type RemoteRecord = RemoteNodeListResult["nodes"][number];
 type UpdateState = NonNullable<RemoteRecord["update"]>;
 type Host = NonNullable<LocalNodeStatusResult["host"]>;
+type HostHealth = NonNullable<LocalNodeStatusResult["hostHealth"]>;
 
 /** What the machine screens read of `node.status`. */
 export type NodeFacts = Pick<
   LocalNodeStatusResult,
-  "host" | "profile" | "version"
+  "host" | "hostHealth" | "profile" | "version"
 >;
 
 /** The name this machine shows by: the Node reports no host name, so every client uses this one. */
@@ -32,18 +33,21 @@ export const THIS_MACHINE_NAME = "This machine";
 const usedOf = (freePercent: number): number => 1 - freePercent / 100;
 
 /**
- * The host readings as shares used. A Node that could not read one sends no
- * `host` at all, so there is nothing to show then, never a zero.
+ * The host readings as shares used. Older Nodes provide the three percentages together.
  */
-export const healthOf = (host?: Host): Health | undefined =>
-  host === undefined
-    ? undefined
-    : {
-        disk: usedOf(host.diskFreePercent),
-        load: host.loadPerCpu,
-        memory: usedOf(host.memoryAvailablePercent),
-        observedAt: host.observedAt,
-      };
+export const healthOf = (host?: Host | HostHealth): Health | undefined => {
+  if (host === undefined) return undefined;
+  const { diskFreePercent, loadPerCpu, memoryAvailablePercent, ...absolute } =
+    host;
+  return {
+    ...absolute,
+    ...(diskFreePercent === undefined ? {} : { disk: usedOf(diskFreePercent) }),
+    ...(loadPerCpu === undefined ? {} : { load: loadPerCpu }),
+    ...(memoryAvailablePercent === undefined
+      ? {}
+      : { memory: usedOf(memoryAvailablePercent) }),
+  };
+};
 
 /** The updater's record of a Node, as the machine page shows it. */
 export const updateOf = (
@@ -78,7 +82,10 @@ const STATE: Readonly<Record<RemoteRecord["state"], MachineState>> = {
 };
 
 /** One machine of the registry. Its health, Sessions and sign-ins need a stream through this Node (M-2). */
-export const remoteMachineOf = (record: RemoteRecord): Machine => {
+export const remoteMachineOf = (
+  record: RemoteRecord,
+  health?: Health,
+): Machine => {
   const update = updateOf(record.update);
   return {
     executors: record.executors.map((executor): MachineExecutor => ({
@@ -87,6 +94,7 @@ export const remoteMachineOf = (record: RemoteRecord): Machine => {
       state: executor.state,
       ...(executor.reason === undefined ? {} : { reason: executor.reason }),
     })),
+    ...(health === undefined ? {} : { health }),
     id: record.name,
     isThis: false,
     name: record.name,
@@ -156,7 +164,7 @@ export const thisMachineOf = (
 ): Machine => {
   const placements =
     reading?.placements.ok === true ? reading.placements.value : [];
-  const health = healthOf(status?.host);
+  const health = healthOf(status?.hostHealth ?? status?.host);
   const update =
     reading?.remote.ok === true
       ? updateOf(reading.remote.value.local?.update)
@@ -183,10 +191,13 @@ export const thisMachineOf = (
 export const machinesOf = (
   status: NodeFacts | undefined,
   reading: MachinesReading | undefined,
+  remoteHealth?: ReadonlyMap<string, Health>,
 ): readonly Machine[] => [
   thisMachineOf(status, reading),
   ...(reading?.remote.ok === true
-    ? reading.remote.value.nodes.map(remoteMachineOf)
+    ? reading.remote.value.nodes.map((record) =>
+        remoteMachineOf(record, remoteHealth?.get(`remote:${record.name}`)),
+      )
     : []),
 ];
 
@@ -196,10 +207,12 @@ export const machinesOf = (
  */
 export const pickerLoadOf = (
   status?: NodeFacts,
-): { readonly load: number; readonly loadUnknown?: true } =>
-  status?.host === undefined
+): { readonly load: number; readonly loadUnknown?: true } => {
+  const load = (status?.hostHealth ?? status?.host)?.loadPerCpu;
+  return load === undefined
     ? { load: 0, loadUnknown: true }
-    : { load: Math.min(1, status.host.loadPerCpu) };
+    : { load: Math.min(1, load) };
+};
 
 /** The names of the machines ready now, to see a new one arrive. */
 export const readyNamesOf = (

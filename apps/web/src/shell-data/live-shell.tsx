@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useState,
 } from "react";
 
@@ -23,6 +24,7 @@ import {
   FAULT_MESSAGES,
   followChanges,
   followSession,
+  LOCAL_SHELL_NODE,
   type WriteFailure,
 } from "../connection";
 import {
@@ -56,6 +58,7 @@ import {
   type StartedSession,
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
+import { backgroundNotificationWake } from "../preview-shell/attention";
 import type { SendOptions, SendOutcome } from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
@@ -82,6 +85,7 @@ import {
   type SettingsData,
   SettingsSourceProvider,
 } from "../preview-shell/settings";
+import { FleetHealthProvider } from "../preview-shell/settings/machines";
 import { hasHistory } from "../stream";
 import {
   archiveCurrent,
@@ -94,6 +98,7 @@ import {
 
 import {
   agentEntriesOf,
+  attentionOf,
   type LiveSnapshot,
   type LiveTranscript,
   routineEntriesOf,
@@ -119,7 +124,13 @@ import {
 import { controlPortOf, type Fork } from "./control";
 import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
-import { hostSource, pickerLoadOf } from "./machines";
+import {
+  applyFleetUpdate,
+  EMPTY_FLEET,
+  hostSource,
+  LiveFleetHealth,
+  pickerLoadOf,
+} from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
 import { makePickerSource, withThisMachineLoad } from "./picker";
@@ -157,6 +168,10 @@ const EVERY_CHANGE = followChanges({}, SNAPSHOT_EVERY);
 
 /** The snapshot also reads again when the window regains focus; the stream reaches for the window once a read runs, never before. */
 const SNAPSHOT_WAKE = Stream.merge(windowFocus, EVERY_CHANGE.wake);
+const POLLED_SNAPSHOT_WAKE = Stream.merge(
+  SNAPSHOT_WAKE,
+  backgroundNotificationWake("30 seconds"),
+);
 
 /** How long the shell waits before it reads the open conversation's transcript again, while its stream is down. */
 const TRANSCRIPT_EVERY = "3 seconds";
@@ -236,6 +251,8 @@ const useLiveReads = (
   route: Route | undefined,
 ) => {
   const signedIn = signIn === "signed-in";
+  const node = useHost().nodes?.current;
+  const polled = node?.live === false;
   const cache = useMemo(() => makeReadCache(), []);
   const snapshotProgram = useMemo(
     () => snapshotOf(cache, signedIn),
@@ -243,10 +260,10 @@ const useLiveReads = (
   );
   const snapshot = useFollowed(snapshotProgram, "offline", {
     ...EVERY_CHANGE,
-    wake: SNAPSHOT_WAKE,
+    wake: polled ? POLLED_SNAPSHOT_WAKE : SNAPSHOT_WAKE,
   });
   const listed =
-    snapshot.state.status === "ready"
+    signedIn && snapshot.state.status === "ready"
       ? Option.getOrUndefined(snapshot.state.value)
       : undefined;
   const opened = useOpened(route, listed);
@@ -290,6 +307,7 @@ const useLiveReads = (
       ? {}
       : { failure: { retry: refresh, text: FAULT_MESSAGES[fault] } }),
     live,
+    nodeKey: node?.key ?? LOCAL_SHELL_NODE.key,
     refresh,
     status: statusOf(signIn, live !== undefined, fault),
     transcripts,
@@ -487,6 +505,7 @@ type SourceParts = {
   readonly command: Command<unknown>;
   readonly fork: Fork;
   readonly live: LiveSnapshot;
+  readonly nodeKey: string;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
   readonly offer?: PickerOffer;
   readonly refresh: () => void;
@@ -635,20 +654,23 @@ const stopOf =
     live,
     refresh,
   }: Pick<SourceParts, "command" | "live" | "refresh">): ShellSource["stop"] =>
-  (on, onOutcome) => {
+  (on, turnId, onOutcome) => {
     const id = transcriptIdOf(targetOf(on, live));
     if (id === undefined) {
       onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
       return;
     }
     command.run(
-      tellingFailure(stopTurn(id), ({ text }) => {
+      tellingFailure(stopTurn(id, turnId), ({ text }) => {
         onOutcome?.({ status: "failed", text });
-      }),
-      () => {
-        onOutcome?.({ status: "done" });
-        refresh();
-      },
+      }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onOutcome?.({ status: "done" });
+            refresh();
+          }),
+        ),
+      ),
     );
   };
 
@@ -677,6 +699,7 @@ const runTelling =
 
 /** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
 const sessionEditsOf = (
+  { command, refresh }: Pick<SourceParts, "command" | "refresh">,
   run: ReturnType<typeof runTelling>,
 ): NonNullable<ShellSource["sessions"]> => ({
   pin: (sessionId, pinned, onFailed) => {
@@ -685,8 +708,23 @@ const sessionEditsOf = (
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);
   },
-  settings: (sessionId, change, onFailed) => {
-    run(settingsCurrent(sessionId, change), onFailed);
+  settings: (sessionId, change, { onDone, onFailed }) => {
+    command.run(
+      settingsCurrent(sessionId, change).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onDone();
+            refresh();
+          }),
+        ),
+        Effect.tapError(({ text }) =>
+          Effect.sync(() => {
+            onFailed(text);
+            refresh();
+          }),
+        ),
+      ),
+    );
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);
@@ -700,6 +738,7 @@ const sourceOf = ({
   command,
   fork,
   live,
+  nodeKey,
   offer,
   refresh,
   replace,
@@ -709,7 +748,9 @@ const sourceOf = ({
 }: SourceParts): ShellSource => {
   const executor = executorOf(live.usage);
   const run = runTelling({ command, refresh });
+  const attention = attentionOf(live);
   return {
+    ...(attention === undefined ? {} : { attention }),
     archive: (sessionId, onFailed, onDone) => {
       run(archiveCurrent(sessionId), onFailed, onDone);
     },
@@ -738,6 +779,7 @@ const sourceOf = ({
         run(snoozeInbox(item, until), onFailed);
       },
     },
+    nodeKey,
     now: new Date(live.readAt).toISOString(),
     queue: queuePortOf({ command, refresh }),
     refresh,
@@ -753,7 +795,7 @@ const sourceOf = ({
       replace,
       started,
     }),
-    sessions: sessionEditsOf(run),
+    sessions: sessionEditsOf({ command, refresh }, run),
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),
@@ -966,14 +1008,17 @@ const LiveSource = memo(function LiveSource({
   const signIn = useSignInState();
   const segments = useShellSegments();
   const route = routeOfSegments(segments);
-  const { failure, live, refresh, status, transcripts, unreachable } =
-    useLiveReads(signIn, route);
-  const thread = useGoalThread(live, goalIdOf(useShellPath()));
+  const {
+    failure,
+    live: ready,
+    status,
+    ...sourceReads
+  } = useLiveReads(signIn, route);
+  const thread = useGoalThread(ready, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const { command, fork } = useCommands();
   const started = useStarted();
-  const ready = status === "ready" ? live : undefined;
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const goals =
     ready === undefined
@@ -981,9 +1026,9 @@ const LiveSource = memo(function LiveSource({
       : goalSourceOf({
           command,
           live: ready,
-          refresh,
+          refresh: sourceReads.refresh,
           ...(thread === undefined ? {} : { thread }),
-          transcripts,
+          transcripts: sourceReads.transcripts,
         });
   const agents = ready === undefined ? [] : agentEntriesOf(ready, workspaceId);
   const routines =
@@ -996,30 +1041,27 @@ const LiveSource = memo(function LiveSource({
           ...(goals === undefined ? {} : { goals }),
           now: new Date(ready.readAt).toISOString(),
           routines,
-          usage: usageLevelsOf(ready),
-          ...(reading === undefined
-            ? {}
-            : {
-                settings: settingsOf(reading, ready, {
+          settings:
+            reading === undefined
+              ? undefined
+              : settingsOf(reading, ready, {
                   counts: {
                     agents: agents.length,
                     routines: routines.routines.length,
                   },
                   workspaceId,
                 }),
-              }),
           source: sourceWithFiles({
+            ...sourceReads,
             command,
             fork,
             live: ready,
             ...(offer === undefined ? {} : { offer }),
-            refresh,
             replace,
             started,
-            transcripts,
-            unreachable,
           }),
           status,
+          usage: usageLevelsOf(ready),
         };
   // Each read builds new sources; `memo` keeps the shell's renders from rendering this again.
   useEffect(() => {
@@ -1031,6 +1073,24 @@ const LiveSource = memo(function LiveSource({
 });
 
 const STARTING: LiveParts = { status: "starting" };
+
+const ConnectedSettings = ({
+  children,
+  parts,
+}: {
+  readonly children: ReactNode;
+  readonly parts: LiveParts;
+}) => (
+  <SettingsSourceProvider
+    {...(parts.settings === undefined ? {} : { data: parts.settings })}
+  >
+    <LiveUsageScope
+      {...(parts.usage === undefined ? {} : { levels: parts.usage })}
+    >
+      {children}
+    </LiveUsageScope>
+  </SettingsSourceProvider>
+);
 
 /**
  * The shell's data source: the page's one connection to the Node that
@@ -1050,8 +1110,16 @@ export const LiveShellProvider = ({
   const [boot, setBoot] = useState<ShellBoot>();
   const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
+  const [fleet, updateFleet] = useReducer(applyFleetUpdate, EMPTY_FLEET);
+  const signedOut =
+    parts.status === "starting" || parts.status === "signed-out";
   return (
-    <>
+    <FleetHealthProvider
+      dismissDisk={(id, at) => {
+        updateFleet({ at, id, kind: "dismiss-disk" });
+      }}
+      value={signedOut ? EMPTY_FLEET : fleet}
+    >
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
         <LiveReconnecting onReconnecting={setReconnecting} />
@@ -1059,6 +1127,7 @@ export const LiveShellProvider = ({
         <LiveBoot onBoot={setBoot} />
         <LiveChannel onChannel={setBuild} />
         <LiveNodes onNodes={setNodes} />
+        <LiveFleetHealth onUpdate={updateFleet} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
@@ -1084,28 +1153,18 @@ export const LiveShellProvider = ({
                 : { base: parts.routines })}
             >
               <LiveChanges>
-                <SettingsSourceProvider
-                  {...(parts.settings === undefined
-                    ? {}
-                    : { data: parts.settings })}
-                >
-                  <LiveUsageScope
-                    {...(parts.usage === undefined
-                      ? {}
-                      : { levels: parts.usage })}
+                <ConnectedSettings parts={parts}>
+                  <NodeSwitchProvider
+                    {...(nodes === undefined ? {} : { value: nodes })}
                   >
-                    <NodeSwitchProvider
-                      {...(nodes === undefined ? {} : { value: nodes })}
-                    >
-                      {children}
-                    </NodeSwitchProvider>
-                  </LiveUsageScope>
-                </SettingsSourceProvider>
+                    {children}
+                  </NodeSwitchProvider>
+                </ConnectedSettings>
               </LiveChanges>
             </RoutineBoardProvider>
           </AgentListProvider>
         </GoalSourceProvider>
       </ShellSourceProvider>
-    </>
+    </FleetHealthProvider>
   );
 };

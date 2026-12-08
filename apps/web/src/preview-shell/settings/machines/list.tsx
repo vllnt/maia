@@ -87,13 +87,7 @@ const MachineRow = ({
         />
       </div>
       <p className="mt-1.5">
-        {machine.isThis ? (
-          <UsageLine machine={machine} />
-        ) : (
-          <span className={cn("font-mono", META_TEXT, MUTED)}>
-            CPU, RAM, disk: not streamed yet
-          </span>
-        )}
+        <UsageLine machine={machine} />
       </p>
     </Item>
   );

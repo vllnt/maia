@@ -17,6 +17,8 @@ import {
   sessionSchema,
   sessionSettingsSetParametersSchema,
   sessionSettingsSetResultSchema,
+  sessionShowParametersSchema,
+  sessionShowResultSchema,
   sessionSpawnCapsConfirmParametersSchema,
   sessionSpawnCapsPreviewParametersSchema,
   sessionSpawnCapsRecordSchema,
@@ -29,6 +31,9 @@ import {
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_CAPS_TARGET,
 } from "./policy.js";
+
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
 
 const capsAt = "2026-11-25T08:00:00.000Z";
 const spawnCaps = { concurrency: 2, depth: 4, fanOut: 16 } as const;
@@ -404,6 +409,53 @@ const settingsSession = {
   workspaceRevision: "2",
 } as const;
 
+describe("session.show worktree path", () => {
+  const executor = {
+    connectionId: "connection_01",
+    kind: EXECUTOR_IDS.codex,
+  } as const;
+  const tree = {
+    baseRef: "main",
+    baseRevision: "a".repeat(40),
+    branch: "maia/workspace_01",
+    setup: "none",
+    state: "active",
+  } as const;
+  const shown = (worktree: unknown) =>
+    sessionShowResultSchema.safeParse({
+      method: "session.show",
+      session: { ...settingsSession, executor, worktree },
+    });
+
+  it("takes the path opt-in and preserves existing reads", () => {
+    expect(
+      sessionShowParametersSchema.safeParse({ sessionId: settingsSession.id })
+        .success,
+    ).toBe(true);
+    expect(
+      sessionShowParametersSchema.safeParse({
+        includeWorktreePath: true,
+        sessionId: settingsSession.id,
+      }).success,
+    ).toBe(true);
+    expect(shown(tree).success).toBe(true);
+    expect(shown({ ...tree, path: "/checkout/feature one" }).success).toBe(
+      true,
+    );
+  });
+
+  it("refuses paths on removed worktrees and paths that are not safe absolute names", () => {
+    expect(
+      shown({ ...tree, path: "/checkout", state: "removed" }).success,
+    ).toBe(false);
+    expect(
+      ["checkout", "/outside/../checkout", "/line\nbreak"].map(
+        (path) => shown({ ...tree, path }).success,
+      ),
+    ).toEqual([false, false, false]);
+  });
+});
+
 describe("Session settings set in place", () => {
   const at = "2026-12-05T12:00:00.000Z";
   const set = {
@@ -441,11 +493,12 @@ describe("Session settings set in place", () => {
       [
         { ...set, model: "sonnet" },
         { ...set, effort: "low" },
+        { ...set, effort: defaultEffort },
         { ...set, effort: "ultra", model: "gpt-5.5" },
       ].map(
         (value) => sessionSettingsSetParametersSchema.safeParse(value).success,
       ),
-    ).toEqual([true, true, true]);
+    ).toEqual([true, true, true, true]);
   });
 
   it("refuses an empty change, an unknown effort and extra fields", () => {
@@ -472,18 +525,25 @@ describe("Session settings set in place", () => {
         session: { ...settingsSession, revision: "2" },
       }).success,
     ).toBe(false);
+    const event = {
+      commandId: "command_settings",
+      eventType: "session.settings.changed",
+      globalCursor: "7",
+      recordedAt: at,
+      schemaVersion: 4,
+      sessionCursor: "2",
+      sessionId: "session_01",
+    };
     expect(
-      sessionEventSchema.safeParse({
-        commandId: "command_settings",
-        eventType: "session.settings.changed",
-        globalCursor: "7",
-        payload: { effort: "high", model: "sonnet" },
-        recordedAt: at,
-        schemaVersion: 4,
-        sessionCursor: "2",
-        sessionId: "session_01",
-      }).success,
-    ).toBe(true);
+      [
+        { effort: "high", model: "sonnet" },
+        { effort: defaultEffort },
+        { effort: "huge" },
+      ].map(
+        (payload) =>
+          sessionEventSchema.safeParse({ ...event, payload }).success,
+      ),
+    ).toEqual([true, true, false]);
   });
 });
 

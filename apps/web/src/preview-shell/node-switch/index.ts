@@ -1,8 +1,8 @@
 export type { NodeLanding, NodeOption, NodeSwitchView } from "./node-switch";
 export {
   NewSessionNode,
-  NodeSwitcher,
   NodeSwitchProvider,
+  PageNode,
   POLLED_NOTE,
   useNodeSwitch,
 } from "./node-switch";

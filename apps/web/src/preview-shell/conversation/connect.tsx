@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { runInBrowser, useStoredText, writeKey } from "../../browser-store";
 import { usePlacementRefusal } from "../chat-tools";
+import { useShellSource } from "../frame";
 
 import type { Answer } from "./answer";
 import {
@@ -16,6 +17,7 @@ import type { DraftStore } from "./drafts";
 import { Header } from "./header";
 import {
   type ConversationRef,
+  conversationSessionOf,
   type ConversationSubject,
   subjectOf,
 } from "./lookup";
@@ -39,6 +41,8 @@ import {
   choiceOf,
   choose,
   decodeChoice,
+  DEFAULT_MODEL,
+  MODEL_DEFAULT_EFFORT,
   phaseOf,
   type PickerChange,
   type PickerChoice,
@@ -83,8 +87,10 @@ type Passthrough = Omit<
   | "queueActions"
   | "queued"
   | "refusal"
+  | "savingSettings"
   | "sending"
   | "sendMode"
+  | "stopping"
   | "subject"
 >;
 
@@ -107,7 +113,10 @@ export type ConversationProps = Passthrough & {
    */
   readonly onSend?: (text: string, options?: SendOptions) => void;
   /** Stops the running turn; `onOutcome` hears whether the Node stopped it. Absent shows no Stop. */
-  readonly onStop?: (onOutcome: (outcome: WriteOutcome) => void) => void;
+  readonly onStop?: (
+    turnId: string,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
   /** Sends now, edits or removes a message waiting behind the running turn; absent shows the queue without those actions. */
   readonly queue?: ConversationQueue;
   /** Which conversation to show. */
@@ -180,6 +189,7 @@ type Outbox = { readonly items: readonly Bubble[]; readonly next: number };
 type Post = {
   /** Hears the Node's answer; returns whether a refused text is back in the composer. */
   readonly after: (outcome: SendOutcome) => boolean;
+  readonly background?: true;
   readonly deliver: (onOutcome: (outcome: SendOutcome) => void) => void;
   readonly messages: readonly ConversationMessage[];
   readonly text: string;
@@ -205,7 +215,7 @@ const useOutbox = (key: string) => {
   return {
     items: outbox.items,
     /** Shows `text` as sending, then runs `deliver`, whose answer settles the bubble and reaches `after`. */
-    post: ({ after, deliver, messages, text }: Post) => {
+    post: ({ after, background, deliver, messages, text }: Post) => {
       const id = `${key}:out:${String(outbox.next)}`;
       setOutbox((current) => ({
         // Sending the same text again replaces the refused copy.
@@ -213,7 +223,10 @@ const useOutbox = (key: string) => {
           ...current.items.filter(
             (item) => item.status !== "failed" || item.text !== text,
           ),
-          outgoingOf(id, text, messages),
+          {
+            ...outgoingOf(id, text, messages),
+            ...(background ? { background } : {}),
+          },
         ],
         next: current.next + 1,
       }));
@@ -261,18 +274,46 @@ const useSendMode = () => {
  * worktree, since worktrees belong to normal Sessions the message creates,
  * never to an Agent's chat or the Project's manager.
  */
-const offerFor = (
+export const offerFor = (
   subject: ConversationSubject,
   options: PickerOffer | undefined,
 ): PickerOffer | undefined => {
   if (subject.kind === "new" || options === undefined) return options;
   const { worktrees: _none, ...offer } = options;
-  return offer;
+  const { connectionId, executor } = subject.picker;
+  if (
+    phaseOf(subject.kind) !== "started" ||
+    connectionId === undefined ||
+    offer.accountModels === undefined
+  )
+    return offer;
+  const catalog = offer.accountModels.get(connectionId);
+  return {
+    ...offer,
+    executors: offer.executors.map((entry) => {
+      if (entry.id !== executor || entry.connectionId === connectionId)
+        return entry;
+      const { modelFacts: _oldFacts, ...kept } = entry;
+      return { ...kept, connectionId, ...(catalog ?? { models: [] }) };
+    }),
+  };
 };
 
 /** The Project whose new Sessions remember the picker's last choice: a new Session's draft. */
 const rememberedProject = (subject: ConversationSubject) =>
   phaseOf(subject.kind) === "new" ? subject.projectId : undefined;
+
+/** Running model and effort always come from the Session, including after a local pick. */
+export const currentChoice = (
+  subject: ConversationSubject,
+  options: PickerOffer | undefined,
+  local: PickerChoice | undefined,
+): PickerChoice => {
+  const current = choiceOf(subject.picker, options, subject.machine);
+  if (phaseOf(subject.kind) !== "started") return local ?? current;
+  const { effort: _effort, model: _model, ...other } = local ?? {};
+  return { ...current, ...other };
+};
 
 /**
  * The picker's selection; a change reaches `onPickerChange` too. A new
@@ -291,8 +332,7 @@ const useChoice = (
     projectId === undefined || options === undefined
       ? undefined
       : decodeChoice(stored, options);
-  const choice =
-    picked ?? recalled ?? choiceOf(subject.picker, options, subject.machine);
+  const choice = currentChoice(subject, options, picked ?? recalled);
   return {
     change: (change: PickerChange) => {
       if (options === undefined) return;
@@ -311,29 +351,69 @@ const useChoice = (
 /**
  * A picker change, and for a started Session whose data marks the model or
  * effort changeable, the same change sent to the Node (`onSettings`). A
- * refusal puts the picker back on what the Node holds. Picking the value the
- * picker already shows sends nothing.
+ * refusal leaves the Node's choice in view. Ignore picks until the write
+ * settles and submit each change at the revision the picker displays.
  */
 export const chooseOf =
   (
     subject: ConversationSubject,
-    onSettings: ConversationViewProps["onSettings"],
-    { change, choice, setChoice }: ReturnType<typeof useChoice>,
+    {
+      onPending,
+      onSettings,
+      pending,
+    }: {
+      readonly onPending?: (pending: boolean) => void;
+      readonly onSettings: ConversationViewProps["onSettings"];
+      readonly pending: { current: boolean };
+    },
+    {
+      change,
+      choice,
+      offer,
+    }: Pick<ReturnType<typeof useChoice>, "change" | "choice" | "offer">,
   ) =>
   (next: PickerChange) => {
-    change(next);
-    const { changeable } = subject.picker;
-    if (onSettings === undefined || phaseOf(subject.kind) !== "started") return;
+    const { changeable, revision } = subject.picker;
+    if (onSettings === undefined || phaseOf(subject.kind) !== "started") {
+      change(next);
+      return;
+    }
+    if (next.kind === "model" && next.value === DEFAULT_MODEL) return;
     const field =
       next.kind === "effort" && changeable?.effort === true
         ? "effort"
         : next.kind === "model" && changeable?.model === true
           ? "model"
           : undefined;
-    if (field === undefined || choice[field] === next.value) return;
-    onSettings({ [field]: next.value }, () => {
-      setChoice(undefined);
-    });
+    if (field === undefined) {
+      change(next);
+      return;
+    }
+    const value =
+      field === "effort" && next.value === MODEL_DEFAULT_EFFORT
+        ? null
+        : next.value;
+    if (pending.current || choice[field] === value) return;
+    const selected = offer === undefined ? choice : choose(choice, offer, next);
+    pending.current = true;
+    onPending?.(true);
+    onSettings(
+      {
+        ...(field === "model"
+          ? {
+              model: next.value,
+              ...(choice.effort === undefined
+                ? {}
+                : { effort: selected.effort ?? null }),
+            }
+          : { effort: value }),
+        ...(revision === undefined ? {} : { expectedRevision: revision }),
+      },
+      () => {
+        pending.current = false;
+        onPending?.(false);
+      },
+    );
   };
 
 /**
@@ -415,7 +495,15 @@ export const sendOut = (
   if (start?.background === true) {
     const { branch: _taken, ...next } = kept;
     setChoice(next);
-    onSend(text, { onOutcome: after, start });
+    post({
+      after,
+      background: true,
+      deliver: (onOutcome) => {
+        onSend(text, { onOutcome, start });
+      },
+      messages: subject.messages,
+      text,
+    });
     return;
   }
   if (start !== undefined) setChoice(kept);
@@ -535,7 +623,7 @@ const useSending = (
       onToggleMode: toggle,
       ...(actions === undefined ? {} : { queueActions: actions }),
       queued: unshadowed(rows, pendingOf(items, subject.messages)),
-      sending: isSending(items, draft.trim()),
+      sending: isSending(items),
       sendMode: mode,
       ...sendsOf(out),
     },
@@ -550,19 +638,25 @@ const useSending = (
  */
 const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
   const [latches, setLatches] = useState<Latches>(NO_LATCHES);
+  const stopPending = useRef(false);
   const settled = settledLatches(turn, latches);
   if (settled !== latches) setLatches(settled);
+  const shown = shownTurnOf(turn, settled);
+  const turnId = shown.kind === "working" ? shown.turnId : undefined;
   return {
     answer: (answered: boolean) => {
       setLatches((current) => ({ ...current, answered }));
     },
-    ...(onStop === undefined
+    ...(onStop === undefined || turnId === undefined
       ? {}
       : {
           stop: () => {
+            if (stopPending.current) return;
+            stopPending.current = true;
             const stopping = stopOf(turn);
             setLatches((current) => ({ ...current, stopping }));
-            onStop((outcome) => {
+            onStop(turnId, (outcome) => {
+              stopPending.current = false;
               setLatches((current) => {
                 // A later stop owns the latch; this answer is about an earlier one.
                 if (current.stopping !== stopping) return current;
@@ -574,7 +668,28 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
             });
           },
         }),
-    turn: shownTurnOf(turn, settled),
+    stopping: settled.stopping?.phase === "pending",
+    turn: shown,
+  };
+};
+
+const useSettings = (
+  subject: ConversationSubject,
+  onSettings: LiveProps["onSettings"],
+  picked: ReturnType<typeof useChoice>,
+) => {
+  const pending = useRef(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  return {
+    isSendHeld: () => pending.current,
+    onChoose: (next: PickerChange) => {
+      chooseOf(
+        subject,
+        { onPending: setSavingSettings, onSettings, pending },
+        picked,
+      )(next);
+    },
+    savingSettings,
   };
 };
 
@@ -602,10 +717,11 @@ const Live = (props: LiveProps) => {
   } = props;
   const offer = offerFor(subject, data.pickerOptions);
   const picked = useChoice(subject, offer, onPickerChange);
+  const settings = useSettings(subject, rest.onSettings, picked);
   const { choice } = picked;
   const files = useAttachments(attachments);
   const sending = useSending(props, picked, files);
-  const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  const { answer, stop, stopping, turn } = useTurn(subject.turn, onStop);
   const control = useControl(port, turn.kind === "working");
   // A new chat's first message starts a Session per executor: ask the Node for room first.
   const refusal = usePlacementRefusal(
@@ -624,6 +740,8 @@ const Live = (props: LiveProps) => {
       choice={choice}
       {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
+      {...settings}
+      stopping={stopping}
       {...(sending.answer === undefined
         ? {}
         : {
@@ -634,7 +752,6 @@ const Live = (props: LiveProps) => {
               });
             },
           })}
-      onChoose={chooseOf(subject, rest.onSettings, picked)}
       {...(onCommand === undefined ? {} : { onCommand })}
       {...(stop === undefined ? {} : { onStop: stop })}
       pickerOptions={offer}
@@ -658,6 +775,11 @@ export const Conversation = ({
   ...rest
 }: ConversationProps) => {
   const subject = subjectOf(data, show);
+  const source = useShellSource();
+  const nodeKey =
+    conversationSessionOf(data, show) === undefined
+      ? undefined
+      : source?.nodeKey;
   if (subject === undefined)
     return (
       <section
@@ -681,6 +803,7 @@ export const Conversation = ({
       data={data}
       drafts={drafts}
       key={subject.key}
+      {...(nodeKey === undefined ? {} : { nodeKey })}
       onPickerChange={onPickerChange}
       onSend={onSend}
       subject={subject}

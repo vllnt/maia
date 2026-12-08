@@ -144,6 +144,38 @@ describe("coordinator tool registry", () => {
     );
   });
 
+  it("keeps the operator-only worktree path option out of MCP tool inputs", () => {
+    [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ].forEach((tools) => {
+      const show = tools.find(({ operation }) => operation === "session.show");
+      expect(show?.inputSchema.properties).toEqual({
+        sessionId: expect.objectContaining({ type: "string" }),
+      });
+      expect(show?.inputSchema.required).toEqual(["sessionId"]);
+    });
+    expect(
+      operationParametersJsonSchemas()["session.show"]?.properties,
+    ).toHaveProperty("includeWorktreePath");
+  });
+
+  it("offers optional host health to the coordinator and Session tools", () => {
+    const definitions = [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ];
+    definitions.forEach((tools) => {
+      const status = tools.find(({ operation }) => operation === "node.status");
+      expect(status).toMatchObject({
+        inputSchema: { properties: { hostHealth: expect.any(Object) } },
+        readOnly: true,
+      });
+      expect(status?.inputSchema.required ?? []).not.toContain("hostHealth");
+    });
+  });
+
   it("exposes the coordinator loop and, among human-only methods, only turn.send and the grant-gated approval.respond", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).toContain("turn.wait");
     expect(

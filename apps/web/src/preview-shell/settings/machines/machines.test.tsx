@@ -40,8 +40,8 @@ describe("MachinesSection", () => {
   it("lists every machine with its page link and this machine's live readings", () => {
     expect(markup).toContain('href="/preview/settings/machines/this_machine"');
     expect(markup).toContain('href="/preview/settings/machines/build-box"');
-    expect(markup).toContain("CPU 42%, RAM 85%, Disk 38%");
-    expect(markup).toContain("CPU, RAM, disk: not streamed yet");
+    expect(markup).toContain("CPU 0.42 load/core, RAM 85%, Disk 38%");
+    expect(markup).toContain("CPU unknown, RAM unknown, Disk unknown");
     expect(markup).toContain("ADD");
   });
 
@@ -70,7 +70,7 @@ describe("MachineDetail", () => {
   it("says what another machine does not report yet instead of figures, without operation names", () => {
     const markup = detailOf("build-box");
     expect(markup).not.toContain('role="meter"');
-    expect(markup).toContain("live stream from its Node");
+    expect(markup).toContain("unknown");
     expect(markup).toContain("relay a request to another machine");
     expect(markup).toContain("CPU and memory per Session");
     expect(markup).not.toContain("node.host.watch");
@@ -111,12 +111,13 @@ describe("MachineDetail", () => {
 });
 
 describe("MachinesWidget", () => {
-  it("lists the machines but the removed, with this one's readings", () => {
+  it("lists the installed machines and the readings each Node reported", () => {
     const markup = renderToStaticMarkup(<MachinesWidget machines={MACHINES} />);
     expect(markup).toContain("This machine");
     expect(markup).toContain("build-box · ci");
     expect(markup).not.toContain("old-box");
-    expect(markup).toContain("CPU 42%");
+    expect(markup).toContain("CPU 0.42 load/core");
+    expect(markup).toContain("CPU unknown, RAM unknown, Disk unknown");
   });
 });
 

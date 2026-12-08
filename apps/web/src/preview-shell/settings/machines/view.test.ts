@@ -99,7 +99,7 @@ describe("readings", () => {
     ]);
     expect(
       usageParts(THIS).map(({ figure, label }) => `${label} ${figure}`),
-    ).toEqual(["CPU 42%", "RAM 85%", "Disk 38%"]);
+    ).toEqual(["CPU 0.42 load/core", "RAM 85%", "Disk 38%"]);
   });
 
   it("dates the reading", () => {
@@ -178,8 +178,7 @@ describe("machine lines", () => {
   });
 
   it("sums the list up without claiming the others are online", () => {
-    expect(summaryText(MACHINES)).toContain("This machine and 2 others");
-    expect(summaryText(MACHINES)).toContain("are not reported yet.");
+    expect(summaryText(MACHINES)).toBe("This machine and 2 others.");
     expect(summaryText([THIS])).toContain("Only this machine");
   });
 });

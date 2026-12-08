@@ -49,6 +49,7 @@ import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
 import { SOURCE_CONTROL_FEATURE } from "../source-control/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
+import { TRIGGER_FEATURE } from "../trigger/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
 import { WEBHOOKS_FEATURE } from "../webhooks/index.js";
 
@@ -134,6 +135,7 @@ type RegisteredFeatures = readonly [
   typeof SOURCE_CONTROL_FEATURE,
   typeof MCP_SERVERS_FEATURE,
   typeof EDITOR_FEATURE,
+  typeof TRIGGER_FEATURE,
   typeof PROJECT_LINKS_FEATURE,
 ];
 
@@ -187,6 +189,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SOURCE_CONTROL_FEATURE,
   MCP_SERVERS_FEATURE,
   EDITOR_FEATURE,
+  TRIGGER_FEATURE,
   PROJECT_LINKS_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 

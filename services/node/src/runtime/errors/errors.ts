@@ -33,6 +33,7 @@ import {
   SESSION_SPAWN_WIDER_ERROR_CODE,
   TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
+  TRIGGER_ERROR_CODES,
   TURN_ERROR_CODES,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -107,6 +108,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "transport_failed",
   ...TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
+  ...TRIGGER_ERROR_CODES,
   ...TURN_ERROR_CODES,
 ]);
 

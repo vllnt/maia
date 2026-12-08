@@ -544,11 +544,9 @@ export type CliNodeOperations = {
    * missing; with `file`, the credential that file holds at each connection.
    */
   readonly asSession: (file?: SessionCredentialFile) => CliNodeOperations;
-  readonly readStatus: Effect.Effect<
-    LocalNodeStatusResult,
-    unknown,
-    SecureRandom.SecureRandom
-  >;
+  readonly readStatus: (
+    includeHostHealth?: true,
+  ) => Effect.Effect<LocalNodeStatusResult, unknown, SecureRandom.SecureRandom>;
   /** The connector reaches a remote Node, whose bridge carries a Session's stream. */
   readonly remote: boolean;
   /** Runs an operation on the connected Node, with the connection itself. */
@@ -814,6 +812,16 @@ const sessionOptions = (
   ...(file === undefined ? {} : { sessionFile: file }),
 });
 
+const statusOf = (
+  { client, status }: CliNodeConnection,
+  includeHostHealth: true | undefined,
+) =>
+  includeHostHealth === true
+    ? Effect.flatMap(newCliIdentifier("request"), (messageId) =>
+        client.status({ hostHealth: "pressure", messageId }),
+      ).pipe(Effect.orElseSucceed(() => status))
+    : Effect.succeed(status);
+
 /**
  * The Node operations of one command, sharing its discovery options and
  * connector. A Session's launch credential replaces both: the command then
@@ -823,11 +831,7 @@ export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
-  const connect: Effect.Effect<
-    CliNodeConnection,
-    unknown,
-    SecureRandom.SecureRandom
-  > = asSessionOr(
+  const connect = asSessionOr(
     Effect.flatMap(discoveryOptions, connectorOf(options)),
     boundSession(options),
     options,
@@ -836,7 +840,8 @@ export const makeCliNodeOperations = (
   return {
     asCoordinator: () => makeCliNodeOperations(coordinatorOptions(options)),
     asSession: (file) => makeCliNodeOperations(sessionOptions(options, file)),
-    readStatus: Effect.map(connect, (connection) => connection.status),
+    readStatus: (includeHostHealth) =>
+      Effect.flatMap(connect, (entry) => statusOf(entry, includeHostHealth)),
     remote: options.remote === true,
     runConnectionOperation: (operation) =>
       completeOperation(Effect.flatMap(connect, operation)),

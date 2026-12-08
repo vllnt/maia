@@ -382,11 +382,9 @@ export type CliDependencies = Partial<
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,
   ) => CliNodeEffect<ExecutionFileReadResult>;
-  readonly readStatus: () => Effect.Effect<
-    LocalNodeStatusResult,
-    unknown,
-    SecureRandom.SecureRandom
-  >;
+  readonly readStatus: (
+    includeHostHealth?: true,
+  ) => Effect.Effect<LocalNodeStatusResult, unknown, SecureRandom.SecureRandom>;
   readonly readTerminal: (input: {
     readonly afterChunkCursor: string;
     readonly limit: number;
@@ -471,7 +469,10 @@ export type CliDependencies = Partial<
   readonly showRun: (
     runId: string,
   ) => CliNodeEffect<OrchestrationRunShowResult>;
-  readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
+  readonly showSession: (
+    sessionId: string,
+    includeWorktreePath?: true,
+  ) => CliNodeEffect<SessionShowResult>;
   readonly showTask: (input: {
     readonly runId: string;
     readonly taskId: string;

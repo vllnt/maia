@@ -7,7 +7,7 @@
  * as evidence, and linking the target again revives it at the next revision.
  * A preview holds the one open proof of an actor's command.
  */
-export const migrationOneHundredFortySixSql = `
+export const migrationOneHundredFortySevenSql = `
 CREATE TABLE project_links (
   link_id TEXT PRIMARY KEY NOT NULL CHECK (
     length(link_id) = 37 AND substr(link_id, 1, 5) = 'link_'

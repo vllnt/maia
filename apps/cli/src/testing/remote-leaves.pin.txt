@@ -257,6 +257,7 @@ session list
 session message send
 session move
 session observe
+session open
 session pause
 session pin
 session placement show

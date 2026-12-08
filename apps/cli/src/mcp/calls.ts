@@ -33,14 +33,10 @@ const recoveryOf = (input: unknown): CliMutationRecovery | undefined =>
     : undefined;
 
 /**
- * The SDK operations that take request options and no parameters, so a client
- * may omit a tool's arguments or send `{}`. `calls.test.ts` holds this list to
- * the SDK client's own signatures.
+ * The SDK operations that take a single options argument, so a tool may omit
+ * its arguments or send `{}`. The status tool also carries optional detail.
  */
-const WITHOUT_PARAMETERS: ReadonlySet<string> = new Set([
-  "showNodeUpdate",
-  "status",
-]);
+const OPTIONS_ONLY: ReadonlySet<string> = new Set(["showNodeUpdate", "status"]);
 
 const sdkArguments = (
   { operation, sdkOperation }: CallTool,
@@ -48,9 +44,13 @@ const sdkArguments = (
   options: LocalNodeRequestOptions,
 ): readonly unknown[] => {
   if (sdkOperation === "call") return [operation, parameters, options];
-  return WITHOUT_PARAMETERS.has(sdkOperation)
-    ? [options]
-    : [parameters, options];
+  if (
+    sdkOperation === "status" &&
+    Predicate.hasProperty(parameters, "hostHealth") &&
+    (parameters.hostHealth === true || parameters.hostHealth === "pressure")
+  )
+    return [{ ...options, hostHealth: parameters.hostHealth }];
+  return OPTIONS_ONLY.has(sdkOperation) ? [options] : [parameters, options];
 };
 
 /** Every operation of the SDK's Effect client returns an Effect that needs no service. */
@@ -117,9 +117,7 @@ const callFor = (tool: CallTool): CoordinatorCall => {
     const payload = localNodeRequestPayloadSchema.safeParse({
       method: tool.operation,
       parameters:
-        input === undefined && WITHOUT_PARAMETERS.has(tool.sdkOperation)
-          ? {}
-          : input,
+        input === undefined && OPTIONS_ONLY.has(tool.sdkOperation) ? {} : input,
     });
     return payload.success
       ? node.runNodeClientOperation(

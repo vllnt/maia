@@ -689,9 +689,27 @@ jobs:
           BROWSERS=$!
           pnpm exec turbo run build --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
           wait "$BROWSERS"
-      - name: Run the start-Session E2E
-        run: pnpm --filter @maiaos/web exec playwright test e2e/shell/start-session.spec.ts --project=desktop --project=mobile
-      # A failed start-Session run does not hide the primitives' rows.
+      - name: Run the Session and Machines browser flows
+        run: >-
+          pnpm --filter @maiaos/web exec playwright test
+          e2e/shell/start-session.spec.ts
+          e2e/shell/session-tab.spec.ts
+          e2e/shell/nodes.spec.ts
+          e2e/shell/model-picker.spec.ts
+          e2e/shell/models.spec.ts
+          e2e/shell/pause.spec.ts
+          e2e/shell/resume-on-send.spec.ts
+          e2e/shell/session-usage-limit.spec.ts
+          --project=desktop --project=mobile
+      - name: Keep composer action screenshots
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: composer-action-screenshots
+          path: .artifacts/playwright/web/**/composer-action-*.png
+          if-no-files-found: error
+          retention-days: 7
+      # A failed browser run does not hide the primitives' rows.
       - name: Run the agent collaboration primitives
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: pnpm --filter @maiaos/web exec playwright test --config playwright.primitives.config.ts

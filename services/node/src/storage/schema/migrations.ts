@@ -178,9 +178,12 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyFiveSql,
+  migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
-  migrationOneHundredFortySixSql,
+  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
+  migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 
@@ -1059,10 +1062,28 @@ const migrations: readonly Migration[] = [
     version: 142,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFortySixSql),
+    checksum: migrationChecksum(migrationOneHundredFortyThreeSql),
+    name: "session-default-effort",
+    sql: migrationOneHundredFortyThreeSql,
+    version: 143,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyFourSql),
+    name: "turn-usage-record",
+    sql: migrationOneHundredFortyFourSql,
+    version: 144,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyFiveSql),
+    name: "session-triggers",
+    sql: migrationOneHundredFortyFiveSql,
+    version: 145,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySevenSql),
     name: "project-links",
-    sql: migrationOneHundredFortySixSql,
-    version: 146,
+    sql: migrationOneHundredFortySevenSql,
+    version: 147,
   },
 ];
 

@@ -14,6 +14,7 @@ import {
   hostFactsOf,
   type HostResource,
 } from "./host.js";
+import { memoryLevelOf } from "./memory-pressure.js";
 
 type Limit = {
   readonly maximum: boolean;
@@ -85,13 +86,15 @@ const limitsFor = (
   };
 };
 
+export const validHostReading = (resource: HostResource, measured: number) =>
+  Number.isFinite(measured) &&
+  measured >= 0 &&
+  (resource === "cpu" || measured <= 100);
+
 /** The reading that breaks the limit, or none when the resource has headroom. */
 const breachOf = (limit: Limit, measured: number) => {
-  const valid =
-    Number.isFinite(measured) &&
-    measured >= 0 &&
-    (limit.resource === "cpu" || measured <= 100);
-  if (!valid) return "unavailable" as const;
+  if (!validHostReading(limit.resource, measured))
+    return "unavailable" as const;
   const within = limit.maximum
     ? measured <= limit.required
     : measured >= limit.required;
@@ -109,6 +112,61 @@ const readingsOf = (facts: HostCapacityFacts) =>
     ["memory", facts.memoryAvailablePercent],
     ["disk", facts.diskFreePercent],
   ] as const;
+
+type HostCheck = {
+  readonly breach: ReturnType<typeof breachOf>;
+  readonly resource: HostResource;
+};
+
+const aggregatePressure = (
+  checks: readonly HostCheck[],
+  diskWarning: boolean,
+  memoryWarning: boolean,
+) => {
+  const [first, ...rest] = checks
+    .filter(({ breach }) => typeof breach === "number")
+    .map(({ resource }) => resource);
+  if (first !== undefined)
+    return { level: "overloaded", resources: [first, ...rest] } as const;
+  if (checks.some(({ breach }) => breach === "unavailable")) return;
+  if (diskWarning) return { level: "warn", resources: ["disk"] } as const;
+  return memoryWarning
+    ? ({ level: "busy", resources: ["memory"] } as const)
+    : ({ level: "ok", resources: [] } as const);
+};
+
+/** Reserve a warning band of one quarter of the same floor admission uses. */
+const diskLevelOf = (limit: Limit, percent: number) => {
+  const breach = breachOf(limit, percent);
+  if (breach === "unavailable") return;
+  if (breach !== undefined) return "overloaded" as const;
+  return percent < limit.required * 1.25 ? ("warn" as const) : ("ok" as const);
+};
+
+/** Reports observed breaches even on a partial sample. A partial sample cannot establish recovery. */
+export const hostVerdictsOf = (
+  config: HeadroomConfig,
+  reading: HostCapacityReading,
+  includeWarnings: boolean,
+) => {
+  const limits = limitsFor(config, reading.diskTotalBytes);
+  const checks = readingsOf(reading).map(([resource, measured]) => ({
+    breach: breachOf(limits[resource], measured),
+    resource,
+  }));
+  const diskPressure = includeWarnings
+    ? diskLevelOf(limits.disk, reading.diskFreePercent)
+    : undefined;
+  const pressure = aggregatePressure(
+    checks,
+    diskPressure === "warn",
+    memoryLevelOf(config, reading.memoryAvailablePercent) === "warn",
+  );
+  return {
+    ...(diskPressure === undefined ? {} : { diskPressure }),
+    ...(pressure === undefined ? {} : { pressure }),
+  };
+};
 
 export type HeadroomOptions = {
   /** Sees each memory reading before the thresholds apply, so a caller can report level changes. */

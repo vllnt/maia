@@ -21,17 +21,14 @@ export const ACTIVE_SESSIONS_QUERY = {
  * did not answer, so nothing about the Node counts as healthy.
  */
 export type NodeReading =
-  | {
+  | (Omit<NonNullable<LocalNodeStatusResult["hostHealth"]>, "observedAt"> & {
       readonly activeSessions?: number;
-      readonly diskFreePercent?: number;
       readonly lifecycle: string;
-      readonly loadPerCpu?: number;
-      readonly memoryAvailablePercent?: number;
       /** When the Node read its host, or, for a Node that sends no host reading, when its answer arrived. */
       readonly observedAt: string;
       readonly state: "live" | "stale";
       readonly version?: string;
-    }
+    })
   | { readonly reason: string; readonly state: "unknown" };
 
 export const unknownReading = (reason: string): NodeReading => ({
@@ -53,19 +50,14 @@ export const readingOf = ({
   readonly now: number;
   readonly status: LocalNodeStatusResult;
 }): NodeReading => {
-  const { host, lifecycle, version } = status;
+  const host = status.hostHealth ?? status.host;
+  const { lifecycle, version } = status;
   const observedAt =
     host?.observedAt ?? DateTime.formatIso(DateTime.makeUnsafe(now));
   const age = now - Date.parse(observedAt);
   return {
     ...(activeSessions === undefined ? {} : { activeSessions }),
-    ...(host === undefined
-      ? {}
-      : {
-          diskFreePercent: host.diskFreePercent,
-          loadPerCpu: host.loadPerCpu,
-          memoryAvailablePercent: host.memoryAvailablePercent,
-        }),
+    ...host,
     lifecycle,
     observedAt,
     state: age <= Duration.toMillis(READING_DEADLINE) ? "live" : "stale",

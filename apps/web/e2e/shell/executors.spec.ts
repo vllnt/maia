@@ -1,10 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
 
+import { optionIn, pickerOf } from "./picker.ts";
 import {
   expectNoHorizontalOverflow,
   expectNoSeriousViolations,
   expectQuiet,
-  isMobile,
   openIn,
   projectUrl,
   shotOf,
@@ -141,18 +141,13 @@ test.describe(
     }) => {
       const watched = watchPage(page);
       await openIn(page, await projectUrl("web", "/s/new"));
-      await page
-        .getByRole("button", {
-          name: /Change machine, executor, model or effort/u,
-        })
-        .first()
-        .click();
-      const choices = isMobile(page)
-        ? page.getByRole("dialog", { name: "What this Session runs on" })
-        : page.getByRole("menu", { name: /^Runs on/u });
-      await expect(
-        choices.locator('[data-tone="ok"]', { hasText: "Ready" }),
-      ).toBeVisible({ timeout: 20_000 });
+      await pickerOf(page).click();
+      // The harness rail marks each harness with its status dot and names the status in its title.
+      const codex = optionIn(page, "Harness", /^Codex/u).first();
+      await expect(codex.locator('[data-tone="ok"]')).toBeVisible({
+        timeout: 20_000,
+      });
+      await expect(codex).toHaveAttribute("title", /Ready/u);
       await expectNoHorizontalOverflow(page);
       await shotOf(page, "start-picker-executors", "light");
       expectQuiet(watched);

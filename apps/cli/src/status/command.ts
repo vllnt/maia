@@ -50,7 +50,7 @@ export const runNodeStatus = (
 ): CommandEffect =>
   Effect.suspend(() => {
     requireNoArguments(tokens, "Status");
-    return context.dependencies.readStatus();
+    return context.dependencies.readStatus(true);
   }).pipe(
     Effect.flatMap((node) =>
       Effect.sync(() => {

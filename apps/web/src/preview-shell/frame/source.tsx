@@ -6,7 +6,7 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { PreviewData, SendMode, SettingsChange } from "..";
+import type { AttentionItem, PreviewData, SendMode, SettingsChange } from "..";
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
@@ -169,6 +169,7 @@ export type SessionControl = {
   /** Absent for a Session with no open goal: it has no Pause. */
   readonly goal?: "active" | "blocked" | "paused";
   readonly stopped: boolean;
+  readonly stopping?: true;
 };
 
 /** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
@@ -210,6 +211,18 @@ export type EditorPort = {
   ) => void;
 };
 
+/** A resume reports the Session revision the Node saw or accepted. */
+export type ResumeOutcome =
+  | Extract<WriteOutcome, { readonly status: "failed" }>
+  | { readonly revision: string; readonly status: "done" };
+
+/** The Session snapshot the composer uses for sending. */
+export type ControlSnapshot = {
+  readonly revision: string;
+  readonly sessionId: string;
+  readonly starting: boolean;
+};
+
 /** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
   readonly pause: (
@@ -223,15 +236,14 @@ export type ControlPort = {
   ) => void;
   readonly resume: (
     route: Route,
-    onOutcome: (outcome: WriteOutcome) => void,
+    onOutcome: (outcome: ResumeOutcome) => void,
   ) => void;
   /** Starts a Session whose runtime failed again; its goal keeps its state. */
   readonly retry: (
     route: Route,
     onOutcome: (outcome: WriteOutcome) => void,
   ) => void;
-  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
-  readonly stampOf: (route: Route) => string | undefined;
+  readonly snapshotOf: (route: Route) => ControlSnapshot | undefined;
 };
 
 /**
@@ -301,6 +313,8 @@ export type ShellSource = {
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
+  /** The open attention items returned by this Node's Inbox. Missing before a read. */
+  readonly attention?: readonly AttentionItem[];
   /** Pauses and resumes a route's Session; absent where nothing can. */
   readonly control?: ControlPort;
   /**
@@ -333,6 +347,8 @@ export type ShellSource = {
       onFailed: (text: string) => void,
     ) => void;
   };
+  /** The connection that supplied this snapshot, keyed like the fleet readings. */
+  readonly nodeKey?: string;
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
@@ -371,7 +387,10 @@ export type ShellSource = {
     readonly settings: (
       sessionId: string,
       change: SettingsChange,
-      onFailed: (text: string) => void,
+      callbacks: {
+        readonly onDone: () => void;
+        readonly onFailed: (text: string) => void;
+      },
     ) => void;
     readonly unarchive: (
       sessionId: string,
@@ -388,9 +407,10 @@ export type ShellSource = {
   };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
-  /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
+  /** Stops the turn the conversation showed; a later turn keeps running. */
   readonly stop: (
     route: Route,
+    turnId: string,
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
   /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */
