@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { protocolIdentifierEffectSchema } from "../envelope/effect-schema.js";
 import { mcpServerNamesEffectSchema } from "../mcp-servers/effect-schema.js";
 
 import { SESSION_TOOL_GROUP_IDS } from "./groups.js";
@@ -14,10 +15,21 @@ const toolNames = Schema.Array(
   Schema.String.check(Schema.isPattern(/^[a-z][a-z0-9_]{0,63}$/u)),
 ).check(Schema.isMaxLength(256));
 
-/** `load` names every group the caller has loaded so far and wants to keep. */
+/**
+ * `load` names every group the caller has loaded so far and wants to keep.
+ * `sessionId` names the Session an operator reads; a Session reads its own
+ * and may name itself alone.
+ */
 export const sessionToolsShowParametersEffectSchema = Schema.Struct({
   load: Schema.optional(groups),
+  sessionId: Schema.optional(protocolIdentifierEffectSchema),
 });
+
+/** The groups a Session starts from: its saved selection, or the Node's defaults without one. */
+export const sessionToolsSourceEffectSchema = Schema.Literals([
+  "node-defaults",
+  "saved",
+]);
 
 /**
  * What the Node shows one Session now: `tools` is its whole tool list,
@@ -37,6 +49,8 @@ export const sessionToolsShowResultEffectSchema = Schema.Struct({
       tools: toolNames,
     }),
   ).check(Schema.isMaxLength(SESSION_TOOL_GROUP_IDS.length)),
+  /** Absent from a Node that predates it. */
+  source: Schema.optional(sessionToolsSourceEffectSchema),
   tools: toolNames,
   unavailable: groups,
 });
