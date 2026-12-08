@@ -179,6 +179,7 @@ import type {
   CreateTerminalInput,
   makeTerminalClient,
 } from "../terminal/index.js";
+import type { TriggerCliDependencies } from "../trigger/index.js";
 import type { WebhooksCliDependencies } from "../webhooks/index.js";
 
 import type { CliIo, CliResolution } from "./emit/index.js";
@@ -221,6 +222,7 @@ export type CliDependencies = Partial<
     RunLedgerCliDependencies &
     SecretCliDependencies &
     SkillsSyncCliDependencies &
+    TriggerCliDependencies &
     McpServersCliDependencies &
     WebhooksCliDependencies
 > & {
