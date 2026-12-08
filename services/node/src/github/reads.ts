@@ -14,6 +14,7 @@ import {
   toConnection,
   toStoredLink,
 } from "./records.js";
+import { countPrWakes } from "./wake/index.js";
 
 const MAX_LISTED_CONNECTIONS = 100;
 
@@ -42,6 +43,11 @@ const wakeCountsSchema = Schema.Struct({
 });
 const decodeWakeCount = Schema.decodeUnknownSync(wakeCountsSchema);
 
+/**
+ * A link's wakes by outcome: delivered once a turn carries the event;
+ * skipped when its author is off the allow-list or the Node refused the
+ * turn. An event still waiting for its turn counts in neither.
+ */
 const wakeCounts = (context: GithubStoreContext, linkId: string) => {
   const counts = context.database
     .prepare(
@@ -51,7 +57,11 @@ const wakeCounts = (context: GithubStoreContext, linkId: string) => {
     .map((row) => decodeWakeCount(row));
   const countOf = (wake: string) =>
     counts.find((entry) => entry.wake === wake)?.n ?? 0;
-  return { delivered: countOf("delivered"), skipped: countOf("skipped") };
+  const fires = countPrWakes(context.database, linkId);
+  return {
+    delivered: countOf("delivered") + fires.delivered,
+    skipped: countOf("skipped") + fires.refused,
+  };
 };
 
 /**

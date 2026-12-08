@@ -1,4 +1,9 @@
-import type { PrLink } from "@maiaos/protocol";
+import {
+  GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
+  type PrLink,
+  SESSION_RESUME_REFUSED_ERROR_CODES,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+} from "@maiaos/protocol";
 import { Clock, DateTime, Duration, Effect, Ref, Schedule } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
@@ -12,26 +17,25 @@ import {
   type GithubClient,
   GithubReadFailure,
 } from "./client.js";
-import type { GithubDatabaseOperations } from "./database-operations.js";
-import {
-  eventsOf,
-  mayWake,
-  observationOf,
-  type PrEvent,
-  wakeTurn,
-} from "./events.js";
+import type { PrWatcherStore } from "./database-operations.js";
+import { eventsOf, mayWake, observationOf, type PrEvent } from "./events.js";
 import { loadAppKey } from "./key.js";
 import { MAX_BACKOFF_INTERVALS, POLL_INTERVAL_SECONDS } from "./policy.js";
 import type { WatchedLink } from "./records.js";
+import { type PendingPrWake, prWakeCommandId } from "./wake/index.js";
 
-/** The turn that wakes a Session; the Node's composition sends it as the watcher. */
+/**
+ * Queues the turn that wakes a Session, under `commandId`, and returns it.
+ * The Node's composition sends it as the watcher and resumes or starts a
+ * Session that does not run first.
+ */
 export type PrWake = (input: {
-  /** Names the events, so a retried wake is one wake. */
-  readonly eventKeys: readonly string[];
+  /** The command of the wake's turn at the Session's revision; see `prWakeCommandId`. */
+  readonly commandIdAt: (revision: string) => string;
   readonly linkId: string;
   readonly sessionId: string;
   readonly text: string;
-}) => Effect.Effect<"delivered" | "not_running", NodeRuntimeError>;
+}) => Effect.Effect<string, NodeRuntimeError>;
 
 export type PrWatcherInput = {
   /** Reads a link through a GitHub App Connection; absent where the Node has no secret store for App keys. */
@@ -41,20 +45,14 @@ export type PrWatcherInput = {
   };
   /** Reads a link without a Connection, through the host's `gh` CLI (D-461); absent where the Node composes none. */
   readonly host?: GithubClient;
-  readonly store: Pick<
-    GithubDatabaseOperations,
-    | "knownPrEvents"
-    | "listWatchedPrLinks"
-    | "recordPrEvents"
-    | "recordPrObservation"
-  >;
+  readonly store: PrWatcherStore;
   readonly wake: PrWake;
 };
 
 export type PrWatcher = {
   /** Polls every watched pull request now, then again every interval, until interrupted. */
   readonly run: Effect.Effect<never>;
-  /** Polls every watched pull request once. */
+  /** Polls every watched pull request once, then delivers the wakes in flight. */
   readonly tick: Effect.Effect<void>;
 };
 
@@ -68,15 +66,10 @@ const nowIso = Effect.map(Clock.currentTimeMillis, (milliseconds) =>
   DateTime.formatIso(DateTime.makeUnsafe(milliseconds)),
 );
 
-const rows = (events: readonly PrEvent[], wake: "delivered" | "skipped") =>
-  events.map(({ key, kind }) => ({ key, kind, wake }));
-
 /**
  * What a reading adds. Comments and reviews by authors off the allow-list get
- * the mark skipped. The rest wake the Session in one turn, and a delivered
- * turn alone marks them done, so a Session that does not run hears them on a
- * later poll. A crash between the send and the mark can wake twice, never
- * zero times.
+ * the mark skipped. The rest become pending wakes of the link's trigger,
+ * which a turn delivers after the poll.
  */
 const actOnEvents = (
   input: PrWatcherInput,
@@ -88,18 +81,68 @@ const actOnEvents = (
     const wakeable = fresh.filter((event) => mayWake(event, allowedAuthors));
     yield* input.store.recordPrEvents(
       linkId,
-      rows(
-        fresh.filter((event) => !wakeable.includes(event)),
-        "skipped",
-      ),
+      fresh
+        .filter((event) => !wakeable.includes(event))
+        .map(({ key, kind }) => ({ key, kind, wake: "skipped" as const })),
     );
-    if (wakeable.length === 0) return;
-    const { events, text } = wakeTurn(link, wakeable);
-    const eventKeys = events.map(({ key }) => key);
-    const outcome = yield* input.wake({ eventKeys, linkId, sessionId, text });
-    if (outcome === "delivered")
-      yield* input.store.recordPrEvents(linkId, rows(events, "delivered"));
+    yield* input.store.recordPrWakes({ linkId, sessionId }, wakeable);
   });
+
+/**
+ * The refusals no later poll changes: a host-authority Session takes a
+ * person's prompts alone, an archived Session never runs again, and a
+ * Session whose goal spent its budget stays stopped until a person sets a
+ * new goal. Any other refusal (a full queue, a stop in progress, a revision
+ * that moved, a failed write, a missing account) waits for the next poll, so
+ * a wake is never lost to a passing state.
+ */
+const FINAL_REFUSALS: ReadonlySet<string> = new Set([
+  GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
+  SESSION_RESUME_REFUSED_ERROR_CODES.archived,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+]);
+
+/**
+ * Delivers one batch: finds the turn an earlier send queued, or sends one,
+ * then settles the batch with it. A refusal no retry changes (a
+ * host-authority Session, an archived one) settles it refused; any other
+ * failure leaves it pending for the next poll.
+ */
+const deliverWake = (input: PrWatcherInput, wake: PendingPrWake) =>
+  Effect.gen(function* () {
+    const { batchKey, linkId, sessionId, text } = wake;
+    const queued = yield* input.store.findPrWakeTurn(wake);
+    const wakeTurnId =
+      queued ??
+      (yield* input.wake({
+        commandIdAt: (revision) => prWakeCommandId(batchKey, revision),
+        linkId,
+        sessionId,
+        text,
+      }));
+    yield* input.store.settlePrWake(wake, { wakeTurnId });
+  }).pipe(
+    Effect.catch((error) =>
+      FINAL_REFUSALS.has(error.code)
+        ? input.store
+            .settlePrWake(wake, { refusalCode: error.code })
+            .pipe(Effect.andThen(logged("github_wake_refused")(error)))
+        : logged("github_wake_deferred")(error),
+    ),
+    Effect.catch(logged("github_wake_failed")),
+    Effect.catchDefect(() => Effect.logWarning("maia.node.github_wake_defect")),
+  );
+
+/** Delivers every wake in flight, each Session's turns one after another. */
+const deliverWakes = (input: PrWatcherInput) =>
+  input.store.nextPrWakes.pipe(
+    Effect.flatMap((wakes) =>
+      Effect.forEach(wakes, (wake) => deliverWake(input, wake), {
+        discard: true,
+      }),
+    ),
+    Effect.catch(logged("github_wake_list_failed")),
+  );
 
 /** The reader of a link: its App installation, or the host's `gh` when it names no Connection. */
 const readerOf = (
@@ -235,6 +278,7 @@ export const makePrWatcher = (
         ),
       ),
       Effect.catch(logged("github_poll_list_failed")),
+      Effect.andThen(deliverWakes(input)),
     );
     return {
       run: tick.pipe(
