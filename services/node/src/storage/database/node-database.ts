@@ -507,6 +507,10 @@ import {
 import { recoverNodeRuntimeStorage } from "./recovery.js";
 import { releaseDatabase } from "./release.js";
 import {
+  makeSnapshotDatabaseOperations,
+  type SnapshotDatabaseOperations,
+} from "./snapshot.js";
+import {
   makeVoicePiRelayDatabaseOperations,
   type VoicePiRelayDatabaseOperations,
 } from "./voice-pi-relay-operations.js";
@@ -538,6 +542,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PairingDatabaseOperations &
   PrincipalDatabaseOperations &
   NodeUpdateDatabaseOperations &
+  SnapshotDatabaseOperations &
   ReachDatabaseOperations &
   SkillsSyncDatabaseOperations &
   WebhooksDatabaseOperations &
@@ -2964,6 +2969,7 @@ const makeProjectPolicyOperations = (
   ...makePrincipalDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),
+  ...makeSnapshotDatabaseOperations(database),
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),

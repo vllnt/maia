@@ -108,6 +108,8 @@ export const MAIA_SURFACE_GAPS = [
   ["node.remote.remove.confirm", "pending-ask", "SP-R19"],
   ["node.remote.remove.preview", "pending-ask", "SP-R19"],
   ["node.shutdown", "desktop-app"],
+  ["node.snapshot.create", "pending-ask", "SP-R19"],
+  ["node.snapshot.restore.preview", "pending-ask", "SP-R19"],
   ["project.context.record", "pending-ask", "SP-R14"],
   ["project.guard.confirm", "pending-ask", "SP-R13"],
   ["project.guard.preview", "pending-ask", "SP-R13"],

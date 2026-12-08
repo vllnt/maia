@@ -8,6 +8,7 @@ import {
   HARNESS_CHANGE_DEADLINE_MS,
   LOGIN_COMPLETE_DEADLINE_MS,
   requestDeadlineMs,
+  SNAPSHOT_DEADLINE_MS,
   USAGE_DEADLINE_MS,
 } from "./deadlines.js";
 
@@ -93,4 +94,14 @@ void test("finishing a Claude Code sign-in outlasts the Node's 20 s bound, and t
   assert.ok(requestDeadlineMs(complete) > 20_000);
   assert.equal(requestDeadlineMs(complete), LOGIN_COMPLETE_DEADLINE_MS);
   assert.ok(bridgeDeadlineMs(complete) > requestDeadlineMs(complete));
+});
+
+void test("a Node snapshot and its restore preview get the snapshot deadline over the whole store", () => {
+  ["node.snapshot.create", "node.snapshot.restore.preview"].forEach(
+    (method) => {
+      const snapshot = envelope(method);
+      assert.equal(requestDeadlineMs(snapshot), SNAPSHOT_DEADLINE_MS);
+      assert.ok(bridgeDeadlineMs(snapshot) > requestDeadlineMs(snapshot));
+    },
+  );
 });

@@ -54,9 +54,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * Session's history (`session.history.search`) each fit the headroom alone;
  * landed together they bring it to 2,381,188 B.
  * The Project links scope (PROJECT-LINKS) brings it to 2,394,387 B.
+ * The Node snapshot scope (`node.snapshot.create` and
+ * `node.snapshot.restore.preview` with the manifest) beside it brings it
+ * to 2,407,127 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_394_387 + 8 * 1024;
+const maximumGraphBytes = 2_407_127 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -186,17 +189,19 @@ const maximumGraphBytes = 2_394_387 + 8 * 1024;
  * on the package entry, measured (269 and 233).
  * The Project links scope (entry, contract and descriptor) adds three
  * more to both, measured (272 and 236).
+ * The Node snapshot scope (entry, contract, format and descriptor) adds
+ * four more to both, measured (276 and 240).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 272,
+      ["."]: 276,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 236,
+      ["./feature-registry"]: 240,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,
