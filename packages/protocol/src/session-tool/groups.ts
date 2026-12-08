@@ -47,7 +47,7 @@ export const SESSION_TOOL_GROUPS = {
   },
   queue: {
     summary:
-      "Your child Sessions' queued messages: list, edit, send now and cancel.",
+      "Your child Sessions' queued messages and background jobs: list, edit, send now and stop.",
   },
   routines: {
     summary:

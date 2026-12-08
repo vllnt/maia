@@ -25,6 +25,7 @@
 - [Send a Session a native command](docs/getting-started/session-commands.mdx): List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
 - [The tools a Session starts with](docs/getting-started/session-tools.mdx): Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
 - [Make a Session wait on a trigger](docs/getting-started/session-triggers.mdx): Arm a trigger that fires when another Session finishes a turn or asks a question, or at a time, and read the waiting status it gives a Session.
+- [See and stop a Session's background jobs](docs/getting-started/session-background-jobs.mdx): The Node lists the jobs a Session's harness still runs after its turn, keeps a Session working while it waits on one, and stops exactly one job after a preview.
 - [Search Sessions](docs/getting-started/search-sessions.mdx): Find a Session by a word of its title or messages, from the maia command or the web sidebar, and how hits rank and page.
 - [Spawn a child Session](docs/getting-started/spawn-a-child.mdx): Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 - [Give a Project instructions](docs/getting-started/project-instructions.mdx): Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.

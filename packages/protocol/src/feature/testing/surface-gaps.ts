@@ -131,6 +131,7 @@ export const MAIA_SURFACE_GAPS = [
   ["secret.set.preview", "secret-entry", "SP-R27"],
   ["session.agent-permission.confirm", "pending-ask", "SP-R38"],
   ["session.agent-permission.preview", "pending-ask", "SP-R38"],
+  ["session.background.mark", "node-internal"],
   ["session.command.send", "node-internal"],
   ["session.detach.confirm", "pending-ask", "SP-R38"],
   ["session.detach.preview", "pending-ask", "SP-R38"],

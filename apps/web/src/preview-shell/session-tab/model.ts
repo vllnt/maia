@@ -1,5 +1,6 @@
 import type {
   Session,
+  SessionBackgroundListResult,
   SessionDiffResult,
   SessionGitStatusResult,
   SessionPlacementShowResult,
@@ -11,6 +12,8 @@ import { cardPullRequestOf } from "../session-card";
 
 /** What the live shell read for the tab; a part the Node refused or the shell did not ask stays out. */
 export type SessionTabReading = {
+  /** The background jobs the Session's harness reports (`session.background.list`). */
+  readonly background?: SessionBackgroundListResult | undefined;
   /** The direct children that run and the earlier ones, oldest first; `more` when the Node holds earlier ones past the pages read. */
   readonly children?:
     | undefined

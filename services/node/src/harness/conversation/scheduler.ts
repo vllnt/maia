@@ -41,6 +41,7 @@ import type {
 } from "../../session/stream/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
 import type {
+  ClaimedTurn,
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";
@@ -52,6 +53,12 @@ import {
   sendWithTurnContext,
 } from "../turn-context/index.js";
 
+import {
+  type BackgroundJob,
+  backgroundJobId,
+  BackgroundJobs,
+  type BackgroundJobSink,
+} from "./background/index.js";
 import type {
   ConversationObservation,
   RuntimeSessionObservation,
@@ -105,6 +112,13 @@ export type ConversationActivation = Omit<
 > & {
   /** Whether a turn's text is a command line its executor declares, which goes alone; absent, none is. */
   readonly isCommandLine?: (text: string) => boolean;
+  /**
+   * Drops every background mark of this Session but those on `jobIds`, the
+   * jobs that still hold its wait; absent where the Session keeps no marks.
+   */
+  readonly keepBackgroundMarks?: (
+    jobIds: readonly string[],
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Starts fresh when the runtime definitively cannot resume, after its failed scope and slot close. */
   readonly onResumeUnavailable?: Effect.Effect<void, NodeRuntimeError>;
   readonly onToolsRefreshed?: Effect.Effect<void, NodeRuntimeError>;
@@ -184,11 +198,24 @@ export type SessionConversation = {
     readonly attachments?: readonly ConversationAttachment[];
     readonly message: string;
     readonly requestId: string;
+    /**
+     * Set when a turn a Node stop cut continues as itself: `message` is its
+     * resume note, and the runtime already holds the turn's first message.
+     */
+    readonly resumed?: "node_restart";
     /** What the Session holds now, read as the turn dispatches. */
     readonly settings?: ConversationTurnSettings;
     /** The Maia turn, which a worker's approval requests name. */
     readonly turnId: string;
   }) => Effect.Effect<ConversationPromptRun, NodeRuntimeError>;
+  /**
+   * Stops one background job alone by its harness key through the
+   * harness's own stop, which ends that job's process tree alone. Absent where
+   * the harness offers no such stop.
+   */
+  readonly stopBackgroundJob?: (
+    nativeId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
 };
 
 export type ConversationRuntimeApplication<
@@ -197,6 +224,8 @@ export type ConversationRuntimeApplication<
   readonly executableVersion: string;
   readonly openConversation: (input: {
     readonly activation: TActivation;
+    /** Where the adapter reports the background jobs its harness runs past a turn. */
+    readonly background?: BackgroundJobSink;
     /** Where the adapter reports its native items, when the Node streams them. */
     readonly items?: SessionItemSink;
     /** What the activation's `prepare` step gave this launch. */
@@ -228,6 +257,18 @@ export type ConversationRuntimeService<
   readonly activateSession: (
     input: TActivation,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * A live Session's background jobs, and whether its harness stops one;
+   * undefined when it runs no conversation here. Absent where the runtime
+   * tracks no background job.
+   */
+  readonly listBackgroundJobs?: (sessionId: string) => Effect.Effect<
+    | undefined
+    | {
+        readonly jobs: readonly BackgroundJob[];
+        readonly stoppable: boolean;
+      }
+  >;
   readonly observeSessions: Effect.Effect<readonly RuntimeSessionObservation[]>;
   /** When a conversation is open, returns its native launch model if known. */
   readonly openedModelOf?: (
@@ -235,12 +276,6 @@ export type ConversationRuntimeService<
   ) => Effect.Effect<undefined | { readonly model?: string }>;
   /** Absent where the runtime is always usable once enabled. */
   readonly requireUsable?: ConversationRuntimeApplication<TActivation>["requireUsable"];
-  /**
-   * Hands `message` to the running turn under `commandId`, once: a second
-   * call with the same command ID on the same live turn delivers nothing and
-   * reads `duplicate`. Fails when the turn is not running or the runtime has
-   * no native steer.
-   */
   readonly steerRunningTurn: (input: {
     readonly commandId: string;
     readonly message: string;
@@ -264,11 +299,28 @@ export type ConversationRuntimeService<
     { readonly delivery: "duplicate" | "new" | "none" },
     NodeRuntimeError
   >;
+  /**
+   * Hands `message` to the running turn under `commandId`, once: a second
+   * call with the same command ID on the same live turn delivers nothing and
+   * reads `duplicate`. Fails when the turn is not running or the runtime has
+   * no native steer.
+   */
+  /**
+   * Stops one running background job of a live Session through its harness.
+   * Fails when the Session runs no conversation here, the job does not run
+   * or the harness offers no stop of one job. Absent where the runtime
+   * tracks no background job.
+   */
+  readonly stopBackgroundJob?: (input: {
+    readonly jobId: string;
+    readonly sessionId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
   readonly stopSession: NonNullable<PiManagedRuntimeService["stopSession"]>;
 };
 
 /** Where an opened conversation reports; `onCompacted` runs when its harness ends a compaction. */
 type ConversationSinks = {
+  readonly background: BackgroundJobSink;
   readonly items?: SessionItemSink;
   readonly onCompacted: () => void;
   readonly wakes: ConversationWakeSink;
@@ -318,6 +370,8 @@ type SchedulerState = {
   readonly activations: Map<string, Fiber.Fiber<unknown, NodeRuntimeError>>;
   readonly active: Set<string>;
   readonly admission: Semaphore.Semaphore;
+  /** Each live activation's background jobs. */
+  readonly background: Map<string, BackgroundJobs>;
   readonly conversations: Map<string, LiveConversation>;
   readonly executableVersion: string;
   readonly fibers: FiberSet.FiberSet<unknown, NodeRuntimeError>;
@@ -333,6 +387,7 @@ type SchedulerState = {
 
 type TurnContext = {
   readonly activation: ConversationActivation;
+  readonly background: BackgroundJobs;
   readonly conversation: SessionConversation;
   /** The revision this live conversation last received from each turn-context source; a new activation starts with none. */
   readonly delivered: Map<string, string>;
@@ -624,17 +679,19 @@ const dispatchedWith = (
   );
 
 /** Sends `message` as the turn, with the files and settings its dispatch holds. */
-const sendTurnOf = (context: TurnContext, turn: Turn) => (message: string) =>
-  dispatchedWith(context.activation.turns, turn.id).pipe(
-    Effect.flatMap((extras) =>
-      context.conversation.prompt({
-        ...extras,
-        message,
-        requestId: context.requestIdFor(turn.id),
-        turnId: turn.id,
-      }),
-    ),
-  );
+const sendTurnOf =
+  (context: TurnContext, turn: ClaimedTurn) => (message: string) =>
+    dispatchedWith(context.activation.turns, turn.id).pipe(
+      Effect.flatMap((extras) =>
+        context.conversation.prompt({
+          ...extras,
+          message,
+          requestId: context.requestIdFor(turn.id),
+          ...(turn.resumed === undefined ? {} : { resumed: turn.resumed }),
+          turnId: turn.id,
+        }),
+      ),
+    );
 
 /**
  * Sends the turn to the runtime with the files it carries, led by the block of
@@ -647,7 +704,7 @@ const sendTurnOf = (context: TurnContext, turn: Turn) => (message: string) =>
  * confirmation; other text that starts with `/` stays text and gets them.
  */
 const promptWithContext = Effect.fn("Conversation.promptWithContext")(
-  function* (context: TurnContext, turn: Turn) {
+  function* (context: TurnContext, turn: ClaimedTurn) {
     const { turnContext } = context.activation;
     const adopt = context.wakes.adopted.get(turn.id);
     if (adopt !== undefined) {
@@ -696,7 +753,7 @@ const steerContextChangedWhileOpening = (context: TurnContext, turn: Turn) =>
 
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   context: TurnContext,
-  turn: Turn,
+  turn: ClaimedTurn,
 ) {
   yield* streamTurn(context, (ingest) => {
     ingest.turnStarted(turn.id);
@@ -715,17 +772,48 @@ const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   yield* settleTurn(context, live);
 });
 
+/**
+ * Drops the Session's marks on jobs that no longer hold its wait, after the
+ * queue holds the wakes that report their ends, so the Session never reads as
+ * done between a job's end and its wake turn. A failure goes to the log; the
+ * next drain tries again.
+ */
+const keepHeldMarks = (
+  activation: ConversationActivation,
+  held: readonly string[],
+): Effect.Effect<void> =>
+  (activation.keepBackgroundMarks?.(held) ?? Effect.void).pipe(
+    Effect.catch((error: NodeRuntimeError) =>
+      Effect.logWarning(
+        "maia.node.background_marks_unsettled",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", activation.sessionId],
+        ]),
+      ),
+    ),
+  );
+
+/** Queues the pending wakes, then releases the jobs whose ends they report and drops the marks no job holds. */
+const queueWakesAndSettleMarks = (context: TurnContext) =>
+  queuePendingWakes(
+    context.wakes,
+    context.activation.queueWake,
+    context.activation.sessionId,
+  ).pipe(
+    Effect.andThen((reported) => {
+      context.background.release(reported.map(backgroundJobId));
+      return keepHeldMarks(context.activation, context.background.held());
+    }),
+  );
+
 const drainNextTurn = Effect.fn("Conversation.drainNextTurn")(function* (
   context: TurnContext,
 ): Effect.fn.Return<boolean, NodeRuntimeError> {
   // A stopping Node claims nothing: a queued turn stays queued for the next start.
   if (yield* context.state.sharedAdmission.stopping) return false;
   yield* context.activation.turns.beforeDispatch();
-  yield* queuePendingWakes(
-    context.wakes,
-    context.activation.queueWake,
-    context.activation.sessionId,
-  );
+  yield* queueWakesAndSettleMarks(context);
   // The validation above is asynchronous, so look again right before the claim.
   if (yield* context.state.sharedAdmission.stopping) return false;
   const turn = yield* context.activation.turns.claimNext(
@@ -755,6 +843,7 @@ const runTurnWorker = (context: TurnContext, wake: Queue.Queue<boolean>) =>
 
 type ActivationRun = {
   readonly activation: ConversationActivation;
+  readonly background: BackgroundJobs;
   readonly ingest?: SessionStreamIngest;
   readonly plan: ActivationPlan;
   readonly state: SchedulerState;
@@ -764,6 +853,7 @@ type ActivationRun = {
 
 const openForRun = (run: ActivationRun, delivered: Map<string, string>) =>
   run.plan.open(run.activation.request, {
+    background: run.background.sink,
     ...(run.ingest === undefined ? {} : { items: run.ingest.items }),
     onCompacted: () => {
       reopenTurnContext(delivered, run.activation.turnContext);
@@ -778,6 +868,7 @@ const turnContextOf = (
   delivered: Map<string, string>,
 ): TurnContext => ({
   activation: run.activation,
+  background: run.background,
   conversation,
   delivered,
   ...(run.ingest === undefined ? {} : { ingest: run.ingest }),
@@ -974,10 +1065,13 @@ const cleanupActivation = Effect.fn("Conversation.cleanupActivation")(
     state.wakeups.delete(activation.sessionId);
     state.liveTurns.delete(activation.sessionId);
     state.conversations.delete(activation.sessionId);
+    state.background.delete(activation.sessionId);
     state.activations.delete(activation.sessionId);
     state.active.delete(activation.sessionId);
     yield* state.sharedAdmission.release(activation.sessionId);
     if (wake !== undefined) yield* Queue.shutdown(wake);
+    // A closed conversation runs no job, so no mark of it holds a wait.
+    yield* keepHeldMarks(activation, []);
   },
 );
 
@@ -1015,9 +1109,14 @@ const startActivation = Effect.fn("Conversation.startActivation")(function* (
 ) {
   const wake = yield* Queue.dropping<boolean>(1);
   state.wakeups.set(activation.sessionId, wake);
+  const background = new BackgroundJobs(() => {
+    Queue.offerUnsafe(wake, true);
+  });
+  state.background.set(activation.sessionId, background);
   const stream = yield* openStreamIngest(state, activation);
   return yield* runScheduledActivation({
     activation,
+    background,
     ...stream,
     plan,
     state,
@@ -1158,6 +1257,32 @@ const stopSession = (
               : Effect.succeed(true),
           ),
         );
+  });
+
+const backgroundJobUnavailable = (message: string) =>
+  Effect.fail(makeNodeRuntimeError("resource_not_found", message));
+
+/** Stops one running job through the harness that runs it; never by pattern or by process ID. */
+const stopBackgroundJob = (
+  state: SchedulerState,
+  input: { readonly jobId: string; readonly sessionId: string },
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.suspend(() => {
+    const stop = state.conversations.get(input.sessionId)?.conversation
+      .stopBackgroundJob;
+    const job = state.background.get(input.sessionId)?.find(input.jobId);
+    if (job?.state !== "running")
+      return backgroundJobUnavailable(
+        "This Session runs no such background job now.",
+      );
+    return stop === undefined
+      ? Effect.fail(
+          makeNodeRuntimeError(
+            "command_not_implemented",
+            "This Session's harness offers no way to stop one background job; stop the Session instead.",
+          ),
+        )
+      : stop(job.nativeId);
   });
 
 const wake = Effect.fn("Conversation.wake")(function* (
@@ -1356,6 +1481,7 @@ const makeSchedulerState = Effect.fn("Conversation.makeSchedulerState")(
       activations: new Map(),
       active: new Set<string>(),
       admission: yield* Semaphore.make(1),
+      background: new Map(),
       conversations: new Map(),
       executableVersion: input.executableVersion,
       fibers: input.fibers,
@@ -1376,7 +1502,7 @@ const openWith =
     application: ConversationRuntimeApplication<TActivation>,
     activation: TActivation,
   ): OpenConversation =>
-  (request, { items, onCompacted, wakes }) =>
+  (request, { background, items, onCompacted, wakes }) =>
     Effect.all([
       activation.prepare ?? Effect.succeed(noPreparation),
       makeTurnSignalSink(activation.turns),
@@ -1384,6 +1510,7 @@ const openWith =
       Effect.flatMap(([preparation, signals]) =>
         application.openConversation({
           activation: { ...activation, request },
+          background,
           ...(items === undefined ? {} : { items }),
           preparation,
           signals: noticeCompaction(signals, onCompacted),
@@ -1391,6 +1518,19 @@ const openWith =
         }),
       ),
     );
+
+/** The live conversation's jobs and whether its harness stops one alone; undefined with no live conversation. */
+const listBackgroundJobs = (state: SchedulerState, sessionId: string) =>
+  Effect.sync(() => {
+    const jobs = state.background.get(sessionId);
+    const live = state.conversations.get(sessionId);
+    return jobs === undefined || live === undefined
+      ? undefined
+      : {
+          jobs: jobs.list(),
+          stoppable: live.conversation.stopBackgroundJob !== undefined,
+        };
+  });
 
 const serviceFor = <TActivation extends ConversationActivation>(
   state: SchedulerState,
@@ -1403,6 +1543,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
       requestIdFor,
     }),
   interruptRunningTurn: (input) => interrupt(state.liveTurns, input),
+  listBackgroundJobs: (sessionId) => listBackgroundJobs(state, sessionId),
   observeSessions: observeSessions(state),
   openedModelOf: (sessionId) =>
     Effect.sync(() => {
@@ -1414,6 +1555,7 @@ const serviceFor = <TActivation extends ConversationActivation>(
   requireUsable: application.requireUsable ?? (() => Effect.void),
   steerRunningTurn: (input) => steerLiveTurn(state.liveTurns, input),
   steerTurnContext: (input) => steerTurnContext(state.liveTurns, input),
+  stopBackgroundJob: (input) => stopBackgroundJob(state, input),
   stopSession: (sessionId, confirm) => stopSession(state, sessionId, confirm),
   wakeSession: (sessionId) => wake(state.wakeups, sessionId),
 });
