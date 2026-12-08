@@ -2439,6 +2439,14 @@ static int prepare_read_denial(const char *work, int variant) {
     (void)snprintf(denials, sizeof(denials), "%s/runtime/../runtime", work);
   } else if (variant == 3) {
     (void)snprintf(denials, sizeof(denials), "%s/shared/maia", work);
+    const char *const siblings[] = {"checkout", "worktrees", "maia"};
+    for (size_t index = 0U; index < 3U; index += 1U) {
+      (void)snprintf(path, sizeof(path), "%s/shared/%s", work,
+                     siblings[index]);
+      if (mkdir(path, 0700) != 0) {
+        return -1;
+      }
+    }
   } else {
     (void)snprintf(denials, sizeof(denials),
                    "%s/runtime\n%s/home/.maia/auth.json", work, work);
@@ -3744,8 +3752,12 @@ int main(int argument_count, char **arguments) {
   } else if (read_denial_invalid || read_denial_unnormalized) {
     result = scenario_refused(state, target, work, "read_denial_invalid");
   } else if (read_denial_shared) {
-    result = scenario_refused(state, target, work,
-                              "read_denial_shared_ancestor");
+    char diagnostic[MAIA_MAX_DIAGNOSTIC_BYTES + 1U];
+    (void)snprintf(diagnostic, sizeof(diagnostic),
+                   "read_denial_shared_ancestor:%s/shared", work);
+    char checkout[MAIA_MAX_PATH_BYTES + 1U];
+    (void)snprintf(checkout, sizeof(checkout), "%s/shared/checkout", work);
+    result = scenario_refused(state, target, checkout, diagnostic);
   } else if (vendor_scoped) {
     result = scenario_vendor_scoped(state, target, work);
   } else if (vendor_limits) {

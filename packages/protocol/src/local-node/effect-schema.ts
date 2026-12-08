@@ -229,6 +229,10 @@ import {
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
 import {
+  triggerRequestEffectSchema,
+  triggerResultEffectSchema,
+} from "../trigger/effect-schema.js";
+import {
   turnRequestPayloadEffectSchema,
   turnSuccessResultEffectSchema,
 } from "../turn/effect-schema.js";
@@ -321,6 +325,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   boardThreadRequestEffectSchema,
   browserRequestEffectSchema,
   editorRequestEffectSchema,
+  triggerRequestEffectSchema,
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
@@ -748,6 +753,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof boardThreadResultEffectSchema,
   typeof browserResultEffectSchema,
   typeof editorResultEffectSchema,
+  typeof triggerResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
@@ -817,6 +823,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     boardThreadResultEffectSchema,
     browserResultEffectSchema,
     editorResultEffectSchema,
+    triggerResultEffectSchema,
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,

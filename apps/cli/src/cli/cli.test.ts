@@ -229,6 +229,70 @@ void test("rejects unknown options, duplicate flags, and extra arguments", async
   assert.doesNotMatch(oversizedCapture.stderr.join(""), /x{128}/u);
 });
 
+const LONG_TEXT_HINT =
+  "Pass long text on standard input or from a file with --prompt-stdin, --from-file or --input-stdin, where the command has one. Run 'maia <command> --help' to see which.";
+
+/**
+ * One command line per limit: 33 tokens, one 5000-byte token, 20011 bytes in
+ * 7 tokens. `--json` ends the line, so it adds a token and its own 6 bytes.
+ */
+const ARGUMENT_LIMIT_CASES = [
+  {
+    arguments_: [
+      "session",
+      "list",
+      ...Array.from({ length: 31 }, (_, index) => String(index + 1)),
+    ],
+    human: "Too many arguments: 33 given, the limit is 32.",
+    json: "Too many arguments: 34 given, the limit is 32.",
+  },
+  {
+    arguments_: ["session", "list", "x".repeat(5000)],
+    human:
+      "Argument 3 is too long: 5000 bytes, the limit for one argument is 4096 bytes.",
+    json: "Argument 3 is too long: 5000 bytes, the limit for one argument is 4096 bytes.",
+  },
+  {
+    arguments_: [
+      "session",
+      "list",
+      ...Array.from({ length: 5 }, () => "x".repeat(4000)),
+    ],
+    human:
+      "The arguments are too long together: 20011 bytes, the limit is 16384 bytes (16 KiB).",
+    json: "The arguments are too long together: 20017 bytes, the limit is 16384 bytes (16 KiB).",
+  },
+] as const;
+
+void test("names the argument limit a command line hits and how to pass long text", async () => {
+  await Promise.all(
+    ARGUMENT_LIMIT_CASES.map(async ({ arguments_, human, json }) => {
+      const text = createIo();
+      assert.equal(await runTestCli(arguments_, "0.0.0", text.io), 64);
+      assert.equal(
+        text.stderr.join(""),
+        `maia: ${human}\n${LONG_TEXT_HINT}\nRun 'maia --help' for usage.\n`,
+      );
+
+      const machine = createIo();
+      assert.equal(
+        await runTestCli([...arguments_, "--json"], "0.0.0", machine.io),
+        64,
+      );
+      const failure = JSON.parse(machine.stderr.join("")) as {
+        readonly error: { readonly code: string; readonly message: string };
+        readonly hint: string;
+        readonly ok: boolean;
+      };
+      assert.equal(failure.ok, false);
+      assert.equal(failure.error.code, "invalid_argument");
+      assert.equal(failure.error.message, json);
+      assert.equal(failure.hint, LONG_TEXT_HINT);
+      assert.doesNotMatch(machine.stderr.join(""), /x{128}/u);
+    }),
+  );
+});
+
 void test("validates a leading Node profile without consuming command or Agent tokens", async () => {
   const invalid = createIo();
   const missing = createIo();

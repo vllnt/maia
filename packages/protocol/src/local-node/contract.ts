@@ -656,6 +656,16 @@ import type {
   TerminalShowParameters,
 } from "../terminal/index.js";
 import type {
+  TriggerCancelParameters,
+  TriggerCancelResult,
+  TriggerCreateParameters,
+  TriggerCreateResult,
+  TriggerListParameters,
+  TriggerListResult,
+  TriggerShowParameters,
+  TriggerShowResult,
+} from "../trigger/index.js";
+import type {
   TurnAttachmentPolicyParameters,
   TurnAttachmentReadParameters,
   TurnCancelParameters,
@@ -698,13 +708,9 @@ import type {
 
 import {
   localNodeInvocationAuthenticationEffectSchema,
-  localNodeLifecycleEffectSchema,
-  localNodeOperationErrorCodeEffectSchema,
   localNodeRequestEnvelopeEffectSchema,
   localNodeRequestPayloadEffectSchema,
   localNodeResponseEnvelopeEffectSchema,
-  localNodeShutdownResultEffectSchema,
-  localNodeStatusResultEffectSchema,
   localNodeSuccessEnvelopeEffectSchema,
   localNodeSuccessResultEffectSchema,
   localNodeTokenEffectSchema,
@@ -716,20 +722,10 @@ import {
   LOCAL_NODE_REQUEST_METHODS,
   type LocalNodeRequestMethod,
 } from "./node-api/index.js";
-
-export const localNodeLifecycleSchema = makeEffectRuntimeSchema(
-  localNodeLifecycleEffectSchema,
-);
-export type LocalNodeLifecycle = InferRuntimeSchema<
-  typeof localNodeLifecycleSchema
->;
-
-export const localNodeOperationErrorCodeSchema = makeEffectRuntimeSchema(
-  localNodeOperationErrorCodeEffectSchema,
-);
-export type LocalNodeOperationErrorCode = InferRuntimeSchema<
-  typeof localNodeOperationErrorCodeSchema
->;
+import type {
+  LocalNodeShutdownResult,
+  LocalNodeStatusResult,
+} from "./status.js";
 
 type LocalNodeRequest<TMethod extends string, TParameters> = {
   readonly method: TMethod;
@@ -1390,6 +1386,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.restart", LiveTerminalRestartParameters>
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
+  | LocalNodeRequest<"trigger.cancel", TriggerCancelParameters>
+  | LocalNodeRequest<"trigger.create", TriggerCreateParameters>
+  | LocalNodeRequest<"trigger.list", TriggerListParameters>
+  | LocalNodeRequest<"trigger.show", TriggerShowParameters>
   | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
   | LocalNodeRequest<"turn.attachment.read", TurnAttachmentReadParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
@@ -1524,20 +1524,6 @@ const localNodeInvocationAuthenticationSchema = makeEffectRuntimeSchema(
 );
 type LocalNodeInvocationAuthentication = InferRuntimeSchema<
   typeof localNodeInvocationAuthenticationSchema
->;
-
-export const localNodeStatusResultSchema = makeEffectRuntimeSchema(
-  localNodeStatusResultEffectSchema,
-);
-export type LocalNodeStatusResult = InferRuntimeSchema<
-  typeof localNodeStatusResultSchema
->;
-
-export const localNodeShutdownResultSchema = makeEffectRuntimeSchema(
-  localNodeShutdownResultEffectSchema,
-);
-export type LocalNodeShutdownResult = InferRuntimeSchema<
-  typeof localNodeShutdownResultSchema
 >;
 
 export const monitorBootstrapCreateResultSchema = makeEffectRuntimeSchema(
@@ -1762,6 +1748,10 @@ export type LocalNodeSuccessResult =
   | TeamWorkspaceBootstrapApplyResult
   | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult
+  | TriggerCancelResult
+  | TriggerCreateResult
+  | TriggerListResult
+  | TriggerShowResult
   | TurnResult
   | VoiceManagedTurnPreviewResult
   | VoiceOrchestratorContextShowResult

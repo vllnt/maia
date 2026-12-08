@@ -178,13 +178,14 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
-import { migrationOneHundredFiftySql } from "../migrations/v150-v159/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1073,10 +1074,16 @@ const migrations: readonly Migration[] = [
     version: 144,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFiftySql),
+    checksum: migrationChecksum(migrationOneHundredFortyFiveSql),
+    name: "session-triggers",
+    sql: migrationOneHundredFortyFiveSql,
+    version: 145,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortySixSql),
     name: "editable-session-tool-selections",
-    sql: migrationOneHundredFiftySql,
-    version: 150,
+    sql: migrationOneHundredFortySixSql,
+    version: 146,
   },
 ];
 

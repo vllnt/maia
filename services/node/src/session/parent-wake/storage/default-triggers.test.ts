@@ -79,21 +79,20 @@ const create = (
   ).session.id;
 };
 
-const subscriptionsOf = (database: DatabaseSync) =>
+const triggersOf = (database: DatabaseSync) =>
   database
     .prepare(
-      `SELECT subscription_id AS id, subscriber_session_id AS subscriber,
-        target_type AS targetType, target_id AS targetId,
-        topics_json AS topics, delivery, origin, state,
-        created_at AS createdAt
-      FROM subscriptions ORDER BY rowid`,
+      `SELECT trigger_id AS id, session_id AS subscriber, source,
+        target_key AS targetId, topics_json AS topics, delivery, origin,
+        state, created_at AS createdAt
+      FROM triggers ORDER BY rowid`,
     )
     .all();
 
 const count = (database: DatabaseSync, table: string): unknown =>
   database.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get();
 
-describe("default subscription on child create (SUB-1)", () => {
+describe("default trigger on child create", () => {
   let database: DatabaseSync;
   beforeEach(() => {
     database = makeSessionTestDatabase();
@@ -103,7 +102,7 @@ describe("default subscription on child create (SUB-1)", () => {
     database.close();
   });
 
-  it("gives a new child of an opted-in parent its default subscription, before any event", () => {
+  it("gives a new child of an opted-in parent its default trigger, before any event", () => {
     const parent = create(database, "command_parent", {
       wakeOnChildSettle: true,
     });
@@ -111,35 +110,35 @@ describe("default subscription on child create (SUB-1)", () => {
       parentSessionId: parent,
     });
 
-    expect(subscriptionsOf(database)).toEqual([
+    expect(triggersOf(database)).toEqual([
       {
         createdAt: at,
-        delivery: "wake",
-        id: `subscription_default_${child}`,
+        delivery: "queue",
+        id: `trg_default_${child}`,
         origin: "default",
-        state: "active",
+        source: "session",
+        state: "armed",
         subscriber: parent,
         targetId: child,
-        targetType: "session",
         topics: '["turn.settled","question","approval"]',
       },
     ]);
   });
 
-  it("writes the subscription in the create transaction: a failed write leaves neither the child nor its subscription", () => {
+  it("writes the trigger in the create transaction: a failed write leaves neither the child nor its trigger", () => {
     const parent = create(database, "command_parent", {
       wakeOnChildSettle: true,
     });
-    database.exec(`CREATE TEMP TRIGGER refuse_subscription
-      AFTER INSERT ON subscriptions
-      BEGIN SELECT RAISE(ABORT, 'subscription write refused'); END`);
+    database.exec(`CREATE TEMP TRIGGER refuse_trigger
+      AFTER INSERT ON triggers
+      BEGIN SELECT RAISE(ABORT, 'trigger write refused'); END`);
 
     expect(() =>
       create(database, "command_child", { parentSessionId: parent }),
-    ).toThrow(/subscription write refused/u);
+    ).toThrow(/trigger write refused/u);
     expect(count(database, "sessions")).toEqual({ n: 1 });
     expect(count(database, "session_lineage")).toEqual({ n: 1 });
-    expect(count(database, "subscriptions")).toEqual({ n: 0 });
+    expect(count(database, "triggers")).toEqual({ n: 0 });
   });
 
   it("gives none to a top-level Session or to the child of a parent that did not opt in", () => {
@@ -149,6 +148,6 @@ describe("default subscription on child create (SUB-1)", () => {
     create(database, "command_child", { parentSessionId: parent });
     create(database, "command_top", { wakeOnChildSettle: true });
 
-    expect(subscriptionsOf(database)).toEqual([]);
+    expect(triggersOf(database)).toEqual([]);
   });
 });

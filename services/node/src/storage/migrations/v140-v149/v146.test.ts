@@ -14,7 +14,7 @@ describe("editable Session tool selections", () => {
   it("preserves a stored selection and makes it editable on upgrade", () => {
     using database = new DatabaseSync(":memory:");
     configureDatabase(database);
-    applyMigrations(database, 144, now);
+    applyMigrations(database, 145, now);
     database.exec("PRAGMA foreign_keys = OFF");
     database
       .prepare(

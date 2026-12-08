@@ -8,7 +8,10 @@ import {
   sendTurn,
   turnSendRequestDigest,
 } from "../../../session/turn/storage/index.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import {
+  seedSessionTestWorkspace,
+  seedTriggersTableSql,
+} from "../../../testing/database.js";
 import { addSessionExecutorSettingsSql } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
@@ -39,6 +42,7 @@ const openBelow = (): DatabaseSync => {
   database.exec(migrationOneHundredFortySql);
   database.exec(migrationOneHundredFortyOneSql);
   database.exec(migrationOneHundredFortyFourSql);
+  database.exec(seedTriggersTableSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

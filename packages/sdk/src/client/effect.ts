@@ -158,6 +158,7 @@ import { makeSecretOperations } from "../secret/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
+import { makeTriggerOperations } from "../trigger/effect.js";
 import {
   makeVoiceManagedTurnOperations,
   makeVoicePiRelayOperations,
@@ -1375,6 +1376,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeGithubOperations(request),
   ...makeBoardOperations(request),
   ...makeGoalOperations(request),
+  ...makeTriggerOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
   ...makeSkillsSyncOperations(request),
