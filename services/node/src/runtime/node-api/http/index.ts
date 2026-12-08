@@ -1,3 +1,8 @@
+export {
+  takePendingPermit,
+  withAdmission,
+  withStreamAdmission,
+} from "./admission.js";
 export { readNodeApiHttpBody } from "./body.js";
 export { makeNodeApiHeaderDeadline } from "./header-deadline.js";
 export { hasSafeHeaders, singleHeader } from "./headers.js";

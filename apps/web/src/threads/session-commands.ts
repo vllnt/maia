@@ -175,6 +175,30 @@ export const pinCurrent = (sessionId: string, pinned: boolean) =>
     ),
   );
 
+/** Marks a Session read for the person (`session.read.mark`); it moves no Session revision. */
+export const markRead = (sessionId: string) =>
+  writeNode((client, { commandId, options }) =>
+    client.call("session.read.mark", { commandId, sessionId }, options),
+  );
+
+/**
+ * Snoozes a Session for the person until an exact time
+ * (`session.snooze.set`), or ends the snooze (`session.snooze.clear`) with
+ * no time.
+ */
+export const snoozeSession = (sessionId: string, until?: string) =>
+  until === undefined
+    ? writeNode((client, { commandId, options }) =>
+        client.call("session.snooze.clear", { commandId, sessionId }, options),
+      )
+    : writeNode((client, { commandId, options }) =>
+        client.call(
+          "session.snooze.set",
+          { commandId, sessionId, until },
+          options,
+        ),
+      );
+
 /** Updates the failed turn the person saw in the composer. */
 export const setUsageLimit = (
   sessionId: string,

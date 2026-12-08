@@ -59,12 +59,15 @@ const maximumDeclarationBytes = 256 * 1024;
  * to 2,407,127 B.
  * A Session's background jobs (`session.background.list`, `.mark` and
  * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
+ * A person's Session triage (`session.read.mark`, `session.snooze.set` and
+ * `clear`, with `unread` and `snoozedUntil`) beside it brings it to
+ * 2,438,160 B.
  * Reading a linked pull request's check logs and rerunning its failed checks
  * behind a person's confirmation (`pr.checks.log.read`,
- * `pr.checks.rerun.*`) bring it to 2,437,496 B.
+ * `pr.checks.rerun.*`) bring it to 2,453,994 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_437_496 + 8 * 1024;
+const maximumGraphBytes = 2_453_994 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -198,17 +201,19 @@ const maximumGraphBytes = 2_437_496 + 8 * 1024;
  * four more to both, measured (276 and 240).
  * The Session background-job sub-scope (entry, contract and schemas) adds
  * two more to both, measured (278 and 242).
+ * The Session triage scope (entry and contract) adds two more to both,
+ * measured (280 and 244).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 278,
+      ["."]: 280,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 242,
+      ["./feature-registry"]: 244,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

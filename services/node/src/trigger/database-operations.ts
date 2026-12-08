@@ -25,6 +25,7 @@ import {
   listTriggerFires,
   listTriggers,
   pruneEndedTriggers,
+  type PullRequestTargetCheck,
   readTrigger,
   replayCancel,
   requireTrigger,
@@ -82,6 +83,8 @@ type TriggerStore = {
   readonly database: DatabaseSync;
   /** What makes a wake batch's key unguessable: 64 random bits unless a test gives its own. */
   readonly nonce?: () => string;
+  /** Whether a Session may arm a `pull_request` trigger on a link; without it the Node refuses each. */
+  readonly requirePullRequestTarget?: PullRequestTargetCheck;
   readonly semaphore: Semaphore.Semaphore;
 };
 
@@ -114,13 +117,15 @@ const wakeSessionsOf =
 
 /** One trigger request against the store: changes under the write semaphore, reads beside it. */
 const executeRequest = (
-  { database, semaphore }: TriggerStore,
+  { database, requirePullRequestTarget, semaphore }: TriggerStore,
   actor: { readonly actorId: string; readonly origin: TriggerOrigin },
   request: TriggerRequest,
 ): Effect.Effect<TriggerResult, NodeRuntimeError> => {
+  const port =
+    requirePullRequestTarget === undefined ? {} : { requirePullRequestTarget };
   const write = (change: (context: TriggerCommandContext) => TriggerResult) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
-      change({ ...actor, database, now }),
+      change({ ...actor, ...port, database, now }),
     );
   switch (request.method) {
     case "trigger.cancel":

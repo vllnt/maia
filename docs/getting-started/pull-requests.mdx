@@ -96,7 +96,7 @@ maia pr watch <link-id> --expected-revision 1 --author alice --author bob
 
 A retried `pr link` with the same command ID returns the first result without checking `gh` again.
 
-The Node watches at most 4 pull requests through `gh`. Your `gh` sign-in shares one rate limit of 5,000 requests an hour with everything else you and your agents run, and 4 watched pull requests use about 1,200 of them. `pr watch` refuses a fifth and names the limit; stop watching one first, or read it through a GitHub App instead (below).
+The Node watches at most 4 pull requests through `gh`. Your `gh` sign-in shares one rate limit of 5,000 requests an hour with everything else you and your agents run, and 4 watched pull requests use about 1,200 of them. `pr watch` refuses a fifth and names the limit; stop watching one first, or read it through a GitHub App instead (below). A pull request that a [`pull_request` trigger](./session-triggers.mdx) waits on counts once too, watched or not.
 
 ## What wakes the Session
 
@@ -120,7 +120,7 @@ The Node drops a wake when no later poll can deliver it: the Session is archived
 
 ## Polling and rate limits
 
-The Node polls every watched pull request every 60 seconds; each poll makes five reads, and one in five adds a timeline read. It watches at most 15 pull requests in all, and at most 4 of them through `gh`. When GitHub answers that a reader hit its rate limit, the Node skips that reader's pull requests for 1 poll, then 3, then 7, then 15 at most, each time it is limited again; the next successful read ends the rest, so a later limit starts again at 1. The host's `gh` and each GitHub App installation rest on their own. `pr status` shows the last refusal (`not_found`, `rate_limited`, `unauthorized` or `unavailable`).
+The Node polls every watched pull request, and every one an armed `pull_request` trigger waits on, every 60 seconds: one poll per pull request, however many triggers wait on it. Each poll makes five reads, and one in five adds a timeline read. It polls at most 15 pull requests in all, and at most 4 of them through `gh`. When GitHub answers that a reader hit its rate limit, the Node skips that reader's pull requests for 1 poll, then 3, then 7, then 15 at most, each time it is limited again; the next successful read ends the rest, so a later limit starts again at 1. The host's `gh` and each GitHub App installation rest on their own. `pr status` shows the last refusal (`not_found`, `rate_limited`, `unauthorized` or `unavailable`).
 
 ## Read through a GitHub App instead
 

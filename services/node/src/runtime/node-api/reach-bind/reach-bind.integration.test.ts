@@ -5,6 +5,7 @@ import {
   NODE_API_WEBSOCKET_CLOSE_CODES,
 } from "@maiaos/protocol";
 import { Effect, Logger, References, type Scope } from "effect";
+import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -12,13 +13,22 @@ import {
   listenersSince,
   listeningAddresses,
 } from "../../../testing/listeners.js";
-import { NodeApiServer } from "../index.js";
+import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "../index.js";
 import {
   nextClose,
+  nextFrame,
   openWebSocket,
+  subscribe,
   subscriptionText,
 } from "../testing/observation-socket.js";
-import { input, post, response } from "../testing/server-fixture.js";
+import {
+  acquireObservationPeer,
+  input,
+  observationCapacity,
+  post,
+  response,
+  socketCapacity,
+} from "../testing/server-fixture.js";
 
 // D-230: what the reach listener does when it cannot open, how its requests
 // carry the listener they came through, and what an observation socket without
@@ -108,6 +118,50 @@ const postToBothListeners = async (payloads: readonly Posted[]) => {
   );
   return { onLoopback, onReach, reached };
 };
+
+/** Private-network upgrades that wait for their subscribe frame share this allowance alone. */
+const pendingCapacity = socketCapacity - NODE_API_MAX_CONNECTIONS;
+
+/** The private-network listener alone, on a free port. */
+const withReachServer = <TValue, TError>(
+  use: (origin: string) => Effect.Effect<TValue, TError>,
+) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const service = yield* NodeApiServer;
+      const port = yield* Effect.promise(() => freePort(REACH_ADDRESS));
+      const reach = yield* service.acquireReach(input(), {
+        address: REACH_ADDRESS,
+        port,
+      });
+      return yield* use(reach.origin);
+    }),
+  ).pipe(Effect.provide(NodeApiServer.layer));
+
+/** Whether an upgrade opens, or the server's refusal of it. */
+const upgradeOutcome = (origin: string) =>
+  Effect.tryPromise(() => openWebSocket(origin)).pipe(
+    Effect.match({
+      onFailure: ({ cause }) => String(cause),
+      onSuccess: (socket) => {
+        socket.terminate();
+        return "accepted";
+      },
+    }),
+  );
+
+/** Opens an observation and waits for its snapshot, so its handshake ended. */
+const subscribedPeer = (origin: string, index: number) =>
+  Effect.gen(function* () {
+    const socket = yield* acquireObservationPeer(origin);
+    const snapshot = yield* Effect.promise(() => {
+      const frame = nextFrame(socket);
+      subscribe(socket, { messageId: `pending_proof_${String(index)}` });
+      return frame;
+    });
+    expect(snapshot.kind).toBe("snapshot");
+    return socket;
+  });
 
 describe.skipIf(process.platform !== "linux")(
   "the private-network listener beyond its policy",
@@ -265,5 +319,50 @@ describe.skipIf(process.platform !== "linux")(
         ).pipe(Effect.provide(NodeApiServer.layer)),
       );
     });
+
+    it("holds only a pending permit for an upgrade until its subscription authenticates, and its deadline releases it", () =>
+      Effect.runPromise(
+        withReachServer((origin) =>
+          Effect.gen(function* () {
+            const idle = yield* Effect.forEach(
+              Array.from({ length: pendingCapacity }),
+              () => acquireObservationPeer(origin),
+            );
+            expect(yield* upgradeOutcome(origin)).toContain("400");
+            const closes = idle.map((socket) => nextClose(socket));
+            yield* TestClock.adjust("5 seconds");
+            const closed = yield* Effect.promise(() => Promise.all(closes));
+            expect(closed.map(({ reason }) => reason)).toEqual(
+              idle.map(() => "deadline_exceeded"),
+            );
+            // Unauthenticated handshakes hold no observation slot: every
+            // established stream still opens beside them, and HTTP still runs.
+            yield* Effect.forEach(
+              Array.from({ length: pendingCapacity - 1 }),
+              () => acquireObservationPeer(origin),
+            );
+            yield* Effect.forEach(
+              Array.from({ length: observationCapacity }),
+              (_, index) => subscribedPeer(origin, index),
+            );
+            const result = yield* Effect.promise((signal) =>
+              post(origin, { signal }),
+            );
+            expect(result.status).toBe(200);
+            yield* Effect.promise(() => result.arrayBuffer());
+          }).pipe(
+            Effect.scoped,
+            Effect.raceFirst(
+              TestClock.withLive(Effect.sleep("8 seconds")).pipe(
+                Effect.andThen(
+                  Effect.fail(
+                    new Error("Pending handshake fixture timed out."),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ).pipe(Effect.provide(TestClock.layer())),
+      ));
   },
 );

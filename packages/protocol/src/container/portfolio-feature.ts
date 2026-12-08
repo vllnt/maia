@@ -113,7 +113,7 @@ export const PORTFOLIO_FEATURE_OPERATIONS = [
       agent: { access: "eligible" },
       cli: true,
       coordinator: {
-        description: `List Sessions with state, revision and attention: one Project, or the whole Node without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
+        description: `List Sessions: one Project, or all without projectId; filter by states or attention: true. First page: omit afterCursor; next page: afterCursor set to the result nextCursor. limit defaults to ${String(DEFAULT_SESSION_LIST_PAGE_SIZE)}.`,
         destructive: false,
         readOnly: true,
       },

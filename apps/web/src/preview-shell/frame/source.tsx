@@ -459,8 +459,8 @@ export type ShellSource = {
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
   /**
    * Renames (`session.rename`), pins or unpins (`session.pin`) and restores
-   * (`session.unarchive`) a Session at the revision the Node holds now;
-   * absent where nothing can. `onFailed` hears the Node's words, so the
+   * (`session.unarchive`) a Session at the revision the Node holds now, and
+   * marks it read or snoozes it for the person; absent where nothing can. `onFailed` hears the Node's words, so the
    * caller can put its row back.
    */
   readonly sessions?: {
@@ -469,6 +469,8 @@ export type ShellSource = {
       pinned: boolean,
       onFailed: (text: string) => void,
     ) => void;
+    /** Marks the Session read for the person (`session.read.mark`) once the page shows; the function it returns stops a mark not sent yet. */
+    readonly read: (sessionId: string) => () => void;
     readonly rename: (
       sessionId: string,
       title: string,
@@ -480,6 +482,15 @@ export type ShellSource = {
       change: SettingsChange,
       callbacks: {
         readonly onDone: () => void;
+        readonly onFailed: (text: string) => void;
+      },
+    ) => void;
+    /** Hides the Session from the person's list until an exact time (`session.snooze.set`); no time ends the snooze (`session.snooze.clear`). `onDone` hears the Node took it. */
+    readonly snooze: (
+      sessionId: string,
+      until: string | undefined,
+      callbacks: {
+        readonly onDone?: () => void;
         readonly onFailed: (text: string) => void;
       },
     ) => void;

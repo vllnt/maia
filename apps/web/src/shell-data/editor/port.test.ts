@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { constVoid } from "effect/Function";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../../connection";
@@ -89,6 +90,7 @@ const portOn = (page: FakePage) => {
         ),
       ),
     ).then(onDone);
+    return constVoid;
   };
   return editorPortOf(fork);
 };

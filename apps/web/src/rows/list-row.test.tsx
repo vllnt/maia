@@ -48,6 +48,15 @@ describe("the list row", () => {
     expect(markup).toContain("tabular-nums");
   });
 
+  it("sets an unread title in the semibold weight, and every other title in medium", () => {
+    expect(renderToStaticMarkup(<ListRowBody strong title="New" />)).toContain(
+      "font-[var(--shell-fw-semibold)]",
+    );
+    const plain = renderToStaticMarkup(<ListRowBody title="Read" />);
+    expect(plain).toContain("font-[var(--shell-fw-medium)]");
+    expect(plain).not.toContain("font-[var(--shell-fw-semibold)]");
+  });
+
   it("leaves out the slots a row does not fill", () => {
     const markup = renderToStaticMarkup(<ListRowBody title="Only" />);
     expect(markup.match(/<span/gu)).toHaveLength(3);

@@ -1,4 +1,4 @@
-import type { PrLink } from "@maiaos/protocol";
+import type { PrLink, PullRequestTriggerTopic } from "@maiaos/protocol";
 
 import { isFailed } from "./checks/index.js";
 import type { PrComment, PrReading, PrReview } from "./client.js";
@@ -254,6 +254,37 @@ export const mayWake = (
 ): boolean => {
   const author = authorOf(event);
   return author === undefined || allowedAuthors.includes(author.toLowerCase());
+};
+
+/**
+ * The `pull_request` trigger topic each kind of event fires, in one table,
+ * so the Node's kinds and the protocol's topics cannot drift apart.
+ */
+export const PR_EVENT_TOPICS: Readonly<
+  Record<PrEvent["kind"], PullRequestTriggerTopic>
+> = {
+  ["check_failed"]: "checks.failed",
+  ["checks_awaiting"]: "checks.awaiting_approval",
+  ["checks_done"]: "checks.all_done",
+  ["checks_none"]: "checks.none_reported",
+  ["checks_passed"]: "checks.passed",
+  closed: "closed",
+  comment: "comment",
+  conflict: "conflict",
+  merged: "merged",
+  ["queue_removed"]: "merge_queue.removed",
+  ["rebase_required"]: "rebase_required",
+  ["review_approved"]: "review.approved",
+  ["review_changes_requested"]: "review.changes_requested",
+};
+
+/** When a person wrote a comment or a review, as the Node writes instants; none for any other event. */
+export const writtenAtOf = (event: PrEvent): string | undefined => {
+  if (event.kind === "comment")
+    return new Date(event.comment.createdAt).toISOString();
+  return "review" in event
+    ? new Date(event.review.submittedAt).toISOString()
+    : undefined;
 };
 
 const encodeUntrusted = (text: string): string =>

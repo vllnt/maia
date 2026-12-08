@@ -27,6 +27,7 @@ export {
   makePairingCredentialRequestExecutor,
   type PairingCredentialExecutorInput,
   type PairingCredentialRequestExecutor,
+  pairingRoleOpensStream,
 } from "./pairing-executor.js";
 export {
   admitRequest,

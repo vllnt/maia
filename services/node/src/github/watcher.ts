@@ -16,6 +16,7 @@ import { eventsOf, mayWake, observationOf, type PrEvent } from "./events.js";
 import { loadInstallation } from "./key.js";
 import {
   MAX_BACKOFF_INTERVALS,
+  MAX_UNREADABLE_READS,
   POLL_INTERVAL_SECONDS,
   QUEUE_READ_EVERY_POLLS,
 } from "./policy.js";
@@ -65,25 +66,35 @@ const nowIso = Effect.map(Clock.currentTimeMillis, (milliseconds) =>
 );
 
 /**
- * What a reading adds. Comments and reviews by authors off the allow-list get
- * the mark skipped. The rest become pending wakes of the link's trigger,
- * which a turn delivers after the poll.
+ * What a reading adds. On a watched link, new comments and reviews by
+ * authors off the allow-list get the mark skipped, and the rest of the new
+ * events become pending wakes of the link's watch trigger, which a turn
+ * delivers after the poll. Every event of the reading the allow-list lets
+ * through fires the armed `pull_request` triggers on the link, watched or
+ * not, each once.
  */
 const actOnEvents = (
   input: PrWatcherInput,
   link: PrLink,
-  fresh: readonly PrEvent[],
+  { current, fresh }: Readings,
 ) =>
   Effect.gen(function* () {
-    const { allowedAuthors, linkId, sessionId } = link;
-    const wakeable = fresh.filter((event) => mayWake(event, allowedAuthors));
-    yield* input.store.recordPrEvents(
-      linkId,
-      fresh
-        .filter((event) => !wakeable.includes(event))
-        .map(({ key, kind }) => ({ key, kind, wake: "skipped" as const })),
+    const { allowedAuthors, linkId, sessionId, watching } = link;
+    const wakeable = current.filter((event) => mayWake(event, allowedAuthors));
+    const wakes = watching
+      ? fresh.filter((event) => wakeable.includes(event))
+      : [];
+    if (watching)
+      yield* input.store.recordPrEvents(
+        linkId,
+        fresh
+          .filter((event) => !wakeable.includes(event))
+          .map(({ key, kind }) => ({ key, kind, wake: "skipped" as const })),
+      );
+    yield* input.store.recordPrWakes(
+      { linkId, sessionId },
+      { current: wakeable, wakes },
     );
-    yield* input.store.recordPrWakes({ linkId, sessionId }, wakeable);
   });
 
 /**
@@ -173,7 +184,15 @@ const readLink = (input: PrWatcherInput, watched: WatchedLink, due: boolean) =>
     });
   });
 
-type PollOutcome = "failed" | "rate_limited" | "read";
+/** A read that found nothing (`unreadable`), met a rate limit, failed otherwise, or read. */
+type PollOutcome = "failed" | "rate_limited" | "read" | "unreadable";
+
+const outcomeOf = (reason: GithubReadFailure["reason"]): PollOutcome => {
+  if (reason === "rate_limited") return "rate_limited";
+  return reason === "not_found" || reason === "unauthorized"
+    ? "unreadable"
+    : "failed";
+};
 
 /** A read GitHub refused becomes the link's state, which `pr status` shows. */
 const recordRefusal = (
@@ -185,14 +204,19 @@ const recordRefusal = (
     .recordPrObservation(link.linkId, { pollError: reason })
     .pipe(
       Effect.catch(logged("github_poll_record_failed")),
-      Effect.as<PollOutcome>(
-        reason === "rate_limited" ? "rate_limited" : "failed",
-      ),
+      Effect.as(outcomeOf(reason)),
     );
 
+/** Every event a reading shows, and those of them the link never raised. */
+type Readings = {
+  readonly current: readonly PrEvent[];
+  readonly fresh: readonly PrEvent[];
+};
+
 /**
- * Stores what a reading shows and returns its events the link never raised.
- * The head keeps the time the Node first read it; a new head starts it anew.
+ * Stores what a reading shows and returns its events, with those the link
+ * never raised. The head keeps the time the Node first read it; a new head
+ * starts it anew.
  */
 const recordReading = (
   input: PrWatcherInput,
@@ -209,11 +233,15 @@ const recordReading = (
     });
     yield* input.store.recordPrObservation(link.linkId, { observation });
     const known = yield* input.store.knownPrEvents(link.linkId);
-    return eventsOf(reading, {
+    const current = eventsOf(reading, {
       createdAt: link.createdAt,
       headSeenAt,
       now,
-    }).filter(({ key }) => !known.has(key));
+    });
+    return {
+      current,
+      fresh: current.filter(({ key }) => !known.has(key)),
+    } satisfies Readings;
   });
 
 /**
@@ -228,8 +256,8 @@ const pollLink = (
   const { link } = watched;
   return Effect.gen(function* () {
     const reading = yield* readLink(input, watched, due);
-    const fresh = yield* recordReading(input, watched, reading);
-    yield* actOnEvents(input, link, fresh);
+    const readings = yield* recordReading(input, watched, reading);
+    yield* actOnEvents(input, link, readings);
     return "read" as const;
   }).pipe(
     Effect.catchTag("GithubReadFailure", (failure) =>
@@ -274,24 +302,67 @@ const readerKey = ({ app }: WatchedLink): string =>
 const restIntervals = (strikes: number): number =>
   Math.min(2 ** strikes, MAX_BACKOFF_INTERVALS);
 
+/** Each link's reads in a row that found nothing or met a refusal. */
+type UnreadableCounts = Ref.Ref<ReadonlyMap<string, number>>;
+
+/**
+ * Counts an unreadable read of the link, or starts the count over after a
+ * reading; any other outcome leaves it. At the bound, the armed
+ * `pull_request` triggers on the link fail and the count starts over.
+ */
+const countUnreadable = (
+  input: PrWatcherInput,
+  unreadable: UnreadableCounts,
+  {
+    linkId,
+    outcome,
+  }: { readonly linkId: string; readonly outcome: PollOutcome },
+) =>
+  Effect.gen(function* () {
+    if (outcome !== "read" && outcome !== "unreadable") return;
+    const reached = yield* Ref.modify(
+      unreadable,
+      (known): readonly [boolean, ReadonlyMap<string, number>] => {
+        const next = new Map(known);
+        const count = outcome === "read" ? 0 : (known.get(linkId) ?? 0) + 1;
+        if (count === 0 || count >= MAX_UNREADABLE_READS) next.delete(linkId);
+        else next.set(linkId, count);
+        return [count >= MAX_UNREADABLE_READS, next];
+      },
+    );
+    if (reached)
+      yield* input.store
+        .failPullRequestTriggers(linkId)
+        .pipe(Effect.catch(logged("github_trigger_fail_failed")));
+  });
+
+/** What the watcher keeps between polls. */
+type PollState = {
+  readonly backoffs: Backoffs;
+  readonly counts: PollCounts;
+  readonly unreadable: UnreadableCounts;
+};
+
 /**
  * Skips the link while its reader rests. A limited read doubles the rest, up
  * to the bound; a reading ends it.
  */
 const pollUnlessResting = (
   input: PrWatcherInput,
-  state: { readonly backoffs: Backoffs; readonly counts: PollCounts },
+  state: PollState,
   watched: WatchedLink,
 ) =>
   Effect.gen(function* () {
-    const { backoffs, counts } = state;
+    const { backoffs, counts, unreadable } = state;
     const key = readerKey(watched);
     const now = yield* Clock.currentTimeMillis;
     const resting = (yield* Ref.get(backoffs)).get(key);
     if (resting !== undefined && now < resting.untilMilliseconds) return;
-    const due = yield* queueDue(counts, watched.link.linkId);
+    const { linkId } = watched.link;
+    const due = yield* queueDue(counts, linkId);
     const outcome = yield* pollLink(input, watched, due);
-    if (outcome === "failed") return;
+    yield* countUnreadable(input, unreadable, { linkId, outcome });
+    if (outcome === "failed" || outcome === "unreadable") return;
     yield* Ref.update(backoffs, (known) => {
       const next = new Map(known);
       if (outcome === "read") next.delete(key);
@@ -307,10 +378,11 @@ const pollUnlessResting = (
     });
   });
 
-/** What the watcher keeps between polls: each reader's rest and each link's poll count. */
-const makePollState = Effect.all({
+/** What the watcher keeps between polls: each reader's rest, each link's poll count and its unreadable reads in a row. */
+const makePollState: Effect.Effect<PollState> = Effect.all({
   backoffs: Ref.make<ReadonlyMap<string, Backoff>>(new Map()),
   counts: Ref.make<ReadonlyMap<string, number>>(new Map()),
+  unreadable: Ref.make<ReadonlyMap<string, number>>(new Map()),
 });
 
 export const makePrWatcher = (
