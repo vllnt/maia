@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { constVoid } from "effect/Function";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../../connection";
@@ -41,6 +42,7 @@ const portOn = (sessionOf: SessionOf, page = refusing("No.")) => {
         ),
       ),
     ).then(onDone);
+    return constVoid;
   };
   const port = controlPortOf({
     fork,

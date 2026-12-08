@@ -13,7 +13,9 @@ import {
   NODE_API_OPERATION_PATH,
 } from "@maiaos/protocol";
 import { createNodeApiClient } from "@maiaos/sdk/node";
+import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect } from "vitest";
 
 import { makeGatewayFileSecretStore } from "../connection/index.js";
@@ -21,6 +23,8 @@ import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { namedSecretRef } from "../secret-store/index.js";
 import { turnSendRequestDigest } from "../session/turn/storage/index.js";
+import { digestSessionCredential } from "../session-credential/index.js";
+import { insertSessionLineage } from "../session-guard/index.js";
 import {
   buildHookBody,
   projectFleetHookEvent,
@@ -28,6 +32,12 @@ import {
 } from "../webhooks/index.js";
 
 import { errorOf, launchedWorker } from "./testing/board-session.js";
+import {
+  bearer,
+  callOverHttp,
+  seedListedSessions,
+  serve,
+} from "./testing/session-http.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
@@ -1026,6 +1036,157 @@ it.effect(
       ).toEqual({ n: 0 });
     }).pipe(Effect.scoped),
   HANG_GUARD_MS,
+);
+
+// A person's Session triage reaches the Session handler, and a Session's own list never sees it.
+
+const TRIAGE_UNTIL = "2099-01-01T00:00:00.000Z";
+
+type TriageServed = Effect.Success<typeof serve>;
+
+const personCall = (
+  { origin }: TriageServed,
+  method: string,
+  parameters: object,
+): Effect.Effect<Record<string, unknown>> =>
+  callOverHttp(origin, [bearer], { method, parameters }).pipe(
+    Effect.flatMap((payload) =>
+      payload.ok
+        ? Effect.succeed(payload.result as Record<string, unknown>)
+        : Effect.die(`${method} failed: ${JSON.stringify(payload)}`),
+    ),
+  );
+
+const personList = (served: TriageServed, parameters: object = {}) =>
+  personCall(served, "session.list", parameters).pipe(
+    Effect.map((result) =>
+      (
+        result.items as readonly {
+          id: string;
+          snoozedUntil?: string;
+          unread?: boolean;
+        }[]
+      ).map(({ id, snoozedUntil, unread }) => ({ id, snoozedUntil, unread })),
+    ),
+  );
+
+const sessionRevision = ({ fixture }: TriageServed, sessionId: string) =>
+  fixture.raw
+    .prepare("SELECT revision FROM sessions WHERE session_id = ?")
+    .get(sessionId)?.revision;
+
+it.effect(
+  "a person snoozes, reads and unsnoozes a Session over the Node API, and its revision stays",
+  () =>
+    Effect.gen(function* () {
+      const served = yield* serve;
+      seedListedSessions(served.fixture);
+      const before = sessionRevision(served, "session_beta");
+
+      const snoozed = yield* personCall(served, "session.snooze.set", {
+        commandId: "command_snooze",
+        sessionId: "session_beta",
+        until: TRIAGE_UNTIL,
+      });
+      expect(snoozed).toMatchObject({
+        delivery: "new",
+        method: "session.snooze.set",
+        receipt: { target: { id: "session_beta", type: "session" } },
+        triage: { sessionId: "session_beta", snoozedUntil: TRIAGE_UNTIL },
+      });
+      const only = { snoozed: true };
+      expect(yield* personList(served, only)).toEqual([
+        { id: "session_beta", snoozedUntil: TRIAGE_UNTIL, unread: false },
+      ]);
+
+      const shown = yield* personCall(served, "session.show", {
+        sessionId: "session_beta",
+      });
+      expect(shown.session).toMatchObject({
+        snoozedUntil: TRIAGE_UNTIL,
+        unread: false,
+      });
+
+      const read = yield* personCall(served, "session.read.mark", {
+        commandId: "command_read",
+        sessionId: "session_beta",
+      });
+      expect(read).toMatchObject({ triage: { unread: false } });
+
+      yield* personCall(served, "session.snooze.clear", {
+        commandId: "command_unsnooze",
+        sessionId: "session_beta",
+      });
+      expect(yield* personList(served, only)).toEqual([]);
+      expect(sessionRevision(served, "session_beta")).toBe(before);
+      expect(
+        served.fixture.raw
+          .prepare(
+            `SELECT event_type AS type FROM domain_events
+            WHERE aggregate_type = 'session-triage' ORDER BY global_sequence`,
+          )
+          .all()
+          .map(({ type }) => type),
+      ).toEqual([
+        "session.snooze.changed",
+        "session.read.marked",
+        "session.snooze.changed",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a Session's own list keeps a Session the person snoozed and carries no triage",
+  () =>
+    Effect.gen(function* () {
+      const served = yield* serve;
+      const { fixture, origin } = served;
+      seedListedSessions(fixture);
+      yield* personCall(served, "session.snooze.set", {
+        commandId: "command_snooze",
+        sessionId: "session_alpha_second",
+        until: TRIAGE_UNTIL,
+      });
+      insertSessionLineage(fixture.raw, "session_alpha", {
+        depth: 1,
+        role: "worker",
+      });
+      fixture.run("session_alpha");
+      const credential = new Uint8Array(32).fill(42);
+      yield* fixture.database.issueSessionCredential({
+        credentialDigest: digestSessionCredential(credential),
+        credentialId: `credential_${"a".repeat(32)}`,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        sessionId: "session_alpha",
+      });
+      const { client } = yield* connectSessionNodeApiEffect({
+        credential: Buffer.from(credential).toString("base64url"),
+        origin,
+      }).pipe(
+        Effect.provideService(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size).fill(171)),
+        ),
+      );
+      const own = yield* client.listSessions(
+        { afterCursor: "0", limit: 10 },
+        { messageId: "request_own" },
+      );
+      expect(
+        own.items.map(({ id, snoozedUntil, unread }) => ({
+          id,
+          snoozedUntil,
+          unread,
+        })),
+      ).toEqual([
+        { id: "session_alpha", snoozedUntil: undefined, unread: undefined },
+        {
+          id: "session_alpha_second",
+          snoozedUntil: undefined,
+          unread: undefined,
+        },
+      ]);
+    }).pipe(Effect.scoped),
 );
 
 /** Links `target` to the fixture's Project: preview, then confirmation of that preview. */

@@ -87,7 +87,7 @@ import {
 import {
   listSessionsWithAttention,
   observeSessions,
-  sessionListReads,
+  personListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
 import {
@@ -1797,7 +1797,7 @@ const executeSessionRead = (
       return services.database.listSessionEvents(request.parameters);
     case "session.list":
       return listSessionsWithAttention(
-        { ...services, ...sessionListReads(services.database) },
+        { ...services, ...personListReads(services.database) },
         request.parameters,
       );
     case "session.observe":
