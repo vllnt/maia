@@ -16,16 +16,18 @@ import {
 /** The public name the test network maps to loopback, so a `public` browser reaches the fixture. */
 export const PUBLIC_TEST_HOST = "site.test";
 
+const PUBLIC_TEST_ADDRESS = "93.184.216.34";
+
 /**
- * A test network: `site.test` resolves to a documentation address the policy
- * treats as public, and the gate dials loopback for it; every other name
- * resolves as the system does.
+ * A test network: `site.test` resolves to a public address, and the gate
+ * dials loopback for it, so no request leaves the machine; every other name
+ * resolves to loopback.
  */
 export const testBrowserNetwork: BrowserNetwork = {
-  dial: (address) => (address === "203.0.113.10" ? "127.0.0.1" : address),
+  dial: (address) => (address === PUBLIC_TEST_ADDRESS ? "127.0.0.1" : address),
   lookup: (host) =>
     Effect.succeed(
-      host === PUBLIC_TEST_HOST ? ["203.0.113.10"] : ["127.0.0.1"],
+      host === PUBLIC_TEST_HOST ? [PUBLIC_TEST_ADDRESS] : ["127.0.0.1"],
     ),
 };
 
