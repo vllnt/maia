@@ -75,3 +75,32 @@ export const failureText = (failure: CommandFailure): string => {
       );
   }
 };
+
+/** What a request asks for, after its asker's name: "claude-code asks to run a command." */
+const asksFor = (kind: Approval["kind"]): string => {
+  switch (kind) {
+    case "command":
+      return "to run a command";
+    case "file_change":
+      return "to change files";
+    case "question":
+      return "you a question";
+    case "tool":
+      return "to call a tool";
+  }
+};
+
+/** Who asks for what, in the words of the disclosure that says why the person decides. */
+export const askedLine = ({
+  executor,
+  kind,
+}: Pick<Approval, "executor" | "kind">): string =>
+  `${executor} asks ${asksFor(kind)}.`;
+
+/** The rule that asked, in full, or that the Node named none. */
+export const ruleLine = (reason: string | undefined): string => {
+  const written = reason?.trim() ?? "";
+  return written === ""
+    ? "The Node named no rule for this request."
+    : `The rule that asked: ${written}`;
+};

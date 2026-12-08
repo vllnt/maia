@@ -5,16 +5,13 @@ import { describe, expect, it } from "vitest";
 import { scriptedReads } from "../../testing/scripted-reads.js";
 import { answerWith, type Script } from "../../testing/scripted-transport.js";
 
+import type { Wake } from "./decision/index.js";
 import {
   decided,
   makeApproval,
   showReply,
 } from "./testing/approval-fixtures.js";
-import {
-  type ApprovalState,
-  followApproval,
-  type Wake,
-} from "./use-approval.js";
+import { type ApprovalState, followApproval } from "./use-approval.js";
 
 const step = Effect.andThen(TestClock.adjust("100 millis"), Effect.yieldNow);
 
