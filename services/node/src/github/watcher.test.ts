@@ -187,14 +187,14 @@ describe("a failed check", () => {
       yield* TestClock.adjust("5 minutes");
       yield* watcher.tick;
       expect(wakes).toHaveLength(1);
-      // The one run finished, so every check finished at the head too.
+      // The failure already wakes it, so every check done adds no wake.
       expect(wakes[0]).toMatchObject({
-        eventKeys: ["check:11", `checks_done:${HEAD_SHA}`],
+        eventKeys: ["check:11"],
         sessionId: "session_01",
       });
       expect(wakes[0]?.text).toContain('A check failed: "build"');
       expect((yield* statusOf(fixture))?.wakes).toEqual({
-        delivered: 2,
+        delivered: 1,
         skipped: 0,
       });
     }),
@@ -215,7 +215,7 @@ describe("a failed check", () => {
       ];
       yield* watcher.tick;
       expect(wakes.map(({ eventKeys }) => eventKeys)).toEqual([
-        ["check:11", `checks_done:${HEAD_SHA}`],
+        ["check:11"],
         ["check:12"],
       ]);
     }),
@@ -375,12 +375,12 @@ describe("a Session that cannot be woken", () => {
         yield* watcher.tick;
         yield* watcher.tick;
         expect(wakes.map(({ eventKeys }) => eventKeys)).toEqual([
-          ["check:11", `checks_done:${HEAD_SHA}`],
-          ["check:11", `checks_done:${HEAD_SHA}`],
+          ["check:11"],
+          ["check:11"],
         ]);
         expect(wakes[0]?.commandId).toBe(wakes[1]?.commandId);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
-          delivered: 2,
+          delivered: 1,
           skipped: 0,
         });
       }),
@@ -402,7 +402,7 @@ describe("a Session that cannot be woken", () => {
         expect(wakes).toHaveLength(1);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
           delivered: 0,
-          skipped: 2,
+          skipped: 1,
         });
       }),
   );
@@ -437,7 +437,7 @@ describe("a Session that cannot be woken", () => {
         yield* watcher.tick;
         expect(wakes).toHaveLength(1);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
-          delivered: 2,
+          delivered: 1,
           skipped: 0,
         });
       }),
@@ -470,7 +470,7 @@ describe("a Session that cannot be woken", () => {
         expect(wakes).toHaveLength(1);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
           delivered: 0,
-          skipped: 2,
+          skipped: 1,
         });
       }),
   );
@@ -691,8 +691,8 @@ describe("a pull request read through the host's gh, with no GitHub App", () => 
         gh.state.host.pull = pullPayload({ headSha: NEXT_HEAD_SHA });
         yield* watcher.tick;
         expect(keysOf(wakes)).toEqual([
-          [`checks_passed:${HEAD_SHA}`, `checks_done:${HEAD_SHA}`],
-          [`checks_passed:${NEXT_HEAD_SHA}`, `checks_done:${NEXT_HEAD_SHA}`],
+          [`checks_passed:${HEAD_SHA}`],
+          [`checks_passed:${NEXT_HEAD_SHA}`],
         ]);
         expect(wakes[0]?.text).toContain(
           "Every check passed at the head commit.",

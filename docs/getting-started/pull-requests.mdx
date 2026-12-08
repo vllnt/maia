@@ -79,7 +79,7 @@ The Node watches at most 4 pull requests through `gh`. Your `gh` sign-in shares 
 ## What wakes the Session
 
 - A failed or timed-out check run, every check passing at the head commit, and a conflict at the head commit, each once per head commit. "Every check passed" reads the first 100 check runs of the head commit; it does not read commit statuses, the older status API some services still report through.
-- At the head commit, each once per head commit: a check run waiting for approval to run; every check run finished, whatever its result; no check run reported 15 minutes after the Node first read that head; and a branch behind its base branch that needs an update (`mergeable_state` `behind`; a conflict stays a conflict).
+- At the head commit, each once per head commit: a check run waiting for approval to run; every check run finished when neither all passing nor a failed check already woke it, so one head event wakes once; no check run reported 15 minutes after the Node first read that head; and a branch behind its base branch that needs an update (`mergeable_state` `behind`; a conflict stays a conflict).
 - A removal from the merge queue, once per removal, while the pull request is open. The Node reads the first 100 entries of the timeline for it on every fifth poll and on the first poll after the head moves, so a removal can take up to five minutes to wake the Session. A merged pull request's removal never wakes it.
 - A merge or a close, once.
 - An approval, a request for changes or a comment written since the link, from an author on the watch's allow-list. Anyone else's is recorded as skipped and never wakes the Session.

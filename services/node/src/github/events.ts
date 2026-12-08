@@ -96,6 +96,13 @@ export const observationOf = (
 const allPassed = ({ checkRuns }: PrReading): boolean =>
   checkRuns.length > 0 && checkRuns.every(isPassed);
 
+/** Every run finished, yet neither all passed nor one failed: each of those wakes on its own. */
+const doneUnwoken = (checkRuns: PrReading["checkRuns"]): boolean =>
+  checkRuns.length > 0 &&
+  checkRuns.every(({ status }) => status === "completed") &&
+  !checkRuns.every(isPassed) &&
+  !checkRuns.some(isFailed);
+
 type HeadKind =
   | "checks_awaiting"
   | "checks_done"
@@ -117,9 +124,10 @@ export type EventContext = {
 
 /**
  * The head commit's events, each keyed by the head so one head raises each
- * once: every run passing, a run awaiting approval, every run done whatever
- * its result, no run at all a quarter hour after the head came, a base the
- * branch is behind, and a conflict.
+ * once: every run passing, a run awaiting approval, every run done with
+ * neither a pass of all nor a failure (each already wakes, so one head
+ * event wakes once), no run at all a quarter hour after the head came, a
+ * base the branch is behind, and a conflict.
  */
 const headEvents = (
   reading: PrReading,
@@ -130,9 +138,6 @@ const headEvents = (
   const awaiting = checkRuns.some(
     (run) => run.status === "waiting" || run.conclusion === "action_required",
   );
-  const done =
-    checkRuns.length > 0 &&
-    checkRuns.every(({ status }) => status === "completed");
   const none =
     checkRuns.length === 0 &&
     headSeenAt !== undefined &&
@@ -141,7 +146,7 @@ const headEvents = (
   const raised: readonly (readonly [boolean, HeadKind])[] = [
     [allPassed(reading), "checks_passed"],
     [awaiting, "checks_awaiting"],
-    [done, "checks_done"],
+    [doneUnwoken(checkRuns), "checks_done"],
     [none, "checks_none"],
     [mergeableState === "behind", "rebase_required"],
     [mergeable === false, "conflict"],

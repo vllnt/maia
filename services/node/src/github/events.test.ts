@@ -134,7 +134,7 @@ describe("events of a reading", () => {
   it("raises passing checks by the head commit once every run finished and passed", () => {
     expect(
       checkKeys([run(1, "success"), run(2, "skipped"), run(3, "neutral")]),
-    ).toEqual([`checks_passed:${HEAD}`, `checks_done:${HEAD}`]);
+    ).toEqual([`checks_passed:${HEAD}`]);
     expect(checkKeys([])).toEqual([]);
     expect(checkKeys([run(1, "success"), run(2, undefined, "queued")])).toEqual(
       [],
@@ -144,7 +144,6 @@ describe("events of a reading", () => {
     ]);
     expect(checkKeys([run(1, "success"), run(2, "failure")])).toEqual([
       "check:2",
-      `checks_done:${HEAD}`,
     ]);
   });
 
@@ -201,10 +200,14 @@ describe("events of a reading", () => {
     );
   });
 
-  it("raises every check done once each run finished, whatever its result, and never with none", () => {
+  it("raises every check done once each run finished with neither a pass of all nor a failure, which wake on their own", () => {
+    expect(done([run(1, "success"), run(2, "cancelled")])).toEqual([
+      `checks_done:${HEAD}`,
+    ]);
+    expect(done([run(1, "success"), run(2, "skipped")])).toEqual([]);
     expect(
       done([run(1, "success"), run(2, "failure"), run(3, "cancelled")]),
-    ).toEqual([`checks_done:${HEAD}`]);
+    ).toEqual([]);
     expect(done([run(1, "success"), run(2, undefined, "in_progress")])).toEqual(
       [],
     );
@@ -314,7 +317,7 @@ describe("who may wake a Session", () => {
     events.filter((event) => mayWake(event, allowed)).map(({ kind }) => kind);
 
   it("lets a failed check and a conflict wake it whatever the allow-list", () => {
-    expect(wakes([])).toEqual(["check_failed", "checks_done", "conflict"]);
+    expect(wakes([])).toEqual(["check_failed", "conflict"]);
   });
 
   it("lets every new head, base and queue event wake it whatever the allow-list", () => {
@@ -332,13 +335,8 @@ describe("who may wake a Session", () => {
   });
 
   it("lets a comment wake it only from an allow-listed author, whatever the case", () => {
-    expect(wakes(["alice"])).toEqual([
-      "check_failed",
-      "checks_done",
-      "conflict",
-      "comment",
-    ]);
-    expect(wakes(["bob"])).toEqual(["check_failed", "checks_done", "conflict"]);
+    expect(wakes(["alice"])).toEqual(["check_failed", "conflict", "comment"]);
+    expect(wakes(["bob"])).toEqual(["check_failed", "conflict"]);
   });
 
   const commentWakes = (author: string, allowed: readonly string[]) =>
