@@ -49,7 +49,8 @@ const swiftCommands = [
 /**
  * The SDK's commands this shell refuses for now: the folder chooser (a
  * phone reports `folderPicker` false), live streams, the updater's
- * three and the native menu bar, which a phone has none of. The shell refuses them as `request_denied`, which the SDK reads
+ * three, the native menu bar, which a phone has none of, and the app icon
+ * badge. The shell refuses them as `request_denied`, which the SDK reads
  * as `invalid_request`, so the page stops asking for updates.
  */
 const NOT_YET = [
@@ -59,6 +60,7 @@ const NOT_YET = [
   "page_busy_set",
   "session_attach",
   "session_detach",
+  "shell_badge_set",
   "shell_menu_bind",
   "shell_update_apply",
   "shell_update_status",
