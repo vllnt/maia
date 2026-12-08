@@ -476,6 +476,10 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   build does. Such a build launches on macOS without taking focus. It then
   hides its window, or shows and at once minimizes it, and answers the harness on the Unix socket
   that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/sync_probe.rs`).
+  Such a build also reads `MAIA_DESKTOP_SYNC_SSH`, an absolute path that
+  replaces `/usr/bin/ssh` for remote Nodes: the harness's `--remote` case
+  points it at a stand-in that runs a second test Node's bridge on this Mac.
+  Every other build runs `/usr/bin/ssh` alone.
 
 ## Release channels
 
