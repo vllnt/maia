@@ -88,7 +88,7 @@ export const notifyChanges = (
 /** The browser services every attention program runs on. */
 export const attentionLayer = Layer.merge(browserNotifier, browserStoreLayer);
 
-/** Opted-in hidden tabs can still read polled Nodes; other hidden tabs send no polling requests. */
+/** Opted-in hidden tabs can still read polled Nodes; other hidden tabs send no polling requests of their own. */
 export const backgroundNotificationWake = (every: Duration.Input) =>
   Stream.fromSchedule(Schedule.spaced(every)).pipe(
     Stream.filterEffect(() =>

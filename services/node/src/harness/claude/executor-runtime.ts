@@ -17,6 +17,7 @@ import {
 import {
   declareCapabilities,
   type ExecutorCommands,
+  unavailableUnless,
 } from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
 
@@ -206,8 +207,15 @@ export const claudeCodeRegistration = (
   runtime,
 });
 
-/** The Claude Code runtime with the registration the Node adds to its registry. */
+/**
+ * The Claude Code runtime with the registration the Node adds to its
+ * registry, which reports why it cannot run a Session: no approved binary,
+ * or one fenced.
+ */
 export const makeClaudeExecutorRegistration = (
   ...parameters: Parameters<typeof makeClaudeExecutorRuntime>
 ) =>
-  Effect.map(makeClaudeExecutorRuntime(...parameters), claudeCodeRegistration);
+  Effect.map(makeClaudeExecutorRuntime(...parameters), (runtime) => ({
+    ...claudeCodeRegistration(runtime),
+    unavailable: unavailableUnless(parameters[0].resolveExecutable),
+  }));

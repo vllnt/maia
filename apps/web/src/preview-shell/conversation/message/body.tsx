@@ -1,17 +1,18 @@
 "use client";
 
-import { CodeBlock } from "@vllnt/ui";
-
-import { HtmlPreview, previewsAsHtml } from "../../../html-preview";
-
-import { type Block as MessageBlock, blocksOf } from "./blocks";
-import { type LinkContext, LinkedText } from "./linked-text";
 import {
+  type Block as MessageBlock,
+  blocksOf,
   inlineOf,
   type ListItem,
   type MarkdownBlock,
   markdownOf,
-} from "./markdown";
+} from "@maiaos/client-core/markdown";
+import { CodeBlock } from "@vllnt/ui";
+
+import { HtmlPreview, previewsAsHtml } from "../../../html-preview";
+
+import { type LinkContext, LinkedText } from "./linked-text";
 
 const TEXT =
   "m-0 break-words text-[length:var(--shell-fs-body)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]";

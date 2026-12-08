@@ -290,8 +290,8 @@ const codexOnPath =
       );
     });
 
-/** Starts a coding Session on a Node whose PATH is `path`; returns its worker MCP config. */
-const workerMcpConfig = (root: string, path: string) =>
+/** Starts a coding Session on the real Codex runtime over the fake app-server, on a Node whose PATH is `path`. */
+const startCodexSession = (root: string, path: string) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     yield* fs.writeFileString(
@@ -323,6 +323,14 @@ const workerMcpConfig = (root: string, path: string) =>
       "--wait",
     ])) as { readonly state: string };
     expect(started.state).toBe("running");
+    return created.sessionId;
+  });
+
+/** Starts a coding Session on a Node whose PATH is `path`; returns its worker MCP config. */
+const workerMcpConfig = (root: string, path: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    yield* startCodexSession(root, path);
     const launches = (yield* fs.readFileString(
       join(root, "codex.log.launches"),
     ))
@@ -369,6 +377,65 @@ it.live.skipIf(!nativeHost)(
       expect(yield* workerMcpConfig(root, path)).toContain(
         `${JSON.stringify(yield* fs.realPath(process.execPath))},${JSON.stringify(entry)},"mcp","--worker","--credential-file",`,
       );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  90_000,
+);
+
+it.live.skipIf(!nativeHost)(
+  "a confirmed /compact records one turn.compacted event that the CLI lists",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-compact-",
+      });
+      const sessionId = yield* startCodexSession(root, process.env.PATH ?? "");
+      const shown = (yield* cli(root, ["session", "show", sessionId])) as {
+        readonly session: { readonly revision: string };
+      };
+      const sent = (yield* cli(root, [
+        "session",
+        "command",
+        "send",
+        sessionId,
+        "compact",
+        "--expected-revision",
+        shown.session.revision,
+        "--yes",
+      ])) as { readonly turn: { readonly id: string } };
+      const waited = turnWaitResultSchema.parse(
+        yield* cli(root, [
+          "session",
+          "turn",
+          "wait",
+          sent.turn.id,
+          "--timeout",
+          "10s",
+        ]),
+      );
+      expect(waited.turns.map((turn) => turn.state)).toEqual(["completed"]);
+      const events = (yield* cli(root, [
+        "session",
+        "events",
+        "list",
+        "--session",
+        sessionId,
+        "--limit",
+        "32",
+      ])) as {
+        readonly items: readonly {
+          readonly eventType: string;
+          readonly payload: unknown;
+        }[];
+      };
+      expect(
+        events.items
+          .filter((event) => event.eventType === "turn.compacted")
+          .map((event) => event.payload),
+      ).toEqual([
+        expect.objectContaining({ trigger: "manual", turnId: sent.turn.id }),
+      ]);
     }).pipe(Effect.provide(interactionTestPlatform)),
   90_000,
 );

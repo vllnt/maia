@@ -573,6 +573,26 @@ void test("Desktop compiles the sync timing probe only into a dev-sync-probe bui
   });
 });
 
+void test("only a dev-sync-probe build reads the ssh override", () => {
+  const remote = readTauriSource("src/node_remote.rs");
+  const production = remote.slice(
+    0,
+    remote.indexOf("#[cfg(test)]\nmod tests {"),
+  );
+  assert.equal(
+    [...production.matchAll(/MAIA_DESKTOP_SYNC_SSH"\)/gu)].length,
+    1,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\]\s*fn ssh_program\(\) -> PathBuf \{\s*std::env::var_os\("MAIA_DESKTOP_SYNC_SSH"\)/u,
+  );
+  assert.match(
+    production,
+    /#\[cfg\(not\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\)\]\s*fn ssh_program\(\) -> PathBuf \{\s*PathBuf::from\(SSH_PROGRAM\)\s*\}/u,
+  );
+});
+
 void test("Desktop reads the voice credential from the login store only", () => {
   const voice = readTauriSource("src/voice_bridge.rs");
   const production = voice.slice(0, voice.indexOf("#[cfg(test)]"));

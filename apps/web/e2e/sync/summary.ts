@@ -62,21 +62,30 @@ const clientOf = (
 /**
  * The run's summary: each client's spread over every run and per change.
  * Within the budget means each client's p95 stays at most `budgetMs`; without
- * a budget (0) the run always passes.
+ * a budget (0) the run always passes. `web` false: the run had no browser
+ * page, as in the remote case.
  */
 export const summaryOf = (
   samples: readonly Sample[],
-  state: string,
-  budgetMs: number,
+  {
+    budgetMs,
+    state,
+    web: measuresWeb,
+  }: {
+    readonly budgetMs: number;
+    readonly state: string;
+    readonly web: boolean;
+  },
 ) => {
   const desktop = clientOf(samples, desktopOf);
-  const web = clientOf(samples, webOf);
+  const web = measuresWeb ? clientOf(samples, webOf) : undefined;
   return {
     budgetMs,
     desktop,
     state,
-    web,
+    ...(web === undefined ? {} : { web }),
     withinBudget:
-      budgetMs <= 0 || (desktop.all.p95 <= budgetMs && web.all.p95 <= budgetMs),
+      budgetMs <= 0 ||
+      (desktop.all.p95 <= budgetMs && (web?.all.p95 ?? 0) <= budgetMs),
   };
 };

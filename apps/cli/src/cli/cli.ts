@@ -1161,6 +1161,7 @@ const makeDefaultCliDependencies = (
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",
+        "showWatchedSession",
         "unlinkPullRequest",
         "watchPullRequest",
       ],
