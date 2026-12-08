@@ -50,6 +50,7 @@ const BY_STATUS: Readonly<Record<SessionStatus, Reading>> = {
   ["rate_limited"]: { bucket: "working" },
   starting: { bucket: "working" },
   unknown: { bucket: "idle" },
+  waiting: { bucket: "idle" },
   working: { bucket: "working" },
 };
 
