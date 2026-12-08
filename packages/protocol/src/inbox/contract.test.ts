@@ -399,6 +399,32 @@ describe("bot proposals (B4)", () => {
     });
   });
 
+  it("keeps a person's reason for a denial, and only for a denial", () => {
+    const denied = {
+      ...proposal,
+      resolution: {
+        actorId: "actor_local_user",
+        reason: "Not now: the docs stay.",
+        resolvedAt: "2026-10-03T12:01:00.000Z",
+      },
+      status: "denied",
+    } as const;
+    expect(confirmationSchema.parse(denied)).toEqual(denied);
+    [
+      {
+        ...confirmed,
+        resolution: { ...confirmed.resolution, reason: "Ran it." },
+      },
+      { ...denied, resolution: { ...denied.resolution, reason: "" } },
+      {
+        ...denied,
+        resolution: { ...denied.resolution, reason: "x".repeat(1025) },
+      },
+    ].forEach((value) => {
+      expect(confirmationSchema.safeParse(value).success).toBe(false);
+    });
+  });
+
   it("shows the proposal a confirmation item holds, and only that item's", () => {
     expect(
       showResult.safeParse({

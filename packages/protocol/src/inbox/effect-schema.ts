@@ -82,7 +82,8 @@ export const botProposalOperationEffectSchema = Schema.String.check(
  * input names, and the expiry. `requestDigest` binds
  * them all; a person repeats it to confirm, so a confirmation fits this
  * proposal alone. A pending proposal past `expiresAt` reads `expired`. The
- * resolution names the person who decided, never the bot.
+ * resolution names the person who decided, never the bot, and the reason
+ * they gave for a denial.
  */
 export const inboxConfirmationEffectSchema = Schema.Struct({
   ...inboxConfirmationPreviewFields,
@@ -96,6 +97,8 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
       actorId: id,
       /** The receipt of the operation that ran, for a confirmed proposal. */
       executedReceiptId: Schema.optional(id),
+      /** Why the person denied it, when they said; the bot reads it on its receipt. */
+      reason: approvalDecisionFieldsEffectSchema.reason,
       resolvedAt: at,
     }),
   ),
@@ -108,10 +111,11 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
         (value.resolution !== undefined) &&
       value.resolution?.actorId !== value.principalId &&
       (value.resolution?.executedReceiptId === undefined ||
-        value.status === "confirmed"),
+        value.status === "confirmed") &&
+      (value.resolution?.reason === undefined || value.status === "denied"),
     {
       expected:
-        "a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied",
+        "a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone",
     },
   ),
 );

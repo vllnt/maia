@@ -159,7 +159,11 @@ import {
   type HoldDatabaseOperations,
   makeHoldDatabaseOperations,
 } from "../../hold/index.js";
-import { type InboxService, makeInboxService } from "../../inbox/index.js";
+import {
+  deniedProposalDecision,
+  type InboxService,
+  makeInboxService,
+} from "../../inbox/index.js";
 import {
   type InteractionDatabaseOperations,
   makeInteractionDatabaseOperations,
@@ -1382,23 +1386,27 @@ const readOldestEventCursor = (database: DatabaseSync) =>
       readEventJournalSnapshot(database, []).oldestAvailableEventCursor,
   });
 
+/** The receipt of a command ID; a denied bot proposal's command ID, which never runs, gives the person's decision. */
+const readReceipt = (database: DatabaseSync, commandId: string) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The Maia command receipt could not be read.",
+      ),
+    try: () => {
+      const persisted = getPersistedCommand(database, commandId);
+      return persisted === undefined
+        ? deniedProposalDecision(database, commandId)
+        : { commandId, result: withProposer(database, persisted) };
+    },
+  });
+
 const makeReceiptReader = (database: DatabaseSync) =>
   Effect.fn("NodeDatabase.getReceipt")(function* (commandId: string) {
-    const result = yield* Effect.try({
-      catch: (error) =>
-        asNodeRuntimeError(
-          error,
-          "storage_failed",
-          "The Maia command receipt could not be read.",
-        ),
-      try: () => {
-        const persisted = getPersistedCommand(database, commandId);
-        return persisted === undefined
-          ? undefined
-          : withProposer(database, persisted);
-      },
-    });
-    if (result === undefined) return yield* Effect.fail(receiptNotFound());
+    const found = yield* readReceipt(database, commandId);
+    if (found === undefined) return yield* Effect.fail(receiptNotFound());
     const oldestEventCursor = yield* readOldestEventCursor(database);
     return yield* Effect.try({
       catch: () =>
@@ -1406,7 +1414,12 @@ const makeReceiptReader = (database: DatabaseSync) =>
           "storage_corrupt",
           "The persisted command receipt result is invalid.",
         ),
-      try: () => receiptResultFromCommand(commandId, result, oldestEventCursor),
+      try: () =>
+        receiptResultFromCommand(
+          found.commandId,
+          found.result,
+          oldestEventCursor,
+        ),
     });
   });
 

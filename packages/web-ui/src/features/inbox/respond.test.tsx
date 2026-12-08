@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { scriptedReads } from "../../testing/scripted-reads.js";
 import { answerWith } from "../../testing/scripted-transport.js";
 
-import { answering, denial, respondRun } from "./respond.js";
+import { denial } from "./decision/index.js";
+import { answering, respondRun } from "./respond.js";
 import {
   decided,
   digestOf,

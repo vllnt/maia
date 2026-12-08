@@ -188,6 +188,7 @@ import {
   migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyOneSql } from "../migrations/v150-v159/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1098,6 +1099,12 @@ const migrations: readonly Migration[] = [
     name: "project-links",
     sql: migrationOneHundredFortyEightSql,
     version: 148,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyOneSql),
+    name: "bot-proposal-decision-reason",
+    sql: migrationOneHundredFiftyOneSql,
+    version: 151,
   },
 ];
 

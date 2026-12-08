@@ -35,7 +35,15 @@ import { fakeExecutorAnswer } from "./fake-executors.js";
 // lands in the inbox of the person who added the bot, and runs as that person
 // once they confirm it through the SDK.
 
-const RECIPE = ["list", "start", "send", "read", "confirmation"] as const;
+const RECIPE = [
+  "list",
+  "start",
+  "send",
+  "read",
+  "confirmation",
+  "denial",
+] as const;
+const DENIAL_REASON = "Not now: keep the Session running.";
 const PROMPT = "summarize the open pull requests";
 /** Hang guard of one poll: far above a slow Session start, never an assertion. */
 const POLL_DEADLINE = "30 seconds";
@@ -245,7 +253,7 @@ const askForConfirmation = (
 ) =>
   Effect.gen(function* () {
     const before = yield* showSession(bot, input.sessionId);
-    const { required } = yield* propose(bot, "session_stop", {
+    const { commandId, required } = yield* propose(bot, "session_stop", {
       commandId: "bot_stop",
       expectedRevision: before.revision,
       sessionId: input.sessionId,
@@ -270,6 +278,60 @@ const askForConfirmation = (
     ]);
     expect(yield* showSession(bot, input.sessionId)).toMatchObject({
       revision: before.revision,
+      state: "running",
+    });
+    return { commandId, itemId: required.confirmation.itemId };
+  });
+
+/**
+ * Step 6: the person declines the proposal with a reason. Polling the
+ * proposal's command ID, the bot reads the person's decision: denied, by
+ * whom and why. Nothing ran.
+ */
+const readDenial = (
+  bot: Bot,
+  person: Person,
+  input: {
+    readonly botId: string;
+    readonly commandId: string;
+    readonly itemId: string;
+    readonly personId: string;
+    readonly sessionId: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const shown = yield* Effect.promise(() =>
+      person.showInboxItem(
+        { itemId: input.itemId },
+        { messageId: "request_show_denial" },
+      ),
+    );
+    yield* Effect.promise(() =>
+      person.respondToInboxItem(
+        {
+          commandId: "command_person_denial",
+          decision: "deny",
+          itemId: input.itemId,
+          reason: DENIAL_REASON,
+          requestDigest: shown.confirmation?.requestDigest ?? "",
+        },
+        { messageId: "request_deny" },
+      ),
+    );
+    const read = receiptGetResultSchema.parse(
+      succeeded(yield* bot.call("receipt_get", { commandId: input.commandId })),
+    );
+    expect(read).toMatchObject({
+      receipt: {
+        actorId: input.personId,
+        commandId: "command_person_denial",
+        method: "inbox.respond",
+        proposedBy: input.botId,
+        target: { id: input.itemId, type: "inbox_item" },
+      },
+      result: { reason: DENIAL_REASON, status: "denied" },
+    });
+    expect(yield* showSession(bot, input.sessionId)).toMatchObject({
       state: "running",
     });
   });
@@ -335,9 +397,14 @@ it.live.skipIf(
         fakeExecutorAnswer("codex-cli", PROMPT),
       );
       passed.push("read");
-      yield* askForConfirmation(bot, person, { botId, ...started });
+      const asked = yield* askForConfirmation(bot, person, {
+        botId,
+        ...started,
+      });
       passed.push("confirmation");
-      // The KPI: 5 of 5 recipe steps pass.
+      yield* readDenial(bot, person, { botId, ...started, ...asked });
+      passed.push("denial");
+      // The KPI: 6 of 6 recipe steps pass.
       expect(passed).toEqual(RECIPE);
     }).pipe(Effect.provide(interactionTestPlatform)),
   60_000,

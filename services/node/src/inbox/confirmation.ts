@@ -24,6 +24,7 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
   findPersistedCommand,
+  getPersistedCommand,
   markReceiptProposedBy,
   type PersistedCommandResult,
   withProposer,
@@ -57,6 +58,7 @@ const rowSchema = Schema.Struct({
   botName: Schema.NullOr(Schema.String),
   botPrincipalId: Schema.String,
   createdAt: Schema.String,
+  decisionReason: Schema.NullOr(Schema.String),
   executedReceiptId: Schema.NullOr(Schema.String),
   expectedRevision: Schema.NullOr(Schema.String),
   expiresAt: Schema.String,
@@ -78,7 +80,7 @@ const SELECT = `SELECT c.item_id AS itemId, c.bot_principal_id AS botPrincipalId
     c.request_digest AS requestDigest, c.status AS status,
     c.created_at AS createdAt, c.expires_at AS expiresAt,
     c.resolved_by AS resolvedBy, c.resolved_at AS resolvedAt,
-    r.receipt_id AS executedReceiptId
+    c.decision_reason AS decisionReason, r.receipt_id AS executedReceiptId
   FROM inbox_confirmations c
   LEFT JOIN command_receipts r ON r.command_id = c.executed_command_id
   LEFT JOIN node_principals p ON p.principal_id = c.bot_principal_id`;
@@ -192,6 +194,23 @@ export const confirmationRequestDigest = (
     }),
   )}`;
 
+/** Who decided and when, the operation's receipt for a confirmation, and the person's reason for a denial. */
+const resolutionOf = (row: Row) =>
+  row.resolvedBy === null || row.resolvedAt === null
+    ? {}
+    : {
+        resolution: {
+          actorId: row.resolvedBy,
+          ...(row.executedReceiptId === null
+            ? {}
+            : { executedReceiptId: row.executedReceiptId }),
+          ...(row.decisionReason === null
+            ? {}
+            : { reason: row.decisionReason }),
+          resolvedAt: row.resolvedAt,
+        },
+      };
+
 const confirmationOf = (row: Row, now: string): InboxConfirmation => {
   const expired = row.status === "pending" && now >= row.expiresAt;
   return inboxConfirmationSchema.parse({
@@ -204,17 +223,7 @@ const confirmationOf = (row: Row, now: string): InboxConfirmation => {
     principalId: row.botPrincipalId,
     ...(row.botName === null ? {} : { principalName: row.botName }),
     requestDigest: row.requestDigest,
-    ...(row.resolvedBy === null || row.resolvedAt === null
-      ? {}
-      : {
-          resolution: {
-            actorId: row.resolvedBy,
-            ...(row.executedReceiptId === null
-              ? {}
-              : { executedReceiptId: row.executedReceiptId }),
-            resolvedAt: row.resolvedAt,
-          },
-        }),
+    ...resolutionOf(row),
     ...(row.expectedRevision === null
       ? {}
       : { revision: row.expectedRevision }),
@@ -487,7 +496,8 @@ export const proposedRequest = (
 };
 
 const RESOLVE = `UPDATE inbox_confirmations
-  SET status = ?, resolved_by = ?, resolved_at = ?, executed_command_id = NULLIF(?, '')
+  SET status = ?, resolved_by = ?, resolved_at = ?, executed_command_id = NULLIF(?, ''),
+    decision_reason = NULLIF(?, ''), decision_command_id = ?
   WHERE item_id = ? AND status = 'pending'`;
 const SETTLE =
   "UPDATE inbox_items SET state = 'settled', snoozed_until = NULL, updated_at = ? WHERE item_id = ?";
@@ -498,7 +508,7 @@ const commitDecisionReceipt = (
   decision: ConfirmationDecision,
   { bot, status }: { readonly bot: string; readonly status: string },
 ): PersistedCommandResult => {
-  const { itemId } = decision.parameters;
+  const { itemId, reason } = decision.parameters;
   return commitCommandInCurrentTransaction(
     database,
     {
@@ -511,12 +521,41 @@ const commitDecisionReceipt = (
         status,
       }),
       eventType: "inbox.settled",
-      resultJson: JSON.stringify({ itemId, status }),
+      resultJson: JSON.stringify({
+        itemId,
+        ...(reason === undefined ? {} : { reason }),
+        status,
+      }),
       targetId: itemId,
       targetType: INBOX_AGGREGATE_TYPE,
     },
     decision.now,
   );
+};
+
+/** Resolves the proposal by the person, with their reason and command ID, and settles its item. */
+const resolveProposal = (
+  database: DatabaseSync,
+  {
+    actorId,
+    executed,
+    now,
+    parameters,
+  }: ConfirmationDecision & { readonly executed?: CommandReceipt },
+  status: "confirmed" | "denied",
+): void => {
+  database
+    .prepare(RESOLVE)
+    .run(
+      status,
+      actorId,
+      now,
+      executed?.commandId ?? "",
+      parameters.reason ?? "",
+      parameters.commandId,
+      parameters.itemId,
+    );
+  database.prepare(SETTLE).run(now, parameters.itemId);
 };
 
 /**
@@ -534,7 +573,7 @@ export const commitConfirmationDecision = (
 ): PersistedCommandResult => {
   const prior = findConfirmationDecision(database, decision);
   if (prior !== undefined) return prior;
-  const { actorId, executed, now, parameters } = decision;
+  const { actorId, executed, parameters } = decision;
   const { principalId: bot } = requireDecidable(database, decision, true);
   const status = parameters.decision === "approve" ? "confirmed" : "denied";
   if (status === "confirmed" && executed === undefined)
@@ -547,13 +586,52 @@ export const commitConfirmationDecision = (
       "internal_error",
       "The confirmed operation ran for another principal.",
     );
-  database
-    .prepare(RESOLVE)
-    .run(status, actorId, now, executed?.commandId ?? "", parameters.itemId);
-  database.prepare(SETTLE).run(now, parameters.itemId);
+  resolveProposal(database, decision, status);
   const persisted = commitDecisionReceipt(database, decision, { bot, status });
   markReceiptProposedBy(database, persisted.receiptId, bot);
   if (executed !== undefined)
     markReceiptProposedBy(database, executed.receiptId, bot);
   return { ...persisted, proposedBy: bot };
+};
+
+const PROPOSAL_COMMAND = /^command_([a-f0-9]{32})$/u;
+const deniedRowSchema = Schema.Struct({
+  decisionCommandId: Schema.String,
+  proposedCommandId: Schema.NullOr(Schema.String),
+});
+
+/**
+ * The person's `inbox.respond` receipt of a denied proposal, found by the
+ * command ID the Node gave the proposal's input, which never runs once
+ * denied. `receipt.get` answers it for that command ID, so the bot that
+ * polls its proposal reads the denial and its reason; a pending or
+ * confirmed proposal, and any other command ID, has none.
+ */
+export const deniedProposalDecision = (
+  database: DatabaseSync,
+  commandId: string,
+):
+  | undefined
+  | { readonly commandId: string; readonly result: PersistedCommandResult } => {
+  const hex = PROPOSAL_COMMAND.exec(commandId)?.[1];
+  if (hex === undefined) return undefined;
+  const row = database
+    .prepare(
+      `SELECT decision_command_id AS decisionCommandId,
+         json_extract(input_json, '$.commandId') AS proposedCommandId
+       FROM inbox_confirmations
+       WHERE item_id = ? AND status = 'denied' AND decision_command_id IS NOT NULL`,
+    )
+    .get(`inbox_${hex}`);
+  if (row === undefined) return undefined;
+  const { decisionCommandId, proposedCommandId } =
+    Schema.decodeUnknownSync(deniedRowSchema)(row);
+  if (proposedCommandId !== commandId) return undefined;
+  const persisted = getPersistedCommand(database, decisionCommandId);
+  return persisted === undefined
+    ? undefined
+    : {
+        commandId: decisionCommandId,
+        result: withProposer(database, persisted),
+      };
 };

@@ -11,6 +11,7 @@ import { Effect } from "effect";
 import type { CommandCall } from "../../../command/index.js";
 import { readOnce, useHost } from "../../../host/index.js";
 import type { Loaded } from "../../../records/index.js";
+import type { Denial } from "../decision/index.js";
 import { type Reread, useReread } from "../decision/index.js";
 
 /** A bot's proposal (B4): the exact operation and input a person decides on. */
@@ -52,11 +53,13 @@ export const useProposal = (itemId: string): Reread<ProposalShown> => {
 };
 
 /** A person's decision on a proposal, bound to the digest of the proposal they read. A proposal takes approve or deny alone. */
-export type ProposalDecision = {
-  readonly decision: "approve" | "deny";
+export type ProposalDecision = ProposalChoice & {
   readonly itemId: string;
   readonly requestDigest: string;
 };
+
+/** Approve, or deny with the reason the person wrote, which the bot reads back. */
+export type ProposalChoice = Denial | { readonly decision: "approve" };
 
 /**
  * The SDK call of a decision (`inbox.respond`), under the command's ID. The

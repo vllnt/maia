@@ -6,12 +6,19 @@ import { type CommandState, useCommand } from "../../../command/index.js";
 import { useHost } from "../../../host/index.js";
 import { FaultNotice, Loading } from "../../../records/index.js";
 import { Meta, type MetaItem, Moment } from "../../../screens/index.js";
-import { useFocusWhen, WaitingLine, WhyAsked } from "../decision/index.js";
+import {
+  decidedBy,
+  DenyForm,
+  useFocusWhen,
+  WaitingLine,
+  WhyAsked,
+} from "../decision/index.js";
 
 import {
   botOf,
   decideRun,
   type Proposal,
+  type ProposalChoice,
   type ProposalShown,
   type ProposalState,
   useProposal,
@@ -22,7 +29,7 @@ import {
   proposalFailureText,
 } from "./words.js";
 
-type Decide = (decision: "approve" | "deny") => void;
+type Decide = (choice: ProposalChoice) => void;
 
 /** The proposal as it stands after the last decision: the Node's answer once it took it, else the proposal read. */
 export const standing = (
@@ -71,6 +78,10 @@ const proposalFacts = (shown: ProposalShown): readonly MetaItem[] => [
   ["Expires", <Moment iso={shown.proposal.expiresAt} key="expires" />],
 ];
 
+/** Why the person denied the proposal, when they said. */
+const reasonOf = (reason: string | undefined): readonly MetaItem[] =>
+  reason === undefined ? [] : [["Reason", reason]];
+
 /** The receipt of the operation a confirmed proposal ran, when the Node names one. */
 const receiptOf = (receiptId: string | undefined): readonly MetaItem[] =>
   receiptId === undefined ? [] : [["Receipt", receiptId]];
@@ -80,12 +91,16 @@ const outcomeFacts = ({ resolution, status }: Proposal): readonly MetaItem[] =>
     ? []
     : [
         ["Outcome", PROPOSAL_STATUS[status].label],
-        ["Decided by", resolution.actorId],
+        ["Decided by", decidedBy(resolution.actorId)],
         ["Decided", <Moment iso={resolution.resolvedAt} key="decided" />],
+        ...reasonOf(resolution.reason),
         ...receiptOf(resolution.executedReceiptId),
       ];
 
-/** Approve (the primary choice) and Decline; Retry after a decision the Node did not acknowledge. */
+/**
+ * Approve (the primary choice), and Decline with an optional reason the bot
+ * reads back; Retry after a decision the Node did not acknowledge.
+ */
 const Choices = ({
   onDecide,
   onRetry,
@@ -97,32 +112,26 @@ const Choices = ({
 }) => {
   const busy = state.status === "running";
   return (
-    <div className="inbox-actions">
-      <button
-        className="inbox-primary"
-        disabled={busy}
-        onClick={() => {
-          onDecide("approve");
-        }}
-        type="button"
-      >
-        Approve
-      </button>
-      <button
-        disabled={busy}
-        onClick={() => {
-          onDecide("deny");
-        }}
-        type="button"
-      >
-        Decline
-      </button>
-      {state.status === "failed" && state.reason === "offline" ? (
-        <button onClick={onRetry} type="button">
-          Retry decision
+    <>
+      <div className="inbox-actions">
+        <button
+          className="inbox-primary"
+          disabled={busy}
+          onClick={() => {
+            onDecide({ decision: "approve" });
+          }}
+          type="button"
+        >
+          Approve
         </button>
-      ) : null}
-    </div>
+        {state.status === "failed" && state.reason === "offline" ? (
+          <button onClick={onRetry} type="button">
+            Retry decision
+          </button>
+        ) : null}
+      </div>
+      <DenyForm busy={busy} onChoose={onDecide} />
+    </>
   );
 };
 
@@ -248,9 +257,9 @@ export const ProposalDetail = ({
       {(shown) => (
         <ProposalView
           focusHeading={focusHeading}
-          onDecide={(decision) => {
+          onDecide={(choice) => {
             decide.start({
-              decision,
+              ...choice,
               itemId,
               requestDigest: shown.proposal.requestDigest,
             });

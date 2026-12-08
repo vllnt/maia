@@ -368,26 +368,34 @@ test.describe("the Inbox screen on a test Node", () => {
     await expect(page.getByText("Nothing waiting.")).toBeVisible();
   });
 
-  test("declines a bot's proposal, and the list drops it (B4)", async ({
+  test("declines a bot's proposal with a reason the bot reads back, and the list drops it (B4)", async ({
     page,
-  }) => {
+  }, testInfo) => {
     const proposal = fakeProposal();
     await proposal.serve(page);
     await openInbox(page);
     await openProposal(page);
+    await proposalOf(page)
+      .getByLabel("Reason for declining (optional)")
+      .fill("  Not now: the docs stay.  ");
     await decideProposal(page, "Decline");
 
     const detail = proposalOf(page);
     await expect(detail.getByRole("status")).toHaveText("Denied.");
     await expect(detail).toContainText(/Outcome\s*Denied/u);
+    await expect(detail).toContainText(/Decided by\s*You/u);
+    await expect(detail).toContainText(/Reason\s*Not now: the docs stay\./u);
     expect(proposal.answers).toEqual([
       {
         commandId: expect.stringMatching(COMMAND_ID),
         decision: "deny",
         itemId: PROPOSAL.itemId,
+        reason: "Not now: the docs stay.",
         requestDigest: PROPOSAL.digest,
       },
     ]);
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-proposal-declined", testInfo.project.name);
     await backToInbox(page);
     await expect(requestList(page)).toHaveCount(0);
   });
@@ -438,7 +446,7 @@ test.describe("the Inbox screen on a test Node", () => {
     await expect(statusOf(page)).toHaveText("Approved.");
     const detail = detailOf(page);
     await expect(detail).toContainText(/Outcome\s*Approved/u);
-    await expect(detail).toContainText(/Decided by\s*actor_local_user/u);
+    await expect(detail).toContainText(/Decided by\s*You/u);
     await expect(detail.getByRole("button")).toHaveCount(0);
     expect(node.answers).toHaveLength(1);
     expect(node.answers[0]).toMatchObject({
