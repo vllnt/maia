@@ -420,10 +420,10 @@ export const useInboxActions = () => {
 };
 
 /**
- * Rename, Pin and Restore for a listed Session, sent at once (each undoes
- * with another action). A refusal tells `onFailed`, so the caller can put
- * its row back, and shows the Node's words with Try again. None where the
- * source cannot.
+ * Rename, Pin, Restore and the next turn's model and effort for a listed
+ * Session, sent at once (each undoes with another action). A refusal tells
+ * `onFailed`, so the caller can put its row back, and shows the Node's
+ * words with Try again. None where the source cannot.
  */
 export const useSessionEdits = () => {
   const { latest, source } = useLatestSource();
@@ -483,6 +483,9 @@ export const useSessionEdits = () => {
           onSettled();
           undo?.failed(undefined, {
             label: `“${session.title}” kept its model and effort`,
+            retry: () => {
+              edits.settings(session, change, onSettled);
+            },
             text,
           });
         },
