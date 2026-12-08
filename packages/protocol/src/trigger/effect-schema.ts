@@ -142,6 +142,22 @@ export const triggerCreateParametersEffectSchema = Schema.Union([
   timeCreateEffectSchema,
 ]);
 
+/**
+ * The input a Session's create tool lists: both sources' fields by name in
+ * one object, since a tool's input is one object. The Node checks each call
+ * against `triggerCreateParametersEffectSchema`.
+ */
+export const triggerCreateToolInputEffectSchema = Schema.Struct({
+  ...createFields,
+  at: Schema.optional(instantEffectSchema),
+  everyMinutes: Schema.optional(everyMinutesEffectSchema),
+  maxFires: Schema.optional(firesEffectSchema),
+  repeat: Schema.optional(Schema.Boolean),
+  source: sourceEffectSchema,
+  target: Schema.optional(sessionTargetEffectSchema),
+  topics: Schema.optional(Schema.Array(sessionTopicEffectSchema)),
+});
+
 /** One trigger as a read returns it. */
 export const triggerEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,

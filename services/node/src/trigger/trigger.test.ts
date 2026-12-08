@@ -60,7 +60,11 @@ const operationsOf = (database: DatabaseSync) =>
 
 const create = (database: DatabaseSync, parameters: TriggerCreateParameters) =>
   operationsOf(database)
-    .executeTriggerRequest(operator, { method: "trigger.create", parameters })
+    .executeTriggerRequest(
+      operator,
+      { method: "trigger.create", parameters },
+      "person",
+    )
     .pipe(
       Effect.map((result) => {
         if (result.method !== "trigger.create")
@@ -74,17 +78,25 @@ const cancel = (
   commandId: string,
   triggerIds: string[],
 ) =>
-  operationsOf(database).executeTriggerRequest(operator, {
-    method: "trigger.cancel",
-    parameters: { commandId, triggerIds },
-  });
+  operationsOf(database).executeTriggerRequest(
+    operator,
+    {
+      method: "trigger.cancel",
+      parameters: { commandId, triggerIds },
+    },
+    "person",
+  );
 
 const show = (database: DatabaseSync, triggerId: string) =>
   operationsOf(database)
-    .executeTriggerRequest(operator, {
-      method: "trigger.show",
-      parameters: { triggerId },
-    })
+    .executeTriggerRequest(
+      operator,
+      {
+        method: "trigger.show",
+        parameters: { triggerId },
+      },
+      "person",
+    )
     .pipe(
       Effect.map((result) => {
         if (result.method !== "trigger.show")
@@ -205,18 +217,30 @@ describe("trigger operations", () => {
         expect(replayed.trigger.triggerId).toBe(created.trigger.triggerId);
 
         const ops = operationsOf(database);
-        const bySession = yield* ops.executeTriggerRequest(operator, {
-          method: "trigger.list",
-          parameters: { sessionId: owner },
-        });
-        const byProject = yield* ops.executeTriggerRequest(operator, {
-          method: "trigger.list",
-          parameters: { projectId: "project_01", state: "armed" },
-        });
-        const elsewhere = yield* ops.executeTriggerRequest(operator, {
-          method: "trigger.list",
-          parameters: { sessionId: target },
-        });
+        const bySession = yield* ops.executeTriggerRequest(
+          operator,
+          {
+            method: "trigger.list",
+            parameters: { sessionId: owner },
+          },
+          "person",
+        );
+        const byProject = yield* ops.executeTriggerRequest(
+          operator,
+          {
+            method: "trigger.list",
+            parameters: { projectId: "project_01", state: "armed" },
+          },
+          "person",
+        );
+        const elsewhere = yield* ops.executeTriggerRequest(
+          operator,
+          {
+            method: "trigger.list",
+            parameters: { sessionId: target },
+          },
+          "person",
+        );
         expect(bySession).toEqual({
           items: [created.trigger],
           method: "trigger.list",

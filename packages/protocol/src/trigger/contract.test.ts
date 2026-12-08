@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
 import { findEventKind } from "../event/index.js";
@@ -12,6 +13,7 @@ import {
   triggerListParametersSchema as list,
   triggerShowResultSchema as showResult,
 } from "./contract.js";
+import { triggerCreateToolInputEffectSchema as toolInput } from "./effect-schema.js";
 import { TRIGGER_FEATURE_OPERATIONS } from "./feature.js";
 import { MAX_TRIGGER_CANCEL, TRIGGER_AGGREGATE_TYPE } from "./policy.js";
 import { TRIGGER_SOURCE_REGISTRY } from "./sources.js";
@@ -84,6 +86,16 @@ describe("trigger.create parameters", () => {
     ].forEach((value) => {
       expect(create.safeParse(value).success).toBe(true);
     });
+  });
+
+  it("offers a Session tool one flat input that the parameters still check", () => {
+    const decode = Schema.decodeUnknownExit(toolInput);
+    const timed = { at: AT, commandId: "c1", sessionId: "s1", source: "time" };
+    const mixed = { ...timed, target: { sessionId: "s2" } };
+    expect(decode(timed)._tag).toBe("Success");
+    expect(decode(mixed)._tag).toBe("Success");
+    expect(create.safeParse(timed).success).toBe(true);
+    expect(create.safeParse(mixed).success).toBe(false);
   });
 
   it("refuses an unknown source or topic, extra keys and out-of-range limits", () => {

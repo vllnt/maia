@@ -4,11 +4,11 @@ import {
   type MaiaOperationsFeature,
 } from "../feature/descriptor/index.js";
 
-/** Session tools for triggers come with the wake path; until then a person arms and cancels them. */
-const NO_SESSION_TOOL_YET = {
+/** An Agent definition may not request triggers; a Session arms and cancels its own with its Maia tools. */
+const NO_AGENT_REQUEST = {
   access: "unsupported",
   reason:
-    "Session tools for triggers come with the wake path; a person arms and cancels them until then.",
+    "Agent definitions may not request triggers yet; a Session arms and cancels its own with its Maia tools.",
 } as const;
 
 /**
@@ -35,12 +35,19 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt", "schedule"],
     projections: {
-      agent: NO_SESSION_TOOL_YET,
+      agent: NO_AGENT_REQUEST,
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Arm a trigger that wakes your own Session (sessionId): source session with target.sessionId of another Session of your Project and topics (turn.settled, question), or source time with at (a UTC instant) or everyMinutes (5 to 10080). Optional delivery (queue, the default, or steer), expiresInMinutes, maxFires, repeat and note. Reuse a commandId to retry.",
+        destructive: false,
+        group: "triggers",
+        readOnly: false,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "createTrigger" },
@@ -60,12 +67,18 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: NO_SESSION_TOOL_YET,
+      agent: NO_AGENT_REQUEST,
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Your own Session's triggers, newest first, or with projectId your Project's; optional state and limit (1 to 200).",
+        group: "triggers",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "listTriggers" },
@@ -85,12 +98,18 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     },
     primitives: ["read"],
     projections: {
-      agent: NO_SESSION_TOOL_YET,
+      agent: NO_AGENT_REQUEST,
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "One trigger of your own Session (triggerId) with its newest fires: each fire's topic, time and outcome.",
+        group: "triggers",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showTrigger" },
@@ -110,12 +129,19 @@ export const TRIGGER_FEATURE_OPERATIONS = [
     },
     primitives: ["receipt"],
     projections: {
-      agent: NO_SESSION_TOOL_YET,
+      agent: NO_AGENT_REQUEST,
       cli: false,
       coordinator: false,
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Cancel triggers of your own Session by their exact IDs (triggerIds, 1 to 16); a trigger that already ended keeps its state. Reuse a commandId to retry.",
+        destructive: false,
+        group: "triggers",
+        readOnly: false,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "cancelTriggers" },

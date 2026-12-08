@@ -86,6 +86,12 @@ import {
   type SessionSubtree,
 } from "../session-guard/index.js";
 
+import {
+  executeOwnTriggers,
+  isOwnTriggerRequest,
+  type SessionTriggerServices,
+} from "./session-triggers/index.js";
+
 type ChildCreateRequest = Extract<
   SessionControlRequest,
   { readonly method: "session.create" }
@@ -224,6 +230,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
   /** Hands a child's running turn the goal its parent changed. */
   readonly steerGoal: GoalSteer;
+  /** The Session's own triggers, as the Session; the request path checks whose they are. */
+  readonly triggers: SessionTriggerServices;
 };
 
 type SuccessorProposal = Extract<
@@ -1083,7 +1091,7 @@ const executeOwnBoard = (
     request,
   );
 
-/** The Session's own mailbox, leases, browser, board, pull requests and Project Pages; none for any other operation. */
+/** The Session's own mailbox, leases, browser, board, pull requests, triggers and Project Pages; none for any other operation. */
 const executeOwnResource = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -1099,6 +1107,17 @@ const executeOwnResource = (
     return executeOwnBoard(services, principal, request);
   if (isOwnPullRequestRequest(request))
     return executeOwnPullRequests(services, principal, request);
+  if (isOwnTriggerRequest(request))
+    return executeOwnTriggers(
+      services.triggers,
+      {
+        actorId: sessionActorId(principal),
+        deny: (scope) => roleDenied(principal, scope),
+        projectId: principal.projectId,
+        sessionId: principal.sessionId,
+      },
+      request,
+    );
   if (isProjectPageRequest(request))
     return executeOwnPages(services, principal, request);
   return undefined;

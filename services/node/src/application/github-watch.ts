@@ -13,7 +13,11 @@ import {
   sendTurnRequest,
   type TurnRequestServices,
 } from "../session/turn/application/index.js";
-import { startTriggerClock } from "../trigger/index.js";
+import {
+  startTriggerClock,
+  startTriggerWakes,
+  type TriggerWakeSend,
+} from "../trigger/index.js";
 
 import type { ControlServices } from "./control-services.js";
 import {
@@ -56,6 +60,47 @@ export const makePrWake =
       );
       return sent.turn.id;
     });
+
+/**
+ * Sends a fired trigger's wake as a turn on the Session that armed it, as
+ * the Node for that trigger: holds, guards, the queue bound and the
+ * Session's revision apply as for any client. A trigger that asks to steer
+ * goes into the running turn; any other waits in the queue. With a person's
+ * send services, a stopped Session resumes to hear its own trigger.
+ */
+export const makeTriggerWake =
+  (services: TurnRequestServices): TriggerWakeSend =>
+  ({ commandIdAt, delivery, sessionId, text, triggerId }) =>
+    Effect.gen(function* () {
+      const { session } = yield* services.database.showSession(sessionId);
+      const sent = yield* sendTurnRequest(
+        services,
+        {
+          method: "turn.send",
+          parameters: {
+            commandId: commandIdAt(session.revision),
+            ...(delivery === "now" ? { delivery } : {}),
+            expectedRevision: session.revision,
+            input: { text, type: "text" },
+            sessionId,
+          },
+        },
+        nodeAutomationActorId("trigger", triggerId),
+      );
+      return sent.turn.id;
+    });
+
+/** Delivers fired triggers' wakes, which resume a stopped Session as a person's send does. */
+const startNodeTriggerWakes = (resources: NodeApiResources) =>
+  sendingTurnServices(controlServices(resources)).pipe(
+    Effect.provideService(RepositoryInspector, resources.inspector),
+    Effect.flatMap((turns) =>
+      startTriggerWakes({
+        send: makeTriggerWake(turns),
+        store: resources.database,
+      }),
+    ),
+  );
 
 /**
  * Polls watched pull requests for the life of the caller's scope: a link
@@ -112,6 +157,7 @@ export const startSessionWakes = (resources: NodeApiResources) =>
     Effect.andThen(startNodeGithubWatcher(resources)),
     Effect.andThen(startParentWake(controlServices(resources))),
     Effect.andThen(startTriggerClock(resources.database)),
+    Effect.andThen(startNodeTriggerWakes(resources)),
     Effect.andThen(startKeptAnswerDelivery(controlServices(resources))),
     Effect.andThen(startConnectionUpkeep(controlServices(resources))),
     Effect.andThen(

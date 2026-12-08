@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect } from "effect";
+import { Clock, Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -10,8 +10,9 @@ import {
 } from "../github/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
+import { startTriggerWakes } from "../trigger/index.js";
 
-import { makePrWake } from "./github-watch.js";
+import { makePrWake, makeTriggerWake } from "./github-watch.js";
 import { sessionPrincipalFixture } from "./testing/session-principal.js";
 
 const OPERATOR = "actor_local_user";
@@ -329,5 +330,59 @@ describe("a watched pull request wakes its idle Session (PR-WATCH-WAKE)", () => 
           1,
         );
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("a fired trigger wakes the Session that armed it (SESSION-TRIGGERS-B)", () => {
+  it.effect("resumes the stopped Session and queues one wake turn, once", () =>
+    Effect.gen(function* () {
+      const node = yield* sessionPrincipalFixture;
+      const sessionId = yield* idleSession(node);
+      const now = yield* Clock.currentTimeMillis;
+      const armed = yield* node.database.executeTriggerRequest(
+        OPERATOR,
+        {
+          method: "trigger.create",
+          parameters: {
+            at: new Date(now + 60_000).toISOString(),
+            commandId: "command_arm",
+            sessionId,
+            source: "time",
+          },
+        },
+        "person",
+      );
+      if (armed.method !== "trigger.create")
+        return yield* Effect.die("Expected a trigger.");
+      yield* stopSession(node, sessionId, "command_stop");
+      expect((yield* node.database.showSession(sessionId)).session.state).toBe(
+        "stopped",
+      );
+      const turns = yield* node.turnsOn(node.database);
+      yield* startTriggerWakes({
+        send: makeTriggerWake(turns),
+        store: node.database,
+      });
+      yield* TestClock.adjust("2 minutes");
+      yield* node.database.runTriggerClock();
+      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("5 seconds");
+      const texts = turnTexts(node.raw, sessionId);
+      expect(texts).toHaveLength(1);
+      expect(texts[0]).toContain(`- ${armed.trigger.triggerId}: time due`);
+      expect((yield* node.database.showSession(sessionId)).session.state).toBe(
+        "running",
+      );
+      expect(
+        yield* node.database.executeTriggerRequest(
+          OPERATOR,
+          {
+            method: "trigger.show",
+            parameters: { triggerId: armed.trigger.triggerId },
+          },
+          "person",
+        ),
+      ).toMatchObject({ fires: [{ outcome: "delivered" }] });
+    }).pipe(Effect.scoped),
   );
 });
