@@ -59,6 +59,16 @@ const line = (...cells: readonly string[]): string =>
 /** What a `create` stands for: a forecast from reads, which the Node settles at apply. */
 const NO_MATCH = "no match found; the Node may still refuse";
 
+/** A routine whose interval the import raises to the shortest the Node takes. */
+const clampNote = ({
+  clamped,
+}: Pick<PlanItem, "clamped">): readonly string[] =>
+  clamped === undefined
+    ? []
+    : [
+        `everyMinutes clamped from ${String(clamped.everyMinutes.from)} to the minimum ${String(clamped.everyMinutes.to)}`,
+      ];
+
 const noteOf = (item: PlanItem): string => {
   if (item.action === "refuse")
     return `${item.code}: ${item.reason} Fix: ${item.fix}`;
@@ -97,6 +107,7 @@ const formatPlan = ({
                 item.sourceId,
                 item.contentHash,
                 noteOf(item),
+                ...clampNote(item),
               ),
             ),
           ];
@@ -224,6 +235,7 @@ const formatApply = ({
         item.sourceId,
         appliedNote(item),
         ...pausedNote(item),
+        ...clampNote(item),
       ),
     ),
     line("applied", String(applied)),
