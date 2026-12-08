@@ -149,7 +149,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Create a Page in your Project: projectId, slug, title, purpose, optional blocks (each with id, type, purpose, optional keeper such as agent:<agent-id>, optional editors, body; leave keeper out to keep the block yourself, and never name node) and a unique commandId; a replay returns the first receipt.",
+          "Create a Page in your Project: projectId, slug, title, purpose, optional blocks (each with id, type, purpose, optional keeper such as agent:<agent-id>, yours if left out and never node, optional editors, body) and a unique commandId; a replay returns the first receipt.",
         group: "pages",
         readOnly: false,
       },
@@ -182,7 +182,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       mobile: false,
       paired: true,
       session: {
-        description: `Change a Page of your Project, all or nothing: projectId, pageId, up to 16 ops (block.set and block.archive with the block's expectedRevision; block.add, block.move and page.set with expectedStructureRevision) and a unique commandId. A worker changes the blocks whose keeper or editors name its Agent (agent:<agent-id>) or Session (session:<id>); an orchestrator also adds blocks and moves the blocks it keeps; only a block's keeper archives it or changes its keeper or editors. An added block without a keeper is yours; a Session never names node as a keeper. ${WRITE_NOTICE}`,
+        description: `Change a Page of your Project, all or nothing: projectId, pageId, up to 16 ops (block.set and block.archive with the block's expectedRevision; block.add, block.move and page.set with expectedStructureRevision) and a unique commandId. A worker changes the blocks whose keeper or editors name its Agent (agent:<agent-id>) or Session (session:<id>); an orchestrator also adds blocks and moves the blocks it keeps; only a block's keeper archives it or changes its keeper or editors. Never name node as keeper. ${WRITE_NOTICE}`,
         group: "pages",
         readOnly: false,
       },
