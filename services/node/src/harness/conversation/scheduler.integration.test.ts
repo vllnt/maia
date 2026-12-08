@@ -1441,3 +1441,72 @@ describe("the executor's own turn ID", () => {
     );
   });
 });
+
+describe("a saved tool change", () => {
+  effectIt.effect(
+    "keeps the live turn and closes the old conversation before dispatching the next",
+    () =>
+      Effect.gen(function* () {
+        const first = yield* harness;
+        const second = yield* harness;
+        const entered = yield* Deferred.make<true>();
+        const settleFirst = yield* Deferred.make<true>();
+        const calls: string[] = [];
+        let generation = 0;
+        let changed = false;
+        const firstTurn = queuedTurn("turn_first");
+        const nextTurn = queuedTurn("turn_next");
+        const runtime = yield* service(() =>
+          Effect.acquireRelease(
+            Effect.sync(() => {
+              const opened = ++generation;
+              calls.push(`open:${String(opened)}`);
+              return conversation(({ requestId }) =>
+                Effect.sync(() => {
+                  calls.push(`${String(opened)}:${requestId}`);
+                  return {
+                    requestId,
+                    settled:
+                      opened === 1
+                        ? Deferred.succeed(entered, true).pipe(
+                            Effect.andThen(Deferred.await(settleFirst)),
+                            Effect.as({ responseText: "first" }),
+                          )
+                        : Effect.succeed({ responseText: "next" }),
+                  };
+                }),
+              );
+            }),
+            () =>
+              Effect.sync(() => {
+                calls.push(`close:${String(generation)}`);
+              }),
+          ),
+        );
+        const original = activation(first, "turn.completed:first", [firstTurn]);
+        yield* runtime.activateSession({
+          ...original,
+          onToolsRefreshed: runtime.activateSession(
+            activation(second, "turn.completed:next", [nextTurn]),
+          ),
+          refreshTools: (refuseWhen) =>
+            Effect.sync(() => changed && !refuseWhen()),
+        });
+        yield* Deferred.await(entered);
+        changed = true;
+        yield* runtime.wakeSession(original.sessionId);
+        expect(calls).toEqual(["open:1", "1:executor.turn_first"]);
+        yield* Deferred.succeed(settleFirst, true);
+        yield* Deferred.await(second.done);
+        expect(first.callbacks).toContain("turn.completed:first");
+        expect(second.callbacks).toContain("turn.completed:next");
+        expect(calls).toEqual([
+          "open:1",
+          "1:executor.turn_first",
+          "close:1",
+          "open:2",
+          "2:executor.turn_next",
+        ]);
+      }).pipe(Effect.scoped),
+  );
+});

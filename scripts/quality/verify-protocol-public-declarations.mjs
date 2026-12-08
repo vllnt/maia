@@ -177,13 +177,16 @@ const maximumGraphBytes = 2_370_912 + 8 * 1024;
  * to both, measured (263 and 228).
  * The trigger scope (entry, contract, policy, sources and descriptor) adds
  * five more to both, measured (268 and 233).
+ * The Node lifecycle, status and shutdown schemas leave the local Node
+ * contract at its size limit for the Session tool-set edit, one more file
+ * on the package entry, measured (269 and 233).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 268,
+      ["."]: 269,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,

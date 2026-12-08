@@ -1328,6 +1328,10 @@ export type {
   SessionStopParameters,
   SessionStopResult,
   SessionStreamRecord,
+  SessionToolsSetConfirmParameters,
+  SessionToolsSetConfirmResult,
+  SessionToolsSetPreviewParameters,
+  SessionToolsSetPreviewResult,
   SessionTurnStatus,
   SessionUsageLimit,
   SessionUsageLimitSetParameters,
@@ -1795,6 +1799,10 @@ export {
   workspaceShowResultSchema,
   workspaceSystemPromptInputSchema,
   workspaceSystemPromptMemberSchema,
+} from "@maiaos/protocol";
+export {
+  sessionToolsSetConfirmParametersSchema,
+  sessionToolsSetPreviewParametersSchema,
 } from "@maiaos/protocol";
 export type {
   ExecutionCommandOperation,

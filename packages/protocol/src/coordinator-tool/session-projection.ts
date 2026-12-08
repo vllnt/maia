@@ -183,7 +183,11 @@ export const showSessionTools = (
   const within = (wanted: Standing) =>
     SESSION_TOOL_GROUP_IDS.filter((group) => standing(group) === wanted);
   const loaded = within("offered").filter(
-    (group) => load.includes(group) || !facts.relists,
+    (group) =>
+      group === "inbox" ||
+      group === "secrets" ||
+      load.includes(group) ||
+      !facts.relists,
   );
   return {
     loaded,
