@@ -29,6 +29,7 @@ import type { ComposerAttach } from "./attachments";
 import {
   type ChipJump,
   ChipRow,
+  ConnectionBanner,
   DiskPressure,
   StateChips,
   stateChipsOf,
@@ -49,6 +50,7 @@ import {
   type ComposerRefusal,
   TargetChip,
   type TargetOption,
+  useFeedbackDecline,
 } from "./composer";
 import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
@@ -386,15 +388,26 @@ export const inBackgroundOf = (
  * (`heldHintOf`, `holdsFor`) sends nothing.
  */
 export const sendOf =
-  (props: ConversationViewProps, reach: Reach) =>
+  (
+    props: ConversationViewProps,
+    reach: Reach,
+    decline?: (text: string) => void,
+  ) =>
   (text: string, mode?: SendMode) => {
-    const { draft, harness, onCommandSent, onDraftChange, onOpenPanel } = props;
+    const {
+      draft,
+      harness,
+      onCommandSent,
+      onDraftChange,
+      onOpenPanel,
+      onSend,
+    } = props;
     if (props.isSendHeld?.() === true) return;
     const outcome = resolveCommand(text, reach, composerListOf(harness));
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;
     const typed = draft.trim();
-    if (outcome.kind === "text") props.onSend(text, mode);
+    if (outcome.kind === "text") (decline ?? onSend)(text, mode);
     else if (outcome.kind === "harness")
       harness?.start({
         name: outcome.entry.name,
@@ -431,6 +444,7 @@ const FootChips = ({
   <ChipRow
     notice={
       <>
+        <ConnectionBanner />
         {nodeKey === undefined ? null : <DiskPressure nodeKey={nodeKey} />}
         {subject.usageLimit === undefined ? null : (
           <UsageLimitBanner
@@ -512,19 +526,29 @@ const usePickerOpening = (subject: ConversationSubject) => {
   return { pickerAt, setPickerAt };
 };
 
+/**
+ * Send and Mod+Enter's start in the background, with the feedback that
+ * declines an open approval in place of a message (`useFeedbackDecline`).
+ */
+const useSends = (props: ConversationViewProps, reach: Reach) => {
+  const { draft, onDraftChange, subject } = props;
+  const feedback = useFeedbackDecline(subject.turn, draft, onDraftChange);
+  const send = sendOf(props, reach, feedback?.decline);
+  return { feedback, inBackground: inBackgroundOf(props, reach, send), send };
+};
+
 const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
   const { attach, control, draft, harness, mentions } = props;
   const { onDraftChange, onStop } = props;
   const { onTargetChange, onToggleMode, queueActions } = props;
   const { queued, refusal, sending, sendMode, subject, targets } = props;
   const reach = reachOf(props);
-  const send = sendOf(props, reach);
-  const inBackground = inBackgroundOf(props, reach, send);
+  const { feedback, inBackground, send } = useSends(props, reach);
   const line = draft.trim();
   const list = composerListOf(harness);
   const outcome = resolveCommand(line, reach, list);
   const holds = holdsFor(harness, outcome, line);
-  const waitHint = waitHintOf(harness, outcome, line);
+  const waitHint = waitHintOf(harness, outcome, line) ?? feedback?.hint;
   const { pickerAt, setPickerAt } = usePickerOpening(subject);
   const problem = startProblemFor(props);
   return (
@@ -534,6 +558,7 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
       {harness === undefined ? null : <CommandConfirm {...harness} />}
       <Composer
         {...(attach === undefined ? {} : { attach })}
+        declining={feedback !== undefined}
         draft={draft}
         focusOnMount={openFocusOf(subject.kind) === "composer"}
         {...(list === undefined ? {} : { harness: list })}

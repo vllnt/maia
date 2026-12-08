@@ -68,6 +68,7 @@ export type {
   SessionStatus,
   SessionWait,
   SettingsChange,
+  SettledApproval,
   SwitchTarget,
   TranscriptRead,
   TurnState,

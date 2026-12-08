@@ -34,6 +34,8 @@ import { useMenus } from "./use-menus";
 export type ComposerProps = {
   /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
   readonly attach?: ComposerAttach;
+  /** The Session waits on an approval the text declines: the field invites feedback. */
+  readonly declining?: boolean;
   readonly draft: string;
   /** Puts the cursor in the field when the composer first appears. */
   readonly focusOnMount?: boolean;
@@ -177,6 +179,7 @@ const sendOnKey = (
 export const Composer = (props: ComposerProps) => {
   const {
     attach,
+    declining = false,
     draft,
     focusOnMount = false,
     harness,
@@ -228,7 +231,7 @@ export const Composer = (props: ComposerProps) => {
           onChange={onChange}
           onKeyDown={handleKey}
           placeAt={placeAt}
-          placeholder={placeholderOf(turn, mode)}
+          placeholder={placeholderOf(turn, mode, declining)}
         />
         {picker}
         <SendControls

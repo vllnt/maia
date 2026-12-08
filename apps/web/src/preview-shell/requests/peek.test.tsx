@@ -18,7 +18,7 @@ describe("RequestPeekCard", () => {
     ).toContain("Approve it, or ask for changes, with your next message.");
   });
 
-  it("shows the approval card with once, always and deny for an open request", () => {
+  it("shows the approval card with approve, always and decline for an open request", () => {
     const html = renderToStaticMarkup(
       <RequestBookProvider
         book={{
@@ -46,9 +46,10 @@ describe("RequestPeekCard", () => {
       </RequestBookProvider>,
     );
     expect(html).toContain("pnpm test");
-    expect(html).toContain("Approve once");
+    expect(html).toContain("Waiting for approval");
+    expect(html).toMatch(/>Approve</u);
     expect(html).toContain("Always in this Session");
-    expect(html).toContain("Deny");
+    expect(html).toMatch(/>Decline</u);
   });
 });
 

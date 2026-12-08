@@ -1,6 +1,6 @@
 import { nextCompactId } from "@maiaos/client-core/id-generator";
 import { type LocalNodeClient, MaiaClientError } from "@maiaos/sdk";
-import { type Duration, Effect, Ref, Schedule } from "effect";
+import { Duration, Effect } from "effect";
 
 /** What one check of the session found: the Node answered, refused the session, or did not answer. */
 export type Check = "answered" | "refused" | "unreachable";
@@ -52,31 +52,43 @@ const countAfter = (count: number, found: Check): number => {
 /** What a recheck ends in: the session holds, or it ended. */
 export type Recheck = "ended" | "holds";
 
+/** Waits before the next check, after `attempt` checks found no answer; the connection's waits tell the page, and Retry now cuts them short. */
+export type CheckWait = (
+  attempt: number,
+  wait: Duration.Duration,
+) => Effect.Effect<void>;
+
+/** Waits the whole wait and tells no one. */
+const sleepWait: CheckWait = (_attempt, wait) => Effect.sleep(wait);
+
+/** The wait after the `attempt`-th check: `firstWait`, doubling each check. */
+const waitAfter = (firstWait: Duration.Input, attempt: number) =>
+  Duration.millis(Duration.toMillis(firstWait) * 2 ** (attempt - 1));
+
 /**
  * After a 401, checks the session again with backoff until the Node answers
  * (the session holds), refuses `REFUSALS_TO_SIGN_OUT` times in a row (it
  * ended), or stays unreachable for `MAX_CHECKS` checks (it holds: the page's
  * reads show the Node offline meanwhile). A Node that does not answer
- * between two refusals does not reset the count.
+ * between two refusals does not reset the count. `wait` waits between two
+ * checks, `firstWait` and then twice as long each time.
  */
 export const recheckSession = (
   check: Effect.Effect<Check>,
+  wait: CheckWait = sleepWait,
   firstWait: Duration.Input = FIRST_RECHECK,
-): Effect.Effect<Recheck> =>
-  Effect.gen(function* () {
-    const refusals = yield* Ref.make(0);
-    const step = check.pipe(
-      Effect.flatMap((found) =>
-        Ref.updateAndGet(refusals, (count) => countAfter(count, found)).pipe(
-          Effect.map((count) => ({ count, found })),
-        ),
-      ),
+): Effect.Effect<Recheck> => {
+  const from = (attempt: number, refusals: number): Effect.Effect<Recheck> =>
+    check.pipe(
+      Effect.flatMap((found) => {
+        const count = countAfter(refusals, found);
+        if (count >= REFUSALS_TO_SIGN_OUT) return Effect.succeed("ended");
+        if (found === "answered" || attempt >= MAX_CHECKS)
+          return Effect.succeed("holds");
+        return wait(attempt, waitAfter(firstWait, attempt)).pipe(
+          Effect.andThen(from(attempt + 1, count)),
+        );
+      }),
     );
-    const last = yield* Effect.repeat(step, {
-      schedule: Schedule.exponential(firstWait),
-      times: MAX_CHECKS - 1,
-      until: ({ count, found }) =>
-        found === "answered" || count >= REFUSALS_TO_SIGN_OUT,
-    });
-    return last.count >= REFUSALS_TO_SIGN_OUT ? "ended" : "holds";
-  });
+  return from(1, 0);
+};

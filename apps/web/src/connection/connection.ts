@@ -25,43 +25,22 @@ import {
   watchedRelay,
 } from "./changes";
 import { makeReadGate, type ReadGate } from "./gate";
+import {
+  type ConnectionState,
+  type LinkState,
+  makeCell,
+  makeLinkState,
+  type Tries,
+  type Watched,
+} from "./link-state";
 import { NO_PEERS, type PeerTabs } from "./peers";
-import { checkSession, type Recheck, recheckSession } from "./recheck";
-
-/** A value of the page that React reads through `useSyncExternalStore`. */
-type Watched<TValue> = {
-  readonly current: () => TValue;
-  readonly subscribe: (listener: () => void) => () => void;
-};
-
-/** Whether the page checks its session again after a 401. */
-export type Reconnecting = Watched<boolean>;
-
-/** A watched value the page itself changes. */
-type Cell<TValue> = Watched<TValue> & {
-  readonly set: (next: TValue) => void;
-};
-
-const makeCell = <TValue>(initial: TValue): Cell<TValue> => {
-  let value = initial;
-  const listeners = new Set<() => void>();
-  return {
-    current: () => value,
-    set: (next: TValue) => {
-      if (next === value) return;
-      value = next;
-      listeners.forEach((listener) => {
-        listener();
-      });
-    },
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-};
+import {
+  type Check,
+  checkSession,
+  type CheckWait,
+  type Recheck,
+  recheckSession,
+} from "./recheck";
 
 /** What the page's one connection to its Node offers: the typed clients, the sign-in state and the sign-in programs. */
 export type ConnectionService = {
@@ -79,13 +58,15 @@ export type ConnectionService = {
    * once, and a read the Node turns away as busy goes again.
    */
   readonly reads: LocalNodeClient;
-  /** True while the page checks a 401 again: it shows "reconnecting" and keeps its sign-in. */
-  readonly reconnecting: Reconnecting;
+  /** Ends the wait of every try of the Node now (the change feed's and the session check's), and forgets the held reads. */
+  readonly retryNow: Effect.Effect<void>;
   readonly signInWithPaste: (pasted: string) => Effect.Effect<void>;
   /** Signs this tab and the origin's other tabs out, and says whether the Node confirmed it ended the session. */
   readonly signOut: Effect.Effect<Revocation>;
   /** Starts the page's session: removes a `#code=` fragment from the address, then redeems it. */
   readonly start: Effect.Effect<void>;
+  /** How the link to the Node stands: connected, reconnecting, offline or signed out by the Node (`ConnectionState`). */
+  readonly state: Watched<ConnectionState>;
   readonly status: SignInStatus;
   /** True when the Node did not confirm it ended the session of this tab's last sign-out: the bar says so. */
   readonly unconfirmedSignOut: Watched<boolean>;
@@ -103,39 +84,68 @@ export class Connection extends Context.Service<
   ConnectionService
 >()("@maiaos/web/Connection") {}
 
+/** Checks the session again after a 401, waiting with `wait` between two checks (`recheckSession`). */
+export type Rechecker = (
+  check: Effect.Effect<Check>,
+  wait: CheckWait,
+) => Effect.Effect<Recheck>;
+
+/** The page whose session a 401 puts in doubt: where it keeps the session, and its sign-in state. */
+type RefusedPage = {
+  readonly platform: SignInPlatform;
+  readonly status: SignInStatus;
+};
+
 /**
- * What the page does about a 401: show "reconnecting" and check the session
- * again (`recheck`), one check at a time; remove the stored session value
- * when the check proves the session ended, and never before. The check
- * ends the session it checked and no other: a sign-in pasted while it ran
- * stays.
+ * Ends a check of the session: `link` hears whether it ended the session
+ * it checked, and in that case alone the stored session value goes and the page
+ * signs out. A sign-in pasted while the check ran stays, and shows no
+ * expired session.
  */
-const refusalsOf = (
-  platform: SignInPlatform,
-  status: SignInStatus,
-  recheck: typeof recheckSession,
-) => {
-  const reconnecting = makeCell(false);
-  const storedSession = () =>
-    Option.getOrUndefined(readSession(platform.storage));
-  const settle = (checked: string | undefined) => (found: Recheck) =>
-    Effect.sync(() => {
-      reconnecting.set(false);
-      if (found === "holds" || storedSession() !== checked) return;
-      clearSession(platform.storage);
-      status.set("signed-out");
-    });
-  const onRefused = (client: () => LocalNodeClient) => () => {
-    // The check's own 401s land here too, while it runs.
-    if (reconnecting.current()) return;
-    reconnecting.set(true);
-    Effect.runFork(
-      recheck(Effect.suspend(() => checkSession(client()))).pipe(
-        Effect.flatMap(settle(storedSession())),
+const settleOf =
+  ({ platform, status }: RefusedPage, link: LinkState) =>
+  (checked: string | undefined, found: Recheck) => {
+    const ended =
+      found === "ended" &&
+      Option.getOrUndefined(readSession(platform.storage)) === checked;
+    return link.checkSettled(ended).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          if (!ended) return;
+          clearSession(platform.storage);
+          status.set("signed-out");
+        }),
       ),
     );
   };
-  return { onRefused, reconnecting };
+
+/**
+ * What the page does about a 401: check the session again (`recheck`), one
+ * check at a time, while `link` shows each wait as reconnecting; remove the
+ * stored session value when the check proves the session ended, and never
+ * before (`settleOf`).
+ */
+const refusalsOf = (page: RefusedPage, recheck: Rechecker, link: LinkState) => {
+  let checking = false;
+  const settle = settleOf(page, link);
+  return (client: () => LocalNodeClient) => () => {
+    if (checking) return;
+    checking = true;
+    const checked = Option.getOrUndefined(readSession(page.platform.storage));
+    Effect.runFork(
+      recheck(
+        Effect.suspend(() => checkSession(client())),
+        link.checkWait,
+      ).pipe(
+        Effect.flatMap((found) => settle(checked, found)),
+        Effect.ensuring(
+          Effect.sync(() => {
+            checking = false;
+          }),
+        ),
+      ),
+    );
+  };
 };
 
 /** What the SDK's browser transport and stream relays take: the origin that served the page, and the stored session. */
@@ -222,6 +232,7 @@ export const changeFeedOf = (
     readonly status: SignInStatus;
   },
   sourceOf: (link: Link) => NodeChangeSource,
+  tries?: Tries,
 ): ChangeFeed => {
   const link = makeLink();
   return makeChangeFeed({
@@ -230,6 +241,7 @@ export const changeFeedOf = (
     link,
     signedIn: signedInOf(page.status),
     source: sourceOf(link),
+    ...(tries === undefined ? {} : { tries }),
   });
 };
 
@@ -268,6 +280,32 @@ const signOutPartsOf = (
   };
 };
 
+/** The connection's state over `status`: a sign-in clears an expired session. */
+const linkStateOf = (status: SignInStatus): LinkState => {
+  const link = makeLinkState();
+  status.subscribe(() => {
+    if (status.current() === "signed-in") Effect.runSync(link.signedIn);
+  });
+  return link;
+};
+
+/** The page's sign-in state, the connection's state over it, and what the page does about a 401. */
+const sessionPartsOf = (platform: SignInPlatform, recheck: Rechecker) => {
+  const status = makeSignInStatus();
+  const link = linkStateOf(status);
+  return {
+    link,
+    onRefused: refusalsOf({ platform, status }, recheck, link),
+    status,
+  };
+};
+
+/** The connection's state, and its Retry now, which also forgets the held reads so the next read asks the Node. */
+const linkPartsOf = (link: LinkState, gate: ReadGate) => ({
+  retryNow: link.retryNow.pipe(Effect.andThen(gate.forget)),
+  state: link.state,
+});
+
 /** What a host or a test gives the connection besides its platform. */
 type ConnectionOptions = {
   /** The change source live reads follow; absent: the browser's. */
@@ -281,23 +319,25 @@ type ConnectionOptions = {
  * transport, which posts every operation to the origin that served the page.
  * A 401 does not prove the session ended: the Node answers 401 while it
  * serves no panel, during a restart or on its private listener. So a 401
- * makes the page show "reconnecting" and check the session again with
- * backoff (`recheckSession`); refusals that repeat remove the stored session
- * value and move the page to `signed-out`, in this tab and so in every other.
+ * makes the page check the session again with backoff (`recheckSession`),
+ * showing "reconnecting" while it waits; refusals that repeat remove the
+ * stored session value and move the page to `signed-out`, in this tab and
+ * so in every other, and the state says the session expired. The change
+ * feed's failed tries show "reconnecting", then "offline" (`state`), and
+ * `retryNow` ends every wait.
  * A sign-out here signs out the origin's other tabs (`peers`).
  * Live reads follow the Node's changes over the browser's change source, or
  * over the one a host or a test gives (`changeSource`).
  */
 export const makeConnection = (
   platform: SignInPlatform,
-  recheck: typeof recheckSession = recheckSession,
+  recheck: Rechecker = recheckSession,
   { changeSource, peers = NO_PEERS }: ConnectionOptions = {},
 ): ConnectionService => {
-  const status = makeSignInStatus();
-  const refusals = refusalsOf(platform, status, recheck);
+  const { link, onRefused, status } = sessionPartsOf(platform, recheck);
   const options = browserOptionsOf(
     platform,
-    refusals.onRefused(() => client),
+    onRefused(() => client),
   );
   const transport = createBrowserTransport(options);
   const client = createLocalNodeClient(transport);
@@ -306,15 +346,16 @@ export const makeConnection = (
     changes: changeFeedOf(
       { client, gate, status },
       changeSource ?? browserSourceOf(options),
+      link.feedTries,
     ),
     client,
     forgetReads: gate.forget,
     forgetReadsOf: gate.forgetOf,
     reads: createLocalNodeClient(gate.transport),
-    reconnecting: refusals.reconnecting,
     signInWithPaste: (pasted) => signInWithPaste(status, platform, pasted),
     start: startOf(platform, status),
     status,
+    ...linkPartsOf(link, gate),
     ...signOutPartsOf(platform, status, peers),
   };
 };

@@ -1,14 +1,17 @@
 import type { NodeChange, StreamRelay } from "@maiaos/sdk";
 import type { NodeChangeSource } from "@maiaos/sdk/browser/effect";
 import {
-  type Duration,
+  Duration,
   Effect,
   Queue,
+  Ref,
   Schedule,
   Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
+
+import type { Tries } from "./link-state";
 
 /**
  * How often a read that follows the Node's changes still reads on its own,
@@ -36,10 +39,21 @@ export const RETRY_MOST = "30 seconds";
  */
 export const INSTANCE_READ_DEADLINE = "10 seconds";
 
-const RETRY = Schedule.min([
-  Schedule.exponential(RETRY_FIRST),
-  Schedule.spaced(RETRY_MOST),
-]);
+/** The wait after the `attempt`-th failed try in a row: `RETRY_FIRST`, doubling each try, up to `RETRY_MOST`. */
+export const retryWaitOf = (attempt: number): Duration.Duration =>
+  Duration.millis(
+    Math.min(
+      Duration.toMillis(RETRY_FIRST) * 2 ** Math.max(0, attempt - 1),
+      Duration.toMillis(RETRY_MOST),
+    ),
+  );
+
+/** Tries that wait `retryWaitOf` and tell no one. */
+export const quietTries: Tries = {
+  delivered: Effect.void,
+  stopped: Effect.void,
+  wait: (_attempt, wait) => Effect.sleep(wait),
+};
 
 /** One signal that wakes a read. */
 export type Wake = "wake";
@@ -86,6 +100,8 @@ export type FeedInput = {
   /** True while the page holds a sign-in: no stream opens before, or stays open after. */
   readonly signedIn: Stream.Stream<boolean>;
   readonly source: NodeChangeSource;
+  /** The Node changes' tries: how they wait, and who hears of them; `quietTries` when absent. */
+  readonly tries?: Tries;
 };
 
 /**
@@ -220,18 +236,60 @@ const whileDown = (
     fallback,
   );
 
-/** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
+/**
+ * The failures in a row of a kept stream: each failed try counts one, and
+ * the link coming up (a frame, a heartbeat or an element) clears them and
+ * tells `tries` the stream delivers.
+ */
+const failuresOf = (link: Link, tries: Tries) =>
+  Ref.make(0).pipe(
+    Effect.map((failures) => ({
+      cleared: SubscriptionRef.changes(link).pipe(
+        Stream.changes,
+        Stream.filter(Boolean),
+        Stream.tap(() =>
+          Ref.set(failures, 0).pipe(Effect.andThen(tries.delivered)),
+        ),
+        Stream.drain,
+      ),
+      failed: (error: unknown) =>
+        Ref.updateAndGet(failures, (count) => count + 1).pipe(
+          Effect.flatMap((count) =>
+            tries.wait(count, retryWaitOf(count), error),
+          ),
+        ),
+    })),
+  );
+
+/**
+ * A stream kept open: up at each element, down at a failure of any kind,
+ * tried again once `tries` waited; down once it stops. The retries never
+ * end, so no failure passes `Stream.ignore`.
+ */
 const kept = <TValue>(
   stream: Stream.Stream<TValue, unknown>,
   link: Link,
+  tries: Tries = quietTries,
 ): Stream.Stream<TValue> =>
-  stream.pipe(
-    Stream.tap(() => SubscriptionRef.set(link, true)),
-    Stream.tapError(() => SubscriptionRef.set(link, false)),
-    Stream.retry(RETRY),
-    // The retries never end, so no failure gets here.
-    Stream.ignore,
-    Stream.ensuring(SubscriptionRef.set(link, false)),
+  Stream.unwrap(
+    failuresOf(link, tries).pipe(
+      Effect.map(({ cleared, failed }) =>
+        stream.pipe(
+          Stream.tap(() => SubscriptionRef.set(link, true)),
+          Stream.tapError(() => SubscriptionRef.set(link, false)),
+          Stream.retry(
+            Schedule.forever.pipe(Schedule.tap(({ input }) => failed(input))),
+          ),
+          Stream.ignore,
+          Stream.merge(cleared, { haltStrategy: "left" }),
+          Stream.ensuring(
+            SubscriptionRef.set(link, false).pipe(
+              Effect.andThen(tries.stopped),
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 
 /** The stream while the page holds a sign-in; nothing while it has none. */
@@ -262,6 +320,7 @@ const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
           ),
         ),
         input.link,
+        input.tries,
       ),
     ),
   );
