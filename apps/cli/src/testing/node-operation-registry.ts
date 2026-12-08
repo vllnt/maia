@@ -116,6 +116,8 @@ const inventoryRows = [
   [1, "node.reach.show", "showReach"],
   [1, "node.reach.preview", "previewReach"],
   [1, "node.reach.confirm", "confirmReach"],
+  [1, "node.snapshot.create", "createNodeSnapshot"],
+  [1, "node.snapshot.restore.preview", "previewNodeSnapshotRestore"],
   [1, "node.update.show", "showNodeUpdate"],
   [1, "node.update.check", "checkNodeUpdate"],
   [1, "node.update.status", "showNodeUpdateStatus"],

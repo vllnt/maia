@@ -61,6 +61,7 @@ const SOURCE_PATHS = {
   sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
   sdkMcpServers: "packages/sdk/src/mcp-servers/mcp-servers.ts",
+  sdkNodeSnapshot: "packages/sdk/src/node-snapshot/node-snapshot.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
@@ -143,6 +144,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/inbox/feature.ts",
   "packages/protocol/src/secret/feature.ts",
+  "packages/protocol/src/node-snapshot/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
   "packages/protocol/src/session-command/feature.ts",
@@ -470,6 +472,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkSkillsSync: RequiredSource;
  *   sdkTrigger: RequiredSource;
  *   sdkReach: RequiredSource;
+ *   sdkNodeSnapshot: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
  *   surfaceGaps: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
@@ -2403,6 +2406,7 @@ const loadFeatureSdkSources = (read) => ({
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
   sdkMcpServers: read(SOURCE_PATHS.sdkMcpServers),
+  sdkNodeSnapshot: read(SOURCE_PATHS.sdkNodeSnapshot),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
@@ -2538,6 +2542,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkPairing",
   "sdkPrincipal",
   "sdkReach",
+  "sdkNodeSnapshot",
   "sdkNodeUpdate",
   "sdkSkillsSync",
   "sdkTrigger",
@@ -2645,6 +2650,7 @@ const featureSdkClients = (required) => [
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],
   [required.sdkSecret, "SecretClient"],
+  [required.sdkNodeSnapshot, "NodeSnapshotClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],
   [required.sdkSkillsSync, "SkillsSyncClient"],
   [required.sdkTrigger, "TriggerClient"],

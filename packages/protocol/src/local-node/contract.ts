@@ -324,6 +324,12 @@ import type {
   MigrationPlanCheckResult,
 } from "../migration/index.js";
 import type {
+  NodeSnapshotCreateParameters,
+  NodeSnapshotCreateResult,
+  NodeSnapshotRestorePreviewParameters,
+  NodeSnapshotRestorePreviewResult,
+} from "../node-snapshot/index.js";
+import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
   NodeUpdateApplyPreviewParameters,
@@ -1085,6 +1091,11 @@ export type LocalNodeRequestPayload =
       RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.snapshot.create", NodeSnapshotCreateParameters>
+  | LocalNodeRequest<
+      "node.snapshot.restore.preview",
+      NodeSnapshotRestorePreviewParameters
+    >
   | LocalNodeRequest<"node.status", { readonly hostHealth?: "pressure" | true }>
   | LocalNodeRequest<
       "node.update.apply.confirm",
@@ -1645,6 +1656,8 @@ export type LocalNodeSuccessResult =
   | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
+  | NodeSnapshotCreateResult
+  | NodeSnapshotRestorePreviewResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
   | NodeUpdateCheckResult

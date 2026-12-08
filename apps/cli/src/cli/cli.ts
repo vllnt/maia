@@ -593,6 +593,7 @@ const loadGoal = () => import("../goal/index.js");
 const loadPairing = () => import("../pairing/index.js");
 const loadPairedNode = () => import("../paired-node/index.js");
 const loadPrincipal = () => import("../principal/index.js");
+const loadNodeSnapshot = () => import("../node-snapshot/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
 const loadSkillsSync = () => import("../skills-sync/index.js");
 const loadPanel = () => import("../panel/index.js");
@@ -1202,6 +1203,14 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: ["confirmPrincipal", "previewPrincipal", "showPrincipals"],
+    },
+  ),
+  ...lazyDependencies(
+    loadNodeSnapshot,
+    (module, node) => module.makeNodeSnapshotClient(node),
+    {
+      ...binding,
+      names: ["createNodeSnapshot", "previewNodeSnapshotRestore"],
     },
   ),
   ...lazyDependencies(

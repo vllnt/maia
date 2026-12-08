@@ -1157,6 +1157,19 @@ export {
   type MigrationPlanForecast,
 } from "./migration/index.js";
 export {
+  NODE_SNAPSHOT_FORMAT,
+  type NodeSnapshotCreateParameters,
+  nodeSnapshotCreateParametersSchema,
+  type NodeSnapshotCreateResult,
+  nodeSnapshotCreateResultSchema,
+  type NodeSnapshotManifest,
+  nodeSnapshotManifestSchema,
+  type NodeSnapshotRestorePreviewParameters,
+  nodeSnapshotRestorePreviewParametersSchema,
+  type NodeSnapshotRestorePreviewResult,
+  nodeSnapshotRestorePreviewResultSchema,
+} from "./node-snapshot/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,

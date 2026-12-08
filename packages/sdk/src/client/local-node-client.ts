@@ -210,6 +210,7 @@ import type { HoldClient } from "../hold/index.js";
 import type { InboxClient } from "../inbox/index.js";
 import type { InteractionClient } from "../interaction/index.js";
 import type { McpServersClient } from "../mcp-servers/index.js";
+import type { NodeSnapshotClient } from "../node-snapshot/index.js";
 import type { NodeUpdateClient } from "../node-update/index.js";
 import type { PairingClient } from "../pairing/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
@@ -257,6 +258,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   GoalClient &
   TriggerClient &
   ReachClient &
+  NodeSnapshotClient &
   NodeUpdateClient &
   SkillsSyncClient &
   SecretClient &
