@@ -1,3 +1,5 @@
+import type { BoardTaskSummary } from "@maiaos/sdk";
+
 import type { Reply } from "../../../../testing/scripted-transport.js";
 import type { HeldTask, HeldTasks } from "../held-tasks.js";
 
@@ -9,6 +11,9 @@ export const LEASE_ENDED = "2026-11-23T07:00:00.000Z";
 
 /** The host's time of the read in the fixtures: 2026-11-23 08:00 UTC. */
 export const READ_AT = Date.parse("2026-11-23T08:00:00.000Z");
+
+/** The time each fixture task's creation and claim carry. */
+const CLAIMED_AT = "2026-11-23T06:00:00.000Z";
 
 /** A claimed task held by `holderSessionId`, with a lease that has not ended; `rest` changes any field. */
 export const heldTask = (
@@ -24,6 +29,31 @@ export const heldTask = (
   ...rest,
 });
 
+/** The held task as one item of `board.task.list`: a claimed board task whose claimant is its holding Session. */
+export const boardTask = (task: HeldTask): BoardTaskSummary => ({
+  claim: {
+    claimant: {
+      agent: "coder",
+      kind: "session",
+      sessionId: task.holderSessionId,
+      via: { id: "person_owner", kind: "person" },
+    },
+    claimedAt: CLAIMED_AT,
+    leaseExpiresAt: task.claim.leaseExpiresAt,
+  },
+  createdAt: CLAIMED_AT,
+  id: task.id,
+  labels: [],
+  ownedBy: "board",
+  path: "dev",
+  revision: "2",
+  schemaVersion: "maia.board/v1",
+  state: task.state,
+  title: task.title,
+  updatedAt: CLAIMED_AT,
+  workspaceId: "workspace_01",
+});
+
 /** The tasks of a read that answered `items`, grouped as the adapter groups them. */
 export const tasksRead = (
   items: readonly HeldTask[],
@@ -36,7 +66,18 @@ export const tasksRead = (
   },
 });
 
-/** What the Node answers `board.tasks.list` with. */
-export const heldTasksReply = (items: readonly object[]): Reply => ({
-  result: { items, method: "board.tasks.list" },
+/** What the Node answers `board.task.list` by Project with: one page of `items`, and the cursor of the next page if any. */
+export const heldTasksReply = (
+  items: readonly object[],
+  nextCursor?: string,
+): Reply => ({
+  result: {
+    items,
+    method: "board.task.list",
+    ...(nextCursor === undefined ? {} : { nextCursor }),
+  },
 });
+
+/** The reply of a read whose tasks the Project's Sessions hold. */
+export const heldReply = (tasks: readonly HeldTask[], nextCursor?: string) =>
+  heldTasksReply(tasks.map(boardTask), nextCursor);

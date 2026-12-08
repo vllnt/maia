@@ -1,6 +1,7 @@
 export type {
   HostValue,
   MaiaHostProps,
+  NodeChanges,
   NodeIdentity,
   RuntimeReferences,
 } from "./host/index.js";

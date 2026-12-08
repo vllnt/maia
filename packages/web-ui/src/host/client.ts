@@ -54,7 +54,7 @@ export const nodeNameOf = (client: LocalNodeClient) =>
     .pipe(Effect.map(({ profile }) => profile));
 
 /** The process instance that answers `node.status`, or why none does. */
-const instanceOf = (client: LocalNodeClient) =>
+export const instanceOf = (client: LocalNodeClient) =>
   makeNodeStatusClientService(client)
     .read()
     .pipe(
