@@ -409,7 +409,9 @@ when it quits, with at most 5 minutes and 1 MiB of answer per step:
    layout as `release install`, without a download or `pnpm`.
 3. `maia-node release use <version> --profile <profile> --yes --json`, run
    by the installed tree's own Node.js, so the selection never points into
-   the app.
+   the app. A version that migrates the profile's data is selected: the
+   switch records a restore point, and the Node migrates the data at its
+   first start, after a backup, which `release use previous` restores.
 4. `maia-node service install --profile <profile> --yes --json`: the
    per-user LaunchAgent that starts the Node now and at each login
    (`maia-node service remove` undoes it). The shell waits up to 30 seconds

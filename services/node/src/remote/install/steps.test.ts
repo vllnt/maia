@@ -14,8 +14,10 @@ import { afterAll, beforeAll, describe, expect } from "vitest";
 import type { TemporaryDirectory } from "../../../../../scripts/lib/temporary-directory.mjs";
 import { sshRemoteCommand } from "../command/index.js";
 import {
+  keyValues,
   REMOTE_DIAGNOSTIC_PREFIX,
   REMOTE_REFUSAL_EXIT,
+  scriptNonce,
   serviceDefinition,
 } from "../host/index.js";
 import {
@@ -38,9 +40,7 @@ import { recoverByRollback } from "./recovery.js";
 import {
   awaitNodeReady,
   awaitSessionsBack,
-  keyValues,
   listedValues,
-  lockNonce,
   readPages,
   readSessionStates,
   rebootProblem,
@@ -69,7 +69,7 @@ describe("step output", () => {
   });
 
   it.effect("names the lock holder with 32 hexadecimal digits every time", () =>
-    Effect.forEach(Array.from({ length: 500 }), () => lockNonce).pipe(
+    Effect.forEach(Array.from({ length: 500 }), () => scriptNonce).pipe(
       Effect.map((nonces) => {
         expect(nonces.every((nonce) => /^[a-f0-9]{32}$/u.test(nonce))).toBe(
           true,

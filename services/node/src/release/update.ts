@@ -153,6 +153,21 @@ const receipt = (
   to: record.to,
 });
 
+/**
+ * The plan of an update, which never restores data: data newer than the
+ * target reads stays refused here, and `release use` is the way back.
+ */
+const forwardPlan = (input: Parameters<typeof planFor>[0]) =>
+  planFor(input).pipe(
+    Effect.filterOrFail(
+      ({ plan }) => plan.state.verdict !== "newer",
+      ({ plan }) =>
+        refuse(
+          `Profile ${plan.profile} is newer for ${plan.to}: it is newer than the target can read, and release update does not restore data. Switch back with 'maia-node release use ${plan.to} --profile ${plan.profile}', which restores the migration backup. Nothing was changed.`,
+        ),
+    ),
+  );
+
 /** Where the profile keeps its database, through every link: a parent folder moved to another place is another database. */
 const databasePlace = (input: UpdateInput) =>
   locateDatabase(input).pipe(Effect.flatMap(canonicalPath));
@@ -183,7 +198,7 @@ const commitRecorded = (input: UpdateInput, record: UpdateRecord, live: Live) =>
     if (record.phase === "planned") {
       yield* writeUpdate(input.layout, { ...record, phase: "applying" });
     }
-    yield* commit(input.layout, live.plan, live.selection).pipe(
+    yield* commit(input, live.plan, live.selection).pipe(
       Effect.andThen(
         writeUpdate(input.layout, { ...record, phase: "selected" }),
       ),
@@ -206,7 +221,7 @@ const apply = (input: UpdateInput, record: UpdateRecord) =>
   withProfileLock(
     input,
     Effect.gen(function* () {
-      const live = yield* planFor(planInput(input, record.to));
+      const live = yield* forwardPlan(planInput(input, record.to));
       yield* requireUnchanged(input, record, live);
       yield* commitRecorded(input, record, live);
       return applied(record, live.plan);
@@ -338,7 +353,7 @@ const begin = (input: UpdateInput, installed: readonly string[]) =>
     const to = yield* resolveRequest(input.request);
     yield* requireSpace(input.layout, !installed.includes(to));
     yield* installLocked(input.layout, to);
-    const live = yield* planFor(planInput(input, to));
+    const live = yield* forwardPlan(planInput(input, to));
     if (live.plan.unchanged) return outcome("unchanged", undefined, live.plan);
     const record = yield* newRecord(input, live);
     yield* writeUpdate(input.layout, record);
@@ -402,9 +417,10 @@ const reconciled = (input: UpdateInput) =>
  * for a stopped profile in two steps: a preview that stages the install and
  * records the plan, then a confirmation of that exact record or `--yes`. It
  * looks for unfinished work first and finishes it offline on its saved
- * target; a new attempt alone resolves a channel and stages an install. A
- * profile whose data the target would migrate stays refused, and the way back
- * is `release use previous`.
+ * target; a new attempt alone resolves a channel and stages an install. It
+ * selects a target that migrates the data after a restore point; data newer
+ * than the target reads stays refused, and `release use` is the way back,
+ * which restores the migration backup.
  */
 export const updateRelease = (input: UpdateInput) =>
   Effect.gen(function* () {
