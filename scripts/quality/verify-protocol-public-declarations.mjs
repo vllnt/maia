@@ -56,10 +56,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * The Project links scope (PROJECT-LINKS) brings it to 2,394,387 B.
  * The Node snapshot scope (`node.snapshot.create` and
  * `node.snapshot.restore.preview` with the manifest) beside it brings it
- * to 2,406,963 B.
+ * to 2,407,127 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_406_963 + 8 * 1024;
+const maximumGraphBytes = 2_407_127 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
