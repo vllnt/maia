@@ -15,12 +15,12 @@ import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
 import { makeClaudeExecutorRegistration } from "../harness/claude/index.js";
-import { streamingClaudeQuery } from "../harness/claude/testing/streaming-query.js";
 import { makeCodexExecutorRegistration } from "../harness/codex/index.js";
 import { ownWorkerCli } from "../harness/worker-mcp/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import { interactionTestPlatform } from "./built-interaction.js";
+import { fakeClaudeQuery, STREAMED_CHUNKS } from "./fake-claude-query.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "./fake-codex-app-server.js";
 import { startFakeExecutorNode } from "./fake-executor-node.js";
 import { makeFakeExecutorRuntimes } from "./fake-executors.js";
@@ -28,7 +28,7 @@ import {
   readNodeDatabase,
   sessionTurns,
   setUpWorkspace,
-  startSession,
+  startSessionOn,
 } from "./restart-session.js";
 
 /** The harnesses a restart scenario runs: each streams a long answer from a stand-in. */
@@ -112,10 +112,10 @@ const streamingClaude =
       const claude = yield* makeClaudeExecutorRegistration(
         {
           approvals: services.approvals,
-          environment: { HOME: root, PATH: "/usr/bin:/bin" },
+          environment: process.env,
           maiaVersion: "0.0.0",
           manager,
-          query: streamingClaudeQuery(join(root, "claude.log")),
+          query: fakeClaudeQuery(join(root, "claude.log")),
           readConnection: (connectionId) =>
             Effect.succeed(connection(connectionId, root, "claude-code")),
           recordLimit: () => Effect.void,
@@ -237,10 +237,17 @@ const stopWhileStreaming = (
     Effect.gen(function* () {
       yield* startNode(root, harness);
       const workspaceId = yield* setUpWorkspace(root);
-      yield* startSession(root, workspaceId, "Stream a long answer.", harness);
+      yield* startSessionOn(harness)(
+        root,
+        workspaceId,
+        "Stream a long answer.",
+      );
       expect(
         yield* until(
-          Effect.map(lines(`${log}.emitted`), (all) => all.length >= 10),
+          Effect.map(
+            lines(`${log}.emitted`),
+            (all) => all.length >= STREAMED_CHUNKS,
+          ),
           120,
         ),
       ).toBe(true);

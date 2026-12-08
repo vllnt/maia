@@ -236,6 +236,27 @@ const MAX_UNADOPTED_LOOPS = 8;
 /** The most task notifications one wake names. */
 const MAX_WAKE_TASKS = 4;
 
+/**
+ * What a turn's first message carries: its files, and the UUID its Maia
+ * turn ID derives, except for a turn that continues after a Node stop,
+ * whose first message Claude's transcript already holds under that UUID.
+ */
+const firstMessage = (input: {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly resumed?: "node_restart";
+  readonly turnId: string;
+}): {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly uuid?: UUID;
+} => ({
+  ...(input.attachments === undefined
+    ? {}
+    : { attachments: input.attachments }),
+  ...(input.resumed === undefined
+    ? { uuid: claudeTurnMessageId(input.turnId) }
+    : {}),
+});
+
 /** The task a non-ambient task notification names, with how it ended. */
 const endedTask = (message: SDKMessage): string | undefined =>
   message.type === "system" &&
@@ -749,7 +770,7 @@ export class ClaudeTurns {
       ConversationSettlement,
       NodeRuntimeError
     >();
-    const { attachments, requestId, resumed, text, turnId } = input;
+    const { requestId, text, turnId } = input;
     this.#active = {
       awaitedEchoes: this.#sent + 1,
       deferred,
@@ -759,10 +780,7 @@ export class ClaudeTurns {
       requestId,
       turnId,
     };
-    this.push(text, {
-      ...(attachments === undefined ? {} : { attachments }),
-      ...(resumed === undefined ? { uuid: claudeTurnMessageId(turnId) } : {}),
-    });
+    this.push(text, firstMessage(input));
     return deferred;
   }
 
