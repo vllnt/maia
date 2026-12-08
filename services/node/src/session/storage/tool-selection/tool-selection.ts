@@ -248,7 +248,11 @@ const readWorkerToolSelection = (database: DatabaseSync, sessionId: string) => {
   );
 };
 
-const readToolSelectionRevision = (database: DatabaseSync, sessionId: string) =>
+/** The Session's tool selection revision; a confirmed edit moves it. */
+export const readToolSelectionRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+): string =>
   Schema.decodeUnknownSync(Schema.Struct({ revision: Schema.String }))(
     database
       .prepare(

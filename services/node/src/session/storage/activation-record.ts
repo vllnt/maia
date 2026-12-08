@@ -14,6 +14,7 @@ import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionEffort } from "./executor/index.js";
 import {
   readToolSelection,
+  readToolSelectionRevision,
   type SessionToolSelection,
 } from "./tool-selection/index.js";
 
@@ -132,7 +133,6 @@ const activationRowSchema = Schema.Struct({
     "stopped",
   ]),
   stopRevision: Schema.String,
-  toolSelectionRevision: Schema.String,
   updatedAt: Schema.String,
   workingDirectory: Schema.String,
   workspaceId: Schema.String,
@@ -275,7 +275,6 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     ...startDirectoryFromRow(value.startDirectory),
     status: value.status,
     stopRevision: value.stopRevision,
-    toolSelectionRevision: value.toolSelectionRevision,
     updatedAt: value.updatedAt,
     workingDirectory: value.workingDirectory,
     workspaceId: value.workspaceId,
@@ -290,7 +289,6 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   activation.command_id AS commandId, activation.runtime, activation.profile,
   sessions.workspace_id AS workspaceId,
   sessions.start_directory AS startDirectory,
-  CAST(sessions.tool_selection_revision AS TEXT) AS toolSelectionRevision,
   CAST(COALESCE(sessions.stop_revision, 0) AS TEXT) AS stopRevision,
   sessions.host_authority AS hostAuthority,
   sessions.permission_mode AS permission,
@@ -365,7 +363,8 @@ const withAgentInstruction = (
 
 /**
  * Adds the MCP servers the Session selected that the registry still holds
- * active; this launch drops one removed since creation.
+ * active; this launch drops one removed since creation. It reads the revision
+ * with the selection, so a later edit is newer than this launch.
  */
 const activeToolSelection = (database: DatabaseSync, sessionId: string) => {
   const { mcpServers, ...selection } =
@@ -377,7 +376,11 @@ const activeToolSelection = (database: DatabaseSync, sessionId: string) => {
           name,
           transport,
         }));
-  return { selection, servers };
+  return {
+    revision: readToolSelectionRevision(database, sessionId),
+    selection,
+    servers,
+  };
 };
 
 const withMcpServers = (
@@ -389,7 +392,7 @@ const withMcpServers = (
     !isVendorExecutorId(activation.executor.kind)
   )
     return activation;
-  const { selection, servers } = activeToolSelection(
+  const { revision, selection, servers } = activeToolSelection(
     database,
     activation.sessionId,
   );
@@ -407,6 +410,7 @@ const withMcpServers = (
         ? {}
         : { mcpServers: servers.map(({ name }) => name) }),
     },
+    toolSelectionRevision: revision,
   };
 };
 

@@ -3,6 +3,7 @@ export {
   makeToolSelectionDatabaseOperations,
   persistToolSelection,
   readToolSelection,
+  readToolSelectionRevision,
   type SessionToolSelection,
   snapshotTurnTools,
   successorToolSelection,
