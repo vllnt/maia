@@ -256,6 +256,7 @@ const policyScripts = [
   ["add-harness.mjs", "add harness"],
   ["test-quarantine.mjs", "test quarantine"],
   ["known-test-failures.mjs", "known test failures"],
+  ["vocabulary.mjs", "vocabulary"],
 ];
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
