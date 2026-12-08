@@ -209,6 +209,9 @@ project.knowledge.list
 project.knowledge.remove.confirm
 project.knowledge.remove.preview
 project.knowledge.search
+project.links.change.confirm
+project.links.change.preview
+project.links.list
 project.list
 project.page.archive
 project.page.create

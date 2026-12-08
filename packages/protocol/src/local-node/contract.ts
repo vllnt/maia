@@ -395,6 +395,10 @@ import type {
   PrincipalShowResult,
 } from "../principal/index.js";
 import type {
+  ProjectLinksRequestPayload,
+  ProjectLinksResultPayload,
+} from "../project-links/index.js";
+import type {
   ProjectPageArchiveParameters,
   ProjectPageCreateParameters,
   ProjectPageHistoryParameters,
@@ -545,16 +549,13 @@ import type {
   SecretSetPreviewParameters,
   SecretSetPreviewResult,
 } from "../secret/index.js";
+import type { SessionBackgroundRequestPayload } from "../session/background/index.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
   AgentPermissionPreviewParameters,
   AgentPermissionPreviewResult,
   SessionArchiveParameters,
-  SessionBackgroundCancelConfirmParameters,
-  SessionBackgroundCancelPreviewParameters,
-  SessionBackgroundListParameters,
-  SessionBackgroundMarkParameters,
   SessionCreateParameters,
   SessionDefaultsShowParameters,
   SessionDiffParameters,
@@ -1270,16 +1271,6 @@ export type LocalNodeRequestPayload =
       AgentPermissionPreviewParameters
     >
   | LocalNodeRequest<"session.archive", SessionArchiveParameters>
-  | LocalNodeRequest<
-      "session.background.cancel.confirm",
-      SessionBackgroundCancelConfirmParameters
-    >
-  | LocalNodeRequest<
-      "session.background.cancel.preview",
-      SessionBackgroundCancelPreviewParameters
-    >
-  | LocalNodeRequest<"session.background.list", SessionBackgroundListParameters>
-  | LocalNodeRequest<"session.background.mark", SessionBackgroundMarkParameters>
   | LocalNodeRequest<"session.command.confirm", SessionCommandConfirmParameters>
   | LocalNodeRequest<"session.command.list", SessionCommandListParameters>
   | LocalNodeRequest<"session.command.preview", SessionCommandPreviewParameters>
@@ -1482,7 +1473,9 @@ export type LocalNodeRequestPayload =
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
-  | McpServersRequestPayload;
+  | McpServersRequestPayload
+  | ProjectLinksRequestPayload
+  | SessionBackgroundRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1690,6 +1683,7 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
+  | ProjectLinksResultPayload
   | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult

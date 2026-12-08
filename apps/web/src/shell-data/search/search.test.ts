@@ -251,7 +251,7 @@ const searchedAcross = (
       others === "list fails"
         ? Effect.fail("offline")
         : Effect.succeed([LOCAL_SHELL_NODE, ...others]),
-    readOn: (entry, read) => {
+    runOn: (entry, read) => {
       const page = pages[entry.label];
       return page === undefined
         ? Effect.never

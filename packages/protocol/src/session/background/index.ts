@@ -22,4 +22,5 @@ export {
   sessionBackgroundMarkParametersSchema,
   type SessionBackgroundMarkResult,
   sessionBackgroundMarkResultSchema,
+  type SessionBackgroundRequestPayload,
 } from "./contract.js";

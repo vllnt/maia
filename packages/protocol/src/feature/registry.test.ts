@@ -126,6 +126,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "mcp-servers",
       "editor",
       "trigger",
+      "project-links",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -258,6 +259,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "browser.navigate",
       "browser.act",
       "mcp.servers.change.confirm",
+      "project.links.change.confirm",
     ],
   );
 });
@@ -420,6 +422,7 @@ test("gates exactly the consequential and destructive catalog operations nativel
       ["inbox.respond", "consequential"],
       ["secret.set.confirm", "consequential"],
       ["session.command.confirm", "consequential"],
+      ["project.links.change.confirm", "consequential"],
     ],
   );
   assert.equal(
@@ -766,6 +769,7 @@ test("pins the exact set of paired reads a reader credential may not call", () =
     "editor.list",
     "migration.plan.check",
     "project.discover",
+    "project.links.list",
   ]);
   operatorOnly.forEach(({ method, policy, projections }) => {
     assert.equal(projections.paired, true, method);
@@ -926,6 +930,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "project.knowledge.list",
       "project.knowledge.remove.confirm",
       "project.knowledge.remove.preview",
+      "project.links.change.confirm",
+      "project.links.change.preview",
+      "project.links.list",
       "project.list",
       "project.page.archive",
       "project.page.create",

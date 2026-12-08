@@ -81,3 +81,21 @@ export const sessionBackgroundCancelConfirmResultSchema =
 export type SessionBackgroundCancelConfirmResult = InferRuntimeSchema<
   typeof sessionBackgroundCancelConfirmResultSchema
 >;
+/** The background-job requests, as the Node API takes them. */
+export type SessionBackgroundRequestPayload =
+  | {
+      readonly method: "session.background.cancel.confirm";
+      readonly parameters: SessionBackgroundCancelConfirmParameters;
+    }
+  | {
+      readonly method: "session.background.cancel.preview";
+      readonly parameters: SessionBackgroundCancelPreviewParameters;
+    }
+  | {
+      readonly method: "session.background.list";
+      readonly parameters: SessionBackgroundListParameters;
+    }
+  | {
+      readonly method: "session.background.mark";
+      readonly parameters: SessionBackgroundMarkParameters;
+    };
