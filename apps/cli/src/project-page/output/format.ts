@@ -37,12 +37,18 @@ export type CliProjectPageResult = {
   readonly result: ProjectPageResult;
 };
 
-/** A person, a bot or the Node, and the Session and Agent when one acted; the Node names itself once. */
+/**
+ * Who made a revision, by the name the Node gives: the Session's title (with
+ * the routine that drove it), the person, a bot or the Node. The raw ids stay
+ * in `--json`; an older Node's actor without a name reads as its kinds and ids.
+ */
 export const actorText = ({
   agent,
+  name,
   principal,
   sessionId,
 }: ProjectPageActor): string =>
+  name ??
   [
     agent === undefined ? undefined : `agent ${agent}`,
     sessionId === undefined ? undefined : `session ${sessionId}`,
