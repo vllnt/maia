@@ -39,9 +39,9 @@ import type {
   SessionStreamHub,
   SessionStreamIngest,
 } from "../../session/stream/index.js";
-import type { ClaimedTurn } from "../../session/turn/storage/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
 import type {
+  ClaimedTurn,
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";

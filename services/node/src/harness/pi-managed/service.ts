@@ -1,4 +1,4 @@
-import type { FailureDetail, TurnTokenUsage } from "@maiaos/protocol";
+import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type {
@@ -6,7 +6,6 @@ import type {
   ProviderUsageLimit,
 } from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
-import type { ClaimedTurn } from "../../session/turn/storage/index.js";
 import type {
   ConversationAttachment,
   ConversationTurnSettings,
@@ -20,6 +19,13 @@ export type PiManagedSessionBinding = {
   readonly runtimeSessionId: string;
   readonly runtimeThreadId: string;
 };
+
+/**
+ * A turn as its runtime gets it from a claim. `resumed` marks a turn a Node
+ * stop cut that continues as itself: its runtime already holds the turn's
+ * first message, so the note goes as a new one.
+ */
+export type ClaimedTurn = Turn & { readonly resumed?: "node_restart" };
 
 export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
