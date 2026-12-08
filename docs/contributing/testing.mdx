@@ -264,9 +264,10 @@ flakes do not show here; compare the trees of the two commits by hand.
 
 ## Test shards
 
-Status: Implemented. CI runs the Node package's tests in seven jobs
-(`--shard=1/7` to `7/7`), about 4.7 to 5.4 minutes of Vitest time each on a
-hosted runner. An 8-minute run leaves the slowest job 360 s of Vitest time.
+Status: Implemented. CI runs the Node package's tests in nine jobs
+(`--shard=1/9` to `9/9`), about 4 minutes of Vitest time each on a hosted
+runner. Seven jobs took 5.3 to 9.0 minutes each with the setup and the build
+in ten runs of 8 December 2026, which kept the run over its 8-minute median.
 Six jobs with fresh weights left it at 342 to 432 s in three runs: the hosted
 runner's speed moves the suite's total by up to 16% between runs, and single
 files vary in both directions, which no weights file predicts. Vitest's own split hashes the file paths, so the jobs

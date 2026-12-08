@@ -2088,14 +2088,14 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
                                    │
    ┌───────────────┬───────────────┼───────────────┬────────────────┐
  static checks   lint:           typecheck and   test: tooling    test: Node
- (format,        Node; other     build (saves    + packages       in 6 shards
+ (format,        Node; other     build (saves    + packages       in 9 shards
  policies,       packages        the Turborepo   (tooling or      (Node
  tooling lint                    cache)          any package)     changed)
  and types)
    ┌───────────────┬───────────────┼───────────────┬────────────────┐
- test: web       client E2E      Linux process   macOS process    release tarballs
- (web            (client         host (native    host (Node       (Node changed:
- changed)        changed)        sources, CI)    changed)         no test switch)
+ test: web       web E2E: 3      Linux process   macOS process    release tarballs
+ (web            browser shards  host (native    host (Node       (Node changed:
+ changed)        + primitives    sources, CI)    changed)         no test switch)
 
  metrics: size, health, startup (tooling or any package)
  growth: budget, secrets, file size, subject (no scope, no install)
@@ -2226,9 +2226,14 @@ on the workflow would not allow. Jobs restore the pnpm store and the
 newest Turborepo cache, so unchanged packages are cache hits; only the quality
 job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
-the first attempt fails, so one dropped connection does not fail the job. The E2E job installs the Playwright browsers while the client
-builds. The tooling and package tests stay within their 10 minutes, and the
-Node tests (`test-node`) run in six shards with two Vitest workers each, split
+the first attempt fails, so one dropped connection does not fail the job. The
+web E2E job (`web-e2e`) runs in four parts: three Playwright shards of the
+browser flows, split by test count, and the agent collaboration primitives,
+which need neither the browser nor the web build. Each browser shard installs
+the browser while the web app, the Node and the CLI build; the install ends
+first, so caching it would not shorten the job. The tooling and package tests
+stay within their 10 minutes, and the
+Node tests (`test-node`) run in nine shards with two Vitest workers each, split
 by measured file time ([test shards](./testing.mdx#test-shards)). The
 web suite has a job of its own (`test-web`), which a change that cannot affect
 the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
