@@ -22,6 +22,7 @@ import { SESSION_TREE } from "../session/tree/index.js";
 import { SKILLS_SYNC_TREE } from "../skills-sync/tree/index.js";
 import { SOURCE_CONTROL_TREE } from "../source-control/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
+import { TRIGGER_TREE } from "../trigger/tree/index.js";
 import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
 
 import { LOCAL_TREE } from "./local.js";
@@ -84,6 +85,7 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   WEBHOOKS_TREE,
   PR_TREE,
   GOAL_TREE,
+  TRIGGER_TREE,
   PANEL_TREE,
   SKILLS_SYNC_TREE,
   SOURCE_CONTROL_TREE,
@@ -98,7 +100,17 @@ export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status", "migrate"]],
   [
     "Work",
-    ["inbox", "session", "run", "board", "routine", "pr", "goal", "import"],
+    [
+      "inbox",
+      "session",
+      "run",
+      "board",
+      "routine",
+      "pr",
+      "goal",
+      "trigger",
+      "import",
+    ],
   ],
   [
     "Resources",

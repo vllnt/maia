@@ -2,13 +2,14 @@ import { hostname } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
-import { Clock, Config, Effect } from "effect";
+import { Clock, Config, Effect, FileSystem, Option } from "effect";
 import type { StateValue } from "xstate";
 
 import {
   type AdmissionCaps,
   defaultAdmissionCaps,
 } from "../configuration/index.js";
+import { hostWithheldReason } from "../harness/claude/index.js";
 import {
   type ExecutorHost,
   readExecutorHost,
@@ -22,6 +23,16 @@ import type {
   NodeDatabaseResource,
 } from "../storage/database/index.js";
 
+/** Whether this host withholds the coding sandbox's `/proc` mitigation from every Connection, and why. */
+const procEnvironMitigationOnHost = FileSystem.FileSystem.pipe(
+  Effect.flatMap(hostWithheldReason),
+  Effect.map((reason): NonNullable<ExecutorHost["procEnvironMitigation"]> =>
+    Option.isSome(reason)
+      ? { reason: reason.value.slice(0, 512), state: "withheld" }
+      : { state: "gateway_only" },
+  ),
+);
+
 /**
  * What this Linux host gives the vendor executors' own sandboxes, read on
  * each use from the Node's PATH and the kernel; nothing on other platforms.
@@ -31,7 +42,13 @@ export const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
     ? Config.String("PATH").pipe(
         Config.withDefault(""),
         Effect.orElseSucceed(() => ""),
-        Effect.flatMap((path) => readExecutorHost({ path })),
+        Effect.flatMap((path) =>
+          Effect.all([readExecutorHost({ path }), procEnvironMitigationOnHost]),
+        ),
+        Effect.map(([host, procEnvironMitigation]): ExecutorHost => ({
+          ...host,
+          procEnvironMitigation,
+        })),
         Effect.provide(NodeFileSystem.layer),
       )
     : Effect.undefined;

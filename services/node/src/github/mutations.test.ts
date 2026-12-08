@@ -430,7 +430,7 @@ describe("pr.watch", () => {
       }),
   );
 
-  it.effect("watches at most sixteen pull requests across the Node", () =>
+  it.effect("watches at most fifteen pull requests across the Node", () =>
     Effect.gen(function* () {
       const { connection, database, run } = yield* withConnection;
       const sessions = Array.from(
@@ -470,7 +470,7 @@ describe("pr.watch", () => {
       );
       expect(error).toMatchObject({
         code: "storage_conflict",
-        message: expect.stringContaining("at most 16"),
+        message: expect.stringContaining("at most 15"),
       });
     }),
   );

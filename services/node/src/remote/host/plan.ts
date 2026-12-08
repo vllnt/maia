@@ -2,12 +2,7 @@ import { createHash } from "node:crypto";
 
 import { NODE_BUNDLE_FILES } from "../../bundle/index.js";
 
-import {
-  assessHost,
-  assessSessionSocketRoom,
-  type Blocker,
-  currentManifest,
-} from "./assessment.js";
+import { assessHost, type Blocker, currentManifest } from "./assessment.js";
 import {
   pinnedDirectoriesFromPath,
   type PinnedExecutor,
@@ -754,7 +749,6 @@ export const planInstall = (input: {
   const blockers = [
     ...requestBlockers(input.request, input.artifacts),
     ...assessHost(input.facts, input.request.profile),
-    ...(plan.mode === "install" ? assessSessionSocketRoom(input.facts) : []),
     ...diskBlockers(input.facts, uploadSize(identity, input.artifacts)),
     ...releaseCountBlockers(plan),
   ];

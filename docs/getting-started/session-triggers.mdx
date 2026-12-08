@@ -3,11 +3,11 @@ title: Make a Session wait on a trigger
 description: Arm a trigger that fires when another Session finishes a turn or asks a question, or at a time, and read the waiting status it gives a Session.
 ---
 
-Status: Source candidate. The Node and the SDK carry triggers: the
-operations, their receipts and events, the fire path and the `waiting`
-status are built and tested. The fire is recorded but not yet delivered
-into the Session's executor, and no CLI command, agent tool or screen
-arms a trigger yet. Those come next.
+Status: Source candidate. The Node, the SDK and the CLI carry triggers:
+the operations, their receipts and events, the fire path, the `waiting`
+status and `maia trigger` are built and tested. The fire is recorded but
+not yet delivered into the Session's executor, and no agent tool or
+screen arms a trigger yet. Those come next.
 
 A trigger makes one Session wait on an event. When the event happens, the
 trigger fires once for it, and the Node records the fire for that Session.
@@ -46,6 +46,39 @@ an event: `trigger.created`, `trigger.fired`, `trigger.expired` or
 Until Session tools for triggers arrive, only the Node's operator, a
 person, arms and cancels triggers. A Session's own credential is refused
 with `authentication_failed`.
+
+## From the CLI
+
+`maia trigger` runs the four operations. Each command takes `--json` and
+then prints the SDK result under its method, as every `maia` command does.
+
+```sh
+# Wake a Session when another one ends a turn or asks a question.
+maia trigger create <session-id> --source session --target <session-id> \
+  --topic turn.settled --topic question
+
+# Wake it at one instant, or every 30 minutes, for at most 4 fires.
+maia trigger create <session-id> --source time --at 2026-12-08T09:00Z
+maia trigger create <session-id> --source time --every 30m --max-fires 4
+
+maia trigger list --session <session-id> --state armed
+maia trigger show <trigger-id>
+maia trigger cancel <trigger-id> <trigger-id>
+```
+
+- `create` takes the Session the trigger wakes and `--source session` or
+  `--source time`. A `session` trigger names `--target` and one or more
+  `--topic`; `--repeat` keeps it armed for more than one fire. A `time`
+  trigger names `--at`, a timestamp with its offset, or `--every`, whole
+  minutes such as `30m` or `2h`. Either takes `--max-fires`, `--note`,
+  `--delivery` with `steer` or `queue`, and `--expires` in whole minutes,
+  up to `168h`.
+- `list` names at most one of `--session` and `--project`, and with
+  neither lists every trigger on the Node.
+- `cancel` takes exact trigger ids, never `all`. An id the Node does not
+  hold is refused with `resource_not_found`, and nothing is cancelled.
+- `create` and `cancel` take `--command-id`; without it the CLI makes
+  one, so a retry can name it.
 
 ## Limits
 

@@ -21,12 +21,21 @@ export type PrEvent =
     }
   | {
       readonly key: string;
-      readonly kind: "checks_passed" | "closed" | "conflict" | "merged";
+      readonly kind: "review_approved" | "review_changes_requested";
+      readonly review: PrReview;
     }
   | {
       readonly key: string;
-      readonly kind: "review_approved" | "review_changes_requested";
-      readonly review: PrReview;
+      readonly kind:
+        | "checks_awaiting"
+        | "checks_done"
+        | "checks_none"
+        | "checks_passed"
+        | "closed"
+        | "conflict"
+        | "merged"
+        | "queue_removed"
+        | "rebase_required";
     };
 
 type Observation = {
@@ -35,6 +44,8 @@ type Observation = {
     readonly passed: number;
     readonly pending: number;
   };
+  /** When the Node first read this head; it stays in the stored reading and `pr status` leaves it out. */
+  readonly headSeenAt: string;
   readonly headSha: string;
   readonly mergeable: "conflicting" | "mergeable" | "unknown";
   readonly observedAt: string;
@@ -65,7 +76,7 @@ const mergeableOf = ({ mergeable }: PrReading): Observation["mergeable"] => {
  */
 export const observationOf = (
   reading: PrReading,
-  observedAt: string,
+  { headSeenAt, observedAt }: { headSeenAt: string; observedAt: string },
 ): Observation => ({
   checks: {
     failed: reading.checkRuns.filter(isFailed).length,
@@ -73,6 +84,7 @@ export const observationOf = (
     pending: reading.checkRuns.filter((run) => run.status !== "completed")
       .length,
   },
+  headSeenAt,
   headSha: reading.headSha,
   mergeable: mergeableOf(reading),
   observedAt,
@@ -83,6 +95,66 @@ export const observationOf = (
 /** Every check run at the head finished, at least one ran, and each passed. */
 const allPassed = ({ checkRuns }: PrReading): boolean =>
   checkRuns.length > 0 && checkRuns.every(isPassed);
+
+/** Every run finished, yet neither all passed nor one failed: each of those wakes on its own. */
+const doneUnwoken = (checkRuns: PrReading["checkRuns"]): boolean =>
+  checkRuns.length > 0 &&
+  checkRuns.every(({ status }) => status === "completed") &&
+  !checkRuns.every(isPassed) &&
+  !checkRuns.some(isFailed);
+
+type HeadKind =
+  | "checks_awaiting"
+  | "checks_done"
+  | "checks_none"
+  | "checks_passed"
+  | "conflict"
+  | "rebase_required";
+
+/** How long a head may report no check run before that wakes the Session. */
+export const NO_CHECKS_AFTER_MILLISECONDS = 15 * 60 * 1000;
+
+/** What a reading's events depend on beyond it: the link's start, and when the head was first read. */
+export type EventContext = {
+  readonly createdAt: string;
+  /** When the Node first read the current head; without it no head reports `checks_none`. */
+  readonly headSeenAt?: string;
+  readonly now?: string;
+};
+
+/**
+ * The head commit's events, each keyed by the head so one head raises each
+ * once: every run passing, a run awaiting approval, every run done with
+ * neither a pass of all nor a failure (each already wakes, so one head
+ * event wakes once), no run at all a quarter hour after the head came, a
+ * base the branch is behind, and a conflict.
+ */
+const headEvents = (
+  reading: PrReading,
+  { headSeenAt, now }: EventContext,
+): readonly PrEvent[] => {
+  const { checkRuns, headSha, mergeable, mergeableState } = reading;
+  const at = (kind: string) => `${kind}:${headSha}`;
+  const awaiting = checkRuns.some(
+    (run) => run.status === "waiting" || run.conclusion === "action_required",
+  );
+  const none =
+    checkRuns.length === 0 &&
+    headSeenAt !== undefined &&
+    now !== undefined &&
+    Date.parse(now) - Date.parse(headSeenAt) >= NO_CHECKS_AFTER_MILLISECONDS;
+  const raised: readonly (readonly [boolean, HeadKind])[] = [
+    [allPassed(reading), "checks_passed"],
+    [awaiting, "checks_awaiting"],
+    [doneUnwoken(checkRuns), "checks_done"],
+    [none, "checks_none"],
+    [mergeableState === "behind", "rebase_required"],
+    [mergeable === false, "conflict"],
+  ];
+  return raised.flatMap(([holds, kind]) =>
+    holds ? [{ key: at(kind), kind }] : [],
+  );
+};
 
 type Written = {
   readonly at: string;
@@ -132,15 +204,16 @@ const writtenSince = (
 };
 
 /**
- * The events of a reading. An open pull request raises each failed check run,
- * every check passing at the head commit, a conflict at the head commit, and
- * each approval, request for changes and comment written since the link,
- * oldest first. A merged or closed pull request raises that alone, once per
- * head commit.
+ * The events of a reading. An open pull request raises each failed check run;
+ * at the head commit, every check passing, a check awaiting approval, every
+ * check done, no check after a quarter hour, a conflict and a base the branch
+ * is behind; a removal from the merge queue; and each approval, request for
+ * changes and comment written since the link, oldest first. A merged or
+ * closed pull request raises that alone, once per head commit.
  */
 export const eventsOf = (
   reading: PrReading,
-  link: Pick<PrLink, "createdAt">,
+  context: EventContext,
 ): readonly PrEvent[] => {
   if (reading.state !== "open")
     return [
@@ -151,14 +224,21 @@ export const eventsOf = (
     kind: "check_failed",
     name: run.name,
   }));
-  const passed: readonly PrEvent[] = allPassed(reading)
-    ? [{ key: `checks_passed:${reading.headSha}`, kind: "checks_passed" }]
-    : [];
-  const conflict: readonly PrEvent[] =
-    reading.mergeable === false
-      ? [{ key: `conflict:${reading.headSha}`, kind: "conflict" }]
-      : [];
-  return [...failed, ...passed, ...conflict, ...writtenSince(reading, link)];
+  const removed: readonly PrEvent[] =
+    reading.queueRemovedId === undefined
+      ? []
+      : [
+          {
+            key: `queue_removed:${String(reading.queueRemovedId)}`,
+            kind: "queue_removed",
+          },
+        ];
+  return [
+    ...failed,
+    ...headEvents(reading, context),
+    ...removed,
+    ...writtenSince(reading, context),
+  ];
 };
 
 /** Who wrote the event, when a person did. */
@@ -169,7 +249,8 @@ const authorOf = (event: PrEvent): string | undefined => {
 
 /**
  * An allow-listed author's comment or review wakes a Session, and no other
- * one does; a check, a conflict, a merge or a close always may.
+ * one does; a check, a conflict, a base the branch is behind, a merge queue
+ * removal, a merge or a close always may.
  */
 export const mayWake = (
   event: PrEvent,
@@ -199,6 +280,16 @@ export const wakeLine = (event: PrEvent): string => {
       return `- A check failed: ${JSON.stringify(event.name.slice(0, 200))}.`;
     case "checks_passed":
       return "- Every check passed at the head commit.";
+    case "checks_awaiting":
+      return "- A check at the head commit waits for approval to run.";
+    case "checks_done":
+      return "- Every check finished at the head commit.";
+    case "checks_none":
+      return "- No check has reported at the head commit for 15 minutes.";
+    case "rebase_required":
+      return "- The branch is behind its base branch and needs an update.";
+    case "queue_removed":
+      return "- The merge queue removed the pull request.";
     case "closed":
       return "- The pull request was closed without a merge.";
     case "conflict":

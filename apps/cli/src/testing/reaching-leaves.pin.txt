@@ -250,6 +250,8 @@ terminal read
 terminal resize
 terminal show
 terminal signal
+trigger create
+trigger list
 webhooks deliveries
 webhooks list
 workspace branches list
