@@ -43,7 +43,7 @@ export const TRIGGER_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Arm a trigger that wakes your Session (sessionId): source session with target.sessionId (another Session of your Project) and topics, or source time with at (UTC) or everyMinutes. delivery: queue (default) or steer. Reuse a commandId to retry.",
+          "Arm a trigger that wakes your Session (sessionId): source session with target.sessionId (another Session of your Project) and topics; source time with at (UTC) or everyMinutes; or source pull_request with target.linkId (a pull request link of your Project) and topics, or until merged for every topic until it merges. delivery: queue (default) or steer. Reuse a commandId to retry.",
         destructive: false,
         group: "triggers",
         readOnly: false,

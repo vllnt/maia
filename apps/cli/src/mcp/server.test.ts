@@ -554,6 +554,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * starting list grows. The tools list their IDs as plain text, which the
  * Node checks, and take the lists-once budgets to the measured 45,708 B
  * and 67,780 B (+2,415 B and +2,469 B).
+ * The `pull_request` trigger source gives `trigger_create` a link target,
+ * its 13 topic names and `until`, which a Session needs to wait on its
+ * pull request: the lists-once budgets rise to the measured 46,131 B and
+ * 68,203 B (+423 B each); no starting list grows.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -591,13 +595,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    45_708,
+    46_131,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    67_780,
+    68_203,
   ],
 ];
 

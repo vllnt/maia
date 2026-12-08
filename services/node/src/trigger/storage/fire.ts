@@ -16,7 +16,7 @@ export const appendTriggerEvent = (
   database: DatabaseSync,
   event: {
     readonly commandId?: string;
-    readonly kind: "trigger.expired" | "trigger.fired";
+    readonly kind: "trigger.expired" | "trigger.failed" | "trigger.fired";
     readonly recordedAt: string;
     readonly sessionId: string;
     readonly state: TriggerState;
@@ -125,13 +125,56 @@ const armedRowSchema = Schema.Struct({
 });
 const decodeArmedRow = Schema.decodeUnknownSync(armedRowSchema);
 
-const ARMED_SESSION_TRIGGERS_SQL = `SELECT trigger_id AS triggerId,
+const ARMED_TARGET_TRIGGERS_SQL = `SELECT trigger_id AS triggerId,
     session_id AS sessionId
   FROM triggers
-  WHERE source = 'session' AND target_key = ? AND state = 'armed'
-    AND origin <> 'default' AND expires_at > ?
+  WHERE source = ? AND target_key = ? AND state = 'armed'
+    AND origin <> 'default' AND expires_at > ? AND created_at <= ?
     AND EXISTS (SELECT 1 FROM json_each(topics_json) WHERE value = ?)
   ORDER BY rowid`;
+
+/** The sources whose triggers watch one target, named by its key. */
+export type TargetTriggerSource = "pull_request" | "session";
+
+/** One event of a target, which every armed trigger on it that names its topic fires for. */
+export type TargetEvent = {
+  readonly detailJson: string;
+  readonly eventKey: string;
+  readonly recordedAt: string;
+  readonly source: TargetTriggerSource;
+  readonly targetKey: string;
+  readonly topic: TriggerTopic;
+  /** When a person wrote the event; a trigger armed after it does not fire for it. */
+  readonly writtenAt?: string;
+};
+
+/**
+ * Fires every armed, unexpired trigger a person or an agent set on a target
+ * for one of its events, in the transaction that records the event. The
+ * event's key fires a trigger once, so an event seen again fires nothing.
+ */
+export const recordTargetTriggerFires = (
+  database: DatabaseSync,
+  input: TargetEvent,
+): void => {
+  const { detailJson, eventKey, recordedAt, source, targetKey, topic } = input;
+  const { writtenAt = recordedAt } = input;
+  database
+    .prepare(ARMED_TARGET_TRIGGERS_SQL)
+    .all(source, targetKey, recordedAt, writtenAt, topic)
+    .map((row) => decodeArmedRow(row))
+    .forEach(({ sessionId, triggerId }) => {
+      recordTriggerFire(database, {
+        detailJson,
+        eventKey,
+        occurredAt: recordedAt,
+        recordedAt,
+        sessionId,
+        topic,
+        triggerId,
+      });
+    });
+};
 
 /**
  * Fires every armed, unexpired `session` trigger a person or an agent set on
@@ -148,21 +191,55 @@ export const recordSessionTriggerFires = (
     readonly topic: "approval" | TriggerTopic;
   },
 ): void => {
-  const { detailJson, eventKey, recordedAt, targetSessionId, topic } = input;
+  const { targetSessionId, topic, ...event } = input;
   if (topic === "approval") return;
-  database
-    .prepare(ARMED_SESSION_TRIGGERS_SQL)
-    .all(targetSessionId, recordedAt, topic)
+  recordTargetTriggerFires(database, {
+    ...event,
+    source: "session",
+    targetKey: targetSessionId,
+    topic,
+  });
+};
+
+const END_TARGET_TRIGGERS_SQL = `UPDATE triggers SET state = ?,
+    state_reason = ?, next_due_at = NULL, updated_at = ?
+  WHERE source = ? AND target_key = ? AND state = 'armed'
+    AND origin <> 'default'
+  RETURNING trigger_id AS triggerId, session_id AS sessionId`;
+
+/**
+ * Ends every armed trigger a person or an agent set on a target, in the
+ * caller's open transaction: `fired` when the target reports nothing more
+ * (a merged pull request), `failed` when the Node can no longer read it.
+ * Each gets the reason, a `trigger.fired` or `trigger.failed` event and a
+ * settle of its Session's status. Fires already recorded still reach the
+ * Session. Returns the count it ended.
+ */
+export const endTargetTriggers = (
+  database: DatabaseSync,
+  input: {
+    readonly reason: string;
+    readonly recordedAt: string;
+    readonly source: TargetTriggerSource;
+    readonly state: "failed" | "fired";
+    readonly targetKey: string;
+  },
+): number => {
+  const { reason, recordedAt, source, state, targetKey } = input;
+  const kind = state === "fired" ? "trigger.fired" : "trigger.failed";
+  return database
+    .prepare(END_TARGET_TRIGGERS_SQL)
+    .all(state, reason, recordedAt, source, targetKey)
     .map((row) => decodeArmedRow(row))
-    .forEach(({ sessionId, triggerId }) => {
-      recordTriggerFire(database, {
-        detailJson,
-        eventKey,
-        occurredAt: recordedAt,
+    .map(({ sessionId, triggerId }) => {
+      appendTriggerEvent(database, {
+        kind,
         recordedAt,
         sessionId,
-        topic,
-        triggerId,
+        state,
+        triggerIds: [triggerId],
       });
-    });
+      markSessionActivity(database, sessionId, recordedAt);
+      return triggerId;
+    }).length;
 };

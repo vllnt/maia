@@ -69,7 +69,7 @@ void test("a cancel prints one line per trigger it names, with the receipt and w
   );
 });
 
-void test("a list names what each trigger watches: the Session, the instant or the interval", () => {
+void test("a list names what each trigger watches: the Session, the instant, the interval or the pull request link", () => {
   const listed = formatTriggerResult({
     command: "trigger.list",
     result: {
@@ -77,13 +77,20 @@ void test("a list names what each trigger watches: the Session, the instant or t
         trigger,
         timed,
         { ...timed, schedule: { everyMinutes: 30 }, triggerId: SECOND },
+        {
+          ...trigger,
+          maxFires: 100,
+          source: "pull_request",
+          target: { linkId: "prl_0001" },
+          topics: ["merged"],
+        },
       ],
       method: "trigger.list",
     },
   })
     .split("\n")
     .map((row) => row.split(/\s{2,}/u));
-  assert.deepEqual(listed.slice(1, 4), [
+  assert.deepEqual(listed.slice(1, 5), [
     [
       FIRST,
       sessionId,
@@ -95,6 +102,7 @@ void test("a list names what each trigger watches: the Session, the instant or t
     ],
     [SECOND, sessionId, "time", "armed", "0/1", `at ${at}`, "due"],
     [SECOND, sessionId, "time", "armed", "0/1", "every 30m", "due"],
+    [FIRST, sessionId, "pull_request", "armed", "1/100", "prl_0001", "merged"],
   ]);
 });
 
