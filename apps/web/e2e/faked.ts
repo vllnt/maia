@@ -583,6 +583,34 @@ export const layNodeStatus = (page: Page, fields: Json) =>
   });
 
 /**
+ * Keeps one Session's items alone in each `inbox.list` answer, so a test
+ * counts that Session's items on the shared Node, whatever other tests left
+ * open. Every other request reaches the Node unchanged.
+ */
+export const keepInboxOf = (page: Page, sessionId: string) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "inbox.list") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const result = fieldOf(fieldOf(body, "payload"), "result");
+    const items = fieldOf(result, "items");
+    if (!isRecord(result) || !Array.isArray(items)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await answer(route, operation.messageId, {
+      ...result,
+      items: items.filter(
+        (item: unknown) => fieldOf(item, "sessionId") === sessionId,
+      ),
+    });
+  });
+
+/**
  * Fails one Session with `failure`, for a failure the test Node does not
  * reach on its own, such as `saturated`. The record takes the `failed` state
  * too: the Node gives a failure to a failed Session alone.
