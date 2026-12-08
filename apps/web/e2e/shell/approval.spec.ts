@@ -157,10 +157,19 @@ const laidOver = (item: Json, waits: boolean): Json => ({
     : {}),
 });
 
-/** The Node's own answer to a routed read, as JSON. */
-const resultOf = async (route: Route): Promise<Json> => {
+/**
+ * The Node's own answer to a routed read, as JSON; none when the page let
+ * the request go first, as a reload does with the reads in flight.
+ */
+const resultOf = async (route: Route): Promise<Json | undefined> => {
   const response = await route.fetch();
-  const result = fieldOf(fieldOf(await response.json(), "payload"), "result");
+  let body: unknown;
+  try {
+    body = await response.json();
+  } catch {
+    return;
+  }
+  const result = fieldOf(fieldOf(body, "payload"), "result");
   return isRecord(result) ? result : {};
 };
 
@@ -171,6 +180,7 @@ const itemsOf = (result: Json): readonly unknown[] => {
 
 const listedWith = async (route: Route, sessionId: string, waits: boolean) => {
   const result = await resultOf(route);
+  if (result === undefined) return;
   await answer(route, operationOf(route)?.messageId, {
     ...result,
     items: itemsOf(result).map((item) =>
@@ -319,6 +329,7 @@ const confirmationOf = (denied: boolean): Json => ({
 const listedInbox = async (route: Route, answered: boolean) => {
   const operation = operationOf(route);
   const result = await resultOf(route);
+  if (result === undefined) return;
   const limit = fieldOf(operation?.parameters, "limit");
   const kept = typeof limit === "number" ? limit - 1 : undefined;
   await answer(route, operation?.messageId, {
