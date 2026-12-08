@@ -451,11 +451,13 @@ void test("takes an absolute project folder and relative skill and transcript pa
   );
 });
 
-void test("refuses a model, which an Agent takes only with a Connection the file cannot name", async () => {
+void test("reads an agent's model id, and refuses one the protocol does not take", async () => {
+  const modelled = { ...MIGRATION, agents: [{ ...REVIEWER, model: "large" }] };
+  assert.deepEqual(await parse(modelled), modelled);
   await refuses([
     [
-      "agents 0 model UnexpectedKey",
-      { ...MIGRATION, agents: [{ ...REVIEWER, model: "large" }] },
+      "agents 0 model invalid value",
+      { ...MIGRATION, agents: [{ ...REVIEWER, model: "large model" }] },
     ],
   ]);
 });

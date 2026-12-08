@@ -66,6 +66,8 @@ export const OTHER_SESSION = "session_09";
 /** The operations a plan may call: every one is a read in the protocol registry. */
 export const READS = [
   "agents.list",
+  "connection.list",
+  "connection.models.list",
   "discovery.sessions.list",
   "goal.show",
   "node.remote.list",
@@ -188,10 +190,32 @@ export const remoteNode = (
   updatedAt: at,
 });
 
+/** The system-default vendor account of an executor, as `connection.list` lists it. */
+export const systemConnection = (
+  connectionId: string,
+  executor: string,
+  state = "enabled",
+) => ({
+  configRoot: { kind: "system-default" },
+  connectionId,
+  createdAt: at,
+  executor,
+  limitedUntil: Option.getOrNull(Option.none()),
+  maxConcurrentSessions: 2,
+  name: connectionId.replaceAll("_", "-"),
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state,
+  updatedAt: at,
+});
+
 /** What a scripted Node holds; `applied` maps a command ID to what its receipt made. */
 export type Held = {
   readonly agents?: readonly ReturnType<typeof agent>[];
   readonly applied?: Readonly<Record<string, string>>;
+  /** The models each Connection lists, by Connection id; a Connection with none refuses the read. */
+  readonly catalogues?: Readonly<Record<string, readonly object[]>>;
+  readonly connections?: readonly ReturnType<typeof systemConnection>[];
   /** What `migration.plan.check` answers for one item; `create` when absent. */
   readonly forecast?: (item: unknown) => object | undefined;
   /** The goal text of each Session that holds one. */
@@ -357,10 +381,45 @@ const goalShown = (held: Held, parameters: unknown) => {
   };
 };
 
+/** A Connection's model catalogue; undefined for a Connection that lists none. */
+const catalogueOf = ({ catalogues = {} }: Held, parameters: unknown) => {
+  const connectionId = text(parameters, "connectionId");
+  const models = catalogues[connectionId];
+  return models === undefined
+    ? undefined
+    : {
+        connectionId,
+        format: "executor",
+        method: "connection.models.list",
+        models,
+        omitted: 0,
+        truncated: false,
+      };
+};
+
+/** The routines of one state the Node holds. */
+const routinesListed = ({ routines = [] }: Held, parameters: unknown) => ({
+  items: routines.filter(({ state }) => state === field(parameters, "state")),
+  method: "routine.list",
+});
+
+/** The Connection reads of a plan with a model: the Connections, and one's catalogue. */
+const connectionReads = (
+  held: Held,
+  parameters: unknown,
+): readonly (readonly [string, object | undefined])[] => [
+  [
+    "connection.list",
+    { items: held.connections ?? [], method: "connection.list" },
+  ],
+  ["connection.models.list", catalogueOf(held, parameters)],
+];
+
 /** The result of each read a plan sends, from what the Node holds. */
 const resultsOf = (held: Held, parameters: unknown) =>
-  new Map<string, object>([
+  new Map<string, object | undefined>([
     ["agents.list", { items: held.agents ?? [], method: "agents.list" }],
+    ...connectionReads(held, parameters),
     ["discovery.sessions.list", discovered(held, parameters)],
     ["migration.plan.check", checked(held, parameters)],
     [
@@ -368,15 +427,7 @@ const resultsOf = (held: Held, parameters: unknown) =>
       { method: "node.remote.list", nodes: held.nodes ?? [] },
     ],
     ["project.list", projectPage(held, parameters)],
-    [
-      "routine.list",
-      {
-        items: (held.routines ?? []).filter(
-          ({ state }) => state === field(parameters, "state"),
-        ),
-        method: "routine.list",
-      },
-    ],
+    ["routine.list", routinesListed(held, parameters)],
     [
       "workspace.list",
       {
@@ -409,7 +460,9 @@ export const nodeHolding =
         : resultsOf(held, parameters).get(method);
     if (result !== undefined) return { ok: true, result };
     return refusal(
-      method === "goal.show" ? "resource_not_found" : "permission_denied",
+      method === "goal.show" || method === "connection.models.list"
+        ? "resource_not_found"
+        : "permission_denied",
     );
   };
 
