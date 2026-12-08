@@ -42,7 +42,7 @@ const write = envelope({
 });
 const shutdown = envelope({ method: "node.shutdown", parameters: {} });
 const INBOX_ITEM = `inbox_${"a".repeat(32)}`;
-/** The person's own row changes a browser makes: Done, Snooze and a Session's pin. */
+/** The person's own row changes a browser makes: Done, Snooze, a Session's pin, read mark and snooze. */
 const rowChanges = [
   envelope({
     method: "inbox.settle",
@@ -77,6 +77,22 @@ const rowChanges = [
       expectedRevision: "1",
       sessionId: "session_01",
     },
+  }),
+  envelope({
+    method: "session.read.mark",
+    parameters: { commandId: "command_01", sessionId: "session_01" },
+  }),
+  envelope({
+    method: "session.snooze.set",
+    parameters: {
+      commandId: "command_01",
+      sessionId: "session_01",
+      until: "2027-02-18T09:00:00.000Z",
+    },
+  }),
+  envelope({
+    method: "session.snooze.clear",
+    parameters: { commandId: "command_01", sessionId: "session_01" },
   }),
 ];
 const redeem = envelope({
@@ -370,7 +386,7 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
   });
 
-  it("lets an operator mark an Inbox item done, snooze it, pin a Session and restore one, and refuses each to a reader", async () => {
+  it("lets an operator mark an Inbox item done, snooze it, pin, restore, read and snooze a Session, and refuses each to a reader", async () => {
     const operatorRun = fixture(operator);
     await Promise.all(rowChanges.map(operatorRun.run));
     expect(operatorRun.calls.delegate).toEqual([
@@ -378,6 +394,9 @@ describe("pairing credential request executor", () => {
       "inbox.snooze",
       "session.pin",
       "session.unarchive",
+      "session.read.mark",
+      "session.snooze.set",
+      "session.snooze.clear",
     ]);
     const readerRun = fixture(reader);
     const errors = await Promise.all(rowChanges.map(readerRun.refused));

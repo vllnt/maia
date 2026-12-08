@@ -21,6 +21,7 @@ import {
   type NodeApiObservationScope,
   type NodeApiObservationSubscribe,
   nodeApiObservationSubscribeSchema,
+  SESSION_ROLE_DENIED_ERROR_CODE,
   type SessionAttachSubscribe,
   sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
@@ -33,7 +34,10 @@ import {
   type NodeRuntimeError,
   toProtocolError,
 } from "../../errors/index.js";
-import { localNodeCredentialsMatch } from "../request/index.js";
+import {
+  localNodeCredentialsMatch,
+  pairingRoleOpensStream,
+} from "../request/index.js";
 
 import { serveSessionAttach, type SessionAttachInput } from "./attach.js";
 import { serveEventsWatch } from "./events-watch.js";
@@ -66,6 +70,12 @@ type CursorClaims = typeof cursorClaimsSchema.Type;
 const decodeCursorClaims = Schema.decodeUnknownSync(cursorClaimsSchema);
 
 export type NodeApiObservationInput = {
+  /**
+   * Takes the slots of an established stream once its subscription
+   * authenticated, runs it and answers true; answers false when they are full.
+   * Absent, the stream runs without slots.
+   */
+  readonly admit?: (stream: Effect.Effect<void>) => Effect.Effect<boolean>;
   /** The Session item streams `session.attach` reads; without them, attach fails. */
   readonly attach?: SessionAttachInput;
   readonly cursorSigningKey: Uint8Array;
@@ -82,6 +92,11 @@ export type NodeApiObservationInput = {
    * it alone. Absent, the operator's bearer.
    */
   readonly principalId?: string;
+  /**
+   * The pairing role of the principal that opened the socket, which decides
+   * the streams it opens. Absent, the operator's bearer, which opens each.
+   */
+  readonly role?: "operator" | "reader";
 };
 
 type ObservationSession = {
@@ -905,6 +920,62 @@ const handleSessionFailure = ({
         ),
   );
 
+const serveStream = (
+  socket: NodeWS.WebSocket,
+  input: NodeApiObservationInput,
+  subscribe: StreamSubscribe,
+): Effect.Effect<void> => {
+  if (subscribe.operationId === "session.attach")
+    return serveSessionAttach(socket, {
+      ...(input.attach === undefined ? {} : { attach: input.attach }),
+      localCredential: input.localCredential,
+      subscribe: subscribe.subscribe,
+    });
+  if (subscribe.operationId === "events.watch")
+    return serveEventsWatch(socket, {
+      database: input.database,
+      localCredential: input.localCredential,
+      subscribe: subscribe.subscribe,
+    });
+  return runSubscribedSession(socket, input, subscribe.subscribe);
+};
+
+/**
+ * Authenticates the subscription, then checks the stream against the
+ * socket's role before it takes the slots of an established stream: a
+ * handshake that fails either one never holds them.
+ */
+const authorizeAndServe = Effect.fn("NodeApiObservation.authorize")(function* (
+  socket: NodeWS.WebSocket,
+  input: NodeApiObservationInput,
+  subscribe: StreamSubscribe,
+) {
+  const { token } = subscribe.subscribe.authentication;
+  if (!localNodeCredentialsMatch(input.localCredential, token))
+    return yield* closeSocket(
+      socket,
+      NODE_API_WEBSOCKET_CLOSE_CODES.authenticationFailed,
+      "authentication_failed",
+    );
+  if (
+    input.role !== undefined &&
+    !pairingRoleOpensStream(input.role, subscribe.operationId)
+  )
+    return yield* closeSocket(
+      socket,
+      NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+      SESSION_ROLE_DENIED_ERROR_CODE,
+    );
+  const stream = serveStream(socket, input, subscribe);
+  if (input.admit === undefined) return yield* stream;
+  if (!(yield* input.admit(stream)))
+    yield* closeSocket(
+      socket,
+      NODE_API_WEBSOCKET_CLOSE_CODES.saturated,
+      "saturated",
+    );
+});
+
 const receiveAndServe = Effect.fn("NodeApiObservation.receiveAndServe")(
   function* (
     socket: NodeWS.WebSocket,
@@ -919,23 +990,7 @@ const receiveAndServe = Effect.fn("NodeApiObservation.receiveAndServe")(
       ),
     );
     if (subscribe === false) return;
-    if (subscribe.operationId === "session.attach") {
-      yield* serveSessionAttach(socket, {
-        ...(input.attach === undefined ? {} : { attach: input.attach }),
-        localCredential: input.localCredential,
-        subscribe: subscribe.subscribe,
-      });
-      return;
-    }
-    if (subscribe.operationId === "events.watch") {
-      yield* serveEventsWatch(socket, {
-        database: input.database,
-        localCredential: input.localCredential,
-        subscribe: subscribe.subscribe,
-      });
-      return;
-    }
-    yield* runSubscribedSession(socket, input, subscribe.subscribe);
+    yield* authorizeAndServe(socket, input, subscribe);
   },
 );
 

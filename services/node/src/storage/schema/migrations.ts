@@ -189,6 +189,7 @@ import {
   migrationOneHundredFortyThreeSql,
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
+import { migrationOneHundredFiftySql } from "../migrations/v150-v159/index.js";
 
 import { sqlitePolicy } from "./policy.js";
 
@@ -1105,6 +1106,12 @@ const migrations: readonly Migration[] = [
     name: "session-background-marks",
     sql: migrationOneHundredFortyNineSql,
     version: 149,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftySql),
+    name: "session-triage",
+    sql: migrationOneHundredFiftySql,
+    version: 150,
   },
 ];
 

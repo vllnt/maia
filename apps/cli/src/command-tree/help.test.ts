@@ -50,10 +50,12 @@ import { findNode, treeNodes } from "./tree.js";
  * the budget becomes 5,760 (5.625 KiB). The `session tools` group takes
  * it to 5,850 bytes; the budget becomes 5,888 (5.75 KiB). The
  * `session background` group (BACKGROUND-WORK) takes it to 5,987 bytes; the
- * budget becomes 6,016 (5.875 KiB).
+ * budget becomes 6,016 (5.875 KiB). `session read`, `snooze` and `unsnooze`
+ * and the list's `--snoozed` (SESSION-TRIAGE) take it to 6,367
+ * bytes; the budget becomes 6,400 (6.25 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 6016;
+const NODE_HELP_BUDGET_BYTES = 6400;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -220,8 +222,10 @@ const NODE_HELP_BUDGET_BYTES = 6016;
  * 145,772 B).
  * 8 Dec: +1 KiB for the `session background list` and `stop` leaves beside
  * REC-1a (BACKGROUND-WORK; tree help 146,705 B).
+ * 8 Dec: +1 KiB for the `session read`, `snooze` and `unsnooze` leaves and
+ * the list's `--snoozed` (SESSION-TRIAGE; tree help 147,583 B).
  */
-const TREE_HELP_BUDGET_BYTES = 144 * 1024;
+const TREE_HELP_BUDGET_BYTES = 145 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

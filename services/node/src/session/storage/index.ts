@@ -89,6 +89,10 @@ export {
   type ToolSelectionDatabaseOperations,
 } from "./tool-selection/index.js";
 export {
+  makeSessionTriageDatabaseOperations,
+  type SessionTriageDatabaseOperations,
+} from "./triage/index.js";
+export {
   type ArchiveSessionInput,
   type InjectedSkill,
   makeSessionWorktreeStore,

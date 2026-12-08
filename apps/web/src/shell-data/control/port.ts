@@ -18,11 +18,11 @@ import {
   retryControl,
 } from "./programs";
 
-/** Runs a program that never fails in the page's runtime and hands its value on. */
+/** Runs a program that never fails in the page's runtime and hands its value on; the function it returns stops the program. */
 export type Fork = <TValue>(
   program: Effect.Effect<TValue, never, Connection>,
   onDone: (value: TValue) => void,
-) => void;
+) => () => void;
 
 /** The Session a route shows, as the page's last read holds it; none for a route with no Session yet. */
 export type SessionOf = (route: Route) =>

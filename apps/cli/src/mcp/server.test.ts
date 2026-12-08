@@ -560,8 +560,12 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * and 70,883 B (an orchestrator's four), +1,276 B and +3,103 B.
  * The `pull_request` trigger source gives `trigger_create` a link target,
  * its 13 topic names and `until`, which a Session needs to wait on its
- * pull request: the lists-once budgets rise to the measured 47,407 B and
- * 71,306 B (+423 B each); no starting list grows.
+ * pull request: the lists-once budgets rise by 423 B each; no starting
+ * list grows.
+ * SESSION-TRIAGE's `snoozed` filter on `session_list` takes the main
+ * Session's two lists to the measured 10,645 B and 17,199 B, and the
+ * lists-once budgets to
+ * 47,450 B and 71,349 B (+43 B each, the filter's schema alone).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -587,25 +591,25 @@ const STARTING_TOOLS: readonly (readonly [
     "a Project's main Session",
     MAIN,
     [...DEFAULT, ...PROJECT, ...SPAWN],
-    10_602,
+    10_645,
   ],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
     [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN],
-    17_156,
+    17_199,
   ],
   [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    47_407,
+    47_450,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    71_306,
+    71_349,
   ],
 ];
 
