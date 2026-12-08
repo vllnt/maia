@@ -107,6 +107,14 @@ describe("every change since a look", () => {
     expect(changes[1]?.watched.projectId).toBeUndefined();
   });
 
+  it("lists nothing for a Session the person snoozed", () => {
+    const snoozed = watched.map((each) => ({
+      ...each,
+      session: { ...each.session, snoozedUntil: T2 },
+    }));
+    expect(changesSince(seen, snoozed)).toEqual([]);
+  });
+
   it("lists nothing right after a look", () => {
     expect(changesSince(marksOf(watched), watched)).toEqual([]);
   });

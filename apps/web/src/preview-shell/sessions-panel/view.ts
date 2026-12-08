@@ -17,6 +17,8 @@ export type PanelView = {
   readonly groupBy: GroupBy;
   /** Keep the Sessions that wait on the person (needs you, failed) and drop the rest. */
   readonly needsYou: boolean;
+  /** Keep the Sessions the person snoozed and drop the rest. */
+  readonly snoozed: boolean;
 };
 
 /** One section as the panel draws it: a status group or the Sessions of one Agent. */
@@ -45,13 +47,32 @@ export const DEFAULT_VIEW: PanelView = {
   executor: "all",
   groupBy: "status",
   needsYou: false,
+  snoozed: false,
 };
 
 const NEEDS_YOU_GROUP = "needs-you";
+const SNOOZED_GROUP = "snoozed";
 
 /** Whether a filter hides Sessions (group and compact choices reshape the list but hide nothing). */
 export const isFiltered = (view: PanelView): boolean =>
-  view.needsYou || view.executor !== "all";
+  view.needsYou || view.snoozed || view.executor !== "all";
+
+/** The view with every filter off, its grouping and row size kept. */
+export const unfiltered = (view: PanelView): PanelView => ({
+  ...view,
+  executor: "all",
+  needsYou: false,
+  snoozed: false,
+});
+
+/** The groups the list draws folded: the ones the person folded, but SNOOZED while the Snoozed filter asks for it. */
+export const foldedOf = (
+  collapsed: ReadonlySet<string>,
+  view: PanelView,
+): ReadonlySet<string> =>
+  view.snoozed
+    ? new Set([...collapsed].filter((id) => id !== SNOOZED_GROUP))
+    : collapsed;
 
 /** Whether the view differs from the one the panel opens with. */
 export const isChanged = (view: PanelView): boolean =>
@@ -85,6 +106,7 @@ const keptBy = (
 ): readonly SessionGroup[] =>
   groups
     .filter(({ id }) => !view.needsYou || id === NEEDS_YOU_GROUP)
+    .filter(({ id }) => !view.snoozed || id === SNOOZED_GROUP)
     .map((group) => ({
       ...group,
       sessions:

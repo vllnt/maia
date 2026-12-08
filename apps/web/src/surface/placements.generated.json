@@ -184,6 +184,7 @@
     "session.pause.preview": ["shell-data/control/programs.ts"],
     "session.pin": ["threads/session-commands.ts"],
     "session.placement.show": ["shell-data/machines/reads.ts"],
+    "session.read.mark": ["threads/session-commands.ts"],
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
     "session.search": ["shell-data/search/search.ts"],
@@ -202,6 +203,8 @@
       "shell-data/terminal/programs.ts",
       "threads/session-commands.ts"
     ],
+    "session.snooze.clear": ["threads/session-commands.ts"],
+    "session.snooze.set": ["threads/session-commands.ts"],
     "session.start": ["new-session/commands.ts", "shell-data/chat/programs.ts"],
     "session.stop": ["threads/session-commands.ts"],
     "session.switch.confirm": ["shell-data/chat/programs.ts"],

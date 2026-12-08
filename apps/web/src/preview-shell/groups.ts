@@ -17,6 +17,7 @@ const ORDER: readonly {
   { id: "working", label: STATE_WORDS.working.toUpperCase() },
   { id: "idle", label: STATE_WORDS.ready.toUpperCase() },
   { id: "done", label: STATE_WORDS.finished.toUpperCase() },
+  { id: "snoozed", label: "SNOOZED" },
   { id: "archived", label: "ARCHIVED" },
 ];
 
@@ -42,16 +43,22 @@ export const groupOf = (status: SessionStatus): SessionGroupId => {
 };
 
 /**
- * The section a Session's row falls in: ARCHIVED for an archived one, NEEDS
- * YOU before PINNED (what waits on the person stays where every count looks
- * for it), then PINNED, then its status's section.
+ * The section a Session's row falls in: ARCHIVED for an archived one,
+ * SNOOZED for one the person snoozed, NEEDS YOU before PINNED (what waits on
+ * the person stays where every count looks for it), then PINNED, then its
+ * status's section.
  */
 export const sectionOf = ({
   archived,
   pinned,
+  snoozedUntil,
   status,
-}: Pick<SessionRow, "archived" | "pinned" | "status">): SessionGroupId => {
+}: Pick<
+  SessionRow,
+  "archived" | "pinned" | "snoozedUntil" | "status"
+>): SessionGroupId => {
   if (archived === true) return "archived";
+  if (snoozedUntil !== undefined) return "snoozed";
   const group = groupOf(status);
   return pinned === true && group !== "needs-you" ? "pinned" : group;
 };

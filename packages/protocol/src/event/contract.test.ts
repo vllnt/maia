@@ -347,6 +347,7 @@ describe("event kind registry", () => {
       "trigger.cancelled",
       "trigger.created",
       "trigger.expired",
+      "trigger.failed",
       "trigger.fired",
       "drift.raised",
       "drift.settled",

@@ -94,7 +94,7 @@ const GroupByChoices = ({
   </>
 );
 
-/** Filter: the Sessions that need you, then one executor (when the frame names them). */
+/** Filter: the Sessions that need you or the snoozed ones (one at a time), then one executor (when the frame names them). */
 const FilterChoices = ({ executors, idsOf, onChange, view }: ViewMenuProps) => (
   <>
     <DropdownMenuLabel className={LABEL}>Filter</DropdownMenuLabel>
@@ -102,10 +102,19 @@ const FilterChoices = ({ executors, idsOf, onChange, view }: ViewMenuProps) => (
       checked={view.needsYou}
       className={ITEM}
       onCheckedChange={(needsYou) => {
-        onChange({ ...view, needsYou });
+        onChange({ ...view, needsYou, snoozed: false });
       }}
     >
       Needs you
+    </DropdownMenuCheckboxItem>
+    <DropdownMenuCheckboxItem
+      checked={view.snoozed}
+      className={ITEM}
+      onCheckedChange={(snoozed) => {
+        onChange({ ...view, needsYou: false, snoozed });
+      }}
+    >
+      Snoozed
     </DropdownMenuCheckboxItem>
     {executors.length === 0 ? null : (
       <DropdownMenuRadioGroup
@@ -137,8 +146,8 @@ const FilterChoices = ({ executors, idsOf, onChange, view }: ViewMenuProps) => (
 );
 
 /**
- * The panel's one small menu: Group by (Status, Agent or Machine), Filter (Needs you,
- * and one executor) and Compact rows. The list stays quiet until a person
+ * The panel's one small menu: Group by (Status, Agent or Machine), Filter (Needs you
+ * or Snoozed, and one executor) and Compact rows. The list stays quiet until a person
  * opens it.
  */
 export const ViewMenu = ({

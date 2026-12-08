@@ -88,7 +88,8 @@ const agentMark = (agent: AgentRow): HeaderMark => ({
   kind: "initial",
 });
 
-const sessionIn = (
+/** The listed Session of an id: a Project's or an Agent's; none when the data lists no such Session. */
+export const sessionIn = (
   data: PreviewData,
   sessionId: string,
 ): SessionRow | undefined =>

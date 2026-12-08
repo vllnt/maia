@@ -391,7 +391,7 @@ const attentionHref = (
     : pathOf({ kind: "session", projectId, sessionId, workspaceId });
 };
 
-/** Open Inbox items, including items whose Sessions are outside the loaded list. */
+/** Open Inbox items, including items whose Sessions are outside the loaded list; none of an archived or snoozed Session. */
 export const attentionOf = (
   live: LiveSnapshot,
 ): readonly AttentionItem[] | undefined => {
@@ -410,6 +410,7 @@ export const attentionOf = (
     const entry = entries.get(item.sessionId);
     if (
       entry?.session.archivedAt !== undefined ||
+      entry?.session.snoozedUntil !== undefined ||
       entry?.session.usageLimit?.snoozed === true
     )
       return [];

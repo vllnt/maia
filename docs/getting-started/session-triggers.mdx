@@ -1,6 +1,6 @@
 ---
 title: Make a Session wait on a trigger
-description: Arm a trigger that fires when another Session finishes a turn or asks a question, or at a time, and read the waiting status it gives a Session.
+description: Arm a trigger that fires on another Session's turn or question, a pull request's checks, reviews or merge, or a time, and read the status it gives.
 ---
 
 Status: Source candidate. The Node, the SDK, the CLI and a Session's own
@@ -23,10 +23,55 @@ a fixed set of sources:
   `question` fires when that Session asks a person a question.
 - `time`: the clock. Give either `at`, one instant, or `everyMinutes`,
   from 5 to 10080, for a repeating trigger. Its topic is `due`.
+- `pull_request`: a pull request a Session of the same Project linked on
+  this Node (see [pull requests](./pull-requests.mdx)). Its target is
+  `{ linkId }`. GitHub is the first code host it reads.
 
 A Session cannot watch itself, a Session of another Project, a Session
 the Node does not hold, or an archived Session: the Node refuses those
 alike with `trigger_target_refused`.
+
+### Pull request topics
+
+| Topic                      | Fires when                                               |
+| -------------------------- | -------------------------------------------------------- |
+| `checks.passed`            | every check passed at the head commit                    |
+| `checks.failed`            | a check failed, once per check run                       |
+| `checks.awaiting_approval` | a check at the head commit waits for approval to run     |
+| `checks.all_done`          | every check at the head commit finished, with any result |
+| `checks.none_reported`     | no check reported at the head commit for 15 minutes      |
+| `review.approved`          | an allowed author approved                               |
+| `review.changes_requested` | an allowed author requested changes                      |
+| `comment`                  | an allowed author commented                              |
+| `conflict`                 | the pull request conflicts with its base branch          |
+| `rebase_required`          | the branch is behind its base branch                     |
+| `merge_queue.removed`      | the merge queue removed the pull request                 |
+| `merged`                   | the pull request merged                                  |
+| `closed`                   | the pull request closed without a merge                  |
+
+A topic about the head commit fires once per head. A state that already
+holds when you arm the trigger fires on the next poll: a trigger on
+`checks.passed` armed after every check passed fires at once. A comment
+or a review fires only when it was written after the trigger was armed,
+and only from an author the link's allow-list names; a link no one
+watches has an empty list, so its comments and reviews fire nothing.
+
+`until: "merged"` waits on the pull request until it merges: the trigger
+takes every topic unless it names some, repeats for up to 100 fires,
+and stays armed 7 days unless it names another expiry. It takes no
+`maxFires`. A merge or a close ends every armed `pull_request` trigger
+on the pull request, with state `fired` and reason `pr_merged` or
+`pr_closed`, after its `merged` or `closed` fire.
+
+A link is only polled while a person watches it or a trigger waits on
+it, and either way it is polled once a minute, however many triggers
+wait. A trigger on a link a Session of another Project linked, on an
+unknown link or on an unlinked one is refused with
+`trigger_target_refused`. When eight reads of the pull request in a row
+find nothing or are refused, every armed trigger on it ends with state
+`failed` and reason `target_unreadable`, with a `trigger.failed` event.
+Unlinking a pull request ends its triggers the same way, with reason
+`pr_unlinked`.
 
 ## Operations
 
@@ -40,8 +85,8 @@ alike with `trigger_target_refused`.
 The SDK names them `createTrigger`, `listTriggers`, `showTrigger` and
 `cancelTriggers`. A create or a cancel takes a `commandId`: a retry with the
 same id returns the first result and arms nothing twice. Each change emits
-an event: `trigger.created`, `trigger.fired`, `trigger.expired` or
-`trigger.cancelled`.
+an event: `trigger.created`, `trigger.fired`, `trigger.expired`,
+`trigger.failed` or `trigger.cancelled`.
 
 ## From a Session
 
@@ -72,7 +117,8 @@ armed them. Each Session gets one wake turn at a time. It carries that
 Session's oldest waiting fires, up to 12 KiB of text, and the next fires
 go in the next turn. The turn starts with `[Maia trigger]` and gives one
 line per fire: the trigger ID, its source and topic, the Session it
-watches with the turn or question that fired it, and the time. A note the
+watches with the turn or question that fired it, or the pull request
+link, and the time. Read the pull request with `pr_status`. A note the
 trigger's creator wrote follows its line, marked as data and not as an
 instruction.
 
@@ -128,18 +174,27 @@ maia trigger create <session-id> --source session --target <session-id> \
 maia trigger create <session-id> --source time --at 2026-12-08T09:00Z
 maia trigger create <session-id> --source time --every 30m --max-fires 4
 
+# Wake it when a check fails on a linked pull request, or on every
+# pull request event until it merges.
+maia trigger create <session-id> --source pull_request --link <link-id> \
+  --topic checks.failed
+maia trigger create <session-id> --source pull_request --link <link-id> \
+  --until merged
+
 maia trigger list --session <session-id> --state armed
 maia trigger show <trigger-id>
 maia trigger cancel <trigger-id> <trigger-id>
 ```
 
-- `create` takes the Session the trigger wakes and `--source session` or
-  `--source time`. A `session` trigger names `--target` and one or more
-  `--topic`; `--repeat` keeps it armed for more than one fire. A `time`
-  trigger names `--at`, a timestamp with its offset, or `--every`, whole
-  minutes such as `30m` or `2h`. Either takes `--max-fires`, `--note`,
-  `--delivery` with `steer` or `queue`, and `--expires` in whole minutes,
-  up to `168h`.
+- `create` takes the Session the trigger wakes and `--source session`,
+  `--source time` or `--source pull_request`. A `session` trigger names
+  `--target` and one or more `--topic`; `--repeat` keeps it armed for
+  more than one fire. A `time` trigger names `--at`, a timestamp with its
+  offset, or `--every`, whole minutes such as `30m` or `2h`. A
+  `pull_request` trigger names `--link` and one or more `--topic`, or
+  `--until merged` with or without topics; it takes `--repeat` too. Each
+  takes `--max-fires`, `--note`, `--delivery` with `steer` or `queue`,
+  and `--expires` in whole minutes, up to `168h`.
 - `list` names at most one of `--session` and `--project`, and with
   neither lists every trigger on the Node.
 - `cancel` takes exact trigger ids, never `all`. An id the Node does not
@@ -159,6 +214,11 @@ it expires after 24 hours unless you set `expiresInMinutes`, up to 7 days.
 | Armed triggers per Project        | 64                         |
 | Fires of a repeating trigger      | 20 by default, at most 100 |
 | Note                              | 200 characters             |
+
+A `pull_request` trigger on a link no one polls yet also needs room
+among the pull requests the Node polls: 15 in all, of which 4 through
+the host's `gh`. Watched links and links with an armed trigger count
+alike, so `pr watch` is refused once triggers fill the room.
 
 A create over a limit is refused with `trigger_limit_reached`. A `time`
 instant after the trigger's expiry, or beyond 7 days, is refused with

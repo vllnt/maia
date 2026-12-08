@@ -65,6 +65,7 @@ const FIRE_COLUMNS = `f.rowid AS rowId, f.trigger_id AS triggerId,
     json_extract(f.detail_json, '$.childTurnId') AS turnId,
     json_extract(f.detail_json, '$.turnState') AS turnState,
     json_extract(f.detail_json, '$.approvalId') AS approvalId,
+    json_extract(f.detail_json, '$.linkId') AS linkId,
     t.source, t.delivery, t.note, t.origin`;
 
 const nullableText = Schema.NullOr(Schema.String);
@@ -72,6 +73,7 @@ const fireRowSchema = Schema.Struct({
   approvalId: nullableText,
   batchKey: nullableText,
   delivery: Schema.String,
+  linkId: nullableText,
   note: nullableText,
   occurredAt: Schema.String,
   origin: Schema.String,
@@ -129,9 +131,9 @@ const turnPart = (row: FireRow): readonly string[] =>
 
 /**
  * One fire as a line of the wake: the trigger, its source and topic, the
- * Session it watches and the turn or question that fired it, and when. Ids
- * come from the fire's own detail, never from upstream text. The creator's
- * note follows, marked as data.
+ * Session it watches and the turn or question that fired it, or the pull
+ * request link, and when. Ids come from the fire's own detail, never from
+ * upstream text. The creator's note follows, marked as data.
  */
 const fireLine = (row: FireRow): string => {
   const parts = [
@@ -139,6 +141,7 @@ const fireLine = (row: FireRow): string => {
     ...idPart("Session", row.watchedId),
     ...turnPart(row),
     ...idPart("question", row.approvalId),
+    ...idPart("pull request link", row.linkId),
     `at ${row.occurredAt}`,
   ];
   const note =

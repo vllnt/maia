@@ -93,6 +93,7 @@ const SOURCE_PATHS = {
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
   sessionBackgroundContract:
     "packages/protocol/src/session/background/contract.ts",
+  sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
@@ -439,6 +440,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mcpServersContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
  *   sessionBackgroundContract: RequiredSource;
+ *   sessionTriageContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   nodeSnapshotContract: RequiredSource;
@@ -2501,6 +2503,7 @@ const loadRegistrySources = (root) => {
     nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
     sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
+    sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2749,6 +2752,7 @@ const parseLoadedSources = (required) => ({
     ...parseContractMethods(requiredText(required.nodeSnapshotContract)),
     ...parseContractMethods(requiredText(required.projectLinksContract)),
     ...parseContractMethods(requiredText(required.sessionBackgroundContract)),
+    ...parseContractMethods(requiredText(required.sessionTriageContract)),
   ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
