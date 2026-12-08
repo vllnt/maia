@@ -54,6 +54,8 @@ export {
   type TriggerState,
 } from "./policy.js";
 export {
+  PULL_REQUEST_TRIGGER_TOPICS,
+  type PullRequestTriggerTopic,
   SESSION_TRIGGER_TOPICS,
   type SessionTriggerTopic,
   TIME_TRIGGER_TOPICS,

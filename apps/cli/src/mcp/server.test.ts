@@ -558,6 +558,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * groups, so no starting list grows; beside the trigger tools it takes
  * the lists-once budgets to the measured 46,984 B (a worker's two)
  * and 70,883 B (an orchestrator's four), +1,276 B and +3,103 B.
+ * The `pull_request` trigger source gives `trigger_create` a link target,
+ * its 13 topic names and `until`, which a Session needs to wait on its
+ * pull request: the lists-once budgets rise to the measured 47,407 B and
+ * 71,306 B (+423 B each); no starting list grows.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -595,13 +599,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    46_984,
+    47_407,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    70_883,
+    71_306,
   ],
 ];
 

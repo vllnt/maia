@@ -148,6 +148,7 @@ import {
 import {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,
+  requirePullRequestTarget,
 } from "../../github/index.js";
 import {
   type GoalDatabaseOperations,
@@ -2949,7 +2950,11 @@ const makeSessionContextOperations = (
     ...makeSessionBackgroundDatabaseOperations(withProofs),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
     ...makeChildWakeDatabaseOperations({ database, semaphore }),
-    ...makeTriggerDatabaseOperations({ database, semaphore }),
+    ...makeTriggerDatabaseOperations({
+      database,
+      requirePullRequestTarget,
+      semaphore,
+    }),
     ...makeGoalDatabaseOperations(withProofs),
   };
 };

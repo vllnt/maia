@@ -1,11 +1,11 @@
 const trigger = () => import("../index.js");
 
-/** Session triggers: a Session waits on another Session's turns and questions, or on the Node's clock. */
+/** Session triggers: a Session waits on another Session's turns and questions, a pull request's events, or the Node's clock. */
 export const TRIGGER_TREE = {
   groups: [["trigger", "A Session's triggers."]],
   leaves: [
     [
-      "trigger create <session-id> --source <session|time> [--target <session-id>] [--topic <topic>...] [--at <timestamp>] [--every <duration>] [--max-fires <1..100>] [--repeat] [--delivery <steer|queue>] [--expires <duration>] [--note <text>] [--command-id <id>]",
+      "trigger create <session-id> --source <session|time|pull_request> [--target <session-id>] [--link <link-id>] [--topic <topic>...] [--until <merged>] [--at <timestamp>] [--every <duration>] [--max-fires <1..100>] [--repeat] [--delivery <steer|queue>] [--expires <duration>] [--note <text>] [--command-id <id>]",
       1,
       "trigger.create",
       "Arm a trigger that wakes a Session.",

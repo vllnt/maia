@@ -88,7 +88,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ["approval", ["requested", "resolved"]],
   ["browser", ["acted", "closed", "navigated", "opened", "screenshot.taken"]],
   ["editor", ["opened"]],
-  ["trigger", ["cancelled", "created", "expired", "fired"]],
+  ["trigger", ["cancelled", "created", "expired", "failed", "fired"]],
   [
     "connection",
     [
@@ -538,6 +538,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "trigger.failed",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
     "trigger.fired",
     {
       maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
@@ -583,6 +590,7 @@ const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "trigger.cancelled",
   "trigger.created",
   "trigger.expired",
+  "trigger.failed",
   "trigger.fired",
 ]);
 
