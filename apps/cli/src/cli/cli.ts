@@ -588,8 +588,10 @@ const loadProjectPage = () => import("../project-page/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
 const loadMcpServers = () => import("../mcp-servers/index.js");
+const loadProjectLinks = () => import("../project-links/index.js");
 const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
+const loadTrigger = () => import("../trigger/index.js");
 const loadPairing = () => import("../pairing/index.js");
 const loadPairedNode = () => import("../paired-node/index.js");
 const loadPrincipal = () => import("../principal/index.js");
@@ -1151,6 +1153,18 @@ const makeDefaultCliDependencies = (
     },
   ),
   ...lazyDependencies(
+    loadProjectLinks,
+    (module, node) => module.makeProjectLinksClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmProjectLinkChange",
+        "listProjectLinks",
+        "previewProjectLinkChange",
+      ],
+    },
+  ),
+  ...lazyDependencies(
     loadGithub,
     (module, node) => module.makeGithubCliClient(node),
     {
@@ -1181,6 +1195,14 @@ const makeDefaultCliDependencies = (
         "transitionGoal",
         "updateGoal",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadTrigger,
+    (module, node) => module.makeTriggerCliClient(node),
+    {
+      ...binding,
+      names: ["cancelTriggers", "createTrigger", "listTriggers", "showTrigger"],
     },
   ),
   ...lazyDependencies(

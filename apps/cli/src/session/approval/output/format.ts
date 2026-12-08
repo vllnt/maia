@@ -119,7 +119,10 @@ const INBOX_HEADERS = [
  * set; a must-read item names its title, so a person sees what to read.
  */
 const kindCell = (item: InboxItem): string => {
-  const label = item.secretName ?? item.title;
+  const label =
+    item.secretName ??
+    item.title ??
+    (item.botName === undefined ? undefined : `from ${item.botName}`);
   return label === undefined ? item.kind : `${item.kind} ${label}`;
 };
 
@@ -173,10 +176,16 @@ const inert = (value: unknown): string =>
       `\\u${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, "0")}`,
   );
 
+/** The bot that proposed: its name and ID, or its ID alone once the Node no longer knows the bot. */
+export const proposerOf = ({ principalId, principalName }: Proposal): string =>
+  principalName === undefined
+    ? principalId
+    : `${principalName} (${principalId})`;
+
 /** A bot's proposal in full: the operation, the bot, what it names and the exact input (B4). */
 export const describeProposal = (proposal: Proposal): string =>
   [
-    `${proposal.operation}\t${proposal.status}\tproposed by ${proposal.principalId}\texpires=${proposal.expiresAt}`,
+    `${proposal.operation}\t${proposal.status}\tproposed by ${proposerOf(proposal)}\texpires=${proposal.expiresAt}`,
     ...proposal.targets.map((target) => `  ${target.type} ${target.id}`),
     ...(proposal.revision === undefined
       ? []

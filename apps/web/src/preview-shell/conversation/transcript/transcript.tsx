@@ -12,7 +12,7 @@ import type {
   TurnState,
 } from "../..";
 import { RequestPeekCard } from "../../requests";
-import { type Answer, AnswerCard } from "../answer";
+import { type Answer, AnswerCard, SettledApprovalRow } from "../answer";
 import {
   FindRow,
   type HistoryMatch,
@@ -177,6 +177,8 @@ const Entry = ({
       <ChildRow connector={connector} {...props} />
     );
   }
+  if (message.kind === "approval")
+    return <SettledApprovalRow approval={message.approval} />;
   if (message.kind === "receipt") return <ReceiptLine text={message.text} />;
   if (message.kind === "tool") return <ToolMessage message={message} />;
   const frame = {

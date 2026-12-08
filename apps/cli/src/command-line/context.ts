@@ -127,6 +127,7 @@ import type { PrincipalCliDependencies } from "../principal/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type { ProjectKnowledgeCliDependencies } from "../project-knowledge/index.js";
+import type { ProjectLinksCliDependencies } from "../project-links/index.js";
 import type { ProjectPageCliDependencies } from "../project-page/index.js";
 import type {
   AttachRepositoryInput,
@@ -179,6 +180,7 @@ import type {
   CreateTerminalInput,
   makeTerminalClient,
 } from "../terminal/index.js";
+import type { TriggerCliDependencies } from "../trigger/index.js";
 import type { WebhooksCliDependencies } from "../webhooks/index.js";
 
 import type { CliIo, CliResolution } from "./emit/index.js";
@@ -221,7 +223,9 @@ export type CliDependencies = Partial<
     RunLedgerCliDependencies &
     SecretCliDependencies &
     SkillsSyncCliDependencies &
+    TriggerCliDependencies &
     McpServersCliDependencies &
+    ProjectLinksCliDependencies &
     WebhooksCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (

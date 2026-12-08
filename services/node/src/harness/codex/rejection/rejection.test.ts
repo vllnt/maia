@@ -1,7 +1,11 @@
 import { Cause, Effect, Logger, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { codexRejection, codexRejectionCode } from "./rejection.js";
+import {
+  codexRejection,
+  codexRejectionCode,
+  vendorExcerpt,
+} from "./rejection.js";
 
 const PROTOCOL_ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 
@@ -17,6 +21,14 @@ const METHOD_CODES = new Map([
   ["turn/interrupt", "codex_turn_interrupt_rejected"],
   ["turn/start", "codex_turn_start_rejected"],
 ]);
+
+/** The sandbox failure message, quoting what the vendor said. */
+const sandboxSaid = (said: string) =>
+  `Codex rejected thread/start: its sandbox helper failed ('maia status' checks the host). It said: "${said}"`;
+
+/** Any other rejection's message, quoting what the vendor said. */
+const otherSaid = (said: string) =>
+  `Codex rejected thread/start ('maia doctor' checks its account, executable and worker). It said: "${said}"`;
 
 describe("the failure code of a rejected method", () => {
   it("is a valid protocol error code, split at camelCase boundaries", () => {
@@ -76,7 +88,7 @@ const hintFor = (message: string) =>
   rejection({ message }).then(({ failure }) => failure.failure?.message);
 
 /** A synthetic credential with no label or known prefix in front of it. */
-const UNLABELLED_CREDENTIAL = "Qz7mP2xK9vL4nR8tW3yB6cJ1";
+const UNLABELLED_CREDENTIAL = `fake${"0a".repeat(10)}`;
 
 describe("a rejection", () => {
   it("lets no part of an unlabelled credential in Codex's error reach a log record or the failure", async () => {
@@ -99,6 +111,7 @@ describe("a rejection", () => {
           cause: "unrecognised",
           method: "thread/start",
           vendorCode: "other",
+          vendorExcerpt: "upstream refused [redacted] for this account",
           vendorMessageLength: 58,
         },
       ]);
@@ -109,10 +122,10 @@ describe("a rejection", () => {
     });
   });
 
-  it("logs once, with the cause class and lengths only, and stores only Maia's words", async () => {
+  it("logs once, with the cause class, lengths and a redacted excerpt, and stores Maia's words with that excerpt", async () => {
     const { failure, logged } = await rejection({
       code: -32_603,
-      data: { secret: "sk-data-9999" },
+      data: { secret: "not-a-secret" },
       message: "boom with password=hunter2",
     });
     expect(logged).toHaveLength(1);
@@ -123,14 +136,16 @@ describe("a rejection", () => {
         cause: "unrecognised",
         method: "thread/start",
         vendorCode: "-32603",
+        vendorExcerpt: "boom with password=[redacted]",
         vendorMessageLength: 26,
       },
     ]);
     expect(failure.failure).toEqual({
       code: "codex_thread_start_rejected",
       message:
-        "Codex rejected thread/start for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
+        "Codex rejected thread/start ('maia doctor' checks its account, executable and worker). It said: \"boom with password=[redacted]\"",
     });
+    expect(JSON.stringify([logged, failure])).not.toContain("hunter2");
   });
 
   it.each([
@@ -168,19 +183,18 @@ describe("a rejection", () => {
     expect(debugging.logged.map((entry) => entry.level)).toEqual(["Debug"]);
   });
 
-  it("names Maia's worker MCP server when Codex could not start it, with what to check", async () => {
+  it("names Maia's worker MCP server when Codex could not start it, with what to check and what the vendor said", async () => {
     const worker =
-      "Codex rejected thread/start because Maia's worker MCP server did not start: run 'maia doctor' to check this Maia install.";
-    expect(
-      await hintFor(
-        "error creating thread: Fatal error: Failed to initialize session: required MCP servers failed to initialize: maia_worker: handshaking with MCP server failed: connection closed: initialize response",
-      ),
-    ).toBe(worker);
+      "Codex rejected thread/start: Maia's worker MCP server did not start ('maia doctor' checks this install). It said: ";
+    const said = await hintFor(
+      "error creating thread: Fatal error: Failed to initialize session: required MCP servers failed to initialize: maia_worker: handshaking with MCP server failed: connection closed: initialize response",
+    );
+    expect(said?.startsWith(`${worker}"error creating thread`)).toBe(true);
     expect(
       await hintFor(
         "required MCP servers failed to initialize: user_server: connection closed",
       ),
-    ).not.toBe(worker);
+    ).not.toContain("worker MCP server");
     const { logged } = await rejection({
       code: -32_603,
       message: "required MCP servers failed to initialize: maia_worker: boom",
@@ -188,18 +202,68 @@ describe("a rejection", () => {
     expect(logged[0]?.message).toContain('"cause":"worker_mcp"');
   });
 
-  it("names the sandbox helper only for bwrap or a sandbox exec failure, with what to check", async () => {
-    const sandbox =
-      "Codex rejected thread/start. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.";
-    expect(await hintFor("bwrap: Failed to make / slave")).toBe(sandbox);
-    expect(await hintFor("bubblewrap not found")).toBe(sandbox);
+  it("names the sandbox helper only for bwrap or a sandbox exec failure, with what to check and what the vendor said", async () => {
+    expect(await hintFor("bwrap: Failed to make / slave")).toBe(
+      sandboxSaid("bwrap: Failed to make / slave"),
+    );
+    expect(await hintFor("bubblewrap not found")).toBe(
+      sandboxSaid("bubblewrap not found"),
+    );
     expect(await hintFor("fs sandbox helper: execvp of codex failed")).toBe(
-      sandbox,
+      sandboxSaid("fs sandbox helper: execvp of codex failed"),
     );
-    const other = await hintFor("execvp of git failed");
-    expect(other).toBe(
-      "Codex rejected thread/start for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
+    expect(await hintFor("execvp of git failed")).toBe(
+      otherSaid("execvp of git failed"),
     );
-    expect(await hintFor("failed to start sandbox helper")).toBe(other);
+    expect(await hintFor("failed to start sandbox helper")).toBe(
+      otherSaid("failed to start sandbox helper"),
+    );
+    expect(await hintFor("")).toBe(
+      "Codex rejected thread/start for a reason Maia does not recognise: run 'maia doctor' to check Codex's account, executable and worker.",
+    );
+  });
+
+  it("cuts the excerpt so the whole failure fits a stored message", async () => {
+    const message = await hintFor(`bwrap: ${"détail ".repeat(60)}`);
+    expect(Buffer.byteLength(message ?? "")).toBeLessThanOrEqual(256);
+    expect(message).toMatch(
+      /^Codex rejected thread\/start: its sandbox helper failed .* said: "bwrap: détail .*…"$/u,
+    );
+  });
+});
+
+describe("the vendor excerpt", () => {
+  it("keeps a sandbox failure's cause and drops the home folder's name", () => {
+    expect(
+      vendorExcerpt(
+        "error running sandbox: bwrap: Can't bind mount /home/someone/.cache/x on /newroot/home/someone/.cache/x: No such file or directory",
+      ),
+    ).toBe(
+      "error running sandbox: bwrap: Can't bind mount ~/.cache/x on /newroot~/.cache/x: No such file or directory",
+    );
+  });
+
+  it("drops environment values, labelled secrets and key-like runs", () => {
+    const excerpt = vendorExcerpt(
+      `spawn failed: OPENAI_API_KEY=${UNLABELLED_CREDENTIAL} HOME=/home/someone token: abc123 Authorization Bearer xyz, ref ${UNLABELLED_CREDENTIAL.slice(0, 14)}`,
+    );
+    expect(excerpt).toBe(
+      "spawn failed: OPENAI_API_KEY=[redacted] HOME=[redacted] token: [redacted] Authorization [redacted] ref [redacted]",
+    );
+    Array.from({ length: 21 }, (_, start) =>
+      UNLABELLED_CREDENTIAL.slice(start, start + 4),
+    ).forEach((fragment) => {
+      expect(excerpt).not.toContain(fragment);
+    });
+  });
+
+  it("flattens control characters and caps the copy at 240 characters", () => {
+    expect(vendorExcerpt("line one\n\tline \u001B[31mtwo\u001B[0m\u0007")).toBe(
+      "line one line two",
+    );
+    const long = vendorExcerpt("word ".repeat(200));
+    expect(long).toHaveLength(240);
+    expect(long.endsWith("…")).toBe(true);
+    expect(vendorExcerpt("")).toBe("");
   });
 });

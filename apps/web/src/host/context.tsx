@@ -5,6 +5,7 @@ import {
   Fragment,
   type ReactNode,
   use,
+  useCallback,
   useEffect,
   useMemo,
   useSyncExternalStore,
@@ -12,7 +13,7 @@ import {
 
 import type { SignInState } from "@maiaos/sdk/browser/effect";
 
-import { connectPage } from "../connection";
+import { CONNECTED, type ConnectionState, connectPage } from "../connection";
 
 import { hostKindOf } from "./boot";
 import { type HostPage, shellPageStore } from "./shell-page";
@@ -106,20 +107,28 @@ export const useHost = (): HostPage => {
 
 const startingState = (): SignInState => "starting";
 
-const notReconnecting = () => false;
+const connectedState = (): ConnectionState => CONNECTED;
 
 /**
- * Whether the page checks its session again after a 401 (the Node may be
- * restarting): the shell shows "reconnecting" and keeps the sign-in. The
- * server render and the hydration pass read `false`.
+ * How the page's link to its Node stands (`ConnectionState`): connected,
+ * reconnecting after failed tries, offline, or signed out by the Node. The
+ * server render and the hydration pass read connected.
  */
-export const useReconnecting = (): boolean => {
+export const useConnectionState = (): ConnectionState => {
   const { connection } = useHost();
   return useSyncExternalStore(
-    connection.reconnecting.subscribe,
-    connection.reconnecting.current,
-    notReconnecting,
+    connection.state.subscribe,
+    connection.state.current,
+    connectedState,
   );
+};
+
+/** Retry now: runs the connection's `retryNow`, which ends every wait so each path tries the Node at once. */
+export const useRetryNow = (): (() => void) => {
+  const { connection, runtime } = useHost();
+  return useCallback(() => {
+    runtime.runFork(connection.retryNow);
+  }, [connection, runtime]);
 };
 
 const signedOutConfirmed = () => false;

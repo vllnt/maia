@@ -205,8 +205,9 @@ const close = (
     closeApproval(context.input.database, { approvalId, now, ...closing }),
   );
 
-const deny = (reason: string): WorkerApprovalOutcome => ({
+const deny = (reason: string, feedback?: string): WorkerApprovalOutcome => ({
   decision: "deny",
+  ...(feedback === undefined ? {} : { feedback }),
   reason,
 });
 
@@ -222,6 +223,8 @@ const outcomeOf = (approval: Approval): WorkerApprovalOutcome => {
         : { answers: resolution.answers }),
       decision: "answer",
     };
+  if (status === "denied" && resolution?.reason !== undefined)
+    return deny(resolution.reason, resolution.reason);
   if (resolution?.reason !== undefined) return deny(resolution.reason);
   return deny(
     status === "denied"

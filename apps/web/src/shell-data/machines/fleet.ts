@@ -22,7 +22,7 @@ const askHost = (choice: NodeChoice | undefined, entry: NodeEntry) =>
   (entry.reachable
     ? (choice === undefined
         ? readHostStatus
-        : choice.readOn(entry, readHostStatus)
+        : choice.runOn(entry, readHostStatus)
       ).pipe(
         Effect.map((status) => ({ denied: false, status })),
         Effect.catch((error) =>

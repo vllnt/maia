@@ -24,7 +24,7 @@ import {
 } from "../../records/index.js";
 import { Meta, Moment } from "../../screens/index.js";
 
-import { useFocusWhen } from "./focus.js";
+import { useFocusWhen } from "./decision/index.js";
 import { MarkdownText } from "./markdown/index.js";
 import { nameOf, type SessionLabels } from "./session-labels.js";
 

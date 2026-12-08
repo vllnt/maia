@@ -53,9 +53,11 @@ Maia tools (`pulls` group); the Node refuses any other Session's with
   is a `storage_conflict`.
 - `pr.watch` turns watching on or off at an exact revision and replaces the
   allow-list of comment and review authors (at most 20 logins,
-  case-insensitive). The Node polls at most 16 watched links, and at most 4
+  case-insensitive). The Node polls at most 15 watched links, and at most 4
   of them through the host's `gh`, whose sign-in shares one hourly rate limit
-  with everything else the person runs; each poll makes five reads.
+  with everything else the person runs; each poll makes five reads, and an
+  open pull request's every fifth poll, and its first after a new head, adds
+  a timeline read.
   `pr.watch` refuses a link past either cap with `storage_conflict`, naming
   it.
 - `pr.status` shows, per live link, what the Node last read, why the last poll
@@ -93,12 +95,15 @@ Maia tools (`pulls` group); the Node refuses any other Session's with
   webhook and no public listener. A reader GitHub rate-limits (the host's
   `gh`, or one App installation) skips 1, 3, 7 and then at most 15 polls;
   its next reading ends the rest, so a later limit starts again at 1.
-- A failed check run, every check passing at the head commit, a conflict at
-  the head commit, a merge, a close, and an approval, a request for changes
-  or a comment from an allow-listed author wake the Session with one turn
-  sent as the watcher. Checks and conflicts count once per head commit. A
-  review or comment from any other author is recorded `skipped` and never
-  wakes.
+- A failed check run, every check passing at the head commit, a check run
+  awaiting approval, every check run done, no check run 15 minutes after the
+  head was first read, a conflict at the head commit, a branch behind its
+  base, a removal from the merge queue, a merge, a close, and an approval, a
+  request for changes or a comment from an allow-listed author wake the
+  Session with one turn sent as the watcher. Checks, conflicts and a branch
+  behind its base count once per head commit, and a queue removal once per
+  timeline event. A review or comment from any other author is recorded
+  `skipped` and never wakes.
 - Once means once per event: the Node records each event by key and marks it
   delivered only after the turn was accepted. A crash between the two can send
   an event twice, never zero times.

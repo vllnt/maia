@@ -702,12 +702,14 @@ const proposal = {
   itemId: proposalItemId,
   operation: "session.archive",
   principalId: botId,
+  principalName: "front-desk",
   requestDigest: proposalDigest,
   revision: "3",
   status: "pending",
   targets: [{ id: `session_${"f".repeat(32)}`, type: "session" }],
 } as const;
 const proposalItem = {
+  botName: "front-desk",
   createdAt: at,
   itemId: proposalItemId,
   kind: "confirmation",
@@ -788,7 +790,7 @@ void test("inbox approve on a bot's proposal shows it, asks the person, and conf
   ]);
   assert.match(
     output.stderr,
-    /session\.archive\tpending\tproposed by principal_front_desk/u,
+    /session\.archive\tpending\tproposed by front-desk \(principal_front_desk\)/u,
   );
   assert.match(output.stderr, /done\\u202E\\u009B/u);
   assert.doesNotMatch(output.stderr, /[\u202E\u009B]/u);

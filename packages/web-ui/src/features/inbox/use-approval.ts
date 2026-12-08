@@ -1,24 +1,23 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import type { Approval, LocalNodeClient } from "@maiaos/sdk";
-import { Effect, Queue } from "effect";
+import { Effect } from "effect";
 
-import { launchEffect, readOnce, useHost } from "../../host/index.js";
+import { readOnce, useHost } from "../../host/index.js";
 import type { Loaded } from "../../records/index.js";
+
+import {
+  followRead,
+  type ReadSink,
+  type Reread,
+  useReread,
+} from "./decision/index.js";
 
 /** One request as a screen shows it: loading, as the Node holds it, or why there is none (`not_found` when the Node holds no such request). */
 export type ApprovalState = Loaded<Approval>;
 
-const LOADING: ApprovalState = { status: "loading" };
-
-/** The signal that makes the next read start now. */
-export type Wake = "wake";
-
-/** Where a read reports to, and what makes it read again. */
-export type ApprovalSink = {
-  readonly emit: (state: ApprovalState) => void;
-  readonly wakeups: Queue.Dequeue<Wake>;
-};
+/** Where a read of one request reports to, and what makes it read again. */
+export type ApprovalSink = ReadSink<Approval>;
 
 /** One `approval.show` as the screen's state. */
 const readApproval = (
@@ -46,44 +45,15 @@ export const followApproval = (
   client: LocalNodeClient,
   approvalId: string,
   sink: ApprovalSink,
-): Effect.Effect<never> =>
-  Effect.sync(() => {
-    sink.emit(LOADING);
-  }).pipe(
-    Effect.andThen(
-      readApproval(client, approvalId).pipe(
-        Effect.flatMap((state) =>
-          Effect.sync(() => {
-            sink.emit(state);
-          }),
-        ),
-        Effect.andThen(Queue.take(sink.wakeups)),
-        Effect.forever,
-      ),
-    ),
-  );
+): Effect.Effect<never> => followRead(readApproval(client, approvalId), sink);
 
 /** One request, and the way to read it again. */
-export type ApprovalRead = {
-  /** Reads the request now: the answer the Node refused may mean it changed. */
-  readonly reload: () => void;
-  readonly state: ApprovalState;
-};
+export type ApprovalRead = Reread<Approval>;
 
 /** The request as the Node holds it, read when the component mounts and again on `reload`. */
 export const useApproval = (approvalId: string): ApprovalRead => {
   const { client } = useHost();
-  const [state, setState] = useState<ApprovalState>(LOADING);
-  const wakeups = useMemo(() => Effect.runSync(Queue.sliding<Wake>(1)), []);
-  useEffect(
-    () =>
-      launchEffect(
-        followApproval(client, approvalId, { emit: setState, wakeups }),
-      ),
-    [approvalId, client, wakeups],
+  return useReread(
+    useMemo(() => readApproval(client, approvalId), [client, approvalId]),
   );
-  const reload = useCallback(() => {
-    Queue.offerUnsafe(wakeups, "wake");
-  }, [wakeups]);
-  return { reload, state };
 };

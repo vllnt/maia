@@ -6,6 +6,7 @@ import type { SessionLabels } from "./session-labels.js";
 import {
   makeApproval,
   makeMustRead,
+  makeProposalItem,
   makeQuestion,
   SESSION_ID,
 } from "./testing/approval-fixtures.js";
@@ -19,7 +20,7 @@ const ready = (
   rest: Partial<ApprovalsSnapshot> = {},
 ): ApprovalsState => ({
   status: "ready",
-  value: { items, mustRead: [], truncated: false, ...rest },
+  value: { items, mustRead: [], proposals: [], truncated: false, ...rest },
 });
 
 const NO_NAMES: SessionLabels = new Map();
@@ -177,7 +178,38 @@ describe("the Inbox list of must-read texts (MUSTREAD-1)", () => {
     const markup = listHtml(ready([makeApproval(1)], { textsFault: "denied" }));
     expect(markup).toContain("pnpm test --filter package-1");
     expect(markup).toContain(
-      "The Node did not list the texts to read, so some may be missing.",
+      "The Node did not list the texts to read or the proposals of bots, so some may be missing.",
     );
+  });
+});
+
+describe("the Inbox list of bots' proposals (B4)", () => {
+  it("lists a proposal beside the requests, newest first, with the bot that proposed it and when", () => {
+    const markup = listHtml(
+      ready([makeApproval(3), makeApproval(1)], {
+        proposals: [makeProposalItem(2)],
+      }),
+    );
+    const order = [
+      "pnpm test --filter package-3",
+      "An operation waits for your approval.",
+      "pnpm test --filter package-1",
+    ].map((words) => markup.indexOf(words));
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+    expect(order).not.toContain(-1);
+    expect(markup).toContain(">Bot proposal<");
+    expect(markup).toContain("From deploy-bot<");
+    expect(markup).toContain("Proposed <time");
+  });
+
+  it("names a bot the Node no longer knows as a bot, and lists only proposals as not empty", () => {
+    const { botName: _name, ...unnamed } = makeProposalItem(2);
+    const markup = listHtml(
+      ready([], { proposals: [unnamed] }),
+      unnamed.itemId,
+    );
+    expect(markup).toContain("From A bot<");
+    expect(markup).toContain('aria-current="true"');
+    expect(markup).not.toContain("Nothing waiting.");
   });
 });

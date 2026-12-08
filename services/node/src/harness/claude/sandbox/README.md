@@ -16,12 +16,19 @@ WSL (Claude's own test: `microsoft` or `wsl` in the lowercased
 `/proc/version`, so `6.12.10-WSL2-custom` counts); a gateway Connection whose base URL is not Claude's first-party host (the
 accounts Claude fetches remote managed settings for are subscription and
 API-key accounts on that host); no administrator Claude settings file or
-drop-in (existence only, nothing parsed); and a Claude version from 2.1.302 up
-to, not including, 2.2.0. A managed policy outranks the inline
+drop-in that could turn the weaker nested mode on; and a Claude version from
+2.1.302 up to, not including, 2.2.0. A managed policy outranks the inline
 `enableWeakerNestedSandbox: false` the launch pins beside the allow, and that
-setting would let the allow expose other processes' environments, so any
-policy source withholds. A withheld launch keeps today's settings and logs one
-line (`maia.claude.sandbox_mitigation_skipped`).
+setting would let the allow expose other processes' environments. So
+`managedSettingsConflict` reads each administrator file and withholds only
+for a file that is not a JSON object, a top-level key other than `$schema`,
+`hooks`, `permissions` and `sandbox`, or a `sandbox` whose
+`enableWeakerNestedSandbox` is set to anything but `false`. A file or folder
+it cannot read withholds too. A withheld launch keeps today's settings, logs
+one line (`maia.claude.sandbox_mitigation_skipped`) and hands the reason to
+the Session's item stream: when a tool result shows the race, the Session
+gets one error item that names the cause and the reason. `hostWithheldReason`
+gives `maia status` the host's part of the same answer.
 
 `makeExecutableVersionReader` reads the version out of the approved binary's
 bytes and never runs them. One pass hashes the file and scans for the version,
@@ -54,4 +61,4 @@ recognize gives no version, and the launch keeps today's settings.
 - This lowers the chance of the race and does not remove it.
 
 Tests use an in-memory file system for the kernel banner, the administrator
-files and the binary, and check each condition on its own.
+files and their contents, and the binary, and check each condition on its own.

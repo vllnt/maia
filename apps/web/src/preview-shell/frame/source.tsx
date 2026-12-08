@@ -142,6 +142,25 @@ export type MustReadText =
   | { readonly markdown: string; readonly status: "ready" }
   | { readonly status: "failed"; readonly text: string };
 
+/**
+ * A bot's proposal a `confirmation` Inbox item holds (`inbox.show`): the bot
+ * that asks (its id, and its name when the page knows it), the operation and
+ * its input as pretty JSON, the digest a reply repeats, and where it stands.
+ */
+export type BotConfirmation = {
+  readonly botId: string;
+  readonly botName?: string;
+  readonly digest: string;
+  readonly input: string;
+  readonly operation: string;
+  readonly status: "confirmed" | "denied" | "expired" | "pending";
+};
+
+/** A bot's proposal as the page read it, or why it cannot show it. */
+export type ConfirmationRead =
+  | { readonly confirmation: BotConfirmation; readonly status: "ready" }
+  | { readonly status: "failed"; readonly text: string };
+
 /** A page or drawing a turn carried, as the Node returned it, or why the page cannot show it. */
 export type AttachedFile =
   | {
@@ -387,6 +406,21 @@ export type ShellSource = {
    * where nothing can change an item.
    */
   readonly inbox?: {
+    /** Approves or denies a bot's proposal (`inbox.respond`), bound to the digest the person read. */
+    readonly confirm?: (
+      reply: {
+        readonly approve: boolean;
+        readonly digest: string;
+        readonly itemId: string;
+      },
+      onFailed: (text: string) => void,
+      onDone: () => void,
+    ) => void;
+    /** Reads the bot's proposal a confirmation item holds (`inbox.show`), by the Node's item ID. */
+    readonly confirmation?: (
+      itemId: string,
+      onRead: (read: ConfirmationRead) => void,
+    ) => void;
     /** Reads the text a must-read item holds (`inbox.show`), by the Node's item ID. */
     readonly read: (
       itemId: string,
@@ -402,6 +436,8 @@ export type ShellSource = {
       onFailed: (text: string) => void,
     ) => void;
   };
+  /** How the page's link to its Node stands, when not connected: the bar and the banner over the composer show it. */
+  readonly link?: NodeLink;
   /** The connection that supplied this snapshot, keyed like the fleet readings. */
   readonly nodeKey?: string;
   /** What the last command left to say: a refusal or a step that failed. */
@@ -410,10 +446,10 @@ export type ShellSource = {
   readonly now: string;
   /** Removes, sends now or edits a message waiting behind the running turn; absent where nothing can. */
   readonly queue?: QueuePort;
-  /** True while the page checks its sign-in again after the Node refused it once (a restart): the bar shows "reconnecting". */
-  readonly reconnecting?: boolean;
   /** Reads the Node again now, for a Retry after a read that failed. */
   readonly refresh?: () => void;
+  /** Ends every wait of the link to the Node and reads it again now: the banner's Retry now. */
+  readonly retryNow?: () => void;
   /**
    * Sends a message on a route; `false` when the route reaches nothing the
    * Node holds. `options` picks queue or steer for a running turn, hears how
@@ -471,6 +507,24 @@ export type ShellSource = {
   /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */
   readonly unreachable?: boolean;
 };
+
+/**
+ * How the page's link to its Node stands, as the connection says it: the
+ * tries that failed in a row and when the next goes while it reconnects,
+ * the reason while offline, or that the Node ended the session.
+ */
+export type NodeLink =
+  | {
+      /** The tries that failed in a row. */
+      readonly attempt: number;
+      readonly kind: "reconnecting";
+      /** When the next try goes, in epoch milliseconds. */
+      readonly nextAt: number;
+      readonly reason: string;
+    }
+  | { readonly kind: "authExpired" }
+  | { readonly kind: "connected" }
+  | { readonly kind: "offline"; readonly reason: string };
 
 const SourceContext = createContext<ShellSource | undefined>(undefined);
 const StatusContext = createContext<ShellStatus>("starting");
