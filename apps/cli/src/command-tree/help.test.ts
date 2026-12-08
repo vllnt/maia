@@ -208,10 +208,11 @@ const NODE_HELP_BUDGET_BYTES = 5888;
  * (WORKBENCH E1) beside #302 (tree help 140,748 B).
  * 8 Dec: +1 KiB for the `session tools show` and `set` leaves beside #315
  * and #317 (tree help 141,665 B).
- * 8 Dec: +1 KiB for `project link`, `project unlink` and the `project
- * links` group (PROJECT-LINKS) beside them (tree help 143,128 B).
+ * 8 Dec: +2 KiB for `project link`, `project unlink` and the `project
+ * links` group (PROJECT-LINKS) beside #318 and #323 (tree help
+ * 143,463 B).
  */
-const TREE_HELP_BUDGET_BYTES = 140 * 1024;
+const TREE_HELP_BUDGET_BYTES = 141 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";
