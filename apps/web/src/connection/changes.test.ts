@@ -302,25 +302,37 @@ const UNSTREAMED = "3 seconds";
 /**
  * A feed for a Node whose changes no stream carries, as the shell builds one
  * for a remote Node: every subscription fails at once, and the instance read
- * answers while `up` holds.
+ * answers while `up` holds. It counts the instance reads and the forgets.
  */
-const unstreamedFeedOf = (up: Ref.Ref<boolean>) =>
-  makeChangeFeed({
-    forget: Effect.void,
-    instanceId: Ref.get(up).pipe(
-      Effect.flatMap((answers) =>
-        answers
-          ? Effect.succeed("instance_one")
-          : Effect.fail(failureOf("transport_failure")),
+const unstreamedFeedOf = (answering: boolean) =>
+  Effect.gen(function* () {
+    const up = yield* Ref.make(answering);
+    const asked = yield* Ref.make(0);
+    const forgets = yield* Ref.make(0);
+    const feed = makeChangeFeed({
+      forget: Ref.update(forgets, (count) => count + 1),
+      instanceId: Ref.update(asked, (count) => count + 1).pipe(
+        Effect.andThen(Ref.get(up)),
+        Effect.flatMap((answers) =>
+          answers
+            ? Effect.succeed("instance_one")
+            : Effect.fail(failureOf("transport_failure")),
+        ),
       ),
-    ),
-    link: makeLink(),
-    signedIn: Stream.concat(Stream.make(true), Stream.never),
-    source: {
-      watchNodeChanges: () => Stream.fail(failureOf("transport_failure")),
-      watchSession: () => Stream.never,
-    },
-    streams: false,
+      link: makeLink(),
+      signedIn: Stream.concat(Stream.make(true), Stream.never),
+      source: {
+        watchNodeChanges: () => Stream.fail(failureOf("transport_failure")),
+        watchSession: () => Stream.never,
+      },
+      streams: false,
+    });
+    return {
+      answer: Ref.set(up, true),
+      asked: Ref.get(asked),
+      feed,
+      forgets: Ref.get(forgets),
+    };
   });
 
 /** Moves the test clock on by `UNSTREAMED`, `count` times. */
@@ -336,34 +348,41 @@ describe("a live read of a Node no stream carries, on a hidden page", () => {
     vi.unstubAllGlobals();
   });
 
-  it("reads again every few seconds while hidden", async () => {
+  it("reads again every few seconds while hidden, every read on one poll", async () => {
     hiddenPage();
     await onTestClock(
       Effect.gen(function* () {
-        const up = yield* Ref.make(true);
-        const read = yield* follow(unstreamedFeedOf(up), {});
-        expect(yield* read.reads).toBe(1);
+        const node = yield* unstreamedFeedOf(true);
+        const one = yield* follow(node.feed, {});
+        const other = yield* follow(node.feed, { types: ["session"] });
+        expect([yield* one.reads, yield* other.reads]).toEqual([1, 1]);
         yield* pass(UNSTREAMED);
-        expect(yield* read.reads).toBe(2);
+        expect([yield* one.reads, yield* other.reads]).toEqual([2, 2]);
         yield* pass(UNSTREAMED);
-        expect(yield* read.reads).toBe(3);
-        yield* Fiber.interrupt(read.fiber);
+        expect([yield* one.reads, yield* other.reads]).toEqual([3, 3]);
+        // One instance read and one forget per poll, whatever the count of reads.
+        expect([yield* node.asked, yield* node.forgets]).toEqual([2, 2]);
+        yield* Fiber.interrupt(one.fiber);
+        yield* Fiber.interrupt(other.fiber);
       }),
     );
   });
 
-  it("reads nothing while the Node does not answer, and reads again once it does", async () => {
+  it("reads nothing while the Node does not answer, asks it again on the backoff, and reads once it answers", async () => {
     hiddenPage();
     await onTestClock(
       Effect.gen(function* () {
-        const up = yield* Ref.make(false);
-        const read = yield* follow(unstreamedFeedOf(up), {});
+        const node = yield* unstreamedFeedOf(false);
+        const read = yield* follow(node.feed, {});
         yield* passTimes(10);
         expect(yield* read.reads).toBe(1);
-        yield* Ref.set(up, true);
-        // The instance read tries again on the stream's backoff, at most 30 s apart.
-        yield* passTimes(11);
-        expect(yield* read.reads).toBeGreaterThan(1);
+        // The poll at 3 s, then 1, 2, 4 and 8 s after each failed try: not every 3 s.
+        expect(yield* node.asked).toBe(5);
+        expect(yield* node.forgets).toBe(0);
+        yield* node.answer;
+        // The next try, 16 s after the last (at 34 s), answers and wakes the read.
+        yield* pass("4 seconds");
+        expect(yield* read.reads).toBe(2);
         yield* Fiber.interrupt(read.fiber);
       }),
     );

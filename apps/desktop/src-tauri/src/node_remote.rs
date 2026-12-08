@@ -197,7 +197,6 @@ fn valid_host(host: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'@' | b'-'))
 }
 
-/// An absolute path whose segments are plain names (no `.`, `..` or `//`).
 /// A record time as the Node writes it: a short ISO 8601 text, never empty.
 fn valid_recorded_at(at: &str) -> bool {
     !at.is_empty()
@@ -207,6 +206,7 @@ fn valid_recorded_at(at: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b":.-+".contains(&byte))
 }
 
+/// An absolute path whose segments are plain names (no `.`, `..` or `//`).
 fn plain_absolute_path(path: &str) -> bool {
     path.len() <= MAX_PATH_BYTES
         && path.strip_prefix('/').is_some_and(|rest| {
@@ -938,14 +938,16 @@ impl Default for RemoteNodes {
 /// The system ssh. The SYNC-HIDDEN probe build alone takes a stand-in from
 /// its launch environment (`MAIA_DESKTOP_SYNC_SSH`, an absolute path), so
 /// the harness reaches a second test Node on this machine as a remote one.
+#[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
 fn ssh_program() -> PathBuf {
-    #[cfg(all(feature = "dev-sync-probe", target_os = "macos"))]
-    if let Some(path) = std::env::var_os("MAIA_DESKTOP_SYNC_SSH")
+    std::env::var_os("MAIA_DESKTOP_SYNC_SSH")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
-    {
-        return path;
-    }
+        .unwrap_or_else(|| PathBuf::from(SSH_PROGRAM))
+}
+
+#[cfg(not(all(feature = "dev-sync-probe", target_os = "macos")))]
+fn ssh_program() -> PathBuf {
     PathBuf::from(SSH_PROGRAM)
 }
 
