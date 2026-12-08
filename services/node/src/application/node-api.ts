@@ -300,6 +300,7 @@ const sessionPrincipalServices = (
   portLeases: resources.portLeases,
   ...successorProposals(resources),
   readRoutines: resources.database.executeRoutineRequest,
+  triggers: resources.database,
   ...projectServices(resources),
   ...secretRequests(resources),
   sessions: sessionListServices(resources),

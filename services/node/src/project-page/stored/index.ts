@@ -1,3 +1,4 @@
+export { namedActor } from "./author.js";
 export {
   CONFLICT_HISTORY_DEPTH,
   isProjectPageRead,

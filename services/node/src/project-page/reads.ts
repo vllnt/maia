@@ -14,6 +14,7 @@ import type {
 import {
   currentPageOf,
   listRevisionRows,
+  namedActor,
   pageSummaries,
   readPageRow,
   readPageRowBySlug,
@@ -34,7 +35,10 @@ export const listPages = (
   parameters: ProjectPageRequestOf<"project.page.list">,
 ): ProjectPageResult => {
   requireReach(context, parameters.projectId);
-  const pages = pageSummaries(context, parameters);
+  const pages = pageSummaries(context, parameters).map((page) => ({
+    ...page,
+    updatedBy: namedActor(context.database, page.updatedBy),
+  }));
   return {
     method: "project.page.list",
     pages,
@@ -71,7 +75,11 @@ export const showPage = (
   parameters: ProjectPageRequestOf<"project.page.show">,
 ): ProjectPageResult => {
   requireReach(context, parameters.projectId);
-  const page = currentPageOf(context, shownRow(context, parameters));
+  const stored = currentPageOf(context, shownRow(context, parameters));
+  const page = {
+    ...stored,
+    updatedBy: namedActor(context.database, stored.updatedBy),
+  };
   return {
     live: {},
     method: "project.page.show",
@@ -100,9 +108,10 @@ export const pageHistory = (
   });
   const oldest = rows.at(-1)?.revision;
   return {
-    entries: rows.map(
-      ({ pageId: _pageId, snapshot: _snapshot, ...entry }) => entry,
-    ),
+    entries: rows.map(({ pageId: _pageId, snapshot: _snapshot, ...entry }) => ({
+      ...entry,
+      actor: namedActor(context.database, entry.actor),
+    })),
     method: "project.page.history",
     ...(rows.length === limit && oldest !== undefined && oldest !== "1"
       ? { nextBeforeRevision: oldest }

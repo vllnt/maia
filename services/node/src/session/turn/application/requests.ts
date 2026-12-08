@@ -108,6 +108,7 @@ type TurnRequestDatabase = Pick<
       | "launches"
       | "readSessionAttachment"
       | "readSessionIdentity"
+      | "requirePersonWhilePaused"
       | "spendGoalBudget"
       | "stopSessionByNode"
       | "turnAttachmentLimits"
@@ -1197,11 +1198,22 @@ const interruptForNow = Effect.fn("Turn.interruptForNow")(function* (
   );
 });
 
+/** A person's pause on the Session or one above it refuses an agent's new work, a steer included (D-364). */
+const requireUnpaused = (
+  services: TurnRequestServices,
+  actorId: string,
+  sessionId: string,
+) =>
+  services.database.requirePersonWhilePaused?.({ actorId, sessionId }) ??
+  Effect.void;
+
 /**
  * Hands a `delivery: "now"` send to the running turn through its executor and
  * records the send's receipt. The send makes no turn: its result names the
- * running one. The executor remembers the command IDs the live turn took, so
- * a retry after a failed commit reaches it again and delivers nothing twice.
+ * running one. A person's pause on the Session or one above it refuses an
+ * agent's steer before the executor sees it, as it refuses the agent's turn
+ * (D-364). The executor remembers the command IDs the live turn took, so a
+ * retry after a failed commit reaches it again and delivers nothing twice.
  */
 const steerNowRequest = Effect.fn("Turn.steerNow")(function* (
   services: TurnRequestServices,
@@ -1211,6 +1223,7 @@ const steerNowRequest = Effect.fn("Turn.steerNow")(function* (
   const { commandId, input } = request.parameters;
   const { executor, runtimeTurnId, session, turn } = sender.target;
   yield* requireSteerRevision(session, request.parameters);
+  yield* requireUnpaused(services, sender.actorId, session.id);
   yield* executor.steerRunningTurn({
     commandId,
     message: input.text,

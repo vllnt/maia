@@ -213,8 +213,11 @@ const NODE_HELP_BUDGET_BYTES = 5888;
  * 8 Dec: +1 KiB for `project link`, `project unlink` and the `project
  * links` group (PROJECT-LINKS) beside SESSION-TRIGGERS D (tree help
  * 144,954 B).
+ * 8 Dec: +1 KiB for the `node snapshot` group and its `create` and
+ * `restore --preview` leaves (REC-1a) beside PROJECT-LINKS (tree help
+ * 145,772 B).
  */
-const TREE_HELP_BUDGET_BYTES = 142 * 1024;
+const TREE_HELP_BUDGET_BYTES = 143 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

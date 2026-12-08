@@ -5,7 +5,7 @@ import { MAIA_WORKER_SKILL, WORKER_SKILL_WORKTREE_PATH } from "./skill.js";
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c";
+  "66a0bec5c4e79cf05922a6e8331b75ff37047228ff79f0b909af72509a4762a5";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
