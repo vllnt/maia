@@ -1,4 +1,4 @@
-import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
+import type { FailureDetail, TurnTokenUsage } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
 import type {
@@ -6,6 +6,7 @@ import type {
   ProviderUsageLimit,
 } from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
+import type { ClaimedTurn } from "../../session/turn/storage/index.js";
 import type {
   ConversationAttachment,
   ConversationTurnSettings,
@@ -26,7 +27,7 @@ export type PiManagedTurnOperations = {
   readonly claimNext: (
     refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
     adoptedTurnId?: string,
-  ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+  ) => Effect.Effect<ClaimedTurn | undefined, NodeRuntimeError>;
   /**
    * Records one compaction the executor reported for the running turn as a
    * `turn.compacted` event. A runtime that reports none leaves it out.

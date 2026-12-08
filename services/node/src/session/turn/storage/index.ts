@@ -29,6 +29,7 @@ export {
 } from "./interrupt.js";
 export {
   claimAdoptedQueuedTurn,
+  type ClaimedTurn,
   claimNextQueuedTurn,
   completeTurn,
   continueCutTurn,

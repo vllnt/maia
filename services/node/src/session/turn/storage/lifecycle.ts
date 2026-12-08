@@ -342,13 +342,24 @@ const waitsOnUsageLimit = (
     .get(sessionId) !== undefined;
 
 /**
+ * A turn as its runtime gets it from a claim. `resumed` marks a turn a Node
+ * stop cut that continues as itself: its runtime already holds the turn's
+ * first message, so the note goes as a new one.
+ */
+export type ClaimedTurn = Turn & { readonly resumed?: "node_restart" };
+
+/**
  * The claimed turn as its runtime gets it: a turn that continues after a Node
  * stop gives its runtime the note in place of the input, which the row keeps.
  */
-const withResumeText = (row: TurnRow, turn: Turn): Turn =>
+const withResumeText = (row: TurnRow, turn: Turn): ClaimedTurn =>
   row.resumeText === null
     ? turn
-    : { ...turn, input: { ...turn.input, text: row.resumeText } };
+    : {
+        ...turn,
+        input: { ...turn.input, text: row.resumeText },
+        resumed: "node_restart",
+      };
 
 const findQueuedTurn = (
   database: DatabaseSync,
@@ -389,7 +400,7 @@ const claimQueuedTurn = (
     adoptedTurnId,
     recordedAt,
   }: { readonly adoptedTurnId?: string; readonly recordedAt: string },
-): Turn | undefined => {
+): ClaimedTurn | undefined => {
   const session = requireDispatchableSession(database, sessionId);
   if (hasActiveTurn(database, sessionId)) return;
   if (waitsOnPerson(database, sessionId, recordedAt)) return;

@@ -1338,18 +1338,27 @@ type PromptRequest = {
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
+  readonly resumed?: "node_restart";
   readonly settings?: ConversationTurnSettings;
   readonly turnId: string;
 };
 
 const startClaudeTurn = (
   started: Started,
-  { adopt, attachments, message: text, requestId, turnId }: PromptRequest,
+  {
+    adopt,
+    attachments,
+    message: text,
+    requestId,
+    resumed,
+    turnId,
+  }: PromptRequest,
 ) =>
   started.turns.start({
     ...(adopt === undefined ? {} : { adopt }),
     ...(attachments === undefined ? {} : { attachments }),
     requestId,
+    ...(resumed === undefined ? {} : { resumed }),
     text,
     turnId,
   });
@@ -1372,9 +1381,15 @@ const steerTurn = (
         ),
   );
 
-/** A sent turn's key in the transcript, its person message's UUID; an adopted loop sent none. */
-const nativeTurn = ({ adopt, turnId }: PromptRequest) =>
-  adopt === undefined ? { nativeTurnId: claudeTurnMessageId(turnId) } : {};
+/**
+ * A sent turn's key in the transcript, its person message's UUID. An adopted
+ * loop sent none, and a turn that continues after a Node stop keeps the key
+ * its first message gave it.
+ */
+const nativeTurn = ({ adopt, resumed, turnId }: PromptRequest) =>
+  adopt === undefined && resumed === undefined
+    ? { nativeTurnId: claudeTurnMessageId(turnId) }
+    : {};
 
 /**
  * Runs one turn. A loop Claude started itself runs to its end before another

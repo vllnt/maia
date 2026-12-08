@@ -1,3 +1,5 @@
+import type { UUID } from "node:crypto";
+
 import type {
   CanUseTool,
   HookCallback,
@@ -603,20 +605,16 @@ export class ClaudeTurns {
     return true;
   }
 
-  /** Sends one user message, named by its turn when it starts one, and returns the conversation's count of sent messages. */
+  /** Sends one user message, with its UUID when it starts a turn, and returns the conversation's count of sent messages. */
   private push(
     text: string,
-    turn?: {
+    message?: {
       readonly attachments?: readonly ConversationAttachment[];
-      readonly turnId: string;
+      readonly uuid?: UUID;
     },
   ): number {
     this.#sent += 1;
-    this.prompts.push(
-      text,
-      turn?.attachments,
-      turn === undefined ? undefined : claudeTurnMessageId(turn.turnId),
-    );
+    this.prompts.push(text, message?.attachments, message?.uuid);
     this.items?.prompted(text);
     return this.#sent;
   }
@@ -730,11 +728,15 @@ export class ClaudeTurns {
    * that names a loop Claude started itself takes that loop, running or
    * ended, and sends nothing. A prompt that starts before such a loop takes
    * Claude's notice of the ended tasks itself, so no loop answers them later.
+   * A turn that continues after a Node stop sends its note without the
+   * turn's UUID, as a steer does: Claude's transcript already holds the
+   * turn's first message under that UUID.
    */
   start(input: {
     readonly adopt?: string;
     readonly attachments?: readonly ConversationAttachment[];
     readonly requestId: string;
+    readonly resumed?: "node_restart";
     readonly text: string;
     readonly turnId: string;
   }): Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
@@ -747,7 +749,7 @@ export class ClaudeTurns {
       ConversationSettlement,
       NodeRuntimeError
     >();
-    const { attachments, requestId, text, turnId } = input;
+    const { attachments, requestId, resumed, text, turnId } = input;
     this.#active = {
       awaitedEchoes: this.#sent + 1,
       deferred,
@@ -757,15 +759,11 @@ export class ClaudeTurns {
       requestId,
       turnId,
     };
-    this.push(text, this.promptOptions(turnId, attachments));
+    this.push(text, {
+      ...(attachments === undefined ? {} : { attachments }),
+      ...(resumed === undefined ? { uuid: claudeTurnMessageId(turnId) } : {}),
+    });
     return deferred;
-  }
-
-  private promptOptions(
-    turnId: string,
-    attachments?: readonly ConversationAttachment[],
-  ) {
-    return { ...(attachments === undefined ? {} : { attachments }), turnId };
   }
 
   /** Gives a wake turn the loop Claude started itself that it names, running or ended. */
