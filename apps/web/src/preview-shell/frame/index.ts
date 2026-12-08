@@ -83,6 +83,7 @@ export type {
   BuildFacts,
   ConfirmationRead,
   ControlPort,
+  ControlSnapshot,
   EditorChoices,
   EditorOpenAsk,
   EditorPort,
@@ -98,6 +99,7 @@ export type {
   ReadAttachedFile,
   ReadFiles,
   ReleaseChannel,
+  ResumeOutcome,
   SendOptions,
   SendOutcome,
   SessionControl,
@@ -109,6 +111,13 @@ export type {
   ShellStatus,
   StartedSession,
   WriteOutcome,
+} from "./source";
+export type {
+  FindLoaded,
+  FindRead,
+  HistoryFindReader,
+  HistoryMatch,
+  HistoryMatchPage,
 } from "./source";
 export {
   CommandNotice,

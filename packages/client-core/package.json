@@ -103,6 +103,10 @@
     "./status-tone": {
       "types": "./dist/status-tone/index.d.ts",
       "import": "./dist/status-tone/index.js"
+    },
+    "./markdown": {
+      "types": "./dist/markdown/index.d.ts",
+      "import": "./dist/markdown/index.js"
     }
   },
   "files": [

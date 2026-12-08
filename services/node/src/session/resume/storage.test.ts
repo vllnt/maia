@@ -892,9 +892,9 @@ const linkParent = (): string => {
 const wakes = (): readonly unknown[] =>
   database
     .prepare(
-      `SELECT child_turn_id AS turnId, outcome,
+      `SELECT json_extract(detail_json, '$.childTurnId') AS turnId, outcome,
         COALESCE(refusal_code, '') AS refusalCode
-      FROM subscription_wakes ORDER BY rowid`,
+      FROM trigger_fires ORDER BY rowid`,
     )
     .all()
     .map((row) => ({ ...row }));

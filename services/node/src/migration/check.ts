@@ -1,6 +1,9 @@
 import {
   agentSpecSchema,
+  EXECUTOR_IDS,
   HOLD_ADMISSION_ERROR_CODE,
+  MAX_MIGRATION_CHECK_TEXT,
+  MIGRATION_EXECUTOR_UNAVAILABLE_CODE,
   type MigrationPlanCheckItem,
   type MigrationPlanCheckParameters,
   type MigrationPlanCheckResult,
@@ -14,6 +17,7 @@ import {
   type DiscoveryServices,
   requireAdoptionConnection,
 } from "../discovery/index.js";
+import type { ExecutorRegistry } from "../harness/registry/index.js";
 import type { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { checkRoutineCreate, type RoutineServices } from "../routine/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
@@ -29,7 +33,10 @@ export type MigrationCheckServices = {
       "readSystemDefaultConnection" | "requireAdoptionAdmission"
     > &
     RoutineServices["database"];
-  readonly executors?: RoutineServices["executors"];
+  readonly executors?: Pick<
+    ExecutorRegistry<unknown>,
+    "registrations" | "runtime"
+  >;
   readonly inspect: RepositoryInspector["Service"]["inspect"];
 };
 
@@ -104,6 +111,35 @@ const project = ({ services }: Check, item: Item<"projects">): Forecast =>
     CREATE,
   );
 
+/** The integration whose apply approves an executor's binary: Codex's is `codex`, any other its own id. */
+const integrationOf = (executor: string): string =>
+  executor === EXECUTOR_IDS.codex ? "codex" : executor;
+
+/**
+ * `create`, or a refusal while the executor cannot run a Session on this
+ * Node, as its registration reports: an import would succeed and its first
+ * run fail.
+ */
+const readyOn = ({ services }: Check, executor: string): Forecast => {
+  const unavailable = services.executors?.registrations.find(
+    ({ id }) => id === executor,
+  )?.unavailable;
+  const integration = integrationOf(executor);
+  return unavailable === undefined
+    ? Effect.succeed(CREATE)
+    : Effect.map(unavailable(), (reason) =>
+        reason === undefined || reason.length === 0
+          ? CREATE
+          : refusal(
+              {
+                code: MIGRATION_EXECUTOR_UNAVAILABLE_CODE,
+                message: reason.slice(0, MAX_MIGRATION_CHECK_TEXT),
+              },
+              `If no one approved the ${executor} binary on this Node, run 'maia integration plan ${integration}' and 'maia integration apply ${integration} --plan <plan-id>'; otherwise do what the reason says. Then plan again.`,
+            ),
+      );
+};
+
 const unaccountable = (actorId: string): Refusal =>
   refusal(
     {
@@ -119,44 +155,56 @@ const UNKNOWN_AGENT = refusal(
     code: "invalid_argument",
     message: "The Node takes no Agent of this definition.",
   },
-  "Check the Agent's executor, name and instructions.",
+  "Check the Agent's executor, name and instructions, and that its executor takes its effort and model.",
 );
 
 /**
  * An Agent is accountable to the actor who confirms its create, which the
- * file never names: `--accountable` does, and must name that actor.
+ * file never names: `--accountable` does, and must name that actor. The
+ * spec carries the effort, model and Connection an apply sends, so the
+ * check refuses what the create would: an effort the executor does not
+ * take, or a Connection that cannot serve it. Then it refuses an executor
+ * that cannot run on this Node yet.
  */
 const agent = (
-  { accountableActorId, actorId, services }: Check,
-  { harness, instruction, name, projectId }: Item<"agents">,
+  check: Check,
+  { class: _class, projectId, ...route }: Item<"agents">,
 ): Forecast => {
+  const { accountableActorId, actorId, services } = check;
   if (accountableActorId === undefined)
     return Effect.succeed(unaccountable(actorId));
   const spec = agentSpecSchema.safeParse({
     accountableActorId,
-    harness,
-    instruction,
-    name,
+    ...route,
     placement: "local",
   });
   if (!spec.success) return Effect.succeed(UNKNOWN_AGENT);
-  return Effect.as(
+  return Effect.andThen(
     services.database.checkAgentCreate({
       actorId,
       ...(projectId === undefined ? {} : { projectId }),
       spec: spec.data,
     }),
-    CREATE,
+    readyOn(check, route.harness),
   );
 };
 
-const routine = ({ services }: Check, item: Item<"routines">): Forecast =>
-  Effect.as(
-    checkRoutineCreate(services, {
+/** A routine's create checks, then the executor its template runs on, once its Project and Agent exist. */
+const routine = (check: Check, item: Item<"routines">): Forecast =>
+  Effect.andThen(
+    checkRoutineCreate(check.services, {
       schedule: item.schedule,
       ...(item.template === undefined ? {} : { template: item.template }),
     }),
-    CREATE,
+    item.template === undefined
+      ? Effect.succeed(CREATE)
+      : Effect.flatMap(
+          check.services.database.fireExecutor(item.template),
+          (executor) =>
+            executor === undefined
+              ? Effect.succeed(CREATE)
+              : readyOn(check, executor),
+        ),
   );
 
 /** A session of a Project still to create: the Project holds no grant yet. */

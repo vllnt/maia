@@ -2,7 +2,7 @@ import { Clock, Deferred, Effect, type Stream } from "effect";
 
 import {
   makeNodeRuntimeError,
-  type NodeRuntimeError,
+  NodeRuntimeError,
 } from "../../../errors/index.js";
 import {
   type ManagedProcessExit,
@@ -184,26 +184,58 @@ class BoundedSnapshotHistory {
   }
 }
 
-const hostFailure = (
-  failure: Extract<
-    NativeProcessHostInboundMessage,
-    { readonly type: typeof processHostMessageType.failed }
-  >["body"],
-): NodeRuntimeError =>
+type HostFailure = Extract<
+  NativeProcessHostInboundMessage,
+  { readonly type: typeof processHostMessageType.failed }
+>["body"];
+
+const sharedReadDenial = "read_denial_shared_ancestor";
+
+class SharedReadDenialError extends NodeRuntimeError {
+  readonly #folder: string;
+
+  constructor(folder: string) {
+    super({
+      code: "transport_failed",
+      message: [
+        "Maia's protected data is under a shared sticky directory. Set XDG_RUNTIME_DIR, runtime.root, or MAIA_HOME to a private location outside it and restart the Node.",
+        ...(folder === "" ? [] : ["Check the Node log for the folder."]),
+      ].join(" "),
+      retryable: false,
+    });
+    this.#folder = folder;
+  }
+
+  get folder(): string {
+    return this.#folder;
+  }
+}
+
+const sharedReadDenialOf = ({ code, diagnostic, phase }: HostFailure) =>
+  code === "path_invalid" &&
+  phase === "prepare" &&
+  (diagnostic === sharedReadDenial ||
+    diagnostic.startsWith(`${sharedReadDenial}:/`))
+    ? new SharedReadDenialError(diagnostic.slice(sharedReadDenial.length + 1))
+    : undefined;
+
+const hostFailure = (failure: HostFailure): NodeRuntimeError =>
+  sharedReadDenialOf(failure) ??
   makeNodeRuntimeError(
     failure.code === "outcome_unknown" ? "outcome_unknown" : "transport_failed",
     `The Maia native process host reported ${failure.phase}/${failure.code}: ${failure.diagnostic}`,
   );
 
 const reportedHostExit = (
-  failure: Extract<
-    NativeProcessHostInboundMessage,
-    { readonly type: typeof processHostMessageType.failed }
-  >["body"],
+  failure: HostFailure,
+  error: NodeRuntimeError,
 ): ManagedProcessExit => ({
   hostFailure: {
     code: failure.code,
-    diagnostic: failure.diagnostic,
+    diagnostic:
+      error instanceof SharedReadDenialError
+        ? error.message
+        : failure.diagnostic,
     phase: failure.phase,
   },
   reason: "host_failed",
@@ -294,6 +326,13 @@ export class NativeProcessHostState {
 
   get prepared(): Effect.Effect<NativeProcessHostPrepared, NodeRuntimeError> {
     return Deferred.await(this.#deferreds.prepared).pipe(
+      Effect.tapError((error) =>
+        error instanceof SharedReadDenialError && error.folder !== ""
+          ? Effect.logWarning(
+              `maia.node.read_denial_shared_ancestor ${JSON.stringify(error.folder)}`,
+            )
+          : Effect.void,
+      ),
       Effect.map(({ capabilityBitmap, selectedTier, targetTriple }) => ({
         capabilityBitmap,
         selectedTier,
@@ -468,7 +507,7 @@ export class NativeProcessHostState {
     const error = hostFailure(failure);
     Deferred.doneUnsafe(
       this.#deferreds.exit,
-      Effect.succeed(reportedHostExit(failure)),
+      Effect.succeed(reportedHostExit(failure, error)),
     );
     Deferred.doneUnsafe(this.#deferreds.prepared, Effect.fail(error));
     Deferred.doneUnsafe(this.#deferreds.started, Effect.fail(error));
@@ -515,7 +554,10 @@ export class NativeProcessHostState {
     const error = hostFailure(failure);
     return Effect.all(
       [
-        Deferred.succeed(this.#deferreds.exit, reportedHostExit(failure)),
+        Deferred.succeed(
+          this.#deferreds.exit,
+          reportedHostExit(failure, error),
+        ),
         Deferred.fail(this.#deferreds.prepared, error),
         Deferred.fail(this.#deferreds.started, error),
         this.#output.fail(error),

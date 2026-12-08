@@ -232,8 +232,9 @@ export const changeFeedOf = (
     readonly status: SignInStatus;
   },
   sourceOf: (link: Link) => NodeChangeSource,
-  tries?: Tries,
+  feed: { readonly streams?: boolean; readonly tries?: Tries } = {},
 ): ChangeFeed => {
+  const { streams = true, tries } = feed;
   const link = makeLink();
   return makeChangeFeed({
     forget: page.gate.forget,
@@ -241,6 +242,7 @@ export const changeFeedOf = (
     link,
     signedIn: signedInOf(page.status),
     source: sourceOf(link),
+    streams,
     ...(tries === undefined ? {} : { tries }),
   });
 };
@@ -346,7 +348,7 @@ export const makeConnection = (
     changes: changeFeedOf(
       { client, gate, status },
       changeSource ?? browserSourceOf(options),
-      link.feedTries,
+      { tries: link.feedTries },
     ),
     client,
     forgetReads: gate.forget,

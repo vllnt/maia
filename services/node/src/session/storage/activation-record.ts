@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   EXECUTOR_IDS,
+  isVendorExecutorId,
   type McpServerSpec,
   SESSION_EFFORT_LEVELS,
 } from "@maiaos/protocol";
@@ -11,7 +12,11 @@ import { activeServersNamed } from "../../mcp-servers/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import type { SessionEffort } from "./executor/index.js";
-import { readToolSelection } from "./tool-selection/index.js";
+import {
+  readToolSelection,
+  readToolSelectionRevision,
+  type SessionToolSelection,
+} from "./tool-selection/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
@@ -76,6 +81,9 @@ export type SessionRuntimeActivation = {
    * moves the revision and makes the writes of this attempt stale.
    */
   readonly stopRevision?: string;
+  /** The tool selection acquired with this launch's executor configuration. */
+  readonly toolSelection?: SessionToolSelection;
+  readonly toolSelectionRevision?: string;
   readonly updatedAt: string;
   readonly workingDirectory: string;
   readonly workspaceId: string;
@@ -355,23 +363,54 @@ const withAgentInstruction = (
 
 /**
  * Adds the MCP servers the Session selected that the registry still holds
- * active; this launch drops one removed since creation.
+ * active; this launch drops one removed since creation. It reads the revision
+ * with the selection, so a later edit is newer than this launch.
  */
+const activeToolSelection = (database: DatabaseSync, sessionId: string) => {
+  const { mcpServers, ...selection } =
+    readToolSelection(database, sessionId) ?? {};
+  const servers =
+    mcpServers === undefined
+      ? undefined
+      : activeServersNamed(database, mcpServers).map(({ name, transport }) => ({
+          name,
+          transport,
+        }));
+  return {
+    revision: readToolSelectionRevision(database, sessionId),
+    selection,
+    servers,
+  };
+};
+
 const withMcpServers = (
   database: DatabaseSync,
   activation: SessionRuntimeActivation,
 ): SessionRuntimeActivation => {
-  if (activation.executor === undefined) return activation;
-  const names = readToolSelection(database, activation.sessionId)?.mcpServers;
-  if (names === undefined || names.length === 0) return activation;
+  if (
+    activation.executor === undefined ||
+    !isVendorExecutorId(activation.executor.kind)
+  )
+    return activation;
+  const { revision, selection, servers } = activeToolSelection(
+    database,
+    activation.sessionId,
+  );
   return {
     ...activation,
     executor: {
       ...activation.executor,
-      mcpServers: activeServersNamed(database, names).map(
-        ({ name, transport }) => ({ name, transport }),
-      ),
+      ...(servers === undefined || servers.length === 0
+        ? {}
+        : { mcpServers: servers }),
     },
+    toolSelection: {
+      ...selection,
+      ...(servers === undefined
+        ? {}
+        : { mcpServers: servers.map(({ name }) => name) }),
+    },
+    toolSelectionRevision: revision,
   };
 };
 

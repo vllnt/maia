@@ -282,9 +282,14 @@ test.describe("the Inbox screen on a test Node", () => {
       detail.getByRole("heading", { level: 2, name: MUST_READ.title }),
     ).toBeFocused();
     await expect(detail).toContainText(/From\s*Fix the flaky panel test/u);
+    const text = detail.getByRole("region", { name: "The text to read" });
     await expect(
-      detail.getByRole("region", { name: "The text to read" }),
-    ).toHaveText(MUST_READ.markdown);
+      text.getByRole("heading", { level: 3, name: "Release notes" }),
+    ).toBeVisible();
+    await expect(text.getByRole("listitem")).toHaveText(
+      "The panel lists must-read texts.",
+    );
+    await expect(text).not.toContainText("# Release notes");
     await expectNoViolations(page);
     await screenshot(page, "inbox-must-read-detail", testInfo.project.name);
 

@@ -1,8 +1,4 @@
 export {
-  type LocalNodeLifecycle,
-  localNodeLifecycleSchema,
-  type LocalNodeOperationErrorCode,
-  localNodeOperationErrorCodeSchema,
   type LocalNodeRequestChannel,
   localNodeRequestChannel,
   type LocalNodeRequestEnvelope,
@@ -11,10 +7,6 @@ export {
   localNodeRequestPayloadSchema,
   type LocalNodeResponseEnvelope,
   localNodeResponseEnvelopeSchema,
-  type LocalNodeShutdownResult,
-  localNodeShutdownResultSchema,
-  type LocalNodeStatusResult,
-  localNodeStatusResultSchema,
   localNodeSuccessEnvelopeSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
@@ -113,3 +105,13 @@ export {
   RECEIPT_LIST_NON_FILTER_METHODS,
   type ReceiptListFilterMethod,
 } from "./receipt-list.js";
+export {
+  type LocalNodeLifecycle,
+  localNodeLifecycleSchema,
+  type LocalNodeOperationErrorCode,
+  localNodeOperationErrorCodeSchema,
+  type LocalNodeShutdownResult,
+  localNodeShutdownResultSchema,
+  type LocalNodeStatusResult,
+  localNodeStatusResultSchema,
+} from "./status.js";

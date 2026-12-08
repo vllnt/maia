@@ -65,6 +65,7 @@ protocol client and Maia Node is the authority.
 | `session-attach`                   | The SDK's Session attach reducer, re-exported unchanged                                                                                                                                                                                |
 | `dictation`                        | Composer dictation state: listening, partial text at the caret, cancel, language                                                                                                                                                       |
 | `id-generator`                     | The `IdGenerator` service and `nextUuid` and `nextCompactId`: request, command and message IDs from Effect `Random`, so a test provides a fixed generator                                                                              |
+| `markdown`                         | The Markdown an agent writes, read as plain data: fenced code, headings, lists, quotes, rules, paragraphs, bold and inline code; raw tags stay text                                                                                    |
 
 - **Deadlines and uncertainty.** Every request gets a unique message ID from
   the package `IdGenerator` (Effect `Random` by default) and a 5.5-second

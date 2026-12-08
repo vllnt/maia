@@ -25,6 +25,7 @@ import {
 import { Meta, Moment } from "../../screens/index.js";
 
 import { useFocusWhen } from "./decision/index.js";
+import { MarkdownText } from "./markdown/index.js";
 import { nameOf, type SessionLabels } from "./session-labels.js";
 
 /** What the Inbox calls a text a Session posted for its person (MUSTREAD-1). */
@@ -79,7 +80,7 @@ export const settleText = (state: CommandState<InboxSettleResult>): string => {
   }
 };
 
-/** The item's Markdown as the Node holds it (`inbox.show`), shown as text, never as HTML. */
+/** The item's Markdown as the Node holds it (`inbox.show`), rendered from parsed blocks, never as HTML. */
 const TextView = ({ shown }: { readonly shown: Loaded<InboxShowResult> }) => {
   if (shown.status === "loading") return <Loading what="text" />;
   if (shown.status !== "ready")
@@ -91,7 +92,7 @@ const TextView = ({ shown }: { readonly shown: Loaded<InboxShowResult> }) => {
     );
   return (
     <section aria-label="The text to read">
-      <pre className="inbox-request inbox-text">{shown.value.markdown}</pre>
+      <MarkdownText markdown={shown.value.markdown ?? ""} />
     </section>
   );
 };

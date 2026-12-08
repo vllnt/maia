@@ -19,7 +19,7 @@ import {
   isRunBusy,
 } from "../chat-tools";
 import { ExecutorIcon } from "../executor-icon";
-import type { ReadAttachedFile } from "../frame";
+import type { HistoryFindReader, ReadAttachedFile } from "../frame";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
 import { SecretAsks } from "../secrets";
@@ -54,6 +54,7 @@ import {
 } from "./composer";
 import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
+import { FindBar, FindButton, useFind } from "./find";
 import { mayTakeFocus, openFocusOf } from "./focus";
 import { GoalBar, type SessionGoal } from "./goal-bar";
 import { Header } from "./header";
@@ -93,7 +94,7 @@ export type ConversationViewProps = {
   readonly chips?: ReactNode;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
-  /** Whether the Session runs, holds under a pause or stopped, with its Pause or Resume, over the composer; absent shows no bar. */
+  /** Lifecycle and goal controls for this Session. */
   readonly control?: ControlBarProps;
   /** The unsent text. The caller owns it, so it can outlive the view. */
   readonly draft: string;
@@ -105,6 +106,7 @@ export type ConversationViewProps = {
   readonly harness?: HarnessTools;
   readonly headerEnd?: ReactNode;
   readonly headerStart?: ReactNode;
+  readonly historyFind?: HistoryFindReader;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
   readonly hrefOf?: (sessionId: string) => string;
   /** Holds a send while the Node saves the Session's next-turn settings. */
@@ -172,10 +174,12 @@ export type ConversationViewProps = {
   readonly readFile?: ReadAttachedFile;
   /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
   readonly refusal?: ComposerRefusal;
+  readonly savingSettings?: boolean;
   /** A message with the draft's text is on its way, so Send waits. */
   readonly sending?: boolean;
   /** What Enter does with a message while a turn runs; queue when absent. */
   readonly sendMode?: SendMode;
+  readonly stopping?: boolean;
   readonly subject: ConversationSubject;
   /** The Projects a new chat could go to. */
   readonly targets?: readonly TargetOption[];
@@ -380,6 +384,15 @@ export const inBackgroundOf = (
         else send(text);
       };
 
+const stoppedControl = ({ control }: ConversationViewProps) =>
+  control?.label === "Stopped" ? control : undefined;
+
+const interrupting = ({ control, stopping }: ConversationViewProps) =>
+  stopping === true || control?.stopping === true;
+
+const usageLimited = ({ subject }: ConversationViewProps) =>
+  subject.usageLimit !== undefined || subject.turn.kind === "paused";
+
 /**
  * What Send does with a line: plain text goes to `onSend`; Maia's command
  * runs or opens its tab; an executor command goes to its preview, and the
@@ -395,14 +408,23 @@ export const sendOf =
   ) =>
   (text: string, mode?: SendMode) => {
     const {
+      control,
       draft,
       harness,
       onCommandSent,
       onDraftChange,
       onOpenPanel,
       onSend,
+      sending,
     } = props;
-    if (props.isSendHeld?.() === true) return;
+    if (
+      props.isSendHeld?.() === true ||
+      sending === true ||
+      interrupting(props) ||
+      control?.resuming === true ||
+      usageLimited(props)
+    )
+      return;
     const outcome = resolveCommand(text, reach, composerListOf(harness));
     if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
       return;
@@ -537,11 +559,17 @@ const useSends = (props: ConversationViewProps, reach: Reach) => {
   return { feedback, inBackground: inBackgroundOf(props, reach, send), send };
 };
 
-const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
-  const { attach, control, draft, harness, mentions } = props;
+const busyOf = (props: ConversationViewProps) => {
+  if (interrupting(props)) return "stopping";
+  if (props.control?.resuming === true) return "resuming";
+  return props.sending === true ? "sending" : undefined;
+};
+
+const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
+  const { attach, draft, harness, mentions } = props;
   const { onDraftChange, onStop } = props;
   const { onTargetChange, onToggleMode, queueActions } = props;
-  const { queued, refusal, sending, sendMode, subject, targets } = props;
+  const { queued, refusal, savingSettings, sendMode, subject, targets } = props;
   const reach = reachOf(props);
   const { feedback, inBackground, send } = useSends(props, reach);
   const line = draft.trim();
@@ -550,55 +578,67 @@ const Foot = ({ onJump, onLeave, ...props }: FootProps) => {
   const holds = holdsFor(harness, outcome, line);
   const waitHint = waitHintOf(harness, outcome, line) ?? feedback?.hint;
   const { pickerAt, setPickerAt } = usePickerOpening(subject);
+  const stopped = stoppedControl(props);
+  const busy = busyOf(props);
+  return (
+    <Composer
+      {...(attach === undefined ? {} : { attach })}
+      {...(busy === undefined ? {} : { busy })}
+      declining={feedback !== undefined}
+      draft={draft}
+      focusOnMount={openFocusOf(subject.kind) === "composer"}
+      {...(list === undefined ? {} : { harness: list })}
+      mentions={mentions}
+      onChord={stepFieldOn(props, setPickerAt)}
+      onDraftChange={onDraftChange}
+      onLeave={onLeave}
+      onSend={send}
+      {...(inBackground === undefined
+        ? {}
+        : { onSendInBackground: inBackground })}
+      {...(stopped === undefined ? {} : { onResume: stopped.onResume })}
+      onStop={onStop}
+      picker={
+        <FootPicker
+          {...props}
+          {...(pickerAt === undefined ? {} : { at: pickerAt })}
+          onAt={setPickerAt}
+        />
+      }
+      {...(queueActions === undefined ? {} : { queueActions })}
+      {...(onToggleMode === undefined ? {} : { onToggleMode })}
+      queued={queued ?? subject.queue}
+      reach={reach}
+      {...(refusal === undefined ? {} : { refusal })}
+      sendBlocked={savingSettings === true || holds}
+      {...(sendMode === undefined ? {} : { sendMode })}
+      target={
+        subject.target === undefined ? undefined : (
+          <TargetChip
+            label={subject.target}
+            onChange={onTargetChange}
+            options={targets}
+            selected={subject.targetId}
+          />
+        )
+      }
+      targetIsNew={subject.kind === "new"}
+      turn={subject.turn}
+      usageLimited={usageLimited(props)}
+      {...(waitHint === undefined ? {} : { waitHint })}
+    />
+  );
+};
+
+const Foot = ({ onJump, ...props }: FootProps) => {
+  const { control, harness } = props;
   const problem = startProblemFor(props);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
       <FootChips {...props} onJump={onJump} />
       {control === undefined ? null : <ControlBar {...control} />}
       {harness === undefined ? null : <CommandConfirm {...harness} />}
-      <Composer
-        {...(attach === undefined ? {} : { attach })}
-        declining={feedback !== undefined}
-        draft={draft}
-        focusOnMount={openFocusOf(subject.kind) === "composer"}
-        {...(list === undefined ? {} : { harness: list })}
-        mentions={mentions}
-        onChord={stepFieldOn(props, setPickerAt)}
-        onDraftChange={onDraftChange}
-        onLeave={onLeave}
-        onSend={send}
-        {...(inBackground === undefined
-          ? {}
-          : { onSendInBackground: inBackground })}
-        onStop={onStop}
-        picker={
-          <FootPicker
-            {...props}
-            {...(pickerAt === undefined ? {} : { at: pickerAt })}
-            onAt={setPickerAt}
-          />
-        }
-        {...(queueActions === undefined ? {} : { queueActions })}
-        {...(onToggleMode === undefined ? {} : { onToggleMode })}
-        queued={queued ?? subject.queue}
-        reach={reach}
-        {...(refusal === undefined ? {} : { refusal })}
-        sending={sending === true || holds}
-        {...(sendMode === undefined ? {} : { sendMode })}
-        target={
-          subject.target === undefined ? undefined : (
-            <TargetChip
-              label={subject.target}
-              onChange={onTargetChange}
-              options={targets}
-              selected={subject.targetId}
-            />
-          )
-        }
-        targetIsNew={subject.kind === "new"}
-        turn={subject.turn}
-        {...(waitHint === undefined ? {} : { waitHint })}
-      />
+      <FootComposer {...props} />
       {problem === undefined ? null : (
         <div className="mt-[var(--shell-composer-gap)]">
           <StartProblem problem={problem} />
@@ -665,6 +705,34 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
   </div>
 );
 
+const EmptyConversation = (props: ConversationViewProps) => {
+  const { hrefOf, onAnswer, onDraftChange, onOpenSession, subject } = props;
+  const reach = reachOf(props);
+  return (
+    <>
+      {subject.read === undefined ? (
+        <EmptyState
+          heading={subject.emptyHeading}
+          hint={reach.command || reach.panel ? COMMAND_HINT : undefined}
+          hrefOf={hrefOf}
+          line={subject.emptyLine}
+          onOpenSession={onOpenSession}
+          onSuggest={onDraftChange}
+          suggestions={subject.suggestions}
+          waiting={subject.waiting}
+        />
+      ) : (
+        // A read that has not answered, failed or met a busy Node never says the conversation has no messages.
+        <NotYetRead subject={subject} />
+      )}
+      {/* A question, a failure or a working turn needs the person even before the first message shows. */}
+      <div className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-chat-pad-x)] empty:hidden">
+        <TurnFooter onAnswer={onAnswer} turn={subject.turn} />
+      </div>
+    </>
+  );
+};
+
 /**
  * One conversation, whoever the person talks to: a Project's manager, a Session shown
  * full page, an Agent's chat or a new Session with no messages. The view
@@ -673,10 +741,10 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
  */
 export const ConversationView = (props: ConversationViewProps) => {
   const { harness, hrefOf, mentions, onAnswer, onArchiveSession } = props;
-  const { onDraftChange } = props;
   const { files, onFork, onOpenFile, onReload, onRetry, readFile } = props;
-  const { onOpenSession, onStopSession, subject } = props;
-  const reach = reachOf(props);
+  const { headerEnd, historyFind, onOpenSession, onStopSession, subject } =
+    props;
+  const find = useFind(historyFind, subject.messages);
   const section = useRef<HTMLElement>(null);
   useOpenFocus(section, subject);
   return (
@@ -687,41 +755,34 @@ export const ConversationView = (props: ConversationViewProps) => {
       // Focusable by script alone: the conversation holds the focus between the rail and the composer.
       tabIndex={-1}
     >
-      <Top {...props} />
+      <Top
+        {...props}
+        headerEnd={
+          <>
+            <FindButton find={find} />
+            {headerEnd}
+          </>
+        }
+      />
+      <FindBar find={find} />
       <ReadNotice onReload={onReload} read={subject.read} />
-      {subject.messages.length === 0 ? (
-        <>
-          {subject.read === undefined ? (
-            <EmptyState
-              heading={subject.emptyHeading}
-              hint={reach.command || reach.panel ? COMMAND_HINT : undefined}
-              hrefOf={hrefOf}
-              line={subject.emptyLine}
-              onOpenSession={onOpenSession}
-              onSuggest={onDraftChange}
-              suggestions={subject.suggestions}
-              waiting={subject.waiting}
-            />
-          ) : (
-            // A read that has not answered, failed or met a busy Node never says the conversation has no messages.
-            <NotYetRead subject={subject} />
-          )}
-          {/* A question, a failure or a working turn needs the person even before the first message shows. */}
-          <div className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-chat-pad-x)] empty:hidden">
-            <TurnFooter onAnswer={onAnswer} turn={subject.turn} />
-          </div>
-        </>
+      {find.messages.length === 0 ? (
+        <EmptyConversation {...props} />
       ) : (
         <Transcript
           cards={subject.kind === "project"}
           commandNames={runnableNamesOf(harness?.list)}
           files={files}
+          findHit={find.hit}
+          findQuery={find.query}
           hrefOf={hrefOf}
+          key={find.older ? "history-window" : "live-history"}
           mentions={mentions}
-          messages={subject.messages}
+          messages={find.messages}
           onAnswer={onAnswer}
           onArchive={onArchiveSession}
           onFork={onFork}
+          onJumpLatest={find.older ? find.close : undefined}
           onOpenFile={onOpenFile}
           onOpenSession={onOpenSession}
           onRetry={onRetry}

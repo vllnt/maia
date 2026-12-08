@@ -1,7 +1,9 @@
 import {
+  ADOPTION_REFUSED_ERROR_CODE,
   MAX_AGENT_PAGE_SIZE,
   MAX_DISCOVERY_PAGE_SIZE,
   MAX_DISCOVERY_WINDOW_DAYS,
+  MIN_ROUTINE_INTERVAL_MINUTES,
   remoteNodeRegisterPreviewParametersSchema,
   type Routine,
   routineCreatePreviewParametersSchema,
@@ -14,6 +16,7 @@ import { classify, listLive, readyOf } from "../routine/portable/index.js";
 import type { MigrationFile } from "./format.js";
 import {
   ask,
+  type Clamp,
   CREATE,
   type Decision,
   held,
@@ -124,6 +127,7 @@ type LiveAgent = {
     readonly harness: string;
     readonly homeSessionId?: string;
     readonly instruction: string;
+    readonly model?: string;
     readonly name: string;
   };
   readonly state: string;
@@ -223,13 +227,14 @@ type AgentPlans = Readonly<
   Record<"projects" | "sessions", readonly PlanItem[]>
 >;
 
-/** Whether a live Agent is the persona: its definition, effort, home Session and that Session's goal. */
+/** Whether a live Agent is the persona: its definition, effort, model, home Session and that Session's goal. */
 const sameAgent =
   (persona: Persona, homeId: string | undefined, goals: Goals) =>
   ({ spec }: LiveAgent): boolean =>
     spec.instruction === persona.instructions &&
     spec.harness === persona.executor &&
     spec.effort === persona.effort &&
+    spec.model === persona.model &&
     spec.homeSessionId === homeId &&
     (persona.goal === undefined ||
       (homeId !== undefined && goals.get(homeId)?.text === persona.goal));
@@ -272,7 +277,7 @@ const agentDecision =
     return same.length === 0
       ? CREATE
       : unmatched(
-          "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
         );
   };
 
@@ -285,7 +290,7 @@ const blockedBy =
 
 /**
  * Agents, without their memory: an active Agent of the same name,
- * instruction, executor, effort and home Session in the Project, whose home
+ * instruction, executor, effort, model and home Session in the Project, whose home
  * Session holds the agent's goal, is the same Agent. A receipt counts while
  * its Agent is active in a Project the plan read; a change of any of them is
  * drift.
@@ -395,27 +400,53 @@ const defined = <T extends Record<string, string | undefined>>(value: T) =>
 const targetSourceOf = ({ session: target }: Item<"routines">) =>
   target !== undefined && "sourceId" in target ? target.sourceId : undefined;
 
+/** How an import changes a routine's schedule: an interval shorter than the Node takes rises to the shortest it takes. */
+export const clampOf = ({
+  schedule,
+}: Pick<Item<"routines">, "schedule">): Clamp | undefined =>
+  "everyMinutes" in schedule &&
+  schedule.everyMinutes < MIN_ROUTINE_INTERVAL_MINUTES
+    ? {
+        everyMinutes: {
+          from: schedule.everyMinutes,
+          to: MIN_ROUTINE_INTERVAL_MINUTES,
+        },
+      }
+    : undefined;
+
+/** The schedule an import sends: the file's, with an interval shorter than the Node takes clamped to the shortest it takes. */
+export const scheduleOf = (
+  routine: Pick<Item<"routines">, "schedule">,
+): Item<"routines">["schedule"] => {
+  const clamp = clampOf(routine);
+  return clamp === undefined
+    ? routine.schedule
+    : { ...routine.schedule, everyMinutes: clamp.everyMinutes.to };
+};
+
 /**
  * The routine as the Node's create input, the shape `routine import` maps a
- * file onto. An import creates every routine paused, so none fires before a
- * person resumes it.
+ * file onto, with its schedule as `scheduleOf` clamps it. An import creates
+ * every routine paused, so none fires before a person resumes it.
  */
 export const inputOf = (
-  { executor, name, prompt, schedule }: Item<"routines">,
+  routine: Item<"routines">,
   commandId: string,
   { agentId, projectId, sessionId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,
-    name,
+    name: routine.name,
     paused: true,
-    schedule,
+    schedule: scheduleOf(routine),
     template: {
-      ...(agentId === undefined && sessionId === undefined ? { executor } : {}),
+      ...(agentId === undefined && sessionId === undefined
+        ? { executor: routine.executor }
+        : {}),
       ...defined({ agentId, sessionId }),
       ...(sessionId === undefined ? {} : { mode: "continue" }),
       projectId,
-      prompt,
+      prompt: routine.prompt,
     },
   });
 
@@ -464,6 +495,28 @@ const pausedIn = (lives: ReadonlyMap<string, readonly Routine[]>) => {
       : item;
 };
 
+/** A routine whose interval the import clamps, marked with the clamp, whatever the plan decides for it. */
+const clampedIn =
+  (routines: Items<"routines">) =>
+  (item: PlanItem): PlanItem => {
+    const routine = routines.find(({ sourceId }) => sourceId === item.sourceId);
+    const clamped = routine === undefined ? undefined : clampOf(routine);
+    return clamped === undefined ? item : { ...item, clamped };
+  };
+
+/** A planned routine as it stands on the Node: listed, paused and clamped. */
+const standingIn = (
+  lives: ReadonlyMap<string, readonly Routine[]>,
+  routines: Items<"routines">,
+) => {
+  const [listed, paused, clamped] = [
+    listedIn(idsOf(lives)),
+    pausedIn(lives),
+    clampedIn(routines),
+  ];
+  return (item: PlanItem): PlanItem => clamped(paused(listed(item)));
+};
+
 /**
  * Routines, by the classification `routine import` uses: a live routine of
  * the same name and definition is the same routine. A receipt counts while
@@ -494,13 +547,15 @@ export const planRoutines = (
           ],
           routineDecision(context, plans, lives),
         ),
-        (items) => items.map(listedIn(idsOf(lives))).map(pausedIn(lives)),
+        (items) => items.map(standingIn(lives, routines)),
       ),
   );
 
 type Native = {
   readonly adoptedSessionId?: string;
   readonly executor: string;
+  readonly liveness: string;
+  readonly livenessEvidence: string;
   readonly nativeId: string;
 };
 
@@ -514,9 +569,17 @@ const INCOMPLETE = unmatched(
   "The Node did not list every native session, so the plan cannot place this one: plan again.",
 );
 
-/** A native session against the Node's own listing: adopted, there to adopt, or not there. */
+/** A native session still running elsewhere, which an adoption refuses. */
+const running = ({ livenessEvidence }: Native): Decision => ({
+  action: "refuse",
+  code: ADOPTION_REFUSED_ERROR_CODE,
+  fix: "End it in the app that runs it, then plan again.",
+  reason: `The session is running (${livenessEvidence}).`,
+});
+
+/** A native session against the Node's own listing: adopted, running, there to adopt, or not there. */
 const nativeDecision = (
-  pointer: Omit<Native, "adoptedSessionId">,
+  pointer: Pick<Native, "executor" | "nativeId">,
   { complete, listed }: Listing,
 ): Decision => {
   const match = listed.find(
@@ -525,6 +588,7 @@ const nativeDecision = (
   );
   if (match?.adoptedSessionId !== undefined)
     return held(match.adoptedSessionId, "native-id");
+  if (match?.liveness === "live") return running(match);
   if (match !== undefined) return CREATE;
   return complete
     ? unmatched(

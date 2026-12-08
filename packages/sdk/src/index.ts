@@ -316,6 +316,9 @@ export {
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchParametersSchema,
+  type SessionHistorySearchResult,
   type SessionWriter,
 } from "./discovery/index.js";
 export {
@@ -1053,6 +1056,24 @@ export {
   type TeamWorkspaceClient,
 } from "./team-workspace/index.js";
 export {
+  type Trigger,
+  type TriggerCancelParameters,
+  triggerCancelParametersSchema,
+  type TriggerCancelResult,
+  type TriggerClient,
+  type TriggerCreateParameters,
+  triggerCreateParametersSchema,
+  type TriggerCreateResult,
+  type TriggerFire,
+  type TriggerListParameters,
+  triggerListParametersSchema,
+  type TriggerListResult,
+  type TriggerShowParameters,
+  triggerShowParametersSchema,
+  type TriggerShowResult,
+  type TriggerState,
+} from "./trigger/index.js";
+export {
   makeWebhooksClient,
   MAX_WEBHOOK_PAGE_SIZE,
   MAX_WEBHOOKS,
@@ -1310,6 +1331,10 @@ export type {
   SessionStopParameters,
   SessionStopResult,
   SessionStreamRecord,
+  SessionToolsSetConfirmParameters,
+  SessionToolsSetConfirmResult,
+  SessionToolsSetPreviewParameters,
+  SessionToolsSetPreviewResult,
   SessionTurnStatus,
   SessionUsageLimit,
   SessionUsageLimitSetParameters,
@@ -1777,6 +1802,10 @@ export {
   workspaceShowResultSchema,
   workspaceSystemPromptInputSchema,
   workspaceSystemPromptMemberSchema,
+} from "@maiaos/protocol";
+export {
+  sessionToolsSetConfirmParametersSchema,
+  sessionToolsSetPreviewParametersSchema,
 } from "@maiaos/protocol";
 export type {
   ExecutionCommandOperation,

@@ -26,10 +26,7 @@ import type { ProcessResourceManagerService } from "../../runtime/process/resour
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
-import {
-  MAIA_WORKER_SKILL,
-  workerSkillInjected,
-} from "../../worker-skill/index.js";
+import { workerSkillInjected } from "../../worker-skill/index.js";
 import {
   type ActivationPreparation,
   type ConversationAttachment,
@@ -40,7 +37,6 @@ import {
   type ConversationWakeSink,
   declineFeedbackMessage,
   type ExecutorSessionActivationInput,
-  injectsWorkerSkill,
   type SessionConversation,
   type TurnSignalSink,
   type WorkerApprovalAsk,
@@ -79,6 +75,7 @@ import {
 } from "./session-channel.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
+  CODEX_WORKER_SKILL_INSTRUCTIONS,
   codexAdmittedMcpServers,
   codexHostApprovalPolicy,
   codexHostLaunch,
@@ -410,6 +407,7 @@ const settleFromCompletion = (
   if (completion.status === "completed") {
     const tokenUsage = state.usage.settlement();
     return Effect.succeed({
+      ...(state.model === undefined ? {} : { model: state.model }),
       responseText: state.lastText,
       ...(tokenUsage === undefined ? {} : { tokenUsage }),
     });
@@ -1297,9 +1295,8 @@ const workerInstructions = (
   input: OpenInput,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
-    injectsWorkerSkill(input.activation) &&
     workerSkillInjected(input.preparation?.skills ?? [])
-      ? `# Skill: ${MAIA_WORKER_SKILL.name}\n\n${MAIA_WORKER_SKILL.instructions}`
+      ? CODEX_WORKER_SKILL_INSTRUCTIONS
       : undefined,
     codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,

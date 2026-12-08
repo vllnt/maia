@@ -125,6 +125,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "source-control",
       "mcp-servers",
       "editor",
+      "trigger",
     ],
   );
   assert.equal(MAIA_FEATURE_REGISTRY[0], VOICE_FEATURE);
@@ -178,6 +179,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "session.fork.confirm",
       "session.switch.confirm",
       "session.setup.confirm",
+      "session.tools.set.confirm",
       "turn.send",
       "turn.steer.confirm",
       "turn.queue.edit",
@@ -466,6 +468,7 @@ const UNION_PARAMETER_METHODS = [
   "interaction.create",
   "runtime.probe",
   "terminal.create",
+  "trigger.create",
   "voice.orchestrator.context.show",
   "workspace.execution.configure",
 ];
@@ -685,6 +688,8 @@ test("pins the exact set of methods the private-network listener never serves", 
       "routine.trigger.create.confirm",
       "secret.set.confirm",
       "secret.set.preview",
+      "session.tools.set.confirm",
+      "session.tools.set.preview",
     ],
   );
 });
@@ -978,6 +983,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "session.fork.preview",
       "session.git.status",
       "session.history.read",
+      "session.history.search",
       "session.list",
       "session.observe",
       "session.pause.confirm",
@@ -1020,6 +1026,10 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "terminal.session.resize",
       "terminal.session.signal",
       "terminal.show",
+      "trigger.cancel",
+      "trigger.create",
+      "trigger.list",
+      "trigger.show",
       "turn.attachment.policy",
       "turn.attachment.read",
       "turn.cancel",

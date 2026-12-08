@@ -1,4 +1,4 @@
-export { readSessionHistory } from "./history-read.js";
+export { readSessionHistory, searchSessionHistory } from "./history-read.js";
 export {
   type DiscoveryServices,
   type NativeExecutor,

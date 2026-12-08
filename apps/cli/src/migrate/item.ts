@@ -3,6 +3,10 @@ import { createHash } from "node:crypto";
 import type {
   AgentsListParameters,
   AgentsListResult,
+  ConnectionListParameters,
+  ConnectionListResult,
+  ConnectionModelsListParameters,
+  ConnectionModelsListResult,
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
   GoalShowParameters,
@@ -39,6 +43,12 @@ export type PlanContext = OutputContext & {
     readonly listAgents?: (
       input: AgentsListParameters,
     ) => CliNodeEffect<AgentsListResult>;
+    readonly listConnectionModels?: (
+      input: ConnectionModelsListParameters,
+    ) => CliNodeEffect<ConnectionModelsListResult>;
+    readonly listConnections?: (
+      input: ConnectionListParameters,
+    ) => CliNodeEffect<ConnectionListResult>;
     readonly listDiscoveredSessions?: (
       input: DiscoverySessionsListParameters,
     ) => CliNodeEffect<DiscoverySessionsListResult>;
@@ -100,9 +110,21 @@ export type Decision =
       readonly unmatched?: true;
     };
 
-/** One item of a plan. An apply uses the same command ID, so its receipt marks the item as applied. */
+/** An interval shorter than the Node takes, raised to the shortest it takes: the minutes the file gives and the minutes the import uses. */
+export type Clamp = {
+  readonly everyMinutes: { readonly from: number; readonly to: number };
+};
+
+/**
+ * One item of a plan. An apply uses the same command ID, so its receipt
+ * marks the item as applied. `clamped`: the import raises a routine's
+ * interval to the shortest the Node takes. `connectionId`: the Connection that serves
+ * the model an agent names, which an apply binds the Agent to.
+ */
 export type PlanItem = Decision & {
+  readonly clamped?: Clamp;
   readonly commandId?: string;
+  readonly connectionId?: string;
   readonly contentHash: string;
   readonly sourceId: string;
 };

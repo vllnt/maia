@@ -127,12 +127,13 @@ const readParts = (session: SessionShowResult["session"]) =>
     const now = yield* Clock.currentTimeMillis;
     const diff = Result.getOrUndefined(parts.diff);
     const git = Result.getOrUndefined(parts.git);
+    const { mcpServers, tools, worktree } = session;
     const others = {
       children: Result.getOrUndefined(parts.children),
       now,
       placement: Result.getOrUndefined(parts.placement),
+      toolSet: { mcpServers, tools },
     };
-    const { worktree } = session;
     // Apply a confirmed removal even while another part needs to retry.
     if (
       worktree?.state === "removed" ||

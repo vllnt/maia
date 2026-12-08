@@ -533,6 +533,9 @@ const parseTurnShowArguments = (
 type TurnTerminalProjection = {
   readonly failure?: FailureDetail;
   readonly failureReason?: string;
+  readonly harness?: string;
+  readonly model?: string;
+  readonly reportedCostUsd?: number;
   readonly responseBytes?: number;
   readonly tokenUsage?: TurnTokenUsage;
 };
@@ -542,6 +545,11 @@ const turnTerminalProjection = (
 ): TurnTerminalProjection => {
   if (turn.state === "completed") {
     return {
+      ...(turn.harness === undefined ? {} : { harness: turn.harness }),
+      ...(turn.model === undefined ? {} : { model: turn.model }),
+      ...(turn.reportedCostUsd === undefined
+        ? {}
+        : { reportedCostUsd: turn.reportedCostUsd }),
       responseBytes: utf8.encode(turn.responseText).byteLength,
       ...(turn.tokenUsage === undefined ? {} : { tokenUsage: turn.tokenUsage }),
     };

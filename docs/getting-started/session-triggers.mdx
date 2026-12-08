@@ -1,0 +1,83 @@
+---
+title: Make a Session wait on a trigger
+description: Arm a trigger that fires when another Session finishes a turn or asks a question, or at a time, and read the waiting status it gives a Session.
+---
+
+Status: Source candidate. The Node and the SDK carry triggers: the
+operations, their receipts and events, the fire path and the `waiting`
+status are built and tested. The fire is recorded but not yet delivered
+into the Session's executor, and no CLI command, agent tool or screen
+arms a trigger yet. Those come next.
+
+A trigger makes one Session wait on an event. When the event happens, the
+trigger fires once for it, and the Node records the fire for that Session.
+While a Session holds at least one armed trigger and runs no turn, its
+status is `waiting`.
+
+## Sources
+
+Each trigger names one source and the topics it waits for. The Node knows
+a fixed set of sources:
+
+- `session`: another Session of the same Project. Topic `turn.settled`
+  fires when that Session's turn ends, whatever its result. Topic
+  `question` fires when that Session asks a person a question.
+- `time`: the clock. Give either `at`, one instant, or `everyMinutes`,
+  from 5 to 10080, for a repeating trigger. Its topic is `due`.
+
+A Session cannot watch itself, a Session of another Project, or an
+archived Session: the Node refuses those with `trigger_target_refused`.
+
+## Operations
+
+| Operation        | What it does                                                       |
+| ---------------- | ------------------------------------------------------------------ |
+| `trigger.create` | Arms a trigger on a Session. Returns the trigger and a receipt.    |
+| `trigger.list`   | Lists triggers of one Session or one Project, newest first.        |
+| `trigger.show`   | Shows one trigger and its last 20 fires.                           |
+| `trigger.cancel` | Cancels up to 16 armed triggers of one Session. Returns a receipt. |
+
+The SDK names them `createTrigger`, `listTriggers`, `showTrigger` and
+`cancelTriggers`. A create or a cancel takes a `commandId`: a retry with the
+same id returns the first result and arms nothing twice. Each change emits
+an event: `trigger.created`, `trigger.fired`, `trigger.expired` or
+`trigger.cancelled`.
+
+Until Session tools for triggers arrive, only the Node's operator, a
+person, arms and cancels triggers. A Session's own credential is refused
+with `authentication_failed`.
+
+## Limits
+
+Every trigger ends. A trigger fires once unless you ask it to repeat, and
+it expires after 24 hours unless you set `expiresInMinutes`, up to 7 days.
+
+| Limit                             | Value                      |
+| --------------------------------- | -------------------------- |
+| Armed triggers per Session        | 16                         |
+| Armed `time` triggers per Session | 4                          |
+| Armed triggers per Project        | 64                         |
+| Fires of a repeating trigger      | 20 by default, at most 100 |
+| Note                              | 200 characters             |
+
+A create over a limit is refused with `trigger_limit_reached`. A `time`
+instant after the trigger's expiry, or beyond 7 days, is refused with
+`frame_invalid`.
+
+## Fires are exact
+
+The Node keys every fire by its trigger and the event: the watched turn,
+the question, or the time slot. An event the Node sees twice, after a
+retry or a restart, fires nothing more. A Node that was stopped catches up
+when it starts: a one-shot `time` trigger that came due fires once, and a
+repeating one fires once for the latest slot it missed, not once per slot,
+then waits for its next slot.
+
+A trigger that ended stays readable with its fires for 7 days, then the
+Node removes it.
+
+A parent that opted in to its children's wakes holds a default trigger on
+each child, and a Session holds one on each pull request it watches (see
+[pull requests](./pull-requests.mdx#what-wakes-the-session)). Those
+triggers belong to the Node: they never count toward a limit, and
+`trigger.list` does not show them.

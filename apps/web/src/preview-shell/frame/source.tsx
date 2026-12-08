@@ -6,7 +6,55 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { AttentionItem, PreviewData, SendMode, SettingsChange } from "..";
+import type {
+  AttentionItem,
+  ConversationMessage,
+  PreviewData,
+  SendMode,
+  SettingsChange,
+} from "..";
+
+/** One occurrence the Node found: its message, its offset there and its excerpt. */
+export type HistoryMatch = {
+  readonly after: string;
+  readonly before: string;
+  readonly match: string;
+  readonly messageIndex: number;
+  readonly start: number;
+};
+
+/** A page of occurrences, `offset` of them before it, out of `total`. */
+export type HistoryMatchPage = {
+  readonly matches: readonly HistoryMatch[];
+  readonly offset: number;
+  readonly total: number;
+};
+
+/** What the find bar shows of one read: loading, failed, or its value. */
+export type FindLoaded<TValue> =
+  | { readonly fault: string; readonly status: "failed" }
+  | {
+      readonly refreshFault?: string;
+      readonly status: "ready";
+      readonly value: TValue;
+    }
+  | { readonly status: "loading" };
+
+/** One read the find bar subscribes to with `useSyncExternalStore`. */
+export type FindRead<TValue> = {
+  readonly current: () => FindLoaded<TValue>;
+  readonly refresh: () => void;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+export type HistoryFindReader = {
+  readonly around: (offset: number) => FindRead<readonly ConversationMessage[]>;
+  readonly search: (
+    query: string,
+    offset: number,
+  ) => FindRead<HistoryMatchPage>;
+  readonly sessionId: string;
+};
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
@@ -188,6 +236,7 @@ export type SessionControl = {
   /** Absent for a Session with no open goal: it has no Pause. */
   readonly goal?: "active" | "blocked" | "paused";
   readonly stopped: boolean;
+  readonly stopping?: true;
 };
 
 /** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
@@ -229,6 +278,23 @@ export type EditorPort = {
   ) => void;
 };
 
+/** A resume reports the Session revision the Node saw or accepted. */
+export type ResumeOutcome =
+  | Extract<WriteOutcome, { readonly status: "failed" }>
+  | { readonly revision: string; readonly status: "done" };
+
+/** The Session snapshot the composer uses for sending. */
+export type ControlSnapshot = {
+  /**
+   * The open goal's state as the page's Session list holds it. A goal moves
+   * without the Session's revision, so its change reads the bar again.
+   */
+  readonly goal?: SessionControl["goal"];
+  readonly revision: string;
+  readonly sessionId: string;
+  readonly starting: boolean;
+};
+
 /** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
   readonly pause: (
@@ -242,15 +308,14 @@ export type ControlPort = {
   ) => void;
   readonly resume: (
     route: Route,
-    onOutcome: (outcome: WriteOutcome) => void,
+    onOutcome: (outcome: ResumeOutcome) => void,
   ) => void;
   /** Starts a Session whose runtime failed again; its goal keeps its state. */
   readonly retry: (
     route: Route,
     onOutcome: (outcome: WriteOutcome) => void,
   ) => void;
-  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
-  readonly stampOf: (route: Route) => string | undefined;
+  readonly snapshotOf: (route: Route) => ControlSnapshot | undefined;
 };
 
 /**
@@ -332,6 +397,8 @@ export type ShellSource = {
   readonly dataOf: (workspaceId?: string) => PreviewData;
   /** Lists the editors on the Node's machine and opens a Session's worktree in one; absent where the page cannot. */
   readonly editor?: EditorPort;
+  /** Finds text and loads match context for the Session shown by this source. */
+  readonly historyFind?: HistoryFindReader;
   /**
    * The Node's Inbox item commands, each at the revision the page read:
    * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
@@ -431,9 +498,10 @@ export type ShellSource = {
   };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
-  /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
+  /** Stops the turn the conversation showed; a later turn keeps running. */
   readonly stop: (
     route: Route,
+    turnId: string,
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
   /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */

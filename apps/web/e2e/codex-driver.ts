@@ -88,7 +88,8 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
  * - `Wait: <words>` keeps its command running for 20 seconds before it
  *   ends, so a page can show a Session at work.
  * - `Hold: <words>` keeps the turn running until a steer ends it, which
- *   it answers "Steered: <steer's words>", or an interrupt.
+ *   it answers "Steered: <steer's words>", or an interrupt. A goal context
+ *   update joins the held turn and leaves it running.
  * - `Call: <tool> <JSON arguments>` calls one of Maia's worker tools, as
  *   a model would: through the `maia_worker` MCP server the Node names in
  *   the stand-in's `-c` overrides, with the Session's own credential. It
@@ -356,8 +357,8 @@ const take = (message) => {
   const heldTurn = message.params?.expectedTurnId ?? message.params?.turnId;
   if ((message.method === "turn/steer" || message.method === "turn/interrupt") && held.has(heldTurn)) {
     const threadId = held.get(heldTurn);
-    held.delete(heldTurn);
     if (message.method === "turn/interrupt") {
+      held.delete(heldTurn);
       send({ id: message.id, result: {} });
       send({ method: "turn/completed", params: { threadId, turn: { id: heldTurn, status: "interrupted" } } });
       return;
@@ -365,6 +366,8 @@ const take = (message) => {
     const words = wordsOf(message.params);
     send({ id: message.id, result: { turnId: heldTurn } });
     item(threadId, heldTurn, { content: [{ text: words, type: "text" }], id: nextId("item"), type: "userMessage" });
+    if (words.startsWith("<maia-goal ")) return;
+    held.delete(heldTurn);
     reply(threadId, heldTurn, "Steered: " + words);
     return;
   }

@@ -62,6 +62,7 @@ export const seedTestAgent = (
 type TestAgentSession = {
   readonly agentId: string;
   readonly archivedAt?: string;
+  readonly hostAuthority?: boolean;
   readonly sessionId: string;
   readonly state?: "failed" | "idle" | "running" | "stopped";
 };
@@ -73,21 +74,23 @@ type TestAgentSession = {
  */
 export const seedTestAgentSession = (
   database: DatabaseSync,
-  { agentId, archivedAt, sessionId, state = "running" }: TestAgentSession,
+  session: TestAgentSession,
 ): void => {
+  const { agentId, archivedAt, hostAuthority, sessionId, state } = session;
   database.exec("PRAGMA foreign_keys = OFF");
   database
     .prepare(
       `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
-         profile, state, revision, archived_at, created_at, updated_at)
-       VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', ?, 1, NULLIF(?, ''), ?, ?)`,
+         profile, state, revision, archived_at, created_at, updated_at, host_authority)
+       VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', ?, 1, NULLIF(?, ''), ?, ?, ?)`,
     )
     .run(
       sessionId,
-      state,
+      state ?? "running",
       archivedAt ?? "",
       sessionTestRecordedAt,
       sessionTestRecordedAt,
+      hostAuthority ? 1 : 0,
     );
   database
     .prepare(

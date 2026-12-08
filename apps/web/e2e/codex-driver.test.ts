@@ -262,6 +262,32 @@ describe("the Codex stand-in", () => {
     expect(settled[0]).toContain('"status":"completed"');
   });
 
+  it("keeps a held turn open through a goal context update until interrupted", () => {
+    const goal =
+      '<maia-goal revision="1" version="1">\nKeep the tree tidy\n</maia-goal>\n\nThis changed while the turn runs and replaces what the turn started with.';
+    const lines = exchange([
+      start(1, "Hold: long task"),
+      {
+        id: 2,
+        method: "turn/steer",
+        params: {
+          expectedTurnId: "turn_0001",
+          input: text(goal),
+          threadId: "t",
+        },
+      },
+      {
+        id: 3,
+        method: "turn/interrupt",
+        params: { threadId: "t", turnId: "turn_0001" },
+      },
+    ]);
+    expect(lines).toContain('{"id":2,"result":{"turnId":"turn_0001"}}');
+    const settled = lines.filter((line) => line.includes('"turn/completed"'));
+    expect(settled).toHaveLength(1);
+    expect(settled[0]).toContain('"status":"interrupted"');
+  });
+
   it("refuses a steer when no turn is held", () => {
     expect(
       exchange([

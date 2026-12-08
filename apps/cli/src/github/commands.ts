@@ -181,6 +181,24 @@ export const runPrStatus = (
     return write(context)(yield* status(readPrStatus(tokens)));
   });
 
+/** What `pr watch` says of a host-authority Session: the Node refuses each wake, since a person alone prompts it. */
+const hostSessionWakeNote = (sessionId: string): string =>
+  `Note: Session ${sessionId} has host authority, which only a person prompts. The Node records each wake of this pull request as refused, and 'maia pr status' counts it as skipped.\n`;
+
+/**
+ * Says, after a watch turned on, that the Node will refuse the Session's
+ * wakes when it has host authority. The watch stands either way; a Session the
+ * CLI cannot read gets no note.
+ */
+const noteHostSession = (context: CommandContext, sessionId: string) =>
+  Effect.gen(function* () {
+    const show = context.dependencies.showWatchedSession;
+    if (show === undefined || context.json) return;
+    const shown = yield* show(sessionId);
+    if (shown.ok && shown.value.session.containment === "none")
+      context.io.stderr(hostSessionWakeNote(sessionId));
+  });
+
 /** `maia pr watch <link-id> --expected-revision <revision> [--author <login>...] [--off]`. */
 export const runPrWatch = (
   tokens: readonly string[],
@@ -189,5 +207,13 @@ export const runPrWatch = (
   Effect.gen(function* () {
     const watch = context.dependencies.watchPullRequest;
     if (watch === undefined) return yield* unavailable();
-    return write(context)(yield* watch(yield* readPrWatch(tokens)));
+    const result = yield* watch(yield* readPrWatch(tokens));
+    const code = write(context)(result);
+    if (
+      result.ok &&
+      result.value.method === "pr.watch" &&
+      result.value.link.watching
+    )
+      yield* noteHostSession(context, result.value.link.sessionId);
+    return code;
   });

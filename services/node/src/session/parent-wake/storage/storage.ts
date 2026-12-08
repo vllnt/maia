@@ -2,12 +2,15 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { recordSessionTriggerFires } from "../../../trigger/storage/index.js";
+
 import {
-  activeChildSubscriptions,
-  type ChildSubscription,
+  armedDefaultTriggers,
+  type ChildDefaultTrigger,
   type ChildWakeTopic,
-  ensureDefaultSubscription,
-} from "./subscriptions.js";
+  defaultFireSql,
+  ensureDefaultTrigger,
+} from "./default-triggers.js";
 
 /** How a child's turn ended; each one wakes an opted-in parent. */
 export type ChildTurnSettledState =
@@ -57,20 +60,22 @@ const waitingRowSchema = Schema.Struct({
 });
 const decodeWaitingRow = Schema.decodeUnknownSync(waitingRowSchema);
 
+/** A wake's child fields, kept in its fire's `detail_json`. */
+const childSql = (alias: string, field: string): string =>
+  `json_extract(${alias}.detail_json, '$.${field}')`;
+
 const WAITING_SQL = `SELECT COUNT(*) AS waiting,
-    COALESCE(SUM(w.target_type = 'session' AND w.target_id = ?), 0) AS sameChild
-  FROM subscription_wakes w
+    COALESCE(SUM(${childSql("w", "childSessionId")} = ?), 0) AS sameChild
+  FROM trigger_fires w
   LEFT JOIN session_turns t ON t.turn_id = w.wake_turn_id
-  WHERE w.parent_session_id = ?
+  WHERE w.session_id = ? AND ${defaultFireSql("w")}
     AND (w.outcome = 'pending' OR (w.outcome = 'delivered' AND t.state = 'queued'))`;
 
-const INSERT_SQL = `INSERT INTO subscription_wakes(
-    wake_key, subscription_id, target_type, target_id, topic, reason,
-    child_turn_id, approval_id, child_session_id, child_node, child_detail,
-    parent_session_id, turn_state, outcome, created_at, updated_at
-  ) VALUES (?, ?, 'session', ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?,
-    NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, ?, ?)
-  ON CONFLICT(wake_key) DO NOTHING`;
+const INSERT_SQL = `INSERT INTO trigger_fires(trigger_id, event_key,
+    session_id, topic, detail_json, occurred_at, outcome, created_at,
+    updated_at
+  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT DO NOTHING`;
 
 /** How a new event of a child stands against what already waits on its subscriber. */
 const waitingOutcome = (
@@ -92,7 +97,7 @@ const topicOf = (event: ChildWakeEvent): ChildWakeTopic =>
   event.reason === "turn" ? "turn.settled" : event.reason;
 
 /**
- * Records the wake a child's event owes each subscription on that child, in
+ * Records the wake a child's event owes each trigger on that child, in
  * the transaction that records the event: nothing when the child has no
  * parent on this Node that opted in; `coalesced` when a wake of the same
  * child already waits on the subscriber, which reads the child's current
@@ -142,46 +147,65 @@ type SubscribedWakeInput = RemoteChildWakeEvent & {
   readonly recordedAt: string;
 };
 
-/** Records one wake per active subscription on the child that names the event's topic, after making sure the parent's default one exists. */
+/** What a fire of a child's event keeps of it: the child, the turn or request, how the turn ended, and the other Node that holds the child. */
+const detailOf = (input: SubscribedWakeInput): string =>
+  JSON.stringify({
+    approvalId: input.reason === "turn" ? undefined : input.approvalId,
+    childDetail: input.childDetail,
+    childNode: input.childNode,
+    childSessionId: input.childSessionId,
+    childTurnId: input.reason === "turn" ? input.childTurnId : undefined,
+    reason: input.reason,
+    turnState: input.reason === "turn" ? input.state : undefined,
+  });
+
+/**
+ * Records the fires a child's event owes: one per armed default trigger on
+ * the child that names its topic, after making sure the parent's default
+ * one exists; then, for a child on this Node, the fires of the triggers a
+ * person or an agent armed on it.
+ */
 const recordSubscribedWakes = (
   database: DatabaseSync,
   input: SubscribedWakeInput,
 ): void => {
-  if (!ensureDefaultSubscription(database, input)) return;
   const topic = topicOf(input);
-  activeChildSubscriptions(database, {
-    childSessionId: input.childSessionId,
-    topic,
-  }).forEach((subscription) => {
-    recordSubscriptionWake(database, { ...input, subscription, topic });
-  });
+  if (ensureDefaultTrigger(database, input))
+    armedDefaultTriggers(database, {
+      childSessionId: input.childSessionId,
+      topic,
+    }).forEach((trigger) => {
+      recordDefaultWake(database, { ...input, topic, trigger });
+    });
+  if (input.childNode === undefined)
+    recordSessionTriggerFires(database, {
+      detailJson: detailOf(input),
+      eventKey: keyOf(input),
+      recordedAt: input.recordedAt,
+      targetSessionId: input.childSessionId,
+      topic,
+    });
 };
 
-/** One subscription's wake row for a child's event, with the outcome its subscriber's waiting wakes give it. */
-const recordSubscriptionWake = (
+/** One default trigger's fire for a child's event, with the outcome its parent's waiting wakes give it. */
+const recordDefaultWake = (
   database: DatabaseSync,
   input: SubscribedWakeInput & {
-    readonly subscription: ChildSubscription;
     readonly topic: ChildWakeTopic;
+    readonly trigger: ChildDefaultTrigger;
   },
 ): void => {
-  const { subscriberSessionId, subscriptionId } = input.subscription;
+  const { sessionId, triggerId } = input.trigger;
   database
     .prepare(INSERT_SQL)
     .run(
+      triggerId,
       keyOf(input),
-      subscriptionId,
-      input.childSessionId,
+      sessionId,
       input.topic,
-      input.reason,
-      input.reason === "turn" ? input.childTurnId : "",
-      input.reason === "turn" ? "" : input.approvalId,
-      input.childSessionId,
-      input.childNode ?? "",
-      input.childDetail ?? "",
-      subscriberSessionId,
-      input.reason === "turn" ? input.state : "",
-      waitingOutcome(database, input.childSessionId, subscriberSessionId),
+      detailOf(input),
+      input.recordedAt,
+      waitingOutcome(database, input.childSessionId, sessionId),
       input.recordedAt,
       input.recordedAt,
     );
@@ -258,12 +282,13 @@ export const assignChildWakeBatches = (database: DatabaseSync): void => {
   const firsts = new Map<string, string>();
   database
     .prepare(
-      `SELECT parent_session_id AS parentSessionId, wake_key AS wakeKey
-      FROM subscription_wakes
-      WHERE outcome = 'pending' AND batch_key IS NULL
-        AND parent_session_id NOT IN (
-          SELECT parent_session_id FROM subscription_wakes
-          WHERE outcome = 'pending' AND batch_key IS NOT NULL)
+      `SELECT session_id AS parentSessionId, event_key AS wakeKey
+      FROM trigger_fires f
+      WHERE outcome = 'pending' AND batch_key IS NULL AND ${defaultFireSql("f")}
+        AND session_id NOT IN (
+          SELECT session_id FROM trigger_fires b
+          WHERE outcome = 'pending' AND batch_key IS NOT NULL
+            AND ${defaultFireSql("b")})
       ORDER BY rowid`,
     )
     .all()
@@ -272,8 +297,9 @@ export const assignChildWakeBatches = (database: DatabaseSync): void => {
       if (!firsts.has(parentSessionId)) firsts.set(parentSessionId, wakeKey);
     });
   const assign = database.prepare(
-    `UPDATE subscription_wakes SET batch_key = ?
-    WHERE parent_session_id = ? AND outcome = 'pending' AND batch_key IS NULL`,
+    `UPDATE trigger_fires AS f SET batch_key = ?
+    WHERE session_id = ? AND outcome = 'pending' AND batch_key IS NULL
+      AND ${defaultFireSql("f")}`,
   );
   firsts.forEach((batchKey, parentSessionId) => {
     assign.run(batchKey, parentSessionId);
@@ -287,11 +313,14 @@ const batchWakes = (
 ): readonly ChildWake[] =>
   database
     .prepare(
-      `SELECT reason, child_session_id AS childSessionId,
-        child_node AS childNode, child_detail AS childDetail,
-        child_turn_id AS childTurnId,
-        approval_id AS approvalId, turn_state AS state
-      FROM subscription_wakes WHERE batch_key = ? AND outcome = 'pending'
+      `SELECT ${childSql("f", "reason")} AS reason,
+        ${childSql("f", "childSessionId")} AS childSessionId,
+        ${childSql("f", "childNode")} AS childNode,
+        ${childSql("f", "childDetail")} AS childDetail,
+        ${childSql("f", "childTurnId")} AS childTurnId,
+        ${childSql("f", "approvalId")} AS approvalId,
+        ${childSql("f", "turnState")} AS state
+      FROM trigger_fires f WHERE batch_key = ? AND outcome = 'pending'
       ORDER BY rowid`,
     )
     .all(batchKey)
@@ -312,11 +341,12 @@ export const listPendingChildWakes = (
 ): readonly PendingChildWakeBatch[] =>
   database
     .prepare(
-      `SELECT batch_key AS batchKey, parent_session_id AS parentSessionId,
+      `SELECT batch_key AS batchKey, session_id AS parentSessionId,
         MIN(rowid) AS rowId
-      FROM subscription_wakes
+      FROM trigger_fires f
       WHERE outcome = 'pending' AND batch_key IS NOT NULL
-      GROUP BY batch_key, parent_session_id
+        AND ${defaultFireSql("f")}
+      GROUP BY batch_key, session_id
       ORDER BY rowId <= ?, rowId LIMIT ?`,
     )
     .all(afterRowId, CHILD_WAKE_BATCH)
@@ -335,9 +365,9 @@ export const refuseArchivedParentWakes = (
 ): void => {
   database
     .prepare(
-      `UPDATE subscription_wakes SET outcome = 'refused',
+      `UPDATE trigger_fires AS f SET outcome = 'refused',
         refusal_code = ?, updated_at = ?
-      WHERE outcome = 'pending' AND parent_session_id IN (
+      WHERE outcome = 'pending' AND ${defaultFireSql("f")} AND session_id IN (
         SELECT session_id FROM sessions WHERE archived_at IS NOT NULL)`,
     )
     .run(PARENT_ARCHIVED_CODE, recordedAt);
@@ -355,9 +385,10 @@ export const refuseSettledApprovalWakes = (
 ): void => {
   database
     .prepare(
-      `UPDATE subscription_wakes SET outcome = 'refused',
+      `UPDATE trigger_fires AS f SET outcome = 'refused',
         refusal_code = ?, updated_at = ?
-      WHERE outcome = 'pending' AND batch_key IS NULL AND approval_id IN (
+      WHERE outcome = 'pending' AND batch_key IS NULL AND ${defaultFireSql("f")}
+        AND ${childSql("f", "approvalId")} IN (
         SELECT approval_id FROM session_approvals
         WHERE status <> 'pending' OR expires_at <= ?)`,
     )
@@ -376,9 +407,10 @@ export const refuseResumedTurnWakes = (
 ): void => {
   database
     .prepare(
-      `UPDATE subscription_wakes SET outcome = 'refused',
+      `UPDATE trigger_fires AS f SET outcome = 'refused',
         refusal_code = ?, updated_at = ?
-      WHERE outcome = 'pending' AND batch_key IS NULL AND child_turn_id = ?`,
+      WHERE outcome = 'pending' AND batch_key IS NULL AND ${defaultFireSql("f")}
+        AND ${childSql("f", "childTurnId")} = ?`,
     )
     .run(TURN_RESUMED_CODE, input.recordedAt, input.childTurnId);
 };
@@ -393,21 +425,22 @@ const decodeRevivedRow = Schema.decodeUnknownSync(revivedRowSchema);
  * cancelled wake turn). Those events sat behind that wake, so nothing else
  * tells the parent of them.
  */
-const ORPHANED_SQL = `SELECT MAX(c.rowid) AS rowId FROM subscription_wakes c
-  JOIN subscription_wakes l ON l.rowid = (
-    SELECT MAX(x.rowid) FROM subscription_wakes x
-    WHERE x.parent_session_id = c.parent_session_id
-      AND x.target_type = c.target_type AND x.target_id = c.target_id
+const ORPHANED_SQL = `SELECT MAX(c.rowid) AS rowId FROM trigger_fires c
+  JOIN trigger_fires l ON l.rowid = (
+    SELECT MAX(x.rowid) FROM trigger_fires x
+    WHERE x.session_id = c.session_id AND x.trigger_id = c.trigger_id
       AND x.outcome NOT IN ('coalesced', 'capped'))
   LEFT JOIN session_turns t ON t.turn_id = l.wake_turn_id
   WHERE c.outcome = 'coalesced' AND c.rowid > l.rowid
+    AND ${defaultFireSql("c")}
     AND ((l.outcome = 'refused' AND l.refusal_code <> ?)
       OR (l.outcome = 'delivered' AND t.state = 'failed'
         AND t.runtime_turn_id IS NULL))
-    AND (c.approval_id IS NULL OR c.approval_id IN (
-      SELECT approval_id FROM session_approvals
-      WHERE status = 'pending' AND expires_at > ?))
-  GROUP BY c.parent_session_id, c.target_type, c.target_id`;
+    AND (${childSql("c", "approvalId")} IS NULL
+      OR ${childSql("c", "approvalId")} IN (
+        SELECT approval_id FROM session_approvals
+        WHERE status = 'pending' AND expires_at > ?))
+  GROUP BY c.session_id, c.trigger_id`;
 
 /**
  * Returns to `pending` the newest still-due event that coalesced behind a
@@ -420,7 +453,7 @@ export const reviveCoalescedWakes = (
   recordedAt: string,
 ): void => {
   const revive = database.prepare(
-    `UPDATE subscription_wakes SET outcome = 'pending', updated_at = ?
+    `UPDATE trigger_fires SET outcome = 'pending', updated_at = ?
     WHERE rowid = ? AND outcome = 'coalesced'`,
   );
   database
@@ -459,7 +492,7 @@ export const settleChildWake = (
   const delivered = "wakeTurnId" in input;
   database
     .prepare(
-      `UPDATE subscription_wakes SET outcome = ?,
+      `UPDATE trigger_fires SET outcome = ?,
         wake_turn_id = NULLIF(?, ''), refusal_code = NULLIF(?, ''),
         updated_at = ?
       WHERE batch_key = ? AND outcome = 'pending'`,

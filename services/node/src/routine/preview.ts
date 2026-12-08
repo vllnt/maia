@@ -8,7 +8,11 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { readAgent, sessionHarness } from "../agents/record/index.js";
+import {
+  findAgent,
+  readAgent,
+  sessionHarness,
+} from "../agents/record/index.js";
 import { findStoredConnection, servedExecutor } from "../connection/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
@@ -18,7 +22,6 @@ import {
   agentDisabled,
   homeSessionOf,
   homeSessionUnavailable,
-  lacksHomeSession,
   requireTargetSession,
 } from "./home-session/index.js";
 import {
@@ -121,11 +124,11 @@ const requireAgent = (
   const agent = readAgent(database, agentId);
   if (agent.state !== "active") throw agentDisabled(agent.id);
   sessionHarness(agent);
-  if (
-    template.sessionId === undefined &&
-    lacksHomeSession(template, homeSessionOf(database, agent))
-  )
-    throw homeSessionUnavailable(agent.id);
+  if (template.mode === "continue" && template.sessionId === undefined) {
+    const { problem, sessionId } = homeSessionOf(database, agent);
+    if (sessionId === undefined)
+      throw homeSessionUnavailable(agent.id, problem);
+  }
 };
 
 /**
@@ -175,6 +178,15 @@ export const templateExecutor = (
     ? undefined
     : servedExecutor(stored.connection, template);
 };
+
+/** The executor a fire launches: its Agent's harness, since an Agent supplies the route, or the template's own. */
+export const fireExecutor = (
+  database: DatabaseSync,
+  template: RoutineTemplate,
+): string | undefined =>
+  template.agentId === undefined
+    ? templateExecutor(database, template)
+    : findAgent(database, template.agentId)?.spec.harness;
 
 /** Active and paused routines count; a disabled one frees its slot. */
 export const requireLiveCapacity = (

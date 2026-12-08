@@ -163,6 +163,60 @@
   overflow: visible;
 }
 
+/* A must-read's Markdown: prose in the page's font, code in mono. */
+.inbox-markdown {
+  display: grid;
+  gap: var(--space-2);
+  font-family: inherit;
+  white-space: normal;
+}
+
+.inbox-markdown > :is(h3, h4, h5, h6, p, ul, ol, blockquote, pre, hr) {
+  margin: 0;
+}
+
+.inbox-detail .inbox-markdown :is(h3, h4, h5, h6) {
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-heading);
+  text-transform: none;
+}
+
+.inbox-markdown :is(p, blockquote) {
+  white-space: pre-wrap;
+}
+
+.inbox-markdown :is(ul, ol) {
+  padding-left: var(--space-6);
+}
+
+.inbox-markdown blockquote {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.inbox-markdown hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.inbox-markdown :is(code, pre) {
+  font-family: var(--font-mono);
+}
+
+.inbox-markdown pre {
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--background);
+  white-space: pre;
+}
+
+.inbox-markdown a {
+  color: var(--primary);
+}
+
 .inbox-answer {
   gap: var(--space-4);
 }

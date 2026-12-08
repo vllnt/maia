@@ -104,7 +104,7 @@ const EVENTS_PER_PAGE = 32;
  * events that name them. `add` records a turn and its events; `serve` answers
  * the Session's read methods at the relay from what the fake keeps at each
  * call, so a turn added later shows on the next read, as a turn the Node ran
- * would. `goal.show` answers "no goal" and `board.tasks.list` (PENDING(BRD-1h))
+ * would. `goal.show` answers "no goal" and `board.task.list`
  * "no task held" unless a spec overrides them after `serve`.
  */
 const fakeSession = (session: Session) => {
@@ -124,7 +124,7 @@ const fakeSession = (session: Session) => {
           sessionId: session.id,
         },
       }));
-      await overrideMethod(page, "board.tasks.list", () => ({
+      await overrideMethod(page, "board.task.list", () => ({
         result: heldTasksResult([]),
       }));
       await overrideMethod(page, "session.list", () => ({
@@ -182,7 +182,7 @@ const sessionRow = (page: Page, title: string) =>
 
 /**
  * Serves the faked coding Session with one finished turn, and a chat Session
- * beside it in the list. A spec then answers `board.tasks.list` as it needs.
+ * beside it in the list. A spec then answers `board.task.list` as it needs.
  */
 const serveCodingAndChat = async (page: Page) => {
   const place = await placeOf();
@@ -210,14 +210,14 @@ const openSessions = async (page: Page) => {
   await goTo(page, "Sessions");
 };
 
-/** The Sessions list and a Session's detail when the Node refuses `board.tasks.list` as `code`: both stay, and say `words` where the tasks would be. */
+/** The Sessions list and a Session's detail when the Node refuses `board.task.list` as `code`: both stay, and say `words` where the tasks would be. */
 const expectKeptWhenTasksRefused = async (
   page: Page,
   project: string,
   { code, words }: { readonly code: string; readonly words: string },
 ) => {
   await serveCodingAndChat(page);
-  await refuseMethod(page, "board.tasks.list", code);
+  await refuseMethod(page, "board.task.list", code);
   await openSessions(page);
 
   const coding = sessionRow(page, TITLE);
@@ -753,20 +753,18 @@ test.describe("the Sessions screen on a test Node", () => {
   }, testInfo) => {
     const asked: unknown[] = [];
     const place = await serveCodingAndChat(page);
-    await overrideMethod(page, "board.tasks.list", (parameters) => {
+    await overrideMethod(page, "board.task.list", (parameters) => {
       asked.push(parameters);
       return {
         result: heldTasksResult([
           heldTask(SESSION_ID, {
             id: TASK_ONE,
             leaseExpiresAt: LEASE_LATER,
-            state: "claimed",
             title: TASK_ONE_TITLE,
           }),
           heldTask(SESSION_ID, {
             id: TASK_TWO,
             leaseExpiresAt: LEASE_ENDED,
-            state: "blocked",
             title: TASK_TWO_TITLE,
           }),
         ]),
@@ -778,13 +776,12 @@ test.describe("the Sessions screen on a test Node", () => {
     await expect(coding).toContainText("2 tasks held");
     await expect(coding).toContainText(TASK_ONE_TITLE);
     await expect(coding).toContainText(TASK_TWO_TITLE);
-    await expect(coding.getByText("claimed", { exact: true })).toBeVisible();
-    await expect(coding.getByText("blocked", { exact: true })).toBeVisible();
+    await expect(coding.getByText("claimed", { exact: true })).toHaveCount(2);
     await expect(coding.locator("code", { hasText: BRANCH })).toBeVisible();
     const chat = sessionRow(page, CHAT_TITLE);
     await expect(chat).toContainText("No tasks held");
     await expect(chat).not.toContainText(TASK_ONE_TITLE);
-    expect(asked[0]).toEqual({ held: true, projectId: place.projectId });
+    expect(asked[0]).toEqual({ limit: 100, projectId: place.projectId });
     await expectNoViolations(page);
     await screenshot(page, "sessions-tasks", testInfo.project.name);
 
@@ -808,7 +805,7 @@ test.describe("the Sessions screen on a test Node", () => {
     const second = tasks.getByRole("listitem").filter({ hasText: TASK_TWO });
     await expect(second.locator("code", { hasText: TASK_TWO })).toBeVisible();
     await expect(second).toContainText(TASK_TWO_TITLE);
-    await expect(second.getByText("blocked", { exact: true })).toBeVisible();
+    await expect(second.getByText("claimed", { exact: true })).toBeVisible();
     await expect(second).toContainText("Lease expired");
     await expect(second).not.toContainText("Lease until");
     await expect(
@@ -827,12 +824,11 @@ test.describe("the Sessions screen on a test Node", () => {
       heldTask(SESSION_ID, {
         id: `task_panel_${name}`,
         leaseExpiresAt: LEASE_LATER,
-        state: "ready",
         title: `Held task ${name}`,
       }),
     );
     await serveCodingAndChat(page);
-    await overrideMethod(page, "board.tasks.list", () => ({
+    await overrideMethod(page, "board.task.list", () => ({
       result: heldTasksResult(held),
     }));
     await openSessions(page);
@@ -848,7 +844,7 @@ test.describe("the Sessions screen on a test Node", () => {
     await expect(tasks).toContainText("Held task e");
   });
 
-  test("keeps the Sessions and the detail when the Node refuses board.tasks.list as unsupported_method", async ({
+  test("keeps the Sessions and the detail when the Node refuses board.task.list as unsupported_method", async ({
     page,
   }, testInfo) => {
     await expectKeptWhenTasksRefused(page, testInfo.project.name, {
@@ -857,16 +853,16 @@ test.describe("the Sessions screen on a test Node", () => {
     });
   });
 
-  test("keeps the Sessions and the detail when the Node refuses board.tasks.list as frame_invalid, the refusal of a Node that lacks the method", async ({
+  test("keeps the Sessions and the detail when the Node refuses board.task.list as frame_invalid, a request it finds malformed", async ({
     page,
   }, testInfo) => {
     await expectKeptWhenTasksRefused(page, testInfo.project.name, {
       code: "frame_invalid",
-      words: NOT_HERE,
+      words: UNAVAILABLE,
     });
   });
 
-  test("keeps the Sessions and the detail when the Node refuses board.tasks.list for any other reason", async ({
+  test("keeps the Sessions and the detail when the Node refuses board.task.list for any other reason", async ({
     page,
   }, testInfo) => {
     await expectKeptWhenTasksRefused(page, testInfo.project.name, {

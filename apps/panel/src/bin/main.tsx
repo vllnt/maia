@@ -1,9 +1,11 @@
 import "@maiaos/web-ui/styles.css";
 import "../sign-in/sign-in.css";
 
+import { nextCompactId } from "@maiaos/client-core/id-generator";
 import { createBrowserTransport } from "@maiaos/sdk/browser";
 import {
   clearSession,
+  createBrowserNodeChangeSource,
   makeSignInStatus,
   readSession,
   signInWithPaste,
@@ -36,13 +38,22 @@ const storage = sessionStorageOf();
 
 const status = makeSignInStatus();
 
-const transport = createBrowserTransport({
+/** What the transport and the change feed reach the Node with: this page's origin and its stored session. */
+const browserOptions = {
   onSignedOut: () => {
     clearSession(storage);
     status.set("signed-out");
   },
   origin: window.location.origin,
   session: () => Option.getOrUndefined(readSession(storage)),
+};
+
+const transport = createBrowserTransport(browserOptions);
+
+/** The Node's changes over the panel's observation socket, each subscription with its own one-use ticket. */
+const changes = createBrowserNodeChangeSource({
+  ...browserOptions,
+  nextId: nextCompactId,
 });
 
 /** What a request to the Node's session path touches: this page's origin and its session storage. */
@@ -104,6 +115,7 @@ createRoot(container).render(
     unconfirmedSignOut={unconfirmedSignOut}
   >
     <MaiaHost
+      changes={changes}
       identity={{ label: "This Node" }}
       references={REFERENCES}
       transport={transport}

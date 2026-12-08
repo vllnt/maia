@@ -859,6 +859,7 @@ const clientCoreEntryPoints = Object.freeze(
     ["./workspace-scope", importEntryPoint("workspace-scope/index")],
     ["./session-view", importEntryPoint("session-view/index")],
     ["./status-tone", importEntryPoint("status-tone/index")],
+    ["./markdown", importEntryPoint("markdown/index")],
   ]),
 );
 
