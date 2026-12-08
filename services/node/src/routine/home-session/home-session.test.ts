@@ -20,7 +20,7 @@ const projectId = "project_01";
 const homeSessionId = "session_home_01";
 
 const homeOf = (database: DatabaseSync, id = agentId) =>
-  homeSessionOf(database, readAgent(database, id));
+  homeSessionOf(database, readAgent(database, id)).sessionId;
 
 describe("the home Session of an Agent", () => {
   let database: DatabaseSync;

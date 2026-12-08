@@ -155,6 +155,40 @@ describe("a routine that targets a Session", () => {
     });
   });
 
+  it.each(["explicit target", "Agent home"])(
+    "refuses a host-authority Session used as the %s before keeping a preview",
+    (kind) => {
+      const hostAgentId = `agent_${"2".repeat(32)}`;
+      const sessionId = "session_host";
+      seedTestAgent(database, {
+        agentId: hostAgentId,
+        homeSessionId: sessionId,
+        projectId: "project_01",
+      });
+      seedTestAgentSession(database, {
+        agentId: hostAgentId,
+        hostAuthority: true,
+        sessionId,
+      });
+      const input = targeting(sessionId);
+      const { sessionId: _session, ...template } = input.template;
+      expect(() =>
+        preview(
+          database,
+          "command_host",
+          kind === "explicit target"
+            ? input
+            : { template: { ...template, agentId: hostAgentId } },
+        ),
+      ).toThrow(
+        expect.objectContaining({
+          code: "home_session_unavailable",
+          message: expect.stringContaining("has host authority"),
+        }),
+      );
+    },
+  );
+
   it.each([
     ["session_missing", "does not exist"],
     [nextId, "is archived"],

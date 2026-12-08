@@ -201,3 +201,30 @@ export const startedChild = (
       sent as { readonly result: { readonly turn: { readonly id: string } } }
     ).result.turn.id;
   });
+
+/** A child its orchestrator started and stopped, with the stop request to replay. */
+export const stoppedChild = (fixture: Fixture) =>
+  Effect.gen(function* () {
+    yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
+    const connectionId = yield* fixture.connection(3);
+    const lead = yield* launched(fixture, "command_lead", "orchestrator");
+    const drive = driver(fixture, lead);
+    const child = yield* drive.create("command_child", { connectionId });
+    yield* drive.start(child, "command_child_start");
+    const running = sessionOf(
+      yield* fixture.asSession(lead.credential, {
+        method: "session.show",
+        parameters: { sessionId: child.id },
+      }),
+    );
+    const stop = {
+      method: "session.stop",
+      parameters: {
+        commandId: "command_child_stop",
+        expectedRevision: running.revision,
+        sessionId: child.id,
+      },
+    } as const;
+    const stopped = sessionOf(yield* fixture.asSession(lead.credential, stop));
+    return { child, lead, stop, stopped };
+  });

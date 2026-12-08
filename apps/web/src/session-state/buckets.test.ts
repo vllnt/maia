@@ -28,6 +28,7 @@ const STATUS_BUCKETS: readonly (readonly [SessionStatus, ThreadBucket])[] = [
   ["rate_limited", "working"],
   ["idle", "idle"],
   ["unknown", "idle"],
+  ["waiting", "idle"],
   ["question", "needsYou"],
   ["approval", "needsYou"],
   ["error", "needsYou"],

@@ -178,6 +178,7 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
@@ -1070,6 +1071,12 @@ const migrations: readonly Migration[] = [
     name: "turn-usage-record",
     sql: migrationOneHundredFortyFourSql,
     version: 144,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFortyFiveSql),
+    name: "session-triggers",
+    sql: migrationOneHundredFortyFiveSql,
+    version: 145,
   },
 ];
 

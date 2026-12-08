@@ -13,7 +13,6 @@ import {
 } from "../runtime/errors/index.js";
 import {
   createSessionRequest,
-  resumeSessionRequest,
   showSessionHolding,
   startSessionRequest,
   stopSessionRequest,
@@ -26,6 +25,7 @@ import type {
   LocalControlRequest,
 } from "./control-services.js";
 import {
+  resumeBeforeTurn,
   sessionRequestServices,
   turnRequestServices,
 } from "./feature-handlers.js";
@@ -120,7 +120,7 @@ const dispatch = Effect.fn("LocalControl.dispatchRoutine")(function* (
     case "session.create":
       return yield* createSessionRequest(sessions, request, { actorId });
     case "session.resume":
-      return yield* resumeSessionRequest(sessions, request, actorId);
+      return yield* resumeBeforeTurn(services, sessions)(request, actorId);
     case "session.show":
       return yield* showSessionHolding(services.database, request.parameters);
     case "session.start":

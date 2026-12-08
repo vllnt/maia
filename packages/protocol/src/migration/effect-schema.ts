@@ -4,6 +4,7 @@ import {
   agentHarnessEffectSchema,
   agentInstructionEffectSchema,
 } from "../agents/effect-schema.js";
+import { connectionModelIdEffectSchema } from "../connection/effect-schema.js";
 import { nativeExecutorEffectSchema } from "../discovery/effect-schema.js";
 import {
   displayNameEffectSchema,
@@ -14,6 +15,7 @@ import {
   routineScheduleEffectSchema,
   routineTemplateEffectSchema,
 } from "../routine/effect-schema.js";
+import { sessionEffortEffectSchema } from "../session/effect-schema.js";
 
 import {
   MAX_MIGRATION_CHECK_ITEMS,
@@ -28,13 +30,17 @@ const projectItem = Schema.Struct({
 });
 
 /**
- * An Agent to create, as an import would define it. `projectId` is absent
- * while its Project is still to create.
+ * An Agent to create, as an import would define it: its effort, and the
+ * model with the Connection that serves it, when it names them. `projectId`
+ * is absent while its Project is still to create.
  */
 const agentItem = Schema.Struct({
   class: Schema.Literal("agents"),
+  connectionId: Schema.optional(id),
+  effort: Schema.optional(sessionEffortEffectSchema),
   harness: agentHarnessEffectSchema,
   instruction: agentInstructionEffectSchema,
+  model: Schema.optional(connectionModelIdEffectSchema),
   name: displayNameEffectSchema,
   projectId: Schema.optional(id),
 });

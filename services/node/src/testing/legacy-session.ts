@@ -49,6 +49,8 @@ import {
 } from "../storage/migrations/v140-v149/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
+import { seedTriggersTableSql } from "./database.js";
+
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
 export const dropRuntimeFailureColumnsSql = [
   "session_runtime_activations",
@@ -241,7 +243,8 @@ const writerRelationsSql =
   addSessionExecutorSettingsSql +
   migrationOneHundredFortySql +
   migrationOneHundredFortyOneSql +
-  migrationOneHundredFortyFourSql;
+  migrationOneHundredFortyFourSql +
+  seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -255,6 +258,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
 const restoreSessionTablesSql = `
     ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}
+    DROP TABLE triggers;
     DROP TABLE session_tool_selections;
     DROP TABLE mcp_server_previews;
     DROP TABLE mcp_servers;

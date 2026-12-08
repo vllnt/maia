@@ -18,7 +18,6 @@ import {
   agentDisabled,
   homeSessionOf,
   homeSessionUnavailable,
-  lacksHomeSession,
   requireTargetSession,
 } from "./home-session/index.js";
 import {
@@ -121,11 +120,11 @@ const requireAgent = (
   const agent = readAgent(database, agentId);
   if (agent.state !== "active") throw agentDisabled(agent.id);
   sessionHarness(agent);
-  if (
-    template.sessionId === undefined &&
-    lacksHomeSession(template, homeSessionOf(database, agent))
-  )
-    throw homeSessionUnavailable(agent.id);
+  if (template.mode === "continue" && template.sessionId === undefined) {
+    const { problem, sessionId } = homeSessionOf(database, agent);
+    if (sessionId === undefined)
+      throw homeSessionUnavailable(agent.id, problem);
+  }
 };
 
 /**

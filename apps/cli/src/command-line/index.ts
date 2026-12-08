@@ -32,7 +32,7 @@ export {
   withPrunedHistory,
 } from "./emit/index.js";
 export {
-  argumentsAreBounded,
+  argumentLimitBreach,
   type ArgumentToken,
   CliArgumentError,
   LABEL_OPTION,

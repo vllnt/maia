@@ -362,7 +362,7 @@ void test("skips an agent whose namesake is disabled or runs on another executor
         item(
           "agent-reviewer",
           unmatchedSkip(
-            "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
+            "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
           ),
         ),
       ]),
@@ -460,7 +460,7 @@ void test("skips an agent of the same name and another instruction, and a routin
       item(
         "agent-reviewer",
         unmatchedSkip(
-          "An Agent of this name is disabled, or holds another instruction, executor, effort, home Session or goal.",
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
         ),
       ),
     ]),
@@ -602,6 +602,9 @@ void test("skips hosts under '--node': a host registers on this machine's Node",
   );
 });
 
+/** The reads of a plan whose agents name no model: it reads no Connection. */
+const UNMODELLED = READS.filter((method) => !method.startsWith("connection."));
+
 void test("sends the Node reads and nothing else, whatever it holds", async () => {
   const runs = await Promise.all([
     plan(MIGRATION),
@@ -623,8 +626,8 @@ void test("sends the Node reads and nothing else, whatever it holds", async () =
         "project.list",
         "receipt.get",
       ],
-      READS,
-      READS.filter((method) => method !== "node.remote.list"),
+      UNMODELLED,
+      UNMODELLED.filter((method) => method !== "node.remote.list"),
       [],
     ],
   );
