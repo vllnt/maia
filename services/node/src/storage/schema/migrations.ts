@@ -178,10 +178,10 @@ import {
   migrationOneHundredThirtyTwoSql,
 } from "../migrations/v130-v139/index.js";
 import {
+  migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
-  migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
@@ -1087,10 +1087,10 @@ const migrations: readonly Migration[] = [
     version: 146,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFortySevenSql),
+    checksum: migrationChecksum(migrationOneHundredFortyEightSql),
     name: "project-links",
-    sql: migrationOneHundredFortySevenSql,
-    version: 147,
+    sql: migrationOneHundredFortyEightSql,
+    version: 148,
   },
 ];
 

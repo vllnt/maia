@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 /** This migration's number; the schema it upgrades is one below. */
-const VERSION = 147;
+const VERSION = 148;
 const now = "2026-12-07T10:00:00.000Z";
 
 const migrated = (version: number): DatabaseSync => {
