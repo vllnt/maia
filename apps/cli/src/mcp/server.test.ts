@@ -549,6 +549,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * SHIP-PR's `session_git_ship_preview` and `pr_merge_preview` sit in the
+ * on-demand `pulls` group, so no starting list grows; trimmed to their
+ * fields, without a ship's head and tree pins, they raise the lists-once
+ * budgets to the measured 44,858 B and 66,876 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -586,13 +590,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    43_293,
+    44_858,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    65_311,
+    66_876,
   ],
 ];
 

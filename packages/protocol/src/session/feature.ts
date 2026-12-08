@@ -768,7 +768,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       session: {
         confirmedBy: "person",
         description:
-          "Propose shipping your own worktree (sessionId): commit its changes (message), push its branch and open or update its pull request (title, body, draft). A person confirms it.",
+          "Propose shipping your own worktree (sessionId): commit (message), push, and open or update its pull request (title, body, draft).",
         group: "pulls",
       },
       voice: false,

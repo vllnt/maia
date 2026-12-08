@@ -94,6 +94,13 @@ export const sessionGitShipPreviewParametersEffectSchema = Schema.Struct({
   sessionId: id,
 });
 
+/** A Session's ship tool: its own worktree's edits, without the head and tree pins a person's preview sets. */
+export const sessionGitShipToolInputEffectSchema = Schema.Struct({
+  ...shipEdits,
+  commandId: sessionGitShipPreviewParametersEffectSchema.fields.commandId,
+  sessionId: id,
+});
+
 /** What a preview seals and its confirmation repeats. */
 const shipConfirmation = {
   body,
