@@ -45,6 +45,7 @@ import {
 } from "../host";
 import {
   type AttachmentPort,
+  type BadgeSetter,
   type MenuBinder,
   pathOf,
   type QueuePort,
@@ -955,8 +956,11 @@ const LiveBoot = ({
   return null;
 };
 
-/** The build the page runs, and the native menu bar of a shell hosting it. */
-type ShellBuild = PageBuild & { readonly bindMenu?: MenuBinder };
+/** The build the page runs, and the native menu bar and app badge of a shell hosting it. */
+type ShellBuild = PageBuild & {
+  readonly bindMenu?: MenuBinder;
+  readonly setBadge?: BadgeSetter;
+};
 
 /** Hands the shell the release channel the bar badges, a dev Node's checkout, what About names and a shell's menu bar. */
 const LiveChannel = ({
@@ -976,6 +980,9 @@ const LiveChannel = ({
         : {
             bindMenu: (menus, run) => {
               runtime.runFork(shell.bindMenu(menus, run));
+            },
+            setBadge: (count) => {
+              runtime.runFork(shell.setBadge(count));
             },
           }),
     });

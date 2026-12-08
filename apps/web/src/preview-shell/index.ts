@@ -12,6 +12,7 @@ export type {
   AttachmentPolicy,
   AttachmentPort,
   AttachmentUpload,
+  BadgeSetter,
   ControlPort,
   EditorChoices,
   EditorOpenAsk,
