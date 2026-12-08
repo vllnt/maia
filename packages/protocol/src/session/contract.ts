@@ -530,12 +530,17 @@ export type SessionSettingsSetResult = InferRuntimeSchema<
   typeof sessionSettingsSetResultSchema
 >;
 
-export const sessionToolsSetConfirmParametersSchema = makeEffectRuntimeSchema(
-  sessionToolsSetConfirmParametersEffectSchema,
-);
-export type SessionToolsSetConfirmParameters = InferRuntimeSchema<
-  typeof sessionToolsSetConfirmParametersSchema
->;
+export type SessionToolsSetConfirmParameters =
+  SessionToolsSetPreviewParameters & {
+    readonly expectedRevision: string;
+    readonly inputDigest: string;
+    readonly proof: string;
+    readonly validUntil: string;
+  };
+export const sessionToolsSetConfirmParametersSchema =
+  namedRuntimeSchema<SessionToolsSetConfirmParameters>()(
+    makeEffectRuntimeSchema(sessionToolsSetConfirmParametersEffectSchema),
+  );
 
 export type SessionToolsSetConfirmResult = {
   readonly delivery: "duplicate" | "new";
@@ -548,12 +553,18 @@ export const sessionToolsSetConfirmResultSchema =
     makeEffectRuntimeSchema(sessionToolsSetConfirmResultEffectSchema),
   );
 
-export const sessionToolsSetPreviewParametersSchema = makeEffectRuntimeSchema(
-  sessionToolsSetPreviewParametersEffectSchema,
-);
-export type SessionToolsSetPreviewParameters = InferRuntimeSchema<
-  typeof sessionToolsSetPreviewParametersSchema
->;
+export type SessionToolsSetPreviewParameters = {
+  readonly change: {
+    readonly mcpServers?: Session["mcpServers"];
+    readonly tools?: null | Session["tools"];
+  };
+  readonly commandId: string;
+  readonly sessionId: string;
+};
+export const sessionToolsSetPreviewParametersSchema =
+  namedRuntimeSchema<SessionToolsSetPreviewParameters>()(
+    makeEffectRuntimeSchema(sessionToolsSetPreviewParametersEffectSchema),
+  );
 
 export type SessionToolsSetPreviewResult = SessionToolsSetConfirmParameters & {
   readonly current: Pick<Session, "mcpServers" | "tools">;

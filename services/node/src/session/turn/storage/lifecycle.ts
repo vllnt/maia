@@ -43,6 +43,7 @@ import {
   prepareUsageLimit,
 } from "../../usage-limit/index.js";
 
+import { moveTurnToQueueFront } from "./queue-order.js";
 import {
   decodeTurnRow,
   readTurn,
@@ -249,15 +250,22 @@ const requireState = (
   return row;
 };
 
+type DispatchingTurn = {
+  readonly adopted: boolean;
+  readonly row: TurnRow;
+  readonly session: Session;
+};
+
 const setDispatching = (
   database: DatabaseSync,
-  { row, session }: { readonly row: TurnRow; readonly session: Session },
+  { adopted, row, session }: DispatchingTurn,
   recordedAt: string,
 ): Turn =>
   appendTurnEvent(database, {
     eventPayload: { turnId: row.id },
     eventType: "turn.dispatching",
     mutateTurn: ({ nextRevision, nextSessionRevision }) => {
+      if (adopted) moveTurnToQueueFront(database, row.id);
       const result = database
         .prepare(
           `UPDATE session_turns SET state = 'dispatching',
@@ -333,16 +341,25 @@ const findQueuedTurn = (
   database: DatabaseSync,
   sessionId: string,
   adoptedTurnId?: string,
-) =>
-  adoptedTurnId === undefined
-    ? statementWithBigInts(
-        database,
-        `${turnSelect} WHERE session_id = ? AND state = 'queued' ORDER BY sequence LIMIT 1`,
-      ).get(sessionId)
-    : statementWithBigInts(
-        database,
-        `${turnSelect} WHERE session_id = ? AND state = 'queued' AND turn_id = ?`,
-      ).get(sessionId, adoptedTurnId);
+): TurnRow | undefined => {
+  const select = `${turnSelect} WHERE session_id = ? AND state = 'queued'`;
+  const raw =
+    adoptedTurnId === undefined
+      ? statementWithBigInts(
+          database,
+          `${select} ORDER BY sequence LIMIT 1`,
+        ).get(sessionId)
+      : statementWithBigInts(database, `${select} AND turn_id = ?`).get(
+          sessionId,
+          adoptedTurnId,
+        );
+  if (raw === undefined && adoptedTurnId !== undefined)
+    throw makeNodeRuntimeError(
+      "outcome_unknown",
+      "The native wake's queued turn is gone. The runtime must recover before taking another turn.",
+    );
+  return raw === undefined ? undefined : decodeTurnRow(raw);
+};
 
 const hasActiveTurn = (database: DatabaseSync, sessionId: string) =>
   database
@@ -369,19 +386,14 @@ const claimQueuedTurn = (
     return;
   }
   if (waitsOnUsageLimit(database, sessionId)) return;
-  const raw = findQueuedTurn(database, sessionId, adoptedTurnId);
-  if (raw !== undefined)
-    return setDispatching(
-      database,
-      { row: decodeTurnRow(raw), session },
-      recordedAt,
-    );
-  if (adoptedTurnId !== undefined)
-    throw makeNodeRuntimeError(
-      "outcome_unknown",
-      "The native wake's queued turn is gone. The runtime must recover before taking another turn.",
-    );
-  return undefined;
+  const row = findQueuedTurn(database, sessionId, adoptedTurnId);
+  return row === undefined
+    ? undefined
+    : setDispatching(
+        database,
+        { adopted: adoptedTurnId !== undefined, row, session },
+        recordedAt,
+      );
 };
 export const claimNextQueuedTurn = (
   database: DatabaseSync,
