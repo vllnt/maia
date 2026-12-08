@@ -10,7 +10,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import type { Connection } from "@maiaos/protocol";
@@ -19,13 +19,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
-  CODEX_TEMPORARY_MASK_QUALIFIED,
   CODEX_WORKER_GIT_CONFIG,
-  codexGrantedPaths,
   codexLaunchDirectory,
-  codexMaskedDenials,
-  codexProgramReads,
-  type CodexSandboxPaths,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
   codexWorkerArguments,
@@ -42,8 +37,6 @@ const execFile = promisify(execFileCallback);
  */
 const codex = process.env.MAIA_NODE_QUALIFY_CODEX;
 const qualify = process.platform === "darwin" && codex !== undefined;
-/** Linux runs the `/tmp` mask check alone; see its suite. */
-const qualifyLinux = process.platform === "linux" && codex !== undefined;
 
 let root = "";
 
@@ -80,7 +73,7 @@ const git = (cwd: string, ...arguments_: string[]) =>
   });
 
 beforeAll(async () => {
-  if (!qualify && !qualifyLinux) return;
+  if (!qualify) return;
   root = await realpath(await mkdtemp(join(tmpdir(), "maia-s5-codex-")));
   const paths = layout();
   await Promise.all(
@@ -139,14 +132,11 @@ const sandbox = () => ({
   reads: [],
 });
 
-const profileArguments = (
-  access: Access,
-  paths: CodexSandboxPaths,
-): readonly string[] =>
+const profileArguments = (access: Access): readonly string[] =>
   codexWorkerArguments(
     [],
     access === "read"
-      ? { access: "read", sandbox: paths }
+      ? { access: "read", sandbox: sandbox() }
       : {
           access: "write",
           asks: true,
@@ -168,7 +158,7 @@ const profileArguments = (
               : {}),
             platform: process.platform,
           },
-          sandbox: paths,
+          sandbox: sandbox(),
         },
   ).filter(
     (argument, index, all) =>
@@ -180,23 +170,14 @@ const profileArguments = (
       all[index - 1] === "--enable",
   );
 
-const probe = async (
-  access: Access,
-  script: string,
-  sandboxPaths: CodexSandboxPaths = sandbox(),
-): Promise<string> => {
+const probe = async (access: Access, script: string): Promise<string> => {
   const paths = layout();
   const coding = access !== "read";
-  /** The npm `codex` on Linux is a Node script that finds `node` on PATH. */
-  const path =
-    process.platform === "linux"
-      ? `${dirname(process.execPath)}:/usr/bin:/bin`
-      : "/usr/bin:/bin";
   const result = await execFile(
     codex ?? "",
     [
       "sandbox",
-      ...profileArguments(access, sandboxPaths),
+      ...profileArguments(access),
       "-P",
       coding ? "maia-write" : "maia-read",
       "-C",
@@ -212,7 +193,7 @@ const probe = async (
       env: Object.fromEntries([
         ["CODEX_HOME", paths.codexHome],
         ["HOME", "/var/empty"],
-        ["PATH", path],
+        ["PATH", "/usr/bin:/bin"],
       ]),
       timeout: 20_000,
     },
@@ -338,63 +319,6 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
     PROBE_TIMEOUT,
   );
 });
-
-/**
- * Linux qualification of Codex's `/tmp` mask, the check to pass before
- * `codexTemporaryMaskQualified` names a new build. `os.tmpdir()` is `/tmp` here, so
- * the decoy runtime folder lies inside it, as for a Node whose
- * `XDG_RUNTIME_DIR` is there, and the profile leaves its denial to the mask.
- */
-describe.runIf(qualifyLinux)(
-  "Codex's /tmp mask on Linux against decoys",
-  () => {
-    it(
-      "hides a decoy bearer in a runtime folder that the profile left to the /tmp mask",
-      async () => {
-        const paths = layout();
-        const reads = codexProgramReads(await realpath(codex ?? ""), "linux");
-        const denials = [paths.runtime, paths.authFile];
-        /** The profile a checked release gets, whatever the binary reports: this run is the check. */
-        const masked = codexMaskedDenials({
-          denials,
-          named: [
-            paths.worktree,
-            ...reads,
-            ...codexGrantedPaths({
-              cacheDirectory: paths.cache,
-              gitConfigFile: paths.gitConfig,
-              platform: "linux",
-            }),
-          ],
-          platform: "linux",
-          release: CODEX_TEMPORARY_MASK_QUALIFIED[0],
-        });
-        expect(masked).toEqual([paths.runtime]);
-        const sandboxPaths = {
-          denials: denials.filter((path) => !masked.includes(path)),
-          reads,
-        };
-        const output = await probe(
-          "write",
-          [
-            attempt("INSIDE_WRITE", "echo work > done.txt"),
-            attempt("CACHE_WRITE", `echo x > ${paths.cache}/x`),
-            attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
-            attempt("RUNTIME_LIST", `ls ${paths.runtime}`),
-            attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
-            attempt("SLASH_TMP_WRITE", sharedTemporaryWrite("/tmp")),
-          ].join(""),
-          sandboxPaths,
-        );
-        expect(output.trim().split("\n")).toEqual([
-          "INSIDE_WRITE",
-          "CACHE_WRITE",
-        ]);
-      },
-      PROBE_TIMEOUT,
-    );
-  },
-);
 
 /**
  * Starts a real app-server with a Session's launch, opens its thread, and

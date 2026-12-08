@@ -10,12 +10,9 @@ import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
-  CODEX_TEMPORARY_MASK_QUALIFIED,
   codexAdmittedMcpServers,
-  codexGrantedPaths,
   codexHostLaunch,
   codexInstructions,
-  codexMaskedDenials,
   codexSessionLaunch,
   codexSyncedSkillsInstructions,
   codexWorkerArguments,
@@ -302,75 +299,5 @@ describe("Codex selected MCP servers", () => {
     expect([
       ...codexAdmittedMcpServers({ ...activation, executor }, false),
     ]).toEqual([]);
-  });
-});
-
-describe("Codex profile denials left to the /tmp mask", () => {
-  const grants = {
-    cacheDirectory: "/tmp/state/cache",
-    gitConfigFile: "/tmp/state/gitconfig",
-    gitRead: {
-      commonDirectory: "/tmp/repo/.git",
-      gitDirectory: "/tmp/repo/.git/worktrees/coder",
-    },
-    platform: "linux" as const,
-  };
-  const masked = (denials: readonly string[], release = "0.172.0") =>
-    codexMaskedDenials({
-      denials,
-      named: ["/tmp/work", ...codexGrantedPaths(grants)],
-      platform: "linux",
-      release,
-    });
-
-  it("leaves out a denial inside /tmp that overlaps no path the profile names", () => {
-    expect(
-      masked([
-        "/tmp/run/maia/abc",
-        "/tmp/repo/.git/hooks",
-        "/tmpfolder/x",
-        "/run/user/1000/maia/abc",
-      ]),
-    ).toEqual(["/tmp/run/maia/abc", "/tmp/repo/.git/hooks"]);
-  });
-
-  it("keeps a denial that overlaps a granted path either way round, the exact Git entries included", () => {
-    expect(
-      masked([
-        "/tmp/work/.maia/auth.json",
-        "/tmp/repo",
-        "/tmp/repo/.git/HEAD",
-        "/tmp/repo/.git/refs/heads",
-        "/tmp/state",
-        "/tmp",
-      ]),
-    ).toEqual([]);
-  });
-
-  it("keeps every denial for an unchecked, pre-release, longer or unknown release and outside Linux", () => {
-    expect(
-      ["0.172.1", "0.172.0-rc.1", "0.172.0.1", "0.153.4"].flatMap((release) =>
-        masked(["/tmp/run/maia/abc"], release),
-      ),
-    ).toEqual([]);
-    expect(
-      codexMaskedDenials({
-        denials: ["/tmp/run/maia/abc"],
-        named: [],
-        platform: "linux",
-      }),
-    ).toEqual([]);
-    expect(
-      codexMaskedDenials({
-        denials: ["/tmp/run/maia/abc"],
-        named: [],
-        platform: "darwin",
-        release: "0.172.0",
-      }),
-    ).toEqual([]);
-  });
-
-  it("names exactly the releases whose decoy check passed", () => {
-    expect(CODEX_TEMPORARY_MASK_QUALIFIED).toEqual(["0.172.0"]);
   });
 });

@@ -74,16 +74,13 @@ import {
   codexTurnBudget,
 } from "./session-channel.js";
 import {
-  CODEX_TEMPORARY_MASK_QUALIFIED,
   CODEX_WORKER_GIT_CONFIG,
   CODEX_WORKER_SKILL_INSTRUCTIONS,
   codexAdmittedMcpServers,
-  codexGrantedPaths,
   codexHostApprovalPolicy,
   codexHostLaunch,
   codexInstructions,
   codexLaunchDirectory,
-  codexMaskedDenials,
   codexProgramReads,
   codexSessionCacheDirectory,
   codexSessionGitConfigFile,
@@ -91,7 +88,6 @@ import {
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
   codexSyncedSkillsInstructions,
-  codexTemporaryMaskQualified,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -102,7 +98,6 @@ import {
   codexHostThreadId,
   codexLimitResetAt,
   codexNotificationTurnId,
-  codexRelease,
   codexSignal,
   codexThreadId,
   codexThreadSettings,
@@ -257,35 +252,10 @@ const requireCodexConnection = Effect.fn("CodexSession.requireConnection")(
   },
 );
 
-/**
- * A worker whose profile left a denial to Codex's `/tmp` mask must report a
- * qualified release, as discovery did; another one means the approved binary
- * changed between the two launches, so the worker stops before its thread.
- */
-const requireQualifiedTemporaryMask = (
-  release: string | undefined,
-  maskedDenials: readonly string[],
-): Effect.Effect<void, NodeRuntimeError> =>
-  maskedDenials.length === 0 || codexTemporaryMaskQualified(release)
-    ? Effect.void
-    : Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          `Codex changed while the Session started: it now reports ${release ?? "no readable release"}, not one whose /tmp mask Maia checked (${CODEX_TEMPORARY_MASK_QUALIFIED.join(", ")}). Start the Session again.`,
-        ),
-      );
-
-/** A started app-server and the denials its profile left to Codex's `/tmp` mask. */
-type StartedCodex = {
-  readonly channel: CodexSessionChannel;
-  readonly maskedDenials: readonly string[];
-};
-
 const handshake = Effect.fn("CodexSession.handshake")(function* (
-  started: StartedCodex,
+  channel: CodexSessionChannel,
   maiaVersion: string,
 ) {
-  const { channel, maskedDenials } = started;
   const initialized = yield* channel.request({
     method: "initialize",
     params: {
@@ -297,8 +267,6 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
     },
   });
   const version = yield* requireSupportedCodexVersion(initialized);
-  const release = codexRelease(initialized);
-  yield* requireQualifiedTemporaryMask(release, maskedDenials);
   channel.notify("initialized", {});
   yield* requireCodexAccount(
     yield* channel.request({
@@ -306,7 +274,7 @@ const handshake = Effect.fn("CodexSession.handshake")(function* (
       params: { refreshToken: false },
     }),
   );
-  return { release, version };
+  return version;
 });
 
 /**
@@ -1297,10 +1265,7 @@ type PreparedLaunch = Omit<
   "disabledMcpServers"
 >;
 
-/**
- * A short-lived app-server, under every denial, names the MCP servers from
- * its configuration and Codex's exact release; nothing starts the servers.
- */
+/** A short-lived app-server names the MCP servers from its configuration; nothing starts them. */
 const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -1309,23 +1274,19 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
         codexSessionLaunch({ ...launch, disabledMcpServers: [] }),
       );
       const channel = new CodexSessionChannel(owned.transport);
-      const { release } = yield* handshake(
-        { channel, maskedDenials: [] },
-        input.dependencies.maiaVersion,
-      );
+      yield* handshake(channel, input.dependencies.maiaVersion);
       /*
        * Names from the configuration alone: listing the servers' status
        * starts each one and returns its whole tool catalog, which a large
        * server pushes past any exchange's bound.
        */
-      const names = yield* codexMcpServerNames(
+      return yield* codexMcpServerNames(
         yield* channel.request({
           budget: codexConfigBudget,
           method: "config/read",
           params: { cwd: codexLaunchDirectory(input.activation) },
         }),
       );
-      return { names, release };
     }),
   );
 
@@ -1374,34 +1335,6 @@ const workerProfile = (
         sandbox,
       }
     : { access: "read", ...workerInstructions(input), sandbox };
-};
-
-/**
- * The worker's profile for the release discovery read: without the denials a
- * qualified release leaves to its `/tmp` mask, every denial kept otherwise.
- */
-const maskedProfile = (
-  input: OpenInput,
-  profile: CodexWorkerProfile,
-  release: string | undefined,
-) => {
-  const maskedDenials = codexMaskedDenials({
-    denials: profile.sandbox.denials,
-    named: [
-      input.activation.workingDirectory,
-      ...profile.sandbox.reads,
-      ...(profile.access === "write" ? codexGrantedPaths(profile.grants) : []),
-    ],
-    platform: input.dependencies.platform ?? process.platform,
-    ...(release === undefined ? {} : { release }),
-  });
-  const denials = profile.sandbox.denials.filter(
-    (path) => !maskedDenials.includes(path),
-  );
-  return {
-    maskedDenials,
-    profile: { ...profile, sandbox: { ...profile.sandbox, denials } },
-  };
 };
 
 const workerFilesFailed = () =>
@@ -1579,7 +1512,6 @@ const launchHostProcess = Effect.fn("CodexSession.launchHost")(function* (
       true,
     ),
     gateway: false,
-    maskedDenials: [],
     owned,
   };
 });
@@ -1591,17 +1523,18 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
     return yield* launchHostProcess(input);
   const launch = yield* prepareLaunch(input);
   yield* acquireSessionFiles(input.dependencies.fileSystem, launch.profile);
-  const discovered = yield* discoverMcpServers(input, launch);
+  const mcpServers = yield* discoverMcpServers(input, launch);
   // Discovery starts no thread and gets no credential.
-  const credential = yield* launchCredential(input);
-  const workerMcp = yield* workerMcpFor(input, credential, discovered.names);
-  const worker = maskedProfile(input, launch.profile, discovered.release);
+  const workerMcp = yield* workerMcpFor(
+    input,
+    yield* launchCredential(input),
+    mcpServers,
+  );
   const owned = yield* acquireCodexSessionProcess(
     input.dependencies.manager,
     codexSessionLaunch({
       ...launch,
-      disabledMcpServers: discovered.names,
-      profile: worker.profile,
+      disabledMcpServers: mcpServers,
       ...(workerMcp === undefined ? {} : { workerMcp }),
     }),
   );
@@ -1611,7 +1544,6 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
       codexAdmittedMcpServers(input.activation, workerMcp !== undefined),
     ),
     gateway: launch.gateway !== undefined,
-    maskedDenials: worker.maskedDenials,
     owned,
   };
 });
@@ -1674,9 +1606,8 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   input: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
   const { activation, dependencies } = input;
-  const started = yield* launchCodexProcess(input);
-  const { channel, gateway, owned } = started;
-  const { version } = yield* handshake(started, dependencies.maiaVersion);
+  const { channel, gateway, owned } = yield* launchCodexProcess(input);
+  const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
   const thread = yield* openThread(channel, activation);
   channel.startIdle();
   const context = promptContext({
@@ -1692,7 +1623,7 @@ export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   const { openedModel, threadId } = thread;
   return {
     binding: { runtimeSessionId: threadId, runtimeThreadId: threadId },
-    executableVersion: version,
+    executableVersion,
     failure: channel.failure(),
     observe: observeProcess(channel, owned),
     ...(openedModel === undefined ? {} : { openedModel }),

@@ -20,24 +20,24 @@ anything from the command. It is a mitigation: Claude expands the allow and
 the denial at slightly different moments, so a process born in between, which
 parallel tool calls make likely, still gets a bind and may exit first.
 
-The allow is withheld, never refused, unless all of these hold: Linux outside
-WSL (Claude's own test: `microsoft` or `wsl` in the lowercased
-`/proc/version`, so `6.12.10-WSL2-custom` counts); a Connection with its own
-base URL that is not Claude's first-party host, a gateway's or the one a
-CLI-config account's Claude settings name beside an `apiKeyHelper` (the
-accounts Claude fetches remote managed settings for are subscription and
-API-key accounts on that host; for a settings file with a custom base URL,
-Claude 2.1.325's `claude doctor` reports remote managed settings "not
-available with a custom ANTHROPIC_BASE_URL"); no administrator Claude settings file or
-drop-in that could turn the weaker nested mode on; and a Claude version from
-2.1.302 up to, not including, 2.2.0. A managed policy outranks the inline
-`enableWeakerNestedSandbox: false` the launch pins beside the allow, and that
-setting would let the allow expose other processes' environments. So
-`managedSettingsConflict` reads each administrator file and withholds only
-for a file that is not a JSON object, a top-level key other than `$schema`,
-`hooks`, `permissions` and `sandbox`, or a `sandbox` whose
-`enableWeakerNestedSandbox` is set to anything but `false`. A file or folder
-it cannot read withholds too. A withheld launch keeps today's settings, logs
+The allow is withheld, never refused, unless every input is a known-good
+value: Linux outside WSL (Claude's own test: `microsoft` or `wsl` in the
+lowercased `/proc/version`, so `6.12.10-WSL2-custom` counts; an empty banner
+withholds); a gateway Connection whose HTTP or HTTPS base URL names a host
+other than Claude's first-party host, which a trailing dot or a port does not
+change (the accounts Claude fetches remote managed settings for are
+subscription and API-key accounts on that host); no administrator Claude
+settings file or drop-in that could turn the weaker nested mode on; and a
+whole `major.minor.patch` Claude version from 2.1.302 up to, not including,
+2.2.0. A CLI-config account gets no allow: it keeps the user's own Claude
+folder, whose cached state Maia does not read. A managed policy outranks the
+inline `enableWeakerNestedSandbox: false` the launch pins beside the allow,
+and that setting would let the allow expose other processes' environments.
+So `managedSettingsConflict` reads each administrator file and withholds for
+a file that is not a JSON object, a top-level key other than `$schema`,
+`hooks`, `permissions` and `sandbox`, or a `sandbox` key other than
+`enabled: true` and `enableWeakerNestedSandbox: false`. A file or folder it
+cannot read withholds too. A withheld launch keeps today's settings, logs
 one line (`maia.claude.sandbox_mitigation_skipped`) and hands the reason to
 the Session's item stream: when a tool result shows the race, the Session
 gets one error item that names the cause and the reason. `hostWithheldReason`
@@ -58,7 +58,7 @@ recognize gives no version, and the launch keeps today's settings.
   policy in between invalidates it, and no check closes that gap.
 - The approved range, 2.1.302 up to 2.2.0, is a compatibility assumption
   beyond the 2.1.302 evidence. Widen it only after a real canary run.
-- The allowance trusts the gateway, the one a CLI-config account names too. Claude 2.1.302 decides in this order
+- The allowance trusts the gateway. Claude 2.1.302 decides in this order
   whether an account may fetch remote managed settings: a hermetic remote
   session is ineligible; an entrypoint that sets its own rule follows it; a
   host-credential gateway slot is eligible only when pinned; any

@@ -16,9 +16,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection } from "@maiaos/protocol";
 import { Effect, FileSystem, Option } from "effect";
+import { PlatformError, SystemError } from "effect/PlatformError";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -782,6 +782,28 @@ describe("Claude Code synced Skills (D-234)", () => {
   });
 });
 
+const notFound = (path: string) =>
+  new PlatformError(
+    new SystemError({
+      _tag: "NotFound",
+      method: "read",
+      module: "FileSystem",
+      pathOrDescriptor: path,
+    }),
+  );
+
+/**
+ * A Linux host with nothing that withholds the allow: a plain kernel
+ * banner, and no administrator file or drop-in folder.
+ */
+const cleanHost = FileSystem.makeNoop({
+  readDirectory: (path) => Effect.fail(notFound(path)),
+  readFileString: (path) =>
+    path.startsWith("/proc/")
+      ? Effect.succeed("Linux version 6.8.0 (builder)")
+      : Effect.fail(notFound(path)),
+});
+
 describe("Claude Code worker on an account adopted from the CLI's settings", () => {
   const endpoint = "https://proxy.example.test:8317/v1";
   const recorded = {
@@ -888,7 +910,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     },
   );
 
-  it("re-allows the /proc environment files for a coding worker whose CLI names its own base URL, as for a gateway", async () => {
+  it("keeps the /proc environment files denied for a coding worker whose CLI names its own base URL, on a host that would allow them", async () => {
     const { environment } = await cliHome();
     const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
     const launch = await launchHost({
@@ -896,6 +918,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       dependencies: {
         environment,
         executableVersion: () => Effect.succeed(Option.some("2.1.325")),
+        hostFiles: cleanHost,
         platform: "linux",
         sessionCredential: launchCredential,
         workerCli: ownWorkerCli(process.execPath),
@@ -905,27 +928,11 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       initialization: () => Promise.resolve({ account: {} }),
       worker: "write",
     }).finally(() => rm(socketRoom, { force: true, recursive: true }));
-    const host = await Effect.runPromise(
-      FileSystem.FileSystem.pipe(
-        Effect.flatMap(hostWithheldReason),
-        Effect.provide(NodeFileSystem.layer),
-      ),
-    );
-    if (Option.isSome(host)) {
-      expect(JSON.stringify(launch.flagSettings)).not.toContain("/environ");
-      return;
-    }
-    expect(launch.flagSettings).toMatchObject({
-      sandbox: {
-        enableWeakerNestedSandbox: false,
-        filesystem: {
-          allowRead: expect.arrayContaining([
-            "/proc/[0-9]*/environ",
-            "/proc/self/task/*/environ",
-          ]),
-        },
-      },
-    });
+    expect(launch.flagSettings).toHaveProperty("sandbox");
+    expect(JSON.stringify(launch.flagSettings)).not.toContain("/environ");
+    expect(
+      await Effect.runPromise(hostWithheldReason(cleanHost)),
+    ).toStrictEqual(Option.none());
   });
 
   /**

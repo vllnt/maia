@@ -345,7 +345,7 @@ void test("status lists each vendor sandbox prerequisite of a Linux Node with it
         },
       },
     }),
-    /\n {2}sandbox \/proc mitigation: Connections with their own base URL only \(coding Claude Code Sessions on other Connections may fail commands on the \/proc race\)\n/u,
+    /\n {2}sandbox \/proc mitigation: gateway Connections only \(coding Claude Code Sessions on other Connections may fail commands on the \/proc race\)\n/u,
   );
   assert.match(
     formatHumanStatus({

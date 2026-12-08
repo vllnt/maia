@@ -99,7 +99,7 @@ const procEnvironLines = (
   if (mitigation === undefined) return [];
   return mitigation.state === "gateway_only"
     ? [
-        "sandbox /proc mitigation: Connections with their own base URL only (coding Claude Code Sessions on other Connections may fail commands on the /proc race)",
+        "sandbox /proc mitigation: gateway Connections only (coding Claude Code Sessions on other Connections may fail commands on the /proc race)",
       ]
     : [
         `sandbox /proc mitigation: withheld (${mitigation.reason}); next step: the owner removes that setting or narrows it to hooks and permissions`,

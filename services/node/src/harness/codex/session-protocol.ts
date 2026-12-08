@@ -118,17 +118,6 @@ export const requireSupportedCodexVersion = (
       );
 };
 
-/** Codex's whole version token: plain characters up to the platform, at most 64. */
-const RELEASE = /^maia_node\/([\w.+-]{1,64})(?=[\s(;]|$)/u;
-
-/**
- * Codex's exact release from its handshake, suffix and extra parts kept, so
- * `0.172.0-rc.1` or `0.172.0.1` never reads as `0.172.0`; none when Maia
- * cannot read it.
- */
-export const codexRelease = (result: unknown): string | undefined =>
-  RELEASE.exec(decodeWith(initializeSchema)(result)?.userAgent ?? "")?.[1];
-
 export const requireCodexAccount = (
   result: unknown,
 ): Effect.Effect<void, NodeRuntimeError> => {

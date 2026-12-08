@@ -135,6 +135,12 @@ export type ClaudeExecutorDependencies = {
    * refuses up front when it lacks a prerequisite. Absent elsewhere.
    */
   readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
+  /**
+   * The host files the sandbox's proc mitigation reads: the kernel banner
+   * and the administrator's Claude policy. The Node's own file system when
+   * absent.
+   */
+  readonly hostFiles?: FileSystem.FileSystem;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
@@ -779,19 +785,19 @@ type PreparedQuery = QueryLaunch & {
 /** The approved executable and file system, with the sandbox mitigation a coding launch carries. */
 const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   input: OpenInput,
-  account: ClaudeAccount,
+  gateway: GatewayLaunch | undefined,
 ) {
-  const { executableVersion, platform, resolveExecutable } = input.dependencies;
-  const baseUrl = account.gateway?.baseUrl ?? account.endpoint?.baseUrl;
+  const { executableVersion, hostFiles, platform, resolveExecutable } =
+    input.dependencies;
   const { executable, executableSha256 } = yield* resolveExecutable();
   const files = yield* fileSystem;
   const decision: ProcEnvironDecision =
     input.activation.access === "write"
       ? yield* procEnvironMitigation({
           executable,
-          files,
+          files: hostFiles ?? files,
           platform: platform ?? process.platform,
-          ...(baseUrl === undefined ? {} : { baseUrl }),
+          ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
           ...(executableSha256 === undefined ? {} : { executableSha256 }),
           ...(executableVersion === undefined ? {} : { executableVersion }),
         })
@@ -818,7 +824,7 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         account.connection,
         account.gateway,
       ),
-      ...(yield* executableLaunch(input, account)),
+      ...(yield* executableLaunch(input, account.gateway)),
       // Each Session's credential file too: the guard refuses a Read of
       // another Session's file outright and asks no person (G1).
       readDenials: deniedLocations([

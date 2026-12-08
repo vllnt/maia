@@ -75,7 +75,7 @@ const probe = (version: "absent" | Option.Option<string> | undefined) =>
       };
 
 type Decision = Host & {
-  readonly baseUrl?: string;
+  readonly gatewayBaseUrl?: string;
   readonly noGateway?: boolean;
   readonly platform?: NodeJS.Platform;
   readonly version?: "absent" | Option.Option<string>;
@@ -89,7 +89,7 @@ const decision = (input: Decision = {}) =>
       platform: input.platform ?? "linux",
       ...(input.noGateway === true
         ? {}
-        : { baseUrl: input.baseUrl ?? GATEWAY }),
+        : { gatewayBaseUrl: input.gatewayBaseUrl ?? GATEWAY }),
       ...probe(input.version),
     }),
   );
@@ -158,10 +158,10 @@ describe("proc environment mitigation", () => {
     await expect(
       Effect.runPromise(
         procEnvironMitigation({
-          baseUrl: GATEWAY,
           executable: "/opt/claude",
           executableVersion: () => Effect.succeed(Option.some("2.1.302")),
           files: host({}),
+          gatewayBaseUrl: GATEWAY,
           platform: "linux",
         }),
       ).then((result) => result.applies),
@@ -174,12 +174,47 @@ describe("proc environment mitigation", () => {
     expect(seen).toEqual([]);
   });
 
-  it("withholds for a Connection without its own base URL or with Claude's first-party host", async () => {
+  it("withholds for a Session without a gateway Connection or with Claude's first-party host", async () => {
     await expect(decide({ noGateway: true })).resolves.toBe(false);
     await expect(
-      decide({ baseUrl: "https://api.anthropic.com" }),
+      decide({ gatewayBaseUrl: "https://api.anthropic.com" }),
     ).resolves.toBe(false);
-    await expect(decide({ baseUrl: "not a url" })).resolves.toBe(false);
+    await expect(decide({ gatewayBaseUrl: "not a url" })).resolves.toBe(false);
+  });
+
+  it("takes Claude's host with a trailing dot or a port as Claude's host, and needs an HTTP base URL with a host name", async () => {
+    const answers = await Promise.all(
+      [
+        "https://api.anthropic.com./v1",
+        "https://API.Anthropic.com..",
+        "https://api.anthropic.com:8443",
+        "http://api.anthropic.com.:80/v1",
+        "file:///srv/gateway",
+        "ftp://gateway.example.test/v1",
+        "data:text/plain,gateway",
+      ].map((gatewayBaseUrl) => decide({ gatewayBaseUrl })),
+    );
+    expect(answers).toEqual([false, false, false, false, false, false, false]);
+    await expect(
+      decide({ gatewayBaseUrl: "http://gateway.example.test:8080/v1" }),
+    ).resolves.toBe(true);
+  });
+
+  it("withholds for a version that is not a whole major.minor.patch", async () => {
+    expect(
+      ["2.1", "2.1.302.1", "2.1.302-rc.1", " 2.1.302", "2.1.302 ", ""].map(
+        (version) => inApprovedRange(version),
+      ),
+    ).toEqual([false, false, false, false, false, false]);
+    await expect(decide({ version: Option.some("2.1") })).resolves.toBe(false);
+    await expect(decide({ version: Option.some("2.1.302.1") })).resolves.toBe(
+      false,
+    );
+  });
+
+  it("withholds when the kernel banner or release reads empty", async () => {
+    await expect(decide({ kernel: "" })).resolves.toBe(false);
+    await expect(decide({ kernel: " \n" })).resolves.toBe(false);
   });
 
   it("withholds on WSL or when the kernel banner cannot be read", async () => {
@@ -235,6 +270,28 @@ describe("proc environment mitigation", () => {
     ).resolves.toBe(`${MANAGED} sets 'sandbox.enableWeakerNestedSandbox'`);
   });
 
+  it("withholds for any sandbox key or value outside the checked pair, naming it", async () => {
+    const reasons = await Promise.all(
+      [
+        { failIfUnavailable: false },
+        { enabled: false },
+        { enabled: "true" },
+        { enableWeakerNestedSandbox: false, network: { allowAll: true } },
+        { excludedCommands: ["docker"] },
+      ].map((sandbox) => withheld({ main: JSON.stringify({ sandbox }) })),
+    );
+    expect(reasons).toEqual([
+      `${MANAGED} sets 'sandbox.failIfUnavailable'`,
+      `${MANAGED} sets 'sandbox.enabled'`,
+      `${MANAGED} sets 'sandbox.enabled'`,
+      `${MANAGED} sets 'sandbox.network'`,
+      `${MANAGED} sets 'sandbox.excludedCommands'`,
+    ]);
+    await expect(
+      decide({ dropIns: { "50-x.json": JSON.stringify({ sandbox: {} }) } }),
+    ).resolves.toBe(true);
+  });
+
   it("withholds for an administrator file that is not a JSON object", async () => {
     await expect(withheld({ dropIns: { "50-x": "{ not json" } })).resolves.toBe(
       `${FOLDER}/50-x is not a JSON object Maia can check`,
@@ -261,7 +318,7 @@ describe("proc environment mitigation", () => {
 
   it("says why it withholds for a Connection or a version", async () => {
     await expect(withheld({ noGateway: true })).resolves.toMatch(
-      /names no base URL of its own/u,
+      /not a gateway with its own base URL/u,
     );
     await expect(withheld({ version: Option.some("2.1.285") })).resolves.toBe(
       "the approved agent CLI's version (2.1.285) is outside 2.1.302 up to, not including, 2.2.0",

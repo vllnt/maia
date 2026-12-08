@@ -5,7 +5,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   codexFailureDetail,
-  codexRelease,
   codexSignal,
   codexTurnInput,
   requireSupportedCodexVersion,
@@ -231,27 +230,5 @@ describe("Codex turn input", () => {
       text: `Attached file "chart.html" (text/html, sha256 ${createHash("sha256").update(page).digest("hex")}):\n<p>chart</p>`,
       type: "text",
     });
-  });
-});
-
-describe("Codex release", () => {
-  it("keeps the whole version token, so a pre-release or a longer version never reads as its numeric prefix", () => {
-    expect(
-      [
-        "maia_node/0.172.0 (Ubuntu 24.4.0; x86_64) unknown (maia_node; 0.0.0)",
-        "maia_node/0.172.0-rc.1 (test)",
-        "maia_node/0.172.0.1",
-        "maia_node/0.172.0;x",
-        "maia_node/",
-        "other/0.172.0",
-      ].map((userAgent) => codexRelease({ userAgent })),
-    ).toEqual([
-      "0.172.0",
-      "0.172.0-rc.1",
-      "0.172.0.1",
-      "0.172.0",
-      undefined,
-      undefined,
-    ]);
   });
 });
