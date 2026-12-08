@@ -451,15 +451,114 @@ void test("takes an absolute project folder and relative skill and transcript pa
   );
 });
 
-void test("refuses the hints no read of a Node checks", async () => {
+void test("reads an agent's model id, and refuses one the protocol does not take", async () => {
+  const modelled = { ...MIGRATION, agents: [{ ...REVIEWER, model: "large" }] };
+  assert.deepEqual(await parse(modelled), modelled);
   await refuses([
     [
-      "agents 0 model UnexpectedKey",
-      { ...MIGRATION, agents: [{ ...REVIEWER, model: "large" }] },
+      "agents 0 model invalid value",
+      { ...MIGRATION, agents: [{ ...REVIEWER, model: "large model" }] },
+    ],
+  ]);
+});
+
+/** The agent of the synthetic file at home in its session, with a goal and an effort. */
+const MANAGER = {
+  ...REVIEWER,
+  effort: "high",
+  goal: "Keep every pull request reviewed within a day.",
+  session: { sourceId: "session-41" },
+} as const;
+
+void test("takes an agent's effort, goal and home Session, by a session of the file or a Session id", async () => {
+  const read = await parse({ ...MIGRATION, agents: [MANAGER] });
+  assert.deepEqual(read.agents, [MANAGER]);
+  const byId = { ...MANAGER, session: { id: "session_01" } };
+  const named = await parse({ ...MIGRATION, agents: [byId] });
+  assert.deepEqual(named.agents, [byId]);
+});
+
+void test("refuses an agent's goal with no home Session, naming the fix, and a home Session it cannot hold", async () => {
+  const { session: _session, ...homeless } = MANAGER;
+  await refuses([
+    [
+      "agents 0 goal needs session: name the agent's home Session, a session sourceId of this file or an existing Session id, that holds the goal",
+      { ...MIGRATION, agents: [homeless] },
     ],
     [
-      "agents 0 effort UnexpectedKey",
-      { ...MIGRATION, agents: [{ ...REVIEWER, effort: "high" }] },
+      "agents 0 session names no item of this file",
+      {
+        ...MIGRATION,
+        agents: [{ ...MANAGER, session: { sourceId: "session-gone" } }],
+      },
+    ],
+    [
+      "agents 0 session works in another project",
+      {
+        ...MIGRATION,
+        agents: [{ ...MANAGER, session: { sourceId: "session-42" } }],
+      },
+    ],
+    [
+      'agents 0 effort Expected "low" | "medium" | "high" | "xhigh" | "max" | "ultra"',
+      { ...MIGRATION, agents: [{ ...MANAGER, effort: "turbo" }] },
+    ],
+    [
+      "agents 0 goal invalid value",
+      { ...MIGRATION, agents: [{ ...MANAGER, goal: " " }] },
+    ],
+  ]);
+  const both = await refusalOf({
+    ...MIGRATION,
+    agents: [{ ...MANAGER, session: { id: "session_01", sourceId: "x" } }],
+  });
+  assert.match(
+    both,
+    /^The file is not a maia\.migration\/v1 document: agents 0 session /u,
+  );
+});
+
+/** The routine of the synthetic file, sent into its project's session with no agent. */
+const { agent: _agent, ...UNRUN } = DIGEST;
+const TARGETED = { ...UNRUN, session: { sourceId: "session-41" } } as const;
+
+void test("takes a routine's target Session, by a session of the file or a Session id, with or without its agent", async () => {
+  const byId = { ...TARGETED, session: { id: "session_01" } };
+  const withAgent = { ...DIGEST, session: { sourceId: "session-41" } };
+  const read = await parse({
+    ...MIGRATION,
+    routines: [
+      TARGETED,
+      { ...byId, sourceId: "routine-by-id" },
+      { ...withAgent, sourceId: "routine-agent" },
+    ],
+  });
+  assert.deepEqual(read.routines, [
+    TARGETED,
+    { ...byId, sourceId: "routine-by-id" },
+    { ...withAgent, sourceId: "routine-agent" },
+  ]);
+});
+
+void test("refuses a routine's target Session that points nowhere, works in another project or comes with an executor", async () => {
+  await refuses([
+    [
+      "routines 0 session names no item of this file",
+      {
+        ...MIGRATION,
+        routines: [{ ...TARGETED, session: { sourceId: "session-gone" } }],
+      },
+    ],
+    [
+      "routines 0 session works in another project",
+      {
+        ...MIGRATION,
+        routines: [{ ...TARGETED, session: { sourceId: "session-42" } }],
+      },
+    ],
+    [
+      "routines 0 gives session and executor: give one",
+      { ...MIGRATION, routines: [{ ...TARGETED, executor: "codex-cli" }] },
     ],
   ]);
 });
@@ -512,12 +611,41 @@ void test("refuses items that repeat a source id, point nowhere or say too littl
   ]);
 });
 
-void test("refuses a class longer than its cap", async () => {
+void test("refuses a list longer than its cap, naming the limit and the fix, and takes one at the cap", async () => {
   const hosts = Array.from({ length: MAX_MIGRATION_ITEMS + 1 }, (_, index) => ({
     ...BUILD,
     sourceId: `host-${String(index)}`,
   }));
-  await refuses([["hosts invalid value", { ...EMPTY, hosts }]]);
+  await refuses([
+    [
+      "hosts has 65 items; a list holds at most 64; split the file into several files with the same origin",
+      { ...EMPTY, hosts },
+    ],
+    [
+      "agents 0 memory has 65 items; a list holds at most 64; split the file into several files with the same origin",
+      {
+        ...MIGRATION,
+        agents: [
+          {
+            ...REVIEWER,
+            memory: Array.from(
+              { length: MAX_MIGRATION_ITEMS + 1 },
+              (_, index) => ({
+                sourceId: `note-${String(index)}`,
+                text: "A note.",
+              }),
+            ),
+          },
+        ],
+      },
+    ],
+  ]);
+  const full = Array.from({ length: MAX_MIGRATION_ITEMS }, (_, index) => ({
+    ...BUILD,
+    sourceId: `host-${String(index)}`,
+  }));
+  const atCap = await parse({ ...EMPTY, hosts: full });
+  assert.equal(atCap.hosts?.length, 64);
 });
 
 type Node = Readonly<Record<string, unknown>>;

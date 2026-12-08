@@ -281,7 +281,7 @@ describe("free-text probe facts", () => {
   });
 
   it("refuses a manifest line that holds any other control", () => {
-    const text = JSON.stringify(MANIFEST).replace("{", "{\u001B[2J ");
+    const text = `{\u001B[2J ${JSON.stringify(MANIFEST).slice(1)}`;
     expect(parseProbeOutput(installedWith(text)).ok).toBe(false);
   });
 
@@ -331,32 +331,46 @@ describe("root specification", () => {
   );
 });
 
+/**
+ * The probe hashes every executor it accepts on this machine, and a native
+ * `claude` alone can be hundreds of megabytes.
+ */
+const REAL_PROBE_TIMEOUT_MS = 30_000;
+
 describe("probe script", () => {
-  it("runs on this machine without creating anything and parses", async () => {
-    const home = await mkdtemp(join("/tmp", "maia-probe-"));
-    homes.push(home);
-    const script = renderProbeScript({
-      root: { kind: "home", segments: [".maia"] },
-      unit: "maia-node-default.service",
-    });
-    const result = spawnSync("/bin/sh", [...bootstrapArguments(script)], {
-      encoding: "utf8",
-      env: {
-        ["HOME"]: home,
-        ["LC_ALL"]: "C",
-        ["PATH"]: "/usr/bin:/bin:/usr/sbin:/sbin",
-      },
-    });
-    expect(result.status).toBe(0);
-    const parsed = parseProbeOutput(result.stdout);
-    expect(parsed.ok).toBe(true);
-    if (!parsed.ok) return;
-    expect(parsed.facts.os).toBe(platform() === "darwin" ? "Darwin" : "Linux");
-    expect(parsed.facts.root).toBe(`${home}/.maia`);
-    expect(parsed.facts.rootState).toBe("absent");
-    expect(await readdir(home)).toEqual([]);
-    expect(assessHost(parsed.facts, "default").map(({ code }) => code)).toEqual(
-      platform() === "darwin" ? ["unsupported_os"] : expect.any(Array),
-    );
-  });
+  it(
+    "runs on this machine without creating anything and parses",
+    async () => {
+      const home = await mkdtemp(join("/tmp", "maia-probe-"));
+      homes.push(home);
+      const script = renderProbeScript({
+        root: { kind: "home", segments: [".maia"] },
+        unit: "maia-node-default.service",
+      });
+      const result = spawnSync("/bin/sh", [...bootstrapArguments(script)], {
+        encoding: "utf8",
+        env: {
+          ["HOME"]: home,
+          ["LC_ALL"]: "C",
+          ["PATH"]: "/usr/bin:/bin:/usr/sbin:/sbin",
+        },
+      });
+      expect(result.status).toBe(0);
+      const parsed = parseProbeOutput(result.stdout);
+      expect(parsed.ok).toBe(true);
+      if (!parsed.ok) return;
+      expect(parsed.facts.os).toBe(
+        platform() === "darwin" ? "Darwin" : "Linux",
+      );
+      expect(parsed.facts.root).toBe(`${home}/.maia`);
+      expect(parsed.facts.rootState).toBe("absent");
+      expect(await readdir(home)).toEqual([]);
+      expect(
+        assessHost(parsed.facts, "default").map(({ code }) => code),
+      ).toEqual(
+        platform() === "darwin" ? ["unsupported_os"] : expect.any(Array),
+      );
+    },
+    REAL_PROBE_TIMEOUT_MS,
+  );
 });

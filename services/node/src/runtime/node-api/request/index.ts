@@ -1,6 +1,18 @@
 export {
+  type OperationAnswer,
+  statusCode,
+  withFaultWarning,
+} from "./answer-status.js";
+export {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
+export {
   type CoordinatorApprovalRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
+  withWorkerRole,
 } from "./coordinator-executor.js";
 export {
   answeredIn,

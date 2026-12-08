@@ -19,6 +19,13 @@ export const WRITE_TOOLS = [
 
 const EDIT_TOOLS = new Set(["Edit", "NotebookEdit", "Write"]);
 
+/**
+ * Claude's tool search: it fetches a deferred tool's schema and grants no
+ * call. A worker with Maia's MCP server gets it, because Claude shows tools
+ * a group adds mid-turn as deferred ones, which it calls once fetched.
+ */
+export const TOOL_SEARCH = "ToolSearch";
+
 /** The tools a worker with this access may call. */
 export const toolsFor = (
   access: "read" | "write",
@@ -51,6 +58,8 @@ export type Realpath = (path: string) => string | undefined;
 
 type GuardInput = {
   readonly access?: "read" | "write";
+  /** The tool-name prefix of each registered MCP server the Session selected. */
+  readonly mcpServerTools?: readonly string[];
   /** The worker MCP tools Maia injected, whatever the access; none otherwise. */
   readonly mcpTools?: readonly string[];
   /**
@@ -329,12 +338,20 @@ const guardSkill = (input: GuardInput): ToolDecision => {
 /**
  * Decides one tool call for Maia's worker profiles. A reading worker gets
  * Read, Grep and Glob; a coding worker also gets the editors and sandboxed
- * Bash, and the Skill tool for the Skills Maia injected. Each path's real
+ * Bash, and the Skill tool for the Skills Maia injected; a worker with
+ * Maia's MCP tools also gets tool search, and one with selected MCP
+ * servers gets those servers' tools. Each path's real
  * location must stay inside the Session worktree.
  */
 export const guardToolUse = (input: GuardInput): ToolDecision => {
   if (input.tool === "Skill") return guardSkill(input);
-  if ((input.mcpTools ?? []).includes(input.tool)) return allowed;
+  const mcpTools = input.mcpTools ?? [];
+  if (mcpTools.includes(input.tool)) return allowed;
+  if (
+    (input.mcpServerTools ?? []).some((prefix) => input.tool.startsWith(prefix))
+  )
+    return allowed;
+  if (input.tool === TOOL_SEARCH && mcpTools.length > 0) return allowed;
   const access = input.access ?? "read";
   if (!(toolsFor(access) as readonly string[]).includes(input.tool))
     return deny(

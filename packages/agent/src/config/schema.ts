@@ -66,6 +66,19 @@ const caFile = Schema.String.check(Schema.isBetweenLength(1, 4096)).pipe(
   }),
 );
 
+/** An absolute POSIX path, a Windows drive path or a UNC path. */
+const ABSOLUTE_PATH_PATTERN = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/u;
+
+const runtimeRoot = Schema.String.check(
+  Schema.isBetweenLength(1, 4096),
+  Schema.isPattern(ABSOLUTE_PATH_PATTERN),
+).pipe(
+  Schema.annotate({
+    description:
+      "An absolute folder that holds all of this profile's Node files: database, observability, socket, lock and token, under `<root>/<hash>/`. The Node fails at start, naming this key, when the socket path would be too long. Unset: the platform folders.",
+  }),
+);
+
 const SESSION_CAP_MAXIMUM = 64;
 
 const sessionCap = (fallback: number, description: string) =>
@@ -130,10 +143,13 @@ const portRange = Schema.String.check(
  */
 const TURN_ATTACHMENT_MAXIMUM_BYTES = 524_288;
 const DEFAULT_TURN_ATTACHMENT_TYPES =
-  "image/gif,image/jpeg,image/png,image/webp";
+  "image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html";
+const TURN_ATTACHMENT_TYPE = String.raw`(?:image\/(?:gif|jpeg|png|svg\+xml|webp)|text\/html)`;
 /** A comma list, as the TOML reader has no list: at least one listed type, each one a known type. */
-const TURN_ATTACHMENT_TYPES_PATTERN =
-  /^ *image\/(?:gif|jpeg|png|webp)(?: *, *image\/(?:gif|jpeg|png|webp))* *$/u;
+const TURN_ATTACHMENT_TYPES_PATTERN = new RegExp(
+  `^ *${TURN_ATTACHMENT_TYPE}(?: *, *${TURN_ATTACHMENT_TYPE})* *$`,
+  "u",
+);
 
 const turnAttachmentTypes = Schema.String.check(
   Schema.isBetweenLength(1, 256),
@@ -142,7 +158,7 @@ const turnAttachmentTypes = Schema.String.check(
   Schema.annotate({
     default: DEFAULT_TURN_ATTACHMENT_TYPES,
     description:
-      "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp`.",
+      "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html`.",
   }),
   Schema.withDecodingDefaultTypeKey(
     Effect.succeed(DEFAULT_TURN_ATTACHMENT_TYPES),
@@ -176,6 +192,31 @@ const panelOrigin = Schema.String.check(
   }),
 );
 
+/** A command on the Node's PATH (`my-editor`) or an absolute path to one. */
+const EDITOR_COMMAND_PATTERN = /^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$/u;
+/** Words split on spaces, with `{path}` in one of them; no shell reads them. */
+const EDITOR_ARGUMENTS_PATTERN = /^\P{Cc}*\{path\}\P{Cc}*$/u;
+
+const editorCommand = Schema.String.check(
+  Schema.isBetweenLength(1, 4096),
+  Schema.isPattern(EDITOR_COMMAND_PATTERN),
+).pipe(
+  Schema.annotate({
+    description:
+      "Your editor's command, a name on the Node's PATH or an absolute path. `editor.open` lists it first and uses it when no editor is named.",
+  }),
+);
+
+const editorArguments = Schema.String.check(
+  Schema.isBetweenLength(6, 1024),
+  Schema.isPattern(EDITOR_ARGUMENTS_PATTERN),
+).pipe(
+  Schema.annotate({
+    description:
+      "The words `editor_command` takes, split on spaces with no shell: `{path}` becomes the folder or file and `{line}` the line, as in `--goto {path}:{line}`. Unset: `{path}`.",
+  }),
+);
+
 const AUTO_RESUME_LIMIT_MAXIMUM = 100;
 /** 1 TiB: a size floor above it would never be the lower of the two on a disk a Node keeps its state on. */
 const MIN_DISK_FREE_GIB_MAXIMUM = 1024;
@@ -199,6 +240,8 @@ const nodeFields = {
     2,
     "How many Sessions one account may run at once by default, from 1 to 64.",
   ),
+  editorArguments: Schema.optionalKey(editorArguments),
+  editorCommand: Schema.optionalKey(editorCommand),
   headlessApprovals: Schema.Literals(["on", "off"]).pipe(
     Schema.annotate({
       default: "on",
@@ -324,6 +367,8 @@ export const maiaConfigSchema = Schema.Struct({
       autoResumeLimit: "auto_resume_limit",
       compileCache: "compile_cache",
       defaultAccountSessions: "default_account_sessions",
+      editorArguments: "editor_arguments",
+      editorCommand: "editor_command",
       headlessApprovals: "headless_approvals",
       headroomEnabled: "headroom_enabled",
       hostAuthority: "host_authority",
@@ -345,16 +390,17 @@ export const maiaConfigSchema = Schema.Struct({
     Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),
   runtime: Schema.Struct({
-    profile: Schema.String.check(
-      Schema.isBetweenLength(1, 64),
-      Schema.isPattern(PROFILE_NAME_PATTERN),
-    ).pipe(
-      Schema.annotate({
-        default: DEFAULT_PROFILE,
-        description: "The runtime profile a Node and its clients use.",
-      }),
-      Schema.withDecodingDefaultTypeKey(Effect.succeed(DEFAULT_PROFILE)),
+    profile: Schema.optionalKey(
+      Schema.String.check(
+        Schema.isBetweenLength(1, 64),
+        Schema.isPattern(PROFILE_NAME_PATTERN),
+      ).pipe(
+        Schema.annotate({
+          description: `Deprecated and ignored: nothing reads it. Remove it; \`--profile\` (or \`MAIA_PROFILE\`) picks the profile, \`${DEFAULT_PROFILE}\` when neither is set.`,
+        }),
+      ),
     ),
+    root: Schema.optionalKey(runtimeRoot),
   }).pipe(
     Schema.annotate({ description: "Settings for the runtime profile." }),
     Schema.withDecodingDefaultKey(Effect.succeed({})),

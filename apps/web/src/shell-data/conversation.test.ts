@@ -1,6 +1,10 @@
+import { createElement } from "react";
+
 import { EXECUTOR_IDS, type SessionHistoryMessage } from "@maiaos/sdk";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { Transcript } from "../preview-shell/conversation";
 import { entryOf } from "../testing/session-fixtures";
 
 import { conversationOf, turnOf } from "./conversation";
@@ -27,6 +31,55 @@ describe("conversationOf", () => {
       { id: "msg-2", kind: "tool", name: "Tool", output: "read a file" },
       { id: "msg-3", kind: "assistant", text: "Heard: Fix the parser" },
     ]);
+  });
+
+  it("shows where the executor compacted the context as a line, not the summary", () => {
+    expect(
+      conversationOf([
+        message(0, "compaction", "This session is being continued."),
+        message(1, "user", "/compact"),
+      ]),
+    ).toEqual([
+      { id: "msg-0", kind: "receipt", text: "Context compacted" },
+      { id: "msg-1", kind: "person", text: "/compact" },
+    ]);
+  });
+
+  it("shows the handoff of a fork of a switched Session once, as a line, and the person's message alone in their bubble", () => {
+    const page: readonly SessionHistoryMessage[] = [
+      {
+        ...message(0, "user", "ask five"),
+        handoffFrom: "session_switched",
+        turnId: "turn_five",
+      },
+      message(1, "assistant", "Heard: ask five"),
+    ];
+    const titles = new Map([["session_switched", "Parser fix"]]);
+
+    const shown = conversationOf(page, [], (id) => titles.get(id));
+    expect(shown).toEqual([
+      {
+        id: "handoff-0",
+        kind: "receipt",
+        text: "Context handed off from “Parser fix”",
+      },
+      { id: "msg-0", kind: "person", text: "ask five", turnId: "turn_five" },
+      { id: "msg-1", kind: "assistant", text: "Heard: ask five" },
+    ]);
+    expect(conversationOf(page)[0]).toMatchObject({
+      text: "Context handed off from Session session_switched",
+    });
+
+    const markup = renderToStaticMarkup(
+      createElement(Transcript, { messages: shown, turn: { kind: "idle" } }),
+    );
+    const articles = markup.match(/<article[\s\S]*?<\/article>/gu) ?? [];
+    expect(markup.split("Context handed off").length - 1).toBe(1);
+    expect(articles).toHaveLength(2);
+    articles.forEach((article) => {
+      expect(article).not.toContain("Context handed off");
+    });
+    expect(articles[0]).toContain("ask five");
   });
 
   it("says when the Node cut a message short", () => {
@@ -102,6 +155,42 @@ describe("turnOf", () => {
       detail: "Crashed.",
       kind: "failed",
       reason: "Failed",
+    });
+  });
+
+  it("gives the Node's reason for a recovery it stopped retrying, over an older turn's words", () => {
+    const message = "Resuming stopped after 4 tries.";
+    expect(
+      turnOf(
+        entryOf({
+          recovery: { code: "recovery_exhausted", message },
+          state: "recovering",
+          status: "starting",
+        }),
+        { turnFailure: "An older turn's reason." },
+      ),
+    ).toEqual({ detail: message, kind: "failed", reason: "Recovery stopped" });
+  });
+
+  it("names a model the provider refused from the failed turn's code, which the record leaves out", () => {
+    const refused = entryOf({
+      executor: {
+        connectionId: "connection_one",
+        kind: "codex-cli",
+        model: "gpt-unserved",
+      },
+      latestTurnState: "failed",
+      status: "error",
+    });
+    expect(
+      turnOf(refused, {
+        turnFailure: "The model provider does not serve model 'gpt-unserved'.",
+        turnFailureCode: "model_rejected",
+      }),
+    ).toEqual({
+      detail: "The model provider does not serve model 'gpt-unserved'.",
+      kind: "failed",
+      reason: "Failed: the provider does not serve model 'gpt-unserved'",
     });
   });
 

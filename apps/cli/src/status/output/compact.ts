@@ -28,9 +28,14 @@ export const sumObservationWarningTrees = (
 
 export type CliCompactStatusResult = {
   readonly admissionCaps?: LocalNodeStatusResult["admissionCaps"];
+  readonly checkout?: LocalNodeStatusResult["checkout"];
   readonly command: "status";
+  readonly commit?: LocalNodeStatusResult["commit"];
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
+  readonly host?: LocalNodeStatusResult["host"];
   readonly hostAuthority?: LocalNodeStatusResult["hostAuthority"];
+  readonly hostHealth?: LocalNodeStatusResult["hostHealth"];
+  readonly hostName?: LocalNodeStatusResult["hostName"];
   readonly instanceId: LocalNodeStatusResult["instanceId"];
   readonly lifecycle: LocalNodeStatusResult["lifecycle"];
   readonly pid: LocalNodeStatusResult["pid"];
@@ -56,6 +61,7 @@ export type CliCompactStatusResult = {
     readonly journalMode: LocalNodeStatusResult["storage"]["journalMode"];
     readonly schemaVersion: LocalNodeStatusResult["storage"]["schemaVersion"];
   };
+  readonly version?: LocalNodeStatusResult["version"];
 };
 
 const projectStatusAdmission = (
@@ -84,19 +90,35 @@ const projectProcessResources = (
   warningTrees: sumObservationWarningTrees(node.processResources.observations),
 });
 
+/** The health and identity fields the Node sends. */
+const hostFacts = ({
+  host,
+  hostAuthority,
+  hostHealth,
+  hostName,
+}: LocalNodeStatusResult): Pick<
+  CliCompactStatusResult,
+  "host" | "hostAuthority" | "hostHealth" | "hostName"
+> => ({
+  ...(hostHealth === undefined && host !== undefined ? { host } : {}),
+  ...(hostAuthority === undefined ? {} : { hostAuthority }),
+  ...(hostHealth === undefined ? {} : { hostHealth }),
+  ...(hostName === undefined ? {} : { hostName }),
+});
+
 export const projectStatusResult = (
   node: LocalNodeStatusResult,
 ): CliCompactStatusResult => ({
   command: "status",
+  ...(node.checkout === undefined ? {} : { checkout: node.checkout }),
+  ...(node.commit === undefined ? {} : { commit: node.commit }),
   ...(node.admissionCaps === undefined
     ? {}
     : { admissionCaps: node.admissionCaps }),
   ...(node.executorHost === undefined
     ? {}
     : { executorHost: node.executorHost }),
-  ...(node.hostAuthority === undefined
-    ? {}
-    : { hostAuthority: node.hostAuthority }),
+  ...hostFacts(node),
   instanceId: node.instanceId,
   lifecycle: node.lifecycle,
   pid: node.pid,
@@ -110,4 +132,5 @@ export const projectStatusResult = (
     journalMode: node.storage.journalMode,
     schemaVersion: node.storage.schemaVersion,
   },
+  ...(node.version === undefined ? {} : { version: node.version }),
 });

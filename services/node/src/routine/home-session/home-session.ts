@@ -4,16 +4,20 @@ import type { AgentRecord, RoutineTemplate } from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
+import { hostAuthorityTargetProblem } from "./target-session.js";
+
 export const agentDisabled = (agentId: string) =>
   makeNodeRuntimeError(
     "agent_disabled",
     `Agent ${agentId} is disabled; a routine runs only an active Agent.`,
   );
 
-export const homeSessionUnavailable = (agentId: string) =>
+export const homeSessionUnavailable = (agentId: string, problem?: string) =>
   makeNodeRuntimeError(
     "home_session_unavailable",
-    `Agent ${agentId} has no home Session that a routine can continue; name a live Session of the Agent as its home.`,
+    problem === undefined
+      ? `Agent ${agentId} has no home Session that a routine can continue; name a live Session of the Agent as its home.`
+      : `Agent ${agentId}'s home Session ${problem}.`,
   );
 
 /**
@@ -25,21 +29,23 @@ export const homeSessionUnavailable = (agentId: string) =>
 export const homeSessionOf = (
   database: DatabaseSync,
   agent: AgentRecord,
-): string | undefined => {
+): { readonly problem?: string; readonly sessionId?: string } => {
   const { homeSessionId } = agent.spec;
-  if (homeSessionId === undefined) return undefined;
-  return database
+  if (homeSessionId === undefined) return {};
+  const row = database
     .prepare(
-      `SELECT 1 FROM sessions s JOIN session_agents a ON a.session_id = s.session_id
+      `SELECT s.host_authority FROM sessions s JOIN session_agents a ON a.session_id = s.session_id
        WHERE s.session_id = ? AND a.agent_id = ?
          AND s.archived_at IS NULL AND s.state <> 'failed'`,
     )
-    .get(homeSessionId, agent.id) === undefined
-    ? undefined
-    : homeSessionId;
+    .get(homeSessionId, agent.id);
+  if (row === undefined) return {};
+  return row.host_authority === 0
+    ? { sessionId: homeSessionId }
+    : { problem: hostAuthorityTargetProblem };
 };
 
-/** A routine that continues needs its Agent's home Session to take a turn now. */
+/** A routine that continues needs its Agent's home Session, or its target Session, to take a turn now. */
 export const lacksHomeSession = (
   template: RoutineTemplate,
   homeSessionId: string | undefined,

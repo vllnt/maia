@@ -116,6 +116,90 @@ const retentionAccepted = (value: Record<string, unknown>) =>
     storage: { ...status.storage, events: value },
   }).success;
 
+const named = (hostName: string) =>
+  localNodeStatusResultSchema.safeParse({ ...status, hostName }).success;
+
+const statusRequest = (parameters: unknown) =>
+  localNodeRequestPayloadSchema.safeParse({
+    method: "node.status",
+    parameters,
+  });
+
+describe("node.status host health", () => {
+  const hostHealth = {
+    cpuCores: 8,
+    diskFreeGib: 0,
+    diskFreePercent: 0,
+    diskTotalGib: 240,
+    observedAt: "2026-08-01T12:00:00Z",
+    pressure: { level: "overloaded", resources: ["disk"] },
+  };
+
+  it("exposes detailed measurements only when explicitly requested", () => {
+    expect(statusRequest({}).success).toBe(true);
+    expect(statusRequest({ hostHealth: true }).success).toBe(true);
+    expect(statusRequest({ hostHealth: "pressure" }).success).toBe(true);
+    expect(statusRequest({ hostHealth: false }).success).toBe(false);
+    expect(statusRequest({ hostHealth: "true" }).success).toBe(false);
+  });
+
+  it("preserves partial measurements and accepts older replies", () => {
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostHealth }).hostHealth,
+    ).toEqual(hostHealth);
+    expect(
+      localNodeStatusResultSchema.parse(status).hostHealth,
+    ).toBeUndefined();
+  });
+
+  it("accepts a warning with absolute host readings", () => {
+    const warning = {
+      ...hostHealth,
+      diskFreeGib: 4.6,
+      diskPressure: "warn",
+      pressure: { level: "warn", resources: ["disk"] },
+    };
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostHealth: warning })
+        .hostHealth,
+    ).toEqual(warning);
+  });
+
+  it.each([
+    { cpuCores: 0 },
+    { memoryAvailableGib: Number.POSITIVE_INFINITY },
+    { diskFreePercent: 101 },
+    { pressure: { level: "ok", resources: ["cpu"] } },
+    { pressure: { level: "busy", resources: [] } },
+    { pressure: { level: "warn", resources: [] } },
+    { pressure: { level: "overloaded", resources: ["network"] } },
+  ])("rejects invalid readings or pressure %j", (invalid) => {
+    expect(
+      localNodeStatusResultSchema.safeParse({
+        ...status,
+        hostHealth: { ...hostHealth, ...invalid },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe("the Node's host name in its status", () => {
+  it("carries the host's name, and a status without one still reads", () => {
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostName: "build-box" })
+        .hostName,
+    ).toBe("build-box");
+    expect(localNodeStatusResultSchema.parse(status).hostName).toBeUndefined();
+  });
+
+  it("refuses an empty name, a control character and one longer than a DNS name", () => {
+    expect(named("")).toBe(false);
+    expect(named("box\nother")).toBe(false);
+    expect(named("a".repeat(254))).toBe(false);
+    expect(named("a".repeat(253))).toBe(true);
+  });
+});
+
 describe("local-node event retention status", () => {
   const events = { checkpointBlocked: true, excessBytes: 12, oldestAgeMs: 3 };
   const withEvents = { ...status, storage: { ...status.storage, events } };
@@ -455,6 +539,49 @@ describe("local-node process-resource status", () => {
     expect(accepts({ version: "" })).toBe(false);
   });
 
+  it("carries the full source commit of the Node's build, and refuses a short or named one", () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const accepts = (value: string) =>
+      localNodeStatusResultSchema.safeParse({ ...status, commit: value })
+        .success;
+
+    expect(localNodeStatusResultSchema.parse({ ...status, commit })).toEqual({
+      ...status,
+      commit,
+    });
+    expect(accepts("a".repeat(64))).toBe(true);
+    expect(["0123456", "HEAD", commit.toUpperCase(), ""].map(accepts)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
+  });
+
+  it("carries the checkout of a development Node, with or without a branch, and refuses a short commit or an unsafe branch", () => {
+    const commit = "0123456789abcdef0123456789abcdef01234567";
+    const accepts = (checkout: unknown) =>
+      localNodeStatusResultSchema.safeParse({ ...status, checkout }).success;
+
+    expect(
+      localNodeStatusResultSchema.parse({
+        ...status,
+        checkout: { branch: "wt/fix-login", commit },
+      }),
+    ).toEqual({ ...status, checkout: { branch: "wt/fix-login", commit } });
+    expect(accepts({ commit })).toBe(true);
+    expect(
+      [
+        { commit: "0123456" },
+        { branch: "", commit },
+        { branch: "a b", commit },
+        { branch: "x\n", commit },
+        { branch: "b".repeat(256), commit },
+        { branch: "main" },
+      ].map(accepts),
+    ).toEqual([false, false, false, false, false, false]);
+  });
+
   it("reports the approval kill switch as on or off, and nothing else", () => {
     const reported = (value: unknown) =>
       localNodeStatusResultSchema.safeParse({
@@ -608,6 +735,37 @@ describe("local-node installed harness union", () => {
         url: `http://localhost:43123/#bootstrap=${"a".repeat(43)}`,
       }).success,
     ).toBe(false);
+  });
+
+  it("names only the requested operation's issue, never every operation the request is not", () => {
+    const parameters = {
+      commandId: "command_host",
+      executor: "claude-code",
+      expectedRevision: "0",
+      hostAuthority: true,
+      role: "orchestrator",
+      workspaceId: "workspace_01",
+    };
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "session.create",
+        parameters,
+      }),
+    ).toThrow(
+      /^Expected host authority only for an executor Session without a worktree, Agent or Agent definition, in the worker role or as an orchestrator with an owner label; a permission mode only with host authority, at a value its kind supports\n {2}at \["parameters"\]$/u,
+    );
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "session.create",
+        parameters,
+      }).success,
+    ).toBe(false);
+    expect(() =>
+      localNodeRequestPayloadSchema.parse({
+        method: "session.nothing",
+        parameters: {},
+      }),
+    ).toThrow('{ readonly "method": "session.create", ... }');
   });
 
   it("rejects inventory mutation-shaped input and extra parameters", () => {

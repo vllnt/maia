@@ -114,27 +114,29 @@ const decodeFile = Schema.decodeUnknownEffect(routineFile, {
 
 /** Names the kind of each problem and where, never the value: a file may hold a secret. */
 const describeIssues = SchemaIssue.makeFormatterStandardSchemaV1({
-  checkHook: () => "invalid value",
+  checkHook: ({ filter }) =>
+    typeof filter.annotations?.expected === "string"
+      ? `expected ${filter.annotations.expected}`
+      : "invalid value",
   leafHook: ({ _tag }) => _tag,
 });
 
-const where = ({ issues }: ReturnType<typeof describeIssues>): string =>
-  issues
-    .slice(0, 3)
-    .map(({ message, path = [] }) =>
-      [
-        ...path.map((segment) =>
-          String(typeof segment === "object" ? segment.key : segment),
-        ),
-        message,
-      ].join(" "),
-    )
-    .map(cell)
-    .join("; ");
+/** Every problem of a decode, each as its place and kind, never a value. */
+export const issueListOf = (issue: SchemaIssue.Issue): readonly string[] =>
+  describeIssues(issue).issues.map(({ message, path = [] }) => {
+    const fields = path.map((segment) =>
+      String(typeof segment === "object" ? segment.key : segment),
+    );
+    const detail =
+      fields.join(".") !== "template" && message.startsWith("expected ")
+        ? "invalid value"
+        : message;
+    return cell([...fields, detail].join(" "));
+  });
 
 /** The first problems of a decode, each as its place and kind, never a value. */
 export const issuesOf = (issue: SchemaIssue.Issue): string =>
-  where(describeIssues(issue));
+  issueListOf(issue).slice(0, 3).join("; ");
 
 const decodeRoutineFile = (
   text: string,

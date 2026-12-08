@@ -114,6 +114,21 @@ const session = {
   workspaceRevision: "1",
 } as const;
 
+/** A history page whose one message names `turnId`. */
+const historyPage = (turnId: unknown) => ({
+  executor: "codex-cli",
+  messages: [{ index: 0, role: "user", text: "hi", truncated: false, turnId }],
+  method: "session.history.read",
+  nativeId,
+  offset: 0,
+});
+
+/** A history page whose one message is `message`. */
+const pageOf = (message: Readonly<Record<string, unknown>>) => ({
+  ...historyPage("turn_01"),
+  messages: [{ index: 0, truncated: false, ...message }],
+});
+
 describe("discovery contracts", () => {
   it("lists sessions by explicit, unique sources with bounded pages", () => {
     expect(
@@ -230,6 +245,55 @@ describe("discovery contracts", () => {
         offset: 0,
       }),
     ).toThrow();
+  });
+
+  it("names the Maia turn of a history message when the Node can, and only by its ID", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(historyPage("turn_01")).messages[0]
+        ?.turnId,
+    ).toBe("turn_01");
+    expect(() =>
+      sessionHistoryReadResultSchema.parse(historyPage("")),
+    ).toThrow();
+  });
+
+  it("marks a compaction in the history, with or without the summary the executor kept", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "compaction", text: "" }),
+      ).messages[0]?.role,
+    ).toBe("compaction");
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "compaction", text: "The summary." }),
+      ).messages[0]?.text,
+    ).toBe("The summary.");
+    expect(() =>
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "system", text: "" }),
+      ),
+    ).toThrow();
+  });
+
+  it("names the source Session of a user message that carried a context handoff, by its ID alone", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({
+          handoffFrom: "session_source",
+          role: "user",
+          text: "what next",
+        }),
+      ).messages[0]?.handoffFrom,
+    ).toBe("session_source");
+    ["", "session source", { sessionId: "session_source" }].forEach(
+      (handoffFrom) => {
+        expect(() =>
+          sessionHistoryReadResultSchema.parse(
+            pageOf({ handoffFrom, role: "user", text: "what next" }),
+          ),
+        ).toThrow();
+      },
+    );
   });
 
   it("takes host authority and a permission mode for an adoption only together and per executor", () => {

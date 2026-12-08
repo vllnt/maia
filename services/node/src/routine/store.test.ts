@@ -467,7 +467,7 @@ describe("routine store", () => {
   it("refuses a schedule below the minimum interval and an unparseable one", () => {
     expect(() =>
       preview(database, "command_routine_fast", {
-        schedule: { expression: "*/5 * * * *", timezone: "UTC" },
+        schedule: { expression: "*/4 * * * *", timezone: "UTC" },
       }),
     ).toThrow(expect.objectContaining({ code: "routine_interval_too_short" }));
     expect(() =>

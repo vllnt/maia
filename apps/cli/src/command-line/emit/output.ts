@@ -25,6 +25,8 @@ const EXIT_OUTCOME_UNKNOWN = 76;
 const EXIT_PERMISSION = 77;
 
 export type CliIo = {
+  /** Status words take their tone's colour: see `colorOn`. */
+  readonly color?: boolean;
   /** The folder the command runs in; the process's own when absent. */
   readonly cwd?: string;
   /** A person is at the terminal and can answer prompts. */
@@ -42,6 +44,8 @@ export type CliIo = {
   /** Standard input is a terminal, whatever `--no-input` says: a command that reads it unasked would wait for a person. */
   readonly stdinIsTerminal?: boolean;
   readonly stdout: (text: string) => void;
+  /** Standard output is a terminal, not a pipe or a file. */
+  readonly stdoutIsTerminal?: boolean;
 };
 
 /** One command's output: its name and what it reports. */
@@ -65,6 +69,8 @@ export type CliResolution = {
 export type CliSuccessOutput = {
   /** With `ok: false`, the first failure, so `.error.code` reads as it does for a refusal. */
   readonly error?: ProtocolError;
+  /** With `error`, the next step that fixes it. */
+  readonly hint?: string;
   /** `false` when the command ran but some of its work failed; the exit code says which. */
   readonly ok: boolean;
   /** The references and defaults the CLI resolved, when it resolved any. */
@@ -90,6 +96,8 @@ export type CliErrorOutput = Partial<CliUsageHint> & {
 export type OutputContext = {
   /** A batch's or merged read's first failure, written beside `ok: false`. */
   readonly error?: ProtocolError;
+  /** The next step the leaf names for this failure or refusal, written as `hint`. */
+  readonly hint?: string;
   readonly io: CliIo;
   readonly json: boolean;
   /** `false` for a batch that ran with a failed item; its result still lists every item on stdout. */
@@ -98,8 +106,6 @@ export type OutputContext = {
 };
 
 type ErrorContext = OutputContext & {
-  /** The next step the leaf names for this refusal, written as `hint`. */
-  readonly hint?: string;
   readonly nodes?: readonly NodeHolding[];
   /** What a `resource_not_found` adds: names resolve on this Node while others exist. */
   readonly notFoundHint?: string;
@@ -113,12 +119,15 @@ export type CliCommandOutput = CliSuccessResult;
 /** Writes one success: the JSON envelope, or the leaf's own human text. */
 export const writeSuccess = <TResult extends CliCommandOutput>(
   result: TResult,
-  { error, io, json, ok = true, resolved = [] }: OutputContext,
+  { error, hint, io, json, ok = true, resolved = [] }: OutputContext,
   human: (result: TResult) => string,
 ): void => {
+  const failed = ok || error === undefined ? undefined : error;
+  const next = failed === undefined ? undefined : hint;
   if (json) {
     const output: CliSuccessOutput = {
-      ...(ok || error === undefined ? {} : { error }),
+      ...(failed === undefined ? {} : { error: failed }),
+      ...(next === undefined ? {} : { hint: next }),
       ok,
       ...(resolved.length === 0 ? {} : { resolved }),
       result,
@@ -127,6 +136,7 @@ export const writeSuccess = <TResult extends CliCommandOutput>(
     return;
   }
   io.stdout(human(result));
+  if (next !== undefined) io.stderr(`${next}\n`);
 };
 
 const formatUsageHint = (
@@ -188,6 +198,8 @@ const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
 
 /**
  * `role_denied`: a Session credential asked for an operation outside its role.
+ * `session_message_cross_project`: a Session messaged a Session of another
+ * Project.
  * `session_spawn_wider`: a child asked for more host authority or a wider
  * permission mode than its parent holds.
  * `terminal_program_not_admitted`: the Node's Terminal policy does not list
@@ -198,6 +210,7 @@ const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "context_override_forbidden",
   "role_denied",
   "session_command_refused",
+  "session_message_cross_project",
   "session_spawn_wider",
   "terminal_program_not_admitted",
 ]);

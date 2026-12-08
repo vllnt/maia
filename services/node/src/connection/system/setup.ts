@@ -226,17 +226,32 @@ const withUpkeep = (
     return upkeep === undefined ? item : { ...item, upkeep };
   });
 
+/** The maia a Session runs, when the request asks for it. */
+const sessionCliOf = (
+  services: SystemSetupServices,
+  parameters: ConnectionDetectParameters,
+) =>
+  parameters.sessionCli === true
+    ? Effect.map(services.vendorCli.sessionCli(), (sessionCli) => ({
+        sessionCli,
+      }))
+    : Effect.succeed({});
+
 /** The upkeep facts ride along when the request asks, so an older client keeps decoding detection. */
 export const detectSystemConnections = (
   services: SystemSetupServices,
   parameters: ConnectionDetectParameters = {},
 ): Effect.Effect<ConnectionDetectResult, NodeRuntimeError> =>
   Effect.gen(function* () {
-    const [claude, codex] = yield* detectBoth(services, {});
+    const [[claude, codex], asked] = yield* Effect.all(
+      [detectBoth(services, {}), sessionCliOf(services, parameters)],
+      { concurrency: 2 },
+    );
     if (parameters.upkeep !== true)
       return {
         executors: [claude.item, codex.item],
         method: "connection.detect",
+        ...asked,
       };
     const available = yield* services.availability?.cached ??
       Effect.succeed<Availability>({});
@@ -246,20 +261,17 @@ export const detectSystemConnections = (
         yield* withUpkeep(services, available, codex),
       ],
       method: "connection.detect",
+      ...asked,
     };
   });
 
 /**
- * A Claude endpoint lives in its settings, which Claude Sessions do not
- * load, and a Codex `env_key` names a variable Sessions do not inherit, so
- * neither would reach the endpoint yet.
+ * A Codex `env_key` names a variable Sessions do not inherit, so it would
+ * not reach the endpoint. A credential helper the CLI's config names runs
+ * inside the CLI, so setup adopts it as the CLI's own config (D-456).
  */
-const endpointSkip = (item: DetectedExecutor): SkipReason | undefined => {
-  if (item.executor === EXECUTOR_IDS.claudeCode) return "settings-endpoint";
-  return item.endpoint?.credential === "env-key"
-    ? "env-key-endpoint"
-    : undefined;
-};
+const endpointSkip = (item: DetectedExecutor): SkipReason | undefined =>
+  item.endpoint?.credential === "env-key" ? "env-key-endpoint" : undefined;
 
 /** Why setup leaves a CLI alone, if it does. */
 const skipReason = ({
@@ -449,7 +461,7 @@ const approveClaudeCode = Effect.fn("Connection.approveSystemClaudeCode")(
 );
 
 /** Plans and applies the executable approval, as `maia integration apply <vendor>` would. */
-const approve = (
+export const approve = (
   services: SystemSetupServices,
   commandId: string,
   executor: ConnectionExecutor,
@@ -486,6 +498,9 @@ const createConnection = Effect.fn("Connection.createSystemConnection")(
             "connection",
           ),
           configRootKind: "system-default",
+          ...(input.item.endpoint?.credential === "helper"
+            ? { endpointHost: input.item.endpoint.host }
+            : {}),
           executor: input.item.executor,
           maxConcurrentSessions: planned.maxConcurrentSessions,
           name: planned.name,

@@ -48,7 +48,7 @@ Clearing keeps counting revisions, so a revision is never reused. Sessions are t
 
 A Session receives the instructions in two ways, so a change reaches it without waiting for a new Session.
 
-**When the Session opens.** A Claude Code Session gets the instructions in its system instructions and a Codex Session in its developer instructions, ahead of the Agent's prompt. A Session whose Agent has no instruction gets the instructions alone, added to the engine's default prompt, which stays in place; an Agent's instruction replaces that default, as it does without Project instructions. That counts as delivery, so the first turn does not repeat them. A Pi Session takes no system prompt from the Node, so its first turn leads with the instructions instead.
+**When the Session opens.** A Claude Code Session gets the instructions in its system instructions and a Codex Session in its developer instructions, ahead of the Agent's prompt. A Session whose Agent has no instruction gets the instructions alone, added to the engine's default prompt, which stays in place; an Agent's instruction replaces that default, as it does without Project instructions. A host-authority Codex Session gets them the same way, so they replace any `developer_instructions` its user configuration sets for that Session. That counts as delivery, so the first turn does not repeat them. A Pi Session takes no system prompt from the Node, so its first turn leads with the instructions instead.
 
 **After a change.** The next turn after an edit leads with one labelled block, once. The block carries the revision it stands for:
 
@@ -61,6 +61,18 @@ A Session receives the instructions in two ways, so a change reaches it without 
 A turn that is already running keeps the instructions it started with, and the change applies from the next turn. A turn leads with the instructions first and the goal second when the Session has both. The stored turn stays as you wrote it.
 
 A Session of another Project never receives them. A Session that is activated anew, for example after a Node restart, starts again from what it is given at that opening. When a stopped Claude Code or Codex Session resumes, its first turn carries the block again: the Node cannot see what the executor kept from the earlier launch, so it repeats the block rather than risk a Session that lacks it.
+
+## The repository's own files
+
+A Codex Session reads the repository's `AGENTS.md` itself. A Claude Code worker Session loads none of the repository's settings, so the Node reads its instruction files for it when the Session opens: `AGENTS.md` and `CLAUDE.md` in each folder from the working directory's root down to the folder the Session starts in, root first, as Codex does. They follow the Project instructions in the system instructions, each under its path:
+
+```text
+Instructions from the repository's AGENTS.md:
+
+…the file's text…
+```
+
+A host-authority Claude Code Session loads `CLAUDE.md` through its own project settings, so the Node adds `AGENTS.md` alone there. The files carry at most 32 KiB in all; the Node cuts the last one short at that budget. It skips a file that is empty, larger than 1 MiB or not a regular file. It follows a link only to another `AGENTS.md` or `CLAUDE.md` in the repository, and reads a file two links reach once. The repository's settings, permissions, hooks and MCP servers stay out of a worker: the Node reads the text of these files and nothing else. A change to a file reaches a Session the next time it opens.
 
 ## Receipts and events
 

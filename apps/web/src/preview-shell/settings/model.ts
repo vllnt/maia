@@ -1,3 +1,5 @@
+import type { ExecutorReadiness } from "@maiaos/client-core/status-tone";
+
 import type { ExecutorKind } from "..";
 
 /**
@@ -5,9 +7,6 @@ import type { ExecutorKind } from "..";
  * adapter will map it from (each type names the operation), cut to the
  * fields the page shows, so a section never learns where its data came from.
  */
-
-/** The colour a status chip or a bar takes; the words beside it always say the same. */
-export type Tone = "done" | "failed" | "muted" | "needs-you";
 
 export type PrincipalKind = "client" | "machine" | "person" | "session";
 
@@ -175,6 +174,41 @@ export type SectionCounts = {
   readonly routines?: number;
 };
 
+/** A coding CLI the Node detected (`connection.detect`), with where it stands with Maia. */
+/**
+ * An installed CLI as the Node found it on its machine, with the person's
+ * own login: `connection.detect` reads it and Maia never changes it.
+ */
+export type ExistingCli = {
+  /** The system-default account Maia keeps for this login, when a person set it up. */
+  readonly account?: string;
+  /** The host a custom endpoint points at; never its key. */
+  readonly host?: string;
+  /** How the vendor says the login signed in, such as `chatgpt` or `api-key`. */
+  readonly kind?: string;
+  readonly login: "custom-endpoint" | "signed-in" | "signed-out" | "unknown";
+  readonly path: string;
+};
+
+export type DetectedCli = {
+  /** What the row offers: install a missing CLI, or update one the Node proposes a newer release for. */
+  readonly change?: "install" | "update";
+  readonly executorId: string;
+  readonly existing?: ExistingCli;
+  readonly kind: ExecutorKind;
+  readonly name: string;
+  readonly readiness: ExecutorReadiness;
+  /** How a new account signs in: a device code the Node starts for the named account, or a terminal command. */
+  readonly signIn?:
+    | {
+        readonly command: string;
+        readonly kind: "device-code";
+        readonly name: string;
+      }
+    | { readonly command: string; readonly kind: "terminal" };
+  readonly version?: string;
+};
+
 /**
  * What Settings shows, from the Node that signed the page in. Each read the
  * Node may refuse or not offer is absent then, and the sections that need it
@@ -183,6 +217,8 @@ export type SectionCounts = {
 export type SettingsData = {
   /** The Nodes this browser signed in to: no Node reports them yet. */
   readonly browserNodes?: readonly BrowserNode[];
+  /** `connection.detect` with its upkeep, read against `connection.list` */
+  readonly clis?: readonly DetectedCli[];
   /** `connection.list` and `connection.usage.show` */
   readonly connections?: readonly ConnectionRecord[];
   /** `context.show` */

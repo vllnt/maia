@@ -1,8 +1,8 @@
 /**
- * The menu bar as data: the shortcut table, the Maia menu and the menus of
- * each screen. The bar renders what `menusFor` returns, and the launcher and
- * the shortcuts sheet read `COMMANDS`, so a command has one name and one
- * shortcut everywhere.
+ * The command table: every command's name and shortcut, by id. The
+ * launcher, the shortcuts sheet and a shell's native menus read
+ * `COMMANDS`, so a command has one name and one shortcut everywhere; the
+ * app draws no menu bar of its own.
  *
  * Keys follow the frame's keyboard map: `Mod` is Cmd on macOS and Ctrl
  * elsewhere, a chord holds a modifier (`["Mod", "K"]`), and a list of plain
@@ -12,10 +12,13 @@
  * `go-forward`; the Inbox runs the `inbox-*` keys on its page; the message
  * box answers the `composer-*` keys, a Sessions row `row-peek` and a
  * question card `answer-pick`. A command with no keys has no shortcut yet.
+ * A page's key wins over the frame's where both use one (D, P): the Inbox's
+ * Done and a focused Sessions row's Pin, the Diff and Pull request tools
+ * everywhere else.
  */
 
-import type { RecentSession } from "./model";
-import { type Screen, settingsHref, workspaceHref } from "./route";
+import type { PaneKind, ToolsMenuRows } from "../dock";
+import type { NativeMenuRow, NativeMenus, ShortcutAction } from "../frame";
 
 export type Command = {
   /** Empty when the command has no shortcut. */
@@ -52,9 +55,14 @@ const ENTRIES = [
   ["go-projects", { keys: ["G", "P"], label: "Projects" }],
   ["go-routines", { keys: ["G", "R"], label: "Routines" }],
   ["go-sessions", { keys: ["G", "S"], label: "Focus the panel" }],
+  ["inbox-done", { keys: ["D"], label: "Mark the item done" }],
   ["inbox-next", { keys: ["J"], label: "Next item" }],
   ["inbox-open", { keys: ["Enter"], label: "Open the item" }],
   ["inbox-previous", { keys: ["K"], label: "Previous item" }],
+  [
+    "inbox-snooze",
+    { keys: ["H"], label: "Snooze the item until tomorrow 9:00" },
+  ],
   ["inbox-unread", { keys: ["U"], label: "Mark read or unread" }],
   ["launcher", { keys: ["Mod", "K"], label: "Open the launcher" }],
   ["new-agent", { keys: [], label: "New Agent" }],
@@ -62,18 +70,43 @@ const ENTRIES = [
   ["new-loose-session", { keys: [], label: "New Session (no Project)" }],
   ["new-routine", { keys: [], label: "New Routine" }],
   ["new-session", { keys: ["N"], label: "New Session" }],
+  [
+    "open-in-editor",
+    { keys: ["Mod", "Shift", "O"], label: "Open the Session in an editor" },
+  ],
+  [
+    "row-archive",
+    { keys: ["E"], label: "Archive the focused Session (with Undo)" },
+  ],
   ["row-peek", { keys: ["Space"], label: "Peek at the focused Session" }],
+  ["row-pin", { keys: ["P"], label: "Pin or unpin the focused Session" }],
+  ["row-rename", { keys: ["R"], label: "Rename the focused Session" }],
+  ["settings", { keys: [], label: "Settings…" }],
   [
     "new-session-pick",
     { keys: ["Shift", "N"], label: "New Session in another Project" },
   ],
   ["shortcuts", { keys: ["?"], label: "Keyboard shortcuts" }],
   ["sign-out", { keys: [], label: "Sign out" }],
+  ["tab-automation", { keys: [], label: "Automation tab" }],
   ["tab-home", { keys: [], label: "Home tab" }],
   ["tab-settings", { keys: [], label: "Settings tab" }],
+  ["tool-browser", { keys: ["B"], label: "Browser" }],
+  // Device waits for its pane: no key until it opens one.
+  ["tool-device", { keys: [], label: "Device" }],
+  ["tool-diff", { keys: ["D"], label: "Diff" }],
+  ["tool-files", { keys: ["F"], label: "Files" }],
+  ["tool-linked-pull-requests", { keys: ["L"], label: "Linked pull requests" }],
+  ["tool-pull-request", { keys: ["P"], label: "Pull request" }],
+  ["tool-terminal", { keys: ["T"], label: "Terminal" }],
   ["toggle-bottom", { keys: ["Mod", "J"], label: "Toggle bottom panel" }],
-  ["toggle-panel", { keys: ["]"], label: "Toggle right panel" }],
+  ["toggle-maximize", { keys: ["Mod", "Shift", "M"], label: "Maximize panel" }],
+  ["toggle-panel", { keys: ["Mod", "\\"], label: "Toggle right panel" }],
   ["toggle-rail", { keys: ["["], label: "Toggle sidebar" }],
+  [
+    "toggle-session",
+    { keys: ["Mod", "Shift", "S"], label: "Toggle Session tab" },
+  ],
 ] as const;
 
 export type CommandId = (typeof ENTRIES)[number][0];
@@ -111,204 +144,121 @@ export const formatShortcut = (keys: readonly string[], isMac: boolean) => {
   return keys.map((key) => names.get(key) ?? key).join(isMac ? "" : "+");
 };
 
-export type MenuItem =
-  | {
-      readonly href: string;
-      readonly keys: readonly string[];
-      readonly kind: "link";
-      readonly label: string;
-    }
-  | {
-      readonly id: CommandId;
-      readonly keys: readonly string[];
-      readonly kind: "command";
-      readonly label: string;
-      /** Why this screen cannot run it: the row stays, off, with this line under it. */
-      readonly unavailable?: string;
-    }
-  | { readonly kind: "heading"; readonly label: string }
-  | { readonly kind: "separator" }
-  | { readonly kind: "theme" };
+/**
+ * The right dock's Tools menu, in its order: each opens or focuses its pane;
+ * Device has no pane yet, so the menu shows it turned off.
+ */
+export const TOOL_IDS = [
+  "tool-browser",
+  "tool-terminal",
+  "tool-files",
+  "tool-diff",
+  "tool-pull-request",
+  "tool-linked-pull-requests",
+  "tool-device",
+] as const satisfies readonly CommandId[];
 
-export type MenuId = "file" | "go" | "help" | "view" | "window";
+/** The Tools menu's layout rows, after the tools. */
+export const LAYOUT_IDS = [
+  "toggle-maximize",
+  "toggle-bottom",
+  "toggle-panel",
+] as const satisfies readonly CommandId[];
 
-export type Menu = {
-  readonly id: MenuId;
-  readonly items: readonly MenuItem[];
-  readonly label: string;
+export type Tool = Extract<ShortcutAction, `tool-${string}`>;
+
+/** The pane each tool's key and row open or focus, in the dock that holds it. */
+export const TOOL_PANES: Readonly<Record<Tool, PaneKind>> = {
+  "tool-browser": "browser",
+  "tool-diff": "changes",
+  "tool-files": "files",
+  "tool-linked-pull-requests": "linkedPullRequests",
+  "tool-pull-request": "pullRequest",
+  "tool-terminal": "terminal",
 };
 
-/** Which panes show now, so the View menu says Hide or Show. */
+export const isTool = (id: string): id is Tool => Object.hasOwn(TOOL_PANES, id);
+
+/** Which panes show now: the top bar offers the sidebar button while the sidebar stays shut. */
 export type PanesShown = {
   readonly bottom: boolean;
   readonly panel: boolean;
   readonly rail: boolean;
 };
 
-export type MenuContext = {
-  /** The person has a Personal Workspace, so Go lists it. */
-  readonly hasPersonal: boolean;
-  readonly recentSessions: readonly RecentSession[];
-  readonly shown: PanesShown;
-  readonly workspaceId: string;
-};
-
-/** The number of recent Sessions the Go menu lists. */
-export const RECENT_LIMIT = 5;
-
-const SEPARATOR: MenuItem = { kind: "separator" };
-
-const command = (id: CommandId, label?: string): MenuItem => ({
-  id,
-  keys: commandOf(id).keys,
-  kind: "command",
-  label: label ?? commandOf(id).label,
-});
-
-const toggle = (id: CommandId, shown: boolean, noun: string): MenuItem =>
-  command(id, `${shown ? "Hide" : "Show"} ${noun}`);
-
-/** Why a screen cannot run a menu's command; absent when it can. */
-type Off = string | undefined;
-
-/** The item, off with `reason` when the screen cannot run it. */
-const offWhen = (item: MenuItem, reason: Off): MenuItem =>
-  reason === undefined || item.kind !== "command"
-    ? item
-    : { ...item, unavailable: reason };
-
-/** Where the File items work: a Project or a Workspace page, which name the Workspace to create in. */
-const CREATE_OFF = "Open a Project or a Workspace page to create here.";
-
-/** Where the right panel, its tabs and the Window items work. */
-const PROJECT_OFF = "Open a Project to use this.";
-
-const offOutside = (
-  screen: Screen,
-  kinds: readonly Screen["kind"][],
-  reason: string,
-): Off => (kinds.includes(screen.kind) ? undefined : reason);
-
-const heading = (label: string): MenuItem => ({ kind: "heading", label });
-
-const link = (id: CommandId, href: string): MenuItem => ({
-  href,
-  keys: commandOf(id).keys,
-  kind: "link",
-  label: commandOf(id).label,
-});
-
-const recentLink = ({ href, title }: RecentSession): MenuItem => ({
-  href,
-  keys: [],
-  kind: "link",
-  label: title,
-});
-
-const fileMenu = (screen: Screen): Menu => {
-  const off = offOutside(screen, ["project", "workspace"], CREATE_OFF);
-  return {
-    id: "file",
-    items: [
-      command("new-session"),
-      command("new-loose-session"),
-      command("new-goal"),
-      command("new-agent"),
-      command("new-routine"),
-    ].map((item) => offWhen(item, off)),
-    label: "File",
-  };
-};
-
-const viewMenu = (screen: Screen, shown: PanesShown): Menu => {
-  const off = offOutside(screen, ["project"], PROJECT_OFF);
-  return {
-    id: "view",
-    items: [
-      toggle("toggle-rail", shown.rail, "sidebar"),
-      offWhen(toggle("toggle-panel", shown.panel, "right panel"), off),
-      toggle("toggle-bottom", shown.bottom, "bottom panel"),
-      SEPARATOR,
-      offWhen(command("tab-home", "Show Home tab"), off),
-      offWhen(command("tab-settings", "Show Settings tab"), off),
-      SEPARATOR,
-      { kind: "theme" },
-    ],
-    label: "View",
-  };
-};
-
-const goMenu = (screen: Screen, context: MenuContext): Menu => {
-  const workspace = workspaceHref(context.workspaceId);
-  const recent = context.recentSessions.slice(0, RECENT_LIMIT).map(recentLink);
-  return {
-    id: "go",
-    items: [
-      command("go-projects"),
-      ...(context.hasPersonal ? [command("go-personal")] : []),
-      command("go-needs-you"),
-      ...(recent.length === 0
-        ? []
-        : [SEPARATOR, heading("Recent Sessions"), ...recent]),
-      SEPARATOR,
-      link("go-inbox", `${workspace}/inbox`),
-      link("go-goals", `${workspace}/goals`),
-      link("go-agents", `${workspace}/agents`),
-      link("go-routines", `${workspace}/routines`),
-      SEPARATOR,
-      command("go-back"),
-      command("go-forward"),
-    ],
-    label: "Go",
-  };
-};
-
-const windowMenu = (screen: Screen): Menu => {
-  const off = offOutside(screen, ["project"], PROJECT_OFF);
-  return {
-    id: "window",
-    items: [
-      command("go-composer"),
-      command("go-sessions"),
-      command("focus-terminal"),
-    ].map((item) => offWhen(item, off)),
-    label: "Window",
-  };
-};
-
-const helpMenu = (): Menu => ({
-  id: "help",
-  items: [
-    command("shortcuts"),
-    command("launcher"),
-    SEPARATOR,
-    command("about"),
+/**
+ * The table ids each native menu of a shell lists, besides Go, which lists
+ * every `go-*` id. Labels and shortcuts come from `COMMANDS` alone; this
+ * names the menus' rows, the File rows those of the page's own File menu.
+ */
+export const NATIVE_MENU_IDS = {
+  app: ["settings"],
+  file: [
+    "new-session",
+    "new-loose-session",
+    "new-goal",
+    "new-agent",
+    "new-routine",
   ],
-  label: "Help",
+  help: ["shortcuts"],
+  view: [
+    "toggle-rail",
+    "toggle-panel",
+    "toggle-bottom",
+    "toggle-maximize",
+    "launcher",
+    ...TOOL_IDS.filter((id) => id !== "tool-device"),
+  ],
+} as const satisfies Record<
+  Exclude<keyof NativeMenus, "go">,
+  readonly CommandId[]
+>;
+
+/** Back and Forward close the Go menu, after its pages. */
+const HISTORY: ReadonlySet<CommandId> = new Set(["go-back", "go-forward"]);
+
+/** Every `go-*` id of the table, the pages first. */
+export const goIds = (): readonly CommandId[] => {
+  const go = [...COMMANDS.keys()].filter((id) => id.startsWith("go-"));
+  return [...go.filter((id) => !HISTORY.has(id)), ...HISTORY];
+};
+
+const nativeRowOf = (id: CommandId): NativeMenuRow => ({
+  id,
+  ...commandOf(id),
+});
+
+/** A shell's native menus, read from the command table. */
+export const nativeMenusOf = (): NativeMenus => ({
+  app: NATIVE_MENU_IDS.app.map(nativeRowOf),
+  file: NATIVE_MENU_IDS.file.map(nativeRowOf),
+  go: goIds().map(nativeRowOf),
+  help: NATIVE_MENU_IDS.help.map(nativeRowOf),
+  view: NATIVE_MENU_IDS.view.map(nativeRowOf),
 });
 
 /**
- * The context menus of a screen, left to right: the same five menus and
- * rows on every screen, so the bar never shifts under the pointer. A row
- * the screen cannot run stays, off, saying why (a Project's right panel
- * outside a Project, File outside a Project or Workspace page).
+ * The right dock's Tools menu from the table, as `nativeMenusOf` builds a
+ * shell's menus: picking a row runs it through the frame's command runner,
+ * as its key and the launcher do. Device stays off until it has a pane.
  */
-export const menusFor = (
-  screen: Screen,
-  context: MenuContext,
-): readonly Menu[] => [
-  fileMenu(screen),
-  viewMenu(screen, context.shown),
-  goMenu(screen, context),
-  windowMenu(screen),
-  helpMenu(),
-];
+export const toolsMenuOf = (
+  run: (id: CommandId) => void,
+  isMac: boolean,
+): ToolsMenuRows => {
+  const rowOf = (id: CommandId) => ({
+    ...(id === "tool-device" ? { disabled: true } : {}),
+    id,
+    label: commandOf(id).label,
+    run: () => {
+      run(id);
+    },
+    shortcut: formatShortcut(commandOf(id).keys, isMac),
+  });
+  return { layout: LAYOUT_IDS.map(rowOf), tools: TOOL_IDS.map(rowOf) };
+};
 
-/** The items of the `◉ Maia` menu, the same on every screen. */
-export const maiaMenu = (): readonly MenuItem[] => [
-  command("about"),
-  { href: settingsHref(), keys: [], kind: "link", label: "Settings" },
-  command("shortcuts"),
-  SEPARATOR,
-  command("sign-out"),
-];
+const COMMAND_IDS: ReadonlySet<string> = new Set(COMMANDS.keys());
+
+/** Whether a shell sent an id of the table. */
+export const isCommandId = (id: string): id is CommandId => COMMAND_IDS.has(id);

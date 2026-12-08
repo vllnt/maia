@@ -1,8 +1,11 @@
 import { Effect, References } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { CurrentNodeSettings } from "./node-settings.js";
-import { withProcessSettings } from "./settings.js";
+import {
+  CurrentNodeSettings,
+  CurrentRuntimeSettings,
+} from "./node-settings.js";
+import { RUNTIME_PROFILE_WARNING, withProcessSettings } from "./settings.js";
 import { scriptedProcess } from "./testing/scripted-process.js";
 
 const HOME = "/srv/maia";
@@ -13,6 +16,7 @@ const start = async (arguments_: readonly string[], config?: string) => {
   const reported: string[] = [];
   const levels: string[] = [];
   const panelOrigins: (string | undefined)[] = [];
+  const roots: (string | undefined)[] = [];
   const code = await Effect.runPromise(
     withProcessSettings(arguments_, (message) => {
       reported.push(message);
@@ -20,6 +24,7 @@ const start = async (arguments_: readonly string[], config?: string) => {
       Effect.gen(function* () {
         levels.push(yield* References.MinimumLogLevel);
         panelOrigins.push((yield* CurrentNodeSettings).panelOrigin);
+        roots.push((yield* CurrentRuntimeSettings).root);
         return 0;
       }),
     ).pipe(
@@ -31,7 +36,7 @@ const start = async (arguments_: readonly string[], config?: string) => {
       ),
     ),
   );
-  return { code, levels, panelOrigins, reported };
+  return { code, levels, panelOrigins, reported, roots };
 };
 
 const levelFor = async (config?: string) => {
@@ -94,6 +99,28 @@ describe("settings at start", () => {
       expect(outcome.reported[0]).toContain(`${FILE}:2: node.panel_origin:`);
       expect(outcome.reported[0]).not.toMatch(/secret|owner|example/u);
     });
+  });
+
+  it("gives the command runtime.root of config.toml, none when the file sets none", async () => {
+    const unset = await start(["serve"]);
+    const set = await start(["serve"], '[runtime]\nroot = "/srv/maia-dev2"\n');
+    expect(unset.roots).toEqual([undefined]);
+    expect(set.roots).toEqual(["/srv/maia-dev2"]);
+    expect(set.reported).toEqual([]);
+  });
+
+  it("refuses a relative runtime.root before the command runs, naming the key", async () => {
+    const outcome = await start(["serve"], '[runtime]\nroot = "maia"\n');
+    expect(outcome.code).toBe(70);
+    expect(outcome.roots).toEqual([]);
+    expect(outcome.reported[0]).toContain(`${FILE}:2: runtime.root:`);
+  });
+
+  it("warns once of a deprecated runtime.profile and runs the command, which the key does not change", async () => {
+    const outcome = await start(["serve"], '[runtime]\nprofile = "work"\n');
+    expect(outcome.code).toBe(0);
+    expect(outcome.reported).toEqual([RUNTIME_PROFILE_WARNING]);
+    expect(outcome.roots).toEqual([undefined]);
   });
 
   it("lets help and version run when config.toml is broken", async () => {

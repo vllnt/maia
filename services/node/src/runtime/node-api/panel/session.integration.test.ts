@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import { it } from "@effect/vitest";
 import {
   type LocalNodeClient,
@@ -67,11 +67,10 @@ const makeRoot = Effect.acquireRelease(
 );
 
 const environment = (at: string) => ({
-  ...builtNodeHomeEnvironment(join(at, "maia-home")),
+  ...builtNodeHomeEnvironment(join(at, "maia-home"), at),
   ["HOME"]: at,
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(at, "panel"),
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: at,
   ["MAIA_TEST_MODE"]: "1",
   ["PATH"]: `${dirname(process.execPath)}:/usr/bin:/bin`,
   ["TMPDIR"]: at,

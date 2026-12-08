@@ -152,3 +152,124 @@ void test("shows the status, and the prompt with its options while the Session w
     /status|prompt/u,
   );
 });
+
+void test("names a sandboxed executor Session without a worktree read-only in create and show", () => {
+  const session = {
+    executor: { kind: "codex-cli" },
+    id: "session_01",
+    revision: "3",
+    state: "idle",
+    updatedAt: "2026-08-10T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({ session: { ...session, ...extra } } as never);
+  const create = (extra: object) =>
+    formatSessionResult({
+      command: "session.create",
+      result: {
+        executor: session.executor,
+        revision: "1",
+        sessionId: "session_01",
+        state: "created",
+        workspaceId: "workspace_01",
+        workspaceRevision: "1",
+        ...extra,
+      },
+    } as never);
+  const readOnly =
+    /access: +read-only \(no worktree: create with --base to write\)\n/u;
+  assert.match(show({}), readOnly);
+  assert.match(create({}), readOnly);
+  const worktree = { worktree: { baseRef: "HEAD", branch: "maia/w1" } };
+  assert.match(show(worktree), /access: +write \(own worktree\)\n/u);
+  assert.match(create(worktree), /access: +write \(own worktree\)\n/u);
+  assert.doesNotMatch(show({ containment: "none" }), /access/u);
+  assert.doesNotMatch(show({ executor: undefined }), /access/u);
+});
+
+void test("marks a child on another Node whose Node the parent's Node cannot read", () => {
+  const session = {
+    id: "session_parent",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: "maia.session.v1",
+    state: "running",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const child = {
+    linkedAt: "2026-11-03T08:00:00.000Z",
+    node: "laptop",
+    observedState: "running",
+    sessionId: "session_child",
+    state: "linked",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({
+      remoteChildren: [{ ...child, ...extra }],
+      session: session as never,
+    });
+  assert.match(
+    show({ unreachable: true }),
+    /^child\tlaptop\tsession_child\trunning\tno parent wake: this Node cannot read Node laptop$/mu,
+  );
+  assert.match(show({}), /^child\tlaptop\tsession_child\trunning$/mu);
+});
+
+void test("names the Session's Project, harness, model and effort in the human session show, and no line it lacks", () => {
+  const session = {
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: "maia.session.v1",
+    state: "idle",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({ session: { ...session, ...extra } as never });
+  const text = show({
+    executor: {
+      connectionId: "connection_01",
+      effort: "high",
+      kind: "codex-cli",
+      model: "model-large",
+    },
+  });
+  assert.match(text, /project:\s+project_01\n/u);
+  assert.match(
+    text,
+    /harness:\s+codex-cli\nmodel:\s+model-large\neffort:\s+high\n/u,
+  );
+  assert.doesNotMatch(show({}), /harness|model|effort/u);
+});
+
+void test("names the tool groups and MCP servers a Session started with in the human session show, and no line it lacks", () => {
+  const session = {
+    createdAt: "2026-11-03T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+  const show = (
+    extra: Pick<
+      Parameters<typeof formatSessionShow>[0]["session"],
+      "mcpServers" | "tools"
+    >,
+  ) => formatSessionShow({ session: { ...session, ...extra } });
+  assert.match(
+    show({ mcpServers: ["echo", "docs"], tools: ["board", "mailbox"] }),
+    /tools:\s+board,mailbox\nmcp:\s+echo,docs\n/u,
+  );
+  assert.match(
+    show({ mcpServers: [], tools: [] }),
+    /tools:\s+core only\nmcp:\s+none\n/u,
+  );
+  assert.doesNotMatch(show({}), /tools:|mcp:/u);
+});

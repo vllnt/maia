@@ -6,11 +6,11 @@ export {
   onWindowKeyDown,
   onWindowKeys,
   readStored,
-  replaceUrl,
   viewportWidth,
   writeStored,
 } from "./browser";
-export { FrameDrawer } from "./drawer";
+export { useCompact } from "./compact";
+export { FrameDrawer, ToastSlotProvider, useToastSlot } from "./drawer";
 export type {
   CommandKeys,
   KeyBindings,
@@ -31,6 +31,7 @@ export {
   frameModeOf,
   frontSheetOf,
   layoutKeyOf,
+  RAIL_WIDTH_KEY,
   rowPanesOf,
 } from "./layout";
 export type { PaneGroup } from "./resize";
@@ -74,9 +75,31 @@ export {
   sidebarContextOf,
 } from "./sidebar";
 export type {
-  BootLine,
+  AttachedFile,
+  AttachmentPolicy,
+  AttachmentPort,
+  AttachmentUpload,
+  BuildFacts,
+  ControlPort,
+  ControlSnapshot,
+  EditorChoices,
+  EditorOpenAsk,
+  EditorPort,
+  InboxTarget,
+  MenuBinder,
+  MustReadText,
+  NativeMenuRow,
+  NativeMenus,
+  PausePreview,
+  QueuedChange,
+  QueuePort,
+  ReadAttachedFile,
+  ReadFiles,
+  ReleaseChannel,
+  ResumeOutcome,
   SendOptions,
   SendOutcome,
+  SessionControl,
   SessionCreateFields,
   SessionStart,
   ShellBoot,
@@ -90,7 +113,11 @@ export {
   CommandNotice,
   ShellSourceProvider,
   useShellBoot,
+  useShellBuild,
+  useShellChannel,
+  useShellCheckout,
   useShellFailure,
+  useShellMenuBinder,
   useShellNow,
   useShellSource,
   useShellStatus,
@@ -103,4 +130,9 @@ export {
   withWorkspaceSuggestions,
 } from "./state";
 export type { DraftStore, PreviewStore } from "./store";
-export { PreviewStoreProvider, usePreviewStore } from "./store";
+export {
+  PreviewStoreProvider,
+  useFrameData,
+  useFrameReload,
+  usePreviewStore,
+} from "./store";

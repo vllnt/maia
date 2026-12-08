@@ -1,4 +1,9 @@
-export { PullRequestBadge, SessionPullRequestBadge } from "./badge";
+export {
+  STATE_GLYPH as PR_STATE_GLYPH,
+  STATE_TONE as PR_STATE_TONE,
+  PullRequestBadge,
+  SessionPullRequestBadge,
+} from "./badge";
 export {
   type CodeHostConnection,
   type ReviewBook,
@@ -23,5 +28,9 @@ export {
   type PullRequestRef,
   pullRequestRefOf,
   type ReviewLane,
+  stateOf,
 } from "./pull-request";
-export { LivePullRequestPane } from "./pull-request-pane";
+export {
+  LiveLinkedPullRequestsPane,
+  LivePullRequestPane,
+} from "./pull-request-pane";

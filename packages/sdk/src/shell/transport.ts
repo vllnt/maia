@@ -13,11 +13,11 @@ export const shellBridgePolicy = {
   maximumRequestBytes: 512 * 1024,
 } as const;
 
-/** The shell's two request commands, as the host's `invoke` offers them. */
-export type ShellInvoke = <T>(
+/** The shell's two request commands, as the host's `invoke` offers them; the SDK checks each answer itself. */
+export type ShellInvoke = (
   command: "node_cancel" | "node_request",
   parameters: Record<string, unknown>,
-) => Promise<T>;
+) => Promise<unknown>;
 
 /**
  * Which Node a request addresses: the local Node, or a remote Node by the
@@ -187,7 +187,7 @@ const invokeRequest = (
   Effect.tryPromise({
     catch: bridgeClientError,
     try: () =>
-      bridge.invoke<unknown>("node_request", {
+      bridge.invoke("node_request", {
         deadlineMs: shellBridgePolicy.deadlineMs,
         envelope,
         requestId,
@@ -222,9 +222,7 @@ const ownAbortListener = (
 const makeCancellation = (invoke: ShellInvoke, requestId: string) =>
   Effect.map(FiberSet.makeRuntime(), (run) => (): void => {
     run(
-      Effect.tryPromise(() =>
-        invoke<boolean>("node_cancel", { requestId }),
-      ).pipe(
+      Effect.tryPromise(() => invoke("node_cancel", { requestId })).pipe(
         Effect.timeout(shellBridgePolicy.cancellationDeadline),
         Effect.ignoreCause,
       ),

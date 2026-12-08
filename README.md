@@ -11,7 +11,7 @@ together at full speed. Maia runs the work, routes every message, traces
 every action and enforces every policy, so people set the intent and the
 rules and agents carry them out.
 
-> **Pre-release.** Most of the roadmap is planned, and "Source candidate" means
+> **Pre-release.** Much of Maia is planned, and "Source candidate" means
 > built and tested here but not release-qualified. Maia publishes `canary` builds
 > to npm only, and `latest` follows the newest one; Maia has no stable release
 > ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Install a `canary` build, or run Maia from a source
@@ -29,7 +29,6 @@ rules and agents carry them out.
 | `maia node update`: check, install, pause, resume and roll back a Node's release                        | Source candidate |
 | Workspace Agents, multi-step Routines, organizations, enterprise controls, installer, `maia update`     | Planned          |
 
-The [roadmap](./ROADMAP.md) lists each slice, and
 `maia help --json` reports which commands are implemented.
 
 ## Quick start
@@ -64,7 +63,7 @@ together and who owns state.
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
 | [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop app hosting the shared client                             |
-| [`apps/client`](./apps/client/README.md)                   | Shared Expo application for Desktop, iOS and Android                    |
+| [`apps/client`](./apps/client/README.md)                   | The iOS shell: a native host for the web UI's static export             |
 | [`apps/panel`](./apps/panel/README.md)                     | `@maiaos/panel`: the local web panel a Node serves                      |
 | [`apps/web`](./apps/web/README.md)                         | `@maiaos/web`: the Maia web app                                         |
 | [`packages/protocol`](./packages/protocol/README.md)       | `@maiaos/protocol`: operation registry, schemas, errors, receipts       |
@@ -78,10 +77,9 @@ together and who owns state.
 ## Documentation
 
 Documentation is authored as MDX in [`docs/`](./docs/index.mdx) and imported by
-the Maia site per release tag; the roadmap lives in this repository too:
+the Maia site per release tag:
 
 - [Documentation](https://maia-os.vllnt.com/en/docs)
-- [Roadmap](./ROADMAP.md)
 - [Changelog](https://maia-os.vllnt.com/en/changelog)
 
 ## For AI tools

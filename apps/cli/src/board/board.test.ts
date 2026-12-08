@@ -701,12 +701,12 @@ const refusedInput = [
   {
     argv: ["post", "dev", "Plan."],
     message:
-      "maia: Pass --workspace: No registered Project contains this folder and no Workspace is selected.",
+      "maia: Pass --workspace: No registered Project contains this folder and no Workspace is selected. Or run 'maia project register .' in the repository.",
   },
   {
     argv: ["read", "dev"],
     message:
-      "maia: Pass --workspace: No registered Project contains this folder and no Workspace is selected.",
+      "maia: Pass --workspace: No registered Project contains this folder and no Workspace is selected. Or run 'maia project register .' in the repository.",
   },
   {
     argv: ["post", "dev", "Plan.", "extra", "--workspace", "workspace_01"],

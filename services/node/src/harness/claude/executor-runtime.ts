@@ -23,6 +23,7 @@ import { requireExecutorHost } from "../sandbox-host/index.js";
 import {
   type ClaudeExecutorDependencies,
   openClaudeConversation,
+  sweepClaudeSettingsFiles,
 } from "./session.js";
 
 const turnRequestId = (turnId: string): string =>
@@ -34,6 +35,7 @@ type ShownAuthorization =
       readonly authorization: {
         readonly executablePath: string;
         readonly executableSha256?: string;
+        readonly ownerKinds?: readonly string[];
         readonly state: string;
       };
     };
@@ -48,7 +50,7 @@ export const authorizedClaudeExecutable = (
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. End any Claude Code or maia-process-host process left from before a crash, then run 'maia integration remove claude-code', 'plan' and 'apply'.",
+          "Claude Code's approval on this node is fenced after a cleanup Maia could not prove. End any leftover Claude Code or maia-process-host process, then run 'maia integration remove claude-code'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan claude-code' and 'apply'.",
         ),
       );
     if (shown?.authorization.state !== "active")
@@ -64,6 +66,29 @@ export const authorizedClaudeExecutable = (
         ? {}
         : { executableSha256: shown.authorization.executableSha256 }),
     };
+  });
+
+/**
+ * A new account's `claude auth login` runs the same approved binary, once
+ * the approval names the sign-in owner. An approval from before it covers
+ * Sessions alone: Maia never widens it, and the owner applies it again.
+ */
+export const authorizedClaudeLoginExecutable = (
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+): ClaudeExecutorDependencies["resolveExecutable"] =>
+  Effect.fn("ClaudeExecutor.resolveLoginExecutable")(function* () {
+    const shown = yield* show();
+    const resolved = yield* authorizedClaudeExecutable(() =>
+      Effect.succeed(shown),
+    )();
+    if (shown?.authorization.ownerKinds?.includes("claude-code-login") !== true)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "Claude Code's approval on this node predates sign-in from Maia. Run 'maia integration plan claude-code' and 'maia integration apply claude-code --plan <plan-id>', then start sign-in again.",
+        ),
+      );
+    return resolved;
   });
 
 /**
@@ -87,27 +112,27 @@ const usableAt =
         ),
       );
 
-/**
- * Claude Code vendor executor: one Agent SDK session per durable Session, its
- * items streamed to attached viewers when the Node passes its streams.
- */
-export const makeClaudeExecutorRuntime = (
+type ClaudeRuntimeOptions = {
+  readonly admission?: SessionRuntimeAdmission;
+  readonly streams?: Pick<SessionStreamHub, "openIngest">;
+};
+
+/** One Agent SDK session per durable Session, its items streamed to attached viewers when the Node passes its streams. */
+const claudeConversations = (
   dependencies: ClaudeExecutorDependencies,
-  options: {
-    readonly admission?: SessionRuntimeAdmission;
-    readonly streams?: Pick<SessionStreamHub, "openIngest">;
-  } = {},
+  options: ClaudeRuntimeOptions,
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "claude-code",
-      openConversation: ({ activation, items, preparation, signals }) =>
+      openConversation: ({ activation, items, preparation, signals, wakes }) =>
         openClaudeConversation({
           activation,
           dependencies,
           ...(items === undefined ? {} : { items }),
           ...(preparation === undefined ? {} : { preparation }),
           ...(signals === undefined ? {} : { signals }),
+          ...(wakes === undefined ? {} : { wakes }),
         }),
       requireUsable: usableAt(dependencies),
       runtimeName: "claude_session",
@@ -119,6 +144,21 @@ export const makeClaudeExecutorRuntime = (
       requestIdFor: turnRequestId,
       ...(options.streams === undefined ? {} : { streams: options.streams }),
     },
+  );
+
+/**
+ * Claude Code vendor executor. It first sweeps the settings files a crashed
+ * Node left in the private state the Node names, before it admits a Session.
+ */
+export const makeClaudeExecutorRuntime = (
+  dependencies: ClaudeExecutorDependencies,
+  options: ClaudeRuntimeOptions = {},
+): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
+  Effect.andThen(
+    dependencies.nodePrivateRoot === undefined
+      ? Effect.void
+      : sweepClaudeSettingsFiles(dependencies.nodePrivateRoot),
+    claudeConversations(dependencies, options),
   );
 
 /**

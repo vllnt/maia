@@ -4,12 +4,11 @@ import type { Machine } from "./model";
 import { UsageLine } from "./usage";
 import { machineHref, nameText, sortMachines, stateView } from "./view";
 
-import { Chip, FOCUS, META_TEXT, MUTED, PRIMARY, ROW_TEXT, TextLink } from "..";
-
+import { StatusChip } from "..";
+import { FOCUS, PRIMARY, ROW_TEXT, TextLink } from "..";
 /**
- * The Machines widget: each machine with its state and, for this one, live
- * CPU, RAM and disk. Another machine's readings wait for the stream through
- * this Node (M-2), and the row says so rather than showing a figure.
+ * The Machines widget: each machine with its state and its CPU, RAM and
+ * disk readings, or unknown for a reading the Node did not report.
  */
 export const MachinesWidget = ({
   machines,
@@ -33,15 +32,9 @@ export const MachinesWidget = ({
               >
                 {nameText(machine)}
               </TextLink>
-              <Chip tone={state.tone}>{state.label}</Chip>
+              <StatusChip tone={state.tone}>{state.label}</StatusChip>
             </div>
-            {machine.isThis ? (
-              <UsageLine machine={machine} />
-            ) : (
-              <span className={cn("font-mono", META_TEXT, MUTED)}>
-                not streamed yet
-              </span>
-            )}
+            <UsageLine machine={machine} />
           </li>
         );
       })}

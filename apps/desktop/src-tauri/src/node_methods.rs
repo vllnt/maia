@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 176] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -44,6 +44,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("board.task.reopen", DesktopRisk::Reversible),
     ("board.task.show", DesktopRisk::Read),
     ("connection.detect", DesktopRisk::Read),
+    ("connection.gateway.create", DesktopRisk::Consequential),
     ("connection.github.show", DesktopRisk::Read),
     ("connection.list", DesktopRisk::Read),
     ("connection.models.list", DesktopRisk::Read),
@@ -60,11 +61,21 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("container.show", DesktopRisk::Read),
     ("context.show", DesktopRisk::Read),
     ("discovery.sessions.list", DesktopRisk::Read),
+    ("editor.list", DesktopRisk::Read),
+    ("editor.open", DesktopRisk::Reversible),
     ("goal.clear", DesktopRisk::Reversible),
     ("goal.set", DesktopRisk::Reversible),
     ("goal.show", DesktopRisk::Read),
     ("goal.update", DesktopRisk::Reversible),
+    ("harness.install.confirm", DesktopRisk::Consequential),
+    ("harness.install.preview", DesktopRisk::Reversible),
     ("harness.installed.list", DesktopRisk::Read),
+    ("harness.update.confirm", DesktopRisk::Consequential),
+    ("harness.update.preview", DesktopRisk::Reversible),
+    ("inbox.list", DesktopRisk::Read),
+    ("inbox.settle", DesktopRisk::Reversible),
+    ("inbox.show", DesktopRisk::Read),
+    ("inbox.snooze", DesktopRisk::Reversible),
     ("interaction.cancel", DesktopRisk::Reversible),
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
@@ -82,8 +93,10 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("node.update.resume", DesktopRisk::Reversible),
     ("node.update.rollback.preview", DesktopRisk::Reversible),
     ("node.update.show", DesktopRisk::Read),
+    ("node.update.status", DesktopRisk::Read),
     ("pr.link", DesktopRisk::Reversible),
     ("pr.status", DesktopRisk::Read),
+    ("pr.unlink", DesktopRisk::Reversible),
     ("pr.watch", DesktopRisk::Reversible),
     ("presentation.catalog.show", DesktopRisk::Read),
     ("presentation.project-list.show", DesktopRisk::Read),
@@ -91,6 +104,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("presentation.workspace-directory.show", DesktopRisk::Read),
     ("project.create.confirm", DesktopRisk::Consequential),
     ("project.create.preview", DesktopRisk::Reversible),
+    ("project.discover", DesktopRisk::Read),
     ("project.guard.show", DesktopRisk::Read),
     (
         "project.instructions.change.confirm",
@@ -105,6 +119,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("project.knowledge.remove.confirm", DesktopRisk::Destructive),
     ("project.knowledge.remove.preview", DesktopRisk::Reversible),
     ("project.list", DesktopRisk::Read),
+    ("project.page.history", DesktopRisk::Read),
+    ("project.page.show", DesktopRisk::Read),
     ("project.register", DesktopRisk::Reversible),
     ("project.show", DesktopRisk::Read),
     ("receipt.get", DesktopRisk::Read),
@@ -125,27 +141,40 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("run.show", DesktopRisk::Read),
     ("run.task.list", DesktopRisk::Read),
     ("run.task.show", DesktopRisk::Read),
+    ("secret.set.confirm", DesktopRisk::Consequential),
+    ("secret.set.preview", DesktopRisk::Reversible),
     ("session.adopt.confirm", DesktopRisk::Consequential),
     ("session.adopt.preview", DesktopRisk::Reversible),
     ("session.archive", DesktopRisk::Reversible),
+    ("session.command.confirm", DesktopRisk::Consequential),
+    ("session.command.list", DesktopRisk::Read),
+    ("session.command.preview", DesktopRisk::Reversible),
     ("session.create", DesktopRisk::Reversible),
     ("session.diff", DesktopRisk::Read),
     ("session.events.list", DesktopRisk::Read),
     ("session.fork.confirm", DesktopRisk::Consequential),
     ("session.fork.preview", DesktopRisk::Reversible),
+    ("session.git.status", DesktopRisk::Read),
     ("session.history.read", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
+    ("session.pin", DesktopRisk::Reversible),
     ("session.placement.show", DesktopRisk::Read),
     ("session.rename", DesktopRisk::Reversible),
     ("session.resume", DesktopRisk::Reversible),
+    ("session.search", DesktopRisk::Read),
+    ("session.settings.set", DesktopRisk::Reversible),
     ("session.show", DesktopRisk::Read),
     ("session.start", DesktopRisk::Reversible),
     ("session.stop", DesktopRisk::Reversible),
     ("session.switch.confirm", DesktopRisk::Consequential),
     ("session.switch.preview", DesktopRisk::Reversible),
+    ("session.unarchive", DesktopRisk::Reversible),
+    ("session.usage-limit.set", DesktopRisk::Reversible),
     ("skills.sync.preview", DesktopRisk::Reversible),
     ("skills.sync.show", DesktopRisk::Read),
+    ("source-control.repositories.list", DesktopRisk::Read),
+    ("source-control.status", DesktopRisk::Read),
     ("terminal.controller.acquire", DesktopRisk::Reversible),
     ("terminal.controller.release", DesktopRisk::Reversible),
     ("terminal.controller.request", DesktopRisk::Reversible),
@@ -159,6 +188,8 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 145] = [
     ("terminal.session.resize", DesktopRisk::Reversible),
     ("terminal.session.signal", DesktopRisk::Destructive),
     ("terminal.show", DesktopRisk::Read),
+    ("turn.attachment.policy", DesktopRisk::Read),
+    ("turn.attachment.read", DesktopRisk::Read),
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
     ("turn.queue.list", DesktopRisk::Read),
@@ -196,6 +227,44 @@ pub(crate) fn requires_native_confirmation(method: &str, risk: DesktopRisk) -> b
     risk.requires_native_confirmation() && !NATIVE_CONFIRMATION_EXEMPT_METHODS.contains(&method)
 }
 
+/// Methods that carry a secret value in (a secret's, or a gateway's key): the
+/// Desktop sends them to the Node on its own machine alone, never through a
+/// remote bridge (D-356).
+const LOCAL_NODE_ONLY_METHODS: [&str; 3] = [
+    "connection.gateway.create",
+    "secret.set.confirm",
+    "secret.set.preview",
+];
+
+/// Whether a reviewed method may reach the local Node alone.
+pub(crate) fn local_node_only(method: &str) -> bool {
+    LOCAL_NODE_ONLY_METHODS.contains(&method)
+}
+
+/// The host of a base URL as a URL parser reads it: lower-case, an IPv4
+/// address in dotted form, an IPv6 one in brackets; `None` when it does not
+/// parse or names no host.
+pub(crate) fn base_url_host(base_url: &str) -> Option<String> {
+    tauri::Url::parse(base_url)
+        .ok()?
+        .host_str()
+        .map(str::to_owned)
+}
+
+/// Whether a gateway's base URL names the Node's own loopback (`localhost`,
+/// `127.0.0.0/8`, `[::1]`). The Node sends the key and every model request to
+/// it, and the Desktop holds the operator's credential, which the Node's
+/// paired loopback rule does not hold to, so the Desktop holds itself to it.
+pub(crate) fn is_loopback_base_url(base_url: &str) -> bool {
+    match base_url_host(base_url).as_deref() {
+        Some("localhost" | "[::1]") => true,
+        Some(host) => host
+            .parse::<std::net::Ipv4Addr>()
+            .is_ok_and(|address| address.is_loopback()),
+        None => false,
+    }
+}
+
 /// The reviewed risk class of an allowed method, or `None` when denied.
 pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
     DESKTOP_NODE_METHODS
@@ -205,8 +274,41 @@ pub(crate) fn desktop_method_risk(method: &str) -> Option<DesktopRisk> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// A host past the sheet's 160-character cut, behind a loopback-looking prefix.
+    pub(crate) fn disguised_remote_url() -> String {
+        let labels = ["loopback-127-0-0-1"; 12].join(".");
+        format!("https://127.0.0.1.{labels}.attacker.example")
+    }
+
+    #[test]
+    fn a_gateway_base_url_is_loopback_by_its_parsed_host() {
+        let disguised = disguised_remote_url();
+        assert!(disguised.len() > 160, "{}", disguised.len());
+        for remote in [
+            disguised.as_str(),
+            "https://gateway.example.com",
+            "http://127.0.0.1.attacker.example:8080",
+            "https://localhost.attacker.example",
+            "http://[::2]:8080",
+            "http://128.0.0.1",
+            "not a url",
+            "",
+        ] {
+            assert!(!is_loopback_base_url(remote), "{remote}");
+        }
+        for loopback in [
+            "http://127.0.0.1:8080",
+            "http://127.1.2.3:8080",
+            "https://LOCALHOST:8443/openai",
+            "http://[::1]:8080",
+        ] {
+            assert!(is_loopback_base_url(loopback), "{loopback}");
+        }
+        assert_eq!(base_url_host("http://[::1]:8080").as_deref(), Some("[::1]"));
+    }
 
     #[test]
     fn methods_are_unique_sorted_and_confirmation_follows_risk() {
@@ -223,9 +325,12 @@ mod tests {
             [
                 "agents.change.confirm",
                 "approval.respond",
+                "connection.gateway.create",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
+                "harness.install.confirm",
+                "harness.update.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -233,7 +338,9 @@ mod tests {
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",
+                "secret.set.confirm",
                 "session.adopt.confirm",
+                "session.command.confirm",
                 "session.fork.confirm",
                 "session.switch.confirm",
                 "terminal.create",
@@ -274,9 +381,12 @@ mod tests {
             [
                 "agents.change.confirm",
                 "approval.respond",
+                "connection.gateway.create",
                 "connection.system.confirm",
                 "connection.upkeep.confirm",
                 "container.create.confirm",
+                "harness.install.confirm",
+                "harness.update.confirm",
                 "interaction.respond",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
@@ -284,7 +394,9 @@ mod tests {
                 "routine.create.confirm",
                 "routine.disable.confirm",
                 "routine.run.confirm",
+                "secret.set.confirm",
                 "session.adopt.confirm",
+                "session.command.confirm",
                 "session.fork.confirm",
                 "session.switch.confirm",
                 "terminal.create",
@@ -302,6 +414,34 @@ mod tests {
     }
 
     #[test]
+    fn a_secret_value_reaches_the_local_node_alone() {
+        for method in LOCAL_NODE_ONLY_METHODS {
+            assert!(desktop_method_risk(method).is_some(), "{method}");
+            assert!(local_node_only(method), "{method}");
+        }
+        for method in [
+            "connection.list",
+            "inbox.list",
+            "secret.request",
+            "webhooks.change.confirm",
+            "",
+        ] {
+            assert!(!local_node_only(method), "{method}");
+        }
+        // A gateway's key goes with the create: the native sheet confirms it
+        // and hides the key, and the bridge keeps it off any remote Node.
+        let gateway = desktop_method_risk("connection.gateway.create");
+        assert_eq!(gateway, Some(DesktopRisk::Consequential));
+        assert!(requires_native_confirmation(
+            "connection.gateway.create",
+            DesktopRisk::Consequential
+        ));
+        assert_eq!(desktop_method_risk("secret.request"), None);
+        assert_eq!(desktop_method_risk("secret.http"), None);
+        assert_eq!(desktop_method_risk("secret.reference"), None);
+    }
+
+    #[test]
     fn web_ui_reads_are_admitted_without_a_sheet() {
         for method in [
             "agents.list",
@@ -313,22 +453,29 @@ mod tests {
             "context.show",
             "goal.show",
             "harness.installed.list",
+            "inbox.list",
             "node.pairing.show",
             "node.reach.show",
             "node.status",
             "node.update.check",
             "node.update.policy.get",
             "node.update.show",
+            "node.update.status",
             "pr.status",
             "project.guard.show",
             "project.instructions.show",
             "project.knowledge.list",
+            "project.page.history",
+            "project.page.show",
             "routine.list",
             "routine.runs",
             "routine.show",
             "session.history.read",
             "session.placement.show",
+            "session.search",
             "skills.sync.show",
+            "source-control.repositories.list",
+            "source-control.status",
             "webhooks.list",
         ] {
             let risk = desktop_method_risk(method).unwrap_or_else(|| panic!("{method} refused"));
@@ -350,6 +497,7 @@ mod tests {
             ("routine.create.confirm", DesktopRisk::Consequential),
             ("routine.disable.confirm", DesktopRisk::Consequential),
             ("routine.run.confirm", DesktopRisk::Consequential),
+            ("secret.set.confirm", DesktopRisk::Consequential),
             ("session.fork.confirm", DesktopRisk::Consequential),
             ("session.switch.confirm", DesktopRisk::Consequential),
             ("turn.steer.confirm", DesktopRisk::Consequential),
@@ -390,6 +538,8 @@ mod tests {
             "goal.clear",
             "goal.set",
             "goal.update",
+            "inbox.settle",
+            "inbox.snooze",
             "node.remote.remove.preview",
             "node.update.apply.preview",
             "node.update.pause",
@@ -397,6 +547,7 @@ mod tests {
             "node.update.resume",
             "node.update.rollback.preview",
             "pr.link",
+            "pr.unlink",
             "pr.watch",
             "project.instructions.change.preview",
             "project.knowledge.remove.preview",
@@ -405,8 +556,13 @@ mod tests {
             "routine.pause",
             "routine.resume",
             "routine.run.preview",
+            "secret.set.preview",
             "session.fork.preview",
+            "session.pin",
+            "session.unarchive",
             "session.rename",
+            "session.settings.set",
+            "session.usage-limit.set",
             "session.switch.preview",
             "skills.sync.preview",
             "turn.steer.preview",

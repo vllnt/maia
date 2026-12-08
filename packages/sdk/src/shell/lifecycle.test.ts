@@ -73,11 +73,11 @@ const brokenInvoke: ShellLifecycleInvoke = () => {
 /** The shell's answer to a command that returns nothing. */
 const NOTHING: unknown = JSON.parse("null");
 
-/** The first host's three native names, as its native side spells them. */
+/** The native names every shell spells, and the owner tag of a shell that starts its Node. */
 const NATIVE = {
-  capabilitiesVersion: "maia.desktop-shell/capabilities/v1",
+  capabilitiesVersion: "maia.shell/capabilities/v1",
   owner: "desktop",
-  readyCommand: "desktop_ready",
+  readyCommand: "shell_ready",
 } as const;
 
 const READY = {
@@ -95,7 +95,9 @@ const KNOWN_REASONS: readonly ShellNodeLifecycleReason[] = [
   "exited_after_ready",
   "exited_before_ready",
   "identity_mismatch",
+  "install_failed",
   "node_not_running",
+  "not_paired",
   "platform_unsupported",
   "profile_invalid",
   "readiness_invalid",
@@ -134,7 +136,7 @@ void test("each known reason of an unavailable or failed record is kept", async 
     { reason, state: "unavailable" },
     { reason, state: "failed" },
   ]);
-  assert.equal(records.length, 20);
+  assert.equal(records.length, 24);
   assert.deepEqual(await decodedEach(records), records);
 });
 
@@ -388,7 +390,14 @@ const CAPABLE = {
 } as const;
 
 /** What the SDK reads from anything but the whole version 1 record. */
-const INCAPABLE = { nodeService: false, nodeServiceInstalled: false } as const;
+const INCAPABLE = {
+  channel: "stable",
+  folderPicker: false,
+  nodeService: false,
+  nodeServiceInstalled: false,
+  pairing: false,
+  secretEntry: false,
+} as const;
 
 /** What a capabilities read decodes for each of the shell's `answers`, in order. */
 const capabilitiesEach = (
@@ -408,8 +417,22 @@ void test("a whole capabilities record reads as its two answers, without the she
       { ...CAPABLE, nodeService: false, nodeServiceInstalled: false },
     ]),
     [
-      { nodeService: true, nodeServiceInstalled: true },
-      { nodeService: true, nodeServiceInstalled: false },
+      {
+        channel: "stable",
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+        secretEntry: false,
+      },
+      {
+        channel: "stable",
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: false,
+        pairing: false,
+        secretEntry: false,
+      },
       INCAPABLE,
     ],
   );
@@ -446,9 +469,10 @@ void test("a capabilities record with a field that is no boolean reads false, fa
 
 void test("a capabilities record of another schema version reads false, false", async () => {
   const versions = [
-    "maia.desktop-shell/capabilities/v2",
-    "maia.desktop-shell/capabilities/v10",
-    "maia.desktop-shell/capabilities/V1",
+    "maia.shell/capabilities/v2",
+    "maia.desktop-shell/capabilities/v1",
+    "maia.shell/capabilities/v10",
+    "maia.shell/capabilities/V1",
     `${NATIVE.capabilitiesVersion} `,
     "",
     1,
@@ -495,8 +519,98 @@ void test("a capabilities field the record does not list is dropped, so a newer 
       { ...CAPABLE, nodeServiceInstalled: false, nodeUpdate: true },
     ]),
     [
-      { nodeService: true, nodeServiceInstalled: true },
-      { nodeService: true, nodeServiceInstalled: false },
+      {
+        channel: "stable",
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: true,
+        pairing: false,
+        secretEntry: false,
+      },
+      {
+        channel: "stable",
+        folderPicker: false,
+        nodeService: true,
+        nodeServiceInstalled: false,
+        pairing: false,
+        secretEntry: false,
+      },
+    ],
+  );
+});
+
+void test("a folder chooser reads true only when the record says true, and an older shell's record reads false", async () => {
+  const answers = [
+    { ...CAPABLE, folderPicker: true },
+    { ...CAPABLE, folderPicker: false },
+    CAPABLE,
+  ];
+  const read = await capabilitiesEach(answers);
+  assert.deepEqual(
+    read.map(({ folderPicker }) => folderPicker),
+    [true, false, false],
+  );
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...CAPABLE, folderPicker: "true" },
+      { ...CAPABLE, folderPicker: 1 },
+    ]),
+    [INCAPABLE, INCAPABLE],
+  );
+});
+
+void test("the channel reads as the shell sends it, and an older shell's record or an unknown value reads stable without costing the other capabilities", async () => {
+  const read = await capabilitiesEach([
+    { ...CAPABLE, channel: "nightly" },
+    { ...CAPABLE, channel: "dev" },
+    { ...CAPABLE, channel: "stable" },
+    CAPABLE,
+  ]);
+  assert.deepEqual(
+    read.map(({ channel }) => channel),
+    ["nightly", "dev", "stable", "stable"],
+  );
+  const unknown = await capabilitiesEach([
+    { ...CAPABLE, channel: "Nightly" },
+    { ...CAPABLE, channel: "beta" },
+    { ...CAPABLE, channel: 1 },
+  ]);
+  assert.deepEqual(
+    unknown.map(({ channel, nodeService }) => [channel, nodeService]),
+    [
+      ["stable", true],
+      ["stable", true],
+      ["stable", true],
+    ],
+  );
+});
+
+void test("the app's version and build commit read as the shell sends them, and an unusable one is left out without costing the record", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const [built, bare] = await capabilitiesEach([
+    { ...CAPABLE, buildCommit: commit, version: "0.1.0-canary.195" },
+    CAPABLE,
+  ]);
+  assert.deepEqual(
+    [built?.version, built?.buildCommit],
+    ["0.1.0-canary.195", commit],
+  );
+  assert.deepEqual(bare, {
+    ...INCAPABLE,
+    nodeService: true,
+    nodeServiceInstalled: true,
+  });
+  const unusable = await capabilitiesEach([
+    { ...CAPABLE, buildCommit: "0123456", version: "" },
+    { ...CAPABLE, buildCommit: commit.toUpperCase(), version: "v".repeat(129) },
+    { ...CAPABLE, buildCommit: 7, version: 1 },
+  ]);
+  assert.deepEqual(
+    unusable.map((read) => [read.version, read.buildCommit, read.nodeService]),
+    [
+      [undefined, undefined, true],
+      [undefined, undefined, true],
+      [undefined, undefined, true],
     ],
   );
 });
@@ -512,8 +626,12 @@ void test("a capabilities read goes to shell_capabilities once with no parameter
   assert.deepEqual(await readShellCapabilities(invoke), INCAPABLE);
   assert.deepEqual(sent, [["shell_capabilities"]]);
   assert.deepEqual(await readShellCapabilities(invoke), {
+    channel: "stable",
+    folderPicker: false,
     nodeService: true,
     nodeServiceInstalled: true,
+    pairing: false,
+    secretEntry: false,
   });
   assert.deepEqual(sent, [["shell_capabilities"], ["shell_capabilities"]]);
 });
@@ -643,5 +761,44 @@ void test("the ready report rejects any answer but null as an invalid response",
       code: "invalid_response",
       message: "The shell answered the ready report with a value.",
     })),
+  );
+});
+
+void test("a shell that pairs says so in its record, and a pairing field that is no boolean reads every capability false", async () => {
+  const paired = {
+    ...CAPABLE,
+    nodeService: false,
+    nodeServiceInstalled: false,
+  };
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...paired, pairing: true },
+      { ...paired, pairing: false },
+      { ...paired, pairing: "true" },
+      { ...paired, pairing: 1 },
+    ]),
+    [{ ...INCAPABLE, pairing: true }, INCAPABLE, INCAPABLE, INCAPABLE],
+  );
+});
+
+void test("a shell that takes a secret's value says so in its record, and an older shell's record reads false", async () => {
+  const capable = {
+    channel: "stable",
+    folderPicker: false,
+    nodeService: true,
+    nodeServiceInstalled: true,
+    pairing: false,
+  };
+  assert.deepEqual(
+    await capabilitiesEach([
+      { ...CAPABLE, secretEntry: true },
+      CAPABLE,
+      { ...CAPABLE, secretEntry: "true" },
+    ]),
+    [
+      { ...capable, secretEntry: true },
+      { ...capable, secretEntry: false },
+      INCAPABLE,
+    ],
   );
 });

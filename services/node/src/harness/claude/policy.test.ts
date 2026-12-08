@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import {
+  sessionCredentialFile,
+  sessionCredentialRoot,
+} from "../../session-credential/index.js";
+
 import { editPathChain, guardToolUse } from "./policy.js";
 
 const worktree = "/work/repo";
@@ -299,6 +304,23 @@ it("admits only explicitly configured worker MCP tool names, never other servers
   ).toBe(true);
 });
 
+it("admits ToolSearch only beside Maia's worker MCP tools, so Claude fetches a group it loaded in the same turn", () => {
+  const base = {
+    mcpTools: ["mcp__maia_worker__session_tools_show"],
+    realpath: (path: string) => path,
+    tool: "ToolSearch",
+    toolInput: { query: "select:mcp__maia_worker__browser_open" },
+    worktree: "/worktree",
+  };
+  expect(
+    [
+      guardToolUse({ ...base, access: "write" }),
+      guardToolUse({ ...base, access: "read" }),
+      guardToolUse({ ...base, access: "write", mcpTools: [] }),
+    ].map(({ allowed }) => allowed),
+  ).toEqual([true, true, false]);
+});
+
 describe("Claude worker guard with the Node's read denials", () => {
   const runtime = "/run/user/1000/maia/abc";
   const auth = "/home/u/.maia/auth.json";
@@ -337,6 +359,20 @@ describe("Claude worker guard with the Node's read denials", () => {
     });
   });
 
+  it("refuses another Session's credential file under the denied root and asks no person", () => {
+    const state = "/home/u/.local/state/maia/state/abc";
+    expect(
+      guardToolUse({
+        access: "read",
+        readDenials: [sessionCredentialRoot(state)],
+        realpath: (path) => path,
+        tool: "Read",
+        toolInput: read(sessionCredentialFile(state, "session-other")),
+        worktree,
+      }),
+    ).toEqual(NODE_PRIVATE);
+  });
+
   it("still lets a person decide other paths outside the worktree", () => {
     expect(guarded("Read", read("/etc/hosts"))).toEqual({
       allowed: false,
@@ -367,5 +403,24 @@ describe("Claude worker guard with the Node's read denials", () => {
       reason: "Files under /sys belong to the kernel; no Session edits them.",
     });
     expect(guarded("Read", read("..canary"))).toEqual({ allowed: true });
+  });
+});
+
+const decideMcp = (tool: string) =>
+  guardToolUse({
+    mcpServerTools: ["mcp__maia_mcp_echo__"],
+    realpath: (path) => links.get(path),
+    tool,
+    toolInput: {},
+    worktree,
+  }).allowed;
+
+describe("Claude selected MCP server tools", () => {
+  it("allows the tools of a selected server by its prefix, and no other server's", () => {
+    expect([
+      decideMcp("mcp__maia_mcp_echo__say"),
+      decideMcp("mcp__maia_mcp_echoes__say"),
+      decideMcp("mcp__personal__say"),
+    ]).toEqual([true, false, false]);
   });
 });

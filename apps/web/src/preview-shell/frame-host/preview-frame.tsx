@@ -2,6 +2,7 @@
 
 import { type ReactNode, Suspense, useMemo } from "react";
 
+import { useFitFrame } from "../../viewport";
 import { useAgentList, withAgentList } from "../agents";
 import {
   AttentionHost,
@@ -24,13 +25,17 @@ import {
   PaneHandle,
   type PreviewStore,
   PreviewStoreProvider,
+  RAIL_WIDTH_KEY,
   routeOfSegments,
   rowPanesOf,
   type SidebarContext,
   sidebarContextOf,
+  ToastSlotProvider,
   useDockSync,
   usePaneGroup,
   useShellBoot,
+  useShellBuild,
+  useShellChannel,
   useShellFailure,
   useShellStatus,
   withWorkspaceSuggestions,
@@ -48,7 +53,9 @@ import {
 } from "../frame-pages";
 import { Launcher } from "../launcher";
 import { useAddressChange, useShellSegments } from "../navigation";
-import { newSessionKeysOf } from "../topbar";
+import { PageNode } from "../node-switch";
+import { HostPressureNotice } from "../settings/machines";
+import { AboutDialog, type CommandId, newSessionKeysOf } from "../topbar";
 
 import { ProjectPanelSync } from "./project-panel";
 import {
@@ -76,6 +83,7 @@ import {
   useFrontSheet,
   useIsDesktopApp,
   useIsMac,
+  useLayerHistory,
   useLocalData,
   useOverlay,
 } from "./use-frame";
@@ -107,10 +115,15 @@ const CentreGate = ({
   // A shell's window with no Node says how to start one, never "Waiting" forever.
   if (boot !== undefined) return <BootPanel boot={boot} />;
   if (status === "signed-out") return <SignInPrompt />;
-  // A first read that failed says so: never an empty Workspace, never waiting forever.
+  // A first read that failed says so: never an empty Workspace, never waiting
+  // forever. A Node that does not answer leaves the Machine field to pick another.
   if (status === "failed" && failure !== undefined) {
     const { retry, text } = failure;
-    return <ErrorPanel line={text} onRetry={retry} />;
+    return (
+      <ErrorPanel line={text} onRetry={retry}>
+        <PageNode />
+      </ErrorPanel>
+    );
   }
   return (
     <CentreSkeleton
@@ -164,34 +177,52 @@ type RowProps = {
   readonly centre: ReactNode;
   readonly mode: FrameMode;
   readonly row: PaneGroup;
+  /** The frame's command runner, for the right dock's Tools menu. */
+  readonly run: (id: CommandId) => void;
   readonly sidebar: SidebarProps;
   readonly store: PreviewStore;
 };
 
+/** The row's first layout on a page without the panel: its pane starts shut, so no frame paints it open. */
+const SHUT_PANEL = { panel: 0 } as const;
+
 /**
- * The resizable row: rail, centre card and (on desktop) the right dock. The
- * dock decides whether its pane shows; a maximized right dock fills the card.
- * A phone keeps the same row with the centre alone (its rails are drawers),
- * so the page keeps its place when the server's desktop render gives way to
- * the phone layout after hydration.
+ * The resizable row: rail, centre and (on desktop) the right dock. The dock
+ * decides whether its pane shows; a maximized right dock fills the centre.
+ * On desktop the right dock's pane stays in the row on every page, shut where
+ * the page has no panel: a pane that left the row would make the library
+ * rescale the others, and the sidebar would change width. A phone keeps the
+ * same row with the centre alone (its rails are drawers), so the page keeps
+ * its place when the server's desktop render gives way to the phone layout
+ * after hydration.
  */
-const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
+const Row = ({
+  allowPanel,
+  centre,
+  mode,
+  row,
+  run,
+  sidebar,
+  store,
+}: RowProps) => {
   const dock = useDock();
   const phone = mode === "mobile";
   const maximized = allowPanel && dock.layout.maximized === "right";
-  const withPanel = allowPanel && mode === "desktop" && !maximized;
+  const panelPane = mode === "desktop";
+  const withPanel = allowPanel && panelPane && !maximized;
   useDockSync({
-    dockOpen: dock.isOpen("right"),
-    enabled: withPanel,
+    dockOpen: withPanel && dock.isOpen("right"),
+    enabled: panelPane,
     group: row,
     id: "panel",
     setDockOpen: (open) => {
-      dock.setCollapsed("right", !open);
+      if (withPanel) dock.setCollapsed("right", !open);
     },
   });
   return (
     <PaneGroupView
       className="min-h-0 flex-1"
+      defaultLayout={withPanel ? undefined : SHUT_PANEL}
       group={row}
       orientation="horizontal"
     >
@@ -210,22 +241,24 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
         <PaneHandle label="Resize the sidebar" orientation="vertical" />
       )}
       <Pane group={row} id="centre">
-        <CentreCard
-          closedLeft={row.collapsed("rail")}
-          closedRight={!withPanel || row.collapsed("panel")}
-          flat={phone}
-        >
-          {maximized ? <FrameDock dock="right" store={store} /> : centre}
+        <CentreCard closedLeft={row.collapsed("rail")} flat={phone}>
+          {maximized ? (
+            <FrameDock dock="right" run={run} store={store} />
+          ) : (
+            centre
+          )}
         </CentreCard>
       </Pane>
       {withPanel ? (
         <PaneHandle label="Resize the panel" orientation="vertical" />
       ) : null}
-      {withPanel ? (
+      {panelPane ? (
         <Pane group={row} id="panel">
-          <PanelCard>
-            <FramePanel dock="right" store={store} />
-          </PanelCard>
+          {withPanel ? (
+            <PanelCard>
+              <FramePanel dock="right" run={run} store={store} />
+            </PanelCard>
+          ) : null}
         </Pane>
       ) : null}
     </PaneGroupView>
@@ -256,6 +289,9 @@ const useSheets = (
   return { bottom: sheetOf("bottom"), panel: sheetOf("panel") };
 };
 
+/** The rail keeps the person's width on every page (`RAIL_WIDTH_KEY`). */
+const RAIL_PANE = { id: "rail", key: RAIL_WIDTH_KEY } as const;
+
 /** The frame's state: the route, the mode, the panes, the overlays and the store. */
 const useFrame = () => {
   const segments = useShellSegments();
@@ -272,9 +308,15 @@ const useFrame = () => {
   const hidden = useUndo()?.hidden;
   const drafts = useMemo(() => createDraftStore(), []);
   const column = useColumnGroup();
-  const row = usePaneGroup(layoutKeyOf(mode), rowPanesOf(mode), "width");
+  const row = usePaneGroup({
+    axis: "width",
+    ids: rowPanesOf(mode),
+    pinned: RAIL_PANE,
+    storageKey: layoutKeyOf(mode),
+  });
   const allowPanel = hasProjectPanel(route);
   const toggles = togglesOf({ allowPanel, dock, mode, overlay, row });
+  useLayerHistory({ dock, mode, overlay, toggles });
   const sheets = useSheets(mode, {
     bottom: toggles.bottomOpen,
     panel: toggles.panelOpen,
@@ -292,6 +334,7 @@ const useFrame = () => {
     panelOpen: toggles.panelOpen,
     route,
     togglePanel: toggles.togglePanel,
+    toggleSession: toggles.toggleSession,
   };
   const actions = useFrameActions({ launcher, overlay, store, toggles });
   const sidebarContext = sidebarContextOf(segments);
@@ -325,7 +368,7 @@ const ShutOnAddress = ({ onShut }: { readonly onShut: () => void }) => {
 
 /** The rail and the panel as drawers below their breakpoints. */
 const Drawers = ({ frame }: { readonly frame: Frame }) => {
-  const { mode, overlay, sheets, sidebar, store, toggles } = frame;
+  const { actions, mode, overlay, sheets, sidebar, store, toggles } = frame;
   const panelShown = toggles.panelOpen && !sheets.panel.hidden;
   return (
     <>
@@ -367,6 +410,7 @@ const Drawers = ({ frame }: { readonly frame: Frame }) => {
             onOpenElsewhere={() => {
               toggles.togglePanel();
             }}
+            run={actions.runCommand}
             store={store}
             {...(sheets.panel.onSwitch === undefined
               ? {}
@@ -378,11 +422,13 @@ const Drawers = ({ frame }: { readonly frame: Frame }) => {
   );
 };
 
-/** The drawers below their breakpoints, the launcher and the shortcut sheet. */
+/** The drawers below their breakpoints, the launcher, the shortcut sheet and About. */
 const Overlays = ({ frame }: { readonly frame: Frame }) => {
-  const { actions, launcher, overlay, row } = frame;
+  const { actions, launcher, overlay, row, store } = frame;
   const isMac = useIsMac();
   const desktop = useIsDesktopApp();
+  const channel = useShellChannel();
+  const build = useShellBuild();
   const handleClose = () => {
     overlay.setOverlay(undefined);
   };
@@ -401,6 +447,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         }}
         onPick={actions.handlePick}
         open={launcher.open}
+        projectIds={store.data.projects.map(({ id }) => id)}
         recents={launcher.recents}
       />
       <ShortcutsSheet
@@ -409,10 +456,16 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         onClose={handleClose}
         open={overlay.overlay === "shortcuts"}
       />
+      <AboutDialog
+        build={build}
+        channel={channel}
+        onClose={handleClose}
+        open={overlay.overlay === "about"}
+      />
       <UndoToast />
       <CustomizeHost
-        onRailWidth={(px) => {
-          row.panelRef("rail").current?.resize(`${String(px)}px`);
+        onRailWidth={(px, from) => {
+          row.setPinnedWidth(px, from);
         }}
       />
     </>
@@ -432,6 +485,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
     store,
     toggles,
   } = frame;
+  const fit = useFitFrame<HTMLDivElement>();
   const centre = (
     <CentreColumn bottomSheet={sheets.bottom} column={column} store={store}>
       <CentreGate store={store}>{children}</CentreGate>
@@ -439,9 +493,12 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
   );
   return (
     <PreviewStoreProvider store={store}>
-      <div className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]">
+      <div
+        className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]"
+        ref={fit}
+      >
         <TopRow
-          onShortcut={actions.handleShortcut}
+          run={actions.runCommand}
           shown={{
             bottom: toggles.bottomOpen,
             panel: toggles.panelOpen,
@@ -449,17 +506,19 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
           }}
           store={store}
         />
+        <HostPressureNotice />
         <Row
           allowPanel={allowPanel}
           centre={centre}
           mode={mode}
           row={row}
+          run={actions.runCommand}
           sidebar={sidebar}
           store={store}
         />
       </div>
       <Overlays frame={frame} />
-      <AttentionHost go={actions.go} store={store} />
+      <AttentionHost go={actions.go} />
       <Suspense fallback={null}>
         <ProjectPanelSync
           {...(store.route === undefined ? {} : { route: store.route })}
@@ -484,8 +543,10 @@ export const PreviewFrame = ({
   readonly children: ReactNode;
 }) => (
   <DockHost>
-    <UndoProvider>
-      <FrameBody>{children}</FrameBody>
-    </UndoProvider>
+    <ToastSlotProvider>
+      <UndoProvider>
+        <FrameBody>{children}</FrameBody>
+      </UndoProvider>
+    </ToastSlotProvider>
   </DockHost>
 );

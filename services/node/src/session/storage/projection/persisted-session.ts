@@ -51,7 +51,8 @@ export type PersistedSessionIdentity =
   | { readonly profile: "codex"; readonly runtime: "codex" }
   | { readonly profile: "pi-rpc"; readonly runtime: typeof EXECUTOR_IDS.pi };
 
-export type StoredSession = Session & PersistedSessionIdentity;
+export type StoredSession = Session &
+  PersistedSessionIdentity & { readonly useDefaultEffort?: true };
 
 export const projectPersistedSession = (value: unknown): Session => {
   const current = sessionSchema.safeParse(value);
@@ -100,12 +101,33 @@ const stateReason = (
   return {};
 };
 
+/** When a person archived and pinned the Session, as a spread. */
+const marksOf = ({
+  archivedAt,
+  pinnedAt,
+  usageLimit,
+}: StoredSession): Pick<Session, "archivedAt" | "pinnedAt" | "usageLimit"> => ({
+  ...(archivedAt === undefined ? {} : { archivedAt }),
+  ...(pinnedAt === undefined ? {} : { pinnedAt }),
+  ...(usageLimit === undefined ? {} : { usageLimit }),
+});
+
+/** The tool groups and MCP servers the Session started with, as a spread. */
+const toolSetOf = ({
+  mcpServers,
+  tools,
+}: StoredSession): Pick<Session, "mcpServers" | "tools"> => ({
+  ...(mcpServers === undefined ? {} : { mcpServers }),
+  ...(tools === undefined ? {} : { tools }),
+});
+
 export const projectStoredSession = (session: StoredSession): Session =>
   sessionSchema.parse({
     ...(session.agentDefinitionRef === undefined
       ? {}
       : { agentDefinitionRef: session.agentDefinitionRef }),
     ...hostFields(session),
+    ...marksOf(session),
     createdAt: session.createdAt,
     ...(session.executor === undefined ? {} : { executor: session.executor }),
     ...stateReason(session),
@@ -117,15 +139,14 @@ export const projectStoredSession = (session: StoredSession): Session =>
     ...(session.parentSessionId === undefined
       ? {}
       : { parentSessionId: session.parentSessionId }),
-    ...(session.permission === undefined
-      ? {}
-      : { permission: session.permission }),
     projectId: session.projectId,
     revision: session.revision,
     schemaVersion: SESSION_SCHEMA_VERSION,
     state: session.state,
     ...(session.title === undefined ? {} : { title: session.title }),
+    ...toolSetOf(session),
     updatedAt: session.updatedAt,
+    ...(session.wakeOnChildSettle === true ? { wakeOnChildSettle: true } : {}),
     workspaceId: session.workspaceId,
     workspaceRevision: session.workspaceRevision,
     ...(session.worktree === undefined ? {} : { worktree: session.worktree }),

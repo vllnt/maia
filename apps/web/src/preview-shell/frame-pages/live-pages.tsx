@@ -12,9 +12,10 @@ import { WorkspaceGoals } from "../goals";
 import {
   ShellRedirect,
   useNavigate,
-  useReplace,
+  useReturnTo,
   useSearchParameter,
 } from "../navigation";
+import { NewSessionNode } from "../node-switch";
 import {
   type CreatedRoutine,
   NEW_ROUTINE_PARAMETER,
@@ -64,6 +65,7 @@ export const LiveAgents = ({
   return (
     <WorkspaceAgents
       executors={agentExecutorsOf(data)}
+      mcpServers={data.pickerOptions?.mcpServers ?? []}
       projects={useProjects()}
       workspaceId={workspaceId}
     />
@@ -106,7 +108,7 @@ export const useRoutineCreating = (
 ): RoutineCreating => {
   const { data } = usePreviewStore();
   const navigate = useNavigate();
-  const replace = useReplace();
+  const returnTo = useReturnTo("replace");
   return {
     executors: agentExecutorsOf(data),
     onCreated: (created) => {
@@ -114,7 +116,7 @@ export const useRoutineCreating = (
     },
     onOpenChange: (open) => {
       if (open) navigate(newRoutinePathOf(here));
-      else replace(here);
+      else returnTo(here);
     },
     open: useSearchParameter(NEW_ROUTINE_PARAMETER) === "1",
   };
@@ -168,7 +170,7 @@ export const ProjectRoutineForm = ({
   ) : null;
 };
 
-/** `p/<id>/routines`: the Project's Home, scrolled to its Routines. */
+/** `p/<id>/routines`: the Project's Automation, scrolled to its Routines. */
 export const ProjectRoutinesRedirect = ({
   projectId,
   workspaceId,
@@ -177,7 +179,7 @@ export const ProjectRoutinesRedirect = ({
   readonly workspaceId: string;
 }) => (
   <ShellRedirect
-    href={`${pathOf({ kind: "project", projectId, view: "home", workspaceId })}#${ROUTINES_ANCHOR}`}
+    href={`${pathOf({ kind: "project", projectId, view: "automation", workspaceId })}#${ROUTINES_ANCHOR}`}
   />
 );
 
@@ -244,7 +246,7 @@ export const LiveGoals = ({
   />
 );
 
-/** New Session, step 1: which of the Node's Projects. */
+/** New Session, step 1: which Node, where the host reaches more than one, then which of its Projects. */
 export const LiveNewSession = ({
   workspaceId,
 }: {
@@ -253,6 +255,7 @@ export const LiveNewSession = ({
   const projects = useProjects();
   return (
     <ViewPlaceholder
+      before={<NewSessionNode />}
       line={
         projects.length === 0
           ? "This Workspace has no Project yet: a Session starts in a Project."

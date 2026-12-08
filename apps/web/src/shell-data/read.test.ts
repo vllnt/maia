@@ -133,6 +133,86 @@ describe("readSnapshot", () => {
   });
 });
 
+const container = (id: string, name: string) => ({
+  createdAt: "2026-12-01T06:00:00.000Z",
+  id,
+  name,
+  revision: "1",
+  schemaVersion: "maia.container/v1",
+  updatedAt: "2026-12-01T06:00:00.000Z",
+});
+
+/** A Workspace of two Projects whose index runs over two pages: the page ends between them. */
+const splitIndex = (sent: Sent) => {
+  switch (requestOf(sent).method) {
+    case "project.list":
+      return listed(sent, "project.list", [
+        projectRecord("project_one", "One"),
+        projectRecord("project_two", "Two"),
+      ]);
+    case "session.list":
+      return listed(sent, "session.list", []);
+    case "container.index.list": {
+      const studio = container("container_studio", "Studio");
+      const project = (id: string, name: string) => ({
+        id,
+        name,
+        revision: "1",
+      });
+      return fieldOf(requestOf(sent).parameters, "afterCursor") === undefined
+        ? succeeded(sent, {
+            items: [
+              {
+                container: studio,
+                projectCount: 2,
+                projects: [project("project_one", "One")],
+              },
+            ],
+            method: "container.index.list",
+            nextCursor: "cursor_1",
+          })
+        : succeeded(sent, {
+            items: [
+              {
+                container: studio,
+                projectCount: 2,
+                projects: [project("project_two", "Two")],
+              },
+              {
+                container: container("container_empty", "Empty"),
+                projectCount: 0,
+                projects: [],
+              },
+            ],
+            method: "container.index.list",
+          });
+    }
+    default:
+      return failedWith(sent, { code: "not_found", message: "None." }, 404);
+  }
+};
+
+describe("readSnapshot's Workspaces", () => {
+  it("reads every page of the index and joins a Workspace whose Projects run over two", async () => {
+    const page = fakePage(splitIndex);
+    const live = await Effect.runPromise(
+      readSnapshot(makeReadCache()).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(live.containers).toEqual([
+      {
+        id: "container_studio",
+        name: "Studio",
+        projectIds: ["project_one", "project_two"],
+      },
+      { id: "container_empty", name: "Empty", projectIds: [] },
+    ]);
+  });
+});
+
 /** Two Projects; `routine.list` answers each Project's own Routines, and both Projects' to a read with no Project. */
 const twoProjects = (routineReads: (string | undefined)[]) => (sent: Sent) => {
   const { method, parameters } = requestOf(sent);
@@ -253,7 +333,10 @@ describe("readSnapshot's turn words", () => {
         ),
       ),
     );
-    expect(live.results.get("turn_one")).toBe("The worker failed the turn.");
+    expect(live.results.get("turn_one")).toEqual({
+      code: "worker_start_failed",
+      message: "The worker failed the turn.",
+    });
   });
 });
 

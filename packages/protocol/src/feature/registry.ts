@@ -1,14 +1,17 @@
 import { AGENTS_FEATURE } from "../agents/index.js";
 import { APPROVAL_FEATURE } from "../approval/index.js";
 import { BOARD_FEATURE } from "../board/index.js";
+import { BROWSER_FEATURE } from "../browser/index.js";
 import { RECEIPT_FEATURE } from "../command-receipt/index.js";
 import { CONNECTION_FEATURE } from "../connection/index.js";
 import { PORTFOLIO_FEATURE } from "../container/index.js";
 import { DISCOVERY_FEATURE } from "../discovery/index.js";
+import { EDITOR_FEATURE } from "../editor/index.js";
 import { EVENT_FEATURE } from "../event/index.js";
 import { EXECUTION_FEATURE } from "../execution/index.js";
 import { GITHUB_FEATURE } from "../github/index.js";
 import { GOAL_FEATURE } from "../goal/index.js";
+import { HARNESS_INSTALL_FEATURE } from "../harness/install/index.js";
 import { HARNESS_INSTALLED_FEATURE } from "../harness/installed/index.js";
 import { HOLD_FEATURE } from "../hold/index.js";
 import { INBOX_FEATURE } from "../inbox/index.js";
@@ -19,12 +22,15 @@ import type {
   AGENT_REQUEST_OPERATION_IDS,
   LocalNodeRequestMethod,
 } from "../local-node/node-api/index.js";
+import { MCP_SERVERS_FEATURE } from "../mcp-servers/index.js";
+import { MIGRATION_FEATURE } from "../migration/index.js";
 import { NODE_UPDATE_FEATURE } from "../node-update/index.js";
 import { RUN_FEATURE } from "../orchestration/index.js";
 import { PAIRING_FEATURE } from "../pairing/index.js";
 import { PORT_LEASE_FEATURE } from "../port-lease/index.js";
 import { PRESENTATION_FEATURE } from "../presentation/index.js";
 import { PRINCIPAL_FEATURE } from "../principal/index.js";
+import { PROJECT_PAGE_FEATURE } from "../project-page/index.js";
 import { PROJECT_WORKSPACE_FEATURE } from "../project-workspace/index.js";
 import { PROVIDER_FEATURE } from "../provider/index.js";
 import { REACH_FEATURE } from "../reach/index.js";
@@ -37,9 +43,12 @@ import { SECRET_FEATURE } from "../secret/index.js";
 import { SESSION_FEATURE } from "../session/index.js";
 import { SESSION_COMMAND_FEATURE } from "../session-command/index.js";
 import { PROJECT_GUARD_FEATURE } from "../session-guard/index.js";
+import { SESSION_TOOL_FEATURE } from "../session-tool/index.js";
 import { SKILLS_SYNC_FEATURE } from "../skills-sync/index.js";
+import { SOURCE_CONTROL_FEATURE } from "../source-control/index.js";
 import { TEAM_WORKSPACE_FEATURE } from "../team-workspace/index.js";
 import { TERMINAL_FEATURE } from "../terminal/index.js";
+import { TRIGGER_FEATURE } from "../trigger/index.js";
 import { VOICE_FEATURE } from "../voice/index.js";
 import { WEBHOOKS_FEATURE } from "../webhooks/index.js";
 
@@ -65,6 +74,7 @@ export {
   type MaiaFeaturePrimitive,
   type MaiaFeatureRiskPolicy,
   type MaiaFeatureSdkBinding,
+  type MaiaFeatureSessionTool,
   type MaiaFeatureSourceReference,
   type MaiaFeatureVoiceActionBinding,
 } from "./descriptor/index.js";
@@ -93,6 +103,7 @@ type RegisteredFeatures = readonly [
   typeof PORT_LEASE_FEATURE,
   typeof RUN_LEDGER_FEATURE,
   typeof REFERENCE_FEATURE,
+  typeof MIGRATION_FEATURE,
   typeof EVENT_FEATURE,
   typeof TEAM_WORKSPACE_FEATURE,
   typeof AGENTS_FEATURE,
@@ -102,6 +113,7 @@ type RegisteredFeatures = readonly [
   typeof PAIRING_FEATURE,
   typeof PRINCIPAL_FEATURE,
   typeof EXECUTION_FEATURE,
+  typeof HARNESS_INSTALL_FEATURE,
   typeof HARNESS_INSTALLED_FEATURE,
   typeof RUNTIME_FEATURE,
   typeof HOLD_FEATURE,
@@ -116,6 +128,13 @@ type RegisteredFeatures = readonly [
   typeof SKILLS_SYNC_FEATURE,
   typeof SECRET_FEATURE,
   typeof SESSION_COMMAND_FEATURE,
+  typeof PROJECT_PAGE_FEATURE,
+  typeof SESSION_TOOL_FEATURE,
+  typeof BROWSER_FEATURE,
+  typeof SOURCE_CONTROL_FEATURE,
+  typeof MCP_SERVERS_FEATURE,
+  typeof EDITOR_FEATURE,
+  typeof TRIGGER_FEATURE,
 ];
 
 export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
@@ -137,6 +156,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PORT_LEASE_FEATURE,
   RUN_LEDGER_FEATURE,
   REFERENCE_FEATURE,
+  MIGRATION_FEATURE,
   EVENT_FEATURE,
   TEAM_WORKSPACE_FEATURE,
   AGENTS_FEATURE,
@@ -146,6 +166,7 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   PAIRING_FEATURE,
   PRINCIPAL_FEATURE,
   EXECUTION_FEATURE,
+  HARNESS_INSTALL_FEATURE,
   HARNESS_INSTALLED_FEATURE,
   RUNTIME_FEATURE,
   HOLD_FEATURE,
@@ -160,6 +181,13 @@ export const MAIA_FEATURE_REGISTRY: RegisteredFeatures = [
   SKILLS_SYNC_FEATURE,
   SECRET_FEATURE,
   SESSION_COMMAND_FEATURE,
+  PROJECT_PAGE_FEATURE,
+  SESSION_TOOL_FEATURE,
+  BROWSER_FEATURE,
+  SOURCE_CONTROL_FEATURE,
+  MCP_SERVERS_FEATURE,
+  EDITOR_FEATURE,
+  TRIGGER_FEATURE,
 ] as const satisfies readonly MaiaFeatureDescriptor[];
 
 export type MaiaRegisteredFeature = RegisteredFeatures[number];

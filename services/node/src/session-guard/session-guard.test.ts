@@ -7,8 +7,11 @@ import { DatabaseSync } from "node:sqlite";
 import {
   type ApprovalGrants,
   DEFAULT_APPROVAL_GRANTS,
+  DEFAULT_BROWSER_NETWORK,
   DEFAULT_SESSION_GUARD_LIMITS,
+  DEFAULT_SESSION_SPAWN_CAPS,
   type SessionGuardLimits,
+  type SessionRole,
 } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -27,7 +30,7 @@ import {
   sessionTestRecordedAt,
 } from "../testing/database.js";
 
-import { readSessionLineage } from "./admission.js";
+import { readSessionLineage, requireChildAdmission } from "./admission.js";
 import { readProjectGuard, sessionProjectGuard } from "./limits.js";
 import { previewProjectGuard } from "./preview.js";
 import { confirmProjectGuard } from "./project-guard.js";
@@ -82,8 +85,10 @@ const create = (
   database: DatabaseSync,
   commandId: string,
   creator: {
+    readonly actorId?: string;
     readonly parentSessionId?: string;
-    readonly role?: "orchestrator";
+    readonly role?: SessionRole;
+    readonly wakeOnChildSettle?: boolean;
   } = {},
 ) => {
   const parameters = {
@@ -93,15 +98,19 @@ const create = (
       ? { labels: { owner: commandId } }
       : {}),
     ...(creator.role === undefined ? {} : { role: creator.role }),
+    ...(creator.wakeOnChildSettle === undefined
+      ? {}
+      : { wakeOnChildSettle: creator.wakeOnChildSettle }),
     workspaceId: "workspace_01",
   };
   return createSession(
     database,
     {
       actorId:
-        creator.parentSessionId === undefined
+        creator.actorId ??
+        (creator.parentSessionId === undefined
           ? operator
-          : `actor_${creator.parentSessionId}`,
+          : `actor_${creator.parentSessionId}`),
       parameters,
       ...(creator.parentSessionId === undefined
         ? {}
@@ -132,6 +141,7 @@ describe("Project guards", () => {
   it("reads the defaults at revision 0 until a person sets the guards", () => {
     expect(readProjectGuard(database, "project_01")).toEqual({
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: DEFAULT_BROWSER_NETWORK,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId: "project_01",
       revision: "0",
@@ -297,6 +307,40 @@ describe("Project guards", () => {
     expect(confirmed.guard.approvalGrants).toEqual(preview.approvalGrants);
   });
 
+  it("confirms a preview that names no browser network with the network it shows, and refuses another", () => {
+    const parameters = {
+      commandId: "command_guard_network",
+      expectedRevision: "0",
+      limits: limits({ maxDepth: 2 }),
+      projectId: "project_01",
+    } as const;
+    const preview = previewProjectGuard(
+      database,
+      { actorId: operator, parameters },
+      at,
+    );
+    expect(preview.browserNetwork).toBe(DEFAULT_BROWSER_NETWORK);
+    const confirmation = (browserNetwork: "private" | "public") => ({
+      actorId: operator,
+      parameters: {
+        ...parameters,
+        approvalGrants: preview.approvalGrants,
+        browserNetwork,
+        inputDigest: preview.inputDigest,
+        proof: preview.proof,
+      },
+    });
+    expect(() =>
+      confirmProjectGuard(database, confirmation("private"), at),
+    ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+    const confirmed = confirmProjectGuard(
+      database,
+      confirmation(preview.browserNetwork),
+      at,
+    );
+    expect(confirmed.guard.browserNetwork).toBe(DEFAULT_BROWSER_NETWORK);
+  });
+
   it("reads the guard of a Session's Project, the default grants when none were set", () => {
     const session = create(database, "command_grants");
     expect(
@@ -374,7 +418,8 @@ describe("fan-out guards", () => {
     database.close();
   });
 
-  it("records an operator's Session at depth 1 and refuses its child at the default depth limit", () => {
+  it("records an operator's Session at depth 1 and refuses its child at a depth limit of 1", () => {
+    setGuard(database, { maxDepth: 1 });
     const parent = create(database, "command_parent", { role: "orchestrator" });
     expect(readSessionLineage(database, parent.session.id)).toEqual({
       depth: 1,
@@ -427,7 +472,7 @@ describe("fan-out guards", () => {
 
   it("refuses a child role with operations its parent's role lacks, before it records anything (D-363)", () => {
     setGuard(database, { maxDepth: 2 });
-    const worker = create(database, "command_worker");
+    const worker = create(database, "command_worker", { role: "worker" });
     const orchestrator = create(database, "command_parent", {
       role: "orchestrator",
     });
@@ -457,6 +502,90 @@ describe("fan-out guards", () => {
     ).toBe("new");
   });
 
+  it("makes a person's Session without a role an orchestrator with parent wakes on, holding no manager slot (D-480)", () => {
+    const first = create(database, "command_first");
+    const second = create(database, "command_second");
+    [first, second].forEach(({ session }) => {
+      expect(readSessionLineage(database, session.id)).toEqual({
+        depth: 1,
+        role: "orchestrator",
+      });
+      expect(session.wakeOnChildSettle).toBe(true);
+    });
+    const quiet = create(database, "command_quiet", {
+      wakeOnChildSettle: false,
+    });
+    expect(readSessionLineage(database, quiet.session.id).role).toBe(
+      "orchestrator",
+    );
+    expect(quiet.session.wakeOnChildSettle).toBeUndefined();
+    const worker = create(database, "command_worker", { role: "worker" });
+    expect(readSessionLineage(database, worker.session.id).role).toBe("worker");
+    expect(worker.session.wakeOnChildSettle).toBeUndefined();
+    const routine = create(database, "command_routine", {
+      actorId: "actor_routine_01",
+    });
+    expect(readSessionLineage(database, routine.session.id).role).toBe(
+      "worker",
+    );
+    expect(routine.session.wakeOnChildSettle).toBeUndefined();
+  });
+
+  it("gives a child its parent's role while the depth limits admit its own child, then a worker, and refuses the next generation at the spawn depth cap (D-480)", () => {
+    const root = create(database, "command_root");
+    const child = create(database, "command_child", {
+      parentSessionId: root.session.id,
+    });
+    const grandchild = create(database, "command_grandchild", {
+      parentSessionId: child.session.id,
+    });
+    const leaf = create(database, "command_leaf", {
+      parentSessionId: grandchild.session.id,
+    });
+    expect(
+      [child, grandchild, leaf].map(({ session }) => [
+        readSessionLineage(database, session.id),
+        session.wakeOnChildSettle,
+      ]),
+    ).toEqual([
+      [
+        { depth: 2, parentSessionId: root.session.id, role: "orchestrator" },
+        true,
+      ],
+      [
+        { depth: 3, parentSessionId: child.session.id, role: "orchestrator" },
+        true,
+      ],
+      [
+        { depth: 4, parentSessionId: grandchild.session.id, role: "worker" },
+        undefined,
+      ],
+    ]);
+    expect(() =>
+      create(database, "command_too_deep", {
+        parentSessionId: leaf.session.id,
+      }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "spawn_depth_exceeded",
+        message: expect.stringContaining("spawn depth cap is 3"),
+      }),
+    );
+    expect(
+      count(database, "SELECT COUNT(*) AS count FROM session_lineage"),
+    ).toBe(4);
+  });
+
+  it("makes a child a worker at a lower Project depth limit", () => {
+    setGuard(database, { maxDepth: 2 });
+    const root = create(database, "command_root");
+    const child = create(database, "command_child", {
+      parentSessionId: root.session.id,
+    });
+    expect(readSessionLineage(database, child.session.id).role).toBe("worker");
+    expect(child.session.wakeOnChildSettle).toBeUndefined();
+  });
+
   it("refuses a child in another Workspace or of an ended parent", () => {
     setGuard(database, { maxDepth: 2 });
     const parent = create(database, "command_parent", { role: "orchestrator" });
@@ -468,6 +597,75 @@ describe("fan-out guards", () => {
         parentSessionId: parent.session.id,
       }),
     ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
+  });
+});
+
+describe("a child's access and a tree's size at the defaults (D-480)", () => {
+  let database: DatabaseSync;
+  beforeEach(() => {
+    database = makeSessionTestDatabase();
+  });
+  afterEach(() => {
+    database.close();
+  });
+
+  it("refuses a writing child of a Session that only reads, in the create transaction, and admits a reading one", () => {
+    const parent = create(database, "command_reading_parent");
+    const child = {
+      parentSessionId: parent.session.id,
+      role: "worker" as const,
+      workspaceId: "workspace_01",
+    };
+    expect(() =>
+      requireChildAdmission(database, { ...child, writes: true }),
+    ).toThrow(
+      expect.objectContaining({
+        code: "session_spawn_wider",
+        message: expect.stringContaining("person can start a coding Session"),
+      }),
+    );
+    expect(
+      requireChildAdmission(database, { ...child, writes: false }),
+    ).toEqual({ depth: 2, parentSessionId: parent.session.id, role: "worker" });
+  });
+
+  it("bounds a person's tree at the default caps and guard: 585 Sessions ever and 293 live, since a parent's end leaves its children live", () => {
+    const caps = DEFAULT_SESSION_SPAWN_CAPS;
+    const guard = DEFAULT_SESSION_GUARD_LIMITS;
+    const levels = Math.min(caps.depth, guard.maxDepth - 1);
+    const liveChildren = Math.min(caps.concurrency, guard.maxLiveChildren);
+    const generations = Array.from({ length: levels }, (_, n) => n + 1);
+    const total = generations.reduce(
+      (sum, level) => sum + caps.fanOut ** level,
+      1,
+    );
+    const live = generations.reduce(
+      (sum, level) => sum + liveChildren * caps.fanOut ** (level - 1),
+      1,
+    );
+    expect({ live, total }).toEqual({ live: 293, total: 585 });
+    const root = create(database, "command_root");
+    Array.from({ length: caps.fanOut }, (_, n) => n).forEach((n) => {
+      const child = create(database, `command_child_${String(n)}`, {
+        parentSessionId: root.session.id,
+      });
+      Array.from({ length: liveChildren }, (_, m) => m).forEach((m) =>
+        create(database, `command_grandchild_${String(n)}_${String(m)}`, {
+          parentSessionId: child.session.id,
+        }),
+      );
+      database
+        .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+        .run(child.session.id);
+    });
+    expect(
+      count(
+        database,
+        `SELECT COUNT(*) AS count FROM session_lineage AS lineage
+         JOIN sessions ON sessions.session_id = lineage.session_id
+         WHERE lineage.depth = 3 AND sessions.state NOT IN ('failed', 'stopped')`,
+      ),
+    ).toBe(liveChildren * caps.fanOut);
   });
 });
 

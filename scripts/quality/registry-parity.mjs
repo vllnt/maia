@@ -42,6 +42,7 @@ const SOURCE_PATHS = {
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
+  mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
@@ -55,9 +56,11 @@ const SOURCE_PATHS = {
   sdkDiscovery: "packages/sdk/src/discovery/discovery.ts",
   sdkGithub: "packages/sdk/src/github/github.ts",
   sdkGoal: "packages/sdk/src/goal/goal.ts",
+  sdkHarnessChange: "packages/sdk/src/connection/harness-change.ts",
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
+  sdkMcpServers: "packages/sdk/src/mcp-servers/mcp-servers.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
@@ -66,6 +69,7 @@ const SOURCE_PATHS = {
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectKnowledge:
     "packages/sdk/src/project-knowledge/project-knowledge.ts",
+  sdkProjectPage: "packages/sdk/src/project-page/project-page.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
   sdkProviderPool: "packages/sdk/src/provider-pool/provider-pool.ts",
@@ -78,6 +82,7 @@ const SOURCE_PATHS = {
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
   sdkSkillsSync: "packages/sdk/src/skills-sync/skills-sync.ts",
   sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
+  sdkTrigger: "packages/sdk/src/trigger/trigger.ts",
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
@@ -114,15 +119,19 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/port-lease/feature.ts",
   "packages/protocol/src/run-ledger/feature.ts",
   "packages/protocol/src/reference/feature.ts",
+  "packages/protocol/src/migration/feature.ts",
   "packages/protocol/src/routine/feature.ts",
   "packages/protocol/src/team-workspace/feature.ts",
   "packages/protocol/src/agents/feature.ts",
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
+  "packages/protocol/src/mcp-servers/feature.ts",
+  "packages/protocol/src/editor/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",
   "packages/protocol/src/execution/feature.ts",
+  "packages/protocol/src/harness/install/feature.ts",
   "packages/protocol/src/harness/installed/feature.ts",
   "packages/protocol/src/runtime/feature.ts",
   "packages/protocol/src/hold/feature.ts",
@@ -137,6 +146,11 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
   "packages/protocol/src/session-command/feature.ts",
+  "packages/protocol/src/project-page/feature.ts",
+  "packages/protocol/src/session-tool/feature.ts",
+  "packages/protocol/src/browser/feature.ts",
+  "packages/protocol/src/source-control/feature.ts",
+  "packages/protocol/src/trigger/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -221,6 +235,8 @@ const SKIP_DIRECTORY_NAMES = new Set([
   ".expo",
   ".git",
   ".next",
+  // The web dev server's build folder (`pnpm --filter @maiaos/web dev`).
+  ".next-dev",
   ".test-dist",
   ".turbo",
   "coverage",
@@ -231,6 +247,11 @@ const SKIP_DIRECTORY_NAMES = new Set([
   "playwright-report",
   "target",
   "test-results",
+]);
+/** The native projects `expo prebuild` generates for the iOS shell; never tracked. */
+const SKIP_DIRECTORY_RELATIVE = new Set([
+  "apps/client/android",
+  "apps/client/ios",
 ]);
 const AREA_README_RELATIVE = new Set([
   "apps/README.md",
@@ -281,6 +302,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
+ *   agentAccess: string;
  *   cli: boolean;
  *   commandId: boolean;
  *   coordinator: boolean;
@@ -290,11 +312,13 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mobile: string | false;
  *   nodeHandler: string;
  *   paired: boolean;
+ *   personConfirms: boolean;
  *   releaseQualified: boolean;
  *   revisionGuard: boolean;
  *   risk: string;
  *   sdkClient: string | false;
  *   sdkOperation: string | false;
+ *   sessionTool: boolean;
  *   voice: boolean;
  * }>} FeatureOperation
  */
@@ -305,6 +329,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   risk: string;
  * }>} DesktopMethod
  */
+
+/** A row of `MAIA_AGENT_TOOL_GAPS`: why a person's operation has no Session tool. @typedef {Readonly<{ kind: string; method: string }>} AgentToolGap */
 
 /** A row of `MAIA_SURFACE_GAPS`: why a surface lacks the operation. @typedef {Readonly<{ ask: string | false; method: string; reason: string }>} SurfaceGap */
 
@@ -402,6 +428,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<RequiredSource>;
  *   inventory: RequiredSource;
+ *   mcpServersContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   sdk: RequiredSource;
@@ -411,6 +438,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkCall: RequiredSource;
  *   sdkContainer: RequiredSource;
  *   sdkConnection: RequiredSource;
+ *   sdkHarnessChange: RequiredSource;
  *   sdkDiscovery: RequiredSource;
  *   sdkHold: RequiredSource;
  *   sdkInbox: RequiredSource;
@@ -432,12 +460,15 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkMcpServers: RequiredSource;
  *   sdkBoard: RequiredSource;
+ *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
  *   sdkGoal: RequiredSource;
  *   sdkPairing: RequiredSource;
  *   sdkPrincipal: RequiredSource;
  *   sdkSkillsSync: RequiredSource;
+ *   sdkTrigger: RequiredSource;
  *   sdkReach: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
  *   surfaceGaps: RequiredSource;
@@ -490,6 +521,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
 
 /**
  * @typedef {Readonly<{
+ *   agentToolGaps: ReadonlyArray<AgentToolGap>;
  *   contractMethods: ReadonlyArray<string>;
  *   desktopExemptions: ReadonlyArray<string> | false;
  *   desktopMethods: ReadonlyArray<DesktopMethod>;
@@ -564,11 +596,16 @@ export const parseProtocolMethods = (source) => {
 };
 
 /**
+ * The methods of a request payload union: its `LocalNodeRequest<"<method>", ...>`
+ * rows, or a feature union's `readonly method: "<method>"` rows.
  * @param {string} source
  * @returns {ReadonlyArray<string>}
  */
 export const parseContractMethods = (source) =>
-  quotedMatches(source, /LocalNodeRequest<\s*"([a-z][a-z0-9.-]*)"/gu);
+  quotedMatches(
+    source,
+    /(?:LocalNodeRequest<\s*|readonly method:\s*)"([a-z][a-z0-9.-]*)"/gu,
+  );
 
 /**
  * A tree usage as a person types it; the global options are the same for
@@ -787,9 +824,12 @@ const parseFeatureFlag = (source, name) => {
   return value === undefined ? undefined : value === "true";
 };
 
+const AGENT_ACCESS = /\bagent:\s*\{\s*access:\s*"([a-z-]+)"/u;
+
 /**
+ * TypeScript requires the agent exposure; a fixture without one reads as unsupported.
  * @param {string} source
- * @returns {false | Pick<FeatureOperation, "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "voice">}
+ * @returns {false | Pick<FeatureOperation, "agentAccess" | "cli" | "coordinator" | "desktop" | "loopbackOnly" | "mobile" | "paired" | "personConfirms" | "sessionTool" | "voice">}
  */
 const parseFeatureProjections = (source) => {
   const cli = parseFeatureFlag(source, "cli");
@@ -808,12 +848,15 @@ const parseFeatureProjections = (source) => {
   )
     return false;
   return {
+    agentAccess: AGENT_ACCESS.exec(source)?.[1] ?? "unsupported",
     cli,
     coordinator,
     desktop,
     loopbackOnly: parseFeatureFlag(source, "loopbackOnly") === true,
     mobile,
     paired,
+    personConfirms: /\bconfirmedBy:\s*"person"/u.test(source),
+    sessionTool: /\bsession:\s*\{/u.test(source),
     voice,
   };
 };
@@ -890,13 +933,36 @@ const parseFeatureOperation = (method, source) => {
 };
 
 /**
+ * The source with each `agent: NAME` written out as the exposure the file's
+ * `const NAME = { access: "…" }` holds, so a shared exposure reads like an
+ * inline one.
+ * @param {string} source
+ */
+const withSharedAgentExposures = (source) => {
+  /** @type {Map<string, string>} */
+  const exposures = new Map(
+    Array.from(
+      source.matchAll(/\bconst ([A-Z][A-Z_]*) = \{\s*access:\s*"([a-z-]+)"/gu),
+      (match) => [String(match[1]), String(match[2])],
+    ),
+  );
+  return source.replaceAll(
+    /\bagent: ([A-Z][A-Z_]*),/gu,
+    (/** @type {string} */ whole, /** @type {string} */ name) => {
+      const access = exposures.get(name);
+      return access === undefined ? whole : `agent: { access: "${access}" },`;
+    },
+  );
+};
+
+/**
  * @param {string} source
  * @returns {ReadonlyArray<FeatureOperation>}
  */
 export const parseFeatureOperations = (source) => {
   const block =
     /export const [A-Z][A-Z_]*_FEATURE_OPERATIONS = \[([\s\S]*?)\] as const satisfies readonly MaiaFeatureOperationDescriptor\[\];/u.exec(
-      stripSourceComments(source),
+      withSharedAgentExposures(stripSourceComments(source)),
     );
   if (block === null) return [];
   const body = block[1] ?? "";
@@ -922,6 +988,22 @@ export const parseSurfaceGapReasons = (source) =>
       stripSourceComments(source),
     )?.[1] ?? "",
     /"([a-z][a-z-]*)"/gu,
+  );
+
+/**
+ * The rows of `MAIA_AGENT_TOOL_GAPS`: a person's operation with no Session
+ * tool and the kind of reason it has none.
+ * @param {string} source
+ * @returns {ReadonlyArray<AgentToolGap>}
+ */
+export const parseAgentToolGaps = (source) =>
+  Array.from(
+    (
+      /\bMAIA_AGENT_TOOL_GAPS = \[([\s\S]*?)\n\] as const/u.exec(
+        stripSourceComments(source),
+      )?.[1] ?? ""
+    ).matchAll(/\[\s*"([^"\r\n]*)",\s*"([^"\r\n]*)",?\s*\]/gu),
+    (match) => ({ kind: match[2] ?? "", method: match[1] ?? "" }),
   );
 
 /**
@@ -1122,12 +1204,14 @@ const buildHelpOnlyCase = (help) => ({
 const isHelpOnlyUsage = (usage) =>
   usage === "maia version" ||
   usage.startsWith("maia help") ||
-  usage === "maia doctor" ||
+  usage.startsWith("maia doctor") ||
   usage.startsWith("maia completion") ||
-  usage === "maia mcp [--worker]" ||
+  usage === "maia mcp [--worker [--credential-file <path> --origin <url>]]" ||
   usage.startsWith("maia login") ||
   usage.startsWith("maia agent") ||
-  usage === "maia dashboard [--plain]";
+  usage === "maia dashboard [--plain]" ||
+  // Forgets a paired Node's files on this machine; it asks no Node.
+  usage === "maia node pair remove <name>";
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
 const missingFrom = (left, right) => {
@@ -1566,6 +1650,46 @@ export const inspectSurfaceGaps = (featureOperations, surfaceGaps, reasons) => [
   ),
 ];
 
+/** Where a B4 finding sends the reader to fix a row. */
+const AGENT_TOOL_GAPS_ROW = `row of MAIA_AGENT_TOOL_GAPS (${SOURCE_PATHS.surfaceGaps})`;
+
+/**
+ * A person reaches it from the CLI or Desktop, no Session tool projects it
+ * and its descriptor does not keep it for people.
+ * @param {Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "sessionTool">} operation
+ */
+const lacksAgentTool = (operation) =>
+  (operation.cli || operation.desktop !== false) &&
+  !operation.sessionTool &&
+  operation.agentAccess !== "human-only";
+
+/**
+ * B4 (TOOLS-PARITY): what a person does from the CLI or Desktop, an agent
+ * does through a Session tool, unless the descriptor keeps it for people
+ * with its reason or one `MAIA_AGENT_TOOL_GAPS` row names why it has none
+ * yet. A row for an operation that needs none is stale; the compiler refuses
+ * an unknown operation or kind.
+ * @param {ReadonlyArray<Pick<FeatureOperation, "agentAccess" | "cli" | "desktop" | "method" | "sessionTool">>} featureOperations
+ * @param {ReadonlyArray<AgentToolGap>} gaps
+ * @returns {ReadonlyArray<string>}
+ */
+export const inspectAgentToolGaps = (featureOperations, gaps) =>
+  featureOperations.flatMap((operation) => {
+    const label = `Agent tool parity: ${operation.method}`;
+    const rows = gaps.filter((gap) => gap.method === operation.method).length;
+    if (!lacksAgentTool(operation))
+      return rows === 0
+        ? []
+        : [`${label} needs no row: remove its stale ${AGENT_TOOL_GAPS_ROW}`];
+    if (rows === 0)
+      return [
+        `${label} is a person's operation with no Session tool and no named exception: give it a Session tool in its descriptor, mark its agent exposure human-only with the reason, or add a ${AGENT_TOOL_GAPS_ROW} with its kind`,
+      ];
+    return rows === 1
+      ? []
+      : [`${label} has ${String(rows)} rows: keep one ${AGENT_TOOL_GAPS_ROW}`];
+  });
+
 /**
  * B1 (D-354): an operation the web calls has a real CLI usage; a named
  * reason does not count, since a person at a terminal still cannot do it.
@@ -1702,6 +1826,11 @@ const GRAMMAR_POLICY_EXEMPTIONS = new Set([
   "approval.respond",
   "connection.login.start",
   "inbox.respond",
+  // `project page <verb> --file` reads the revisions a change expects from
+  // its file: a patch names one per op, which no single flag can (K1).
+  "project.page.archive",
+  "project.page.patch",
+  "project.page.restore",
   "run.create",
   // `session reconcile` records each orphaned child under its own command ID;
   // a rerun lists no child it already reconciled (D-SPAWN).
@@ -1762,9 +1891,12 @@ const isMisclassifiedTurnCase = (entry) =>
 
 const EXACT_TURN_METHODS = [
   "turn.attachment.policy",
+  "turn.attachment.read",
   "turn.cancel",
   "turn.interrupt",
+  "turn.queue.edit",
   "turn.queue.list",
+  "turn.queue.promote",
   "turn.send",
   "turn.show",
   "turn.steer.confirm",
@@ -1772,18 +1904,21 @@ const EXACT_TURN_METHODS = [
   "turn.wait",
 ];
 
-/** @param {ReadonlyArray<RegistryParityCase>} cases */
+/**
+ * A method has one case per usage that names it, so one that a shortcut leaf
+ * also reaches (`session turn queue cancel`) counts once.
+ * @param {ReadonlyArray<RegistryParityCase>} cases
+ */
 const inspectTurnInvariants = (cases) => {
   const turnCases = cases.filter(isTurnMethod);
   const wrong = turnCases.filter(isMisclassifiedTurnCase);
   return [
-    ...(turnCases
-      .map((entry) => entry.method)
+    ...([...new Set(turnCases.map((entry) => entry.method))]
       .toSorted()
       .join("\n") === EXACT_TURN_METHODS.join("\n")
       ? []
       : [
-          "public Turn inventory must contain attachment.policy, cancel, interrupt, queue.list, send, show, steer.confirm, steer.preview, and wait",
+          "public Turn inventory must contain attachment.policy, attachment.read, cancel, interrupt, queue.edit, queue.list, queue.promote, send, show, steer.confirm, steer.preview, and wait",
         ]),
     ...(wrong.length === 0
       ? []
@@ -2135,7 +2270,8 @@ const visitScanEntry = (input) => {
   const nextRelative = relative(input.root, nextPath).split(sep).join("/");
   if (input.entry.isSymbolicLink()) return input.state;
   if (input.entry.isDirectory()) {
-    return SKIP_DIRECTORY_NAMES.has(input.entry.name)
+    return SKIP_DIRECTORY_NAMES.has(input.entry.name) ||
+      SKIP_DIRECTORY_RELATIVE.has(nextRelative)
       ? input.state
       : walkScanDirectory(input.root, nextPath, input.state);
   }
@@ -2265,11 +2401,15 @@ const loadFeatureSdkSources = (read) => ({
   sdkBoard: read(SOURCE_PATHS.sdkBoard),
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
+  sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
+  sdkMcpServers: read(SOURCE_PATHS.sdkMcpServers),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
+  sdkProjectPage: read(SOURCE_PATHS.sdkProjectPage),
   sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
+  sdkTrigger: read(SOURCE_PATHS.sdkTrigger),
 });
 
 /** @param {(path: string) => RequiredSource} read */
@@ -2340,6 +2480,7 @@ const loadRegistrySources = (root) => {
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map(read),
     inventory: read(SOURCE_PATHS.inventory),
+    mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
@@ -2366,6 +2507,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkApproval",
   "sdkCall",
   "sdkConnection",
+  "sdkHarnessChange",
   "sdkContainer",
   "sdkDiscovery",
   "sdkHold",
@@ -2388,7 +2530,9 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoiceOrchestrator",
   "sdkVoicePiRelay",
   "sdkWebhooks",
+  "sdkMcpServers",
   "sdkBoard",
+  "sdkProjectPage",
   "sdkGithub",
   "sdkGoal",
   "sdkPairing",
@@ -2396,6 +2540,7 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkReach",
   "sdkNodeUpdate",
   "sdkSkillsSync",
+  "sdkTrigger",
 ]);
 
 /** @param {RegistrySources} sources */
@@ -2491,14 +2636,18 @@ const finishInspection = (input) => {
  */
 const featureSdkClients = (required) => [
   [required.sdkBoard, "BoardClient"],
+  [required.sdkProjectPage, "ProjectPageClient"],
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
+  [required.sdkHarnessChange, "HarnessChangeClient"],
+  [required.sdkMcpServers, "McpServersClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],
   [required.sdkSecret, "SecretClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],
   [required.sdkSkillsSync, "SkillsSyncClient"],
+  [required.sdkTrigger, "TriggerClient"],
 ];
 
 /**
@@ -2571,7 +2720,11 @@ const parseCliSources = (required) => {
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
-  contractMethods: parseContractMethods(requiredText(required.contract)),
+  agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
+  contractMethods: [
+    ...parseContractMethods(requiredText(required.contract)),
+    ...parseContractMethods(requiredText(required.mcpServersContract)),
+  ],
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),
@@ -2699,7 +2852,11 @@ const inspectLoadedRegistry = ({ placements, required, root, snapshot }) => {
   const surface = inspectWebSurface(parsed, placements);
   return finishInspection({
     cases: loaded.cases,
-    findings: [...loaded.findings, ...surface.findings],
+    findings: [
+      ...loaded.findings,
+      ...surface.findings,
+      ...inspectAgentToolGaps(parsed.featureOperations, parsed.agentToolGaps),
+    ],
     helpRows: parsed.helpRows,
     notices: surface.notices,
     operations: surface.operations,

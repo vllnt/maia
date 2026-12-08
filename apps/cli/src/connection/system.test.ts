@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
 import test from "node:test";
 
 import { Effect } from "effect";
 
 import { type CliIo, makeCli } from "../index.js";
+import { testEnvironment } from "../testing/cli.js";
 import {
   scriptedConnection,
   scriptedConnector,
@@ -142,14 +144,17 @@ const fixture = (
     readonly answer?: string;
     readonly interactive?: boolean;
     readonly stdin?: string;
+    readonly stdoutIsTerminal?: boolean;
   } = {},
 ) => {
   const out: string[] = [];
   const error: string[] = [];
   const asked: string[] = [];
   const requests: unknown[] = [];
-  const { answer, interactive = false, stdin } = terminal;
+  const { answer, interactive = false, stdin, stdoutIsTerminal } = terminal;
   const io: CliIo = {
+    /** Outside a Git repository, so the plan has no Project step. */
+    cwd: tmpdir(),
     interactive,
     prompt: (question) =>
       Effect.sync(() => {
@@ -163,11 +168,17 @@ const fixture = (
     stdout: (text) => {
       out.push(text);
     },
+    ...(stdoutIsTerminal === undefined ? {} : { stdoutIsTerminal }),
   };
   const transport = scriptedTransport((payload) => {
     const method = (payload as { readonly method: string }).method;
-    return method in answers
-      ? { ok: true, result: answers[method] }
+    const answered: Answers = {
+      // Every account `connection detect` reads its status against.
+      ["connection.list"]: { items: [], method: "connection.list" },
+      ...answers,
+    };
+    return method in answered
+      ? { ok: true, result: answered[method] }
       : {
           error: {
             code: "storage_conflict",
@@ -186,6 +197,14 @@ const fixture = (
     out,
     requests,
     run: (argv: readonly string[]) => Effect.runPromise(cli(argv, "0.0.0", io)),
+    /** Runs with these variables and nothing ambient, such as `NO_COLOR`. */
+    runWith: (
+      argv: readonly string[],
+      variables: readonly (readonly [string, string])[],
+    ) =>
+      Effect.runPromise(
+        cli(argv, "0.0.0", io).pipe(Effect.provide(testEnvironment(variables))),
+      ),
   };
 };
 
@@ -194,14 +213,16 @@ void test("connection detect prints kinds, versions and hosts, never an account"
   assert.equal(await text.run(["connection", "detect"]), 0);
   assert.deepEqual(text.requests, [
     { method: "connection.detect", parameters: { upkeep: true } },
+    { method: "connection.list", parameters: { limit: 100 } },
   ]);
   assert.equal(
     text.out.join(""),
     [
-      "claude-code 2.1.287 /Users/example/.local/bin/claude",
+      "claude-code 2.1.287 /Users/example/.local/bin/claude: Found, not approved",
       "  custom endpoint proxy.example.test (credential helper); no system-default account; executable not approved",
-      `  ${gatewayHint}`,
-      "codex-cli 0.160.0 /Users/example/.local/bin/codex",
+      "  next: 'maia setup' uses it with the CLI's own config; Maia keeps no key",
+      `  for worker Sessions: ${gatewayHint}`,
+      "codex-cli 0.160.0 /Users/example/.local/bin/codex: Found, not approved",
       "  signed in (chatgpt); no system-default account; executable not approved",
       "",
     ].join("\n"),
@@ -221,6 +242,112 @@ void test("connection detect prints kinds, versions and hosts, never an account"
       },
     },
   });
+});
+
+void test("connection detect colours a status word on a terminal, never with NO_COLOR, a pipe or --json", async () => {
+  const yellow = "\u001B[33mFound, not approved\u001B[0m";
+  const runs = await Promise.all(
+    (
+      [
+        [true, [], ["connection", "detect"]],
+        [true, [["NO_COLOR", "1"]], ["connection", "detect"]],
+        [false, [], ["connection", "detect"]],
+        [true, [], ["--json", "connection", "detect"]],
+      ] as const
+    ).map(async ([stdoutIsTerminal, variables, argv]) => {
+      const run = fixture(
+        { ["connection.detect"]: detected },
+        { stdoutIsTerminal },
+      );
+      assert.equal(await run.runWith(argv, variables), 0);
+      return run.out.join("").includes("\u001B[");
+    }),
+  );
+  assert.deepEqual(runs, [true, false, false, false]);
+  const coloured = fixture(
+    { ["connection.detect"]: detected },
+    { stdoutIsTerminal: true },
+  );
+  await coloured.runWith(["connection", "detect"], []);
+  assert.ok(coloured.out.join("").includes(`claude: ${yellow}`));
+});
+
+/** A Codex account as `connection.list` gives it: the system default, or one `maia login` set up. */
+const codexAccount = (
+  configRoot:
+    | { readonly kind: "maia-managed"; readonly path: string }
+    | { readonly kind: "system-default" },
+) => ({
+  configRoot,
+  connectionId: "connection_codex",
+  createdAt: at,
+  executor: "codex-cli",
+  limitedUntil: JSON.parse("null") as null,
+  maxConcurrentSessions: 2,
+  name: "codex",
+  revision: "1",
+  schemaVersion: "maia.connection/v1",
+  state: "enabled",
+  updatedAt: at,
+});
+
+/** The Codex CLI approved with no sign-in of its own, beside the test's Claude Code. */
+const codexSignedOut = (system: boolean) => {
+  const [claude, codex] = detected.executors;
+  return {
+    ...detected,
+    executors: [
+      claude,
+      {
+        ...codex,
+        auth: "none",
+        ...(system
+          ? {
+              connection: {
+                connectionId: "connection_codex",
+                name: "codex",
+                state: "enabled",
+              },
+            }
+          : {}),
+        executableApproved: true,
+      },
+    ],
+  };
+};
+
+/** `connection detect` on a terminal over these answers: what it printed. */
+const detectOn = async (answers: Answers) => {
+  const run = fixture(answers, { stdoutIsTerminal: true });
+  assert.equal(await run.runWith(["connection", "detect"], []), 0);
+  return run.out.join("");
+};
+
+void test("connection detect reads an approved CLI with no sign-in as signed out, in red, though its system account is on", async () => {
+  const out = await detectOn({
+    ["connection.detect"]: codexSignedOut(true),
+    ["connection.list"]: {
+      items: [codexAccount({ kind: "system-default" })],
+      method: "connection.list",
+    },
+  });
+  assert.ok(out.includes("codex: \u001B[31mSigned out\u001B[0m"), out);
+});
+
+void test("connection detect reads a CLI ready on an account `maia login` set up, which keeps its own sign-in", async () => {
+  const out = await detectOn({
+    ["connection.detect"]: codexSignedOut(false),
+    ["connection.list"]: {
+      items: [
+        codexAccount({
+          kind: "maia-managed",
+          path: "/Users/example/.maia/state/accounts/connection_codex",
+        }),
+      ],
+      method: "connection.list",
+    },
+  });
+  assert.ok(out.includes("codex: \u001B[32mReady\u001B[0m"), out);
 });
 
 void test("setup --yes previews, then confirms the exact preview", async () => {
@@ -267,6 +394,98 @@ void test("setup --yes previews, then confirms the exact preview", async () => {
     /codex-cli: account codex \(connection_codex\), created, executable approved/u,
   );
   assert.equal(run.asked.length, 0);
+});
+
+void test("setup --yes --json adopts a custom endpoint with the CLI's own config, and the account shows its host", async () => {
+  const endpoint = {
+    credential: "helper",
+    hint: gatewayHint,
+    host: "proxy.example.test",
+  } as const;
+  const claudeExecutable = {
+    action: "approve",
+    path: "/Users/example/.local/bin/claude",
+    version: "2.1.287",
+  } as const;
+  const preview = {
+    ...toCreate,
+    items: [
+      {
+        auth: "custom-endpoint",
+        connection: {
+          action: "create",
+          maxConcurrentSessions: 2,
+          name: "claude",
+        },
+        endpoint,
+        executable: claudeExecutable,
+        executor: "claude-code",
+      },
+      { auth: "vendor-login", executor: "codex-cli", reason: "name-taken" },
+    ],
+  };
+  const adopted = {
+    ...confirmed,
+    items: [
+      {
+        approvalReceipt: receipt("integration.apply.claude-code", {
+          id: "claude-code",
+          type: "integration-authorization",
+        }),
+        connection: {
+          ...confirmed.items[0]?.connection,
+          connectionId: "connection_claude",
+          endpoint: { credential: "cli-config", host: "proxy.example.test" },
+          executor: "claude-code",
+          maxConcurrentSessions: 2,
+          name: "claude",
+        },
+        connectionReceipt: receipt("connection.create", {
+          id: "connection_claude",
+          type: "connection",
+        }),
+        executor: "claude-code",
+      },
+    ],
+  };
+  const text = fixture({
+    ["connection.system.confirm"]: adopted,
+    ["connection.system.preview"]: preview,
+  });
+  assert.equal(
+    await text.run(["setup", "--yes", "--command-id", "command_setup"]),
+    0,
+  );
+  assert.match(
+    text.out.join(""),
+    /claude-code 2\.1\.287: create account claude \(system default, 2 Sessions\); approve \/Users\/example\/\.local\/bin\/claude, through proxy\.example\.test/u,
+  );
+  const json = fixture({
+    ["connection.system.confirm"]: adopted,
+    ["connection.system.preview"]: preview,
+  });
+  assert.equal(
+    await json.run([
+      "--json",
+      "setup",
+      "--yes",
+      "--command-id",
+      "command_setup",
+    ]),
+    0,
+  );
+  const written = json.out.join("");
+  assert.match(
+    written,
+    /"endpoint":\{"credential":"cli-config","host":"proxy\.example\.test"\}/u,
+  );
+  assert.doesNotMatch(written, /apiKeyHelper|ANTHROPIC_AUTH_TOKEN/u);
+  assert.deepEqual(
+    (json.requests as { readonly method: string }[]).map(
+      (request) => request.method,
+    ),
+    ["connection.system.preview", "connection.system.confirm"],
+  );
 });
 
 void test("setup asks a person and changes nothing on no", async () => {
@@ -322,7 +541,13 @@ void test("setup without a person needs --yes and --json prints both results", a
     ]),
     0,
   );
-  assert.deepEqual(JSON.parse(json.out.join("")), {
+  const printed = JSON.parse(json.out.join("")) as {
+    readonly result: {
+      readonly result: { readonly preview: { readonly plan: unknown } };
+    };
+  };
+  const { plan } = printed.result.result.preview;
+  assert.deepEqual(printed, {
     ok: true,
     result: {
       command: "setup",
@@ -336,11 +561,16 @@ void test("setup without a person needs --yes and --json prints both results", a
               executable: { ...codexExecutable, pathScope: "node-local" },
             },
           ],
+          plan,
         },
         result: confirmed,
       },
     },
   });
+  assert.equal(
+    (plan as { readonly noProject?: string }).noProject,
+    "the working directory is not inside a Git repository",
+  );
 });
 
 void test("setup with nothing to do confirms nothing", async () => {
@@ -615,6 +845,7 @@ void test("connection detect --refresh asks the registry first and shows the nex
   assert.deepEqual(run.requests, [
     { method: "connection.upkeep.refresh", parameters: {} },
     { method: "connection.detect", parameters: { upkeep: true } },
+    { method: "connection.list", parameters: { limit: 100 } },
   ]);
   const shown = run.out.join("");
   assert.match(
@@ -634,6 +865,7 @@ void test("connection detect --refresh asks the registry first and shows the nex
   assert.equal(await plain.run(["connection", "detect"]), 0);
   assert.deepEqual(plain.requests, [
     { method: "connection.detect", parameters: { upkeep: true } },
+    { method: "connection.list", parameters: { limit: 100 } },
   ]);
 });
 
@@ -830,9 +1062,157 @@ void test("update-policy set --dry-run only previews, and bad input sends nothin
   );
   const refused = await Promise.all(
     [
-      ["connection", "update-policy", "set", "codex-cli", "auto", "--yes"],
+      ["connection", "update-policy", "set", "codex-cli", "always", "--yes"],
       ["connection", "update-policy", "set", "codex", "off", "--yes"],
       ["connection", "update-policy", "set", "codex-cli", "--yes"],
+    ].map(async (argv) => {
+      const bad = fixture({});
+      return [await bad.run(argv), bad.requests.length];
+    }),
+  );
+  assert.deepEqual(refused, [
+    [64, 0],
+    [64, 0],
+    [64, 0],
+  ]);
+});
+
+const installPlan = {
+  command:
+    "npm install --global --prefix /Users/example/.local --registry https://registry.npmjs.org --no-audit --no-fund @openai/codex@0.160.0",
+  package: "@openai/codex",
+  prefix: "/Users/example/.local",
+  publishedAt: "2026-09-20T10:00:00.000Z",
+  version: "0.160.0",
+};
+const installPreview = {
+  actorId: "actor_local_user",
+  commandId: "command_install",
+  executor: "codex-cli",
+  expiresAt: "2026-10-02T10:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "harness.install.preview",
+  plan: installPlan,
+  proof,
+  state: "ready",
+};
+const installed = {
+  actorId: "actor_local_user",
+  approval: receipt("integration.apply.codex", {
+    id: "codex",
+    type: "integration-authorization",
+  }),
+  commandId: "command_install",
+  delivery: "new",
+  executor: "codex-cli",
+  inputDigest: digest,
+  installed: { binary: "/Users/example/.local/bin/codex", version: "0.160.0" },
+  method: "harness.install.confirm",
+  receipt: receipt("harness.install.confirm", {
+    id: "codex-cli",
+    type: "harness",
+  }),
+};
+const install = [
+  "connection",
+  "install",
+  "codex-cli",
+  "--command-id",
+  "command_install",
+];
+const installConfirm = {
+  method: "harness.install.confirm",
+  parameters: {
+    commandId: "command_install",
+    executor: "codex-cli",
+    inputDigest: digest,
+    proof,
+  },
+};
+
+void test("connection install --yes shows the npm plan, then confirms the exact preview", async () => {
+  const run = fixture({
+    ["harness.install.confirm"]: installed,
+    ["harness.install.preview"]: installPreview,
+  });
+  assert.equal(await run.run([...install, "--yes"]), 0);
+  assert.deepEqual(run.requests, [
+    {
+      method: "harness.install.preview",
+      parameters: { commandId: "command_install", executor: "codex-cli" },
+    },
+    installConfirm,
+  ]);
+  const shown = run.out.join("");
+  assert.match(
+    shown,
+    /codex-cli: install 0\.160\.0, released 2026-09-20, into \/Users\/example\/\.local\n {2}npm install --global/u,
+  );
+  assert.match(
+    shown,
+    /codex-cli: 0\.160\.0 at \/Users\/example\/\.local\/bin\/codex, approved \(receipt receipt_01\)/u,
+  );
+});
+
+void test("connection install --confirm-stdin confirms a piped --dry-run plan without planning again", async () => {
+  const dry = fixture({ ["harness.install.preview"]: installPreview });
+  assert.equal(await dry.run(["--json", ...install, "--dry-run"]), 0);
+  const piping = fixture(
+    { ["harness.install.confirm"]: installed },
+    { stdin: dry.out.join("") },
+  );
+  assert.equal(
+    await piping.run(["--json", "connection", "install", "--confirm-stdin"]),
+    0,
+  );
+  assert.deepEqual(piping.requests, [installConfirm]);
+  const declined = fixture(
+    { ["harness.install.preview"]: installPreview },
+    { answer: "n", interactive: true },
+  );
+  assert.equal(await declined.run(install), 1);
+  assert.deepEqual(declined.asked, ["Go ahead? [y/N] "]);
+  assert.equal(declined.requests.length, 1);
+});
+
+const blockedUpdate = (reason: string, hint?: string) =>
+  fixture({
+    ["harness.update.preview"]: {
+      actorId: "actor_local_user",
+      commandId: "command_update",
+      executor: "claude-code",
+      ...(hint === undefined ? {} : { hint }),
+      method: "harness.update.preview",
+      reason,
+      state: "blocked",
+    },
+  });
+
+void test("connection update says why nothing changed, and bad input sends nothing", async () => {
+  const update = [
+    "connection",
+    "update",
+    "claude-code",
+    "--command-id",
+    "command_update",
+    "--yes",
+  ];
+  const current = blockedUpdate("no-eligible-version");
+  assert.equal(await current.run(update), 0);
+  assert.match(current.out.join(""), /at least 7 days old; nothing changed/u);
+  const elsewhere = blockedUpdate("installed-another-way", "claude update");
+  assert.equal(await elsewhere.run(update), 1);
+  assert.equal(elsewhere.requests.length, 1);
+  assert.match(
+    elsewhere.out.join(""),
+    /claude-code was installed another way; update it the same way\.\n {2}claude update\n/u,
+  );
+  const refused = await Promise.all(
+    [
+      ["connection", "install", "codex", "--yes"],
+      ["connection", "install", "--yes"],
+      ["connection", "update", "codex-cli", "--yes", "--dry-run"],
     ].map(async (argv) => {
       const bad = fixture({});
       return [await bad.run(argv), bad.requests.length];

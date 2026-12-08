@@ -3,6 +3,8 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import {
   DEFAULT_SESSION_LIST_PAGE_SIZE,
   DEFAULT_SESSION_SETTLED_IDLE_SECONDS,
+  type Session,
+  SESSION_SKILL_SKIP_REASONS,
   type SessionListParameters,
   sessionListParametersSchema,
   type SessionListResult,
@@ -10,6 +12,7 @@ import {
   type SessionShowResult,
   sessionShowResultSchema,
 } from "@maiaos/protocol";
+import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import { ATTEMPT_FILTER } from "../../activity/index.js";
@@ -21,6 +24,7 @@ import {
   openQuestionSql,
   pendingApprovalSql,
   settledUnreviewedSql,
+  usageLimitSnoozedSql,
 } from "./attention-sql.js";
 import {
   decodeSessionRow,
@@ -54,13 +58,15 @@ const attentionClause = (
       "The attention filter needs the clock and live runtimes.",
     );
   return {
-    sql: `(sessions.state IN ('failed', 'waiting-approval')
+    sql: `NOT ${usageLimitSnoozedSql("sessions.session_id")}
+    AND (sessions.state IN ('failed', 'waiting-approval')
     OR sessions.session_id IN (SELECT value FROM json_each(?))
     OR ${openQuestionSql("sessions.session_id")}
     OR ${pendingApprovalSql("sessions.session_id")}
     OR ${lastTurnFailedSql("sessions.session_id")}
     OR ${settledUnreviewedSql("sessions.session_id")})`,
     values: [
+      context.now,
       JSON.stringify(context.stalledSessionIds),
       context.now,
       context.now,
@@ -194,6 +200,49 @@ export const listSessions = (
   });
 };
 
+const syncedSkillsSchema = Schema.Struct({
+  delivered: Schema.Array(
+    Schema.Struct({
+      digest: Schema.String,
+      key: Schema.String,
+      name: Schema.String,
+    }),
+  ),
+  skipped: Schema.Array(
+    Schema.Struct({
+      key: Schema.String,
+      name: Schema.String,
+      reason: Schema.Literals(SESSION_SKILL_SKIP_REASONS),
+      winner: Schema.optional(Schema.String),
+    }),
+  ),
+});
+const decodeSyncedSkills = Schema.decodeUnknownSync(
+  Schema.fromJsonString(syncedSkillsSchema),
+  { onExcessProperty: "error" },
+);
+
+/** What the Session's latest launch got and skipped; none before a launch or without a synced set. */
+const syncedSkillsOf = (
+  database: DatabaseSync,
+  sessionId: string,
+): Pick<Session, "syncedSkills"> => {
+  const value = database
+    .prepare(
+      "SELECT skills_json AS value FROM session_synced_skills WHERE session_id = ?",
+    )
+    .get(sessionId)?.value;
+  if (typeof value !== "string") return {};
+  try {
+    return { syncedSkills: decodeSyncedSkills(value) };
+  } catch {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The Session's synced Skills are invalid.",
+    );
+  }
+};
+
 export const showSession = (
   database: DatabaseSync,
   sessionId: string,
@@ -206,6 +255,7 @@ export const showSession = (
         sessionFromRow(row, noteSessionFailures(database)),
       ),
       ...observedFields(row),
+      ...syncedSkillsOf(database, sessionId),
     },
   });
 };

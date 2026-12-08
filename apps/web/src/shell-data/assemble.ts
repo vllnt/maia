@@ -1,18 +1,22 @@
-import type {
-  AgentRecord,
-  ConnectionUsageShowResult,
-  Routine,
-  RoutineFire,
-  SessionHistoryMessage,
+import {
+  type AgentRecord,
+  type ConnectionUsageShowResult,
+  type InboxItem,
+  type Routine,
+  type RoutineFire,
+  type SessionHistoryMessage,
+  sessionSettingsChangeInPlace,
 } from "@maiaos/sdk";
 
 import type { Fault } from "../connection";
 import type { QueuedMessage, TranscriptRead } from "../preview-shell";
 import {
+  type AttentionItem,
   type ConversationMessage,
   DEFAULT_WORKSPACE_ID,
   DEFAULT_WORKSPACE_NAME,
   EMPTY_DATA,
+  pathOf,
   type Picker,
   type PreviewData,
   type SessionRow,
@@ -22,16 +26,18 @@ import {
   type Workspace,
 } from "../preview-shell";
 import type { AgentEntry } from "../preview-shell/agents";
+import { sessionAttentionOf } from "../preview-shell/attention";
+import { inboxPath } from "../preview-shell/inbox";
 import type { RoutineBoard } from "../preview-shell/routines";
-import type { SessionEntry } from "../session-state";
+import { type SessionEntry, titleOf } from "../session-state";
 
 import { agentRowOf, lastFiresOf, meterOf, routineRowOf } from "./catalog";
 import { conversationOf, turnOf } from "./conversation";
 import { agentEntryOf, routineBoardOf } from "./entries";
 import type { ProjectBoard } from "./goals";
 import { type ModelLists, pickerOptionsOf } from "./models";
-import { managerOf, projectOf } from "./project";
-import { sessionRowOf } from "./rows";
+import { managerOf, projectOf, type TurnWords } from "./project";
+import { runningChildrenOf, sessionRowOf, withRunningChildren } from "./rows";
 
 /** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
 export type LiveContainer = {
@@ -61,6 +67,10 @@ export type LiveSnapshot = {
   readonly byProject: ReadonlyMap<string, readonly SessionEntry[]>;
   /** The Node's Workspaces (`container.index.list`); absent when the Node refused it. */
   readonly containers?: readonly LiveContainer[];
+  /** The person's open Inbox items (`inbox.list`); absent when the Node refused the read. */
+  readonly inbox?: readonly InboxItem[];
+  /** The names of the MCP servers the Node registered; absent when the Node refused the read. */
+  readonly mcpServers?: readonly string[];
   /** The models each gateway account listed, by connection id. */
   readonly models?: ModelLists;
   /** The lists that hold more than the shell read; absent when it read every list whole. */
@@ -69,7 +79,7 @@ export type LiveSnapshot = {
   /** The clock at the read, in milliseconds: ages count from it. */
   readonly readAt: number;
   /** The first line of each completed turn's answer the page read, by turn id. */
-  readonly results?: ReadonlyMap<string, string>;
+  readonly results?: ReadonlyMap<string, TurnWords>;
   readonly routines?: readonly Routine[];
   /** The newest page of every Routine's fires (`routine.runs`), newest first; absent when the Node refused it. */
   readonly runs?: readonly RoutineFire[];
@@ -128,18 +138,33 @@ const projectsIn = (live: LiveSnapshot, workspaceId: string) => {
 };
 
 /** What a Session runs on, with the containment and permission mode the Node fixed at its creation. */
+/** A Claude Code or Codex Session takes a new model and effort from its next turn (`session.settings.set`). */
+const changeableOf = ({ executor }: SessionEntry["session"]) =>
+  executor !== undefined && sessionSettingsChangeInPlace(executor.kind)
+    ? { changeable: { effort: true, model: true } }
+    : {};
+
 const pickerOf = ({ session }: SessionEntry): Picker => ({
+  ...changeableOf(session),
   ...(session.containment === undefined
     ? {}
     : { containment: session.containment }),
   effort: session.executor?.effort ?? "",
   ...(session.executor === undefined
     ? {}
-    : { executor: session.executor.kind }),
+    : {
+        connectionId: session.executor.connectionId,
+        executor: session.executor.kind,
+      }),
   model: session.executor?.model ?? "",
+  revision: session.revision,
   ...(session.permission === undefined
     ? {}
     : { permission: session.permission }),
+  ...(session.mcpServers === undefined
+    ? {}
+    : { mcpServers: session.mcpServers }),
+  ...(session.tools === undefined ? {} : { tools: session.tools }),
 });
 
 const allEntries = (live: LiveSnapshot): readonly SessionEntry[] =>
@@ -186,13 +211,16 @@ const transcriptStates = (transcripts: readonly LiveTranscript[]) => {
 /** Why the Session's latest turn failed, when the page read it. */
 const failedTurnOf = (
   { session }: SessionEntry,
-  results: ReadonlyMap<string, string>,
+  results: ReadonlyMap<string, TurnWords>,
 ) => {
   const words =
     session.latestTurnState === "failed" && session.latestTurnId !== undefined
       ? results.get(session.latestTurnId)
       : undefined;
-  return words === undefined ? {} : { turnFailure: words };
+  if (words === undefined) return {};
+  return typeof words === "string"
+    ? { turnFailure: words }
+    : { turnFailure: words.message, turnFailureCode: words.code };
 };
 
 const turnIdOf = (turnId: string | undefined) =>
@@ -202,7 +230,7 @@ const turnIdOf = (turnId: string | undefined) =>
 const sessionStates = (
   entries: readonly SessionEntry[],
   transcripts: readonly LiveTranscript[],
-  results: ReadonlyMap<string, string> = new Map(),
+  results: ReadonlyMap<string, TurnWords> = new Map(),
 ) => {
   const running = new Map(
     transcripts
@@ -237,11 +265,13 @@ const perSession = (
   const entries = allEntries(live);
   const { pickers, turns } = sessionStates(entries, transcripts, live.results);
   const { queues, reads } = transcriptStates(transcripts);
+  const sourceTitle = (sessionId: string) =>
+    entries.find(({ session }) => session.id === sessionId)?.session.title;
   const conversations: ById<readonly ConversationMessage[]> =
     Object.fromEntries(
       transcripts.map(({ messages, sessionId }) => [
         sessionId,
-        conversationOf(messages, childrenOf(entries, sessionId)),
+        conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
       ]),
     );
   live.projects.forEach(({ id }) => {
@@ -273,6 +303,7 @@ const agentSessionsOf = (
   agents: readonly AgentRecord[],
 ): ById<readonly SessionRow[]> => {
   const entries = allEntries(live);
+  const running = runningChildrenOf(entries);
   return Object.fromEntries(
     agents.map((agent) => [
       agent.id,
@@ -280,7 +311,9 @@ const agentSessionsOf = (
         .toSorted((left, right) =>
           right.session.updatedAt.localeCompare(left.session.updatedAt),
         )
-        .map((entry) => sessionRowOf(entry, live.readAt)),
+        .map((entry) =>
+          withRunningChildren(sessionRowOf(entry, live.readAt), running),
+        ),
     ]),
   );
 };
@@ -301,6 +334,101 @@ const projectRowsOf = (
       .filter((agent) => agent.projectId === summary.id)
       .map((agent) => agentRowOf(agent, homeOf(live, agent))),
   }));
+};
+
+/** One Node item as the page lists it: its IDs, title and revision, never its text. */
+const entryOf = ({
+  itemId,
+  kind,
+  revision,
+  secretName,
+  sessionId,
+  title,
+  updatedAt,
+}: InboxItem): NonNullable<PreviewData["inbox"]>[number] => ({
+  at: updatedAt,
+  id: itemId,
+  kind,
+  revision,
+  ...(secretName === undefined ? {} : { secretName }),
+  ...(sessionId === undefined ? {} : { sessionId }),
+  ...(title === undefined ? {} : { title }),
+});
+
+const firstWorkspace = (live: LiveSnapshot) =>
+  workspacesOf(live)[0]?.id ?? DEFAULT_WORKSPACE_ID;
+
+const attentionHref = (
+  entry: SessionEntry | undefined,
+  workspaceOf: ReadonlyMap<string, string>,
+  fallback: string,
+) => {
+  if (entry === undefined) return fallback;
+  const { id: sessionId, projectId } = entry.session;
+  const workspaceId = workspaceOf.get(projectId);
+  return workspaceId === undefined
+    ? fallback
+    : pathOf({ kind: "session", projectId, sessionId, workspaceId });
+};
+
+/** Open Inbox items, including items whose Sessions are outside the loaded list. */
+export const attentionOf = (
+  live: LiveSnapshot,
+): readonly AttentionItem[] | undefined => {
+  if (live.inbox === undefined) return;
+  const workspaceOf = new Map(
+    workspacesOf(live).flatMap(({ id, projectIds }) =>
+      projectIds.map((projectId) => [projectId, id] as const),
+    ),
+  );
+  const entries = new Map(
+    allEntries(live).map((entry) => [entry.session.id, entry]),
+  );
+  const fallback = inboxPath(firstWorkspace(live));
+  return live.inbox.flatMap((item) => {
+    if (item.sessionId === undefined || item.state !== "open") return [];
+    const entry = entries.get(item.sessionId);
+    if (
+      entry?.session.archivedAt !== undefined ||
+      entry?.session.usageLimit?.snoozed === true
+    )
+      return [];
+    const notice = sessionAttentionOf(entryOf(item), {
+      href: attentionHref(entry, workspaceOf, fallback),
+      title: entry === undefined ? "A Session" : titleOf(entry),
+    });
+    return notice === undefined ? [] : [notice];
+  });
+};
+
+/**
+ * The person's open Inbox items of the Projects `ids`: those whose Session
+ * runs there, and those that name no Session (a bot's proposal), which every
+ * Workspace shows. The first Workspace also shows items for unloaded Sessions.
+ * Absent when the Node gave no list.
+ */
+const inboxIn = (
+  live: LiveSnapshot,
+  ids: ReadonlySet<string>,
+  showUnassigned: boolean,
+): PreviewData["inbox"] => {
+  if (live.inbox === undefined) return undefined;
+  const sessions = new Set(
+    [...ids].flatMap((id) =>
+      (live.byProject.get(id) ?? []).map(({ session }) => session.id),
+    ),
+  );
+  const known = showUnassigned
+    ? new Set(allEntries(live).map(({ session }) => session.id))
+    : undefined;
+  return live.inbox
+    .filter(
+      ({ sessionId }) =>
+        sessionId === undefined ||
+        sessions.has(sessionId) ||
+        known?.has(sessionId) === false,
+    )
+    .map(entryOf);
 };
 
 /** The Node's Routines whose Sessions run in the Projects `ids`. */
@@ -383,15 +511,17 @@ export const shellDataOf = (
   workspaceId: string,
   transcripts: readonly LiveTranscript[] = [],
 ): PreviewData => {
-  const { models, usage } = live;
+  const { mcpServers, models, usage } = live;
   const projects = projectsIn(live, workspaceId);
   const ids = new Set(projects.map(({ id }) => id));
   const agents = agentsIn(live, ids);
-  const pickerOptions = pickerOptionsOf(usage, models);
+  const pickerOptions = pickerOptionsOf(usage, models, mcpServers);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
+  const inbox = inboxIn(live, ids, workspaceId === firstWorkspace(live));
   return withWaitingCounts({
     ...EMPTY_DATA,
+    ...(inbox === undefined ? {} : { inbox }),
     agents: agents.map((agent) => agentRowOf(agent, homeOf(live, agent))),
     agentSessions: agentSessionsOf(live, agents),
     ...(pickerOptions === undefined ? {} : { pickerOptions }),

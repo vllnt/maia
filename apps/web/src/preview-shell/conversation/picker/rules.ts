@@ -1,7 +1,13 @@
+import type { StatusTone, StatusWords } from "@maiaos/client-core/status-tone";
 import {
+  connectionModelIdSchema,
+  EXECUTOR_IDS,
+  isVendorExecutorId,
   SESSION_EFFORT_LEVELS,
   SESSION_PERMISSION_MODES,
+  SESSION_TOOL_GROUP_IDS,
   type SessionCreateParameters,
+  type SessionToolGroup,
 } from "@maiaos/protocol";
 
 import type {
@@ -34,9 +40,13 @@ export type PickerChoice = WorktreeChoice & {
   readonly fanOut?: readonly string[];
   /** The machine's id; absent reads as Auto (the best available). */
   readonly machine?: string;
+  /** The registered MCP servers a new Claude Code or Codex Session starts with, by name. */
+  readonly mcpServers?: readonly string[];
   readonly model?: string;
   /** A vendor permission mode, run with host authority; absent keeps the Maia sandbox. */
   readonly permission?: string;
+  /** The tool groups a new Session starts with; absent or empty leaves the Node's own set. */
+  readonly tools?: readonly string[];
 };
 
 /** An executor as the Node offers it: the account a Session uses, why none can start now, and its permission modes. */
@@ -47,6 +57,8 @@ export type PickerExecutorOffer = PickerExecutor & {
   readonly connectionOnly?: boolean;
   /** The vendor permission modes the protocol defines for it; empty or absent hides the Permission section. */
   readonly permissions?: readonly string[];
+  /** Where its CLI stands with Maia (`connection.detect`): absent when the Node did not say. */
+  readonly status?: StatusWords;
   /** Why no new Session can start on it now (signed out, not installed, usage limit), in one short line. */
   readonly unavailable?: string;
 };
@@ -61,6 +73,10 @@ export type PickerMachineOffer = Machine & {
 
 /** What the picker offers: the shell's options, widened with what the Node says about each choice. */
 export type PickerOffer = Omit<PickerOptions, "executors" | "machines"> & {
+  readonly accountModels?: ReadonlyMap<
+    string,
+    Pick<PickerExecutorOffer, "modelFacts" | "models">
+  >;
   readonly executors: readonly PickerExecutorOffer[];
   readonly machines?: readonly PickerMachineOffer[];
   /** New Sessions may start in a new worktree; absent hides the Checkout section. */
@@ -83,8 +99,10 @@ export type PickerItem = {
   readonly leavesSandbox?: true;
   /** What a machine item shows: online state, load and executors. */
   readonly machine?: PickerMachineOffer;
-  /** Why the person cannot pick the item, in one short line. */
+  /** Why the person cannot pick the item, or its executor's status, in one short line. */
   readonly reason?: string;
+  /** The colour of an executor's line: its status tone, red when the machine lacks it. */
+  readonly tone?: StatusTone;
   readonly value: string;
 };
 
@@ -94,8 +112,10 @@ export type PickerSectionId =
   | "executor"
   | "fanOut"
   | "machine"
+  | "mcp"
   | "model"
-  | "permission";
+  | "permission"
+  | "tools";
 
 export type PickerSection = {
   readonly id: PickerSectionId;
@@ -103,6 +123,12 @@ export type PickerSection = {
   readonly label: string;
   /** The one-line reason the items cannot change. */
   readonly note?: string;
+  /**
+   * A new Session's Other model field, for a vendor CLI: the typed model the
+   * list lacks (empty while the person picks a listed one or Default), and why it
+   * cannot start with it.
+   */
+  readonly other?: { readonly problem?: string; readonly value: string };
   /** In a started Session: the executors or models a new Session can carry this conversation to. */
   readonly switches?: {
     readonly items: readonly PickerItem[];
@@ -127,10 +153,8 @@ export type PickerSummary = {
   /** The machine segment: absent when the data offers no machines. */
   readonly machine?: string;
   readonly model?: string;
-  /** Where a new Session works, "checkout" or "worktree ← main": absent when the picker offers no choice. */
-  readonly runIn?: string;
-  /** A new Session keeps the Maia sandbox while the executor also offers host modes. */
-  readonly sandboxed?: true;
+  /** The Session names no effort and the Node names no default level, though the model takes one: the chip reads "Default effort". */
+  readonly vendorEffort?: true;
 };
 
 export const NEW_SESSION_WITH = "New Session with…";
@@ -145,6 +169,8 @@ export const MACHINE_FIXED_NOTE =
 export const AUTO = "auto";
 export const FIXED_NOTE = "Fixed for this Session";
 export const NEW_ONLY_NOTE = "Applies to new Sessions";
+/** A started Session that takes a new model or effort in place: the change reaches its next turn. */
+export const NEXT_TURN_NOTE = "Applies from the next turn";
 
 const EFFORT_NAMES: Readonly<Record<string, string>> = { xhigh: "Extra high" };
 const DEFAULT_EFFORT = "medium";
@@ -261,12 +287,6 @@ const machineNameOf = (
   return machineIn(options, id)?.name ?? id;
 };
 
-/** "checkout", or "worktree" with the base it starts from. */
-const runInOf = (choice: PickerChoice): string =>
-  choice.checkout === "worktree"
-    ? ["worktree", choice.baseRef].filter(Boolean).join(" ← ")
-    : "checkout";
-
 /** The choice runs with host authority, outside the Maia sandbox: the Node says so, or a new Session picked a vendor mode. */
 const onHost = (choice: PickerChoice): boolean =>
   choice.containment === "none" ||
@@ -277,40 +297,49 @@ const onHost = (choice: PickerChoice): boolean =>
 /** A host Session the Node runs with no permission mode passes none: its vendor's default. */
 const VENDOR_DEFAULT = "Vendor default";
 
-/**
- * The choices a new Session's picker hides behind its trigger: where it
- * runs and whether it keeps the sandbox, each where the picker offers a
- * choice. A started Session fixes both, so its summary shows neither.
- */
-const newOnlyOf = (
-  choice: PickerChoice,
-  options: PickerOffer | undefined,
-): Pick<PickerSummary, "runIn" | "sandboxed"> => {
-  const executor =
-    options === undefined ? undefined : executorIn(options, choice.executor);
-  return {
-    ...(options?.worktrees === true ? { runIn: runInOf(choice) } : {}),
-    ...(!onHost(choice) && (executor?.permissions ?? []).length > 0
-      ? { sandboxed: true as const }
-      : {}),
-  };
+/** What a Session names when it runs its CLI's own model, so the chip always names a model. */
+const DEFAULT_MODEL_SUMMARY = "Default model";
+
+/** What the chip names when a Session names no effort and the Node names no default level. */
+export const DEFAULT_EFFORT_SUMMARY = "Default effort";
+
+/** The summary's model by name: the one the choice names, else the CLI's own when the executor takes any model. */
+const modelSummaryOf = (
+  model: string | undefined,
+  executor: PickerExecutorOffer | undefined,
+) => {
+  if (model !== undefined) return { model: modelNameOf(executor, model) };
+  return executor?.anyModel === true ? { model: DEFAULT_MODEL_SUMMARY } : {};
 };
 
-/** What the trigger shows; `phase: "new"` adds the run-in and sandbox choices a new Session alone has. */
+/**
+ * The summary's effort: the level the choice names, else the level the
+ * model runs by default as the Node says, else a mark that the vendor's
+ * default runs where the model takes a level at all.
+ */
+const effortSummaryOf = (
+  choice: PickerChoice,
+  executor: PickerExecutorOffer | undefined,
+): Pick<PickerSummary, "effort" | "vendorEffort"> => {
+  const effort =
+    choice.effort ?? modelFactsOf(executor, choice.model)?.defaultEffort;
+  if (effort !== undefined) return { effort: effortLabel(effort) };
+  return effortsFor(executor, choice.model).length > 0
+    ? { vendorEffort: true }
+    : {};
+};
+
+/** What the chip and the header's meta line show. */
 export const summaryOf = (
   choice: PickerChoice,
   options?: PickerOffer,
-  phase?: PickerPhase,
 ): PickerSummary => {
   const executor =
     options === undefined ? undefined : executorIn(options, choice.executor);
   const machine = machineNameOf(options, choice.machine);
   const host = onHost(choice);
   return {
-    ...(phase === "new" ? newOnlyOf(choice, options) : {}),
-    ...(choice.effort === undefined
-      ? {}
-      : { effort: effortLabel(choice.effort) }),
+    ...effortSummaryOf(choice, executor),
     executor: executor?.label ?? choice.executor,
     executorId: choice.executor,
     ...(host
@@ -322,7 +351,7 @@ export const summaryOf = (
         }
       : {}),
     ...(machine === undefined ? {} : { machine }),
-    ...(choice.model === undefined ? {} : { model: choice.model }),
+    ...modelSummaryOf(choice.model, executor),
   };
 };
 
@@ -343,18 +372,18 @@ export const metaOf = (
     .filter((part) => part !== undefined && part !== "")
     .join(" · ");
 
-/** Every choice the trigger shows, in its order, for the trigger's accessible name. */
-export const chipTextOf = (summary: PickerSummary): string =>
+/**
+ * The chip's words: the model by name and the effort, `Opus · High`; the
+ * executor's name when the Session offers neither.
+ */
+export const chipLabelOf = (summary: PickerSummary): string =>
   [
-    metaOf(summary),
-    summary.hostMode === undefined
-      ? undefined
-      : `on the host, ${summary.hostMode}`,
-    summary.sandboxed === true ? "sandbox" : undefined,
-    summary.runIn,
+    summary.model,
+    summary.effort ??
+      (summary.vendorEffort === true ? DEFAULT_EFFORT_SUMMARY : undefined),
   ]
     .filter((part) => part !== undefined && part !== "")
-    .join(" · ");
+    .join(" · ") || summary.executor;
 
 /** Why a new Session cannot start on an executor: the machine lacks it, or the Node says why. */
 const unavailableReason = (
@@ -384,7 +413,10 @@ export const startProblemOf = (
     executor,
     machineIn(options, choice.machine),
   );
-  return reason === undefined ? undefined : `${executor.label}: ${reason}`;
+  if (reason !== undefined) return `${executor.label}: ${reason}`;
+  const problem =
+    executor.anyModel === true ? modelProblem(choice.model) : undefined;
+  return problem === undefined ? undefined : `Model: ${problem}`;
 };
 
 /** An executor item; the picker disables one no new Session can start on and says why. */
@@ -394,12 +426,16 @@ const itemOf = (
   on?: Machine,
 ): PickerItem => {
   const reason = unavailableReason(executor, on);
+  const lacks = on !== undefined && !on.executors.includes(executor.id);
+  const line = reason ?? executor.status?.label;
+  const tone = lacks ? "broken" : executor.status?.tone;
   return {
     checked,
     disabled: reason !== undefined,
     executorId: executor.id,
     label: executor.label,
-    ...(reason === undefined ? {} : { reason }),
+    ...(line === undefined ? {} : { reason: line }),
+    ...(tone === undefined ? {} : { tone }),
     value: executor.id,
   };
 };
@@ -475,7 +511,58 @@ const valueItems = ({
     value,
   }));
 
-/** A started Session's model: the one it runs, fixed, and the others a new Session can carry this conversation to. */
+/** The model value that names none: the vendor CLI runs its own default. */
+export const DEFAULT_MODEL = "";
+
+/** What the Node says of a model the executor lists: its name and the effort levels it takes. */
+const modelFactsOf = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+) => (model === undefined ? undefined : executor?.modelFacts?.get(model));
+
+/**
+ * A model as the picker names it: "Default" for the CLI's own, else the
+ * name the Node gives it, else its id. The Node owns the names
+ * (`connection.models.list`); the picker never makes one up.
+ */
+export const modelNameOf = (
+  executor: PickerExecutorOffer | undefined,
+  value: string,
+): string =>
+  value === DEFAULT_MODEL
+    ? "Default"
+    : (modelFactsOf(executor, value)?.name ?? value);
+
+/**
+ * The effort levels a model takes: the ones the Node lists for it that its
+ * executor defines, else every level its executor defines.
+ */
+export const effortsFor = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+): readonly string[] => {
+  const levels = executor?.efforts ?? [];
+  const listed = modelFactsOf(executor, model)?.efforts?.filter((level) =>
+    levels.includes(level),
+  );
+  return listed ?? levels;
+};
+
+/** Whether a new Session's selected model has an effort choice. */
+export const modelTakesEffort = (
+  executor: string,
+  options: PickerOffer,
+  model: string,
+): boolean =>
+  effortsFor(
+    executorIn(options, executor),
+    model === DEFAULT_MODEL ? undefined : model,
+  ).length > 0;
+
+/**
+ * A started Session's model: the one it runs, fixed, and the others a new
+ * Session can carry this conversation to. Default is no model to switch to.
+ */
 const fixedModelSection = ({
   current,
   label,
@@ -487,7 +574,7 @@ const fixedModelSection = ({
 }): PickerSection => ({
   id: "model",
   items:
-    current === undefined || current === ""
+    current === undefined
       ? []
       : valueItems({ current, disabled: true, label, values: [current] }),
   label: "Model",
@@ -496,7 +583,9 @@ const fixedModelSection = ({
     items: valueItems({
       disabled: false,
       label,
-      values: values.filter((value) => value !== current),
+      values: values.filter(
+        (value) => value !== current && value !== DEFAULT_MODEL,
+      ),
     }),
     label: NEW_SESSION_WITH,
   },
@@ -513,17 +602,24 @@ const valueSection = (
   },
 ): PickerSection | undefined => {
   if (input.values.length === 0) return undefined;
-  const locked = input.phase === "started" && !input.changeable;
+  const started = input.phase === "started";
+  const locked = started && !input.changeable;
   if (locked && id === "model") return fixedModelSection(input);
+  // A running Session takes a model by name: Default, the vendor's own, is no change to send.
+  const values =
+    started && id === "model"
+      ? input.values.filter(
+          (value) => value !== DEFAULT_MODEL || value === input.current,
+        )
+      : input.values;
+  const note = started ? (locked ? NEW_ONLY_NOTE : NEXT_TURN_NOTE) : undefined;
   return {
     id,
-    items: valueItems({ ...input, disabled: locked }),
+    items: valueItems({ ...input, disabled: locked, values }),
     label: id === "model" ? "Model" : "Effort",
-    ...(locked ? { note: NEW_ONLY_NOTE } : {}),
+    ...(note === undefined ? {} : { note }),
   };
 };
-
-const identity = (value: string) => value;
 
 const machineItem = (
   machine: PickerMachineOffer,
@@ -672,6 +768,181 @@ const fanOutSection = (
   };
 };
 
+/** The tool groups a person picks; `core` always loads, so the picker never offers it. */
+export const TOOL_GROUPS: readonly SessionToolGroup[] =
+  SESSION_TOOL_GROUP_IDS.filter((group) => group !== "core");
+
+const TOOL_GROUP_SET: ReadonlySet<string> = new Set(TOOL_GROUPS);
+
+/** A section that takes a set: each value checked while the choice holds it. */
+const setSection = (
+  id: "mcp" | "tools",
+  input: {
+    readonly chosen?: readonly string[];
+    readonly disabled?: boolean;
+    readonly label: string;
+    readonly note: string;
+    readonly values: readonly string[];
+  },
+): PickerSection => {
+  const chosen = new Set(input.chosen);
+  return {
+    id,
+    items: input.values.map((value) => ({
+      checked: chosen.has(value),
+      disabled: input.disabled ?? false,
+      label: value,
+      value,
+    })),
+    label: input.label,
+    note: input.note,
+  };
+};
+
+/** The MCP servers a new Claude Code or Codex Session can start with, when the Node registered some. */
+const mcpSection = (
+  options: PickerOffer,
+  choice: PickerChoice,
+  phase: PickerPhase,
+): PickerSection | undefined => {
+  const host =
+    choice.permission !== undefined && choice.checkout !== "worktree";
+  return phase === "started" ||
+    !isVendorExecutorId(choice.executor) ||
+    (options.mcpServers ?? []).length === 0
+    ? undefined
+    : setSection("mcp", {
+        disabled: host,
+        ...(choice.mcpServers === undefined
+          ? {}
+          : { chosen: choice.mcpServers }),
+        label: "MCP servers",
+        note: host
+          ? "MCP servers need the Maia sandbox"
+          : "Claude Code and Codex only",
+        values: options.mcpServers ?? [],
+      });
+};
+
+/** The tool groups a new Session starts with. */
+const toolsSection = (
+  choice: PickerChoice,
+  phase: PickerPhase,
+): PickerSection | undefined =>
+  phase === "started"
+    ? undefined
+    : setSection("tools", {
+        ...(choice.tools === undefined ? {} : { chosen: choice.tools }),
+        label: "Tools",
+        note: "None picked: the Node's own set",
+        values: TOOL_GROUPS,
+      });
+
+/** Why a typed model cannot start a Session: the protocol checks its shape alone. */
+export const MODEL_SHAPE =
+  "A model id is 1 to 256 letters, digits and . _ : / @ -, and starts with a letter or digit.";
+
+const modelProblem = (model: string | undefined) =>
+  model === undefined || connectionModelIdSchema.safeParse(model).success
+    ? undefined
+    : MODEL_SHAPE;
+
+/** A new Session's Other model field: the typed model, when the list lacks it. */
+const otherOf = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+): PickerSection["other"] => {
+  const typed =
+    model === undefined || (executor?.models ?? []).includes(model)
+      ? ""
+      : model;
+  const problem = modelProblem(model);
+  return { ...(problem === undefined ? {} : { problem }), value: typed };
+};
+
+/** The Model section, with Other model on a new Session of a vendor CLI. */
+const modelSection = (
+  executor: PickerExecutorOffer | undefined,
+  input: {
+    readonly changeable: boolean;
+    readonly model?: string;
+    readonly phase: PickerPhase;
+  },
+): PickerSection | undefined => {
+  const section = valueSection("model", {
+    changeable: input.changeable,
+    phase: input.phase,
+    ...modelValues(executor, input.model),
+  });
+  return section === undefined ||
+    input.phase !== "new" ||
+    executor?.anyModel !== true
+    ? section
+    : { ...section, other: otherOf(executor, input.model) };
+};
+
+/** The Model section's values: a vendor CLI's start with Default, the model it runs when a Session names none. */
+const modelValues = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+) => {
+  const anyModel = executor?.anyModel === true;
+  return {
+    current: model ?? (anyModel ? DEFAULT_MODEL : undefined),
+    label: (value: string) => modelNameOf(executor, value),
+    values: [...(anyModel ? [DEFAULT_MODEL] : []), ...(executor?.models ?? [])],
+  };
+};
+
+/** The level the Node says a model runs when a Session names none: its item reads "Default". */
+export const DEFAULT_EFFORT_NOTE = "Default";
+export const MODEL_DEFAULT_EFFORT = "model-default";
+
+const markDefaultEffort = (
+  section: PickerSection | undefined,
+  fallback: string | undefined,
+): PickerSection | undefined =>
+  section === undefined || fallback === undefined
+    ? section
+    : {
+        ...section,
+        items: section.items.map((item) =>
+          item.value === fallback
+            ? { ...item, reason: DEFAULT_EFFORT_NOTE }
+            : item,
+        ),
+      };
+
+/**
+ * The Effort section: the levels the chosen model takes. With no level
+ * chosen, the model's default level as the Node says shows as picked; that
+ * level's item reads "Default" either way.
+ */
+const effortSection = (
+  executor: PickerExecutorOffer | undefined,
+  choice: PickerChoice,
+  input: { readonly changeable: boolean; readonly phase: PickerPhase },
+): PickerSection | undefined => {
+  const fallback = modelFactsOf(executor, choice.model)?.defaultEffort;
+  const canClear =
+    input.phase === "started" &&
+    input.changeable &&
+    (fallback !== undefined ||
+      choice.executor === EXECUTOR_IDS.claudeCode ||
+      choice.executor === EXECUTOR_IDS.codex);
+  const section = valueSection("effort", {
+    ...input,
+    current: choice.effort ?? (canClear ? MODEL_DEFAULT_EFFORT : fallback),
+    label: (value) =>
+      value === MODEL_DEFAULT_EFFORT ? "Use model default" : effortLabel(value),
+    values: [
+      ...(canClear ? [MODEL_DEFAULT_EFFORT] : []),
+      ...effortsFor(executor, choice.model),
+    ],
+  });
+  return markDefaultEffort(section, fallback);
+};
+
 /**
  * The sections the picker menu and drawer show, top to bottom: Machine (when
  * the data offers machines), Executor, Model, Effort, Permission, Checkout.
@@ -681,9 +952,10 @@ const fanOutSection = (
  * - A started Session keeps one executor and one model: each section lists
  *   it as fixed and offers "New Session with…" for the others, which the
  *   Node runs as a switch. Effort stays fixed with the reason "Applies
- *   to new Sessions", as a switch cannot change it. Model and effort stay
- *   switchable in place where `changeable` says so. Permission and Checkout
- *   do not appear.
+ *   to new Sessions", as a switch cannot change it. Where `changeable` says
+ *   so (a Claude Code or Codex Session, `session.settings.set`), model and
+ *   effort change in place with the note "Applies from the next turn", and
+ *   Default is no model to pick. Permission and Checkout do not appear.
  * - A Model, Effort or Permission section with no values does not appear.
  */
 export const pickerSections = (input: {
@@ -697,23 +969,20 @@ export const pickerSections = (input: {
   return [
     machineSection(options, choice, phase),
     executorSection(options, choice, phase),
-    valueSection("model", {
+    modelSection(executor, {
       changeable: changeable?.model === true,
-      current: choice.model,
-      label: identity,
+      ...(choice.model === undefined ? {} : { model: choice.model }),
       phase,
-      values: executor?.models ?? [],
     }),
-    valueSection("effort", {
+    effortSection(executor, choice, {
       changeable: changeable?.effort === true,
-      current: choice.effort,
-      label: effortLabel,
       phase,
-      values: executor?.efforts ?? [],
     }),
     permissionSection(executor, choice, phase),
     checkoutSection(options, choice, phase),
     fanOutSection(options, choice, phase),
+    toolsSection(choice, phase),
+    mcpSection(options, choice, phase),
   ].filter((section) => section !== undefined);
 };
 
@@ -774,7 +1043,7 @@ const withExecutor = (
 ): PickerChoice => {
   const next = executorIn(options, id);
   const effort = effortFor(next?.efforts ?? [], choice.effort);
-  const model = next?.models[0];
+  const model = next?.anyModel === true ? undefined : next?.models[0];
   const permission =
     choice.permission !== undefined &&
     (next?.permissions ?? []).includes(choice.permission)
@@ -821,6 +1090,19 @@ const withoutFanOut = (
   return kept.length === 0 ? rest : { ...rest, fanOut: kept };
 };
 
+/** Adds or removes one value of a set the choice holds; an empty set leaves. */
+const toggled = (
+  choice: PickerChoice,
+  key: "mcpServers" | "tools",
+  value: string,
+): PickerChoice => {
+  const { [key]: before = [], ...rest } = choice;
+  const after = before.includes(value)
+    ? before.filter((each) => each !== value)
+    : [...before, value];
+  return after.length === 0 ? rest : { ...rest, [key]: after };
+};
+
 /** Adds or removes one fan-out executor; any fan-out runs every Session in a worktree. */
 const withFanOut = (choice: PickerChoice, id: string): PickerChoice => {
   if (choice.fanOut?.includes(id) === true)
@@ -833,7 +1115,10 @@ const withFanOut = (choice: PickerChoice, id: string): PickerChoice => {
 };
 
 const withPermission = (choice: PickerChoice, value: string): PickerChoice => {
-  if (value !== SANDBOX) return { ...choice, permission: value };
+  if (value !== SANDBOX) {
+    const { mcpServers: _dropped, ...rest } = choice;
+    return { ...rest, permission: value };
+  }
   const { permission: _dropped, ...rest } = choice;
   return rest;
 };
@@ -854,6 +1139,40 @@ const withTyped = (
   return value === "" ? rest : { ...rest, [kind]: value };
 };
 
+/**
+ * A model, or Default, which names none. An effort the new model does not
+ * take leaves, so the model runs its own default level.
+ */
+const withModel = (
+  choice: PickerChoice,
+  options: PickerOffer,
+  value: string,
+): PickerChoice => {
+  const { effort, model: _model, ...kept } = choice;
+  const model = value === DEFAULT_MODEL ? undefined : value;
+  const levels = effortsFor(executorIn(options, choice.executor), model);
+  return {
+    ...kept,
+    ...(effort !== undefined && levels.includes(effort) ? { effort } : {}),
+    ...(model === undefined ? {} : { model }),
+  };
+};
+
+const withEffort = (choice: PickerChoice, value: string): PickerChoice => {
+  const { effort: _effort, ...rest } = choice;
+  return value === MODEL_DEFAULT_EFFORT ? rest : { ...rest, effort: value };
+};
+
+/** Adds or removes one value of a section that takes a set. */
+const withSet = (
+  choice: PickerChoice,
+  kind: "fanOut" | "mcp" | "tools",
+  value: string,
+): PickerChoice => {
+  if (kind === "fanOut") return withFanOut(choice, value);
+  return toggled(choice, kind === "mcp" ? "mcpServers" : "tools", value);
+};
+
 /** Applies one change; see `withExecutor` and `withMachine` for what a new executor or machine brings along. */
 export const choose = (
   choice: PickerChoice,
@@ -867,18 +1186,20 @@ export const choose = (
     case "checkout":
       return withCheckout(choice, change.value);
     case "effort":
-      return { ...choice, effort: change.value };
+      return withEffort(choice, change.value);
     case "executor":
       return withoutFanOut(
         withExecutor(choice, options, change.value),
         (id) => id === change.value,
       );
     case "fanOut":
-      return withFanOut(choice, change.value);
+    case "mcp":
+    case "tools":
+      return withSet(choice, change.kind, change.value);
     case "machine":
       return withMachine(choice, options, change.value);
     case "model":
-      return { ...choice, model: change.value };
+      return withModel(choice, options, change.value);
     case "permission":
       return withPermission(choice, change.value);
   }
@@ -927,9 +1248,34 @@ const placementOf = (
     : { hostAuthority: true as const, permission };
 };
 
+const isToolGroup = (value: string): value is SessionToolGroup =>
+  TOOL_GROUP_SET.has(value);
+
+/**
+ * The tool set a new Session starts with: the groups the protocol names, and
+ * the servers the Node still registers, for Claude Code or Codex alone.
+ */
+const toolSetOf = (
+  choice: PickerChoice,
+  options: PickerOffer,
+  hostAuthority: boolean,
+): Pick<SessionCreateFields, "mcpServers" | "tools"> => {
+  const tools = (choice.tools ?? []).filter(isToolGroup);
+  const servers =
+    !hostAuthority && isVendorExecutorId(choice.executor)
+      ? (choice.mcpServers ?? []).filter((name) =>
+          (options.mcpServers ?? []).includes(name),
+        )
+      : [];
+  return {
+    ...(servers.length === 0 ? {} : { mcpServers: servers }),
+    ...(tools.length === 0 ? {} : { tools }),
+  };
+};
+
 /**
  * What a new Session's `session.create` carries from the picker, within the
- * protocol's rules: a model with the executor's Connection alone, an effort
+ * protocol's rules: a model with the executor's account alone, an effort
  * the executor defines, a permission mode with host authority alone, and a
  * worktree without host authority. Machine placement has no field yet (G12),
  * so the machine never reaches it.
@@ -940,7 +1286,15 @@ export const sessionCreateFieldsOf = (
 ): SessionCreateFields => {
   const executor = executorIn(options, choice.executor);
   const connectionId = executor?.connectionId;
-  const effort = definedBy(choice.effort, executor?.efforts, isEffort);
+  const effort = definedBy(
+    choice.effort,
+    effortsFor(executor, choice.model),
+    isEffort,
+  );
+  const placement = placementOf(
+    choice,
+    definedBy(choice.permission, executor?.permissions, isPermission),
+  );
   return {
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(effort === undefined ? {} : { effort }),
@@ -950,9 +1304,7 @@ export const sessionCreateFieldsOf = (
     ...(choice.model === undefined || connectionId === undefined
       ? {}
       : { model: choice.model }),
-    ...placementOf(
-      choice,
-      definedBy(choice.permission, executor?.permissions, isPermission),
-    ),
+    ...placement,
+    ...toolSetOf(choice, options, placement.hostAuthority === true),
   };
 };

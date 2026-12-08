@@ -19,15 +19,18 @@ export {
 export { runSessionArchive, runSessionDiff } from "./coding-commands.js";
 export {
   runSessionCreate,
+  runSessionDefaultsShow,
   runSessionEventsList,
   runSessionInboxAck,
   runSessionInboxCheck,
   runSessionList,
   runSessionMessageSend,
   runSessionObserve,
+  runSessionOpen,
   runSessionPlacementShow,
   runSessionReconcile,
   runSessionResume,
+  runSessionSearch,
   runSessionShow,
   runSessionSpawn,
   runSessionStart,
@@ -35,4 +38,10 @@ export {
   runSessionWait,
 } from "./commands.js";
 export { runSessionGitStatus } from "./git-status.js";
-export { runSessionRename } from "./rename.js";
+export {
+  runSessionPin,
+  runSessionRename,
+  runSessionSettings,
+  runSessionUnarchive,
+  runSessionUsageLimit,
+} from "./marks/index.js";

@@ -97,6 +97,106 @@ void test("the typed call sends a descriptor-bound read and returns its typed re
   ]);
 });
 
+const discovered = {
+  elapsedMilliseconds: 42,
+  limited: false,
+  method: "project.discover",
+  repositories: [
+    {
+      branch: "main",
+      lastActivityAt: "2026-12-01T10:00:00.000Z",
+      name: "web",
+      path: "/srv/code/web",
+      remote: { host: "example.com", repository: "team/web" },
+    },
+    { name: "notes", path: "/srv/code/notes" },
+  ],
+  roots: [
+    { path: "/srv/code", state: "scanned" },
+    { path: "/srv/src", state: "missing" },
+  ],
+} as const;
+
+void test("the typed call sends project.discover with its roots and rejects an answer with a relative path or an extra key", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(discovered, seen).call(
+      "project.discover",
+      { roots: ["/srv/work"] },
+      options,
+    ),
+    discovered,
+  );
+  assert.deepEqual(seen, [
+    { method: "project.discover", parameters: { roots: ["/srv/work"] } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...discovered,
+      repositories: [{ name: "web", path: "code/web" }],
+    }).call("project.discover", {}, options),
+    hasCode("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor({ ...discovered, hostName: "machine" }).call(
+      "project.discover",
+      {},
+      options,
+    ),
+    hasCode("invalid_response"),
+  );
+});
+
+const searched = {
+  items: [
+    {
+      at,
+      field: "message",
+      projectId: "project_01",
+      role: "assistant",
+      sessionId: "session_01",
+      snippet: {
+        ranges: [{ end: 6, start: 0 }],
+        text: "deploy passed",
+      },
+      turnId: "turn_01",
+    },
+  ],
+  method: "session.search",
+  nextCursor: "page-2",
+} as const;
+
+void test("the typed call sends session.search and rejects an answer with markup or an out-of-range highlight", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(searched, seen).call(
+      "session.search",
+      { limit: 10, query: "deploy" },
+      options,
+    ),
+    searched,
+  );
+  assert.deepEqual(seen, [
+    { method: "session.search", parameters: { limit: 10, query: "deploy" } },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...searched,
+      items: [
+        {
+          ...searched.items[0],
+          snippet: { ranges: [{ end: 99, start: 0 }], text: "deploy passed" },
+        },
+      ],
+    }).call("session.search", { query: "deploy" }, options),
+    hasCode("invalid_response"),
+  );
+  await assert.rejects(
+    clientFor(searched).call("session.search", { query: " deploy" }, options),
+    hasCode("invalid_request"),
+  );
+});
+
 void test("the typed call verifies a command's receipt echoes its command ID and target", async () => {
   assert.deepEqual(
     await clientFor(renamed).call("session.rename", rename, options),
@@ -402,6 +502,7 @@ void test("the typed call previews and confirms a pause, and refuses a receipt f
     setAt: at,
     state: "active",
     text: "Ship the slice.",
+    version: 1,
   } as const;
   const turns = [{ sessionId: "session_02", turnId: "turn_01" }] as const;
   const previewed = {
@@ -510,6 +611,51 @@ void test("the typed call returns a detach preview and verifies the receipt of t
     clientFor(confirmed).call(
       "session.detach.confirm",
       { ...confirmation, sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
+/** An `editor.open` answer whose receipt targets `id`. */
+const openedFor = (kind: "project" | "session", id: string) =>
+  ({
+    commandId: "command_editor",
+    delivery: "new",
+    editor: { id: "configured", label: "my-editor" },
+    method: "editor.open",
+    receipt: {
+      ...renamed.receipt,
+      commandId: "command_editor",
+      method: "editor.open",
+      target: { id, type: "editor" },
+    },
+    target: { id, kind },
+  }) as const;
+
+void test("the typed call opens an editor and verifies its receipt targets the Session or Project the request named", async () => {
+  const bySession = openedFor("session", "session_01");
+  const byProject = openedFor("project", "project_01");
+  assert.deepEqual(
+    await clientFor(bySession).call(
+      "editor.open",
+      { commandId: "command_editor", sessionId: "session_01" },
+      options,
+    ),
+    bySession,
+  );
+  assert.deepEqual(
+    await clientFor(byProject).call(
+      "editor.open",
+      { commandId: "command_editor", projectId: "project_01" },
+      options,
+    ),
+    byProject,
+  );
+  await assert.rejects(
+    clientFor(bySession).call(
+      "editor.open",
+      { commandId: "command_editor", sessionId: "session_other" },
       options,
     ),
     hasCode("outcome_unknown"),
@@ -771,6 +917,40 @@ void test("a Session command sends with its turn's receipt, or returns a preview
   );
 });
 
+void test("a browser action returns the receipt it is bound to, and a foreign one fails closed", async () => {
+  const action = {
+    action: "click",
+    commandId: "command_click",
+    ref: "e4",
+    sessionId: "session_01",
+  } as const;
+  const acted = {
+    action: "click",
+    commandId: action.commandId,
+    delivery: "new",
+    method: "browser.act",
+    page: { title: "Example", url: "https://example.com/" },
+    receipt: {
+      ...renamed.receipt,
+      commandId: action.commandId,
+      method: "browser.act",
+      target: { id: "session_01", type: "browser" },
+    },
+    ref: "e4",
+    sessionId: "session_01",
+  } as const;
+  const call = (result: unknown) =>
+    clientFor(result).call("browser.act", action, options);
+  assert.deepEqual(await call(acted), acted);
+  await assert.rejects(
+    call({
+      ...acted,
+      receipt: { ...acted.receipt, commandId: "command_other" },
+    }),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the call-bound operations are the descriptors that bind the typed call", () => {
   const complete: [
     Exclude<LocalNodeCallMethod, (typeof LOCAL_NODE_CALL_ENTRIES)[number][0]>,
@@ -784,9 +964,14 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.switch.preview",
     "session.switch.confirm",
     "session.placement.show",
+    "session.defaults.show",
+    "session.search",
     "session.setup.preview",
     "session.setup.confirm",
     "session.rename",
+    "session.settings.set",
+    "session.pin",
+    "session.unarchive",
     "session.git.status",
     "turn.steer.preview",
     "turn.steer.confirm",
@@ -796,13 +981,18 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.spawn-caps.show",
     "session.spawn-caps.preview",
     "session.spawn-caps.confirm",
+    "project.discover",
     "workspace.branches.list",
     "workspace.code-host.show",
+    "workspace.code-host.access.show",
+    "workspace.code-host.pull-requests.list",
+    "workspace.code-host.issues.list",
     "connection.executors.list",
     "connection.executors.show",
     "session.detach.preview",
     "session.detach.confirm",
     "reference.resolve",
+    "migration.plan.check",
     "events.read",
     "session.pause.preview",
     "session.pause.confirm",
@@ -810,6 +1000,17 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.command.send",
     "session.command.preview",
     "session.command.confirm",
+    "session.tools.show",
+    "browser.open",
+    "browser.navigate",
+    "browser.snapshot",
+    "browser.act",
+    "browser.screenshot",
+    "browser.close",
+    "source-control.status",
+    "source-control.repositories.list",
+    "editor.list",
+    "editor.open",
   ]);
   assert.deepEqual(
     LOCAL_NODE_CALL_ENTRIES,
@@ -817,4 +1018,36 @@ void test("the call-bound operations are the descriptors that bind the typed cal
       ({ sdk }) => sdk !== false && sdk.operation === "call",
     ).map(({ method, policy }) => [method, policy.idempotency]),
   );
+});
+
+void test("settings set transports an explicit default effort with the model atomically", async () => {
+  const parameters = {
+    commandId: "command_default",
+    effort: JSON.parse("null") as null,
+    expectedRevision: "1",
+    model: "plain",
+    sessionId: "session_01",
+  };
+  const result = {
+    ...renamed,
+    method: "session.settings.set",
+    receipt: {
+      ...renamed.receipt,
+      commandId: parameters.commandId,
+      method: "session.settings.set",
+    },
+    session: {
+      ...session,
+      executor: {
+        connectionId: "connection_01",
+        kind: "codex-cli",
+        model: "plain",
+      },
+    },
+  };
+  const seen: unknown[] = [];
+  await clientFor(result, seen).call("session.settings.set", parameters, {
+    messageId: "request_default",
+  });
+  assert.deepEqual(seen, [{ method: "session.settings.set", parameters }]);
 });

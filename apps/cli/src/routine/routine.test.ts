@@ -352,6 +352,23 @@ void test("routine update names only the fields its options give, an Agent among
   ]);
 });
 
+void test("routine update names a new target Session with --session", async () => {
+  const node = editingNode();
+  const ran = await node.run([
+    "--json",
+    "routine",
+    "update",
+    ...TARGET,
+    "--session",
+    "session_next",
+    "--dry-run",
+  ]);
+  assert.equal(ran.code, 0);
+  assert.deepEqual(node.calls, [
+    ["previewRoutineUpdate", { ...target, sessionId: "session_next" }],
+  ]);
+});
+
 void test("routine update prints an Agent change before the others, and '-' for a schedule that arms no fire", async () => {
   const before = `agent_${"1".repeat(32)}`;
   const event = { event: "session.completed" } as const;
@@ -465,11 +482,11 @@ const invalid = [
   ],
   [
     ["update", ...TARGET, "--schedule", "{hourly", "--dry-run"],
-    /Option '--schedule' takes the schedule as JSON/u,
+    /Option '--schedule' takes the schedule as JSON: a schedule is one of \{"expression": /u,
   ],
   [
     ["update", ...TARGET, "--schedule", '{"everyMinutes":60}', "--dry-run"],
-    /The update is invalid: check '--schedule'\./u,
+    /The update is invalid: check '--schedule'; a schedule is one of .*\{"everyMinutes": 90, "startsAt": /u,
   ],
   [
     ["update", ...TARGET, "--agent", "agent_01", "--prompt", "Go.", "--yes"],

@@ -11,6 +11,7 @@ import * as Spawner from "effect/process/ChildProcessSpawner";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
+import type { TemporaryDirectory } from "../../../../../scripts/lib/temporary-directory.mjs";
 import { sshRemoteCommand } from "../command/index.js";
 import {
   REMOTE_DIAGNOSTIC_PREFIX,
@@ -29,7 +30,6 @@ import {
   builtNodeCommand,
   makeNodeRoot,
   nodeTestEnvironment,
-  removeNodeRoot,
   startBridgeTestNode,
 } from "../testing/node.js";
 
@@ -335,15 +335,15 @@ describe("a step that failed in the real shell", () => {
 
 describe("readiness over the bridge", () => {
   let home: TestHome;
-  let nodeRoot: string;
+  let nodeRoot: TemporaryDirectory;
   let nodeScope: Scope.Closeable;
 
   beforeAll(async () => {
     home = await makeTestHome();
-    nodeRoot = await makeNodeRoot();
+    nodeRoot = makeNodeRoot();
     nodeScope = await Effect.runPromise(Scope.make());
     await Effect.runPromise(
-      startBridgeTestNode(nodeRoot).pipe(
+      startBridgeTestNode(nodeRoot.path).pipe(
         Scope.provide(nodeScope),
         Effect.provide(platformLayer),
       ),
@@ -352,13 +352,13 @@ describe("readiness over the bridge", () => {
 
   afterAll(async () => {
     await Effect.runPromise(Scope.close(nodeScope, Exit.void));
-    await removeNodeRoot(nodeRoot);
+    nodeRoot.remove();
     await removeTestHome(home);
   });
 
   /** The launcher an install writes, here pointing at the test-mode Node. */
   const writeLauncher = async (path: string, before = "") => {
-    const environment = Object.entries(nodeTestEnvironment(nodeRoot))
+    const environment = Object.entries(nodeTestEnvironment(nodeRoot.path))
       .map(([name, value]) => `export ${name}='${value}'`)
       .join("\n");
     await mkdir(dirname(path), { recursive: true });
@@ -373,7 +373,7 @@ describe("readiness over the bridge", () => {
     Effect.flatMap(Spawner.ChildProcessSpawner, (spawner) =>
       spawner
         .spawn(
-          builtNodeCommand(nodeRoot, [
+          builtNodeCommand(nodeRoot.path, [
             "bridge",
             "--profile",
             BRIDGE_TEST_PROFILE,

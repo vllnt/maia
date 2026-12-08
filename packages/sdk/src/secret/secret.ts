@@ -1,4 +1,8 @@
 import type {
+  SecretHttpParameters,
+  SecretHttpResult,
+  SecretReferenceParameters,
+  SecretReferenceResult,
   SecretRequestParameters,
   SecretRequestResult,
   SecretSetConfirmParameters,
@@ -18,8 +22,16 @@ export type SecretClient = {
     parameters: SecretSetPreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<SecretSetPreviewResult>;
+  readonly referenceSecret: (
+    parameters: SecretReferenceParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<SecretReferenceResult>;
   readonly requestSecret: (
     parameters: SecretRequestParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<SecretRequestResult>;
+  readonly sendSecretHttp: (
+    parameters: SecretHttpParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<SecretHttpResult>;
 };

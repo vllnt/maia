@@ -12,6 +12,7 @@ import {
 import { Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
+import { readSessionLineage } from "../../session-guard/index.js";
 import { childOfSql } from "../storage/parent-link/index.js";
 
 /** A parent's children: every one it has, and those that have not ended. */
@@ -252,28 +253,45 @@ export const requireSessionChildCaps = (
     sessionId: parentSessionId,
   });
 
+/** Whether the spawn depth cap admits a child of a Session at this spawn depth. */
+export const capsAdmitChildAt = (
+  database: DatabaseSync,
+  depth: number,
+): boolean => depth < readSpawnCaps(database).caps.depth;
+
 /** What a resumed child claims of its parent: the parent, and its children on every Node but this one. */
 export type ResumeClaim = Pick<SpawnClaim, "children" | "sessionId">;
 
 /**
  * Whether the concurrency cap admits a stopped or failed child of
  * `parentSessionId` back to live, read in the transaction that resumes it
- * (D-336). Depth and fan-out do not change: the resume creates no child. This
- * Node refuses a resume without a claim, or with a claim for another parent,
- * since it cannot count the parent's children on the other Nodes.
+ * (D-336). Depth and fan-out do not change: the resume creates no child.
+ * A local orchestrator's children all live here (D-346), so its stored role
+ * proves an absent remote count is zero for a resume before turn delivery.
+ * An explicit resume or a different parent needs a claim. A claim for
+ * another parent always fails.
  */
 export const requireResumeSlot = (
   database: DatabaseSync,
   parentSessionId: string,
-  claim: ResumeClaim | undefined,
+  input: { claim?: ResumeClaim; inferLocalParent?: boolean },
 ): void => {
-  if (claim?.sessionId !== parentSessionId)
+  const { claim, inferLocalParent } = input;
+  const localOrchestrator =
+    inferLocalParent === true &&
+    holdsSession(database, parentSessionId) &&
+    readSessionLineage(database, parentSessionId).role === "orchestrator";
+  if (
+    (claim === undefined && !localOrchestrator) ||
+    (claim !== undefined && claim.sessionId !== parentSessionId)
+  )
     throw makeNodeRuntimeError(
       "storage_conflict",
       `This Session is a child of Session ${parentSessionId}, and a resume counts against its concurrency cap: carry the parent's children on the other Nodes, as 'maia session resume' does.`,
     );
   requireLiveSlot(
     readSpawnCaps(database).caps,
-    claim.children.live + readSpawnChildren(database, parentSessionId).live,
+    (claim?.children.live ?? 0) +
+      readSpawnChildren(database, parentSessionId).live,
   );
 };

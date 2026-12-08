@@ -29,6 +29,8 @@ fn compile_macos_helpers() {
     compile_macos_helper("macos_microphone", &["AVFoundation", "Foundation"]);
     compile_macos_helper("macos_confirmation", &["AppKit", "Foundation"]);
     compile_macos_helper("macos_dictation", &["AVFoundation", "Foundation", "Speech"]);
+    compile_macos_helper("macos_folder_picker", &["AppKit", "Foundation"]);
+    compile_macos_helper("macos_docs", &["AppKit", "Foundation"]);
 }
 
 /// Passes a self-update build identity through to `option_env!`. An absent
@@ -69,7 +71,12 @@ fn main() {
             "dictation_start",
             "dictation_finish",
             "dictation_cancel",
-            "desktop_ready",
+            "folder_pick",
+            "shell_update_status",
+            "page_busy_set",
+            "shell_update_apply",
+            "shell_menu_bind",
+            "shell_ready",
         ]),
     ))
     .expect("failed to build the Maia Desktop Tauri context");

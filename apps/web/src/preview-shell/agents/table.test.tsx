@@ -38,6 +38,16 @@ describe("the Workspace's Agents list", () => {
     expect(html).not.toContain(">Any Project<");
   });
 
+  it("keeps each Agent's scope and state under its name on a phone, where those columns leave (UI-AUDIT W19)", () => {
+    const phone = [
+      ...pageOf().matchAll(
+        /<span class="\[@container\(min-width:30rem\)\]:hidden">([^<]*)<\/span>/gu,
+      ),
+    ].map(([, line]) => line);
+    expect(phone).toHaveLength(agentsMockOf().length);
+    expect(phone.filter((line) => !/^\S.* · \S/u.test(line ?? ""))).toEqual([]);
+  });
+
   it("shows no column names over an empty list", () => {
     const html = pageOf([]);
     expect(html).toContain("No Agents here yet.");

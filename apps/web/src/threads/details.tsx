@@ -18,8 +18,14 @@ import {
   Input,
 } from "@vllnt/ui";
 
+import { GoalSection } from "../goal";
 import { useCommand } from "../host";
-import { type SessionEntry, statusOf, titleOf } from "../session-state";
+import {
+  recoveryOf,
+  type SessionEntry,
+  statusOf,
+  titleOf,
+} from "../session-state";
 
 import { archiveSession, renameSession, stopSession } from "./session-commands";
 
@@ -39,13 +45,20 @@ const Field = ({
   </div>
 );
 
+/** The status the pane names: a recovery in place of the `starting` the Node reports for it. */
+const statusWordOf = (session: SessionEntry["session"]): string => {
+  const recovery = recoveryOf(session);
+  if (recovery === undefined) return statusOf(session).replaceAll("_", " ");
+  return recovery === "stopped" ? "recovery stopped" : "recovering";
+};
+
 /** A Session's record as the pane shows it, limited to what the record carries. */
 export const SessionRecord = ({ entry }: { readonly entry: SessionEntry }) => {
   const { session } = entry;
   const { executor, worktree } = session;
   return (
     <dl className="space-y-1" data-testid="session-record">
-      <Field label="Status">{statusOf(session).replaceAll("_", " ")}</Field>
+      <Field label="Status">{statusWordOf(session)}</Field>
       {worktree === undefined ? null : (
         <>
           <Field label="Branch">
@@ -236,6 +249,7 @@ export const Details = ({
   return (
     <div className="space-y-4">
       <SessionRecord entry={entry} />
+      <GoalSection sessionId={session.id} />
       {renaming ? (
         <RenameForm
           busy={busy}

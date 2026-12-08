@@ -1,9 +1,13 @@
 import { AIToolCallDisplay } from "@vllnt/ui";
+import { ImageIcon } from "lucide-react";
 
-import type { ConversationMessage } from "../..";
+import type { ConversationMessage, ReadAttachedFile } from "../..";
 import { PrincipalAvatar } from "../../people";
-import { type LinkContext, MessageBody } from "../message";
+import { CommandChip, commandLineOf } from "../commands";
+import { HtmlPreviews, type LinkContext, MessageBody } from "../message";
 import type { MentionSource } from "../multiplayer";
+
+import { AttachedFiles } from "./attached-files";
 
 const BUBBLE =
   "max-w-[var(--shell-bubble-max-w)] rounded-[var(--shell-bubble-radius)] bg-[oklch(var(--shell-bubble-bg))] px-[var(--shell-bubble-pad-x)] py-[var(--shell-bubble-pad-y)]";
@@ -47,7 +51,11 @@ export const notSentText = ({
   return `${lead}.${restored === true ? " Your text is back in the box." : ""}`;
 };
 
-/** Under a message this page sent: "Sending…" until the Node takes it, or why it refused and a Retry. */
+/**
+ * Under a message this page sent: "Sending…" until the Node takes it,
+ * "Resuming…" while the Node resumes its Session to run it, or why it
+ * refused and a Retry.
+ */
 const DeliveryLine = ({
   delivery,
   onRetry,
@@ -55,11 +63,7 @@ const DeliveryLine = ({
   readonly delivery: Delivery;
   readonly onRetry?: () => void;
 }) =>
-  delivery.status === "sending" ? (
-    <p className={META} role="status">
-      Sending…
-    </p>
-  ) : (
+  delivery.status === "failed" ? (
     <p
       className={`${META} flex flex-wrap items-center justify-end gap-x-1.5 text-[oklch(var(--status-failed))]`}
       role="alert"
@@ -75,9 +79,17 @@ const DeliveryLine = ({
         </button>
       )}
     </p>
+  ) : (
+    <p className={META} role="status">
+      {delivery.status === "resuming" ? "Resuming…" : "Sending…"}
+    </p>
   );
 
-/** A tool the agent ran, as the UI package's tool call: its name and output. */
+/**
+ * A tool the agent ran, as the UI package's tool call: its name and output,
+ * and under it a preview of each HTML block the output fences, which starts
+ * on its source.
+ */
 export const ToolMessage = ({
   message,
 }: {
@@ -89,9 +101,21 @@ export const ToolMessage = ({
       status="complete"
       toolName={message.name}
     />
+    <HtmlPreviews text={message.output} />
     <CutShort truncated={message.truncated} />
   </div>
 );
+
+/** The images a person's message carried, as one quiet line under it. */
+const ImagesLine = ({ images }: { readonly images?: number }) =>
+  images === undefined ? null : (
+    <p
+      className={`${META} flex items-center gap-x-1 text-[oklch(var(--shell-text-secondary))]`}
+    >
+      <ImageIcon aria-hidden="true" className="h-3 w-3" strokeWidth={1.5} />
+      {images === 1 ? "1 image attached" : `${String(images)} images attached`}
+    </p>
+  );
 
 const principalIn = (
   source: MentionSource | undefined,
@@ -102,28 +126,75 @@ const principalIn = (
     : source?.principals.find((principal) => principal.id === id);
 
 /**
+ * The bubble of a person's message. One that starts with a command the
+ * Session runs shows the command as a chip, then the rest of its text; any
+ * other text shows as typed.
+ */
+const PersonBubble = ({
+  commandNames,
+  context,
+  message,
+}: {
+  readonly commandNames?: ReadonlySet<string> | undefined;
+  readonly context: LinkContext;
+  readonly message: Extract<ConversationMessage, { kind: "person" }>;
+}) => {
+  const className = `${BUBBLE} ${message.delivery?.status === "sending" ? "opacity-70" : ""}`;
+  const command = commandLineOf(message.text, commandNames);
+  if (command === undefined)
+    return (
+      <MessageBody
+        className={className}
+        context={context}
+        text={message.text}
+      />
+    );
+  return (
+    <div className={`${className} flex flex-col gap-y-1`}>
+      <CommandChip name={command.name} />
+      {command.rest === "" ? null : (
+        <MessageBody context={context} text={command.rest} />
+      )}
+    </div>
+  );
+};
+
+/**
  * A person's message. The person looking sees their own on the right in a
  * bubble; another person's sits on the left under their avatar and name.
  */
 export const PersonMessage = ({
+  commandNames,
   mentions,
   message,
   onRetry,
+  readFile,
   ...links
 }: MessageProps<"person"> & {
+  /** The commands the Session runs: a message that starts with one shows it as a chip. */
+  readonly commandNames?: ReadonlySet<string> | undefined;
   /** Sends a refused message again; absent shows no Retry. */
   readonly onRetry?: () => void;
+  /** Reads a page or drawing the message carried; absent shows its name alone. */
+  readonly readFile?: ReadAttachedFile;
 }) => {
   const author = principalIn(mentions, message.authorId);
   const context: LinkContext = { mentions, ...links };
   const text = (
     <>
-      <MessageBody
-        className={`${BUBBLE} ${message.delivery?.status === "sending" ? "opacity-70" : ""}`}
+      <PersonBubble
+        commandNames={commandNames}
         context={context}
-        text={message.text}
+        message={message}
       />
       <CutShort truncated={message.truncated} />
+      <ImagesLine
+        {...(message.images === undefined ? {} : { images: message.images })}
+      />
+      <AttachedFiles
+        {...(message.files === undefined ? {} : { files: message.files })}
+        {...(readFile === undefined ? {} : { read: readFile })}
+      />
       {message.delivery === undefined ? null : (
         <DeliveryLine delivery={message.delivery} onRetry={onRetry} />
       )}

@@ -3,8 +3,15 @@ import { createHash } from "node:crypto";
 import type {
   AgentsListParameters,
   AgentsListResult,
+  ConnectionListParameters,
+  ConnectionListResult,
+  ConnectionModelsListParameters,
+  ConnectionModelsListResult,
   DiscoverySessionsListParameters,
   DiscoverySessionsListResult,
+  GoalShowParameters,
+  GoalShowResult,
+  MigrationPlanForecast,
   ProjectListResult,
   ProtocolError,
   ReceiptGetResult,
@@ -13,11 +20,11 @@ import type {
   RoutineListParameters,
   RoutineListResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import type { OutputContext } from "../command-line/emit/index.js";
-import type { CliNodeEffect } from "../local-node/index.js";
+import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import { commandIdOf } from "../routine/portable/index.js";
 
 import { MIGRATION_SCHEMA } from "./format.js";
@@ -29,12 +36,19 @@ import { MIGRATION_SCHEMA } from "./format.js";
  */
 export type PlanContext = OutputContext & {
   readonly dependencies: {
+    readonly call?: CliNodeCall;
     readonly getReceipt?: (
       commandId: string,
     ) => CliNodeEffect<ReceiptGetResult>;
     readonly listAgents?: (
       input: AgentsListParameters,
     ) => CliNodeEffect<AgentsListResult>;
+    readonly listConnectionModels?: (
+      input: ConnectionModelsListParameters,
+    ) => CliNodeEffect<ConnectionModelsListResult>;
+    readonly listConnections?: (
+      input: ConnectionListParameters,
+    ) => CliNodeEffect<ConnectionListResult>;
     readonly listDiscoveredSessions?: (
       input: DiscoverySessionsListParameters,
     ) => CliNodeEffect<DiscoverySessionsListResult>;
@@ -51,8 +65,11 @@ export type PlanContext = OutputContext & {
     readonly readStatus?: () => Effect.Effect<
       NodeIdentity,
       unknown,
-      Crypto.Crypto
+      SecureRandom.SecureRandom
     >;
+    readonly showGoal?: (
+      input: GoalShowParameters,
+    ) => CliNodeEffect<GoalShowResult>;
   };
   readonly node?: string;
 };
@@ -67,29 +84,63 @@ export type NodeIdentity = {
 export type PlanScope = PlanContext & { readonly origin: string };
 
 /**
- * What the plan forecasts for one item. `create`: the reads found no match,
- * so an apply would ask the Node to create it, and the Node may still refuse.
- * `exists`: the Node lists the record. `skip`: the plan leaves the item out
- * and says why.
+ * What the plan forecasts for one item. `create`: the reads found no match
+ * and the Node's create checks pass, so an apply would create it. `refuse`:
+ * the Node's create checks refuse it now, with the code an apply would get,
+ * one way to fix it and what it still needs; an apply reports it refused and
+ * sends nothing. `exists`: the Node lists the record; `drift` marks a record
+ * an earlier apply made that no longer holds what the file says, and
+ * `paused` a routine the Node holds paused. `skip`: the
+ * plan leaves the item out and says why; `unmatched` marks a skip that comes
+ * from what the Node holds rather than from the file.
  */
 export type Decision =
+  | Refusal
   | { readonly action: "create" }
   | {
       readonly action: "exists";
+      readonly drift?: true;
       readonly id: string;
       readonly matchedBy: "name" | "native-id" | "source-id";
+      readonly paused?: true;
     }
-  | { readonly action: "skip"; readonly reason: string };
+  | {
+      readonly action: "skip";
+      readonly reason: string;
+      readonly unmatched?: true;
+    };
 
-/** One item of a plan. An apply uses the same command ID, so its receipt marks the item as applied. */
+/** An interval shorter than the Node takes, raised to the shortest it takes: the minutes the file gives and the minutes the import uses. */
+export type Clamp = {
+  readonly everyMinutes: { readonly from: number; readonly to: number };
+};
+
+/**
+ * One item of a plan. An apply uses the same command ID, so its receipt
+ * marks the item as applied. `clamped`: the import raises a routine's
+ * interval to the shortest the Node takes. `connectionId`: the Connection that serves
+ * the model an agent names, which an apply binds the Agent to.
+ */
 export type PlanItem = Decision & {
+  readonly clamped?: Clamp;
   readonly commandId?: string;
+  readonly connectionId?: string;
   readonly contentHash: string;
   readonly sourceId: string;
 };
 
+/** A create the Node's checks refuse now: its code, its reason, one way to fix it and what it still needs. */
+export type Refusal = Omit<
+  Extract<MigrationPlanForecast, { forecast: "refuse" }>,
+  "forecast"
+> & { readonly action: "refuse" };
+
 /** A read of the Node; a refusal ends the plan. */
-export type Read<TValue> = Effect.Effect<TValue, ProtocolError, Crypto.Crypto>;
+export type Read<TValue> = Effect.Effect<
+  TValue,
+  ProtocolError,
+  SecureRandom.SecureRandom
+>;
 
 type Identified = { readonly sourceId: string };
 
@@ -134,16 +185,22 @@ export const hashOf = (value: unknown): string =>
 
 export const CREATE: Decision = { action: "create" };
 export const skip = (reason: string): Decision => ({ action: "skip", reason });
+/** A skip that comes from what the Node holds, not from the file: the Node holds a record the plan cannot tell apart from the item, or did not list everything. */
+export const unmatched = (reason: string): Decision => ({
+  action: "skip",
+  reason,
+  unmatched: true,
+});
 export const held = (
   id: string,
   matchedBy: "name" | "native-id",
 ): Decision => ({ action: "exists", id, matchedBy });
 /** An item whose project or agent the plan skips cannot import either. */
 const DEPENDENCY_SKIPPED = skip("The plan skips an item it refers to.");
-/** An earlier import made the item and the Node lists it no more: the same command ID cannot make it again. */
-const GONE = skip(
-  "An earlier import made this item and the Node no longer lists it.",
-);
+/** Why the plan skips an item an earlier import made: the Node lists it no more, and the same command ID cannot make it again. */
+export const GONE_REASON =
+  "An earlier import made this item and the Node no longer lists it.";
+const GONE = skip(GONE_REASON);
 
 /**
  * A planned item as it stands on the Node. A receipt says what an earlier
@@ -185,36 +242,57 @@ const appliedBy = (
     },
   );
 
+/** The command ID of one item: from the file's origin, the class and the source id alone. */
+export const migrationCommandId = (
+  origin: string,
+  kind: string,
+  sourceId: string,
+) => commandIdOf({ class: kind, origin, schema: MIGRATION_SCHEMA, sourceId });
+
+/** What an earlier apply's receipt makes of an item: a match, with `drift` when its record no longer holds the item. */
+const receiptMatch = (holds: boolean, id: string): Decision => ({
+  action: "exists",
+  ...(holds ? {} : { drift: true }),
+  id,
+  matchedBy: "source-id",
+});
+
+/** Whether the record a receipt names still holds the item: `decide` finds that same record. */
+const sameRecord =
+  <TItem>(decide: (item: TItem, commandId: string) => Decision) =>
+  (item: TItem, id: string, commandId: string): boolean => {
+    const again = decide(item, commandId);
+    return again.action === "exists" && again.id === id;
+  };
+
 /**
  * Plans the items of one importable class. The source id names an item: the
  * command ID derives from the file's origin, the class and that id alone, so
  * the receipt of an earlier apply is the match, which the caller then checks
- * with `listedIn`. Without a receipt, `decide` compares the item with what
- * the Node holds. The plan skips an item that refers to an item it skips
- * (`blocked`), whatever its receipt says.
+ * with `listedIn`. `holds` says whether that record still holds the item, by
+ * default when `decide` finds the same record; the plan marks one that does
+ * not with `drift`. Without a receipt, `decide` compares the item with what the Node
+ * holds. The plan skips an item that refers to an item it skips (`blocked`),
+ * whatever its receipt says.
  */
 export const planned = <TItem extends Identified>(
   context: PlanScope,
-  [kind, items, blocked = () => false]: readonly [
+  [kind, items, blocked = () => false, holds]: readonly [
     kind: string,
     items: readonly TItem[],
     blocked?: (item: TItem) => boolean,
+    holds?: (item: TItem, id: string, commandId: string) => boolean,
   ],
   decide: (item: TItem, commandId: string) => Decision,
 ): Read<readonly PlanItem[]> =>
   Effect.forEach(items, (item) => {
     const { sourceId } = item;
-    const commandId = commandIdOf({
-      class: kind,
-      origin: context.origin,
-      schema: MIGRATION_SCHEMA,
-      sourceId,
-    });
+    const commandId = migrationCommandId(context.origin, kind, sourceId);
     const decisionOf = (id: string | undefined): Decision => {
       if (blocked(item)) return DEPENDENCY_SKIPPED;
-      return id === undefined
-        ? decide(item, commandId)
-        : { action: "exists", id, matchedBy: "source-id" };
+      if (id === undefined) return decide(item, commandId);
+      const same = holds ?? sameRecord(decide);
+      return receiptMatch(same(item, id, commandId), id);
     };
     return Effect.map(appliedBy(context, commandId), ([id]): PlanItem => ({
       ...decisionOf(id),

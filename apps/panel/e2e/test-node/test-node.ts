@@ -11,12 +11,17 @@
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { LocalNodeClient, MaiaTransport } from "@maiaos/sdk";
 import { connectNodeApi, createNodeApiTransport } from "@maiaos/sdk/node";
+
+import {
+  makeTemporaryDirectory,
+  type TemporaryDirectory,
+} from "../../../../scripts/lib/temporary-directory.mjs";
 
 const NODE_BIN = fileURLToPath(
   new URL("../../../../services/node/dist/bin/maia-node.mjs", import.meta.url),
@@ -60,13 +65,11 @@ const environmentOf = (
 ): Record<string, string> =>
   Object.fromEntries<string>([
     ["HOME", root],
-    ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
     // The test hook that lets a test-mode Linux Node run Git for a Project.
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
     ...(options.panelDirectory === undefined
       ? []
       : [["MAIA_NODE_TEST_PANEL_DIRECTORY", options.panelDirectory] as const]),
-    ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["MAIA_TEST_MODE", "1"],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
     ["TMPDIR", root],
@@ -110,10 +113,11 @@ const launch = async (
     ),
   );
   // The Node reads the host's live load, memory and disk before it admits a
-  // Session, so a busy machine would refuse a test's Session.
+  // Session, so a busy machine would refuse a test's Session. The root holds
+  // every file of the Node's profile (`runtime.root`).
   await writeFile(
     join(root, ".maia", "config.toml"),
-    "[node]\nheadroom_enabled = false\n",
+    `[node]\nheadroom_enabled = false\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   const child = spawn(
     process.execPath,
@@ -162,7 +166,7 @@ const nodeTransport = (
 
 /** Connects the SDK to the started Node; stopping it shuts the Node down and removes the root. */
 const connect = async (
-  root: string,
+  { path: root, remove }: TemporaryDirectory,
   environment: Readonly<Record<string, string>>,
   child: ChildProcess,
 ): Promise<TestNode> => {
@@ -178,7 +182,7 @@ const connect = async (
     stop: async () => {
       await client.shutdown({ messageId: "panel_e2e_shutdown" });
       await waitForExit(child);
-      await rm(root, { force: true, recursive: true });
+      remove();
     },
     transport: nodeTransport(descriptor.credentialPath, descriptor.endpoint),
   };
@@ -196,13 +200,11 @@ export const startTestNode = async (
       `The built Node is missing at ${NODE_BIN}. Build it first: pnpm --filter @maiaos/node... build`,
     );
   }
-  const root = await mkdtemp("/tmp/m-panel-");
-  const environment = environmentOf(root, options);
-  const child = await launch(root, environment).catch(
-    async (error: unknown) => {
-      await rm(root, { force: true, recursive: true });
-      throw error;
-    },
-  );
+  const root = makeTemporaryDirectory("/tmp/m-panel-");
+  const environment = environmentOf(root.path, options);
+  const child = await launch(root.path, environment).catch((error: unknown) => {
+    root.remove();
+    throw error;
+  });
   return connect(root, environment, child);
 };

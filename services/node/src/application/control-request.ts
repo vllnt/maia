@@ -11,7 +11,10 @@ import {
   executeChildSessionRequest,
   type SessionCreator,
 } from "../session/application/index.js";
-import { sendTurnRequest } from "../session/turn/application/index.js";
+import {
+  executeQueueRequest,
+  sendTurnRequest,
+} from "../session/turn/application/index.js";
 
 import type {
   ControlServices,
@@ -20,10 +23,16 @@ import type {
 } from "./control-services.js";
 import {
   executeFeatureControlRequest,
+  sendingTurnServices,
   sessionRequestServices,
   turnRequestServices,
 } from "./feature-handlers.js";
-import type { ChildDriveRequest } from "./session-request.js";
+
+export { goalSteer } from "./feature-handlers.js";
+import {
+  type ChildDriveRequest,
+  isChildQueueRequest,
+} from "./session-request.js";
 
 export type {
   ControlServices,
@@ -50,7 +59,7 @@ export const executeChildSessionCreate = Effect.fn(
   );
 });
 
-/** A parent Session shows, starts, steers or stops its own child (D-151); receipts name the parent. */
+/** A parent Session shows, starts, steers or stops its own child and changes its queue (D-151); receipts name the parent. */
 export const executeChildSessionDrive = Effect.fn(
   "LocalControl.executeChildSessionDrive",
 )(function* (
@@ -64,6 +73,12 @@ export const executeChildSessionDrive = Effect.fn(
 > {
   if (request.method === "turn.send")
     return yield* sendTurnRequest(
+      yield* sendingTurnServices(services),
+      request,
+      actorId,
+    );
+  if (isChildQueueRequest(request))
+    return yield* executeQueueRequest(
       turnRequestServices(services),
       request,
       actorId,

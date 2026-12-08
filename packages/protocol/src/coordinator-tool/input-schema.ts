@@ -2,6 +2,11 @@ import { Predicate } from "effect";
 import * as Schema from "effect/Schema";
 
 import { localNodeRequestPayloadEffectSchema } from "../local-node/effect-schema.js";
+import {
+  projectPageCreateToolInputEffectSchema,
+  projectPagePatchToolInputEffectSchema,
+} from "../project-page/effect-schema.js";
+import { sessionShowParametersEffectSchema } from "../session/effect-schema.js";
 
 const collectParameters = (
   schema: unknown,
@@ -37,3 +42,24 @@ export const requestParametersEffectSchemas = (): ReadonlyMap<
   collectParameters(localNodeRequestPayloadEffectSchema, found);
   return found;
 };
+
+/** The worktree path option belongs to operator reads. */
+export const coordinatorToolInputEffectSchemas: ReadonlyMap<
+  string,
+  Schema.Top
+> = new Map([
+  [
+    "session.show",
+    Schema.Struct({
+      sessionId: sessionShowParametersEffectSchema.fields.sessionId,
+    }),
+  ],
+]);
+
+/** Session tools also use compact schemas for structured Project page inputs. */
+export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
+  new Map<string, Schema.Top>([
+    ...coordinatorToolInputEffectSchemas,
+    ["project.page.create", projectPageCreateToolInputEffectSchema],
+    ["project.page.patch", projectPagePatchToolInputEffectSchema],
+  ]);

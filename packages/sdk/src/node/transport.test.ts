@@ -158,6 +158,13 @@ void test("preserves an uncorrelated HTTP authentication rejection without inven
       assert.equal(error.code, "remote_error");
       assert.equal(error.message, "The Maia Node API rejected authentication.");
       assert.deepEqual(error.remoteError, remoteError);
+      // The Node refused the credential: the SDK denies the mutation, never retries it or reports it unknown.
+      assert.deepEqual(classifyClientError(error, { mutation: true }), {
+        _tag: "MaiaError",
+        code: "authentication_failed",
+        kind: "denied",
+        retryable: false,
+      });
     }).pipe(Effect.scoped),
   ));
 
@@ -183,6 +190,29 @@ void test("reports an uncorrelated HTTP admission refusal as a definite remote e
         retryable: true,
         saturation: "admission",
       });
+    }).pipe(Effect.scoped),
+  ));
+
+void test("names an uncorrelated frame_invalid refusal as a Node on another contract, and a mutation as refused, not unknown", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const error = yield* requestFailure({
+        body: JSON.stringify(rejection(undefined, "frame_invalid")),
+        status: 400,
+      });
+      assert.equal(error.code, "remote_error");
+      assert.equal(error.synthetic, true);
+      assert.match(error.message, /they run different builds of Maia/u);
+      assert.equal(error.remoteError?.code, "protocol_incompatible");
+      // The Node refused the frame before it read the request: nothing ran.
+      assert.deepEqual(
+        classifyClientError(error, { mutation: true }).kind,
+        classifyClientError(error, { mutation: false }).kind,
+      );
+      assert.notEqual(
+        classifyClientError(error, { mutation: true }).kind,
+        "outcome_unknown",
+      );
     }).pipe(Effect.scoped),
   ));
 
@@ -230,6 +260,16 @@ const correlationCases = [
   },
   { body: rejection(), name: "HTTP success with an error body", status: 200 },
   { body: rejection(), name: "different HTTP rejection status", status: 403 },
+  {
+    body: rejection("another_request", "frame_invalid"),
+    name: "correlated frame refusal",
+    status: 400,
+  },
+  {
+    body: rejection(undefined, "frame_invalid"),
+    name: "frame refusal on a different HTTP status",
+    status: 403,
+  },
   { body: success(), name: "uncorrelated success", status: 200 },
   { body: success("another_request"), name: "mismatched success", status: 200 },
   {

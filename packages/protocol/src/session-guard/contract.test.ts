@@ -19,6 +19,7 @@ import { sessionCreateParametersSchema } from "../session/index.js";
 import {
   approvalGrantsSchema,
   DEFAULT_APPROVAL_GRANTS,
+  DEFAULT_BROWSER_NETWORK,
   DEFAULT_SESSION_GUARD_LIMITS,
   projectGuardConfirmParametersSchema,
   projectGuardConfirmResultSchema,
@@ -43,6 +44,7 @@ const limits = {
 } as const;
 const setGuard = {
   approvalGrants: { coordinator: "answer" },
+  browserNetwork: "private",
   limits,
   projectId: "project_01",
   revision: "1",
@@ -65,9 +67,9 @@ const receipt = {
 } as const;
 
 describe("session guard limits", () => {
-  it("defaults to depth 1, so an operator's Session cannot create children", () => {
+  it("defaults to depth 4, so the spawn depth cap bounds a person's tree (D-480)", () => {
     expect(DEFAULT_SESSION_GUARD_LIMITS).toEqual({
-      maxDepth: 1,
+      maxDepth: 4,
       maxLeasesPerSession: 8,
       maxLiveChildren: 8,
       maxMessagesPerMinute: 60,
@@ -157,10 +159,39 @@ describe("approval grants", () => {
   });
 });
 
+describe("Project guard browser network", () => {
+  it("lets a change name public or private, or keep the current one", () => {
+    const parameters = {
+      commandId: "command_01",
+      expectedRevision: "0",
+      limits,
+      projectId: "project_01",
+    } as const;
+    [undefined, "public", "private"].forEach((browserNetwork) => {
+      expect(
+        projectGuardPreviewParametersSchema.safeParse({
+          ...parameters,
+          ...(browserNetwork === undefined ? {} : { browserNetwork }),
+        }).success,
+      ).toBe(true);
+    });
+    ["all", "loopback", ""].forEach((browserNetwork) => {
+      expect(
+        projectGuardPreviewParametersSchema.safeParse({
+          ...parameters,
+          browserNetwork,
+        }).success,
+      ).toBe(false);
+    });
+    expect(DEFAULT_BROWSER_NETWORK).toBe("public");
+  });
+});
+
 describe("Project guard records", () => {
   it("separates defaults at revision 0 from guards a person set", () => {
     const defaults = {
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: DEFAULT_BROWSER_NETWORK,
       limits: DEFAULT_SESSION_GUARD_LIMITS,
       projectId: "project_01",
       revision: "0",
@@ -247,8 +278,10 @@ describe("Project guard records", () => {
       ...confirmation,
       actorId: "actor_local_user",
       approvalGrants: DEFAULT_APPROVAL_GRANTS,
+      browserNetwork: "public",
       current: {
         approvalGrants: DEFAULT_APPROVAL_GRANTS,
+        browserNetwork: DEFAULT_BROWSER_NETWORK,
         limits: DEFAULT_SESSION_GUARD_LIMITS,
         projectId: "project_01",
         revision: "0",
@@ -291,7 +324,7 @@ describe("registration", () => {
     expect(COORDINATOR_TOOL_OPERATIONS).not.toContain("project.guard.confirm");
   });
 
-  it("gives Session roles only registered operations, and only an orchestrator's approval.respond, child goals and turn.send are human-only", () => {
+  it("gives Session roles only registered operations, and only fork and switch proposals, an orchestrator's approval.respond, child goals, turn.send and turn.queue.edit are human-only", () => {
     const registered = new Set<string>(LOCAL_NODE_REQUEST_METHODS);
     Object.values(SESSION_ROLE_OPERATIONS).forEach((operations) => {
       expect(new Set(operations).size).toBe(operations.length);
@@ -303,8 +336,11 @@ describe("registration", () => {
       SESSION_ROLE_OPERATIONS[role].filter(
         (operation) => agentExposureOf(operation).access === "human-only",
       );
-    expect(humanOnly("worker")).toEqual([]);
+    // A Session proposes a fork or switch; a person confirms it from the inbox.
+    const proposals = ["session.fork.preview", "session.switch.preview"];
+    expect(humanOnly("worker")).toEqual(proposals);
     expect(humanOnly("orchestrator")).toEqual([
+      ...proposals,
       "approval.respond",
       "goal.clear",
       "goal.mark",
@@ -312,6 +348,7 @@ describe("registration", () => {
       "goal.show",
       "goal.transition",
       "goal.update",
+      "turn.queue.edit",
       "turn.send",
     ]);
     ["approval.list", "approval.respond", "approval.show"].forEach(
@@ -337,21 +374,22 @@ describe("registration", () => {
     );
   });
 
-  it("lets an orchestrator, and no worker, create, start, steer, show, stop and read the turns of children", () => {
+  it("lets an orchestrator, and no worker, create, start, steer, show and stop children; both read their own children's turns", () => {
     const children = [
       "session.create",
       "session.show",
       "session.start",
       "session.stop",
       "turn.send",
-      "turn.show",
     ] as const;
     expect(SESSION_ROLE_OPERATIONS.orchestrator).toEqual(
-      expect.arrayContaining([...children]),
+      expect.arrayContaining([...children, "turn.show"]),
     );
     children.forEach((operation) => {
       expect(SESSION_ROLE_OPERATIONS.worker).not.toContain(operation);
     });
+    // Children a person spawned under a worker wake it, and it reads their results.
+    expect(SESSION_ROLE_OPERATIONS.worker).toContain("turn.show");
     // Unbounded or person-bound Session operations stay out of reach.
     ["session.archive", "session.resume", "turn.interrupt"].forEach(
       (operation) => {

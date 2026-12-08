@@ -53,6 +53,39 @@ void test("approval text shows the question, its options and who answered", () =
   );
 });
 
+void test("approval text lists each question of a batch with the option IDs --answers takes, the recommended one marked", () => {
+  const { options: _single, resolution: _answer, ...rest } = answered;
+  assert.equal(
+    formatApprovalResult({
+      command: "approval.show",
+      result: {
+        approval: {
+          ...rest,
+          questions: [
+            {
+              options: [
+                {
+                  description: "A server.",
+                  label: "Postgres",
+                  optionId: "option_1",
+                  recommended: true,
+                },
+                { label: "SQLite", optionId: "option_2" },
+              ],
+              question: "Which store?",
+            },
+            { multiSelect: true, question: "Which checks run?" },
+          ],
+          status: "pending",
+          summary: "Which store?\n\nWhich checks run?",
+        },
+        method: "approval.show",
+      },
+    }),
+    "approval_02\tquestion\tpending\tsession=session_02\tturn=turn_02\texpires=2026-10-03T12:10:00.000Z\n    Which store?\n    \n    Which checks run?\n  question 1: Which store?\n    option_1\tPostgres (recommended)\tA server.\n    option_2\tSQLite\n  question 2 (one or more): Which checks run?\n",
+  );
+});
+
 const at = "2026-10-03T12:00:00.000Z";
 const item = {
   approvalId: "approval_01",
@@ -120,6 +153,51 @@ void test("inbox text names the secret a request asks for and the command that s
       result: { items: [request], method: "inbox.list" },
     }),
     /secret_request deploy_key/u,
+  );
+});
+
+void test("inbox text names a must-read item's title, prints its text and how to mark it read (MUSTREAD-1)", () => {
+  const mustRead = {
+    createdAt: at,
+    itemId: `inbox_${"c".repeat(32)}`,
+    kind: "must_read",
+    principalId: "actor_local_user",
+    revision: "1",
+    schemaVersion: "maia.inbox/v1",
+    sessionId: "session_01",
+    state: "open",
+    title: "Draft: release notes",
+    updatedAt: at,
+  } as const;
+  const row = `${mustRead.itemId}\tmust_read Draft: release notes\topen\tsession_01\t1\t${at}`;
+  assert.equal(
+    formatInboxResult({
+      command: "inbox.show",
+      result: {
+        item: mustRead,
+        markdown: "# Release notes\n\n- one",
+        method: "inbox.show",
+      },
+    }),
+    `${row}\n\n# Release notes\n\n- one\n\nMark it read with 'maia inbox settle ${mustRead.itemId}'.\n`,
+  );
+  assert.match(
+    formatInboxResult({
+      command: "inbox.list",
+      result: { items: [mustRead], method: "inbox.list" },
+    }),
+    /must_read Draft: release notes/u,
+  );
+  assert.doesNotMatch(
+    formatInboxResult({
+      command: "inbox.show",
+      result: {
+        item: { ...mustRead, revision: "2", state: "settled" },
+        markdown: "# Release notes",
+        method: "inbox.show",
+      },
+    }),
+    /Mark it read/u,
   );
 });
 

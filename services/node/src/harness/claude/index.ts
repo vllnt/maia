@@ -1,5 +1,6 @@
 export {
   authorizedClaudeExecutable,
+  authorizedClaudeLoginExecutable,
   CLAUDE_CODE_COMMANDS,
   claudeCodeRegistration,
   makeClaudeExecutorRegistration,

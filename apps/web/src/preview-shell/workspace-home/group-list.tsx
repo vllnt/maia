@@ -3,6 +3,9 @@
 import { cn } from "@vllnt/ui";
 import type { KeyboardEvent, ReactNode, RefObject } from "react";
 
+import { WindowedList } from "../../windowed-list";
+import { useCompact } from "../frame";
+
 import { type HomeGroup, type HomeRow, showsProjectChips } from "./list";
 import { HomeRowItem } from "./row";
 
@@ -101,13 +104,31 @@ export type GroupListProps = {
 };
 
 type GroupProps = Omit<GroupListProps, "groups" | "listRef" | "onKeyDown"> & {
+  /** A row's height before it renders, in px. */
+  readonly estimate: number;
   readonly group: HomeGroup;
   readonly showChips: boolean;
   readonly tabStopId?: string;
 };
 
-/** One group: a caps heading with its count over its rows. */
+/**
+ * A row's height before it renders: one 28 px line; on a phone, 50 px for
+ * a row whose status line wraps under its title, 30 px for one without.
+ * The list measures each one; a close guess keeps the rows above the
+ * viewport from moving as they measure.
+ */
+const ROW_ESTIMATE = 30;
+const PHONE_ROW_ESTIMATE = 50;
+
+const keyOfRow = ({ session }: HomeRow) => session.id;
+
+/**
+ * One group: a caps heading with its count over its rows. The rows near
+ * the viewport render (`WindowedList`), and the row Tab reaches stays
+ * rendered wherever the page scrolls.
+ */
 const Group = ({
+  estimate,
   group,
   hrefs,
   links,
@@ -123,16 +144,18 @@ const Group = ({
       {group.label}
       <span className="tabular-nums">{group.rows.length}</span>
     </h2>
-    <ul className="flex flex-col">
-      {group.rows.map((row) => {
+    <WindowedList
+      as="ul"
+      estimate={estimate}
+      items={group.rows.filter(({ session }) => hrefs.has(session.id))}
+      {...(tabStopId === undefined ? {} : { keep: tabStopId })}
+      keyOf={keyOfRow}
+      renderItem={(row) => {
         const { id, status } = row.session;
-        const href = hrefs.get(id);
-        if (href === undefined) return null;
         return (
           <HomeRowItem
             active={tabStopId === id}
-            href={href}
-            key={id}
+            href={hrefs.get(id) ?? ""}
             linkRef={(element) => {
               if (element === null) links.delete(id);
               else links.set(id, element);
@@ -155,8 +178,8 @@ const Group = ({
             showChip={showChips}
           />
         );
-      })}
-    </ul>
+      }}
+    />
   </section>
 );
 
@@ -175,6 +198,7 @@ export const GroupList = ({
 }: GroupListProps) => {
   const tabStopId = activeId ?? groups[0]?.rows[0]?.session.id;
   const showChips = showsProjectChips(groups.flatMap(({ rows }) => rows));
+  const estimate = useCompact() ? PHONE_ROW_ESTIMATE : ROW_ESTIMATE;
   return (
     <section aria-label="Sessions">
       {/* The wrapper takes the list's keys: every row's key bubbles up to its one handler. */}
@@ -188,6 +212,7 @@ export const GroupList = ({
       >
         {groups.map((group) => (
           <Group
+            estimate={estimate}
             group={group}
             key={group.id}
             showChips={showChips}

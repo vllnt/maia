@@ -65,10 +65,12 @@ const makeNode = (session: {
     cancelTurn: unexpected,
     claimPreparedTurnInterrupt: unexpected,
     commit: unexpected,
+    editTurn: unexpected,
     fenceTurnInterruptUnknown: unexpected,
     findCommand: () => Effect.succeed(Option.getOrUndefined(Option.none())),
     prepareTurnInterrupt: unexpected,
     previewProofs: makePreviewProofs(),
+    promoteTurn: unexpected,
     readSessionIdentity: () =>
       Effect.succeed({ profile: "pi-rpc", runtime: "pi" } as const),
     readTurnInterrupt: unexpected,

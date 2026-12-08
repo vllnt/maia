@@ -1,4 +1,6 @@
 import {
+  MAX_SESSION_HTML_FILE_BYTES,
+  MAX_SESSION_ITEM_HTML_BYTES,
   MAX_SESSION_ITEM_TEXT_BYTES,
   MAX_SESSION_OPEN_ITEMS,
   type SessionStreamRecord,
@@ -23,6 +25,9 @@ const shape = (records: readonly SessionStreamRecord[]) =>
 
 const message = (text: string) =>
   ({ kind: "message", role: "assistant", text }) as const;
+
+/** Markup with what a text item loses: a terminal sequence, a zero-width space and a carriage return. */
+const CONTROL_MARKUP = `<p>${String.fromCodePoint(27)}[2J${String.fromCodePoint(8203)}kept</p>\r\n`;
 
 describe("Session stream state", () => {
   it("keeps the approval an approval_request item names, open and decided", () => {
@@ -77,6 +82,53 @@ describe("Session stream state", () => {
       "8:item.completed",
       "9:turn.completed",
     ]);
+  });
+
+  it("keeps an html item's markup byte for byte, and records an error that names the bound for one outside its bounds", () => {
+    const state = makeState();
+    state.turnStarted("turn_01");
+    const html = CONTROL_MARKUP;
+    const file = {
+      byteLength: 9,
+      digest: `sha256:${"a".repeat(64)}`,
+      path: "index.html",
+    };
+    const refused = [
+      { file: { ...file, path: "../index.html" }, kind: "html" },
+      { html: "x".repeat(MAX_SESSION_ITEM_HTML_BYTES + 1), kind: "html" },
+      {
+        file: { ...file, byteLength: MAX_SESSION_HTML_FILE_BYTES + 1 },
+        kind: "html",
+      },
+      { kind: "html" },
+    ] as const;
+    state.itemCompleted({
+      item: { file, html, kind: "html" },
+      key: "page",
+      status: "completed",
+    });
+    refused.forEach((item, index) => {
+      state.itemCompleted({
+        item,
+        key: `refused_${String(index)}`,
+        status: "completed",
+      });
+    });
+    const records = state.drain().slice(1);
+    expect(records).toMatchObject([
+      { item: { file, html, kind: "html" } },
+      ...[
+        "its file's path, digest or size is not valid",
+        `its text is over ${String(MAX_SESSION_ITEM_HTML_BYTES)} bytes`,
+        `its file is over ${String(MAX_SESSION_HTML_FILE_BYTES)} bytes`,
+        "it has neither text nor a file",
+      ].map((bound) => ({
+        item: { kind: "error", message: `An HTML part was dropped: ${bound}.` },
+      })),
+    ]);
+    expect(
+      records.map((record) => sessionStreamRecordSchema.parse(record)),
+    ).toEqual(records);
   });
 
   it("flushes pending deltas before any later record so their order holds", () => {

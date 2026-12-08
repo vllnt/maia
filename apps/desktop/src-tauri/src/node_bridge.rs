@@ -24,7 +24,10 @@ use tauri::{State, WebviewWindow};
 use crate::native_confirmation::{
     confirmation_prompt, ConfirmationSurface, NativeConfirmationGate, WindowConfirmationSurface,
 };
-use crate::node_methods::{desktop_method_risk, requires_native_confirmation, DesktopRisk};
+use crate::node_methods::{
+    desktop_method_risk, is_loopback_base_url, local_node_only, requires_native_confirmation,
+    DesktopRisk,
+};
 use crate::node_remote::{resolve_remote, NodeTarget, RemoteNodes, RemoteTarget};
 use crate::profile_setting::{choose_profile, valid_profile_name};
 use crate::renderer_origin::is_trusted_renderer_window;
@@ -389,10 +392,10 @@ pub struct DesktopNodeProfile {
 
 impl DesktopNodeProfile {
     /// `MAIA_PROFILE`, the setting the CLI reads, selects a named profile; the
-    /// default is `default`. A still-set `MAIA_DESKTOP_PROFILE` is ignored with
-    /// one warning.
-    pub fn resolve() -> Self {
-        let choice = choose_profile(|name| env::var_os(name));
+    /// default is the release channel's profile (`fallback`). A still-set
+    /// `MAIA_DESKTOP_PROFILE` is ignored with one warning.
+    pub fn resolve(fallback: &str) -> Self {
+        let choice = choose_profile(|name| env::var_os(name), fallback);
         if let Some(warning) = choice.warning {
             eprintln!("{warning}");
         }
@@ -419,7 +422,9 @@ impl DesktopNodeContext {
 
     #[cfg(test)]
     pub fn discover() -> Self {
-        Self::new(&DesktopNodeProfile::resolve())
+        Self::new(&DesktopNodeProfile::resolve(
+            crate::profile_setting::DEFAULT_PROFILE,
+        ))
     }
 
     /// Reads the validated descriptor and credential for one observation.
@@ -748,6 +753,27 @@ fn check_before_admission(
 ) -> Result<(DesktopRisk, NodeTarget, PathBuf), BridgeError> {
     let risk = validate_envelope(envelope)?;
     let target = NodeTarget::parse(target)?;
+    let method = envelope["payload"]["method"].as_str().unwrap_or_default();
+    if local_node_only(method) && matches!(target, NodeTarget::Remote(_)) {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            if method == "connection.gateway.create" {
+                "A gateway is added on its Node's own machine: open Maia there, or run maia login gateway on that machine."
+            } else {
+                "A secret is set on its Node's own machine: open Maia there, or run maia secret set on that machine."
+            },
+        ));
+    }
+    if method == "connection.gateway.create"
+        && !envelope["payload"]["parameters"]["baseUrl"]
+            .as_str()
+            .is_some_and(is_loopback_base_url)
+    {
+        return Err(BridgeError::new(
+            BridgeErrorReason::RequestDenied,
+            "The Desktop adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.",
+        ));
+    }
     if deadline_ms == 0 || deadline_ms > MAX_NODE_REQUEST_DEADLINE_MS {
         return Err(BridgeError::new(
             BridgeErrorReason::BoundsExceeded,
@@ -3691,6 +3717,72 @@ mod tests {
         validate_envelope(envelope)
             .expect_err("envelope admitted")
             .reason
+    }
+
+    #[test]
+    fn a_secret_is_set_on_the_local_node_alone() {
+        let context = testing::context();
+        for method in [
+            "secret.set.preview",
+            "secret.set.confirm",
+            "connection.gateway.create",
+        ] {
+            let envelope = request_envelope(
+                method,
+                json!({ "baseUrl": "http://127.0.0.1:8080", "name": "vt_token" }),
+            );
+            assert_eq!(
+                check_before_admission(&context, &envelope, Some("remote:vps"), 1_000)
+                    .expect_err("a secret sent to a remote Node")
+                    .reason,
+                BridgeErrorReason::RequestDenied,
+                "{method}"
+            );
+            // The local Node passes; this context has no Node descriptor.
+            assert_eq!(
+                check_before_admission(&context, &envelope, Some("local"), 1_000)
+                    .expect_err("no descriptor")
+                    .reason,
+                BridgeErrorReason::PlatformUnsupported,
+                "{method}"
+            );
+        }
+        let inbox = request_envelope("inbox.list", json!({}));
+        assert_eq!(
+            check_before_admission(&context, &inbox, Some("remote:vps"), 1_000)
+                .expect_err("no descriptor")
+                .reason,
+            BridgeErrorReason::PlatformUnsupported
+        );
+    }
+
+    #[test]
+    fn a_gateway_on_another_host_is_refused_before_any_sheet() {
+        let context = testing::context();
+        let gateway = |base_url: &str| {
+            let envelope = request_envelope(
+                "connection.gateway.create",
+                json!({ "apiKey": "fake-key-4Rt8", "baseUrl": base_url, "commandId": "command_1", "name": "gw" }),
+            );
+            check_before_admission(&context, &envelope, Some("local"), 1_000)
+                .expect_err("refused or no descriptor")
+        };
+        let disguised = crate::node_methods::tests::disguised_remote_url();
+        assert_eq!(disguised.len(), 262);
+        for remote in [disguised.as_str(), "https://gateway.example.com"] {
+            let refusal = gateway(remote);
+            assert_eq!(refusal.reason, BridgeErrorReason::RequestDenied, "{remote}");
+            assert!(refusal.message.contains("maia login gateway"), "{remote}");
+            assert!(!refusal.message.contains("fake-key"), "{remote}");
+        }
+        // A loopback host passes on to the Node; this context has no descriptor.
+        for loopback in ["http://[::1]:8080", "http://127.1.2.3:8080"] {
+            assert_eq!(
+                gateway(loopback).reason,
+                BridgeErrorReason::PlatformUnsupported,
+                "{loopback}"
+            );
+        }
     }
 
     #[test]

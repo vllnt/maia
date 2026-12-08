@@ -14,6 +14,8 @@ import {
   connectionGrantSetPreviewResultSchema,
   type ConnectionListParameters,
   connectionListResultSchema,
+  type ConnectionLoginCompleteParameters,
+  connectionLoginCompleteResultSchema,
   type ConnectionLoginStartParameters,
   connectionLoginStartResultSchema,
   type ConnectionModelsListParameters,
@@ -50,6 +52,7 @@ import {
 import { MaiaClientError } from "../request/index.js";
 
 import type { ConnectionClient } from "./connection.js";
+import { makeHarnessChangeOperations } from "./harness-change.js";
 
 const requireMatch = (matches: boolean): void => {
   if (!matches)
@@ -167,8 +170,17 @@ const parseLoginStart = (
   const result = connectionLoginStartResultSchema.parse(value);
   requireMatch(
     revisedMatches(result, input) &&
-      (input.flow === "browser") === (result.login.authUrl !== undefined),
+      (input.flow !== "device-code") === (result.login.authUrl !== undefined),
   );
+  return result;
+};
+/** A finished sign-in names the same command, account and revision; it carries no code back. */
+const parseLoginComplete = (
+  value: unknown,
+  input: ConnectionLoginCompleteParameters,
+) => {
+  const result = connectionLoginCompleteResultSchema.parse(value);
+  requireMatch(revisedMatches(result, input));
   return result;
 };
 
@@ -328,7 +340,16 @@ const makeConnectionRecordMutations = <TError>(
 });
 const makeConnectionAccessMutations = <TError>(
   request: LocalNodeEffectRequester<TError>,
-): Pick<EffectClient<ConnectionClient, TError>, "startConnectionLogin"> => ({
+): Pick<
+  EffectClient<ConnectionClient, TError>,
+  "completeConnectionLogin" | "startConnectionLogin"
+> => ({
+  completeConnectionLogin: (parameters, options) =>
+    request(
+      { method: "connection.login.complete", parameters },
+      { parse: (value) => parseLoginComplete(value, parameters) },
+      options,
+    ),
   startConnectionLogin: (parameters, options) =>
     request(
       { method: "connection.login.start", parameters },
@@ -532,5 +553,6 @@ export const makeConnectionOperations = <TError>(
     ...makeGatewayOperations<MaiaClientError | TError>(request, verified),
     ...makeSystemOperations<MaiaClientError | TError>(request, verified),
     ...makeUpkeepOperations<MaiaClientError | TError>(request, verified),
+    ...makeHarnessChangeOperations<MaiaClientError | TError>(request, verified),
   };
 };

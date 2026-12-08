@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,

@@ -30,6 +30,9 @@ import {
 import {
   connectionModelDisplayNameEffectSchema,
   connectionModelIdEffectSchema,
+  isEndpointBaseUrl as endpointBaseUrl,
+  isGatewayKeyEnvironment as gatewayKeyEnvironment,
+  isLoopbackGatewayBaseUrl as loopbackGatewayBaseUrl,
   MAX_CONNECTION_MODELS as maximumModels,
   MAX_GATEWAY_BASE_URL_LENGTH as maximumBaseUrlLength,
 } from "./gateway-effect-schema.js";
@@ -41,12 +44,14 @@ import {
   connectionExecutorEffectSchema,
   connectionGatewayCreateParametersEffectSchema,
   connectionListParametersEffectSchema,
+  connectionLoginCompleteParametersEffectSchema,
   connectionLoginStartParametersEffectSchema,
   connectionModelsListParametersEffectSchema,
   connectionShowParametersEffectSchema,
   connectionStateSetParametersEffectSchema,
   connectionUsageEffectSchema,
   connectionUsageShowParametersEffectSchema,
+  isConnectionName as connectionName,
   MAX_CONNECTION_PAGE_SIZE as maximumPageSize,
   MAX_CONNECTION_SESSIONS as maximumSessions,
   MAX_CONNECTION_USAGE_WINDOWS as maximumUsageWindows,
@@ -56,6 +61,7 @@ import {
   connectionCreateResultEffectSchema,
   connectionGatewayCreateResultEffectSchema,
   connectionListResultEffectSchema,
+  connectionLoginCompleteResultEffectSchema,
   connectionLoginStartResultEffectSchema,
   connectionModelsListResultEffectSchema,
   connectionShowResultEffectSchema,
@@ -147,6 +153,18 @@ export const connectionLoginStartResultSchema = makeEffectRuntimeSchema(
 );
 export type ConnectionLoginStartResult = InferRuntimeSchema<
   typeof connectionLoginStartResultSchema
+>;
+export const connectionLoginCompleteParametersSchema = makeEffectRuntimeSchema(
+  connectionLoginCompleteParametersEffectSchema,
+);
+export type ConnectionLoginCompleteParameters = InferRuntimeSchema<
+  typeof connectionLoginCompleteParametersSchema
+>;
+export const connectionLoginCompleteResultSchema = makeEffectRuntimeSchema(
+  connectionLoginCompleteResultEffectSchema,
+);
+export type ConnectionLoginCompleteResult = InferRuntimeSchema<
+  typeof connectionLoginCompleteResultSchema
 >;
 export const connectionCapacitySetResultSchema = makeEffectRuntimeSchema(
   connectionCapacitySetResultEffectSchema,
@@ -418,3 +436,13 @@ export const MAX_EXECUTOR_CONNECTIONS: number = maximumExecutorConnections;
 export const MAX_EXECUTOR_UNAVAILABLE_REASON_LENGTH: number =
   maximumUnavailableReasonLength;
 export const MAX_GATEWAY_BASE_URL_LENGTH: number = maximumBaseUrlLength;
+/** Whether a model endpoint's base URL is one Maia passes on; see `isEndpointBaseUrl` in the gateway schema. */
+export const isEndpointBaseUrl: (value: string) => boolean = endpointBaseUrl;
+/** Whether a gateway base URL is on the Node's own loopback; see `isLoopbackGatewayBaseUrl` in the gateway schema. */
+export const isLoopbackGatewayBaseUrl: (value: string) => boolean =
+  loopbackGatewayBaseUrl;
+/** Whether a name is one a Connection may take: a lower-case letter, then lower-case letters, digits and dashes. */
+export const isConnectionName: (value: unknown) => boolean = connectionName;
+/** Whether a name is a Node variable a gateway's key may live in: `MAIA_GATEWAY_API_KEY` or one with an upper-case suffix. */
+export const isGatewayKeyEnvironment: (value: unknown) => boolean =
+  gatewayKeyEnvironment;

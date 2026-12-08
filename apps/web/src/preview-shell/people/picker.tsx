@@ -12,7 +12,8 @@ import {
   PopoverTrigger,
 } from "@vllnt/ui";
 
-import { useCompact } from "./compact";
+import { useCompact } from "../frame";
+
 import { PrincipalList, type PrincipalListProps } from "./list";
 
 export type PrincipalPickerProps = Omit<PrincipalListProps, "onClose"> & {

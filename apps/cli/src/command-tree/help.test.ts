@@ -39,10 +39,18 @@ import { findNode, treeNodes } from "./tree.js";
  * one batch raise): on main at 42b974f0a (#697), where the page is still
  * 4,665 bytes, the queued #659 (+200) and COE-1b (+161) take it to 5,026;
  * #707, #660, #654 and #704 leave it unchanged. This review sets 5,056
- * (4.9375 KiB), and those pull requests carry no budget change.
+ * (4.9375 KiB), and those pull requests carry no budget change. On
+ * 2026-12-04 the `session pin` leaf takes the `session` page to 5,130
+ * bytes; the budget becomes 5,184 (5.0625 KiB). `session search`
+ * (THREAD-SEARCH) on top of it takes the page to 5,268 bytes; this review
+ * sets 5,312 (5.1875 KiB). `session unarchive` (UNARCHIVE-1) takes it to
+ * 5,418 bytes; the budget becomes 5,440 (5.3125 KiB).
+ * `session browser` (BROWSER-1) takes it to 5,575 bytes; this review
+ * sets 5,632 (5.5 KiB). `session set` (MODEL-3) takes it to 5,704 bytes;
+ * the budget becomes 5,760 (5.625 KiB).
  */
 const ROOT_HELP_BUDGET_BYTES = 3200;
-const NODE_HELP_BUDGET_BYTES = 5056;
+const NODE_HELP_BUDGET_BYTES = 5760;
 /**
  * `maia help --json`: every command, without typed arguments. The Agents and
  * Connection update commands together reach 65,888 bytes; this review sets 68 KiB.
@@ -159,8 +167,46 @@ const NODE_HELP_BUDGET_BYTES = 5056;
  * 30 Nov: +1 KiB for H5 slice 2's pi leaves (tree help 120,153 B).
  * 1 Dec: +1 KiB for H4 slice 2's antigravity leaves (tree help 121,315 B).
  * 1 Dec: +1 KiB for H4 slice 3's grok-cli leaves (tree help 122,445 B).
+ * 2 Dec: +1 KiB for UXF-8-r1's `session defaults` leaf (tree help 123,291 B).
+ * 2 Dec: UXF-11-r1's `node start` leaf fits the same 121 KiB (tree help 123,513 B).
+ * 2 Dec: +2 KiB for DLV-1's four `session turn queue` leaves, above the
+ * +1 KiB per slice of D-460: DLV-1 adds 1,462 B with its summaries and
+ * examples already cut, taking tree help from 123,513 B to 124,975 B, 47 B
+ * past 122 KiB; fitting it would take dropping a leaf.
+ * 4 Dec: +1 KiB for the `connection install` and `connection update` leaves
+ * (tree help 126,147 B).
+ * 4 Dec: +1 KiB for the three `workspace code-host` access, pull request and
+ * issue leaves (PROJECT-GH; tree help 127,847 B).
+ * 5 Dec: +1 KiB for the `session pin` leaf (tree help 128,167 B).
+ * 5 Dec: the `pr unlink` leaf and the address `pr link` takes fit within it
+ * (T3-13; tree help 128,493 B).
+ * 5 Dec: +1 KiB for the `session unarchive` leaf on top of `pr unlink`
+ * (tree help 129,196 B).
+ * 5 Dec: +2 KiB for BROWSER-1's six `session browser` leaves (tree help
+ * 131,607 B).
+ * 5 Dec: +1 KiB for the `session set` leaf (MODEL-3; tree help 132,473 B).
+ * 5 Dec: +1 KiB for the `node pair remove` leaf and the `--name` form of
+ * `node pair redeem` (FED-1; tree help 132,333 B).
+ * 5 Dec: MODEL-3 and FED-1 together fit within it (tree help 132,720 B).
+ * 5 Dec: +1 KiB for the three `project page` read leaves (PROJECT-PAGES
+ * P5; tree help 133,939 B).
+ * 5 Dec: +1 KiB for those leaves on top of MIG-1c and MIG-1d's `migrate`
+ * leaves (tree help 134,867 B).
+ * 5 Dec: +1 KiB for the `source-control` group and its `status` leaf
+ * (SOURCE-CONTROL; tree help 135,342 B).
+ * 6 Dec: +1 KiB for the five `project page` write leaves (KNOWLEDGE K1;
+ * tree help 137,130 B).
+ * 6 Dec: +1 KiB for the `connection login complete` leaf and the pasted-code
+ * start (tree help 137,583 B).
+ * 6 Dec: +2 KiB for the `mcp server` group's three leaves and the
+ * `--tools` and `--mcp` options of `session create` and `agents create`
+ * and `revise`, beside those leaves (CONNECTORS).
+ * 7 Dec: KNOWLEDGE K2's `goal list` leaf and `--in-project` list scope fit
+ * within it beside CONNECTORS (tree help 139,532 B).
+ * 7 Dec: +1 KiB for the `editor` group and its `list` and `open` leaves
+ * (WORKBENCH E1) beside #302 (tree help 140,748 B).
  */
-const TREE_HELP_BUDGET_BYTES = 120 * 1024;
+const TREE_HELP_BUDGET_BYTES = 138 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

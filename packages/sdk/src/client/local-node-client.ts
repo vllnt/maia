@@ -129,6 +129,8 @@ import type {
   SessionStartResult,
   SessionStopParameters,
   SessionStopResult,
+  SessionUsageLimitSetParameters,
+  SessionUsageLimitSetResult,
   SessionWaitParameters,
   SessionWaitResult,
   TerminalCreateParameters,
@@ -143,12 +145,18 @@ import type {
   TerminalShowResult,
   TurnAttachmentPolicyParameters,
   TurnAttachmentPolicyResult,
+  TurnAttachmentReadParameters,
+  TurnAttachmentReadResult,
   TurnCancelParameters,
   TurnCancelResult,
   TurnInterruptParameters,
   TurnInterruptResult,
+  TurnQueueEditParameters,
+  TurnQueueEditResult,
   TurnQueueListParameters,
   TurnQueueListResult,
+  TurnQueuePromoteParameters,
+  TurnQueuePromoteResult,
   TurnSendParameters,
   TurnSendResult,
   TurnShowParameters,
@@ -201,6 +209,7 @@ import type { GoalClient } from "../goal/index.js";
 import type { HoldClient } from "../hold/index.js";
 import type { InboxClient } from "../inbox/index.js";
 import type { InteractionClient } from "../interaction/index.js";
+import type { McpServersClient } from "../mcp-servers/index.js";
 import type { NodeUpdateClient } from "../node-update/index.js";
 import type { PairingClient } from "../pairing/index.js";
 import type { PortLeaseClient } from "../port-lease/index.js";
@@ -208,6 +217,7 @@ import type { PresentationClient } from "../presentation/index.js";
 import type { PrincipalClient } from "../principal/index.js";
 import type { ProjectGuardClient } from "../project-guard/index.js";
 import type { ProjectKnowledgeClient } from "../project-knowledge/index.js";
+import type { ProjectPageClient } from "../project-page/index.js";
 import type { ProjectWorkspaceClient } from "../project-workspace/index.js";
 import type { ProviderPoolClient } from "../provider-pool/index.js";
 import type { ReachClient } from "../reach/index.js";
@@ -224,6 +234,7 @@ import type { SessionMailboxClient } from "../session/index.js";
 import type { SessionResumeRequest } from "../session-supervision/index.js";
 import type { SkillsSyncClient } from "../skills-sync/index.js";
 import type { TeamWorkspaceClient } from "../team-workspace/index.js";
+import type { TriggerClient } from "../trigger/index.js";
 import type {
   VoiceManagedTurnClient,
   VoicePiRelayClient,
@@ -238,11 +249,13 @@ export type LocalNodeClient = ExecutionRelocationClient &
   AgentPermissionClient &
   AgentsClient &
   WebhooksClient &
+  McpServersClient &
   PairingClient &
   PrincipalClient &
   GithubClient &
   BoardClient &
   GoalClient &
+  TriggerClient &
   ReachClient &
   NodeUpdateClient &
   SkillsSyncClient &
@@ -261,6 +274,7 @@ export type LocalNodeClient = ExecutionRelocationClient &
   RunLedgerClient &
   ProjectGuardClient &
   ProjectKnowledgeClient &
+  ProjectPageClient &
   SessionMailboxClient &
   TeamWorkspaceClient &
   VoicePiRelayClient &
@@ -360,6 +374,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: SessionDiffParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<SessionDiffResult>;
+    /** Replaces the text of one turn that still waits in the queue. */
+    readonly editQueuedTurn: (
+      parameters: TurnQueueEditParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnQueueEditResult>;
     readonly getReceipt: (
       parameters: ReceiptGetParameters,
       options: LocalNodeRequestOptions,
@@ -453,6 +472,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: RuntimeProbeParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<RuntimeProbeResult>;
+    /** Delivers one queued turn now, as a send with `delivery: "now"` does. */
+    readonly promoteQueuedTurn: (
+      parameters: TurnQueuePromoteParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnQueuePromoteResult>;
     readonly readExecutionCatalog: (
       parameters: ExecutionCatalogGetParameters,
       options: LocalNodeRequestOptions,
@@ -465,6 +489,11 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalReadParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalReadResult>;
+    /** One file a turn of the Session carried, by the digest of its bytes: its record and its bytes as base64. */
+    readonly readTurnAttachment: (
+      parameters: TurnAttachmentReadParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TurnAttachmentReadResult>;
     readonly reconcileExecutionWorktree: (
       parameters: ExecutionWorktreeReconcileParameters,
       options: LocalNodeRequestOptions,
@@ -530,6 +559,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TurnSendParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TurnSendResult>;
+    readonly setSessionUsageLimit: (
+      parameters: SessionUsageLimitSetParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<SessionUsageLimitSetResult>;
     readonly settleOrchestrationDispatchTerminal: (
       parameters: OrchestrationDispatchSettleTerminalParameters,
       options: LocalNodeRequestOptions,
@@ -599,7 +632,9 @@ export type LocalNodeClient = ExecutionRelocationClient &
       options: LocalNodeRequestOptions,
     ) => Promise<SessionStartResult>;
     readonly status: (
-      options: LocalNodeRequestOptions,
+      options: LocalNodeRequestOptions & {
+        readonly hostHealth?: "pressure" | true;
+      },
     ) => Promise<LocalNodeStatusResult>;
     readonly statusAntigravityIntegration: (
       parameters: IntegrationStatusAntigravityParameters,

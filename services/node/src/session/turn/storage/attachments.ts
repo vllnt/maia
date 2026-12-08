@@ -140,3 +140,39 @@ export const readTurnAttachmentContent = (
     )
     .all(turnId)
     .map((row) => decodeContentRow(row));
+
+const storedFileSchema = Schema.Struct({
+  byteLength: Schema.Number,
+  content: Schema.Uint8Array,
+  mediaType: Schema.Literals(TURN_ATTACHMENT_MEDIA_TYPES),
+  name: Schema.String,
+  sha256: Schema.String,
+});
+const decodeStoredFile = Schema.decodeUnknownSync(storedFileSchema);
+
+/**
+ * A file a turn of the Session carried, found by the digest of its bytes:
+ * the record one turn of it shows, and the bytes. A digest no turn of this
+ * Session carried is not found, whatever another Session holds.
+ */
+export const readSessionAttachment = (
+  database: DatabaseSync,
+  sessionId: string,
+  sha256: string,
+): PreparedTurnAttachment => {
+  const row = database
+    .prepare(
+      `SELECT name, media_type AS mediaType, byte_length AS byteLength, sha256,
+         content
+       FROM session_turn_attachments WHERE session_id = ? AND sha256 = ?
+       ORDER BY turn_id, ordinal LIMIT 1`,
+    )
+    .get(sessionId, sha256);
+  if (row === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "No turn of this Session carried a file with that digest.",
+    );
+  const { content, ...record } = decodeStoredFile(row);
+  return { content, record: turnAttachmentSchema.parse(record) };
+};

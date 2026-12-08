@@ -127,10 +127,9 @@ const startNode = async (
     {
       env: {
         ...process.env,
-        ...builtNodeHomeEnvironment(join(root, "maia-home")),
+        ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
         ...options.environment,
         ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-        ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
         ["MAIA_TEST_MODE"]: "1",
       },
       stdio: ["ignore", "pipe", "pipe"],
@@ -179,7 +178,7 @@ const runCli = (node: RunningNode, arguments_: readonly string[]) => {
     encoding: "utf8",
     env: {
       ...process.env,
-      ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+      ["MAIA_HOME"]: join(node.root, "maia-home"),
       ["MAIA_TEST_MODE"]: "1",
     },
     maxBuffer: PROCESS_MAX_OUTPUT_BYTES,

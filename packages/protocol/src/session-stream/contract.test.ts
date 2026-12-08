@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
-import { NODE_API_SCHEMA_VERSION } from "../local-node/index.js";
+import {
+  MAX_NODE_API_OBSERVATION_FRAME_BYTES,
+  NODE_API_SCHEMA_VERSION,
+} from "../local-node/index.js";
 
 import {
   MAX_SESSION_ATTACH_BATCH_RECORDS,
+  MAX_SESSION_HTML_FILE_BYTES,
   MAX_SESSION_ITEM_DIFF_BYTES,
+  MAX_SESSION_ITEM_HTML_BYTES,
+  MAX_SESSION_ITEM_PATH_BYTES,
   MAX_SESSION_ITEM_TEXT_BYTES,
   MAX_SESSION_OPEN_ITEMS,
   SESSION_ITEM_KINDS,
@@ -23,6 +29,12 @@ const record = {
   sequence: 7,
   sessionId: "session_live",
   turnId: "turn_01",
+} as const;
+
+const htmlFile = {
+  byteLength: 13,
+  digest: `sha256:${"a".repeat(64)}`,
+  path: "reports/index.html",
 } as const;
 
 const items = [
@@ -54,6 +66,17 @@ const items = [
     outputTokens: 2,
     reasoningOutputTokens: 0,
     totalTokens: 12,
+  },
+  { html: "<p>inline</p>", kind: "html" },
+  { file: { ...htmlFile, byteLength: 0 }, html: "", kind: "html" },
+  { file: htmlFile, html: "<p>a file</p>", kind: "html" },
+  {
+    file: {
+      byteLength: MAX_SESSION_HTML_FILE_BYTES,
+      digest: `sha256:${"0".repeat(64)}`,
+      path: "large.html",
+    },
+    kind: "html",
   },
 ] as const;
 
@@ -117,6 +140,51 @@ describe("Session item vocabulary", () => {
     expect(
       invalid.map((value) => sessionItemSchema.safeParse(value).success),
     ).toEqual(invalid.map(() => false));
+  });
+
+  it("refuses an html item without a page, over its bounds or outside the worktree", () => {
+    const invalid = [
+      { kind: "html" },
+      { html: "é".repeat(MAX_SESSION_ITEM_HTML_BYTES / 2 + 1), kind: "html" },
+      { html: "<p>x</p>", kind: "html", truncated: true },
+      { file: { ...htmlFile, content: "<p>x</p>" }, kind: "html" },
+      {
+        file: { ...htmlFile, byteLength: MAX_SESSION_HTML_FILE_BYTES + 1 },
+        kind: "html",
+      },
+      { file: { ...htmlFile, byteLength: -1 }, kind: "html" },
+      { file: { ...htmlFile, byteLength: 1.5 }, kind: "html" },
+      { file: { ...htmlFile, digest: "a".repeat(64) }, kind: "html" },
+      {
+        file: { ...htmlFile, digest: `sha256:${"A".repeat(64)}` },
+        kind: "html",
+      },
+      ...[
+        "",
+        "/srv/worktree/index.html",
+        "../index.html",
+        "reports/../../index.html",
+        "./index.html",
+        "reports//index.html",
+        "reports\\index.html",
+        "reports/index.html\0",
+        `${"a".repeat(MAX_SESSION_ITEM_PATH_BYTES)}.html`,
+      ].map((path) => ({ file: { ...htmlFile, path }, kind: "html" })),
+    ];
+    expect(
+      invalid.map((value) => sessionItemSchema.safeParse(value).success),
+    ).toEqual(invalid.map(() => false));
+  });
+
+  it("keeps an html item's text within one attach frame at JSON's worst escaping, six bytes a character", () => {
+    const html = String.fromCodePoint(1).repeat(MAX_SESSION_ITEM_HTML_BYTES);
+    expect(sessionItemSchema.parse({ html, kind: "html" })).toEqual({
+      html,
+      kind: "html",
+    });
+    expect(JSON.stringify(html).length).toBeLessThan(
+      MAX_NODE_API_OBSERVATION_FRAME_BYTES - 4096,
+    );
   });
 });
 

@@ -13,6 +13,7 @@ import {
   inputKindOf,
   markOf,
   reasonOf,
+  recoveryOf,
   relativeAge,
   type SessionEntry,
   statusOf,
@@ -48,6 +49,9 @@ export const viewStatusOf = (entry: SessionEntry): ViewStatus => {
   }
 };
 
+/** What a Session the Node relaunches after a restart, a crash or an update says. */
+export const RECOVERING = "Recovering";
+
 const WORKING_LINES: Readonly<Record<string, string>> = {
   compacting: "Compacting context",
   ["rate_limited"]: PAUSED_REASON,
@@ -60,7 +64,9 @@ export const statusLineOf = (entry: SessionEntry): string => {
   if (reason !== undefined) return reason;
   switch (viewStatusOf(entry)) {
     case "running":
-      return WORKING_LINES[statusOf(entry.session)] ?? "Working";
+      return recoveryOf(entry.session) === "recovering"
+        ? RECOVERING
+        : (WORKING_LINES[statusOf(entry.session)] ?? "Working");
     case "done":
       return "";
     case "failed":
@@ -124,6 +130,37 @@ const detailOf = (entry: SessionEntry) => {
   return detail === undefined ? {} : { detail };
 };
 
+/** The glyph of the Session's executor, and its id when the record names one. */
+const executorOf = ({
+  executor,
+}: SessionEntry["session"]): Pick<SessionRow, "executor" | "executorId"> => ({
+  executor: glyphOf(executor?.kind),
+  ...(executor === undefined ? {} : { executorId: executor.kind }),
+});
+
+/** A person's marks on the Session, as a spread: archived, pinned. */
+const marksOf = ({
+  archivedAt,
+  pinnedAt,
+}: SessionEntry["session"]): Pick<SessionRow, "archived" | "pinned"> => ({
+  ...(archivedAt === undefined ? {} : { archived: true }),
+  ...(pinnedAt === undefined ? {} : { pinned: true }),
+});
+
+const usageLimitOf = (
+  limit: SessionEntry["session"]["usageLimit"],
+): Pick<SessionRow, "usageLimit"> =>
+  limit === undefined
+    ? {}
+    : {
+        usageLimit: {
+          canResume: limit.replayable,
+          ...(limit.resetAt === undefined ? {} : { resetAt: limit.resetAt }),
+          snoozed: limit.snoozed,
+          turnId: limit.turnId,
+        },
+      };
+
 /**
  * One listed Session as a row of the rail and the Sessions panel. `result`
  * is the first line of its latest completed turn, for a done or idle row,
@@ -135,20 +172,19 @@ export const sessionRowOf = (
   now: number,
   result = "",
 ): SessionRow => {
-  const { session } = entry;
+  const { goal, session } = entry;
   const status = viewStatusOf(entry);
   const question = status === "needs-you" ? session.prompt?.summary : undefined;
   const waitsFor = waitOf(entry);
   return {
     age: relativeAge(session.updatedAt, now),
+    ...marksOf(session),
     ...(session.worktree === undefined
       ? {}
       : { branch: session.worktree.branch }),
     ...detailOf(entry),
-    executor: glyphOf(session.executor?.kind),
-    ...(session.executor === undefined
-      ? {}
-      : { executorId: session.executor.kind }),
+    ...executorOf(session),
+    ...(goal === undefined ? {} : { goal }),
     id: session.id,
     ...(question === undefined ? {} : { question }),
     result: showsLatestAnswer(status) ? result : "",
@@ -156,7 +192,28 @@ export const sessionRowOf = (
     statusLine: statusLineOf(entry),
     title: titleOf(entry),
     updatedAt: session.updatedAt,
+    ...usageLimitOf(session.usageLimit),
     ...(waitsFor === undefined ? {} : { waitsFor }),
     when: whenText(session.updatedAt, now),
   };
+};
+
+/** The count of each parent's child Sessions that work now, by the parent's id. */
+export const runningChildrenOf = (
+  entries: readonly SessionEntry[],
+): ReadonlyMap<string, number> =>
+  entries.reduce((counts, entry) => {
+    const parent = entry.session.parentSessionId;
+    return parent === undefined || viewStatusOf(entry) !== "running"
+      ? counts
+      : new Map(counts).set(parent, (counts.get(parent) ?? 0) + 1);
+  }, new Map<string, number>());
+
+/** The row with the count of its children that work now, when any does. */
+export const withRunningChildren = (
+  row: SessionRow,
+  counts: ReadonlyMap<string, number>,
+): SessionRow => {
+  const runningChildren = counts.get(row.id);
+  return runningChildren === undefined ? row : { ...row, runningChildren };
 };

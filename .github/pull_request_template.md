@@ -4,8 +4,13 @@ This description becomes the squash commit message:
 - Hard-wrap prose at 72 columns.
 - Use lists, not tables.
 - Start with one short paragraph: what changes and why.
-- If a check asks for a Growth-Accepted or Metrics-Accepted line, copy
-  it as a whole line into the last paragraph, with nothing after it.
+- To accept a metric change, end this description with its
+  Metrics-Accepted line, then rerun the failed Metrics job. Growth over
+  budget also needs a Growth-Accepted commit trailer to pass pre-push.
+- If a commit carries a Growth-Accepted or Metrics-Accepted line, end
+  this description with the paragraph that
+  `node scripts/quality/description-trailers.mjs --print --base origin/main`
+  prints, with nothing after it.
 Delete this comment and every section that does not apply.
 -->
 
@@ -23,7 +28,6 @@ Delete this comment and every section that does not apply.
 - [ ] Conventional Commits, one atomic change, no secrets.
 - [ ] Tests at the lowest useful boundary.
 - [ ] Pages in `docs/` updated when user-facing text changes.
-- [ ] `ROADMAP.md` updated when a slice's status changes.
 
 ### Not observed
 

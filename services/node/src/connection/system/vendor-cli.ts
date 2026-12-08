@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 
-import type { ConnectionExecutor, DetectedExecutor } from "@maiaos/protocol";
+import type {
+  ConnectionDetectResult,
+  ConnectionExecutor,
+  DetectedExecutor,
+} from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import {
   Duration,
@@ -24,6 +28,7 @@ import {
   SENTINEL_SKILL_NAME,
   type WorkerPromptCheck,
 } from "./codex-prompt.js";
+import { readCliConfigFile } from "./config-file.js";
 import {
   type EndpointReading,
   parseClaudeStatus,
@@ -61,14 +66,20 @@ export type VendorCliService = {
    * by file identity, so the service reads an unchanged binary once. None when
    * it cannot read the file.
    */
+  /** The maia a Session runs; never fails, like `detect`. */
+  readonly sessionCli: () => Effect.Effect<SessionCli>;
   readonly sha256: (path: string) => Effect.Effect<Option.Option<string>>;
 };
+
+export type SessionCli = NonNullable<ConnectionDetectResult["sessionCli"]>;
 
 export type VendorCliInput = {
   /** The `-c` overrides every Codex worker launches with to cut its prompt (D-105). */
   readonly codexWorkerPromptArguments: readonly string[];
   /** The Node's own environment; the CLI gets `HOME`, `LANG`, `LC_ALL`, `PATH` and `USER` from it. */
   readonly environment: Readonly<Record<string, string | undefined>>;
+  /** The Node's own version, which the maia a Session runs must print. */
+  readonly maiaVersion: string;
   /** Searched after the home ones; the default is where system package managers put the CLIs. */
   readonly systemDirectories?: readonly string[];
   /** Per command; the default keeps a whole detect under the Node API deadline. */
@@ -83,7 +94,6 @@ export type VendorCliInput = {
 const INHERITED_KEYS = ["HOME", "LANG", "LC_ALL", "PATH", "USER"] as const;
 const DEFAULT_TIMEOUT = Duration.seconds(3);
 const MAX_OUTPUT_BYTES = 64 * 1024;
-const MAX_CONFIG_BYTES = 1024 * 1024;
 /** One digest per installed binary path; eight cover renames. */
 const MAX_DIGESTS = 8;
 
@@ -287,18 +297,13 @@ const readEndpoint = (
   return context.fileSystem.exists(path).pipe(
     Effect.flatMap((exists) =>
       exists
-        ? context.fileSystem
-            .stat(path)
-            .pipe(
-              Effect.flatMap((info) =>
-                info.type === "File" && Number(info.size) <= MAX_CONFIG_BYTES
-                  ? Effect.map(
-                      context.fileSystem.readFileString(path),
-                      vendor.readEndpoint,
-                    )
-                  : Effect.succeed(UNREADABLE),
-              ),
-            )
+        ? Effect.map(
+            readCliConfigFile(path),
+            Option.match({
+              onNone: () => UNREADABLE,
+              onSome: vendor.readEndpoint,
+            }),
+          )
         : Effect.succeed(NO_ENDPOINT),
     ),
     Effect.orElseSucceed(() => UNREADABLE),
@@ -455,7 +460,41 @@ const detectWith = (context: Context) =>
     });
   });
 
-const inheritedEnvironment = (
+/** What `maia --version` at `path` says against the Node's own version. */
+const sessionCliState = (
+  path: string,
+  nodeVersion: string,
+  result: Option.Option<Run>,
+): SessionCli => {
+  if (Option.isNone(result) || result.value.exitCode !== 0)
+    return { path, state: "broken" };
+  const version = parseVersion(result.value.stdout);
+  if (version === nodeVersion) return { path, state: "ok" };
+  return {
+    nodeVersion,
+    path,
+    state: "mismatched",
+    ...(version === undefined ? {} : { version }),
+  };
+};
+
+/**
+ * The first maia on the Node's PATH, the one a Session's shell runs, and
+ * whether `maia --version` with a Session's variables succeeds and prints
+ * the Node's own version.
+ */
+const sessionCliWith = (context: Context, nodeVersion: string) =>
+  Effect.fn("VendorCli.sessionCli")(function* () {
+    const found = yield* onNodePath(context, "maia");
+    if (Option.isNone(found)) return { state: "missing" } satisfies SessionCli;
+    return sessionCliState(
+      found.value,
+      nodeVersion,
+      yield* run(context, found.value, ["--version"]),
+    );
+  });
+
+export const inheritedEnvironment = (
   environment: VendorCliInput["environment"],
 ): Readonly<Record<string, string>> =>
   Object.fromEntries(
@@ -523,10 +562,12 @@ export const makeVendorCliService = (
     };
     const readers = yield* Semaphore.make(2);
     const detect = detectWith(context);
+    const sessionCli = sessionCliWith(context, input.maiaVersion);
     const cache = yield* Ref.make<ReadonlyMap<string, CachedDigest>>(new Map());
     return {
       detect: (executor, options) =>
         readers.withPermits(1)(detect(executor, options)),
+      sessionCli: () => readers.withPermits(1)(sessionCli()),
       sha256: sha256With(context, cache),
     };
   });

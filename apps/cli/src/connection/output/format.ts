@@ -1,15 +1,17 @@
-import type {
-  Connection,
-  ConnectionCapacitySetResult,
-  ConnectionCreateResult,
-  ConnectionGatewayCreateResult,
-  ConnectionListResult,
-  ConnectionLoginStartResult,
-  ConnectionModelsListResult,
-  ConnectionShowResult,
-  ConnectionStateSetResult,
-  ConnectionUsage,
-  ConnectionUsageShowResult,
+import {
+  type Connection,
+  type ConnectionCapacitySetResult,
+  type ConnectionCreateResult,
+  type ConnectionGatewayCreateResult,
+  type ConnectionListResult,
+  type ConnectionLoginCompleteResult,
+  type ConnectionLoginStartResult,
+  type ConnectionModelsListResult,
+  type ConnectionShowResult,
+  type ConnectionStateSetResult,
+  type ConnectionUsage,
+  type ConnectionUsageShowResult,
+  EXECUTOR_IDS,
 } from "@maiaos/sdk";
 
 import { formatRows, withNextPage } from "../../command-line/emit/index.js";
@@ -19,6 +21,7 @@ export type ConnectionResult =
   | ConnectionCreateResult
   | ConnectionGatewayCreateResult
   | ConnectionListResult
+  | ConnectionLoginCompleteResult
   | ConnectionLoginStartResult
   | ConnectionModelsListResult
   | ConnectionShowResult
@@ -41,6 +44,7 @@ type RedactedConnectionResult =
   | RedactedSingle<ConnectionCapacitySetResult>
   | RedactedSingle<ConnectionCreateResult>
   | RedactedSingle<ConnectionGatewayCreateResult>
+  | RedactedSingle<ConnectionLoginCompleteResult>
   | RedactedSingle<ConnectionLoginStartResult>
   | RedactedSingle<ConnectionShowResult>
   | RedactedSingle<ConnectionStateSetResult>
@@ -118,13 +122,25 @@ export const describeConnection = (connection: RedactedConnection): string => {
     connection.gateway === undefined
       ? ""
       : ` gateway=${connection.gateway.baseUrl}${connection.gateway.keyEnv === undefined ? "" : ` key=env:${connection.gateway.keyEnv}`}`;
-  return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${gateway}${limited}${usage}`;
+  const endpoint =
+    connection.endpoint === undefined
+      ? ""
+      : ` endpoint=${connection.endpoint.host} key=${connection.endpoint.credential}`;
+  return `${connection.connectionId} ${connection.name} ${connection.executor} ${connection.state} sessions<=${String(connection.maxConcurrentSessions)} revision=${connection.revision} root=${connection.configRoot.kind}${endpoint}${gateway}${limited}${usage}`;
 };
 
-const describeLogin = (login: ConnectionLoginStartResult["login"]): string =>
-  login.authUrl === undefined
-    ? `Open ${login.verificationUrl ?? ""} and enter ${login.userCode ?? ""} before ${login.expiresAt}.`
-    : `Open ${login.authUrl} before ${login.expiresAt}.`;
+/** What the person opens, and for Claude Code's pasted code, the command that takes the code the page shows. */
+const describeLogin = (
+  login: ConnectionLoginStartResult["login"],
+  connection: RedactedConnection,
+): string => {
+  if (login.authUrl === undefined)
+    return `Open ${login.verificationUrl ?? ""} and enter ${login.userCode ?? ""} before ${login.expiresAt}.`;
+  const open = `Open ${login.authUrl} before ${login.expiresAt}.`;
+  return connection.executor === EXECUTOR_IDS.claudeCode
+    ? `${open}\nThen run this and paste the code the page shows at its hidden prompt:\n  maia connection login complete ${connection.connectionId} --login ${login.loginId} --expected-revision ${connection.revision} --code-stdin`
+    : open;
+};
 
 /** One model id per line, then what the bounded read left out. */
 const describeModels = (result: ConnectionModelsListResult): string => {
@@ -134,7 +150,7 @@ const describeModels = (result: ConnectionModelsListResult): string => {
       : `${model.id}  ${model.displayName}`,
   );
   const notes = [
-    ...(result.truncated ? ["the gateway listed more models"] : []),
+    ...(result.truncated ? ["the list has more models"] : []),
     ...(result.omitted > 0
       ? [`${String(result.omitted)} entries without a usable id`]
       : []),
@@ -146,7 +162,9 @@ const describeModels = (result: ConnectionModelsListResult): string => {
 };
 
 const prefixFor = (method: RedactedConnectionResult["method"]): string => {
-  return method === "connection.login" ? "Signed in: " : "";
+  return method === "connection.login" || method === "connection.login.complete"
+    ? "Signed in: "
+    : "";
 };
 
 /** A table of accounts, then where the next page starts. */
@@ -184,7 +202,11 @@ export const formatConnectionResult = ({
   const prefix = prefixFor(result.method);
   const login =
     result.method === "connection.login.start"
-      ? `\n${describeLogin(result.login)}`
+      ? `\n${describeLogin(result.login, result.connection)}`
       : "";
-  return `${prefix}${describeConnection(result.connection)}${login}\n`;
+  const receipt =
+    result.method === "connection.login.complete"
+      ? `\nReceipt ${result.receipt.receiptId}.`
+      : "";
+  return `${prefix}${describeConnection(result.connection)}${login}${receipt}\n`;
 };

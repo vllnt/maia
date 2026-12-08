@@ -1,10 +1,13 @@
-import { mkdtemp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Deferred, Effect, Stream } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 
+import {
+  makeTemporaryDirectory,
+  type TemporaryDirectory,
+} from "../../../../../scripts/lib/temporary-directory.mjs";
 import { builtNodeHomeEnvironment } from "../../testing/built-node-environment.js";
 
 const NODE_BIN = fileURLToPath(
@@ -13,19 +16,18 @@ const NODE_BIN = fileURLToPath(
 
 export const BRIDGE_TEST_PROFILE = "bridge-test";
 
-/** A short root: the Node's Unix socket path must stay under 100 bytes. */
-export const makeNodeRoot = (): Promise<string> =>
-  mkdtemp(join("/tmp", "maia-bridge-"));
-
-export const removeNodeRoot = (root: string): Promise<void> =>
-  rm(root, { force: true, recursive: true });
+/**
+ * A short root: the Node's Unix socket path must stay under 100 bytes. Its
+ * `remove`, exit, SIGINT and SIGTERM remove it.
+ */
+export const makeNodeRoot = (): TemporaryDirectory =>
+  makeTemporaryDirectory(join("/tmp", "maia-bridge-"));
 
 /** The built Node's test mode, confined to `root` (HOME, runtime and state). */
 export const nodeTestEnvironment = (root: string) => ({
-  ...builtNodeHomeEnvironment(join(root, "maia-home")),
+  ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
   ["HOME"]: root,
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["PATH"]: `${dirname(process.execPath)}:/usr/bin:/bin`,
   ["TMPDIR"]: root,

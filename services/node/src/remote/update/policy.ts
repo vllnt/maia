@@ -2,7 +2,7 @@ import { dirname, join } from "node:path";
 
 import { Effect, FileSystem, Schema } from "effect";
 
-import { RemoteInstallError } from "../install/index.js";
+import { RemoteInstallError, UPDATER_FILES } from "../install/index.js";
 
 import { writePrivateFile } from "./state.js";
 
@@ -35,9 +35,9 @@ const UNREADABLE: PolicyReading = { policy: "manual", unreadable: true };
 
 const decodePolicy = Schema.decodeUnknownEffect(updatePolicySchema);
 
-/** Beside the update state, in the state home, as the pause flag sits beside it. */
+/** Beside the update state, in the profile's updater folder, as the pause flag sits beside it. */
 export const policyPathOf = (stateFile: string): string =>
-  join(dirname(stateFile), "update-policy");
+  join(dirname(stateFile), UPDATER_FILES.policy);
 
 /**
  * The policy in the file, `automatic` when there is no file. A file that

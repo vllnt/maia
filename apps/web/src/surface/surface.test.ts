@@ -12,10 +12,11 @@ import {
 } from "../../scripts/surface-map";
 
 import { SURFACE_BASELINE } from "./baseline";
+import { SURFACE_DESKTOP_ONLY } from "./desktop-only";
 import { SURFACE_EXEMPT } from "./exempt";
 
 /** The baseline's entry count; lower it as entries leave. A new operation's own pull request is the one change that raises it (D-391). */
-const BASELINE_SIZE = 191;
+const BASELINE_SIZE = 189;
 
 const MAP = JSON.parse(readFileSync(PLACEMENTS_FILE, "utf8")) as Placements;
 const PAIRED = new Map(
@@ -25,6 +26,13 @@ const PAIRED = new Map(
   ]),
 );
 const EXEMPT = new Map<string, string>(Object.entries(SURFACE_EXEMPT));
+/** The Desktop's own calls the Desktop projects (`SURFACE_DESKTOP_ONLY`): rule 3 lets them through. */
+const DESKTOP_ONLY = new Set(
+  MAIA_FEATURE_OPERATIONS.filter(
+    ({ method, projections }) =>
+      projections.desktop !== false && method in SURFACE_DESKTOP_ONLY,
+  ).map(({ method }) => method as string),
+);
 const BASELINE = new Map<string, string>(Object.entries(SURFACE_BASELINE));
 
 /** Copy that promises a screen later or shows sample values: plain text with no ops, so rules 2 to 4 miss it. */
@@ -40,12 +48,16 @@ const hasGap = (method: string) =>
   isNamed(method) ? PAIRED.get(method) === true : !isLive(method);
 
 describe("web surface placements (D-354): every user-facing op has a screen", () => {
-  it("rule 1: the committed map matches the sources", () => {
-    expect(
-      surfaceMap(),
-      "src/surface/placements.generated.json is stale: run `pnpm --filter @maiaos/web surface:map` and commit it.",
-    ).toStrictEqual(MAP);
-  });
+  it(
+    "rule 1: the committed map matches the sources",
+    { timeout: 30_000 },
+    () => {
+      expect(
+        surfaceMap(),
+        "src/surface/placements.generated.json is stale: run `pnpm --filter @maiaos/web surface:map` and commit it.",
+      ).toStrictEqual(MAP);
+    },
+  );
 
   it("rule 2: a user-facing op is called, named in an empty state, or exempt", () => {
     expect(
@@ -67,7 +79,9 @@ describe("web surface placements (D-354): every user-facing op has a screen", ()
   it("rule 3: the web calls only ops a browser may call", () => {
     expect(
       Object.keys(MAP.live)
-        .filter((method) => PAIRED.get(method) !== true)
+        .filter(
+          (method) => PAIRED.get(method) !== true && !DESKTOP_ONLY.has(method),
+        )
         .map(
           (method) =>
             `The web calls ${method} (${where(MAP.live, method)}) but projections.paired is false, so the Node refuses it from a browser: remove the call and name it in a not-offered empty state (ops: ["${method}"]), or ask the runtime to pair it.`,

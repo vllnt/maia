@@ -7,6 +7,7 @@ import type { RoutinePrincipal } from "../routine/runner/index.js";
 import { seedTestAgent } from "../testing/agent.js";
 
 import type { RoutineScheduledRequest } from "./routine-request.js";
+import { stoppedChild } from "./testing/orchestrator.js";
 import {
   registerOtherWorkspace,
   sessionPrincipalFixture,
@@ -211,6 +212,47 @@ describe("routine scheduler requests", () => {
         expect(node.actors("fire_a.resume")).toEqual([automationActor]);
       }),
     ),
+  );
+
+  it.effect(
+    "delivers a routine turn to a stopped local orchestrator child",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const { child, stopped } = yield* stoppedChild(fixture);
+        const principal = {
+          projectId: fixture.projectId,
+          routineId,
+          sessionId: child.id,
+        };
+        const resumed = yield* fixture.asRoutine(principal, {
+          method: "session.resume",
+          parameters: {
+            commandId: "fire_child.resume",
+            expectedRevision: stopped.revision,
+            sessionId: child.id,
+          },
+        });
+        expect(resumed.method).toBe("session.resume");
+        const { session } = yield* fixture.database.showSession(child.id);
+        expect(session.state).toBe("running");
+        expect(
+          yield* fixture.asRoutine(principal, {
+            method: "turn.send",
+            parameters: {
+              commandId: "fire_child.send",
+              expectedRevision: session.revision,
+              input: { text: "Check the build.", type: "text" },
+              sessionId: child.id,
+            },
+          }),
+        ).toMatchObject({
+          method: "turn.send",
+          receipt: {
+            actorId: automationActor,
+          },
+        });
+      }).pipe(Effect.scoped),
   );
 
   it.effect(

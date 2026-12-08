@@ -1,7 +1,14 @@
 export {
+  failureOfGraphql,
+  GhReadFailure,
+  type GhReadReason,
+  type GhVariables,
   GithubHostClient,
   githubHostClientLayer,
   type GithubHostInput,
   type GithubHostReader,
   makeGithubHostClient,
 } from "./gh-cli.js";
+export { listSourceControlRepositories } from "./repositories.js";
+export { readSourceControlStatus } from "./source-control.js";
+export { githubProvider, type SupportedProvider } from "./status.js";

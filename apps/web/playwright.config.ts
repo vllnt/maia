@@ -19,15 +19,17 @@ const MOBILE_SKIP = [
 
 /**
  * What the tablet projects skip: what the phone width skips, the latency
- * spec, whose reads do not change with the width, and the launcher, which
- * takes the desktop path at tablet widths. Desktop and the phone width run
- * the latency spec and the launcher, since the mobile shell hosts every
- * flow (D-381).
+ * spec, whose reads do not change with the width, the launcher, which
+ * takes the desktop path at tablet widths, and the Node switch, whose rail
+ * field reads the same between the two. Desktop and the phone width run
+ * them, since the mobile shell hosts every flow (D-381).
  */
 const TABLETS_SKIP = [
   ...MOBILE_SKIP,
   "shell/latency.spec.ts",
   "shell/launcher.spec.ts",
+  "shell/nodes.spec.ts",
+  "shell/session-search.spec.ts",
 ];
 
 /**
@@ -85,6 +87,17 @@ export default defineConfig({
         viewport: { height: 844, width: 390 },
       },
     },
+    // WebKit, the iOS shell's engine, at the phone's size with an iPhone's
+    // user agent and touch. Its scroll anchoring stands in for iOS 26, which
+    // has none, once the scroll spec turns it off.
+    {
+      name: "mobile-webkit",
+      testMatch: "shell/scroll-anchor.spec.ts",
+      use: {
+        ...devices["iPhone 13"],
+        viewport: { height: 844, width: 390 },
+      },
+    },
   ],
   // The JSON report feeds `pnpm --filter @maiaos/web flows:report` (e2e/flows.ts).
   reporter: [
@@ -93,7 +106,8 @@ export default defineConfig({
   ],
   testDir: "./e2e",
   // The export's specs need its static host: `playwright.export.config.ts` runs them.
-  testIgnore: "export/**",
+  // The primitives' journeys use no browser: `playwright.primitives.config.ts` runs them.
+  testIgnore: ["export/**", "primitives/**"],
   // The specs: `e2e/flows.test.ts` is a vitest check over them, not a spec.
   testMatch: "**/*.spec.ts",
   timeout: 60_000,

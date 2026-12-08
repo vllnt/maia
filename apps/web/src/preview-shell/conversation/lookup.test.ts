@@ -4,7 +4,12 @@ import { describe, expect, it } from "vitest";
 
 import { DEFAULT_AGENT_NAME, PREVIEW_DATA } from "../testing/workspace";
 
-import { type ConversationRef, MANAGER_LINE, subjectOf } from "./lookup";
+import {
+  type ConversationRef,
+  conversationSessionOf,
+  MANAGER_LINE,
+  subjectOf,
+} from "./lookup";
 
 import type { AgentRow, PreviewData } from "..";
 
@@ -15,6 +20,46 @@ const AGENTS = [PREVIEW_DATA.assistant, ...(PREVIEW_DATA.agents ?? [])].flatMap(
 const CHILDREN = (PREVIEW_DATA.conversations.pantry ?? []).flatMap((message) =>
   message.kind === "child-session" ? [message.session.id] : [],
 );
+
+describe("conversationSessionOf", () => {
+  it("names the Session each chat shows: its own, an Agent's home, a Project's manager", () => {
+    const data: PreviewData = {
+      ...PREVIEW_DATA,
+      projects: PREVIEW_DATA.projects.map((project) =>
+        project.id === "pantry"
+          ? { ...project, managerSessionId: "session_manager" }
+          : project,
+      ),
+    };
+    expect(
+      conversationSessionOf(data, { kind: "session", sessionId: "session_a" }),
+    ).toBe("session_a");
+    expect(
+      conversationSessionOf(data, { agentId: "agent-release", kind: "agent" }),
+    ).toBe("agent-release-home");
+    expect(
+      conversationSessionOf(data, { kind: "project", projectId: "pantry" }),
+    ).toBe("session_manager");
+  });
+
+  it("names none before a chat's first message starts its Session, nor for a new Session", () => {
+    expect(
+      conversationSessionOf(PREVIEW_DATA, {
+        kind: "project",
+        projectId: "ledger",
+      }),
+    ).toBeUndefined();
+    expect(
+      conversationSessionOf(PREVIEW_DATA, { kind: "new", projectId: "pantry" }),
+    ).toBeUndefined();
+    expect(
+      conversationSessionOf(PREVIEW_DATA, {
+        agentId: "agent-none",
+        kind: "agent",
+      }),
+    ).toBeUndefined();
+  });
+});
 
 describe("subjectOf a Project", () => {
   it("reads the manager conversation, its picker and its mark", () => {
@@ -62,6 +107,7 @@ describe("subjectOf a Project", () => {
         id: "pantry-sync",
         line: "Asked you a question",
         title: "Fix the sync retry on slow networks",
+        tone: "needs-you",
       },
     ]);
   });
@@ -142,6 +188,16 @@ describe("subjectOf a new Session", () => {
   });
 });
 
+/** An open request for a secret from one Session. */
+const secretAsked = (id: string, sessionId: string, secretName: string) => ({
+  at: "2026-12-05T12:00:00.000Z",
+  id,
+  kind: "secret_request" as const,
+  revision: "1",
+  secretName,
+  sessionId,
+});
+
 describe("subjectOf a Session", () => {
   it("names the Session as the message target and carries its turn", () => {
     const subject = subjectOf(PREVIEW_DATA, {
@@ -157,6 +213,20 @@ describe("subjectOf a Session", () => {
     });
     expect(subject?.turn.kind).toBe("question");
     expect(subject?.messages.length).toBeGreaterThan(0);
+  });
+
+  it("names the secrets it asked for that wait on the person, and none of another Session's", () => {
+    const data: PreviewData = {
+      ...PREVIEW_DATA,
+      inbox: [
+        secretAsked("inbox_a", "pantry-sync", "API_TOKEN"),
+        secretAsked("inbox_b", "harbor-token", "DEPLOY_KEY"),
+      ],
+    };
+    const of = (sessionId: string) =>
+      subjectOf(data, { kind: "session", sessionId })?.secretNames;
+    expect(of("pantry-sync")).toStrictEqual(["API_TOKEN"]);
+    expect(of("pantry-store-text")).toBeUndefined();
   });
 
   it("gives the waiting question two options and a recommended one", () => {

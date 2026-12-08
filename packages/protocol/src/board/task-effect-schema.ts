@@ -249,12 +249,15 @@ export const boardTaskReopenParametersEffectSchema =
   boardTaskCancelParametersEffectSchema;
 
 /**
- * A Workspace's tasks, the tasks a Session holds (`sessionId`), or the tasks
- * any Session of a Project holds (`projectId`); filters given together
- * intersect. A list by Project alone spans the Project's Workspaces.
+ * A Workspace's tasks, the tasks a Session holds (`sessionId`), the tasks
+ * any Session of a Project holds (`projectId`), or every task on the boards
+ * of a Project's Workspaces, held or not (`inProjectId`); filters given
+ * together intersect. A list by Project alone spans the Project's Workspaces.
  */
 export const boardTaskListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(id),
+  /** The tasks on the boards of this Project's Workspaces, whoever holds them. */
+  inProjectId: Schema.optional(id),
   /** Every label given must be on the task. */
   labels: Schema.optional(labelsEffectSchema),
   limit: Schema.optional(
@@ -273,8 +276,9 @@ export const boardTaskListParametersEffectSchema = Schema.Struct({
     (value) =>
       value.workspaceId !== undefined ||
       value.sessionId !== undefined ||
-      value.projectId !== undefined,
-    { expected: "a workspaceId, sessionId or projectId" },
+      value.projectId !== undefined ||
+      value.inProjectId !== undefined,
+    { expected: "a workspaceId, sessionId, projectId or inProjectId" },
   ),
 );
 /** A page of a thread's messages: after a cursor, at most `limit`. A task's thread pages as any other thread does. */

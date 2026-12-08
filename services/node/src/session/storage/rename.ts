@@ -1,9 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  sessionEffortLevels,
+  type SessionPinParameters,
+  type SessionPinResult,
+  sessionPinResultSchema,
   type SessionRenameParameters,
   type SessionRenameResult,
   sessionRenameResultSchema,
+  sessionSettingsChangeInPlace,
+  type SessionSettingsSetParameters,
+  type SessionSettingsSetResult,
+  sessionSettingsSetResultSchema,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -31,10 +39,52 @@ import {
   sessionRuntimeProfile,
 } from "./record/index.js";
 
-export type SessionRenameInput = {
+type EditInput<TParameters> = {
   readonly actorId: string;
-  readonly parameters: SessionRenameParameters;
+  readonly parameters: TParameters;
   readonly requestDigest: string;
+};
+
+export type SessionRenameInput = EditInput<SessionRenameParameters>;
+export type SessionPinInput = EditInput<SessionPinParameters>;
+export type SessionSettingsSetInput = EditInput<SessionSettingsSetParameters>;
+
+/**
+ * One edit a person makes to a Session's row (its title, its pin, the model
+ * and effort of its next turn): the columns it sets, the values it binds, and
+ * how the journal names it.
+ */
+type Edit<TResult> = {
+  /** The Session after the edit, before its revision and time move. */
+  readonly change: (current: StoredSession) => StoredSession;
+  readonly column:
+    | "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, ''), executor_effort_default = ?"
+    | "pinned_at = NULLIF(?, '')"
+    | "title = ?";
+  readonly event: {
+    readonly data: Readonly<Record<string, unknown>>;
+    readonly type:
+      "session.pinned" | "session.renamed" | "session.settings.changed";
+  };
+  readonly method: "session.pin" | "session.rename" | "session.settings.set";
+  /** The edit's name in an error: "rename" or "pin". */
+  readonly noun: string;
+  readonly parse: (value: unknown) => TResult;
+  readonly values: (next: StoredSession) => readonly (number | string)[];
+};
+
+type Target = {
+  readonly commandId: string;
+  readonly expectedRevision: string;
+  readonly sessionId: string;
+};
+
+/** One edit's run: the database, the edit, the caller's input and the time. */
+type Step<TResult> = {
+  readonly database: DatabaseSync;
+  readonly edit: Edit<TResult>;
+  readonly input: EditInput<Target>;
+  readonly recordedAt: string;
 };
 
 const decodeJson = Schema.decodeUnknownSync(
@@ -44,15 +94,16 @@ const decodeJson = Schema.decodeUnknownSync(
 const conflict = (message: string) =>
   makeNodeRuntimeError("storage_conflict", message, true);
 
-/** Decodes a stored or replayed rename with its receipt. */
-const renameResultFromCommand = (
+/** Decodes a stored or replayed edit with its receipt. */
+const resultFromCommand = <TResult>(
+  edit: Edit<TResult>,
   commandId: string,
   result: PersistedCommandResult,
-): SessionRenameResult => {
+): TResult => {
   try {
-    return sessionRenameResultSchema.parse({
+    return edit.parse({
       delivery: result.duplicate ? "duplicate" : "new",
-      method: "session.rename",
+      method: edit.method,
       receipt: commandReceiptFromPersisted(commandId, result),
       session: projectPersistedSession(decodeJson(result.resultJson)),
     });
@@ -60,59 +111,55 @@ const renameResultFromCommand = (
     if (error instanceof NodeRuntimeError) throw error;
     throw makeNodeRuntimeError(
       "storage_corrupt",
-      "The persisted session rename result is invalid.",
+      `The persisted session ${edit.noun} result is invalid.`,
     );
   }
 };
 
-/** The same Session one revision later with its new title; its state and failure stay. */
-const renamedSession = (
-  input: SessionRenameInput,
-  recordedAt: string,
-  database: DatabaseSync,
-): StoredSession => {
-  const current = readSession(database, input.parameters.sessionId);
-  if (current.revision !== input.parameters.expectedRevision)
+/** The same Session one revision later with the edit; its state and failure stay. */
+const editedSession = <TResult>({
+  database,
+  edit,
+  input: { parameters: target },
+  recordedAt,
+}: Step<TResult>): StoredSession => {
+  const current = readSession(database, target.sessionId);
+  if (current.revision !== target.expectedRevision)
     throw conflict(
-      `The session revision changed before the rename: it is now ${current.revision}; retry at that revision with the same command id.`,
+      `The session revision changed before the ${edit.noun}: it is now ${current.revision}; retry at that revision with the same command id.`,
     );
   return {
-    ...current,
+    ...edit.change(current),
     revision: advanceSignedSqliteInteger(current.revision).toString(),
-    title: input.parameters.title,
     updatedAt: recordedAt,
   };
 };
 
 /** Compare-and-set on the Session row; a missed row never gets a receipt. */
-const updateTitle = (
-  database: DatabaseSync,
-  input: SessionRenameInput,
+const updateRow = <TResult>(
+  { database, edit, input: { parameters: target } }: Step<TResult>,
   next: StoredSession,
 ): void => {
   const { changes } = database
     .prepare(
-      `UPDATE sessions SET title = ?, revision = ?, updated_at = ?
+      `UPDATE sessions SET ${edit.column}, revision = ?, updated_at = ?
        WHERE session_id = ? AND revision = ?`,
     )
     .run(
-      input.parameters.title,
+      ...edit.values(next),
       BigInt(next.revision),
       next.updatedAt,
       next.id,
-      BigInt(input.parameters.expectedRevision),
+      BigInt(target.expectedRevision),
     );
   if (changes !== 1 && changes !== 1n)
-    throw conflict("The session changed before the rename.");
+    throw conflict(`The session changed before the ${edit.noun}.`);
 };
 
-const commitRename = (
-  database: DatabaseSync,
-  input: SessionRenameInput,
-  recordedAt: string,
-): PersistedCommandResult => {
-  const next = renamedSession(input, recordedAt, database);
-  updateTitle(database, input, next);
+const commitEdit = <TResult>(step: Step<TResult>): PersistedCommandResult => {
+  const { database, edit, input, recordedAt } = step;
+  const next = editedSession(step);
+  updateRow(step, next);
   return commitCommandInCurrentTransaction(
     database,
     {
@@ -122,16 +169,35 @@ const commitRename = (
       commandId: input.parameters.commandId,
       eventPayloadJson: JSON.stringify({
         ...sessionRuntimeProfile(next),
-        title: input.parameters.title,
+        ...edit.event.data,
       }),
-      eventType: "session.renamed",
-      method: "session.rename",
+      eventType: edit.event.type,
+      method: edit.method,
       requestDigest: input.requestDigest,
       resultJson: JSON.stringify(projectStoredSession(next)),
       targetId: next.id,
       targetType: SESSION_AGGREGATE_TYPE,
     },
     recordedAt,
+  );
+};
+
+/** Runs an edit at the revision the caller read, or replays it under the same command ID. */
+const editSession = <TResult>(step: Step<TResult>): TResult => {
+  const { database, edit, input } = step;
+  return resultFromCommand(
+    edit,
+    input.parameters.commandId,
+    inTransaction(
+      database,
+      () =>
+        findPersistedCommand(database, {
+          actorId: input.actorId,
+          commandId: input.parameters.commandId,
+          method: edit.method,
+          requestDigest: input.requestDigest,
+        }) ?? commitEdit(step),
+    ),
   );
 };
 
@@ -143,17 +209,138 @@ export const renameSession = (
   database: DatabaseSync,
   input: SessionRenameInput,
   recordedAt: string,
-): SessionRenameResult =>
-  renameResultFromCommand(
-    input.parameters.commandId,
-    inTransaction(
-      database,
-      () =>
-        findPersistedCommand(database, {
-          actorId: input.actorId,
-          commandId: input.parameters.commandId,
-          method: "session.rename",
-          requestDigest: input.requestDigest,
-        }) ?? commitRename(database, input, recordedAt),
-    ),
-  );
+): SessionRenameResult => {
+  const { title } = input.parameters;
+  return editSession({
+    database,
+    edit: {
+      change: (current) => ({ ...current, title }),
+      column: "title = ?",
+      event: { data: { title }, type: "session.renamed" },
+      method: "session.rename",
+      noun: "rename",
+      parse: (value) => sessionRenameResultSchema.parse(value),
+      values: () => [title],
+    },
+    input,
+    recordedAt,
+  });
+};
+
+/**
+ * Pins or unpins a Session at the revision the caller read, with a receipt
+ * and a `session.pinned` event; a retry under the same command ID replays it.
+ * A Session pinned again keeps the time of its first pin, so a repeated pin
+ * never reorders it.
+ */
+export const pinSession = (
+  database: DatabaseSync,
+  input: SessionPinInput,
+  recordedAt: string,
+): SessionPinResult => {
+  const { pinned } = input.parameters;
+  return editSession({
+    database,
+    edit: {
+      change: ({ pinnedAt, ...rest }) =>
+        pinned ? { ...rest, pinnedAt: pinnedAt ?? recordedAt } : rest,
+      column: "pinned_at = NULLIF(?, '')",
+      event: { data: { pinned }, type: "session.pinned" },
+      method: "session.pin",
+      noun: "pin",
+      parse: (value) => sessionPinResultSchema.parse(value),
+      // An empty text stores NULL: the row holds no pin.
+      values: (next) => [next.pinnedAt ?? ""],
+    },
+    input,
+    recordedAt,
+  });
+};
+
+/**
+ * The Session's executor with the model and effort the request names, or a
+ * refusal: a Session with no executor, or one whose executor takes neither on
+ * a running Session, changes them by a switch to a new Session.
+ */
+const changedExecutor = (
+  { executor, id }: StoredSession,
+  { effort, model }: SessionSettingsSetParameters,
+): NonNullable<StoredSession["executor"]> => {
+  if (executor === undefined || !sessionSettingsChangeInPlace(executor.kind))
+    throw makeNodeRuntimeError(
+      "command_not_implemented",
+      `Session ${id} ${executor === undefined ? "has no vendor executor" : `runs ${executor.kind}`}, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.`,
+    );
+  const levels = sessionEffortLevels(executor.kind);
+  if (typeof effort === "string" && !levels.includes(effort))
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      `Effort '${effort}' is not supported by ${executor.kind}: use ${levels.join(", ")}.`,
+    );
+  const { effort: previous, ...rest } = executor;
+  return {
+    ...rest,
+    ...(effort === undefined && previous !== undefined
+      ? { effort: previous }
+      : {}),
+    ...(typeof effort === "string" ? { effort } : {}),
+    ...(model === undefined ? {} : { model }),
+  };
+};
+
+const applySettings = (
+  current: StoredSession,
+  parameters: SessionSettingsSetParameters,
+): StoredSession => {
+  const { useDefaultEffort, ...session } = current;
+  return {
+    ...session,
+    executor: changedExecutor(current, parameters),
+    ...(parameters.effort === null ||
+    (parameters.effort === undefined && useDefaultEffort === true)
+      ? { useDefaultEffort: true }
+      : {}),
+  };
+};
+
+/** The settings edit: both columns take the Session's effective values. */
+const settingsEdit = (
+  parameters: SessionSettingsSetParameters,
+): Edit<SessionSettingsSetResult> => ({
+  change: (current) => applySettings(current, parameters),
+  column:
+    "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, ''), executor_effort_default = ?",
+  event: {
+    data: {
+      ...(parameters.effort === undefined ? {} : { effort: parameters.effort }),
+      ...(parameters.model === undefined ? {} : { model: parameters.model }),
+    },
+    type: "session.settings.changed",
+  },
+  method: "session.settings.set",
+  noun: "settings change",
+  parse: (value) => sessionSettingsSetResultSchema.parse(value),
+  values: ({ executor, useDefaultEffort }) => [
+    executor?.model ?? "",
+    executor?.effort ?? "",
+    useDefaultEffort === true ? 1 : 0,
+  ],
+});
+
+/**
+ * Sets the model, the effort or both that a running Claude Code or Codex
+ * Session's next turn takes, at the revision the caller read, with a receipt
+ * and a `session.settings.changed` event; a retry under the same command ID
+ * replays it. The executor binding keeps the Session's launch values.
+ */
+export const setSessionSettings = (
+  database: DatabaseSync,
+  input: SessionSettingsSetInput,
+  recordedAt: string,
+): SessionSettingsSetResult =>
+  editSession({
+    database,
+    edit: settingsEdit(input.parameters),
+    input,
+    recordedAt,
+  });

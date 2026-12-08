@@ -135,6 +135,7 @@ const clientCoreModules = [
   { modulePath: "session-attach/index", subpath: "session-attach" },
   { modulePath: "workspace-scope/index", subpath: "workspace-scope" },
   { modulePath: "session-view/index", subpath: "session-view" },
+  { modulePath: "status-tone/index", subpath: "status-tone" },
 ];
 
 /** @param {string} name */
@@ -535,9 +536,9 @@ void test("publishes the six public packages after their dependencies", () => {
       "@maiaos/protocol",
       "@maiaos/sdk",
       "@maiaos/agent",
-      "@maiaos/node",
       "@maiaos/client-core",
       "@maiaos/cli",
+      "@maiaos/node",
     ],
   );
 });

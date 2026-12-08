@@ -1,5 +1,5 @@
 {
-  "description": "Legacy findings that predate the lint policy, the source-organization rules (D-061) and the R0b Effect-boundary and test-quality rules. Every list may only shrink; roadmap R0a and R0b migrate them. `node scripts/eslint/<source-organization|effect-boundaries|test-quality>/audit/audit.mjs --prune` lowers or removes entries of its section and never adds one.",
+  "description": "Legacy findings that predate the lint policy, the source-organization rules (D-061) and the R0b Effect-boundary and test-quality rules. Every list may only shrink; the R0a and R0b migrations remove them. `node scripts/eslint/<source-organization|effect-boundaries|test-quality>/audit/audit.mjs --prune` lowers or removes entries of its section and never adds one.",
   "findings": [
     "apps/cli/scripts/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "apps/cli/src/cli/cli.ts: inline ESLint configuration comments are forbidden",
@@ -13,12 +13,6 @@
     "apps/cli/src/session/turn/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/terminal/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
-    "apps/client/eslint.config.mjs: local rule overrides are forbidden",
-    "apps/client/src/features/voice/cockpit/managed-session-selector.tsx: inline ESLint configuration comments are forbidden",
-    "apps/client/src/features/voice/managed-turn/controller.ts: inline ESLint configuration comments are forbidden",
-    "apps/client/src/features/voice/managed-turn/voice-route.ts: inline ESLint configuration comments are forbidden",
-    "apps/client/src/features/workspace/scope/boundary-model.ts: inline ESLint configuration comments are forbidden",
-    "apps/client/src/platform/desktop/managed-turn.ts: inline ESLint configuration comments are forbidden",
     "apps/web/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "eslint.config.mjs: local rule overrides are forbidden",
     "packages/agent/src/managed-worker/main.ts: inline ESLint configuration comments are forbidden",
@@ -76,7 +70,6 @@
       "services/node/src/agent/worker-operation-receiver.ts": 1,
       "services/node/src/application/feature-handlers.ts": 1,
       "services/node/src/application/run-desktop-node.ts": 15,
-      "services/node/src/bin/maia-node.ts": 2,
       "services/node/src/command-receipt/storage/codec.ts": 1,
       "services/node/src/connection/contract.ts": 1,
       "services/node/src/connection/database-operations.ts": 1,
@@ -114,7 +107,7 @@
       "services/node/src/port-lease/mutations.ts": 2,
       "services/node/src/port-lease/records.ts": 1,
       "services/node/src/port-lease/service.ts": 1,
-      "services/node/src/project-workspace/repository/inspector.ts": 5,
+      "services/node/src/project-workspace/repository/inspector.ts": 4,
       "services/node/src/project-workspace/storage/container-store.ts": 2,
       "services/node/src/project-workspace/storage/context.ts": 1,
       "services/node/src/project-workspace/storage/project-context.ts": 2,
@@ -245,6 +238,11 @@
       "services/node/src/runtime/process/resource/tree/cleanup.ts": 1,
       "services/node/src/runtime/process/resource/tree/owned-tree.ts": 2,
       "services/node/src/voice/pi-relay-http-adapter.ts": 1
+    },
+    "maia-effect/recursive-loop": {
+      "packages/client-core/src/terminal/terminal.ts": 1,
+      "services/node/src/harness/conversation/scheduler.ts": 1,
+      "services/node/src/harness/pi-managed/session-service.ts": 2
     },
     "maia-effect/restricted-imports": {
       "packages/agent/src/extensions/goal/extension.ts": 4,

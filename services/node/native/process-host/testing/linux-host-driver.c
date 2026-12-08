@@ -2439,6 +2439,14 @@ static int prepare_read_denial(const char *work, int variant) {
     (void)snprintf(denials, sizeof(denials), "%s/runtime/../runtime", work);
   } else if (variant == 3) {
     (void)snprintf(denials, sizeof(denials), "%s/shared/maia", work);
+    const char *const siblings[] = {"checkout", "worktrees", "maia"};
+    for (size_t index = 0U; index < 3U; index += 1U) {
+      (void)snprintf(path, sizeof(path), "%s/shared/%s", work,
+                     siblings[index]);
+      if (mkdir(path, 0700) != 0) {
+        return -1;
+      }
+    }
   } else {
     (void)snprintf(denials, sizeof(denials),
                    "%s/runtime\n%s/home/.maia/auth.json", work, work);
@@ -2471,6 +2479,45 @@ static long process_cpu_ticks(pid_t pid) {
     return -1;
   }
   return (long)(user + system);
+}
+
+/*
+ * Input sent while the target reads nothing, more than its pipe and the
+ * host's 64 KiB pending input hold, as a turn with an image is: the host holds
+ * what has no room and, once the target reads, hands it every byte in order.
+ */
+static int scenario_input_burst(driver *state, const char *target,
+                                const char *work) {
+  char gate[600];
+  (void)snprintf(gate, sizeof(gate), "%s/gate.1", work);
+  const char *const arguments[] = {"gated-echo", gate};
+  limits bounds = roomy;
+  bounds.pipe_input = true;
+  if (send_launch(state, target, arguments, 2U, work, &bounds) != 0 ||
+      start(state) != 0) {
+    return fail("input-burst start");
+  }
+  uint8_t chunk[4096];
+  memset(chunk, 'x', sizeof(chunk));
+  const size_t frames = 48U;
+  for (size_t frame = 0U; frame < frames; frame += 1U) {
+    if (send_frame(state, MAIA_MESSAGE_STDIN_DATA, chunk, sizeof(chunk)) != 0) {
+      return fail("send input burst");
+    }
+  }
+  if (open_gate(work, 1) != 0 ||
+      send_frame(state, MAIA_MESSAGE_STDIN_CLOSE, NULL, 0U) != 0 ||
+      await_bytes(state, frames * sizeof(chunk)) != 0 ||
+      pump(state, is_cleaned, DRIVER_TIMEOUT_MILLISECONDS) != 0) {
+    return fail("input burst not echoed");
+  }
+  if (!state->exited || state->exit_kind != 1U || state->exit_code != 0U ||
+      state->stdout_bytes != frames * sizeof(chunk)) {
+    (void)fprintf(stderr, "stdout bytes %zu failure=%s\n", state->stdout_bytes,
+                  state->failure);
+    return fail("input burst exit or output");
+  }
+  return expect_clean(state) != 0 ? 1 : finish(state, 0);
 }
 
 /*
@@ -2638,7 +2685,7 @@ static int scenario_exec_failed(driver *state, const char *work) {
   (void)snprintf(script, sizeof(script), "%s/broken-script", work);
   FILE *file = fopen(script, "w");
   if (file == NULL || fputs("#!/nonexistent/maia-interpreter\n", file) < 0 ||
-      fclose(file) != 0 || chmod(script, 0700) != 0) {
+      fchmod(fileno(file), 0700) != 0 || fclose(file) != 0) {
     return fail("write broken script");
   }
   if (spawn_helper(state, getenv("DRIVER_HELPER"), script) != 0) {
@@ -2705,9 +2752,19 @@ static int scenario_group_writable(driver *state, const char *target,
       return fail("copy target");
     }
   }
-  if (chown(copy, (uid_t)-1, getgid()) != 0 ||
-      chmod(copy, world ? 0757 : 0775) != 0) {
+  /* Change the file this scenario wrote, through its descriptor, never a
+   * path another process could swap in between. */
+  const int copied = open(copy, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (copied < 0) {
+    return fail("open target copy");
+  }
+  if (fchown(copied, (uid_t)-1, getgid()) != 0 ||
+      fchmod(copied, world ? 0757 : 0775) != 0) {
+    (void)close(copied);
     return fail("chmod target");
+  }
+  if (close(copied) != 0) {
+    return fail("close target copy");
   }
   if (spawn_helper(state, getenv("DRIVER_HELPER"), copy) != 0) {
     return fail("spawn helper");
@@ -3695,8 +3752,12 @@ int main(int argument_count, char **arguments) {
   } else if (read_denial_invalid || read_denial_unnormalized) {
     result = scenario_refused(state, target, work, "read_denial_invalid");
   } else if (read_denial_shared) {
-    result = scenario_refused(state, target, work,
-                              "read_denial_shared_ancestor");
+    char diagnostic[MAIA_MAX_DIAGNOSTIC_BYTES + 1U];
+    (void)snprintf(diagnostic, sizeof(diagnostic),
+                   "read_denial_shared_ancestor:%s/shared", work);
+    char checkout[MAIA_MAX_PATH_BYTES + 1U];
+    (void)snprintf(checkout, sizeof(checkout), "%s/shared/checkout", work);
+    result = scenario_refused(state, target, checkout, diagnostic);
   } else if (vendor_scoped) {
     result = scenario_vendor_scoped(state, target, work);
   } else if (vendor_limits) {
@@ -3709,6 +3770,8 @@ int main(int argument_count, char **arguments) {
     result = scenario_threads(state, target, work);
   } else if (strcmp(scenario, "input-closed") == 0) {
     result = scenario_input_closed(state, target, work);
+  } else if (strcmp(scenario, "input-burst") == 0) {
+    result = scenario_input_burst(state, target, work);
   } else if (strcmp(scenario, "no-delegation") == 0) {
     result = scenario_refused(state, target, work,
                               "cgroup_delegation_unavailable");

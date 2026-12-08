@@ -1,13 +1,8 @@
-import type { TurnShowResult } from "@maiaos/sdk";
+import { MAX_INBOX_PAGE_SIZE, type TurnShowResult } from "@maiaos/sdk";
+import { type EveryPage, readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect, Option, Ref } from "effect";
 
-import {
-  type EveryPage,
-  type Fault,
-  readEveryPage,
-  readNode,
-  retriedFault,
-} from "../connection";
+import { type Fault, readNode, retriedFault } from "../connection";
 import { listProjects } from "../projects";
 import type { SessionEntry } from "../session-state";
 import { listProjectSessions } from "../sessions";
@@ -22,6 +17,7 @@ import type {
 } from "./assemble";
 import type { GoalThread, ProjectBoard } from "./goals";
 import { gatewaysOf, type ModelLists } from "./models";
+import type { TurnWords } from "./project";
 import { resultLineOf, showsLatestAnswer, viewStatusOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
@@ -123,6 +119,16 @@ const listRoutines = (projectIds: readonly string[]) =>
     })),
   );
 
+/** The names of the MCP servers the Node registered (`mcp.servers.list`), which a new Session may start with. */
+const listMcpServers = readNode((client, options) =>
+  client.listMcpServers({}, options),
+).pipe(Effect.map(({ items }) => items.map(({ name }) => name)));
+
+/** The person's open Inbox items (`inbox.list`): the newest page the Node serves. */
+const listInbox = readNode((client, options) =>
+  client.listInbox({ limit: MAX_INBOX_PAGE_SIZE, state: "open" }, options),
+).pipe(Effect.map(({ items }) => items));
+
 /** The newest page of every Routine's fires (`routine.runs`): each Routine's last run, when it ran within the page. */
 const listRuns = readNode((client, options) =>
   client.listRoutineRuns({ limit: PAGE_SIZE }, options),
@@ -131,16 +137,29 @@ const listRuns = readNode((client, options) =>
 /** The largest page of Workspace → Project rows the Node serves (`container.index.list`). */
 const INDEX_PAGE_ROWS = 500;
 
-/** The Node's Workspaces (the protocol's containers) with the Projects each groups: the first page. */
-const listContainers = readNode((client, options) =>
-  client.listContainerIndex({ limit: INDEX_PAGE_ROWS }, options),
+/**
+ * The Node's Workspaces (the protocol's containers) with the Projects each
+ * groups: every page. A page ends after a row, so a Workspace's Projects can
+ * go on in the next page's first entry; the entries of one Workspace join.
+ */
+export const listContainers = readEveryPage((afterCursor) =>
+  readNode((client, options) =>
+    client.listContainerIndex(
+      { ...after(afterCursor), limit: INDEX_PAGE_ROWS },
+      options,
+    ),
+  ).pipe(Effect.map(pageOf)),
 ).pipe(
   Effect.map(({ items }): readonly LiveContainer[] =>
-    items.map(({ container, projects }) => ({
-      id: container.id,
-      name: container.name,
-      projectIds: projects.map(({ id }) => id),
-    })),
+    [...Map.groupBy(items, ({ container }) => container.id)].map(
+      ([id, entries]) => ({
+        id,
+        name: entries[0]?.container.name ?? id,
+        projectIds: entries.flatMap(({ projects }) =>
+          projects.map((project) => project.id),
+        ),
+      }),
+    ),
   ),
 );
 
@@ -191,7 +210,7 @@ const listBoards = (projectIds: readonly string[]) =>
   );
 
 /** The first line of each completed turn's answer, by turn id: a completed turn never changes, so the page reads it once. */
-export type ResultCache = Ref.Ref<ReadonlyMap<string, string>>;
+export type ResultCache = Ref.Ref<ReadonlyMap<string, TurnWords>>;
 
 /**
  * What the page reads once and keeps: the DONE answers, the models each
@@ -212,7 +231,7 @@ export const makeReadCache = (): ReadCache => ({
   histories: makeHeldHistories(),
   models: Ref.makeUnsafe<ModelLists>(new Map()),
   parts: Ref.makeUnsafe<HeldParts>({}),
-  results: Ref.makeUnsafe<ReadonlyMap<string, string>>(new Map()),
+  results: Ref.makeUnsafe<ReadonlyMap<string, TurnWords>>(new Map()),
   shown: Ref.makeUnsafe(Option.none<ReadTranscript>()),
 });
 
@@ -230,6 +249,7 @@ const readModels = (connectionId: string) =>
 /**
  * The models of each gateway account, read once per page: the Node asks the
  * gateway itself each time, so the page does not repeat it every snapshot.
+ * The picker reads the vendor accounts' lists itself.
  */
 const readModelLists = (
   cache: ReadCache["models"],
@@ -250,7 +270,7 @@ const readModelLists = (
  */
 const wantedTurns = (
   entries: readonly SessionEntry[],
-  known: ReadonlyMap<string, string>,
+  known: ReadonlyMap<string, TurnWords>,
 ) =>
   entries.flatMap((entry) => {
     const { latestTurnId, latestTurnState } = entry.session;
@@ -263,10 +283,13 @@ const wantedTurns = (
       : [];
   });
 
-/** What a settled turn says (`turn.show`): its answer's first line, or why it failed. */
-const wordsOf = (turn: TurnShowResult["turn"]): string => {
+/** What a settled turn says (`turn.show`): its answer's first line, or the code and words of its failure. */
+const wordsOf = (turn: TurnShowResult["turn"]): TurnWords => {
   if ("responseText" in turn) return resultLineOf(turn.responseText);
-  return "failure" in turn ? (turn.failure?.message ?? "") : "";
+  const failure = "failure" in turn ? turn.failure : undefined;
+  return failure === undefined
+    ? ""
+    : { code: failure.code, message: failure.message };
 };
 
 /** One turn's words (`wordsOf`); none when the Node refuses the read. */
@@ -288,15 +311,17 @@ const readResults = (cache: ResultCache, entries: readonly SessionEntry[]) =>
 /** The Sessions of the Projects `ids`, and the parts the Node may refuse on their own. */
 const readParts = (ids: readonly string[]) =>
   Effect.all(
-    [
-      listProjectSessions(ids),
-      optional(listAgents(ids)),
-      optional(listRoutines(ids)),
-      optional(readUsage),
-      optional(listBoards(ids)),
-      optional(listRuns),
-      optional(listContainers),
-    ],
+    {
+      agents: optional(listAgents(ids)),
+      boards: optional(listBoards(ids)),
+      containers: optional(listContainers),
+      inbox: optional(listInbox),
+      mcpServers: optional(listMcpServers),
+      routines: optional(listRoutines(ids)),
+      runs: optional(listRuns),
+      sessions: listProjectSessions(ids),
+      usage: optional(readUsage),
+    },
     { concurrency: 4 },
   );
 
@@ -321,22 +346,18 @@ const moreOf = (
 /** The snapshot's parts from the lists: each absent when the Node refused it, `HELD` when its read failed for a moment. */
 const listedParts = (ids: readonly string[]) =>
   readParts(ids).pipe(
-    Effect.map(
-      ([sessions, agents, routines, usage, boards, runs, containers]) => ({
-        agents: partOf(agents, ({ items }) => items),
-        boards,
-        byProject: sessions.byProject,
-        containers,
-        more: moreOf(
-          sessions.more,
-          answeredOf(agents),
-          answeredOf(routines)?.past,
-        ),
-        routines: partOf(routines, ({ items }) => items),
-        runs,
-        usage: partOf(usage, ({ results }) => results),
-      }),
-    ),
+    Effect.map(({ agents, routines, sessions, usage, ...rest }) => ({
+      ...rest,
+      agents: partOf(agents, ({ items }) => items),
+      byProject: sessions.byProject,
+      more: moreOf(
+        sessions.more,
+        answeredOf(agents),
+        answeredOf(routines)?.past,
+      ),
+      routines: partOf(routines, ({ items }) => items),
+      usage: partOf(usage, ({ results }) => results),
+    })),
   );
 
 /** The lists of one snapshot, each its answer, absent, or `HELD`. */
@@ -361,6 +382,8 @@ const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
   agents: kept(lists.agents, last.agents),
   boards: kept(lists.boards, last.boards),
   containers: kept(lists.containers, last.containers),
+  inbox: kept(lists.inbox, last.inbox),
+  mcpServers: kept(lists.mcpServers, last.mcpServers),
   routines: kept(lists.routines, last.routines),
   runs: kept(lists.runs, last.runs),
   usage: kept(lists.usage, last.usage),

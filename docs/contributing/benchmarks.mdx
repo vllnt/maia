@@ -5,8 +5,7 @@ description: The metrics catalog, snapshot format, comparison and regression pol
 
 Status: source candidate for the first slice ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-064)):
 `pnpm metrics`, `pnpm metrics:compare` and the CI `metrics` job on pull
-requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet; the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) owns their order.
+requests, merge groups and pushes to main. Rows marked planned in the catalog are not collected yet.
 
 Every change to Maia should show what it did to size, speed and codebase
 health, better or worse, and a regression should ask for a decision instead
@@ -20,7 +19,8 @@ the policy that fails or warns is the same locally and in CI.
 pnpm metrics                                # size, health, startup -> .artifacts/metrics/<sha>.json
 pnpm metrics --suite node,observation       # the existing Node benchmarks (minutes)
 pnpm coverage                               # line and branch coverage per package (minutes)
-pnpm metrics --suite all --build            # every suite but terminal, after building
+pnpm metrics --suite all --build            # every suite but lists and terminal, after building
+pnpm metrics --suite lists                  # long lists in the web app, the SDK and the CLI on a seeded test Node (minutes, web build included)
 pnpm metrics --suite terminal [--quick]     # the reference terminal multiplexer (MAIA_TERMINAL_REFERENCE) and GNU screen, Linux (10 minutes; --quick under one)
 pnpm metrics:compare                        # HEAD against its merge base with origin/main, same machine
 pnpm metrics:compare --base origin/main~3 --runs 20
@@ -76,11 +76,11 @@ a run measures more than 10% above the accepted value of
 
 | Metric                                    | Measures                                                                                           | Owner             | Unit  | Better | Noise               | Warn             | Fail            |
 | ----------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------- | ----- | ------ | ------------------- | ---------------- | --------------- |
-| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                                                  | apps/cli          | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
+| `cli.standalone.bytes`                    | Standalone CLI bundle, apps/cli/dist/bin/maia.mjs                                                  | apps/cli          | bytes | lower  | exact               | +1 KiB           | over +2 KiB     |
 | `node.standalone.bytes`                   | Standalone Node, launcher plus bundle, services/node/dist/bin/maia-node.mjs and maia-node-main.mjs | services/node     | bytes | lower  | exact               | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.bytes` per package          | npm pack tarball of a public package                                                               | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                                                     | release           | bytes | lower  | exact, per platform | +1 KiB and +0.5% | +16 KiB and +5% |
-| `package.pack.files` per package          | Files in the npm pack of a public package                                                          | release           | count | lower  | exact, per platform | +1               |                 |
+| `package.pack.bytes` per package          | npm pack tarball of a public package                                                               | release           | bytes | lower  | exact, per platform | +1 KiB           | over +2 KiB     |
+| `package.pack.unpacked_bytes` per package | Unpacked npm pack contents of a public package                                                     | release           | bytes | lower  | exact, per platform | +1 KiB           | over +2 KiB     |
+| `package.pack.files` per package          | Files in the npm pack of a public package                                                          | release           | count | lower  | exact, per platform | +1               | over +8         |
 | `client.web.js.bytes`                     | Every web JavaScript bundle of the client export                                                   | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
 | `client.web.js.gzip_bytes`                | The same bundles after gzip level 9                                                                | apps/client       | bytes | lower  | exact               | +2 KiB and +1%   | +32 KiB and +5% |
 | `client.web.entry.bytes`                  | The web entry bundle the browser loads first                                                       | apps/client       | bytes | lower  | exact               | +4 KiB and +1%   | +64 KiB and +5% |
@@ -116,37 +116,40 @@ a run measures more than 10% above the accepted value of
 
 ### Suite `node`
 
-| Metric                                  | Measures                                                                                                                                                        | Owner          | Unit  | Better | Noise  | Warn                                  | Fail |
-| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ----- | ------ | ------ | ------------------------------------- | ---- |
-| `node.start.bootstrap.p95.ms`           | Node process start to bootstrap, p95 of 30 starts (startup budget)                                                                                              | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `node.start.readiness.p95.ms`           | Node start to authenticated readiness, p95 of 30 starts                                                                                                         | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `node.start.database.p95.ms`            | The `database` startup phase (SQLite open and migrate), p95 of 30 starts                                                                                        | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `node.request.status.p95.ms`            | Authenticated loopback status read through the SDK, p95                                                                                                         | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `node.request.cli_status.p95.ms`        | `maia status` against a running Node, p95                                                                                                                       | apps/cli       | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `node.request.mutation.p95.ms`          | An accepted authenticated loopback mutation, p95 (planned, RN0)                                                                                                 | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `port_lease.acquire.p95.ms`             | S16 port lease grant on a file database, p95 of 1,000 cycles                                                                                                    | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.append.p95.ms`                  | D-188 one Session write (command receipt, event, revision) on a file database, p95 of 2,000                                                                     | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.read.p95.ms`                    | D-188 `events.read` of a 100-event page from a fresh cursor on a file database of 4,000 events, p95 of 200                                                      | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.append.bytes_per_event`         | D-188 allocated-page growth of the file per Session write (receipt, event, revision, indexes), after a WAL checkpoint, mean of 2,000                            | services/node  | bytes | lower  | exact  | +8 B and +2%; fails at +32 B and +10% |      |
-| `events.row_overhead.bytes`             | D-188 journal page bytes per row (table plus its three indexes, from `dbstat`) minus payload bytes, after 2,000 Session writes                                  | services/node  | bytes | lower  | exact  | +8 B and +2%; fails at +32 B and +10% |      |
-| `events.prune.batch.p99.ms`             | EV0e one prune batch of 1,000 rows plus its PASSIVE checkpoint while a separate process appends every 5 ms, p99 (opt-in, warn only)                             | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.batch.max.ms`             | EV0e the longest prune batch plus PASSIVE checkpoint, contested and with a pinned reader (opt-in, warn only)                                                    | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.truncate.max.ms`          | EV0e the longest non-waiting TRUNCATE checkpoint, with a reader pinned and after its release, indicative only (opt-in, warn only)                               | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.append.p99.ms`            | EV0e append latency seen by a separate issuer during pruning, dispatch to commit over the batches it overlapped, 1,000 ms busy timeout, p99 (opt-in, warn only) | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.append.max.ms`            | EV0e the slowest append the issuer saw over a prune batch, contested and with a pinned reader (opt-in, warn only)                                               | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.dispatch.lateness.max.ms` | EV0e the longest an append left the issuer after its schedule, queued behind its own blocked append (opt-in, warn only)                                         | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.batch.cpu.max.ms`         | EV0e the most CPU one prune batch used in the test worker, contested and with a pinned reader (opt-in, warn only)                                               | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.loop_delay.max.ms`        | EV0e the longest event-loop delay of the test worker while pruning, 5 ms sampling (opt-in, warn only)                                                           | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `events.prune.append.failures`          | EV0e appends that failed during pruning, such as a busy timeout (opt-in, warn only)                                                                             | services/node  | count | lower  | exact  | +1                                    |      |
-| `hold.admission.p95.ms`                 | S20 held admission rejection in process, p95 of 30 trials                                                                                                       | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `hold.admission_http.p95.ms`            | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20                                                                              | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `hold.fence.p95.ms`                     | S20 stop fence including runtime end, p95 of 30 trials                                                                                                          | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01           |      |
-| `agent.worker.cold_start.ms`            | Managed Pi worker spawn to its initialized event, median of 3 cold starts                                                                                       | packages/agent | ms    | lower  | timing | +1 ms and +10%, p \< 0.01             |      |
-| `node.idle.memory.bytes`                | Node PSS after 3 idle minutes, no Session or terminal (TM0)                                                                                                     | services/node  | bytes | lower  | timing | +10%                                  |      |
-| `node.idle.cpu.ms`                      | Node CPU time over 60 idle seconds (planned, RN0)                                                                                                               | services/node  | ms    | lower  | timing | +20%                                  |      |
-| `node.idle.disk.bytes`                  | Bytes the Node writes over 10 idle minutes (planned, RN0)                                                                                                       | services/node  | bytes | lower  | timing | any growth                            |      |
-| `node.request.throughput.rps`           | Status reads per second from 8 concurrent SDK clients (planned, RN0)                                                                                            | services/node  | rps   | higher | timing | -10%                                  |      |
-| `node.install.bytes`                    | A server install: runtime, Node and helpers (planned, RN0)                                                                                                      | services/node  | bytes | lower  | exact  | +5%                                   |      |
+| Metric                                  | Measures                                                                                                                                                        | Owner          | Unit  | Better | Noise  | Warn                                       | Fail |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- | ----- | ------ | ------ | ------------------------------------------ | ---- |
+| `node.start.bootstrap.p95.ms`           | Node process start to bootstrap, p95 of 30 starts (startup budget)                                                                                              | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `node.start.readiness.p95.ms`           | Node start to authenticated readiness, p95 of 30 starts                                                                                                         | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `node.start.database.p95.ms`            | The `database` startup phase (SQLite open and migrate), p95 of 30 starts                                                                                        | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `node.request.status.p95.ms`            | Authenticated loopback status read through the SDK, p95                                                                                                         | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `node.request.cli_status.p95.ms`        | `maia status` against a running Node, p95                                                                                                                       | apps/cli       | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `node.request.mutation.p95.ms`          | An accepted authenticated loopback mutation, p95 (planned, RN0)                                                                                                 | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `port_lease.acquire.p95.ms`             | S16 port lease grant on a file database, p95 of 1,000 cycles                                                                                                    | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.append.p95.ms`                  | D-188 one Session write (command receipt, event, revision) on a file database, p95 of 2,000                                                                     | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.read.p95.ms`                    | D-188 `events.read` of a 100-event page from a fresh cursor on a file database of 4,000 events, p95 of 200                                                      | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `session.search.warm.p95.ms`            | THREAD-SEARCH `session.search` on a file database of 5,000 turns over 200 Sessions, seven queries, one open connection, p95 of 140                              | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `session.search.cold.p95.ms`            | THREAD-SEARCH the first `session.search` on a connection that has just opened the file of 5,000 turns, p95 of 30                                                | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `session.search.index.bytes`            | THREAD-SEARCH page bytes of the two full-text indexes (from `dbstat`) over 5,000 turns of about 2.7 MB of text                                                  | services/node  | bytes | lower  | exact  | +16 KiB and +2%; fails at +64 KiB and +10% |      |
+| `events.append.bytes_per_event`         | D-188 allocated-page growth of the file per Session write (receipt, event, revision, indexes), after a WAL checkpoint, mean of 2,000                            | services/node  | bytes | lower  | exact  | +8 B and +2%; fails at +32 B and +10%      |      |
+| `events.row_overhead.bytes`             | D-188 journal page bytes per row (table plus its three indexes, from `dbstat`) minus payload bytes, after 2,000 Session writes                                  | services/node  | bytes | lower  | exact  | +8 B and +2%; fails at +32 B and +10%      |      |
+| `events.prune.batch.p99.ms`             | EV0e one prune batch of 1,000 rows plus its PASSIVE checkpoint while a separate process appends every 5 ms, p99 (opt-in, warn only)                             | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.batch.max.ms`             | EV0e the longest prune batch plus PASSIVE checkpoint, contested and with a pinned reader (opt-in, warn only)                                                    | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.truncate.max.ms`          | EV0e the longest non-waiting TRUNCATE checkpoint, with a reader pinned and after its release, indicative only (opt-in, warn only)                               | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.append.p99.ms`            | EV0e append latency seen by a separate issuer during pruning, dispatch to commit over the batches it overlapped, 1,000 ms busy timeout, p99 (opt-in, warn only) | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.append.max.ms`            | EV0e the slowest append the issuer saw over a prune batch, contested and with a pinned reader (opt-in, warn only)                                               | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.dispatch.lateness.max.ms` | EV0e the longest an append left the issuer after its schedule, queued behind its own blocked append (opt-in, warn only)                                         | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.batch.cpu.max.ms`         | EV0e the most CPU one prune batch used in the test worker, contested and with a pinned reader (opt-in, warn only)                                               | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.loop_delay.max.ms`        | EV0e the longest event-loop delay of the test worker while pruning, 5 ms sampling (opt-in, warn only)                                                           | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `events.prune.append.failures`          | EV0e appends that failed during pruning, such as a busy timeout (opt-in, warn only)                                                                             | services/node  | count | lower  | exact  | +1                                         |      |
+| `hold.admission.p95.ms`                 | S20 held admission rejection in process, p95 of 30 trials                                                                                                       | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `hold.admission_http.p95.ms`            | S20 held admission rejection over authenticated HTTP from the built CLI, p95 of 20                                                                              | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `hold.fence.p95.ms`                     | S20 stop fence including runtime end, p95 of 30 trials                                                                                                          | services/node  | ms    | lower  | timing | +0.5 ms and +10%, p \< 0.01                |      |
+| `agent.worker.cold_start.ms`            | Managed Pi worker spawn to its initialized event, median of 3 cold starts                                                                                       | packages/agent | ms    | lower  | timing | +1 ms and +10%, p \< 0.01                  |      |
+| `node.idle.memory.bytes`                | Node PSS after 3 idle minutes, no Session or terminal (TM0)                                                                                                     | services/node  | bytes | lower  | timing | +10%                                       |      |
+| `node.idle.cpu.ms`                      | Node CPU time over 60 idle seconds (planned, RN0)                                                                                                               | services/node  | ms    | lower  | timing | +20%                                       |      |
+| `node.idle.disk.bytes`                  | Bytes the Node writes over 10 idle minutes (planned, RN0)                                                                                                       | services/node  | bytes | lower  | timing | any growth                                 |      |
+| `node.request.throughput.rps`           | Status reads per second from 8 concurrent SDK clients (planned, RN0)                                                                                            | services/node  | rps   | higher | timing | -10%                                       |      |
+| `node.install.bytes`                    | A server install: runtime, Node and helpers (planned, RN0)                                                                                                      | services/node  | bytes | lower  | exact  | +5%                                        |      |
 
 Node and native-host changes ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)) are judged on
 this suite:
@@ -271,6 +274,77 @@ An unexpected outcome, an unresolved Session or create, a failed `ps` or
 `lsof`, or a leftover (a process or listening port the run did not start with)
 is not a metric: it fails the run itself.
 
+### Client memory runs
+
+Source candidate (CLIENT-EFFICIENCY). Three scripts measure whether a
+client keeps memory it no longer needs. Each runs against a fresh, seeded
+test Node with the stand-in Codex, so no run spends model usage, and each
+writes its samples as JSON with `--out`. `pnpm metrics` does not collect
+them yet: a run takes minutes and needs the built Node, CLI and web app.
+
+| Script                       | Drives                                                                                                                                                                                                                          | Samples                                                                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `apps/web/e2e/memory/web.ts` | One Chromium on the production web build for `--minutes` (10): open a Project, switch its panel's tabs, open and close the launcher, open two Sessions, switch Project, stream a 20-second turn; the Node restarts once halfway | After two collections at the end of each cycle, on the same page: JS heap, DOM nodes, event listeners, renderer RSS and CPU |
+| `apps/web/e2e/memory/sdk.ts` | The SDK in Node.js, `--cycles` (1,000) times: connect and read, then subscribe to the observation stream and leave                                                                                                              | Every tenth of the run, after a full collection: heap, external and ArrayBuffer memory, RSS, open handles and timers        |
+| `apps/web/e2e/memory/cli.ts` | The built CLI's long-running commands side by side (the dashboard under a pseudo-terminal, `session attach`, `session wait`, `session turn wait`): idle for `--minutes`, then as long with a turn every 30 seconds              | Every 30 seconds: each command's RSS and CPU time                                                                           |
+
+`apps/web/e2e/memory/snapshot-diff.ts` compares the heap snapshots the web
+run takes after its first and last cycle (`--snapshots <dir>`), by
+constructor, to name what grew.
+
+A leak is a heap, listener or handle count that keeps rising after
+collection across identical cycles; the first cycle warms caches and is the
+baseline. Every sample records the host's one-minute load: a run above load
+12 is marked `noisy`, which matters for CPU time and not for heap after a
+collection. Run them with `nice -n 10`, one browser at a time.
+
+### Hidden-app sync (SYNC-HIDDEN)
+
+Source candidate. `apps/web/e2e/sync/latency.ts` measures how long a change
+the CLI makes takes to show in the web app, and in the Desktop app while
+that app is hidden or minimized. The budget is a p95 of at most 5 seconds in
+every client. The script uses the same seeded test Node, stand-in Codex,
+front and production web build as the memory runs. It also starts a Desktop
+dev build with a timing probe, which only the `dev-sync-probe` Cargo feature
+compiles in.
+
+- The app launches without taking focus. Its window starts invisible, and
+  the app then hides (`--state hidden`) or minimizes (`--state minimized`).
+  To minimize, it shows the window and minimizes it at once, so the window
+  is on screen for a moment, without focus. The run fails if the Desktop
+  app is in front at launch or after any run; it does not check between.
+- Each run makes one change from the CLI. Phase one creates a Session or
+  renames one while both pages show the Workspace Home. Phase two sends a
+  message while both pages show that Session.
+- A MutationObserver in each page stamps the moment the page's text first
+  holds the change. A run's latency is that stamp minus the `createdAt` of
+  the Node's receipt.
+- Reading the app is a script its main thread runs, which wakes the app. So
+  the harness reads it only `--window` seconds (15) after each change,
+  never sooner. The stamp is the page's own, so a late read never makes a
+  run look slower. It arms the next watch `--gap` seconds (10) before each
+  change, so the app idles that long before the change.
+- `--idle 120` first samples the CPU seconds and idle wakeups of the app's
+  process and the WebKit processes that started with it, over two minutes
+  with no change.
+
+```sh
+node apps/web/e2e/sync/latency.ts --build
+pnpm --filter "@maiaos/web..." --filter "@maiaos/node..." build
+node apps/web/e2e/sync/latency.ts --state hidden --runs 7 --idle 120 \
+  --budget 5000 --out hidden.json
+```
+
+`--build` builds the probe binary and exits. It builds the static export
+the app loads, which replaces Next's standalone output, so build the web
+app after it. `--runs` counts per change, so `--runs 7` makes 21 runs. The
+run prints each sample and the p50, p95 and missed count per client and per
+change. With `--budget`, it fails when a client's p95 over all its runs passes the
+budget; the p95 per change is reported, not gated. To compare
+two builds, copy a probe build aside and name it with `--binary`; `--runs 0
+--idle 180` measures idle use alone. macOS only. `pnpm metrics` does not
+collect it.
+
 ### Suite `agent`
 
 Planned (CE1, [D-173](https://maia-os.vllnt.com/en/docs/decisions#d-173)). Two kinds of number:
@@ -291,6 +365,83 @@ comes from their launch options. Token totals and reported model-call counts com
 runs it; `trend` values compare only with a run of the same task set, models,
 reasoning settings and harness versions, recorded in its manifest, and never
 fail.
+
+### Suite `lists`
+
+Source candidate. How long lists load in every client. The benchmark
+(`apps/web/e2e/bench`, `pnpm --filter @maiaos/web test:lists-benchmark`)
+starts a test Node with the stand-in Codex, seeds it through public
+operations, and measures the same seed every run:
+
+- 100 Projects and 500 Sessions, 300 of them in the first Project;
+- a 2,000-item chat of mixed items: person and agent text, commands with
+  output, diffs, images, web searches and MCP calls;
+- about 1,000 inbox items, one per finished turn.
+
+Each list opens in a fresh headless Chromium context: the Session list and
+the chat at 1440 by 900 and at a 390 by 844 phone, the Projects tree at
+1440 by 900. On a phone the benchmark opens the Sessions panel from its
+button as soon as the button shows. Then the benchmark reads each
+list's first page straight through the SDK, 10 times after one warm-up, and
+runs the matching CLI command, plain and `--json`, 3 times. It writes
+`.artifacts/benchmarks/web-lists.json` (`maia.web-lists/v1`) and fails when
+a value misses the owner's budgets:
+
+- a chat shows its newest messages within 500 ms of the end of the read that
+  brought them, and scrolls at 55 fps or more (60 Hz, less timer jitter);
+- a list's first page takes under 200 ms at the Node, p95;
+- the DOM holds at most three viewports of rows and 30 more;
+- a list or read that fails misses every budget.
+
+The suite only runs when named: it builds the web app and takes minutes.
+Every row is `timing` noise with subject `scenario`, so the snapshot warns
+and never fails; the budgets fail the benchmark itself.
+
+| Metric                     | Measures                                                                                  | Owner    | Unit  | Better | Noise  | Warn            | Fail |
+| -------------------------- | ----------------------------------------------------------------------------------------- | -------- | ----- | ------ | ------ | --------------- | ---- |
+| `lists.web.first_row.ms`   | Navigation start to the list's target row in the DOM (a chat: its newest message), median | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.after_read.ms`  | The target row in the DOM after the end of the last read that feeds it                    | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.interactive.ms` | Navigation start to the end of the last long task before a second free of them            | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.script.ms`      | Renderer script time from navigation to interactive                                       | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.layout.ms`      | Renderer layout and style time from navigation to interactive                             | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.long_tasks.ms`  | Long tasks summed from navigation to interactive                                          | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.web.heap.bytes`     | JavaScript heap in use once interactive, after a collection                               | apps/web | bytes | lower  | timing | +1 MiB and +10% |      |
+| `lists.web.dom.elements`   | Elements in the document once interactive                                                 | apps/web | count | lower  | timing | +50 and +10%    |      |
+| `lists.web.dom.rows`       | The list's rows in the DOM once interactive                                               | apps/web | count | lower  | timing | +10 and +10%    |      |
+| `lists.web.reads`          | Node operations the page sent from navigation to interactive                              | apps/web | count | lower  | timing | +2 and +10%     |      |
+| `lists.web.read.bytes`     | Response bytes of those operations                                                        | apps/web | bytes | lower  | timing | +4 KiB and +10% |      |
+| `lists.web.scroll.fps`     | Mean frames per second of a 2 s scroll from one end of the list to the other              | apps/web | count | higher | timing | -3 and -5%      |      |
+| `lists.web.scroll.dropped` | Frames longer than 25 ms during that scroll                                               | apps/web | count | lower  | timing | +2 and +10%     |      |
+| `lists.node.read.p95.ms`   | A list read's first page through the SDK on loopback, p95 of 10                           | apps/web | ms    | lower  | timing | +5 ms and +10%  |      |
+| `lists.node.read.bytes`    | The JSON bytes of that page                                                               | apps/web | bytes | lower  | timing | +1 KiB and +5%  |      |
+| `lists.cli.ms`             | A CLI list command, process start to exit, median of 3                                    | apps/web | ms    | lower  | timing | +10 ms and +10% |      |
+| `lists.cli.bytes`          | The bytes that command printed                                                            | apps/web | bytes | lower  | timing | +256 B and +5%  |      |
+
+How it measures:
+
+- **First row:** a script installed before the page's own stamps the moment
+  the target row first appears; it checks the last five matching rows only.
+- **After read:** that stamp minus the end of the last read the list depends
+  on (`session.list` for Sessions, `session.history.read` for a chat).
+- **Interactive:** the end of the last long task before a second with none.
+  Script, layout, heap and DOM are read at that point; the heap after a
+  collection.
+- **Reads:** every request the page sends to the Node, by operation, with
+  bytes and timing.
+- **Scroll:** one animation-frame-driven scroll from end to end in 2 s; a
+  chat scrolls from its newest message up.
+
+Caveats, as of 4 Dec 2026:
+
+- The stand-in Codex pages the chat as Codex pages a current thread
+  (`thread/turns/list`), two items a turn, so each page stays near 120 KB.
+  One record over 256 KiB ends the Node's Codex read process (the process
+  host's pending output bound), and the cleanup that follows can fence
+  Codex on the Node; a 1,000-item thread read as one record failed every
+  time. Whether real Codex pages reach that size is unverified. The chat
+  runs last, as its reads alone reach Codex.
+- Wall time on a loaded machine is noisy; the evidence records the load
+  average. Compare runs on one machine only.
 
 ### Suite `terminal`
 
@@ -497,7 +648,7 @@ for a 1-minute load below 4.
 
 ## Experience benchmark stories
 
-Status: source candidate for AX-1a to AX-1c ([roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md#ax-1-experience-benchmark-suite)).
+Status: source candidate for AX-1a to AX-1c.
 `pnpm bench:lint`, the 28 stories, the Maia adapter and the metrics collector
 exist; nothing runs a story yet, because the fault injector (AX-1d) and the
 drivers (AX-1e) come later, and CI does not run the lint yet.
@@ -524,8 +675,10 @@ pnpm bench:lint     # one line per finding: <file>: <field>: <problem>; exit 1 o
 | `tags`     | Kebab-case words for grouping.                                                                                                         |
 
 `bench:lint` fails naming the file and field on a missing or absent verifier,
-a missing budget, a duplicate id and an unknown key. Budgets other than the
-roadmap's first targets are first guesses until AX-1c measures a baseline.
+a missing budget, a duplicate id and an unknown key. Budgets are first
+guesses until AX-1c measures a baseline.
+
+The onboarding budget (ONB-K) measures today's `first-run` path, whose story budgets (3 commands, 60 s) stay the target: `scripts/benchmarks/onboarding-budget.json` holds the commands, prompts, copied values and terminals of the [quick start](../getting-started/quick-start.mdx) up to its first message, and a first-answer baseline per run kind; `onboarding-budget.test.mjs` in `pnpm test:tooling` fails, naming the count, when the flow grows or the budget rises, and fails the parse on a page format that would hide a step. Where a current Linux build exists (an older one skips, saying so), it drives the flow on a fresh home against the built Node and a stand-in Codex and checks the commands the shell ran, the questions and the terminals. The first-answer time is wall time, so it is reported, never gated, and no CI job measures it yet (ONB-K2). A run that turns the CPU headroom check off or runs `--base HEAD` as `--host-authority` is substituted: `node scripts/benchmarks/onboarding-drive.mjs --runs 5` reports it apart from a documented run and compares each kind only with its own baseline, on the same CPU count, within a margin matched to the noise of the baseline's own runs.
 
 A verifier reads the Node's own records through the public CLI with `--json`
 (`MAIA_BENCH_CLI`, `maia` by default), never an agent's claim, and prints one
@@ -561,7 +714,7 @@ first, so a caller never handles one.
 | `read`         | `session`                              | `session turn show --session <session> --latest --include-content`                                                                                     | `{ state, text }`                         |
 | `wait`         | `session`, `timeout`                   | `session wait <session> --activity idle,waiting_approval,stopped`, with `--timeout <timeout>` when set; a deadline (exit 74) is `failed`               | `{ settled }`                             |
 | `interrupt`    | `session`                              | `session show`, `session turn queue`, then `session turn interrupt <running turn> --expected-session-revision <revision>`; no running turn is `failed` | `{ turn }`                                |
-| `resume`       | `session`                              | `session show`, then `session resume <session> --expected-revision <revision>`                                                                         | `{ session, state }`                      |
+| `resume`       | `session`                              | `session show`, then `session resume <session> --expected-revision <revision> --timeout 100s`; exit 70 or 74 is `failed`                               | `{ session, state }`                      |
 | `list`         |                                        | `session list --all --limit 100`                                                                                                                       | `{ sessions }`                            |
 | `spawn`        |                                        | Unsupported: `session spawn` waits for a person                                                                                                        |                                           |
 | `schedule`     | `routine`                              | `routine create --input-stdin --dry-run` with the routine JSON, then `routine create --confirm-stdin` with the preview                                 | `{ routine }`                             |
@@ -722,10 +875,14 @@ A new field or meaning needs `maia.metrics/v2`.
 
 **Triage.** A failing `metrics` job fails the pull request, a merge group or
 a push to main (which turns main red) with an annotation per metric. The
-metric's owner (catalog) either fixes it or accepts it in a commit that
-explains why. A pull request counts the trailers of its own commits alone,
-past the base branch's tip; a merge group and a push count those of the
-commit they add, so the squash commit that lands must carry the trailer too:
+metric's owner (catalog) either fixes it or accepts it with a reason. A
+pull request counts the trailers of its own commits, past the base branch's
+tip, and the `Metrics-Accepted` lines in the last paragraph of its
+description, which the job reads from the GitHub API on each run: accepting
+a regression takes an edit of the description and a rerun of the job, no new
+commit. A merge group and a push count the trailers of the commit they add;
+the merge queue writes that squash commit from the description, so its last
+paragraph lands there too. The lines read the same in either place:
 
 ```text
 build(cli): bundle the coordinator MCP server
@@ -734,7 +891,8 @@ Metrics-Accepted: cli.standalone.bytes The MCP server loads on demand (S4c)
 Metrics-Accepted: dependencies.production[@maiaos/cli] Approved in the decision log
 ```
 
-A key without `[subject]` accepts every subject of that metric. The trailer
+A metric with subjects needs its exact `metric[subject]` key; a key
+without `[subject]` accepts none of them. The trailer
 counts in any paragraph of a commit message that holds nothing but
 `Key: value` lines, so a squash merge keeps it; a wrapped reason continues on
 an indented line. The next run
@@ -745,7 +903,7 @@ warning is optional. Thresholds change only in a reviewed catalog commit.
 
 ## CI job and its cost
 
-The `metrics` job runs after the scope job, in parallel with the quality job,
+The `metrics` job runs after the scope job, in parallel with the quality jobs,
 on every pull request, merge group and push to main whose change selects any
 package or the tooling (change-scope's `packages` output, the same condition
 as the package tests), so documentation-only changes skip it. It installs,

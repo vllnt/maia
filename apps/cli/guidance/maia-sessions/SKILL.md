@@ -53,11 +53,13 @@ filters to Sessions that need attention.
 These work from a source build only. Use them when the caller accepts that.
 
 ```sh
+maia --json session search <query> --project <project-id> --limit 10
 maia --json session placement show --harness <executor-id>
+maia --json session defaults show --project <project-id>
 maia --json session spawn <session-id> --harness <executor-id> --workspace <workspace-id> --to-node <name> --yes
 maia --json session stop <session-id> --expected-revision <revision> --children
 maia --json session reconcile <session-id>
-maia --json session start <session-id> --wait
+maia --json session start <session-id>
 maia --json session wait <session-id> --until running --timeout 5m
 maia --json session turn queue <session-id>
 maia --json session approval list --session <session-id>
@@ -65,6 +67,12 @@ maia --json session approval list --session <session-id>
 
 Send prompt text on stdin with `--prompt-stdin`, never on the command line.
 Exit code 74 means a wait reached its deadline.
+
+A create with a first message that names no harness, account or agent takes
+your last Session's harness, account, model and effort in the Project;
+`session defaults show` prints them. A named option wins. `error.code`
+`session_default_stale` means that account no longer takes Sessions: name
+`--harness` or `--connection`.
 
 `session placement show` asks every Node (or the one `--node` names) whether it
 can take a Session of an executor: `ready`, `login`, `reason` and capacity. A

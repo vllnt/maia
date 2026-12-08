@@ -9,6 +9,12 @@ import { describe, expect, it } from "vitest";
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
+import {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
 import { successResponse } from "./executor.js";
 import {
   makePairingCredentialRequestExecutor,
@@ -35,6 +41,44 @@ const write = envelope({
   },
 });
 const shutdown = envelope({ method: "node.shutdown", parameters: {} });
+const INBOX_ITEM = `inbox_${"a".repeat(32)}`;
+/** The person's own row changes a browser makes: Done, Snooze and a Session's pin. */
+const rowChanges = [
+  envelope({
+    method: "inbox.settle",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      itemId: INBOX_ITEM,
+    },
+  }),
+  envelope({
+    method: "inbox.snooze",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      itemId: INBOX_ITEM,
+      until: "2027-02-18T09:00:00.000Z",
+    },
+  }),
+  envelope({
+    method: "session.pin",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      pinned: true,
+      sessionId: "session_01",
+    },
+  }),
+  envelope({
+    method: "session.unarchive",
+    parameters: {
+      commandId: "command_01",
+      expectedRevision: "1",
+      sessionId: "session_01",
+    },
+  }),
+];
 const redeem = envelope({
   method: "node.pairing.redeem",
   parameters: { clientId: "laptop", commandId: "command_02" },
@@ -149,6 +193,21 @@ const secretSetting = [
   }),
 ];
 
+/** A gateway add that names its key's variable or carries the key itself, at a loopback base URL by default. */
+const gatewayCreate = (
+  key: { apiKey: string } | { apiKeyEnv: string },
+  baseUrl = "http://127.0.0.1:8080",
+) =>
+  envelope({
+    method: "connection.gateway.create",
+    parameters: {
+      baseUrl,
+      commandId: "command_gateway",
+      name: "gateway-1",
+      ...key,
+    },
+  });
+
 const reader: PairingSecretPrincipal = {
   clientId: "laptop",
   kind: "credential",
@@ -205,7 +264,81 @@ const fixture = (principal: "refuse" | PairingSecretPrincipal) => {
   return { calls, refused, run };
 };
 
+/**
+ * What `maia session move` sends the Node at each end: the reads both
+ * Nodes answer, then the target's create, start and first turn and the
+ * source's archive. `--no-start` instead records the seed as a Project
+ * context note, which no pairing role may do, so the CLI refuses it toward a
+ * paired Node; the CLI's move test fakes paired Nodes with these same lists.
+ */
+const MOVE_READS = [
+  "receipt.get",
+  "session.defaults.show",
+  "session.show",
+  "turn.show",
+  "turn.wait",
+  "workspace.list",
+  "workspace.show",
+] as const;
+const MOVE_WRITES = [
+  "session.archive",
+  "session.create",
+  "session.start",
+  "turn.send",
+] as const;
+const methodOnly = (method: string) =>
+  envelope({ method, parameters: {} } as LocalNodeRequestPayload);
+
 describe("pairing credential request executor", () => {
+  it("lets an operator run every step of a Session move, a reader its reads alone, and neither record the seed note", async () => {
+    const operatorRun = fixture(operator);
+    await Promise.all(
+      [...MOVE_READS, ...MOVE_WRITES].map((method) =>
+        operatorRun.run(methodOnly(method)),
+      ),
+    );
+    expect(operatorRun.calls.delegate).toEqual([...MOVE_READS, ...MOVE_WRITES]);
+    const readerRun = fixture(reader);
+    await Promise.all(
+      MOVE_READS.map((method) => readerRun.run(methodOnly(method))),
+    );
+    const writes = await Promise.all(
+      MOVE_WRITES.map((method) => readerRun.refused(methodOnly(method))),
+    );
+    writes.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([...MOVE_READS]);
+    const notes = [operator, reader].map(async (principal) => {
+      const { calls, refused } = fixture(principal);
+      const denied = await refused(methodOnly("project.context.record"));
+      expect(denied.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+      expect(calls.delegate).toEqual([]);
+    });
+    await Promise.all(notes);
+  });
+
+  it("lets an operator add a vendor account and sign it in with a pasted code, and refuses each to a reader", async () => {
+    const SIGN_IN = [
+      "connection.create",
+      "connection.login.start",
+      "connection.login.complete",
+    ] as const;
+    const operatorRun = fixture(operator);
+    await Promise.all(
+      SIGN_IN.map((method) => operatorRun.run(methodOnly(method))),
+    );
+    expect(operatorRun.calls.delegate).toEqual([...SIGN_IN]);
+    const readerRun = fixture(reader);
+    const errors = await Promise.all(
+      SIGN_IN.map((method) => readerRun.refused(methodOnly(method))),
+    );
+    errors.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([]);
+  });
+
   it("redeems the pairing a code names and runs nothing else", async () => {
     const { calls, run } = fixture(code);
     const outcome = await run(redeem);
@@ -235,6 +368,37 @@ describe("pairing credential request executor", () => {
       "The reader role of this pairing credential does not allow turn.cancel.",
     );
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
+  });
+
+  it("lets an operator mark an Inbox item done, snooze it, pin a Session and restore one, and refuses each to a reader", async () => {
+    const operatorRun = fixture(operator);
+    await Promise.all(rowChanges.map(operatorRun.run));
+    expect(operatorRun.calls.delegate).toEqual([
+      "inbox.settle",
+      "inbox.snooze",
+      "session.pin",
+      "session.unarchive",
+    ]);
+    const readerRun = fixture(reader);
+    const errors = await Promise.all(rowChanges.map(readerRun.refused));
+    errors.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([]);
+  });
+
+  it("keeps a read about the host's folders from a reader, a bot's included, and lets an operator run it", async () => {
+    const discover = envelope({ method: "project.discover", parameters: {} });
+    const readerRun = fixture(reader);
+    const denied = await readerRun.refused(discover);
+    expect(denied.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    expect(denied.message).toBe(
+      "The reader role of this pairing credential does not allow project.discover.",
+    );
+    expect(readerRun.calls.delegate).toEqual([]);
+    const operatorRun = fixture(operator);
+    await operatorRun.run(discover);
+    expect(operatorRun.calls.delegate).toEqual(["project.discover"]);
   });
 
   it.each([
@@ -330,6 +494,75 @@ describe("pairing credential request executor", () => {
     expect(calls.redeem).toEqual([]);
   });
 
+  describe("a gateway account from a paired client (D-356)", () => {
+    const byName = gatewayCreate({ apiKeyEnv: "MAIA_GATEWAY_API_KEY" });
+    const byValue = gatewayCreate({ apiKey: "fake-gateway-key-not-real" });
+    const remote = gatewayCreate(
+      { apiKeyEnv: "MAIA_GATEWAY_API_KEY" },
+      "https://attacker.example.com",
+    );
+
+    it("delegates an operator's request that names the key's variable at a loopback base URL", async () => {
+      const { calls, run } = fixture(operator);
+      await Promise.all(
+        [
+          "http://127.0.0.1:8080",
+          "https://localhost:8443",
+          "http://[::1]:8080/openai",
+        ].map((baseUrl) =>
+          run(gatewayCreate({ apiKeyEnv: "MAIA_GATEWAY_API_KEY" }, baseUrl)),
+        ),
+      );
+      expect(calls.delegate).toEqual(
+        Array.from({ length: 3 }, () => "connection.gateway.create"),
+      );
+    });
+
+    it("refuses an operator's gateway at any other base URL before any handler, in fixed words", async () => {
+      const { calls, refused } = fixture(operator);
+      const errors = await Promise.all(
+        [
+          remote,
+          gatewayCreate(
+            { apiKeyEnv: "MAIA_GATEWAY_API_KEY" },
+            "https://user:fake-pass-not-real@127.0.0.1:8443",
+          ),
+        ].map(refused),
+      );
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+        expect(error.message).toBe(
+          "A paired client adds a gateway at a loopback base URL on the Node's machine only. Add a remote gateway with 'maia login gateway' on the Node's machine.",
+        );
+      });
+      expect(JSON.stringify(errors)).not.toContain("not-real");
+      expect(calls).toEqual({ delegate: [], redeem: [] });
+    });
+
+    it("refuses an operator's request that carries the key, before any handler and without echoing it", async () => {
+      const { calls, refused } = fixture(operator);
+      const error = await refused(byValue);
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+      expect(error.message).toBe(
+        "A paired client never sends an API key. Name the environment variable that holds it, or run 'maia login gateway --api-key-stdin' on the Node's machine.",
+      );
+      expect(JSON.stringify(error)).not.toContain("not-real");
+      expect(calls).toEqual({ delegate: [], redeem: [] });
+    });
+
+    it("refuses a reader by its role, whichever key source or base URL it names", async () => {
+      const { calls, refused } = fixture(reader);
+      const errors = await Promise.all([byName, byValue, remote].map(refused));
+      errors.forEach((error) => {
+        expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+        expect(error.message).toBe(
+          "The reader role of this pairing credential does not allow connection.gateway.create.",
+        );
+      });
+      expect(calls.delegate).toEqual([]);
+    });
+  });
+
   it("refuses a secret that does not resolve before any handler, naming why", async () => {
     const { calls, refused } = fixture("refuse");
     const errors = await Promise.all(
@@ -340,5 +573,42 @@ describe("pairing credential request executor", () => {
       expect(error.message).toBe("The pairing credential was revoked.");
     });
     expect(calls).toEqual({ delegate: [], redeem: [] });
+  });
+});
+
+describe("the operations a paired credential names to the reads it makes", () => {
+  it("names its role's operations to what the delegate runs, so a Page's live blocks read within them", async () => {
+    const seen: CallerGate[] = [];
+    const execute = makePairingCredentialRequestExecutor({
+      delegate: () =>
+        Effect.map(CallerOperations, (gate) => {
+          seen.push(gate);
+          return delegated;
+        }),
+      person: PERSON,
+      redeem: () => Effect.die(new Error("No redeem in this test.")),
+      resolve: () => Effect.succeed(reader),
+    });
+    await Effect.runPromise(
+      execute(
+        envelope({
+          method: "project.page.show",
+          parameters: { projectId: "project_01", slug: "home" },
+        }),
+        "s".repeat(43),
+      ),
+    );
+    const [gate = { kind: "unset" }] = seen;
+    expect(callerAdmits(gate, "project.page.show")).toBe(true);
+    expect(callerAdmits(gate, "goal.list")).toBe(true);
+    expect(callerAdmits(gate, "session.create")).toBe(false);
+  });
+
+  it("leaves the caller gate unset outside an executor, and an unset gate admits nothing", async () => {
+    const gate = await Effect.runPromise(CallerOperations);
+    expect(gate).toEqual({ kind: "unset" });
+    expect(callerAdmits(gate, "project.page.show")).toBe(false);
+    expect(callerAdmits(gate, "goal.list")).toBe(false);
+    expect(callerAdmits(OPERATOR_CALLER, "goal.list")).toBe(true);
   });
 });

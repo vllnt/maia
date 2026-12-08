@@ -3,7 +3,7 @@ import type { TreeFragment } from "../../command-tree/index.js";
 const agents = () => import("../index.js");
 
 const SPEC =
-  "--name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>]";
+  "--name <text> --harness <claude-code|codex-cli|maia-agent|pi> --accountable <actor-id> --instruction <text> [--connection <connection-id>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--manager <agent-id>] [--home-session <session-id>] [--tools <groups>] [--mcp <servers>]";
 
 /** Versioned Agent definitions of a Project; `maia agent` still runs Maia's coding agent. */
 export const AGENTS_TREE: TreeFragment = {

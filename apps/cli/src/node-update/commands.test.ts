@@ -138,6 +138,24 @@ void test("node update show prints the pause, each Node's state and an open repa
   assert.match(text, /Repair node-b: database backup is missing/u);
 });
 
+void test("node update show says which release the updater holds and why", async () => {
+  const reason =
+    "1.5.0 would migrate the data of profile default, and the macOS updater does not install a release that migrates data yet.";
+  const output = answering({
+    method: "node.update.show",
+    nodes: [
+      { failed: "1.5.0", heldReason: reason, name: "local", version: "1.4.0" },
+    ],
+    paused: false,
+    revision: "2",
+  });
+  assert.equal(await output.run(["node", "update", "show"]), 0);
+  const text = output.stdout.join("");
+  assert.match(text, /local +1\.4\.0 +held 1\.5\.0\n/u);
+  assert.doesNotMatch(text, /rolled back/u);
+  assert.ok(text.includes(`Held local: ${reason}\n`));
+});
+
 void test("node update show reports a Node the updater has no record of", async () => {
   const output = answering({
     method: "node.update.show",

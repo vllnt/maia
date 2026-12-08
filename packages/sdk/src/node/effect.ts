@@ -9,6 +9,15 @@ export {
   type SessionCreationEffectClient,
 } from "../session-creation/effect.js";
 export {
+  type HandedOff,
+  handOffToSuccessor,
+  type Successor,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+  successorClientOf,
+  SuccessorNotRunning,
+} from "../session-creation/effect.js";
+export {
   cancelSubtree,
   type ChildNodeCalls,
   linkRemoteChild,
@@ -67,6 +76,7 @@ export {
   type PairedNodeApiEffectOptions,
   type PairingRedeemEffectOptions,
   type PairingRedeemSaved,
+  readSessionCredentialFileEffect,
   redeemPairingToFileEffect,
   type SessionNodeApiEffectConnection,
   type SessionNodeApiEffectOptions,

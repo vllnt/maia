@@ -1,4 +1,9 @@
+import {
+  PAIRING_AGGREGATE_TYPE,
+  WEBHOOK_AGGREGATE_TYPE,
+} from "@maiaos/protocol";
 import type {
+  ConnectionDetectResult,
   ConnectionListResult,
   ConnectionUsageShowResult,
   InvocationContextShowResult,
@@ -11,10 +16,17 @@ import type {
 } from "@maiaos/sdk";
 import { Effect, Option } from "effect";
 
-import { readNode } from "../connection";
+import {
+  concerns,
+  followChanges,
+  type Interest,
+  readNode,
+} from "../connection";
+import type { LiveSource } from "../host";
 import type {
   ConnectionRecord,
   ConnectionUsage,
+  DetectedCli,
   NamedEntry,
   SectionCounts,
   SettingsData,
@@ -22,10 +34,35 @@ import type {
   WebhookEntry,
 } from "../preview-shell/settings";
 
+import { signInOf } from "./cli-sign-in";
+import { executorRowsOf } from "./onboarding";
 import { glyphOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
+
+/**
+ * The records Settings shows: the Node's own (updater policy and pause, the
+ * private listener), paired devices, provider accounts and webhooks.
+ */
+export const SETTINGS_INTEREST: Interest = {
+  types: ["node", PAIRING_AGGREGATE_TYPE, "connection", WEBHOOK_AGGREGATE_TYPE],
+};
+
+const { every, wake } = followChanges(SETTINGS_INTEREST, "30 seconds");
+
+/**
+ * How Settings follows the Node while a Settings page is open: again at each
+ * change of what it shows, and every 30 seconds besides, which also catches
+ * what no record announces (the Node's status, a release found).
+ */
+export const SETTINGS_PACE: Pick<
+  LiveSource<unknown, unknown>,
+  "every" | "wake"
+> = { every, wake };
+
+/** Whether a change concerns Settings. */
+export const concernsSettings = concerns(SETTINGS_INTEREST);
 
 /**
  * What one read of the Node's settings gave. Each answer the Node refused or
@@ -35,6 +72,7 @@ export type SettingsReading = {
   readonly check: Option.Option<NodeUpdateCheckResult>;
   readonly connections: Option.Option<ConnectionListResult["items"]>;
   readonly context: Option.Option<InvocationContextShowResult>;
+  readonly detected: Option.Option<ConnectionDetectResult>;
   readonly node: Option.Option<LocalNodeStatusResult>;
   readonly pairings: Option.Option<PairingShowResult["pairings"]>;
   readonly policy: Option.Option<NodeUpdatePolicyGetResult>;
@@ -66,6 +104,11 @@ export const readSettings = Effect.all(
     ),
     context: optional(
       readNode((client, options) => client.showCurrentContext({}, options)),
+    ),
+    detected: optional(
+      readNode((client, options) =>
+        client.detectConnections({ upkeep: true }, options),
+      ),
     ),
     node: optional(readNode((client, options) => client.status(options))),
     pairings: optional(
@@ -257,11 +300,87 @@ const webhooksOf = (
       url: spec.url,
     }));
 
-/** The lists Settings shows: the provider accounts with their last usage, and the webhooks. */
+type DetectedExecutor = ConnectionDetectResult["executors"][number];
+
+/** What a CLI's row offers: install a missing one, update one whose upkeep proposes a newer release. */
+export const cliChangeOf = (
+  found?: DetectedExecutor,
+): DetectedCli["change"] => {
+  if (found === undefined) return undefined;
+  if (!found.binary.found) return "install";
+  return found.upkeep?.proposal?.kind === "update-available"
+    ? "update"
+    : undefined;
+};
+
+/**
+ * The installed CLI and the person's own login as `connection.detect`
+ * found them; Maia reads them and never changes them.
+ */
+export const existingOf = (
+  found?: DetectedExecutor,
+): DetectedCli["existing"] => {
+  if (!found?.binary.found) return undefined;
+  const login = {
+    ["custom-endpoint"]: "custom-endpoint",
+    none: "signed-out",
+    unknown: "unknown",
+    ["vendor-login"]: "signed-in",
+  } as const;
+  return {
+    ...(found.connection === undefined
+      ? {}
+      : { account: found.connection.name }),
+    ...(found.endpoint === undefined ? {} : { host: found.endpoint.host }),
+    ...(found.accountKind === undefined ? {} : { kind: found.accountKind }),
+    login: login[found.auth],
+    path: found.binary.path,
+  };
+};
+
+/** Each CLI the Node detected, with its status read against the account its Sessions run on. */
+const clisOf = (
+  detected: ConnectionDetectResult,
+  connections: ConnectionListResult["items"],
+  now: number,
+): NonNullable<SettingsData["clis"]> =>
+  executorRowsOf(detected, connections, now).map(
+    ({ executorId, installed, label, readiness, version }) => {
+      const found = detected.executors.find(
+        ({ executor }) => executor === executorId,
+      );
+      const change = cliChangeOf(found);
+      const existing = existingOf(found);
+      const signIn = signInOf(
+        executorId,
+        installed,
+        new Set(connections.map(({ name }) => name)),
+      );
+      return {
+        ...(change === undefined ? {} : { change }),
+        executorId,
+        ...(existing === undefined ? {} : { existing }),
+        kind: glyphOf(executorId),
+        name: label,
+        readiness,
+        ...(signIn === undefined ? {} : { signIn }),
+        ...(version === undefined ? {} : { version }),
+      };
+    },
+  );
+
+/** The lists Settings shows: the CLIs, the provider accounts with their last usage, and the webhooks. */
 const listsOf = (
-  { connections, webhooks }: SettingsReading,
+  { connections, detected, webhooks }: SettingsReading,
   usage: readonly ConnectionUsageShowResult[],
+  now: number,
 ) => ({
+  ...part(
+    "clis",
+    Option.zipWith(detected, connections, (found, all) =>
+      clisOf(found, all, now),
+    ),
+  ),
   ...part(
     "connections",
     connections.pipe(
@@ -283,7 +402,7 @@ export const settingsDataOf = (
   const { check, context, node, pairings, policy, reach } = reading;
   return {
     ...base,
-    ...listsOf(reading, usage),
+    ...listsOf(reading, usage, base.now),
     ...part("context", context.pipe(Option.map(contextOf))),
     ...part("node", node.pipe(Option.map(nodeOf))),
     ...part("pairings", pairings),

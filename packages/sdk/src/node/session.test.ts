@@ -4,7 +4,8 @@ import { createServer } from "node:http";
 import type { Socket } from "node:net";
 import test from "node:test";
 
-import * as Crypto from "effect/Crypto";
+import * as ByteSize from "effect/ByteSize";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
@@ -13,31 +14,33 @@ import * as Option from "effect/Option";
 import * as PlatformError from "effect/PlatformError";
 
 import { MaiaClientError } from "../index.js";
+import { statusResponse } from "../testing/node-status.js";
 
 import { createNodeApiEffectClient } from "./http.js";
 import {
   connectPairedNodeApiEffect,
   connectSessionNodeApiEffect,
+  readSessionCredentialFileEffect,
   redeemPairingToFileEffect,
 } from "./session.js";
 import {
   closeServer,
   listen,
   startHttpFixture,
-  statusResponse,
 } from "./testing/discovery-fixture.js";
 
-/** A deterministic Crypto service: every random byte is 171. */
-const fixedCrypto = Crypto.make({
-  digest: (_algorithm, data) => Effect.succeed(data),
-  randomBytes: (size) => new Uint8Array(size).fill(171),
-});
+/** A deterministic SecureRandom service: every random byte is 171. */
+const fixedCrypto = SecureRandom.make((size) => new Uint8Array(size).fill(171));
 
 const run = <TValue, TError>(
-  effect: Effect.Effect<TValue, TError, Crypto.Crypto>,
+  effect: Effect.Effect<TValue, TError, SecureRandom.SecureRandom>,
 ) =>
   Effect.runPromise(
-    Effect.provideService(Effect.flip(effect), Crypto.Crypto, fixedCrypto),
+    Effect.provideService(
+      Effect.flip(effect),
+      SecureRandom.SecureRandom,
+      fixedCrypto,
+    ),
   );
 
 void test("a Session connects with its own credential and no profile, descriptor or bearer", async () => {
@@ -47,7 +50,7 @@ void test("a Session connects with its own credential and no profile, descriptor
     const connection = await Effect.runPromise(
       Effect.provideService(
         connectSessionNodeApiEffect({ credential, origin: http.origin }),
-        Crypto.Crypto,
+        SecureRandom.SecureRandom,
         fixedCrypto,
       ),
     );
@@ -215,6 +218,23 @@ void test("the transport sends a Session credential, a coordinator mark or an at
   }
 });
 
+void test("a malformed paired credential fails as the caller's request and never leaves the process", async () => {
+  const http = await startHttpFixture("respond");
+  try {
+    const error = await run(
+      connectPairedNodeApiEffect({
+        credential: "not a credential",
+        origin: http.origin,
+      }),
+    );
+    assert.ok(error instanceof MaiaClientError);
+    assert.equal(error.code, "invalid_request");
+    assert.deepEqual(http.requests, []);
+  } finally {
+    await http.close();
+  }
+});
+
 void test("a paired client sends its credential as Maia-Pairing, to loopback or a reach origin, and never an attachment", async () => {
   const reach = await startHttpFixture("respond", "127.0.0.2");
   const credential = randomBytes(32).toString("base64url");
@@ -222,7 +242,7 @@ void test("a paired client sends its credential as Maia-Pairing, to loopback or 
     const connection = await Effect.runPromise(
       Effect.provideService(
         connectPairedNodeApiEffect({ credential, origin: reach.origin }),
-        Crypto.Crypto,
+        SecureRandom.SecureRandom,
         fixedCrypto,
       ),
     );
@@ -279,8 +299,8 @@ type MemoryFiles = {
 
 const fileInfo = (node: MemoryNode) =>
   ({
-    dev: 1,
-    ino: Option.some(node.inode),
+    dev: 1n,
+    ino: Option.some(BigInt(node.inode)),
     mode: 0o600,
     type: "File",
   }) as FileSystem.File.Info;
@@ -383,7 +403,7 @@ const redeem = (files: MemoryFiles, origin: string, code = "c".repeat(43)) =>
     origin,
   }).pipe(
     Effect.provide(files.layer),
-    Effect.provideService(Crypto.Crypto, fixedCrypto),
+    Effect.provideService(SecureRandom.SecureRandom, fixedCrypto),
   );
 
 const redeemInto = (files: MemoryFiles, origin: string, code?: string) =>
@@ -626,4 +646,68 @@ void test("a path that cannot hold the credential never sends the code", async (
   } finally {
     await http.close();
   }
+});
+
+/** One Session credential file as `stat` reports it: its text, mode, owner and whether the path is a link. */
+type HeldFile = {
+  content: string;
+  link?: boolean;
+  mode?: number;
+  uid?: number;
+};
+
+const SESSION_FILE = "/state/session-credentials/session_01/credential";
+
+const readHeld = (held: HeldFile) =>
+  Effect.runPromise(
+    Effect.result(readSessionCredentialFileEffect(SESSION_FILE)).pipe(
+      Effect.provide(
+        FileSystem.layerNoop({
+          readFileString: () => Effect.sync(() => held.content),
+          readLink: (path) =>
+            held.link === true
+              ? Effect.succeed(path)
+              : Effect.fail(refused("NotFound", "readLink")),
+          stat: () =>
+            Effect.sync(
+              () =>
+                ({
+                  mode: held.mode ?? 0o600,
+                  size: ByteSize.bytes(Buffer.byteLength(held.content)),
+                  type: "File",
+                  uid: Option.some(held.uid ?? process.getuid?.() ?? 0),
+                }) as FileSystem.File.Info,
+            ),
+        }),
+      ),
+    ),
+  );
+
+void test("reads the Session credential file on every call and refuses one another user could read, a link, another owner's or an oversized one (G1)", async () => {
+  const held: HeldFile = { content: `${"a".repeat(43)}\n` };
+  const first = await readHeld(held);
+  held.content = `${"b".repeat(43)}\n`;
+  const rotated = await readHeld(held);
+  assert.deepEqual(
+    [first, rotated].map((result) =>
+      result._tag === "Success" ? result.success : "refused",
+    ),
+    ["a".repeat(43), "b".repeat(43)],
+  );
+  const refusals = await Promise.all(
+    [
+      { ...held, mode: 0o644 },
+      { ...held, mode: 0o620 },
+      { ...held, link: true },
+      { ...held, uid: (process.getuid?.() ?? 0) + 1 },
+      { content: "c".repeat(129) },
+    ].map(readHeld),
+  );
+  refusals.forEach((result) => {
+    assert.equal(result._tag, "Failure");
+    if (result._tag !== "Failure") return;
+    assert.ok(result.failure instanceof MaiaClientError);
+    assert.equal(result.failure.code, "invalid_request");
+    assert.ok(!result.failure.message.includes(SESSION_FILE));
+  });
 });

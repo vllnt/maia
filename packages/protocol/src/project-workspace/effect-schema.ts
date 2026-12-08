@@ -10,6 +10,14 @@ import {
 } from "../envelope/effect-schema.js";
 
 import {
+  workspaceCodeHostRequestPayloadEffectSchemas,
+  workspaceCodeHostSuccessResultEffectSchemas,
+} from "./code-host-effect-schema.js";
+import {
+  projectDiscoverRequestPayloadEffectSchemas,
+  projectDiscoverSuccessResultEffectSchemas,
+} from "./discover-effect-schema.js";
+import {
   workspaceGitRequestPayloadEffectSchemas,
   workspaceGitSuccessResultEffectSchemas,
 } from "./git-effect-schema.js";
@@ -41,7 +49,8 @@ const persistedRevisionEffectSchema = revisionEffectSchema.check(
   Schema.isPattern(/^[1-9]\d*$/u),
 );
 
-const localPathEffectSchema = Schema.String.check(
+/** A folder on the Node's machine, as `project.register` takes its root. */
+export const localPathEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_PATH_CHARACTERS),
 );
 
@@ -781,6 +790,8 @@ export const projectWorkspaceRequestPayloadEffectSchema = Schema.Union([
     parameters: workspaceRepositoryAttachParametersEffectSchema,
   }),
   ...workspaceGitRequestPayloadEffectSchemas,
+  ...workspaceCodeHostRequestPayloadEffectSchemas,
+  ...projectDiscoverRequestPayloadEffectSchemas,
 ]);
 
 export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
@@ -805,4 +816,6 @@ export const projectWorkspaceSuccessResultEffectSchema = Schema.Union([
   workspaceShowResultEffectSchema,
   workspaceRepositoryAttachResultEffectSchema,
   ...workspaceGitSuccessResultEffectSchemas,
+  ...workspaceCodeHostSuccessResultEffectSchemas,
+  ...projectDiscoverSuccessResultEffectSchemas,
 ]);

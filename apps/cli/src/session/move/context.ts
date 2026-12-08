@@ -11,7 +11,7 @@ import type {
   TurnShowResult,
   WorkspaceShowResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import type * as Effect from "effect/Effect";
 
 import type { OutputContext } from "../../command-line/emit/index.js";
@@ -38,6 +38,10 @@ export type MoveDependencies = {
     readonly workspaceId: string;
   }) => CliNodeEffect<SessionCreateResult>;
   readonly getReceipt: (commandId: string) => CliNodeEffect<ReceiptGetResult>;
+  /** The Nodes this client paired with, read from its own files without asking a Node. */
+  readonly listPairedNodes?: () => CliNodeEffect<
+    readonly { readonly name: string }[]
+  >;
   readonly planSessions?: (
     input: SessionCreationInput,
   ) => CliNodeEffect<SessionCreationPlan>;
@@ -64,6 +68,6 @@ export type MoveContext = OutputContext & {
   readonly node?: string;
 };
 
-export type MoveServices = Crypto.Crypto;
+export type MoveServices = SecureRandom.SecureRandom;
 
 export type MoveEffect = Effect.Effect<number, CliArgumentError, MoveServices>;

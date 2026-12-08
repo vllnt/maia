@@ -1,9 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import type {
+  SessionPinResult,
   SessionRenameResult,
-  SessionResumeParameters,
   SessionResumeResult,
+  SessionSettingsSetResult,
   SessionStopResult,
 } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
@@ -19,22 +20,41 @@ import {
 } from "../runtime/index.js";
 
 import {
+  expireUsageLimitSnoozes,
   resumeSession,
   type SessionLifecycleInput,
+  setSessionUsageLimit,
   stopSession,
   stopSessionByNode,
 } from "./lifecycle-command.js";
-import { renameSession, type SessionRenameInput } from "./rename.js";
+import {
+  pinSession,
+  renameSession,
+  type SessionPinInput,
+  type SessionRenameInput,
+  type SessionSettingsSetInput,
+  setSessionSettings,
+} from "./rename.js";
 
 export type SessionLifecycleDatabaseOperations = {
+  readonly expireUsageLimitSnoozes: Effect.Effect<void, NodeRuntimeError>;
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
   readonly launches: SessionLaunchGate;
+  readonly pinSession: (
+    input: SessionPinInput,
+  ) => Effect.Effect<SessionPinResult, NodeRuntimeError>;
   readonly renameSession: (
     input: SessionRenameInput,
   ) => Effect.Effect<SessionRenameResult, NodeRuntimeError>;
   readonly resumeSession: (
-    input: SessionLifecycleInput<SessionResumeParameters>,
+    input: Parameters<typeof resumeSession>[1],
   ) => Effect.Effect<SessionResumeResult, NodeRuntimeError>;
+  readonly setSessionSettings: (
+    input: SessionSettingsSetInput,
+  ) => Effect.Effect<SessionSettingsSetResult, NodeRuntimeError>;
+  readonly setSessionUsageLimit: (
+    input: Parameters<typeof setSessionUsageLimit>[1],
+  ) => Effect.Effect<ReturnType<typeof setSessionUsageLimit>, NodeRuntimeError>;
   readonly stopSession: (
     input: SessionLifecycleInput,
   ) => Effect.Effect<SessionStopResult, NodeRuntimeError>;
@@ -59,43 +79,48 @@ const withWrite = <TValue>(
     }),
   );
 
-/** A stop, serialized with every other storage write. */
-const persistedStop =
-  <TInput>(
-    database: DatabaseSync,
-    semaphore: Semaphore.Semaphore,
-    stop: (
+/** One Session write, serialized with every other storage write. */
+const persisted =
+  (database: DatabaseSync, semaphore: Semaphore.Semaphore) =>
+  <TInput, TResult>(
+    noun: string,
+    write: (
       database: DatabaseSync,
       input: TInput,
       recordedAt: string,
-    ) => SessionStopResult,
+    ) => TResult,
   ) =>
   (input: TInput) =>
     withWrite(
       semaphore,
-      "The Maia session stop could not be persisted.",
-      (at) => stop(database, input, at),
+      `The Maia session ${noun} could not be persisted.`,
+      (at) => write(database, input, at),
     );
 
-/** Session stop, resume and rename, serialized with every other storage write. */
+/** Session stop, resume, rename, pin and settings, serialized with every other storage write. */
 export const makeSessionLifecycleDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
   maximumActiveSessions: number = sessionRuntimePolicy.maximumActiveSessions,
-): SessionLifecycleDatabaseOperations => ({
-  launches: makeSessionLaunchGate(),
-  renameSession: (input) =>
-    withWrite(
+): SessionLifecycleDatabaseOperations => {
+  const write = persisted(database, semaphore);
+  return {
+    expireUsageLimitSnoozes: withWrite(
       semaphore,
-      "The Maia session rename could not be persisted.",
-      (at) => renameSession(database, input, at),
+      "Session snoozes could not expire.",
+      (at) => {
+        expireUsageLimitSnoozes(database, at);
+      },
     ),
-  resumeSession: (input) =>
-    withWrite(
-      semaphore,
-      "The Maia session resume could not be persisted.",
-      (at) => resumeSession(database, { ...input, maximumActiveSessions }, at),
+    launches: makeSessionLaunchGate(),
+    pinSession: write("pin", pinSession),
+    renameSession: write("rename", renameSession),
+    resumeSession: write("resume", (into, input, at) =>
+      resumeSession(into, { ...input, maximumActiveSessions }, at),
     ),
-  stopSession: persistedStop(database, semaphore, stopSession),
-  stopSessionByNode: persistedStop(database, semaphore, stopSessionByNode),
-});
+    setSessionSettings: write("settings change", setSessionSettings),
+    setSessionUsageLimit: write("usage limit change", setSessionUsageLimit),
+    stopSession: write("stop", stopSession),
+    stopSessionByNode: write("stop", stopSessionByNode),
+  };
+};

@@ -15,7 +15,7 @@ use crate::renderer_origin::is_trusted_renderer_window;
 const READY_FILE_VARIABLE: &str = "MAIA_DESKTOP_READY_FILE";
 
 /// Baked in by `build.rs`; absent in a development build.
-const BUILD_COMMIT: Option<&str> = option_env!("MAIA_DESKTOP_BUILD_COMMIT");
+pub(crate) const BUILD_COMMIT: Option<&str> = option_env!("MAIA_DESKTOP_BUILD_COMMIT");
 const BUILD_TREE: Option<&str> = option_env!("MAIA_DESKTOP_BUILD_TREE");
 
 #[derive(Debug, Serialize)]
@@ -81,7 +81,7 @@ fn report_ready(trusted: bool, path: Option<PathBuf>, pid: u32) -> Result<(), De
 /// Records that the renderer mounted, for the follower that launched this
 /// build. Without `MAIA_DESKTOP_READY_FILE` it does nothing.
 #[tauri::command]
-pub async fn desktop_ready(window: WebviewWindow) -> Result<(), DesktopReadyError> {
+pub async fn shell_ready(window: WebviewWindow) -> Result<(), DesktopReadyError> {
     report_ready(
         is_trusted_renderer_window(&window),
         env::var_os(READY_FILE_VARIABLE).map(PathBuf::from),

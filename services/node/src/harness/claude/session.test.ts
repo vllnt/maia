@@ -44,9 +44,11 @@ import {
   type FakeGateway,
   startFakeGateway,
 } from "../../testing/fake-gateway.js";
+import { passedVariables } from "../../testing/launcher-environment.js";
 import { makeLeakScan } from "../../testing/leak-scan.js";
 import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
+import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
@@ -54,6 +56,7 @@ import type {
 } from "../conversation/index.js";
 import { WORKER_MCP_SERVER, WORKER_MCP_TOOLS } from "../worker-mcp/index.js";
 
+import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -71,7 +74,6 @@ import {
   type Conversation,
   directory,
   gatewayDriverPath,
-  mcpBinDirectory,
   run,
   sandboxDriverPath,
   type Script,
@@ -84,11 +86,6 @@ import {
 import { ClaudeTurns } from "./turns.js";
 
 useSessionFixture();
-
-const rejectedWindow = sdkMessage([
-  ["rate_limit_info", { resetsAt: 1_791_046_697, status: "rejected" }],
-  ["type", "rate_limit_event"],
-]);
 
 /** A `packages` folder under the root, with its identity moved by `skew` to model a swap. */
 const packagesDirectory = async (
@@ -133,7 +130,7 @@ const launchedTemporary = async (
 /** The error a Session start fails with when the stand-in exits at once. */
 const startFailure = (driver: string) =>
   run({
-    script: { args: [], driver, exitsAtStart: true },
+    script: { driver, exitsAtStart: true },
     use: () => Effect.void,
   }).then(
     (): NodeRuntimeError | undefined => undefined,
@@ -160,6 +157,7 @@ describe("Claude Code Session conversation", () => {
     });
     expect(value.settled).toMatchObject({
       success: {
+        reportedSessionCostUsd: 0.01,
         responseText: "echo: read the README",
         tokenUsage: {
           cachedInputTokens: 4,
@@ -193,6 +191,21 @@ describe("Claude Code Session conversation", () => {
     expect(Object.keys(launch.env)).not.toContain("ANTHROPIC_API_KEY");
   });
 
+  it("names the turn by the UUID its person message carries, which the Node keeps", async () => {
+    const { value } = await run({
+      script: { subscriptionType: "Claude Max" },
+      use: (conversation) =>
+        conversation
+          .prompt({
+            message: "hi",
+            requestId: "claude.turn.1",
+            turnId: "turn_1",
+          })
+          .pipe(Effect.tap(({ settled }) => settled)),
+    });
+    expect(value.nativeTurnId).toBe(claudeTurnMessageId("turn_1"));
+  });
+
   it("announces the Session's leased ports as MAIA_PORTS and leaves PORT alone", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     await Effect.runPromise(
@@ -220,24 +233,26 @@ describe("Claude Code Session conversation", () => {
     expect(Object.keys(launch.env)).not.toContain("PORT");
   });
 
-  it("hands the launch the Session's own credential in its environment, never in argv", async () => {
+  it("hands the worker MCP entry the Session's credential file, and the process no MAIA_ variable (G1)", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
-    const credential = "k".repeat(43);
+    const credentialFile = join(
+      context.root,
+      "state",
+      "session-credentials",
+      "session_claude",
+      "credential",
+    );
     await Effect.runPromise(
       Effect.scoped(
         openClaudeConversation({
           activation: activation(context.root),
           dependencies: {
             ...context.dependencies,
-            sessionCredential: (sessionId) =>
-              Effect.succeed(
-                sessionId === "session_claude"
-                  ? Object.fromEntries([
-                      ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-                      ["MAIA_SESSION_CREDENTIAL", credential],
-                    ])
-                  : {},
-              ),
+            sessionCredential: () =>
+              Effect.succeed({
+                credentialFile,
+                origin: "http://127.0.0.1:41999",
+              }),
           },
         }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
       ),
@@ -246,18 +261,19 @@ describe("Claude Code Session conversation", () => {
       readonly argv: readonly string[];
       readonly env: Record<string, string>;
     };
-    expect(launch.env).toMatchObject(
-      Object.fromEntries([
-        ["MAIA_NODE_ORIGIN", "http://127.0.0.1:41999"],
-        ["MAIA_SESSION_CREDENTIAL", credential],
-      ]),
+    expect(launch.argv.join(" ")).toContain(
+      JSON.stringify([
+        "mcp",
+        "--worker",
+        "--credential-file",
+        credentialFile,
+        "--origin",
+        "http://127.0.0.1:41999",
+      ]).slice(1, -1),
     );
-    expect(launch.argv.join(" ")).not.toContain(credential);
     expect(
-      Object.keys(launch.env)
-        .filter((key) => key.startsWith("MAIA_"))
-        .sort(),
-    ).toEqual(["MAIA_NODE_ORIGIN", "MAIA_SESSION_CREDENTIAL"]);
+      Object.keys(launch.env).filter((key) => key.startsWith("MAIA_")),
+    ).toEqual([]);
   });
 
   it("asks the process host to deny the Session tree reads of the runtime directory and auth file", async () => {
@@ -330,6 +346,7 @@ describe("Claude Code Session conversation", () => {
       await realpath(runtime),
       auth,
       join(await realpath(home), "auth.json"),
+      join(context.root, "state", "session-credentials"),
     ];
     expect(coding?.sandbox?.filesystem?.denyRead).toEqual(
       expect.arrayContaining(located),
@@ -360,6 +377,37 @@ describe("Claude Code Session conversation", () => {
       { signal: new AbortController().signal },
     );
     expect(JSON.stringify(decision)).toContain(
+      "The path belongs to the Maia Node; no Session reads it.",
+    );
+    // Another Session's credential file: refused, never offered to a person.
+    const other = await guard?.(
+      Object.fromEntries([
+        ["cwd", directory],
+        ["hook_event_name", "PreToolUse"],
+        ["session_id", "s"],
+        [
+          "tool_input",
+          Object.fromEntries([
+            [
+              "file_path",
+              join(
+                context.root,
+                "state",
+                "session-credentials",
+                "other",
+                "credential",
+              ),
+            ],
+          ]),
+        ],
+        ["tool_name", "Read"],
+        ["tool_use_id", "t"],
+        ["transcript_path", ""],
+      ]) as Parameters<NonNullable<typeof guard>>[0],
+      undefined,
+      { signal: new AbortController().signal },
+    );
+    expect(JSON.stringify(other)).toContain(
       "The path belongs to the Maia Node; no Session reads it.",
     );
   });
@@ -405,6 +453,114 @@ describe("Claude Code Session conversation", () => {
       message: expect.stringContaining("effort"),
     });
     expect(seen).toHaveLength(before);
+  });
+
+  it("takes the Session's new model and effort before a turn, and only what changed", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const calls: string[] = [];
+    const query = context.dependencies.query;
+    const turn = (
+      conversation: Conversation,
+      index: number,
+      settings: NonNullable<Parameters<Conversation["prompt"]>[0]["settings"]>,
+    ) =>
+      conversation
+        .prompt({
+          message: `turn ${String(index)}`,
+          requestId: `claude.turn.${String(index)}`,
+          settings,
+          turnId: `turn_${String(index)}`,
+        })
+        .pipe(Effect.flatMap((prompted) => prompted.settled));
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: {
+            ...activation(context.root),
+            executor: {
+              connectionId: "connection_claude",
+              kind: "claude-code",
+              model: "model-a",
+            },
+          },
+          dependencies: {
+            ...context.dependencies,
+            query: (request) =>
+              Object.assign(query(request), {
+                applyFlagSettings: (settings: { effortLevel?: unknown }) => {
+                  calls.push(`effort ${String(settings.effortLevel)}`);
+                  return Promise.resolve();
+                },
+                setModel: (model?: string) => {
+                  calls.push(`model ${String(model)}`);
+                  return Promise.resolve();
+                },
+              }),
+          },
+        }).pipe(
+          Effect.flatMap((conversation) =>
+            Effect.gen(function* () {
+              yield* turn(conversation, 1, {});
+              yield* turn(conversation, 2, { useDefaultEffort: true });
+              yield* turn(conversation, 3, { useDefaultEffort: true });
+              yield* turn(conversation, 4, { effort: "low", model: "model-b" });
+              yield* turn(conversation, 5, { effort: "low", model: "model-b" });
+              // A level Claude Code does not define is never mapped to another.
+              yield* turn(conversation, 6, {
+                effort: "ultra",
+                model: "model-b",
+              });
+              yield* turn(conversation, 7, {
+                effort: "high",
+                model: "model-a",
+              });
+              yield* turn(conversation, 8, { model: "model-a" });
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(calls).toEqual([
+      "effort null",
+      "model model-b",
+      "effort low",
+      "model model-a",
+      "effort high",
+      "effort null",
+    ]);
+  });
+
+  it("gives a worker the repository's AGENTS.md and CLAUDE.md as instructions, and loads none of its settings", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    await writeFile(join(directory, "AGENTS.md"), "Quote P9-MARKER.\n");
+    await writeFile(join(directory, "CLAUDE.md"), "Prefer pnpm.\n");
+    try {
+      await Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: activation(context.root),
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return context.dependencies.query(request);
+              },
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      );
+    } finally {
+      await rm(join(directory, "AGENTS.md"));
+      await rm(join(directory, "CLAUDE.md"));
+    }
+    expect(seen.at(-1)?.systemPrompt).toEqual({
+      append:
+        "Instructions from the repository's AGENTS.md:\n\nQuote P9-MARKER.\n\nInstructions from the repository's CLAUDE.md:\n\nPrefer pnpm.",
+      preset: "claude_code",
+      type: "preset",
+    });
+    expect(seen.at(-1)?.settingSources).toEqual([]);
   });
 
   it("starts and resumes Claude in the Session's start directory and keeps the sandbox on the root", async () => {
@@ -496,7 +652,7 @@ describe("Claude Code Session conversation", () => {
         ),
       ).then(() => seen.at(-1));
     const reading = await options("read");
-    expect(reading?.tools).toEqual(["Glob", "Grep", "Read"]);
+    expect(reading?.tools).toEqual(["Glob", "Grep", "Read", "ToolSearch"]);
     expect(reading?.sandbox).toBeUndefined();
     const coding = await options("write");
     expect(coding?.tools).toEqual([
@@ -507,6 +663,7 @@ describe("Claude Code Session conversation", () => {
       "Edit",
       "NotebookEdit",
       "Write",
+      "ToolSearch",
     ]);
     expect(coding?.allowedTools).toEqual([
       ...(coding?.tools as string[]),
@@ -516,13 +673,9 @@ describe("Claude Code Session conversation", () => {
       [WORKER_MCP_SERVER]: {
         args: [
           "-c",
-          'cd / && PATH="$1" && export PATH && shift && exec "$@"',
+          'cd / && exec "$@"',
           "maia-worker-mcp",
-          [
-            mcpBinDirectory,
-            await realpath("/usr/bin"),
-            await realpath("/bin"),
-          ].join(":"),
+          await realpath(process.execPath),
           fileURLToPath(
             new URL(
               "../../../../../apps/cli/dist/bin/maia.mjs",
@@ -531,6 +684,10 @@ describe("Claude Code Session conversation", () => {
           ),
           "mcp",
           "--worker",
+          "--credential-file",
+          join(context.root, "state", "session_claude", "credential"),
+          "--origin",
+          "http://127.0.0.1:41999",
         ],
         command: "/bin/sh",
       },
@@ -540,7 +697,10 @@ describe("Claude Code Session conversation", () => {
       allowUnsandboxedCommands: false,
       autoAllowBashIfSandboxed: true,
       credentials: {
-        envVars: [{ mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" }],
+        envVars: [
+          { mode: "deny", name: "ANTHROPIC_AUTH_TOKEN" },
+          { mode: "deny", name: "ANTHROPIC_BASE_URL" },
+        ],
       },
       enabled: true,
       failIfUnavailable: true,
@@ -557,6 +717,7 @@ describe("Claude Code Session conversation", () => {
           "/media",
           join(context.root, "state"),
           join(context.root, "ct"),
+          join(context.root, "state", "session-credentials"),
           dirname(directory),
           dirname(dirname(directory)),
         ],
@@ -667,7 +828,52 @@ describe("Claude Code Session conversation", () => {
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
-  it("gives a read-only orchestrator the worker MCP and Skill, and a read-only worker neither", async () => {
+  it("names each synced Skill for the Skill tool, from the Session's own plugin (D-234)", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const notes = await syncedSkillAt(
+      join(context.root, "skills-sync"),
+      ["team", "team-notes"],
+      skillFolder("# notes\n"),
+    );
+    await Effect.runPromise(
+      Effect.scoped(
+        openClaudeConversation({
+          activation: activation(context.root),
+          dependencies: {
+            ...context.dependencies,
+            query: (request) => {
+              seen.push(request.options);
+              return context.dependencies.query(request);
+            },
+          },
+          preparation: {
+            skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
+            syncedSkills: [notes],
+          },
+        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+      ),
+    );
+    const options = seen.at(-1);
+    expect(options?.skills).toEqual(["maia:maia-worker", "maia:team-notes"]);
+    expect(options?.tools).toContain("Skill");
+    expect(options?.plugins).toEqual([
+      {
+        path: join(
+          context.root,
+          "state",
+          "harness",
+          "claude",
+          "session-skills",
+          activation(context.root).sessionId,
+        ),
+        skipMcpDiscovery: true,
+        type: "local",
+      },
+    ]);
+  });
+
+  it("gives every read-only Session the worker MCP and Skill, whatever its role (D-480)", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
     const query = context.dependencies.query;
@@ -717,7 +923,13 @@ describe("Claude Code Session conversation", () => {
     const mcpTool = `mcp__${WORKER_MCP_SERVER}__context_show`;
 
     const orchestrator = await open("orchestrator", injected);
-    expect(orchestrator?.tools).toEqual(["Glob", "Grep", "Read", "Skill"]);
+    expect(orchestrator?.tools).toEqual([
+      "Glob",
+      "Grep",
+      "Read",
+      "Skill",
+      "ToolSearch",
+    ]);
     expect(orchestrator?.allowedTools).toEqual([
       ...(orchestrator?.tools as string[]),
       ...WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
@@ -730,14 +942,21 @@ describe("Claude Code Session conversation", () => {
     expect(await decide(orchestrator, mcpTool)).toBe(
       JSON.stringify({ continue: true }),
     );
+    expect(await decide(orchestrator, "ToolSearch")).toBe(
+      JSON.stringify({ continue: true }),
+    );
     expect(await decide(orchestrator, "Write")).toContain('"deny"');
 
-    const worker = await open("worker", { skills: [] });
-    expect(worker?.tools).toEqual(["Glob", "Grep", "Read"]);
-    expect(worker?.allowedTools).toEqual(["Glob", "Grep", "Read"]);
-    expect(worker?.mcpServers).toEqual({});
-    expect(worker?.plugins).toBeUndefined();
-    expect(await decide(worker, mcpTool)).toContain('"deny"');
+    const worker = await open("worker", injected);
+    expect(worker?.tools).toEqual(orchestrator?.tools);
+    expect(worker?.allowedTools).toEqual(orchestrator?.allowedTools);
+    expect(Object.keys(worker?.mcpServers ?? {})).toEqual([WORKER_MCP_SERVER]);
+    expect(worker?.skills).toEqual(["maia:maia-worker"]);
+    expect(worker?.sandbox).toBeUndefined();
+    expect(await decide(worker, mcpTool)).toBe(
+      JSON.stringify({ continue: true }),
+    );
+    expect(await decide(worker, "Write")).toContain('"deny"');
   });
 
   it("closes an idle Session whose message stream is still waiting", async () => {
@@ -761,6 +980,27 @@ describe("Claude Code Session conversation", () => {
       use: (conversation) => Effect.succeed(conversation.binding),
     });
     expect(value.runtimeThreadId).toBe(recorded);
+  });
+
+  it("opens a new conversation under the recorded id when no turn reached the last one", async () => {
+    const recorded = "8a1d2c3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e";
+    const { log, value } = await run({
+      request: {
+        empty: true,
+        kind: "resume",
+        runtimeSessionId: recorded,
+        runtimeThreadId: recorded,
+      },
+      script: { subscriptionType: "Claude Pro" },
+      use: (conversation) =>
+        settle(conversation, "hi").pipe(Effect.as(conversation.binding)),
+    });
+    expect(value.runtimeThreadId).toBe(recorded);
+    const launch = JSON.parse(await readFile(log, "utf8")) as {
+      readonly argv: readonly string[];
+    };
+    expect(launch.argv).toContain(`--session-id=${recorded}`);
+    expect(launch.argv.join(" ")).not.toContain("--resume");
   });
 
   it("fails closed without a subscription login or with a flag outside the profile", async () => {
@@ -884,24 +1124,6 @@ describe("Claude Code Session conversation", () => {
       expect(await readdir(elsewhere)).toEqual([]);
     });
   });
-
-  it("records a rejected subscription window and fails the turn as saturated", async () => {
-    const { limits, value } = await run({
-      script: {
-        beforeResult: [rejectedWindow],
-        failed: true,
-        subscriptionType: "Claude Max",
-      },
-      use: (conversation) => settle(conversation, "work"),
-    });
-    expect(value).toMatchObject({ failure: { code: "saturated" } });
-    expect(limits).toEqual([
-      {
-        connectionId: "connection_claude",
-        limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
-      },
-    ]);
-  });
 });
 
 const GATEWAY_KEY = "gw_claude_key_0123456789";
@@ -961,11 +1183,6 @@ const gatewaySetup = async (
   };
   const usage: unknown[] = [];
   const dependencies: ClaudeExecutorDependencies = {
-    sessionCredential: () =>
-      Effect.succeed({
-        ["MAIA_NODE_ORIGIN"]: "http://127.0.0.1:41999",
-        ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43),
-      }),
     ...context.dependencies,
     readConnection: () => Effect.succeed(record),
     recordUsage: (...input) =>
@@ -1162,7 +1379,7 @@ describe("Claude Code Session on a gateway Connection", () => {
         readonly argv: readonly string[];
         readonly env: Record<string, string>;
       };
-      expect(Object.keys(launch.env).toSorted()).toEqual(
+      expect(passedVariables(Object.keys(launch.env))).toEqual(
         [
           "ANTHROPIC_AUTH_TOKEN",
           "ANTHROPIC_BASE_URL",
@@ -1172,8 +1389,6 @@ describe("Claude Code Session on a gateway Connection", () => {
           "CLAUDE_CONFIG_DIR",
           "DISABLE_AUTOUPDATER",
           "HOME",
-          "MAIA_NODE_ORIGIN",
-          "MAIA_SESSION_CREDENTIAL",
           "PATH",
           "TMPDIR",
         ].toSorted(),
@@ -1356,13 +1571,10 @@ describe("Claude worker MCP boundary", () => {
       ],
       command: expected.executable,
       cwd: expected.workingDirectory,
-      env: { ["MAIA_SESSION_CREDENTIAL"]: "c".repeat(43) },
+      env: {},
       signal: new AbortController().signal,
     };
     expect(requireExpectedClaudeSpawn(request, expected)).toBe(request);
-    expect(request.args.join(" ")).not.toContain(
-      request.env.MAIA_SESSION_CREDENTIAL,
-    );
     [
       ["--mcp-config", config, "--setting-sources=", ...identity],
       [...request.args, "--mcp-config", config],

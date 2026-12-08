@@ -19,6 +19,10 @@ import {
   boardThreadResultEffectSchema,
 } from "../board/effect-schema.js";
 import {
+  browserRequestEffectSchema,
+  browserResultEffectSchema,
+} from "../browser/effect-schema.js";
+import {
   makeReceiptListParametersEffectSchema,
   receiptGetParametersEffectSchema,
   receiptGetResultEffectSchema,
@@ -36,6 +40,10 @@ import {
   discoveryRequestEffectSchema,
   discoveryResultEffectSchema,
 } from "../discovery/effect-schema.js";
+import {
+  editorRequestEffectSchema,
+  editorResultEffectSchema,
+} from "../editor/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolErrorEffectSchema,
@@ -64,6 +72,10 @@ import {
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
 import {
+  harnessInstallRequestEffectSchema,
+  harnessInstallResultEffectSchema,
+} from "../harness/install/effect-schema.js";
+import {
   installedHarnessListResultEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
 } from "../harness/installed/effect-schema.js";
@@ -88,6 +100,14 @@ import {
   invocationContextSuccessResultEffectSchema,
 } from "../invocation-context/effect-schema.js";
 import {
+  mcpServersRequestEffectSchema,
+  mcpServersResultEffectSchema,
+} from "../mcp-servers/effect-schema.js";
+import {
+  migrationRequestEffectSchema,
+  migrationResultEffectSchema,
+} from "../migration/effect-schema.js";
+import {
   nodeUpdateRequestEffectSchema,
   nodeUpdateResultEffectSchema,
 } from "../node-update/effect-schema.js";
@@ -111,6 +131,10 @@ import {
   principalRequestEffectSchema,
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
+import {
+  projectPageRequestEffectSchema,
+  projectPageResultEffectSchema,
+} from "../project-page/effect-schema.js";
 import {
   projectWorkspaceRequestPayloadEffectSchema,
   projectWorkspaceSuccessResultEffectSchema,
@@ -149,6 +173,10 @@ import {
   secretOperationResultEffectSchema,
 } from "../secret/effect-schema.js";
 import {
+  sessionDefaultsShowRequestEffectSchema,
+  sessionDefaultsShowResultEffectSchema,
+} from "../session/defaults/effect-schema.js";
+import {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
   sessionRequestPayloadEffectSchema,
@@ -165,6 +193,14 @@ import {
   sessionPlacementShowResultEffectSchema,
 } from "../session/placement/effect-schema.js";
 import {
+  sessionSearchRequestEffectSchema,
+  sessionSearchResultEffectSchema,
+} from "../session/search/effect-schema.js";
+import {
+  sessionUnarchiveRequestEffectSchema,
+  sessionUnarchiveResultEffectSchema,
+} from "../session/unarchive/effect-schema.js";
+import {
   sessionCommandRequestEffectSchema,
   sessionCommandResultEffectSchema,
 } from "../session-command/effect-schema.js";
@@ -173,9 +209,17 @@ import {
   projectGuardResultEffectSchema,
 } from "../session-guard/effect-schema.js";
 import {
+  sessionToolsRequestPayloadEffectSchema,
+  sessionToolsShowResultEffectSchema,
+} from "../session-tool/effect-schema.js";
+import {
   skillsSyncRequestEffectSchema,
   skillsSyncResultEffectSchema,
 } from "../skills-sync/effect-schema.js";
+import {
+  sourceControlRequestEffectSchema,
+  sourceControlResultEffectSchema,
+} from "../source-control/effect-schema.js";
 import {
   teamWorkspaceRequestEffectSchema,
   teamWorkspaceResultEffectSchema,
@@ -184,6 +228,10 @@ import {
   terminalRequestPayloadEffectSchema,
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
+import {
+  triggerRequestEffectSchema,
+  triggerResultEffectSchema,
+} from "../trigger/effect-schema.js";
 import {
   turnRequestPayloadEffectSchema,
   turnSuccessResultEffectSchema,
@@ -242,9 +290,12 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   approvalRequestEffectSchema,
   invocationContextRequestPayloadEffectSchema,
   installedHarnessRequestPayloadEffectSchema,
+  harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
-    parameters: emptyParametersEffectSchema,
+    parameters: Schema.Struct({
+      hostHealth: Schema.optional(Schema.Literals([true, "pressure"])),
+    }),
   }),
   Schema.Struct({
     method: Schema.Literal("node.shutdown"),
@@ -272,21 +323,30 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   boardPlanRequestEffectSchema,
   boardManageRequestEffectSchema,
   boardThreadRequestEffectSchema,
+  browserRequestEffectSchema,
+  editorRequestEffectSchema,
+  triggerRequestEffectSchema,
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
+  migrationRequestEffectSchema,
   remoteNodeRequestEffectSchema,
   routineRequestEffectSchema,
   runLedgerRequestEffectSchema,
   projectGuardRequestEffectSchema,
   projectWorkspaceRequestPayloadEffectSchema,
+  projectPageRequestEffectSchema,
   providerRequestPayloadEffectSchema,
   runtimeRequestPayloadEffectSchema,
   secretOperationRequestEffectSchema,
+  sessionToolsRequestPayloadEffectSchema,
   sessionRequestPayloadEffectSchema,
   sessionPlacementShowRequestEffectSchema,
+  sessionSearchRequestEffectSchema,
+  sessionDefaultsShowRequestEffectSchema,
+  sessionUnarchiveRequestEffectSchema,
   agentPermissionRequestEffectSchema,
   sessionSpawnCapsRequestEffectSchema,
   sessionSpawnRecordRequestEffectSchema,
@@ -296,8 +356,10 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   inboxRequestEffectSchema,
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
+  mcpServersRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
+  sourceControlRequestEffectSchema,
   teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
   turnRequestPayloadEffectSchema,
@@ -556,6 +618,35 @@ const localNodeHostEffectSchema = Schema.Struct({
   observedAt: localNodeTimestampEffectSchema,
 });
 
+const hostAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const hostPressureResource = Schema.Literals(["cpu", "memory", "disk"]);
+
+/** Omitted measurements and verdicts mean the Node lacks the readings for them. */
+const localNodeHostHealthEffectSchema = Schema.Struct({
+  cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  diskFreeGib: Schema.optional(hostAmount),
+  diskFreePercent: Schema.optional(hostPercentEffectSchema),
+  diskPressure: Schema.optional(Schema.Literals(["ok", "warn", "overloaded"])),
+  diskTotalGib: Schema.optional(hostAmount),
+  loadPerCpu: Schema.optional(hostAmount),
+  memoryAvailableGib: Schema.optional(hostAmount),
+  memoryAvailablePercent: Schema.optional(hostPercentEffectSchema),
+  memoryTotalGib: Schema.optional(hostAmount),
+  observedAt: localNodeTimestampEffectSchema,
+  pressure: Schema.optional(
+    Schema.Union([
+      Schema.Struct({
+        level: Schema.Literal("ok"),
+        resources: Schema.Tuple([]),
+      }),
+      Schema.Struct({
+        level: Schema.Literals(["busy", "warn", "overloaded"]),
+        resources: Schema.NonEmptyArray(hostPressureResource),
+      }),
+    ]),
+  ),
+});
+
 /** Event journal retention: absent when the storage is unavailable, so it never reports invented zeros. */
 const localNodeEventRetentionEffectSchema = Schema.Struct({
   /** Present once an end-of-run checkpoint ran: true when a reader still held the log. */
@@ -580,12 +671,40 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
       ),
     }),
   ),
+  /**
+   * The source checkout a development Node runs from, as `pnpm dev:node` or
+   * `pnpm dev:self` named it at start: the full commit and, on a branch, its
+   * name. A build that embeds a release commit sends none.
+   */
+  checkout: Schema.optional(
+    Schema.Struct({
+      branch: Schema.optional(
+        Schema.String.check(Schema.isPattern(/^[\w./+-]{1,255}$/u)),
+      ),
+      commit: Schema.String.check(
+        Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
+      ),
+    }),
+  ),
+  /** The full source commit a release build embeds; other builds send none. */
+  commit: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)),
+  ),
   executorHost: Schema.optional(localNodeExecutorHostEffectSchema),
   /** Whether approval grants take effect: `off` is the Node's kill switch (D-199). */
   headlessApprovals: Schema.optional(Schema.Literals(["off", "on"])),
   host: Schema.optional(localNodeHostEffectSchema),
   /** Whether the Node's owner allows host-authority Sessions (D-198); a Node without the mode sends none. */
   hostAuthority: Schema.optional(Schema.Literals(["disabled", "enabled"])),
+  hostHealth: Schema.optional(localNodeHostHealthEffectSchema),
+  /**
+   * The name the Node's host goes by, as its operating system reports it, so
+   * a client names the machine a Session runs on. A host that reports none
+   * sends none.
+   */
+  hostName: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^\P{Cc}{1,253}$/u)),
+  ),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({
@@ -632,6 +751,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof approvalResultEffectSchema,
   typeof invocationContextSuccessResultEffectSchema,
   typeof installedHarnessListResultEffectSchema,
+  typeof harnessInstallResultEffectSchema,
   typeof localNodeStatusResultEffectSchema,
   typeof localNodeShutdownResultEffectSchema,
   typeof monitorBootstrapCreateResultEffectSchema,
@@ -647,21 +767,30 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof boardTaskPlanResultEffectSchema,
   typeof boardManageResultEffectSchema,
   typeof boardThreadResultEffectSchema,
+  typeof browserResultEffectSchema,
+  typeof editorResultEffectSchema,
+  typeof triggerResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
+  typeof migrationResultEffectSchema,
   typeof remoteNodeResultEffectSchema,
   typeof routineResultEffectSchema,
   typeof runLedgerResultEffectSchema,
   typeof projectGuardResultEffectSchema,
   typeof projectWorkspaceSuccessResultEffectSchema,
+  typeof projectPageResultEffectSchema,
   typeof providerPoolListResultEffectSchema,
   typeof runtimeProbeResultEffectSchema,
   typeof secretOperationResultEffectSchema,
+  typeof sessionToolsShowResultEffectSchema,
   typeof sessionSuccessResultEffectSchema,
   typeof sessionPlacementShowResultEffectSchema,
+  typeof sessionSearchResultEffectSchema,
+  typeof sessionDefaultsShowResultEffectSchema,
+  typeof sessionUnarchiveResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
   typeof sessionSpawnCapsResultEffectSchema,
   typeof sessionSpawnRecordResultEffectSchema,
@@ -671,8 +800,10 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof inboxResultEffectSchema,
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
+  typeof mcpServersResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
+  typeof sourceControlResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
@@ -690,6 +821,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     approvalResultEffectSchema,
     invocationContextSuccessResultEffectSchema,
     installedHarnessListResultEffectSchema,
+    harnessInstallResultEffectSchema,
     localNodeStatusResultEffectSchema,
     localNodeShutdownResultEffectSchema,
     monitorBootstrapCreateResultEffectSchema,
@@ -705,21 +837,30 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     boardTaskPlanResultEffectSchema,
     boardManageResultEffectSchema,
     boardThreadResultEffectSchema,
+    browserResultEffectSchema,
+    editorResultEffectSchema,
+    triggerResultEffectSchema,
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
+    migrationResultEffectSchema,
     remoteNodeResultEffectSchema,
     routineResultEffectSchema,
     runLedgerResultEffectSchema,
     projectGuardResultEffectSchema,
     projectWorkspaceSuccessResultEffectSchema,
+    projectPageResultEffectSchema,
     providerPoolListResultEffectSchema,
     runtimeProbeResultEffectSchema,
     secretOperationResultEffectSchema,
+    sessionToolsShowResultEffectSchema,
     sessionSuccessResultEffectSchema,
     sessionPlacementShowResultEffectSchema,
+    sessionSearchResultEffectSchema,
+    sessionDefaultsShowResultEffectSchema,
+    sessionUnarchiveResultEffectSchema,
     agentPermissionResultEffectSchema,
     sessionSpawnCapsResultEffectSchema,
     sessionSpawnRecordResultEffectSchema,
@@ -729,8 +870,10 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     inboxResultEffectSchema,
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
+    mcpServersResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
+    sourceControlResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,

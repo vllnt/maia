@@ -27,6 +27,7 @@ import {
   commandsAt,
   declareCapabilities,
   declaredCommands,
+  isDeclaredCommandLine,
   makeExecutorRegistry,
 } from "./index.js";
 
@@ -43,7 +44,7 @@ const runtime: ExecutorRuntimeService = {
 const testNodeRegistrations = Effect.gen(function* () {
   return yield* fakeExecutorRuntimes()(yield* makeSessionRuntimeAdmission(), {
     approvals: { ask: () => Effect.die("A registry test asks no approval.") },
-    sessionCredential: () => Effect.succeed({}),
+    sessionCredential: () => Effect.die("A registry test launches no Session."),
   });
 }).pipe(Effect.scoped);
 
@@ -393,6 +394,32 @@ it.effect("a native fork declaration no adapter runs still fails closed", () =>
 );
 
 it.effect(
+  "a declared command line is one the executor names, in any class; any other slash word is text",
+  () =>
+    Effect.gen(function* () {
+      const registry = yield* makeExecutorRegistry(
+        yield* testNodeRegistrations,
+      );
+      expect(
+        [
+          "/goal clear",
+          "/goal Ship it",
+          "/login",
+          "/plan the release",
+          "goal clear",
+        ].map((text) => isDeclaredCommandLine(registry, "codex-cli", text)),
+      ).toEqual([true, true, false, false, false]);
+      expect(isDeclaredCommandLine(registry, "claude-code", "/login")).toBe(
+        true,
+      );
+      expect(isDeclaredCommandLine(undefined, "codex-cli", "/goal")).toBe(
+        false,
+      );
+      expect(isDeclaredCommandLine(registry, undefined, "/goal")).toBe(false);
+    }),
+);
+
+it.effect(
   "each vendor declares its native commands from a harness version on, refusing what Maia owns",
   () =>
     Effect.gen(function* () {
@@ -422,6 +449,7 @@ it.effect(
         "permissions:refused:permissions",
       ]);
       expect(at("codex-cli", codex?.from)).toEqual([
+        "compact:mutating",
         "goal:mutating",
         "review:read-only",
         "cd:refused:working-directory",

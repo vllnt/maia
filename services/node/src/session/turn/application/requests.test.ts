@@ -83,10 +83,12 @@ const makeDatabase = (overrides: Partial<TurnDatabase> = {}): TurnDatabase => ({
   cancelTurn: unexpectedInterrupt,
   claimPreparedTurnInterrupt: unexpectedInterrupt,
   commit: unexpectedInterrupt,
+  editTurn: unexpectedInterrupt,
   fenceTurnInterruptUnknown: unexpectedInterrupt,
   findCommand: noPersistedCommand,
   prepareTurnInterrupt: unexpectedInterrupt,
   previewProofs: makePreviewProofs(),
+  promoteTurn: unexpectedInterrupt,
   readSessionIdentity: readPiSessionIdentity,
   readTurnInterrupt: unexpectedInterrupt,
   readTurnQueue: unexpectedInterrupt,
@@ -561,8 +563,63 @@ describe("turn attachments", () => {
     expect(await read("test-sees", false)).toMatchObject({
       accepted: true,
       maxBytes: 524_288,
-      mediaTypes: ["image/gif", "image/jpeg", "image/png", "image/webp"],
+      mediaTypes: [
+        "image/gif",
+        "image/jpeg",
+        "image/png",
+        "image/svg+xml",
+        "image/webp",
+        "text/html",
+      ],
     });
+  });
+
+  it("reads one file of the Session by its digest, and fails closed on a store without the read", async () => {
+    const sha256 = "c".repeat(64);
+    const record = {
+      byteLength: 3,
+      mediaType: "text/html",
+      name: "chart.html",
+      sha256,
+    } as const;
+    const asked: string[] = [];
+    const readRequest = {
+      method: "turn.attachment.read",
+      parameters: { sessionId: result.turn.sessionId, sha256 },
+    } as const;
+    await expect(
+      Effect.runPromise(
+        executeTurnRequest(
+          {
+            database: makeDatabase({
+              readSessionAttachment: (sessionId, digest) =>
+                Effect.sync(() => {
+                  asked.push(sessionId, digest);
+                  return {
+                    content: new TextEncoder().encode("<p>"),
+                    record,
+                  };
+                }),
+            }),
+            executors,
+          },
+          readRequest,
+        ),
+      ),
+    ).resolves.toEqual({
+      attachment: record,
+      data: "PHA+",
+      method: "turn.attachment.read",
+      sessionId: result.turn.sessionId,
+    });
+    expect(asked).toEqual([result.turn.sessionId, sha256]);
+    const failure = await Effect.runPromise(
+      executeTurnRequest(
+        { database: makeDatabase(), executors },
+        readRequest,
+      ).pipe(Effect.flip),
+    );
+    expect(failure).toMatchObject({ code: "resource_not_found" });
   });
 
   it("reads no policy for a Session that does not exist", async () => {

@@ -1,3 +1,5 @@
+import type { StatusTone } from "@maiaos/client-core/status-tone";
+
 import { asciiBar } from "../../ascii";
 
 import type {
@@ -8,14 +10,7 @@ import type {
   Transport,
 } from "./model";
 
-import {
-  countText,
-  percentText,
-  relativeText,
-  SETTINGS_HREF,
-  type Tone,
-} from "..";
-
+import { countText, percentText, relativeText, SETTINGS_HREF } from "..";
 export const MACHINES_HREF = `${SETTINGS_HREF}/machines`;
 
 /** The address of a machine's page, under the Machines section. */
@@ -52,33 +47,35 @@ export const sortMachines = (
   );
 
 const STATE_VIEW: Readonly<
-  Record<MachineState, { readonly label: string; readonly tone: Tone }>
+  Record<MachineState, { readonly label: string; readonly tone: StatusTone }>
 > = {
-  ["install-failed"]: { label: "Install failed", tone: "failed" },
-  installing: { label: "Installing…", tone: "needs-you" },
-  online: { label: "Online", tone: "done" },
-  ready: { label: "Ready", tone: "done" },
-  ["remove-failed"]: { label: "Removal failed", tone: "failed" },
-  removed: { label: "Removed", tone: "muted" },
-  removing: { label: "Removing…", tone: "muted" },
+  ["install-failed"]: { label: "Install failed", tone: "broken" },
+  installing: { label: "Installing…", tone: "busy" },
+  online: { label: "Online", tone: "ok" },
+  ready: { label: "Ready", tone: "ok" },
+  ["remove-failed"]: { label: "Removal failed", tone: "broken" },
+  removed: { label: "Removed", tone: "off" },
+  removing: { label: "Removing…", tone: "busy" },
 };
 
 export const stateView = ({
   state,
-}: Pick<Machine, "state">): { readonly label: string; readonly tone: Tone } =>
-  STATE_VIEW[state];
+}: Pick<Machine, "state">): {
+  readonly label: string;
+  readonly tone: StatusTone;
+} => STATE_VIEW[state];
 
 /** Calm below 80% of a limit, a warning from 80%, a block at 100%: the steps the provider meters take. */
-const loadTone = (ratio: number): Tone => {
-  if (ratio >= 1) return "failed";
-  return ratio >= 0.8 ? "needs-you" : "muted";
+const loadTone = (ratio: number): StatusTone => {
+  if (ratio >= 1) return "broken";
+  return ratio >= 0.8 ? "needs-you" : "off";
 };
 
 export type MeterView = {
   readonly bar: string;
   readonly figure: string;
   readonly percent: number;
-  readonly tone: Tone;
+  readonly tone: StatusTone;
 };
 
 /** A share used, 0 to 1, as a text bar, the figure beside it and the tone it takes. */
@@ -102,11 +99,18 @@ export type HealthRow = {
 export const healthRows = ({ health }: Machine): readonly HealthRow[] =>
   health === undefined
     ? []
-    : [
-        { id: "load", label: "CPU", meter: meterOf(health.load) },
-        { id: "memory", label: "RAM", meter: meterOf(health.memory) },
-        { id: "disk", label: "Disk", meter: meterOf(health.disk) },
-      ];
+    : (
+        [
+          ["load", "CPU"],
+          ["memory", "RAM"],
+          ["disk", "Disk"],
+        ] as const
+      ).flatMap(([id, label]) => {
+        const measured = health[id];
+        return measured === undefined
+          ? []
+          : [{ id, label, meter: meterOf(measured) }];
+      });
 
 /** The word for a reading the Node could not take: never a zero. */
 export const UNKNOWN = "unknown";
@@ -115,7 +119,7 @@ export type UsagePart = {
   readonly figure: string;
   readonly id: HealthRow["id"];
   readonly label: string;
-  readonly tone: Tone;
+  readonly tone: StatusTone;
 };
 
 /** CPU, RAM and disk as three short figures; each reads `unknown` while the Node reports no host. */
@@ -124,10 +128,13 @@ export const usageParts = (machine: Machine): readonly UsagePart[] => {
   return (["load", "memory", "disk"] as const).map((id) => {
     const row = rows.find((entry) => entry.id === id);
     return {
-      figure: row?.meter.figure ?? UNKNOWN,
+      figure:
+        id === "load" && machine.health?.load !== undefined
+          ? `${machine.health.load.toFixed(2)} load/core`
+          : (row?.meter.figure ?? UNKNOWN),
       id,
       label: { disk: "Disk", load: "CPU", memory: "RAM" }[id],
-      tone: row?.meter.tone ?? "muted",
+      tone: row?.meter.tone ?? "off",
     };
   });
 };
@@ -163,6 +170,19 @@ export const executorText = (executor: MachineExecutor): string => {
     : `Found · ${SIGN_IN[executor.signIn]}`;
 };
 
+/**
+ * The colour of an executor's line, as the CLI status reads it: red when it
+ * cannot run a Session there or has no sign-in, green with one, gray while
+ * the Node does not know.
+ */
+export const executorTone = ({
+  signIn,
+  state,
+}: MachineExecutor): StatusTone => {
+  if (state === "unavailable" || signIn === "signed-out") return "broken";
+  return signIn === "signed-in" ? "ok" : "off";
+};
+
 export const transportText = (transport: Transport): string =>
   transport.kind === "local" ? "This machine" : `SSH to ${transport.host}`;
 
@@ -196,20 +216,20 @@ export const updateText = ({ update }: Machine): string => {
   return "Up to date as far as the updater knows";
 };
 
-/** The head of the list: the machine count, and what this page cannot know about the others. */
+/** The head of the list: the machine count. */
 export const summaryText = (machines: readonly Machine[]): string => {
   const others = machines.filter(
     ({ isThis, state }) => !isThis && state !== "removed",
   ).length;
   return others === 0
     ? "Only this machine so far. Add another to run Sessions on it."
-    : `This machine and ${countText(others, "other", "others")}. Whether another machine answers now, and its load, are not reported yet.`;
+    : `This machine and ${countText(others, "other", "others")}.`;
 };
 
 export type SessionView = {
   readonly meta: string;
   readonly motion: "run" | "wait";
-  readonly state: { readonly label: string; readonly tone: Tone };
+  readonly state: { readonly label: string; readonly tone: StatusTone };
 };
 
 /** A Session's row on a machine: its executor, how long it has run, and what it does now. */
@@ -229,7 +249,7 @@ export const sessionView = (
     state:
       session.state === "waiting"
         ? { label: "Waiting for you", tone: "needs-you" }
-        : { label: "Running", tone: "muted" },
+        : { label: "Running", tone: "busy" },
   };
 };
 

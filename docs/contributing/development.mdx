@@ -50,7 +50,7 @@ maia integration apply claude-code --plan <plan-id>
 maia project register <path-to-repository>   # returns a projectId and a workspaceId
 ```
 
-`pnpm dev:node` runs only in a dev worktree and never touches your real
+`pnpm dev:node` runs only in a linked worktree and never touches your real
 `~/.maia` ([parallel worktrees](#parallel-worktrees)). `maia login` adds an
 account that Maia manages, signed in apart from your own CLI login, and the two
 `maia integration` commands approve the vendor executable. `maia setup` does
@@ -71,6 +71,7 @@ and create a Session with a first message.
 | `pnpm check`           | Full gate: `check:quality` plus `pnpm test`.                                                                             |
 | `pnpm build`           | Builds every package through the Turborepo cache.                                                                        |
 | `pnpm metrics:compare` | Size, health and startup of your change against its base, on this machine ([measure performance](#measure-performance)). |
+| `pnpm metrics:flakes`  | The tests that failed and then passed on the same commit in recent CI runs ([flaky tests](./testing.mdx#flaky-tests)).   |
 
 `pnpm check:changed` maps each changed file to its package, adds the packages
 that depend on it, and runs lint, typecheck, build and test for those only.
@@ -88,10 +89,11 @@ lint read the changed files that differ from the commit of the base that the
 branch last merged: files that a merge of the base brought in are the base's,
 and its own run checked them. Package tests get a throwaway `MAIA_HOME`.
 
-`pnpm check:changed --quick` runs the checks that build no package and run no
-test: Prettier on the changed files, ESLint on the changed scripts, the
-policy checks, the tooling typecheck when a script changed, and the growth
-budget. The pre-push hook runs it. It takes no host lock and reads no memory
+`pnpm check:changed --quick` runs the checks that build no package:
+Prettier on the changed files, ESLint on the changed scripts, the policy
+checks, the tooling typecheck when a script changed, the
+[related tests](#git-hooks) from source, and the growth budget. The pre-push
+hook runs it. It takes no host lock and reads no memory
 floor, so a push never waits for another gate. Run the tests of the package
 you changed while you work (`pnpm --filter <package> test`, and `lint` and
 `typecheck` the same way); CI runs every check the change can affect and is the gate a pull request must pass to merge
@@ -141,8 +143,8 @@ The gate and the root scripts keep memory low on a shared host:
 
 A `tsconfig` file does not turn off a type check the shared TypeScript preset
 turns on. The projects that predate a check are listed in
-`scripts/quality/lint-policy-baseline.json`, and that list only shrinks
-(roadmap DX-STRICT); `pnpm lint:policy` fails on a new one.
+`scripts/quality/lint-policy-baseline.json`, and that list only shrinks;
+`pnpm lint:policy` fails on a new one.
 
 ### Lean-development check
 
@@ -222,26 +224,38 @@ lists the old spelling.
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
 `node scripts/quality/environment-variables.mjs`. A person runs Maia with no
-environment variable, and at most 5 `MAIA_` variables are ever theirs to set;
-every other setting is a `config.toml` key. The check reads every quoted
-`MAIA_` name in shipped source (the `src` of each app, package and service,
+environment variable, and at most 4 `MAIA_` variables are ever theirs to set;
+every other setting is a `config.toml` key. The check reads shipped source (the
+`src` of each app, package and service, the Node's `native` C sources,
 Desktop's `src-tauri/src` and the Node launcher; not test files, `testing` or
-`fixtures` folders) and compares it with the list in the script. A finding
-names the file, the line and the rule.
+`fixtures` folders): every quoted `MAIA_` name, and every environment read of
+any name (`process.env.X`, `process.env["X"]`, `Config.*("X")`, Rust
+`env::var("X")` and C `getenv("X")`). It compares each with the lists in the
+script. A finding names the file, the line and the rule, and an unclassified
+read names the fix: add a config key in `packages/agent/src/config/schema.ts`
+and read it with `readMaiaConfig`.
 
-| Rule                | What the check requires                                                                                                                                         |
-| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `unclassified`      | A shipped source reads no `MAIA_` name that the list lacks. List one as `internal` or `build` only when Maia alone sets it, and as `test` only for a test hook. |
-| `user-facing-limit` | At most 5 names are `user`. Move a sixth into a `config.toml` key or a command option.                                                                          |
-| `listed-twice`      | A name has one kind.                                                                                                                                            |
-| `stale`             | A listed name is read by some shipped source; delete the entry with the last read.                                                                              |
+| Rule                | What the check requires                                                                                                                                                                                                                                           |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `unclassified`      | A shipped source reads no name the lists lack. A new setting is a config key. List a `MAIA_` name as `internal` or `build` only when Maia alone sets it, and as `test` only for a test hook; a name of the platform goes in `PLATFORM_VARIABLES` with its reason. |
+| `user-facing-limit` | At most 4 names are `user`. Move a fifth into a `config.toml` key or a command option.                                                                                                                                                                            |
+| `listed-twice`      | A name has one kind.                                                                                                                                                                                                                                              |
+| `stale`             | A listed name is read by some shipped source; delete the entry with the last read.                                                                                                                                                                                |
 
-The standard network variables and the platform's own (`HOME`, `PATH`,
-`XDG_STATE_HOME`) belong to the platform and are not counted. A dev or lab
+The platform's own variables (`HOME`, `PATH`, `LOCALAPPDATA`, the XDG folders,
+`GH_TOKEN`) are listed with the reason Maia reads them and are not counted.
+The standard network variables are read through one helper the check does not
+see, and are not counted either. A dev or lab
 Node, and the built Node a test starts, gets its settings from the
 `config.toml` of its own Maia home: the dev and lab scripts write the Session
 `port_range` there, and the test helpers turn the compile cache and host
-headroom admission off.
+headroom admission off. A test that needs a Node's files in one scratch
+folder sets `runtime.root` in that file (`builtNodeHomeEnvironment(home,
+root)` in `services/node/src/testing/built-node-environment.ts`,
+`runtimeRootHome(root)` in `apps/cli/src/testing/cli.ts`), and the CLI it
+runs gets the same `MAIA_HOME`. Under `MAIA_TEST_MODE=1` the CLI refuses to
+look for a Node when that file sets no `runtime.root`, so no test reaches a
+real Node, and a test-mode Node with a root runs its test process runtime.
 
 ### Add-a-harness check
 
@@ -349,13 +363,15 @@ empty `## [Unreleased]`. The canary release job renders the next
 `## [x.y.z-canary.n] - YYYY-MM-DD` heading, with one `- title (#PR)` entry per
 pull request merged since the previous canary tag, into one commit that
 changes only `CHANGELOG.md`, tags that commit `v<version>` and pushes only the
-tag ([D-250](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). Read the headings in the copy at a tag. A finding
-names the file, the line and the rule.
+tag ([D-250](https://maia-os.vllnt.com/en/docs/decisions#d-250)). Read the headings in the copy at a tag. A finding
+names the file, the line and the rule. The GitHub release's notes are that
+version's entry alone, from `changelog.mjs notes`: its sections and the compare
+link to the canary before it.
 
 ### Release assets
 
 Each canary release carries five files and their index
-([D-259](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The build job
+([D-259](https://maia-os.vllnt.com/en/docs/decisions#d-259)). The build job
 writes `cli-help.json`, `config-schema.json` and `sdk-api.json` (schema
 `maia.reference/v1`, canonical JSON). After the changelog tag, the release job
 runs `scripts/release/documentation-bundle.mjs write`, which adds
@@ -407,6 +423,26 @@ stays the list of the npm tarballs, so the jobs that download only those still
 check it with `--strict`. The release job attaches the web files under the
 same rule as the others: a published asset is never replaced.
 
+The Desktop app is a source candidate file of the release: no canary carries
+it yet. Once the release exists, the `desktop` job builds Maia Nightly on
+GitHub's hosted Apple silicon runner with
+`pnpm --filter @maiaos/desktop build:nightly`. The app carries this release's
+Node, and it is signed ad hoc (`APPLE_SIGNING_IDENTITY=-`), not notarized:
+Apple silicon refuses to open a downloaded app that has no signature at all.
+The job checks the signature and runs
+`scripts/release/desktop-smoke.mjs --dmg <file>` on that clean runner. The
+smoke test quarantines a copy of the disk image as a browser would, expects
+Gatekeeper to refuse the app, clears the mark, checks the Maia Nightly
+identity, opens the app, waits for its Node and its window, and quits it. The `desktop-release` job then attaches
+`maia-nightly-macos-arm64.dmg` and `maia-desktop.SHA256SUMS`, its own digest
+list, since `maia release install` refuses any other line in `SHA256SUMS`.
+The file name is a public contract: a download page takes the newest canary
+release that holds it. No npm job waits for the app, so a failed build or
+smoke test attaches nothing and the release keeps its npm files. Two builds
+of one commit give different disk images, so a rerun keeps the one already
+attached. A dry run or a dispatch from a branch builds and smoke-tests the
+app with the newest canary's Node and attaches nothing.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
@@ -424,11 +460,11 @@ reports hooks that are off, pinned or foreign, with the fix. A pinned
 directory that predates the hand-over (for example a bare clone's leftover
 `.githooks`) still runs its old shims; copy the current ones into it.
 
-| Hook         | What it checks                                                                                                                                                                                                                                                                                                                  | Measured time                                                                                                            |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                              |
-| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                            | under 0.1 s                                                                                                              |
-| `pre-push`   | `pnpm check:changed --quick`: signatures, genericity, format, the policies, the tooling lint and typecheck, and the growth budget. No package build and no test: CI runs those. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it. | 74 s for a `scripts/` change on a 12-core host at load 21 (48 s of it the lint policy); the same push took 44 min before |
+| Hook         | What it checks                                                                                                                                                                                                                                                                                                                                                                 | Measured time                                                                                                                                                                              |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `pre-commit` | Staged files only: a guard against token-shaped secrets in added lines and files over 1 MiB, the [secret scan](#secret-scan) when its scanner is installed, the lint policy (English only included), Prettier, and ESLint on the files CI lints.                                                                                                                               | 0.2 s docs, 1.6 s a script, 2–3.5 s a package source file, 0.8 s once ESLint's cache has it                                                                                                |
+| `commit-msg` | A Conventional Commits subject, `type(scope)!: summary`, in English. Git's merge, revert and `fixup!` subjects pass.                                                                                                                                                                                                                                                           | under 0.1 s                                                                                                                                                                                |
+| `pre-push`   | `pnpm check:changed --quick`: signatures, genericity, format, the policies, the tooling lint and typecheck, the [related tests](#git-hooks) from source, and the growth budget. No package build: CI runs that and every test. A push that fast-forwards a branch the remote has checks only what changed since the remote's commit. Only a push of branch deletions skips it. | 224 s for this hook's own change on a 12-core host at load 6 to 38, 205 s of it the related tests (40 tooling, 28 web and 19 Node files); 74 s before them; 44 min before the quick checks |
 
 - **Signatures:** every commit must be signed; the repository refuses unsigned
   pushes ([D-135](https://maia-os.vllnt.com/en/docs/decisions#d-135)). Before the gate, pre-push stops a
@@ -446,7 +482,8 @@ directory that predates the hand-over (for example a bare clone's leftover
   history from before, with other roots and content that was never
   published. After the signatures, pre-push stops a ref whose whole history
   reaches any other root (`git rev-list --max-parents=0`) and prints the
-  fix: rebuild the branch on `origin/main`. It reads the whole history, not
+  pre-public steps of "Replacing a commit" below to rebuild the branch on
+  `origin/main`. It reads the whole history, not
   what the tracking branches lack, because an old clone's tracking branches
   hold the old history too. The Genericity workflow runs the same check,
   `node scripts/quality/history-root.mjs HEAD`, on every pull request, push
@@ -462,11 +499,10 @@ directory that predates the hand-over (for example a bare clone's leftover
   staged files from the index. Typed rules need the workspace packages a file
   imports to be built, so before `pnpm build` the hook skips those files with
   a note; CI lints them.
-- **pre-push** runs the quick checks alone: nothing that builds a package or
-  runs a test, no host lock and no memory floor, so pushes never queue behind
-  one another. Lint, typecheck, build and
-  test of the affected packages run in CI, which a pull request must pass to
-  merge. The hook checks the working tree, not only the pushed commits, so
+- **pre-push** runs the quick checks alone: nothing that builds a package,
+  no host lock and no memory floor, so pushes never queue behind one another.
+  Lint, typecheck, build and every test of the affected packages run in CI,
+  which a pull request must pass to merge. The hook checks the working tree, not only the pushed commits, so
   uncommitted files take part, as in `pnpm check:changed`; the growth budget
   counts commits only. A follow-up push to a branch the remote already has
   passes `--since <remote commit>`, so a documentation commit on a large
@@ -477,6 +513,40 @@ directory that predates the hand-over (for example a bare clone's leftover
   on main to the formatter or to its configuration is not run against the
   branch's older files here: CI formats everything. A new branch, a force
   push, a tag, or a push of two or more refs checks the whole change.
+- **Related tests:** the quick checks run the tests the change relates to,
+  from source, so a failing test shows at the push and not in CI
+  (`scripts/quality/related-tests.mjs`). A test relates to a change when it
+  changed, imports a changed module however far, or names a changed file in a
+  string literal: a path from the repository root or from its package, or,
+  in a module the test imports, a folder of two segments or more
+  (`join(root, "packages/protocol")`) or a glob's folder. A module that names
+  a changed file reaches the tests that import it and no further. The nearest
+  run first: at most 40 tooling `node --test` files and 30 files per Vitest
+  package; the hook prints the rest with the command that runs them. They run in a clean environment, as on a CI runner: `HOME`,
+  `PATH`, `TMPDIR`, the locale, the user, the shell and a throwaway
+  `MAIA_HOME`, so no variable of the shell or agent that pushes decides a
+  test. A Vitest package whose workspace dependencies' `dist` is older than
+  their source runs none of them and names the build to run
+  (`pnpm --filter <package> build`). Integration tests, tests that name
+  `../dist/`, and the packages that compile their tests first (agent,
+  client-core, sdk, cli) run in CI. Without a merge base with the base
+  branch (a shallow clone), the change is unknown and no test runs; CI runs
+  them all. The tests run with two Vitest workers and take no host lock, so
+  two pushes at once on a loaded host each take longer, not one after the
+  other.
+- **Known host failures:** `scripts/quality/known-test-failures.json` lists
+  the tests that fail on one kind of host and pass in CI. Each entry names
+  the test (`<file> > <name>`), the host (a `process.platform` value such as
+  `darwin`), the reason and the work item that fixes it. A listed test
+  that fails on its host prints as known and does not stop the push; any
+  other failure does, and so does a failure no test names (an error outside
+  any test or in a hook, a crash, or a runner over its 10-minute limit),
+  even beside a known one. `node scripts/quality/known-test-failures.mjs`, which
+  `pnpm check:static` and the quick checks run, fails on an entry the base
+  does not list: the list only shrinks, so fix a new host failure instead.
+  CI's static checks compare with the pull request's base, the merge
+  group's or the commit before the push (`KNOWN_FAILURES_BASE`), and fail
+  when that commit is missing; a local run compares with `origin/main`.
 - **Nothing to check:** a push of branch deletions alone runs no check, since
   a delete carries no objects. Every other push gets them: a tag can carry
   commits, and neither a remote's URL (an SSH alias, a mirror, a fork) nor a
@@ -485,7 +555,11 @@ directory that predates the hand-over (for example a bare clone's leftover
 - **Gate stamp:** a `pnpm check:changed`, with or without `--quick`, that passes on a clean working tree
   records the commit's tree, the base it compared against, the Node version
   with the real path of its executable, and the variables `turbo.json` hashes
-  in the worktree's Git directory. Each gate replaces the worktree's stamp, so
+  in the worktree's Git directory. A gate without `--quick` also keeps its own
+  time in whole seconds, the change set's local loop time: the push
+  names it as a `Loop-Time: <n> s` line for the last paragraph of the pull
+  request description, so the squash commit records it for the phase exit.
+  Each gate replaces the worktree's stamp, so
   a push of an older gated tip runs the quick checks again. A push skips them when
   each pushed tip matches the stamp on those four, the stamp is under 24 hours
   old and the working tree is clean. The base must be the one the push would
@@ -514,6 +588,24 @@ directory that predates the hand-over (for example a bare clone's leftover
   since `origin/main`. A machine without terms prints an `unverified` note
   and the push goes on, since CI fails closed; with terms, a match stops the
   push. It takes under a second, and the gate stamp does not skip it.
+- **Replacing a commit:** an unsigned commit or a term in a commit message
+  is fixed without rewriting history: the fix text says to commit the
+  branch's own change again on a new branch from `origin/main`, with
+  `git commit -S -m "<message>"`, since a squash would pre-fill the old
+  messages and the term with them. A branch that shares history with
+  `origin/main` takes `git merge --squash <this-branch>`; so does any branch
+  when the clone cannot check its root. A branch that carries pre-public
+  history, by the same root check as the History root step, shares no
+  commit with it, so Git refuses that merge,
+  and allowing it brings in every old file; it takes
+  `git cherry-pick --no-commit --no-merges --first-parent <old-base>..<this-branch>`
+  instead; `--first-parent` keeps out the old commits a merge of the old
+  main brought in. `<old-base>` is the old main commit the branch started
+  from, which the hook cannot name: `git merge-base <this-branch> <old-main>`
+  while the clone has the old main, else the commit listed just below the
+  branch's first own commit in `git log --first-parent <this-branch>`. A
+  branch merged into this one is skipped too, so cherry-pick its commits on
+  their own.
 - **Output** is one line on success, with the time of any step over a second,
   and each problem with its fix on failure.
 
@@ -543,12 +635,51 @@ tests from reporting. The trailer counts in any paragraph of a commit message
 that holds nothing but `Key: value` lines, so the squash message GitHub writes
 from the branch's commits keeps it
 ([D-130](https://maia-os.vllnt.com/en/docs/decisions#d-130), [D-131](https://maia-os.vllnt.com/en/docs/decisions#d-131)).
+On a pull request, CI also counts a `Growth-Accepted` line in the last
+paragraph of its description, which it reads from the GitHub API on each
+run. The pre-push hook has no description to read, so a branch over the
+budget still needs the trailer in a commit to push.
 
 Bytes have one gate of their own: the CI Metrics job budgets the growth of
 the CLI executable and of each package's pack per change, and a
-`Metrics-Accepted` trailer accepts a larger one
+`Metrics-Accepted` line accepts a larger one, in a commit or in the last
+paragraph of the pull request description, so accepting it takes an edit
+of the description and a rerun of the job, no new commit
 ([benchmarks](./benchmarks.mdx)). No test holds a fixed byte ceiling for the
 CLI, so a size raise never edits a test (D-458).
+
+## Commit identity
+
+The repository is public, and so is every commit a pull request pushes, even
+after a squash merge drops it from `main`. The `growth` job of `ci.yml` runs
+`node scripts/quality/change-guard.mjs identity --base <base> --head <head>`
+on the commits a pull request, merge group or push adds. Each author,
+committer, `Co-authored-by` and `Signed-off-by` address must be a GitHub
+account's noreply address (`<id>+<login>@users.noreply.github.com`), a bot's
+noreply address, or GitHub's own `noreply` address as the committer of a web
+merge. The rules are those of the `identity` check of `pnpm public:check`
+(`scripts/quality/public-check/identity.mjs`), except that any account's
+noreply address passes, not only one `.mailmap` lists. The rest of each
+message, a trailer the rules do not own or a malformed one included, holds
+no address outside placeholder domains, as the `addresses` check reads it.
+A finding names the commit and the role or message line and masks the
+address (`u***@e***.com`). To fix it, set the address once and rewrite the
+commits (`git commit --amend` edits a message):
+
+```sh
+git config user.email <id>+<login>@users.noreply.github.com
+git commit --amend --reset-author --no-edit          # the last commit
+git rebase --exec 'git commit --amend --reset-author --no-edit' origin/main   # several
+```
+
+Commit email privacy in the GitHub account settings keeps web merges on the
+noreply address too.
+
+Private hosts, people's names in home paths and private network addresses
+are terms of the [genericity check](#genericity-check), which reads every
+file each commit of a change adds or changes. No generic pattern for home
+paths or private address ranges runs: the tree holds over 500 made-up ones
+in tests of the remote host and network code.
 
 ## Genericity check
 
@@ -558,17 +689,18 @@ fails on them. The terms are not in the repository. The GitHub Actions secret
 `MAIA_GEN_DENYLIST` holds them, one per line; blank lines and lines that start
 with `#` do not count, and matching ignores case. No log line, error message or
 written file holds a term: a finding names a file and a line (`path:line`), a
-commit (`commit <sha>: line N`) or pull request text
+commit (`commit <sha>: line N`, or `commit <sha>: path:line` for a file the
+commit adds or changes) or pull request text
 (`pull request title: line N`). A file whose name holds a term prints its place in
 the scanned list instead of its name. The npm scopes (`@scope/`) that the
 tracked `package.json` files name are public; the scan blanks them before it
 matches.
 
-| Where it runs                                          | What it scans                                                                                                         |
-| ------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
-| `genericity.yml`, each pull request and push to `main` | Every tracked file; the commit messages of the pull request, or of the push; the pull request's title and description |
-| `publish.yml`, before it plans a release               | Every tracked file at the release commit, and that commit's message                                                   |
-| pre-push                                               | Every tracked file and the commits since `origin/main`                                                                |
+| Where it runs                                          | What it scans                                                                                                                                                                                                                                                                        |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `genericity.yml`, each pull request and push to `main` | Every tracked file; the message of each commit of the pull request, or of the push, and the files each of them adds or changes (a term a later commit removes still fails: a pull request's commits stay on the host after a squash merge); the pull request's title and description |
+| `publish.yml`, before it plans a release               | Every tracked file at the release commit, and that commit's message                                                                                                                                                                                                                  |
+| pre-push                                               | Every tracked file and the commits since `origin/main`, their messages and the files each adds or changes                                                                                                                                                                            |
 
 | Exit code | Meaning                                                                                   |
 | --------- | ----------------------------------------------------------------------------------------- |
@@ -683,7 +815,7 @@ did not come through the merge queue is missed.
 
 Only the owner changes the repository's visibility. At the flip its history is
 rewritten in place so that it holds no private or product names, with the real
-dates kept (D-457). `pnpm public:check` (PUB-1) says whether it may go public:
+dates kept (D-457). `pnpm public:check` says whether it may go public:
 it exits 0 only when every check below passes, and exits 1 with one line per
 finding that names the check, the commit, blob, tree, ref, file or setting, and
 the fix. `--json` prints the same report as JSON, `--list` prints the
@@ -719,11 +851,11 @@ MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
   (`commit`, `tag`, `blob`, `tree` for a file name, `ref`), the full object id
   (for a ref, its place in the ref list), the lines, and a path that holds the
   object. No term prints, and a path or ref name that holds one prints as a
-  placeholder. The in-place rewrite (PUB-3) works from this list.
+  placeholder. The in-place rewrite works from this list.
 - **Pull request refs** stay on the host after a rewrite, and a push cannot
   change them. A hit that a pull request ref alone reaches fails the check
   apart from the work list (the report counts it as `pullRequestRefOnlyHits`)
-  until GitHub Support purges the cached pull refs (PUB-3).
+  until GitHub Support purges the cached pull refs.
 - **Hosted settings** are read with `gh api --method GET`, so `gh` must be
   signed in with a token that can read the repository's settings. A setting
   the API refuses to show for a private repository (fork pull request
@@ -779,35 +911,38 @@ gains a check that no CI job runs, or when this table lacks one.
 
 | Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
 | -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
-| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; quality on main (every commit since the last passing run)                  |
+| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; static checks on main (every commit since the last passing run)            |
 | Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan (ci.yml)                                                               |
 | Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
 | Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
+| Commit addresses: author, committer, trailers noreply, none in messages ([commit identity](#commit-identity))  | -            | -                     | growth                                                                             |
 | Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
-| Format                                                                                                         | staged files | changed files         | quality (whole repository)                                                         |
-| Lint policy                                                                                                    | staged files | yes                   | quality                                                                            |
-| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | quality                                                                            |
-| CLI qualification                                                                                              | -            | yes                   | quality                                                                            |
-| Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | quality                                                                            |
-| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | quality                                                                            |
-| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | quality (every script)                                                             |
-| Tooling typecheck                                                                                              | -            | when a script changed | quality                                                                            |
+| Format                                                                                                         | staged files | changed files         | static checks (whole repository)                                                   |
+| Lint policy                                                                                                    | staged files | yes                   | static checks                                                                      |
+| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | static checks                                                                      |
+| CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
+| Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
+| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
+| Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
+| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
+| Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
 | Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
 | Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
-| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | quality                                                                            |
+| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
 | Tooling tests                                                                                                  | -            | -                     | test                                                                               |
-| Package lint, typecheck and build                                                                              | staged files | -                     | quality                                                                            |
+| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                 | -            | nearest 40 and 30     | test jobs (every test)                                                             |
+| Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
+| Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
 | Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
 | Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
 | Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
 
-`pnpm check:changed` runs the pre-push column plus the tooling tests and the
-affected packages' lint, typecheck, build and tests, on demand. The `CI result`
+`pnpm check:changed` runs the pre-push column, with every tooling test in
+place of the related tests, plus the affected packages' lint, typecheck,
+build and tests, on demand. The `CI result`
 job is the one check to require on `main` ([CI](#ci)); the genericity workflow
 reports under its own name and is required with it. `pnpm audit` and a licence
-check run nowhere yet: both are planned ([agent gates](#agent-gates-planned)),
-and an audit gate would fail today on advisories that have no accepted
-exception.
+check run in no gate.
 
 ### Merge queue
 
@@ -839,11 +974,23 @@ leaves off. Three things follow:
    when a commit carries one of these trailers that the last paragraph of the
    description lacks (the key ignores case, and the value is compared after
    collapsing whitespace). The job names each missing line; add it to the
-   description and rerun the job. It reads the description from the GitHub API,
+   description and rerun the job. Before that,
+   `node scripts/quality/description-trailers.mjs --print --base origin/main`
+   prints the whole paragraph the check expects through the same parser:
+   every `Growth-Accepted` line first, then every `Metrics-Accepted` line,
+   each value once and in commit order, and nothing for a change without
+   one; the pre-push hook prints it as a note when the branch carries such a
+   trailer, and never fails on it. It reads the description from the GitHub API,
    so a rerun after an edit sees the new text, and it fails when it cannot read
-   the description. A pull request whose commits carry neither trailer makes no
-   API call. The queue wraps each line of the description at 72 characters with
-   plain line breaks, so a long trailer reaches `main` in several lines. The
+   the description. The same last paragraph accepts on its own: the
+   `growth` and `metrics` jobs of a pull request read it with
+   `descriptionTrailerValues` (`scripts/lib/commit-message.mjs`), the
+   parser this check uses, and a merge group and a push read the squash
+   message the queue writes from it. Those two jobs read the description
+   on every pull request run; this check makes no API call when the commits
+   carry neither trailer. The queue wraps each line of the description at
+   72 characters with plain line breaks, so a long trailer reaches `main` in
+   several lines. The
    checks read it as one: in a paragraph that starts with a `Key: value` line,
    a line that starts no trailer continues the one above it. Write a trailer
    on one line and leave the wrapping to the queue.
@@ -873,6 +1020,7 @@ pnpm maia status                              # in another terminal: reaches tha
 pnpm dev:worktree list                        # every dev worktree and its Node state
 pnpm dev:worktree remove fix-login            # from outside the worktree
 pnpm dev:worktree adopt                       # in a worktree another tool made
+eval "$(pnpm -s -w dev:worktree env)"         # plain maia in this shell reaches this worktree's Node
 ```
 
 Each dev worktree has:
@@ -894,14 +1042,65 @@ Each dev worktree has:
 - its own Maia profile `dev-<name>-<random>` and its own `MAIA_HOME` at
   `.cache/dev/maia-home`. The record sits in the worktree's Git metadata
   (`.git/worktrees/<id>/maia-dev-isolation.json`), so `git clean -fdx` keeps
-  it. `pnpm maia` and `pnpm dev:node` apply both, so the worktree never reads
-  or writes your real `~/.maia` or reaches your default-profile Node. Run
+  it. `pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop` apply both, so the
+  worktree never reads or writes your real `~/.maia` or reaches your
+  default-profile Node. Run
   `pnpm maia login` there if the worktree needs accounts. `--base` must
   include this tooling.
+
+A plain `maia`, the CLI you installed, reads none of this: in a dev worktree
+it still reaches your `default` profile. To make it reach the worktree's
+Node, run `eval "$(pnpm -s -w dev:worktree env)"` in that shell, from any
+folder of the worktree. It prints the exports of `MAIA_PROFILE`, `MAIA_HOME`
+and the runtime folder (`TMPDIR`, or `XDG_RUNTIME_DIR` on Linux) that
+`pnpm maia` applies, and refuses in the main checkout. They last for that
+shell only. `pnpm maia` still runs the worktree's own CLI build, which a
+change to the CLI needs.
 
 The profile gives the Node its own runtime directory and database. The
 worktree's `MAIA_HOME` is a disposable development home, like the temporary
 one tests use, not a second user home: yours stays `~/.maia`.
+
+A Node keeps its instance lock in the runtime directory, which its
+environment names: `XDG_RUNTIME_DIR` on Linux, otherwise `TMPDIR`. Two shells
+that differ in it would start two Nodes of one profile on one database. These
+commands, `pnpm dev:worktree` and `pnpm dev:clean` therefore start and look
+up a worktree's Node under the folder the OS gives you, whatever the shell
+names: `/run/user/<uid>` on Linux when systemd-logind made it, and the
+per-user temporary folder on macOS (`getconf DARWIN_USER_TEMP_DIR`). A Linux
+host without `/run/user/<uid>` keeps the shell's value. The Node and the
+Sessions it starts inherit the variable, and `pnpm dev:node` prints the
+runtime folder it uses. Before these commands start a Node or remove a
+profile's data, they also look in the folder your shell names, where a Node
+started by hand or before this behavior still holds its lock; a Node that a
+third shell started that way is not found, so stop it from its own shell.
+
+### Worktree dev identities
+
+`pnpm dev:desktop` gives a worktree's Desktop app an identity of its own,
+derived from the worktree's profile: the bundle identifier
+`dev.maia.desktop.worktree.<profile>` (for example
+`dev.maia.desktop.worktree.dev-try-maia-3f9a1c`) and the name
+`Maia Dev (<name>)`, with the Dev icons. macOS keys an app's data folder,
+privacy permissions and activation by its identifier, so this build never
+shares them with an installed Maia, Maia Nightly or Maia Dev, and two
+worktrees never share them with each other. It serves the worktree's profile
+and `MAIA_HOME`, so it reaches the worktree's Node on the worktree's ports
+and never an installed app's Node. Run it beside an installed app.
+
+`src-tauri/channels.json` does not list these identifiers. The shell treats
+any identifier it does not list the same way: no defaults, and it starts only
+when `MAIA_PROFILE` and `MAIA_HOME` name a profile and an absolute Maia home
+that are no listed channel's. Otherwise it refuses at start (exit 78) with a
+message that names `channels.json` and the identifier, so a misconfigured
+build never opens the `default` profile or `~/.maia`. `pnpm dev:desktop`
+sets both. A hand-made build sets both itself.
+
+`node apps/web/e2e/sync/identity.ts --running <identifier> --build`, then the
+same command without `--build`, proves this on a Mac: it refuses the worktree
+build without its profile, then runs it hidden next to a running app of
+another identity, each on its own test Node. Pass an identifier that no app
+of yours holds.
 
 ### Ports
 
@@ -909,20 +1108,45 @@ Every checkout owns a block of 100 loopback ports in 20000–29999, below the
 ports the OS gives outgoing connections (Linux from 32768, macOS from 49152)
 and Kubernetes' NodePort range (from 30000), so parallel worktrees never share
 a port. The dev Node still probes each port before it leases one, so another
-program's listener only shrinks the Session range. `create` records the first
-free block for the worktree; any other checkout, the main one included,
-derives its block from its path. `pnpm dev:worktree list` and
-`pnpm dev:doctor` show the block.
+program's listener only shrinks the Session range.
+
+A checkout needs no step to get its block. The first dev command it runs
+(`pnpm dev:web`, the web app's `dev` and end-to-end runs, `pnpm dev:doctor`,
+`pnpm dev:ports`, `pnpm dev:worktree create`, and in a linked worktree
+`pnpm maia`, `pnpm dev:node` and `pnpm dev:desktop`) records a slot in the
+checkout's own Git folder: `.git/maia-dev-ports.json` in the main checkout,
+`.git/worktrees/<id>/maia-dev-ports.json` in a worktree, whichever tool made
+it. The command picks the slot under a lock in the clone's shared Git folder,
+against the slots every other checkout recorded, so two worktrees never get
+the same block, also when their first commands run at once. It tries the slot
+hashed from the checkout's path first and moves on when another checkout holds
+it. A checkout that recorded none yet keeps its hashed slot reserved, because
+a checkout on a commit older than the record still uses it. `git worktree
+remove` deletes the record with the worktree, which frees the block. A
+worktree whose directory was deleted by hand keeps its block until `git
+worktree prune` or `pnpm dev:clean` drops its Git folder.
+
+The hashed slot stays, with no record, in three cases: a directory outside
+Git, a dev worktree created before port slots existed, and a Git folder the
+user cannot write. The record covers one clone: two separate clones on one
+machine can pick the same block. In each of these cases `pnpm dev:web` names
+the process that holds the port.
+
+```sh
+pnpm dev:ports          # every checkout of this clone and its block; * marks this one
+pnpm dev:ports --json   # the same as JSON: path, current, ports
+```
+
+`pnpm dev:worktree list` and `pnpm dev:doctor` show the block too.
 
 | Port in the block | Used by                                                                 | Override                    |
 | ----------------- | ----------------------------------------------------------------------- | --------------------------- |
-| first             | unused: `pnpm dev:desktop` runs on the built web export, no server      | none                        |
-| first + 1         | client E2E server                                                       | `MAIA_CLIENT_E2E_PORT`      |
+| first, first + 1  | unused: `pnpm dev:desktop` runs on the built web export, no server      | none                        |
 | first + 2         | web app's Next server (`pnpm dev:web`, `pnpm --filter @maiaos/web dev`) | `--port` (`pnpm dev:web`)   |
-| first + 3         | offline gateway of `pnpm dev:lab scenario stress`                       | none                        |
+| first + 3         | offline gateway of `pnpm dev:lab scenario stress` and `scenario soak`   | none                        |
 | first + 4         | loopback sshd of `pnpm dev:lab up --ssh`                                | none                        |
 | first + 5         | web app's HTTPS front for the dev server                                | none                        |
-| first + 6, 7      | web app E2E: Next server, then its HTTPS front                          | none                        |
+| first + 6         | web app E2E: Next server; its HTTPS front takes a free port             | none                        |
 | first + 10 – last | ports the worktree's dev Node leases to Sessions (`port_range`)         | none; the block always wins |
 
 The Node's HTTP API listens on a loopback port it publishes in its runtime
@@ -940,10 +1164,30 @@ the branch.
 
 ### A worktree another tool made
 
-A worktree that `git worktree add`, an editor or an agent harness made has
-none of the above. Its Turborepo cache is private and empty, so its first
-build repeats what other worktrees already built, and under a umask of 0002
-the Node build refuses its files. Run this once inside it:
+A worktree that `git worktree add`, an editor or an agent harness made needs
+no step to be safe. The first `pnpm maia`, `pnpm dev:node`, `pnpm dev:desktop`
+or `pnpm dev:worktree adopt` in it writes the same isolation record `create`
+writes: a profile `dev-<directory>-<random>`, a `MAIA_HOME` at
+`.cache/dev/maia-home` and the port block ([ports](#ports)). A linked worktree
+therefore never reaches your default-profile Node or your real `~/.maia`,
+also when the shell exports `MAIA_PROFILE`; `pnpm maia --profile <name>` still
+names another profile. The record is marked `adopted`: the tool that made the
+worktree owns its checkout and branch, so `pnpm dev:worktree remove` and
+`pnpm dev:clean` never remove it. The main checkout has no record and keeps
+your profile and home.
+
+Three limits apply. Inside a Maia Session the CLI acts as that Session on the
+Node that launched it (`MAIA_SESSION_CREDENTIAL` and `MAIA_NODE_ORIGIN`),
+whatever the record says. Where you cannot write the worktree's Git folder,
+these commands fail with the write error instead of using your default Node.
+And a worktree on a commit older than this behavior keeps the older one until
+you rebase it: it writes no record, and it rejects an adopted record (schema
+version 2) with "The dev isolation of … is invalid", so it never takes an
+adopted worktree for one it may remove.
+
+Its Turborepo cache is still private and empty, so its first build repeats
+what other worktrees already built, and under a umask of 0002 the Node build
+refuses its files. Run this once inside it:
 
 ```sh
 pnpm dev:worktree adopt
@@ -951,9 +1195,7 @@ pnpm dev:worktree adopt
 
 `adopt` links `.cache/turbo` to the shared cache (a private cache directory
 first gives the shared one the entries it lacks), installs the dependencies as
-`create` does, and removes the group and world write bits. It writes no
-isolation record: the checkout keeps your real `~/.maia` and the port block
-derived from its path, and `pnpm dev:clean` leaves it alone. It also works in
+`create` does, and removes the group and world write bits. It also works in
 the main checkout, which otherwise keeps its own `.cache/turbo`.
 `pnpm dev:doctor` warns when `.cache/turbo` is not a link.
 
@@ -974,11 +1216,91 @@ no new disk, against 32 s and 1.7 GB of `node_modules` for a new worktree.
 `pnpm --silent dev:web start --json` runs the web app's Next server alone, on loopback with no
 HTTPS front and no Node, in the background on the block's first + 2 port, or `--port`, and prints
 one JSON object when the app answers: `url`, `port`, `publicUrl`, `logs`, `pid`, `state`. A second
-`start` changes nothing. Sign-in still needs `pnpm --filter @maiaos/web dev`, which also starts the
-HTTPS front on first + 5, until later slices of the web app land. `--public https://<host>:<port>`
-names the TLS proxy in front (development only); the web app reads it, and its own dist directory
-`.next-dev`, from a later slice. `status`, `stop` (the recorded process group alone) and `logs -f`
-do the rest; `dev:clean` keeps a running one.
+`start` changes nothing. `--node http://127.0.0.1:<port>` starts the app with its HTTPS front for
+that Node instead (`apps/web/scripts/development.ts`, the front on first + 5) and adds `front` and
+`node` to the object; a browser signs in through the front. It takes no `--port` or `--public`.
+`--public https://<host>:<port>` names the TLS proxy in front (development only); the web app reads
+neither it nor its own dist directory `.next-dev`. `status`, `stop` (the recorded process group
+alone) and `logs -f` do the rest; `dev:clean` keeps a running one.
+
+### Run Maia from this worktree
+
+```sh
+pnpm dev:self start    # build and start this worktree's Node, then the web app for it
+pnpm dev:self status   # both, without changing anything
+pnpm dev:self stop     # the web app, then the Node that start started
+```
+
+`start` runs in a linked worktree only, like `pnpm dev:node`. It sets the Node's `panel_origin`
+under `[node]` in the worktree's `.cache/dev/maia-home/config.toml` to the block's HTTPS front,
+builds the Node (Turborepo cache), starts it in the background under the worktree's profile with
+its log at `.maia/dev/node.log`, waits until it publishes its descriptor, then runs
+`pnpm dev:web start --node <the Node's origin>`. It prints the profile, the worktree's `HEAD`, the
+Node's pid and origin, the web address and the sign-in command,
+`pnpm maia panel open --origin https://127.0.0.1:<first + 5>`, which prints a one-time link. A
+second `start` changes nothing. `--json` prints one object instead.
+
+`start` uses a Node that `pnpm dev:node` already runs in a terminal, and `stop` leaves that one
+running. It refuses that Node when it started before its `panel_origin` was set, since the Node
+reads the setting only at start. `stop` sends SIGTERM to the recorded pid alone, after checking it
+is still the process `start` launched (same start time), and waits up to 60 s for the Node to stop
+its Sessions. The worktree's block keeps any number of worktrees apart: each runs its own
+`dev:self` at once.
+
+The Node reports the worktree's branch and full commit at start in `node.status` as `checkout`,
+which `pnpm dev:node` and `dev:self` pass as `MAIA_DEV_CHECKOUT_BRANCH` and
+`MAIA_DEV_CHECKOUT_COMMIT`; a build that embeds a release commit ignores them. `pnpm maia status`
+prints it as `checkout: <branch> at <commit>`, and `--json` as `checkout`. In a browser, the
+web app shows the Dev badge for a Node whose profile is `dev` or a worktree's `dev-<name>-<hex>`,
+and beside it `branch@0123456`. That is the commit the Node started from: a later commit shows
+after `dev:self stop` and `start`. Next's dev server shows a change to `apps/web` without a
+restart; a change to the Node or a package it depends on needs one.
+
+## Recommended dev setup
+
+Keep the Maia you work with apart from the Maia you change. Your daily Node (the Nightly app,
+profile `nightly`, home `~/.maia-nightly`) holds your real Projects and runs the agents. Each dev
+worktree runs the build under test with `pnpm dev:self`, under its own profile, home, database,
+runtime folder and port block.
+
+```text
+ Nightly app: your daily Node             dev worktrees: builds under test
+ profile nightly, ~/.maia-nightly         profile dev-<name>-<hex>, .cache/dev/maia-home
+ +-------------------------------+        +----------------------------------+
+ | your real Projects            |        | wt fix-login: pnpm dev:self      |
+ | host-authority Session  ------+------> |   dev Node + web app, block A    |
+ |   --cwd <dev worktree>        | edits  +----------------------------------+
+ | (keeps running when a dev     |        | wt new-ui: pnpm dev:self         |
+ |  build breaks)                |        |   dev Node + web app, block B    |
+ +-------------------------------+        +----------------------------------+
+```
+
+- **Two builds never share a database.** The database belongs to the profile, so a dev build's
+  migration never reaches Nightly's. A Node also refuses a database newer than the schema it knows
+  (`storage_incompatible`).
+- **The agent that changes Maia runs on your daily Node,** so a dev build that fails to start never
+  stops the Session that fixes it. That Node needs `host_authority = "enabled"` under `[node]` in its
+  `config.toml`, because a sandboxed Session can neither reach the network nor write the Git folder.
+  A second worktree of a registered repository is a checkout of the same Project, so the Session
+  names the worktree with `--cwd`:
+
+  ```sh
+  maia session create --project <id> --host-authority --permission acceptEdits \
+    --cwd <dev worktree> --text 'Change …'
+  ```
+
+  `acceptEdits` applies file edits without asking. Claude Code may still run a read-only command
+  without asking. Any other shell command, and so a commit, waits for a person: in the app, or with
+  `maia session approval approve` at a terminal. An agent cannot approve.
+
+- **A dev profile starts empty.** Run `pnpm maia setup` in the worktree to use your installed coding
+  CLIs' own logins there. Projects, agents, routines and Skills on your daily Node are not copied.
+- **A busy machine refuses new Sessions** with `saturated` while the load per CPU is above
+  `max_load_per_cpu` (1). For a dev profile, raise it under `[node]` in the worktree's
+  `config.toml` and restart its Node.
+- **Desktop:** `pnpm dev:desktop` in a dev worktree runs the Dev app (`Maia Dev`) on that worktree's
+  profile, so it opens beside your installed Nightly app and never shares its lock or Node
+  (`apps/desktop/README.md`).
 
 ## Clean up
 
@@ -1020,8 +1342,13 @@ committed to), or with work not in `origin/main`, and says why;
 touches the main checkout's `node_modules` or the Turborepo cache.
 
 A worktree another tool made (`git worktree add`, an editor, an agent harness)
-has no isolation record, and that tool owns its checkout and its branch, so
-`dev:clean` never removes it. Once its work landed by the same test, and under
+has no isolation record or an adopted one, and that tool owns its checkout and
+its branch, so `dev:clean` never removes it. When that tool removes the
+worktree, the dev Node data of its profile stays outside it (state,
+observability and runtime directories). Each record registers its profile in
+the clone's shared Git folder (`maia-dev-profiles`), so `dev:clean` finds a
+profile no worktree names any more and deletes that data, unless its Node has
+not stopped. Once its work landed by the same test, and under
 the same reasons to keep it, `dev:clean` strips it instead: it deletes every
 `node_modules` and the ignored build outputs, which
 `pnpm install --frozen-lockfile` and a build restore, and leaves the checkout,
@@ -1039,7 +1366,7 @@ pnpm store (copy-on-write on APFS and Btrfs), and Turborepo prunes its cache
 past 7 days or 500 MB (`turbo.json`). `pnpm store prune` drops packages that no
 project on the machine uses.
 
-Agents building the roadmap in parallel follow the unit-of-work, lane and
+Agents working in parallel follow the unit-of-work, lane and
 shared-file rules in [Maia builds Maia](https://maia-os.vllnt.com/en/docs/self-hosting#working-in-parallel).
 
 ## Dogfood lab
@@ -1057,6 +1384,7 @@ pnpm dev:lab maia <n> [--] <args>      # this checkout's CLI against running lab
 pnpm dev:lab connect [--yes]           # preview; --yes adds the gateway Connection and approves the integrations
 pnpm dev:lab scenario smoke --live     # per Node: one read-only Session and one turn per executor
 pnpm dev:lab scenario stress [--concurrency <1..4>] [--turns <1..40>] [--inject http5xx=<n>,malformed=<n>,timeout=<n>] [--baseline <snapshot.json>]
+pnpm dev:lab scenario soak [--minutes <n>] [--pace <s>] [--faults restart@<min>:<n>,kill@<min>:<n>,update@<min>] [--project <path>]... [--out <dir>] [--seed <n>] [--max-load-per-cpu <n>]
 pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them to exit; --purge deletes the lab's data
 ```
 
@@ -1087,8 +1415,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   and `MAIA_HOME` under `.cache/dev/lab/<n>`, and a disjoint share of the
   worktree's Session ports. Those shares split the whole range that
   `pnpm dev:node` uses in the same worktree, so run one or the other. A Node's
-  state follows its own `XDG_STATE_HOME` on Linux and `$HOME` on macOS, until
-  [one home](https://maia-os.vllnt.com/en/docs/release#one-home-maia) (RL3), so your `~/.maia`, `~/.codex`
+  state follows its own `XDG_STATE_HOME` on Linux and `$HOME` on macOS, so your `~/.maia`, `~/.codex`
   and `~/.claude` stay untouched. On Linux that state home is `ml-<6 hex>` in
   `/run/user/<uid>`, the `XDG_RUNTIME_DIR` systemd-logind makes for you, and
   in no other folder. A coding Claude Code Session keeps its sandbox sockets
@@ -1118,7 +1445,7 @@ pnpm dev:lab down [--purge]            # shut the Nodes down and wait for them t
   `/tmp`, where a Claude Code Session's read denial refuses to start
   (`read_denial_shared_ancestor`). Their `PATH` starts with two folders of the lab:
   `.cache/dev/lab/bin`, whose `maia` (written at each `up`, mode 0700) runs
-  this checkout's built CLI with the Node.js that ran `up`, so a Node's worker MCP runs this checkout's CLI
+  this checkout's built CLI with the Node.js that ran `up`, so a Session's shell runs this checkout's CLI
   and never an installed `maia`; then `.cache/dev/lab/ssh/bin`, the lab's
   `ssh` (see SSH fleet). Every Node listens on loopback; `status` checks it and
   exits 1 on a listener elsewhere. On macOS, `up` refuses a `TMPDIR` so long
@@ -1313,6 +1640,57 @@ remove` and `dev:clean` find a Node's files through that record, so they
   that leaves the process table or is replaced, or a leftover. It exercises
   the Node, its Sessions and the real Codex process against a fake; it does not
   exercise a real model, real token counts or the Claude Code executor.
+- **Soak:** `scenario soak` is a synthetic team for reliability over hours.
+  It uses the offline gateway of `scenario stress`, so it needs no key, and
+  runs one actor on each running Node. Every `--pace` seconds (default 20,
+  jittered by a fifth) an actor picks a seeded, weighted action its Sessions
+  allow: create (half of them coding Sessions on `HEAD`), send now or queued,
+  queue edit, promote or cancel, interrupt, stop, resume, archive, fork (a
+  coding Session at its newest turn once it completed, since its worktree
+  keeps no earlier checkpoint; another at any completed turn), goal set, show
+  and clear, session list, an events read that checks the cursors
+  for gaps, a routine run, and a rare `panel open`. It keeps each Node under
+  its Session cap. The fixture of `scenario stress` is always a Project;
+  `--project <path>` adds one of yours, and `{node}` in the path becomes the
+  Node's name, so each Node can work in its own clone. Every call goes to
+  `actions.ndjson` as ok, refusal (a code the Node gives by design to a step
+  at a bad moment, such as `saturated` or `storage_conflict`), fault (during a
+  planned fault) or failure (any other code, or none); each turn's end goes
+  to `turns.ndjson`. Every minute `health.ndjson` gets, per Node: RSS,
+  threads, open files and descendants of the Node process, the lifecycle,
+  storage and process resources (admission) of its `node status`, its
+  database and write-ahead log sizes, its runtime and temporary entries,
+  its worktrees, and the minute's latency and codes. `alerts.ndjson` and
+  standard error get an alert for a metric that rises steadily across 15
+  samples (each later-half sample above each earlier-half one, and the
+  later half's median above the earlier half's by the threshold) or across
+  the life of the Node process (the median of its last quarter of samples
+  above its first quarter's), neither counting the first 10 minutes after
+  the Node started; a turn open longer than five minutes; a turn that failed
+  or lost its outcome when neither a fault holding its Node nor a stop,
+  interrupt or archive of the soak's own came after the turn's earliest
+  possible start (for a turn first seen ended, the start of the Session's
+  newest turn before it); a gap in events; a Node process
+  that exits outside a planned fault; a fault whose Node never gets ready or
+  whose actor sees no success after it; an orphan or stray process two rounds
+  in a row find; and leftover processes, temporary entries or worktrees (a
+  coding Session may hold its worktree until 65 minutes after its archive,
+  when the Node has pruned it). `--faults` restarts a Node through the lab's
+  own stop or kills it (SIGKILL on the pid the soak pinned by start time,
+  during a held turn the fault record names) at a given minute, or rebuilds
+  the Node while every actor waits and then restarts all of them (`update`; a failed build ends
+  the fault schedule); `faults.ndjson` gets each recovery. At the end the run
+  stops and archives every Session it created, disables its routines, waits
+  a minute for leftovers to settle, writes `summary.json`, prints one line per
+  Node with its first, last and peak readings, and exits 1 on a failure, an
+  error alert, a leftover or a Session it could not archive. Output goes to
+  `--out` (a new or empty folder) or `.artifacts/lab/soak/<run>/`; recorded
+  messages show your home folder as `$HOME`. A loaded host makes the Node
+  refuse creates as `saturated`: `--max-load-per-cpu` (above 0) sets
+  `max_load_per_cpu` in each lab Node's `config.toml`, restarts the Nodes
+  whose value changed, and stays until `down --purge`. The soak does not
+  exercise a real model, the Claude Code executor, a cross-Node child, attach
+  streams or unarchive.
 - **Teardown:** on Linux `down` stops each Node's unit (see Linux units). On
   macOS it asks each running Node to shut down through the SDK
   that `up` built, which first checks the Node's process identity, then waits
@@ -1325,7 +1703,7 @@ remove` and `dev:clean` find a Node's files through that record, so they
 
 ## Dev deployment
 
-- **Local:** `pnpm dev:node` in a dev worktree builds the Node (cached) and runs
+- **Local:** `pnpm dev:node` in a linked worktree builds the Node (cached) and runs
   it in the foreground under the worktree's profile. Ctrl-C, or SIGTERM to the
   `pnpm dev:node` process, stops it.
 - **Real profile:** that Node serves `maia` only inside its worktree. To drive
@@ -1370,7 +1748,7 @@ reports and a daily workflow records a canary update (both below).
 | ------------------------------------- | --------------------------------------------------------- | -------------------------------------------------- | ------------------------------------ |
 | 1. Merge to canary installed on Nodes | `mergeToCanary`: `median` minutes                         | `collect --canary-timing` with `--ship-result`     | 10%                                  |
 | 2. PR CI wall time                    | `prCiTime`: `median`, `p90` minutes                       | `collect`, successful runs, created to last update | 10% each                             |
-| 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --gate-seconds`                           | 10%                                  |
+| 3. Local loop                         | `localLoop`: `median` seconds of `pnpm check:changed`     | `collect --loop-times` or `--gate-seconds`         | 10%                                  |
 | 4. Flaky CI                           | `flakyCiReruns`: `runs` that passed after a job failed    | `collect`, `attempt > 1`, `earlierFailedJobs`      | any rise                             |
 | 5. Failed or rolled-back Node updates | `updateFailures`: `failedOrRolledBack`, `sessionsDropped` | `collect --ship-result`                            | any rise                             |
 
@@ -1387,7 +1765,8 @@ gh run list --workflow ci.yml --event pull_request --created <from>..<to> \
 done | jq -s . > runs.json
 node scripts/metrics/dx/dx.mjs collect --runs runs.json --window <from>..<to> \
   --sha <40-character commit> --label <name> [--date YYYY-MM-DD] \
-  [--gate-seconds <n> ... --change-set <text>] [--ship-result <file>] \
+  [--gate-seconds <n> ... --change-set <text> | --loop-times <file|->] \
+  [--ship-result <file>] \
   [--canary-timing <file>] [--phase-exit] > <report>
 node scripts/metrics/dx/dx.mjs check <report> [--require-measured]
 node scripts/metrics/dx/dx.mjs gate <report> --against <baseline or last accepted report>
@@ -1411,8 +1790,11 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   its `window`, the `sha` it measured, and either `values` or
   `"status": "unmeasured"` with a `reason`. A metric with no measurement is
   `unmeasured`, never 0. `collect` fills metrics 2 and 4, metric 3 when it
-  gets `--gate-seconds`, and metrics 1 and 5 when it gets the two files of one
-  recorded canary, `--canary-timing` and `--ship-result`. A metric without its
+  gets `--gate-seconds` or `--loop-times`, and metrics 1 and 5 when it gets the two files of one
+  recorded canary, `--canary-timing` and `--ship-result`. `--loop-times` reads
+  the output of `git log -z --format=%B <last phase exit>..<sha>`, whose
+  `Loop-Time` lines give one number per change set; `--change-set` names the
+  range. A metric without its
   input stays `unmeasured`, to record by editing the report. `--runs -` reads
   standard input, and `--phase-exit` marks the report as the exit of a phase.
 - **Recorded canary (metrics 1 and 5).** One command makes a recorded local
@@ -1602,8 +1984,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   report goes there as its run wrote it, byte for byte, from a run by someone
   other than the builder of the change it records (a verifier's run of the
   command, or the daily job's artifact).
-- **Limits.** A published canary cannot be recorded today, because none
-  can be published while npm is blocked (CP1) and the release workflow does
+- **Limits.** A published canary cannot be recorded today, because the release workflow does
   not write a timing file or a ship result. The checks read a report as
   written. These still pass: a report relabelled by hand so that its commit,
   its windows, its numbers and its counts all still agree; a ship result and
@@ -1668,7 +2049,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   report that times no step (one collected without a timing file) leaves the
   two counts.
   Two phase reports, and two canary reports, compare key by key.
-- **`target --runs <file|-> [--workflow <file>]`** is the Phase 1 exit target
+- **`target --runs <file|-> [--workflow <file>]`** is the target
   for PR CI time: the median of the runs at most 8 minutes, the p90 at most 15
   and no required job over 10. A run takes its job work (D-446): the critical
   path through the `needs:` graph of the workflow, where each job counts
@@ -1691,38 +2072,48 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
   `acceptedExceptions` for that metric. The gate cannot tell who accepted it;
   the reference is what a reviewer checks.
 - **Phase exit.** A report with `"phaseExit": true` also fails when it improves
-  no number, and when its local loop time is `unmeasured`: a phase exit records
-  `pnpm check:changed` on its change set with `collect --gate-seconds`, and no
-  accepted exception stands in for that measurement. The gate then exits 1 with
-  `localLoop.median is unmeasured in a phase-exit report`.
+  no number, and when its local loop time is `unmeasured`: a phase exit
+  collects the `Loop-Time` lines of the change sets merged since the last one
+  with `collect --loop-times`, and no accepted exception stands in for that
+  measurement. The gate then exits 1 with
+  `localLoop.median is unmeasured in a phase-exit report` and names that
+  command. A loop time more than 10% over
+  the report it is compared with fails too, naming the fix: speed up the slow
+  step of the gate, or accept the regression as above.
 
 ## CI
 
 ```text
-                 scope (2 vCPU): finds the base, decides which jobs run
+                 scope: finds the base, decides which jobs run
                                    │
-   ┌────────────┬─────────────┬────┴────────┬────────────┬───────────────┬───────────────┬───────────────┐
- quality:     test: tooling  test: Node    test: web   client E2E     Linux process   macOS process   metrics
- format,      + packages     in 4 shards   (web        (client        host (native    host (Node      (size, health,
- policy, lint (tooling or    (Node         changed)    changed)       sources, CI)    changed)        startup; tooling
- typecheck,   any package)   changed)                                                                 or any package)
- build (saves
- the Turborepo
- cache)
+   ┌───────────────┬───────────────┼───────────────┬────────────────┐
+ static checks   lint:           typecheck and   test: tooling    test: Node
+ (format,        Node; other     build (saves    + packages       in 6 shards
+ policies,       packages        the Turborepo   (tooling or      (Node
+ tooling lint                    cache)          any package)     changed)
+ and types)
+   ┌───────────────┬───────────────┼───────────────┬────────────────┐
+ test: web       client E2E      Linux process   macOS process    release tarballs
+ (web            (client         host (native    host (Node       (Node changed:
+ changed)        changed)        sources, CI)    changed)         no test switch)
 
+ metrics: size, health, startup (tooling or any package)
  growth: budget, secrets, file size, subject (no scope, no install)
  secret scan: the commits of the change (no scope, no install)
 
- every job above, growth and the secret scan ──> CI result: the one required check
+ every job above ──> CI result: the one required check
 ```
 
 Each job runs only when the change can affect it.
 `scripts/quality/change-scope.mjs` decides once, in the scope job, and logs
 the reason; a skipped job shows as skipped. The jobs start together when it
 ends, and each builds what it needs: the tests do not wait for the quality
-job, so a lint failure does not skip them. A failed scope job fails every job
-below it instead of skipping them, so a skipped check always means the change
-cannot affect it. The change is the diff from a base:
+jobs, so a lint failure does not skip them. A scope job that does not succeed
+(it fails, is cancelled or overruns its limit) skips nothing: every job below
+it runs every check, as if every scope were true, and says so in a warning and
+its summary. The CI result job then fails only on a real failure, or on a job
+that waited for the scope job and was skipped. So a skipped check always means
+the change cannot affect it. The change is the diff from a base:
 
 - **Pull request:** the merge commit's first parent, so the diff is the pull
   request.
@@ -1733,6 +2124,9 @@ cannot affect it. The change is the diff from a base:
 - **Merge group:** the group's base commit, so the diff is everything the
   group adds to its base. The checkout holds the last 100 commits, which
   covers a base that is the tip of main; a base outside them runs everything.
+- **Unknown scope:** a merge group reads its base commit from the event, the
+  base the scope job would have chosen; a push runs every package; a pull
+  request needs no base.
 
 A new push to a pull request cancels that pull request's older run, in this
 workflow and in the genericity workflow; a tooling test fails when a workflow
@@ -1746,8 +2140,8 @@ the run that still waits, so a burst of merges costs two runs of main, not one
 per merge. The run that replaced it answers for the replaced commits. Its
 scope is the diff from the last passing commit; it tests every package when
 the tooling changed in any of the commits it covers, since one of them may
-have changed the tooling alone; and its quality job reads the lines and the
-files that every commit since that base adds. Two checks stay per pushed
+have changed the tooling alone; and its static checks job reads the lines and
+the files that every commit since that base adds. Two checks stay per pushed
 commit, the growth budget and the subject: a replaced commit's budget and
 title ran on its pull request, and a subject read again from an older base
 would keep main red after one finding, since history cannot change. A merge
@@ -1773,8 +2167,8 @@ the jobs only when all of these hold, and logs which case applied:
   either a passing CI run of this workflow with the event `merge_group` whose
   head is that commit, or a passing pull request run of this workflow, for the
   head of a pull request GitHub ties to the commit, that holds an unexpired
-  `tested-tree-<tree>` artifact for the commit's tree (the record the `quality`
-  job uploads after it passes). Both runs belong to this repository, not a fork.
+  `tested-tree-<tree>` artifact for the commit's tree (the record the typecheck
+  and build job, `quality`, uploads after it passes). Both runs belong to this repository, not a fork.
 
 The chain is the point. The base is green, and each commit was tested on top of
 its parent, so every change since the base was tested. A run that tested only
@@ -1790,10 +2184,10 @@ stands. The log then says which it was: no passing run (with the number of this
 workflow's runs the listing held), an answer without a run list, or a request
 that failed (`the lookup failed`), which is not repeated.
 
-Any other case, and any failed lookup, runs the tests. The `quality`, `growth`
-and `metrics` jobs and the `CI result` job always run on a push: `quality`
-saves the Turborepo cache and records the tested tree, and `growth` and
-`metrics` measure the push itself. A skipped job counts as passed in
+Any other case, and any failed lookup, runs the tests and the release tarball
+job. The `static`, `lint`, `quality`, `growth` and `metrics` jobs and the
+`CI result` job always run on a push: `quality` saves the Turborepo cache and
+records the tested tree, and `growth` and `metrics` measure the push itself. A skipped job counts as passed in
 `CI result`.
 
 Everything under `docs/` selects no package, and neither does other Markdown,
@@ -1823,8 +2217,8 @@ is selected. A push to main tests every
 package after a change to the tooling alone, so a reach this rule misses still
 meets the package tests there. A change that touches a package as well gets no
 such run: the run that tested its packages vouches for it, so the tooling test
-above is the guard for the listed files. A documentation-only change runs only the scope, quality,
-growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
+above is the guard for the listed files. A documentation-only change runs only the scope, static
+checks, lint, typecheck and build, growth, secret scan and CI result jobs in CI, and only format, the lint and documentation
 policies, the documentation contract, registry parity and the growth budget
 before a push; those checks run for every change. Such a change builds
 nothing; every check and the `CI result` job still report, which a path filter
@@ -1834,12 +2228,32 @@ job saves it. Every job that needs pnpm installs it through one local action
 (`.github/actions/install-pnpm`), which tries once more after 10 seconds when
 the first attempt fails, so one dropped connection does not fail the job. The E2E job installs the Playwright browsers while the client
 builds. The tooling and package tests stay within their 10 minutes, and the
-Node tests (`test-node`) run in four shards with two Vitest workers each. The
+Node tests (`test-node`) run in six shards with two Vitest workers each, split
+by measured file time ([test shards](./testing.mdx#test-shards)). The
 web suite has a job of its own (`test-web`), which a change that cannot affect
 the web app skips. Its command sets `VITEST_MAX_WORKERS=2`, which Vitest takes
 over the one worker the package script names: on two cores of a development
 host the suite ran 161 seconds with two workers and 274 with one. Its limit is
 20 minutes, which leaves room for a suite of 2,720 tests with two workers.
+
+`pnpm check:quality` runs in three jobs at once, so the slowest of them, not
+their sum, sets the pace: the static checks (`pnpm check:static`), the package
+lints, and the typecheck and build (`turbo run typecheck build`); a tooling
+test keeps the three equal to the script. The lint job has two shards: the
+Node's lint, the longest single task (about 3 minutes after its build), and
+every other package. A package's lint waits for the builds it reads, never
+for another package's lint (`turbo.json`), so the lints do not queue behind
+one another.
+
+The release tarball job (`release-tarballs`) runs the build, version, pack
+and scan steps of the publish workflow's build job, with the same commands (a
+tooling test keeps them equal), whenever the Node or a package it carries
+changed. A test switch then fails the pull request instead of every release
+after the merge. It builds with `MAIA_RELEASE_BUILD=1` and the fixed version
+`0.0.0-canary.1`, which never publishes, compiles the linux-x64 process host
+itself, and builds neither the macOS host nor the web archive: the publish
+workflow still scans its own tarballs, with the macOS host, before it
+publishes.
 
 Every job of every workflow runs on a GitHub-hosted runner, `ubuntu-latest`
 or `macos-latest`, so a fork's code never reaches our machines. The hosted
@@ -1887,8 +2301,9 @@ pull request, merge group and push that selects a package or the tooling, and
 fails on an exact metric past its policy unless a `Metrics-Accepted` trailer
 accepts it, so a pull request fails before the merge instead of main after it.
 A pull request is compared with the base branch's tip, counting the trailers of
-its own commits: with main's newest stored snapshot when nothing a metric reads
-changed since it, otherwise with the base tip built and measured in the job. A
+its own commits and of the last paragraph of its description: with main's
+newest stored snapshot when nothing a metric reads changed since it, otherwise
+with the base tip built and measured in the job. A
 merge group and a push are compared with their parent commit
 ([benchmarks](./benchmarks.mdx)). The job builds the CLI, so it also runs the
 Skill bundle contract against the built help tree; the tooling tests have no
@@ -1908,7 +2323,7 @@ request against its merge commit's first parent, a merge group against its base
 commit, a push against the commit before it. The subject is the pull request
 title, since a squash merge writes it into main; a merge group and a push use
 their commit's own subject. A title edited after a run is not checked again
-until the next push. On a push to main the quality job runs the guard again
+until the next push. On a push to main the static checks job runs the guard again
 from the last passing commit, so a commit whose own run was replaced,
 cancelled or failed is still read; a finding there stays until a commit
 removes it. A finding prints the file or subject and its fix, never
@@ -1951,13 +2366,12 @@ listens on an abstract Unix socket that a reconnect reaches only with the
 lease token and the launch nonce. A wrong or expired token gets no answer,
 and the helper ends the tree when the lease expires. The re-attach test cuts a
 Terminal's control connection and checks each of these. The lease length is a
-launch-level constant in `processResourcePolicy` for now; its `[node]` config
-key is deferred. The process manager can launch a Terminal under a lease and
-adopt it again (ZU1a-3b-1), and a Terminal's holder can hand its helper the
+launch-level constant in `processResourcePolicy`. The process manager can launch a Terminal under a lease and
+adopt it again, and a Terminal's holder can hand its helper the
 tree when the scope that holds it closes. A Terminal launched under a lease has
 a record in `kept-terminals/<id>.json` in the state directory (an owner-only
 file in an owner-only folder, removed when the Terminal ends), and the Node's
-shutdown keeps each recorded Terminal's tree (ZU1a-3b-2a). A Node that starts
+shutdown keeps each recorded Terminal's tree. A Node that starts
 finds the records before it accepts requests: for
 each recorded Terminal its database still holds as running it re-attaches with
 the token, adopts the Terminal with the generation and last operation stored
@@ -1971,14 +2385,13 @@ manager keeps the lost helper's launch slot fenced until the Node restarts.
 Restart recovery spares a recorded running Terminal that has no
 unfinished mutation and still disconnects one that has. A Terminal that a Node
 adopted and does not keep ends with the scope that holds it, as a launched one
-does (ZU1a-3b-2b in the
-[roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md)). The start-up
+does. The start-up
 option `keepTerminals` forces a lease for every Terminal; the restart test turns
 it on and a Node you install leaves it off. An installed Node keeps a Terminal
-exactly when its helper can live in the helper unit (ZU1a-3c, below).
+exactly when its helper can live in the helper unit (below).
 
 A helper under a lease also keeps a tail of the output it already sent, so the
-Node that adopts the Terminal reads again what the last Node took (ZU1a-3d): a
+Node that adopts the Terminal reads again what the last Node took: a
 Node holds a Terminal's output in memory only, so the tail is all of it that
 outlives the Node. The tail has bounds of its own, 4,096 chunks and 1 MiB, the
 same for every launch: the oldest kept chunk goes when a chunk the Node takes
@@ -2016,7 +2429,7 @@ they did before. The restart test reads one program's output through two
 restarts with the cursor of the first Node and checks that it is whole.
 
 A Terminal a Node adopted holds its program back when the program prints faster
-than the Node takes the output (ZU1a-3e). The connection waits for room in the
+than the Node takes the output. The connection waits for room in the
 pending-output budget and stops reading the helper, so the helper stops reading
 the program's pty and nothing is lost, instead of ending the tree with
 `saturated`. The wait has no deadline and ends with the connection's scope. The
@@ -2070,80 +2483,13 @@ Stop the Node unit before the helper unit, as the uninstall and a rollback that
 restores the database do. A Terminal helper that is killed under a running Node ends its
 own Terminal, and the Node keeps serving.
 
-No CI job runs two real user units yet. The packed-install case of the upgrade
+No CI job runs two real user units. The packed-install case of the upgrade
 suite does, when the [recorded-canary command](#track-ship-velocity) runs it:
 2 installed Nodes, each with its Node unit and helper unit, keep a Terminal's
 program across an update to another release. The check was also run by hand on
 an installed Node: after a restart of the Node unit, and after a switch to
 another release, the Terminal kept its shell and took new input; a stop of the
-helper unit ended it (ZU1a-3c).
-
-## Agent gates (planned)
-
-The DX track (agent developer experience and CI gates)
-gives an agent the same loop a person uses, with output it can parse. It adds
-no package: Node built-ins, Git, GitHub-native features and the tools above.
-
-```sh
-pnpm verify --plan          # what runs for this change, and why (JSON)
-pnpm verify                 # run it; findings as NDJSON, exit code is the verdict
-pnpm verify --base origin/main --report .artifacts/verify.ndjson
-```
-
-One record per finding, the same in a terminal, a hook and CI (where it
-becomes an annotation):
-
-```json
-{
-  "gate": "lint",
-  "rule": "maia-effect/no-promise",
-  "file": "services/node/src/x.ts",
-  "line": 42,
-  "severity": "error",
-  "message": "…",
-  "fix": "…"
-}
-```
-
-- **Selection.** Turborepo's affected packages plus the existing change
-  scope; a root change still runs everything, and a `scripts/` change runs
-  the tooling and the packages that reach the script.
-- **Time.** Each check has a hang timeout that fails. M0 records
-  `dx.verify.s`, the hook times and CI wall time as trends that warn; a
-  blocking timing budget needs a reference machine
-  ([benchmarks](./benchmarks.mdx)).
-- **Tests.** No automatic retries. A flaky test goes into the quarantine
-  file with its owner, its issue and an expiry; an expired entry fails the
-  gate (implemented: [flaky tests](./testing.mdx#flaky-tests)). A bug fix
-  carries a test that fails without it.
-- **Security in CI.** The pre-commit secret guard and file-size cap already
-  rerun in CI over what a pull request, merge group or push adds (see
-  [CI](#ci)); `pnpm audit` fails on high and critical advisories
-  without a recorded exception; the lint policy keeps workflows at no
-  default token permissions and SHA-pinned actions, and a tooling test keeps
-  `pull_request_target` on the [identifier scan of a fork](#genericity-check)
-  alone, which runs no file of the pull request. The
-  [secret scan](#secret-scan) is a job of `ci.yml`, so `CI result` waits on
-  it.
-- **Evidence.** The pull request template asks for the unit ID, the
-  commands run and their results, metric deltas and AI disclosure; a check
-  reads the body.
-- **Merging.** Every change lands through a pull request with one aggregate
-  required check, `CI result` (D-125, D-289), then through the
-  [merge queue](#merge-queue). A red main branch is reverted first, bisected,
-  then re-landed with a regression test. `.github/CODEOWNERS` names the owner
-  for the workflows, the release scripts, the Git hooks, the quality guards,
-  `.gitleaks.toml`, `pnpm-workspace.yaml`, `SECURITY.md` and the protocol
-  registry; a ruleset that requires a code owner's review enforces it.
-
-Approved (D-126): zizmor for workflow files and cargo-deny for the Desktop's
-Rust crates, pinned and CI-only, and GitHub Secret Protection's push
-protection. Code scanning and dependency review are not used.
-
-Prior art: Kubernetes' `make verify` and zero-flake policy, Rust's revert
-and performance triage rules, Node.js's benchmark comparison, Turborepo's
-`--affected` and `--dry=json`, and GitHub's merge queue and Actions
-hardening guide.
+helper unit ended it.
 
 ## Troubleshooting
 

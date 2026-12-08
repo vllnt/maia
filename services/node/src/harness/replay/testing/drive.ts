@@ -118,6 +118,21 @@ const turnOf = (sessionId: string, id: string, text: string): Turn => ({
   updatedAt: RECORDED_AT,
 });
 
+/** What a completed turn recorded beyond its text, as fixture fields; none it did not report. */
+const completionFields = (input: {
+  readonly model?: string;
+  readonly reportedSessionCostUsd?: number;
+  readonly tokenUsage?: { readonly cacheWriteTokens?: number };
+}): TraceEvent => ({
+  ...(input.model === undefined ? {} : { model: input.model }),
+  ...(input.reportedSessionCostUsd === undefined
+    ? {}
+    : { sessionCost: String(input.reportedSessionCostUsd) }),
+  ...(input.tokenUsage?.cacheWriteTokens === undefined
+    ? {}
+    : { cacheWrite: String(input.tokenUsage.cacheWriteTokens) }),
+});
+
 /** The ledger callbacks of a Session's activation; each one is a line of the fixture. */
 const turnOperations = (
   run: Run,
@@ -128,8 +143,11 @@ const turnOperations = (
   return {
     beforeDispatch: () => Effect.void,
     claimNext: () => Effect.sync(() => session.queue.shift()),
-    onCompleted: ({ responseText, turnId }) =>
-      ofTurn("completed", turnId, { text: responseText }),
+    onCompleted: (input) =>
+      ofTurn("completed", input.turnId, {
+        text: input.responseText,
+        ...completionFields(input),
+      }),
     onFailed: ({ reason, state, turnId }) =>
       ofTurn("failed", turnId, { reason, state }),
     onInterrupted: (turnId) => ofTurn("interrupted", turnId),
@@ -442,6 +460,10 @@ const requireCapabilities = (
       );
 };
 
+/** The stand-in executors store no launch credential, so they never ask for one. */
+const noCredential = () =>
+  Effect.die("A replay's stand-in executor mints no Session credential.");
+
 /**
  * The test Node's executor registry, with the rig's streams and approvals
  * behind the test executor. `replace` puts a real adapter's registration in
@@ -462,7 +484,7 @@ export const makeRegistry = (
     const replaced = yield* replace(admission);
     const registrations = yield* fakeExecutorRuntimes(undefined, rig.streams)(
       admission,
-      { approvals: rig.approvals, sessionCredential: () => Effect.succeed({}) },
+      { approvals: rig.approvals, sessionCredential: noCredential },
     );
     return yield* makeExecutorRegistry([
       ...registrations.filter(

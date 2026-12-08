@@ -109,6 +109,22 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F1",
   }),
   shell({
+    id: "cli-setup",
+    operations: [
+      "connection.create",
+      "connection.gateway.create",
+      "connection.login.start",
+      "harness.install.confirm",
+      "harness.install.preview",
+      "harness.update.confirm",
+      "harness.update.preview",
+    ],
+    routeKinds: ["settings"],
+    title:
+      "Install or update a coding CLI from Settings, sign a new Codex account in with a device code, and add a gateway account by its key's variable",
+    userFlow: "F1",
+  }),
+  shell({
     id: "machine-update",
     operations: [
       "node.remote.list",
@@ -119,6 +135,35 @@ export const FLOWS: readonly Flow[] = [
     ],
     routeKinds: ["settings"],
     title: "A machine's detail page, and updating that machine's Node",
+    userFlow: "F1",
+  }),
+  shell({
+    // A browser tab reaches the one Node that served it; the desktop shell reaches every Node its Node registered.
+    hosts: ["desktop"],
+    id: "node-switch",
+    operations: [
+      "node.remote.list",
+      "session.create",
+      "session.list",
+      "session.placement.show",
+      "session.start",
+      "turn.send",
+    ],
+    routeKinds: ["workspace", "new", "new-session", "session"],
+    title:
+      "Switch the shell to another Node, read its Sessions, start one on it, and see an unreachable Node",
+    userFlow: "F1",
+    // The rail and New Session hold the field at every width: desktop and the phone width run it (playwright.config.ts).
+    viewports: ["desktop", "mobile"],
+  }),
+  shell({
+    // The desktop shell alone holds a native update to apply.
+    hosts: ["desktop"],
+    id: "shell-update",
+    operations: ["node.update.status"],
+    routeKinds: ["project"],
+    title:
+      "The update card: a ready update, a restart a working Session would interrupt, Update when idle, a failed install and Later",
     userFlow: "F1",
   }),
   // F2 Find your way
@@ -144,7 +189,12 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "launcher",
-    operations: ["agents.list", "project.list", "session.list"],
+    operations: [
+      "agents.list",
+      "project.list",
+      "session.list",
+      "session.search",
+    ],
     routeKinds: ["workspace", "project", "session", "agent"],
     title:
       "The Cmd+K launcher searches and jumps to a Project, Session or Agent",
@@ -187,11 +237,12 @@ export const FLOWS: readonly Flow[] = [
       "connection.detect",
       "connection.list",
       "connection.models.list",
+      "mcp.servers.list",
       "node.remote.list",
     ],
     routeKinds: ["new-session", "new-loose"],
     title:
-      "New Session's picker: executor, model, effort, permission, run in, worktree",
+      "New Session's picker: executor, model, effort, permission, run in, worktree, tools and MCP servers",
     userFlow: "F3",
   }),
   shell({
@@ -216,11 +267,52 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-html-preview",
+    operations: ["session.history.read"],
+    routeKinds: ["session"],
+    title:
+      "HTML an agent writes runs live in a sandboxed frame that reaches nothing of the app",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-send",
-    operations: ["turn.cancel", "turn.queue.list", "turn.send"],
+    operations: [
+      "turn.attachment.policy",
+      "turn.attachment.read",
+      "turn.queue.list",
+      "turn.send",
+    ],
     routeKinds: ["session"],
     title:
       "The composer sends a turn; a refused send keeps its words and retries",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-queue",
+    operations: [
+      "turn.cancel",
+      "turn.queue.edit",
+      "turn.queue.list",
+      "turn.queue.promote",
+      "turn.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A message queued behind the running turn is edited, sent now or removed",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-resume-on-send",
+    operations: ["turn.send"],
+    routeKinds: ["session"],
+    title: "A message to a stopped Session resumes it and runs, with no error",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-usage-limit",
+    operations: ["session.usage-limit.set"],
+    routeKinds: ["session"],
+    title: "A Session snoozes its usage-limit notice and resumes at reset",
     userFlow: "F4",
   }),
   shell({
@@ -254,15 +346,52 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-chips",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    routeKinds: ["session"],
+    title:
+      "The chips over a Session's composer: the goal set and edited in place, the queue and a question a tap away",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-pause",
+    operations: [
+      "goal.show",
+      "goal.transition",
+      "session.pause.confirm",
+      "session.pause.preview",
+      "session.resume",
+    ],
+    routeKinds: ["session"],
+    title:
+      "A person pauses a Session through one confirm, sees its state and resumes it",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-fork-switch",
     operations: [
+      "receipt.get",
       "session.fork.confirm",
       "session.fork.preview",
+      "session.settings.set",
       "session.switch.confirm",
       "session.switch.preview",
     ],
     routeKinds: ["session"],
-    title: "Fork a Session, or switch a started Session's executor or model",
+    title:
+      "Fork a Session, switch a started Session's executor, or change its model from its next turn",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-commands",
+    operations: [
+      "session.command.confirm",
+      "session.command.list",
+      "session.command.preview",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The composer runs a Session executor's commands: one that changes the Session asks first, a refused one says what to do instead",
     userFlow: "F4",
   }),
   shell({
@@ -307,14 +436,72 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-tab",
+    operations: [
+      "pr.status",
+      "session.create",
+      "session.diff",
+      "session.git.status",
+      "session.list",
+      "session.placement.show",
+      "session.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The Session tab shows a Session's Node, branch, changes, pull requests and sub-sessions, and Mod+Shift+S or the launcher toggles it",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-card",
+    operations: ["pr.status", "session.create", "session.list"],
+    routeKinds: ["project"],
+    title:
+      "A Session's card shows its status, Project, harness, activity and pull requests on hover, focus or a long press",
+    userFlow: "F5",
+  }),
+  shell({
     id: "review-pull-request",
-    operations: ["connection.github.show", "pr.link", "pr.status", "pr.watch"],
+    operations: [
+      "connection.github.show",
+      "pr.link",
+      "pr.status",
+      "pr.unlink",
+      "pr.watch",
+    ],
     routeKinds: ["session", "project"],
     title:
-      "Review: link and watch a pull request, and group Sessions by branch",
+      "Review: link, read, watch and unlink a pull request, and group Sessions by branch",
     userFlow: "F4",
   }),
   // F5 Run a Project's Sessions
+  shell({
+    id: "new-project",
+    operations: ["container.index.list", "project.list", "project.register"],
+    routeKinds: ["workspace", "project"],
+    title:
+      "New Project from the sidebar: a repository's folder, its preview, one press to add",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "found-projects",
+    operations: ["project.discover", "project.register"],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "github-projects",
+    operations: [
+      "project.discover",
+      "project.register",
+      "source-control.repositories.list",
+    ],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "New Project from GitHub: search the repositories gh reaches, one press adds the checkout on this machine",
+    userFlow: "F5",
+  }),
   shell({
     id: "project-home",
     operations: [
@@ -327,6 +514,14 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["project", "session"],
     title:
       "A Project: its chat, and Home with its Sessions, Agents and Routines",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "session-list-marks",
+    operations: ["goal.set", "session.list", "session.start", "turn.send"],
+    routeKinds: ["project"],
+    title:
+      "A listed Session marks its open goal and counts its working sub-agents",
     userFlow: "F5",
   }),
   shell({
@@ -354,6 +549,26 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-github",
+    operations: [
+      "workspace.code-host.access.show",
+      "workspace.code-host.issues.list",
+      "workspace.code-host.pull-requests.list",
+    ],
+    routeKinds: ["project"],
+    title:
+      "A Project's GitHub tab: the repository's pull requests and issues, the access state and its fix",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "project-page",
+    operations: ["project.page.history", "project.page.show"],
+    routeKinds: ["project"],
+    title:
+      "A Project's Page tab: its Home, who changed it last and its history, updated without a reload",
+    userFlow: "F5",
+  }),
+  shell({
     id: "lists-paging",
     operations: [
       "agents.list",
@@ -368,9 +583,41 @@ export const FLOWS: readonly Flow[] = [
   // F6 Triage
   shell({
     id: "inbox",
-    operations: ["approval.show", "session.list"],
+    operations: [
+      "approval.show",
+      "inbox.list",
+      "inbox.settle",
+      "inbox.show",
+      "inbox.snooze",
+      "session.list",
+    ],
     routeKinds: ["inbox"],
-    title: "The Inbox lists what waits for a person, and the bell counts it",
+    title:
+      "The Inbox lists what waits for a person, the bell counts it, and Done and Snooze change an item",
+    userFlow: "F6",
+  }),
+  shell({
+    hosts: ["browser", "desktop"],
+    id: "secret-answer",
+    operations: ["inbox.list", "secret.set.confirm", "secret.set.preview"],
+    routeKinds: ["inbox", "session"],
+    title:
+      "A Session's request for a secret: the Desktop app sets it in a masked field and shows the receipt, a browser names the CLI command",
+    userFlow: "F6",
+    viewports: ["desktop", "mobile"],
+  }),
+  shell({
+    id: "session-row-actions",
+    operations: [
+      "session.archive",
+      "session.pin",
+      "session.rename",
+      "session.show",
+      "session.unarchive",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "Rename, pin, archive and restore a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
   // F7 Goals
@@ -467,6 +714,22 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["settings"],
     title:
       "Every Settings section renders from the Node's reads, and the sidebar lists them",
+    userFlow: "F11",
+  }),
+  shell({
+    id: "open-in-editor",
+    operations: ["editor.list", "editor.open"],
+    routeKinds: ["session"],
+    title:
+      "Open a Session's worktree, or one changed file, in an editor on the Node's machine",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "source-control",
+    operations: ["source-control.status", "workspace.code-host.access.show"],
+    routeKinds: ["settings", "project"],
+    title:
+      "Source control: each provider's CLI and sign-in in Settings, and a Project's own binding with a link to fix it",
     userFlow: "F11",
   }),
   shell({
@@ -577,6 +840,15 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     ...NATIVE,
+    id: "host-node-failed",
+    operations: [],
+    routeKinds: [],
+    title:
+      "The shell could not set up or start its Node: one sentence, Try again and Copy details, no command",
+    userFlow: "F13",
+  }),
+  shell({
+    ...NATIVE,
     id: "host-sheet-declined",
     operations: [],
     routeKinds: [],
@@ -623,6 +895,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F3",
   }),
   older({
+    id: "older-session-goal",
+    operations: ["goal.set", "goal.show", "goal.update"],
+    title:
+      "a Session starts with a goal and a checked definition of done, which Details edits as the next version",
+    userFlow: "F4",
+  }),
+  older({
     id: "older-updates",
     operations: [
       "node.update.check",
@@ -660,21 +939,14 @@ export const UNCOVERED: Readonly<Record<string, string>> = {
   ["host-sheet-declined"]: "host seam DW5 pending",
   ["machine-update"]:
     "settings.spec renders the Machines section; no spec opens a machine or updates its Node.",
-  ["onboarding"]:
-    "overflow.spec renders the onboarding page; no spec walks its steps.",
   ["project-settings-change"]:
     "No spec changes a Project's instructions or removes its knowledge.",
   ["review-changes"]:
     "No spec yet: it needs a seeded Session with a worktree and a diff.",
   ["review-comments"]:
     "No spec yet: it needs a seeded Session with a worktree and a diff.",
-  ["review-pull-request"]:
-    "No spec yet: it needs a seeded Session with a linked pull request.",
   ["routine-control"]:
     "No spec pauses, resumes, runs or disables a Routine yet.",
-  ["session-fork-switch"]:
-    "No spec forks a Session or switches its executor or model yet.",
-  ["session-picker"]: "No shell spec opens the New Session picker's chips yet.",
   ["skills-sync"]: "No spec syncs Skills yet.",
   ["terminal-input"]:
     "dock.spec moves the Terminal pane but takes no control and types nothing.",

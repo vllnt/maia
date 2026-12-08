@@ -3,7 +3,9 @@ import test from "node:test";
 
 import type {
   TurnCancelResult,
+  TurnQueueEditResult,
   TurnQueueListResult,
+  TurnQueuePromoteResult,
   TurnWaitParameters,
   TurnWaitResult,
 } from "@maiaos/sdk";
@@ -196,6 +198,7 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
   };
   const show = (
     usage: typeof tokenUsage & {
+      cacheWriteTokens?: number;
       contextTokens?: number;
       contextWindow?: number;
       modelCallCount?: number;
@@ -231,6 +234,52 @@ void test("turn show prints a turn's tokens with its model calls, when counted",
     "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40), output 10 (reasoning 2), total 250\ncontext: 150 of 1000 tokens (15%)\n",
   );
   assert.equal(show({ ...tokenUsage, contextTokens: 150 }), show(tokenUsage));
+  assert.equal(
+    show({ ...tokenUsage, cacheWriteTokens: 5 }),
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\ntokens: input 240 (cached 40, cache writes 5), output 10 (reasoning 2), total 250\n",
+  );
+});
+
+/** `turn show` of a completed turn that recorded `run` and no tokens. */
+const showRun = (run: {
+  harness?: string;
+  model?: string;
+  reportedCostUsd?: number;
+}) =>
+  formatTurnShow({
+    command: "turn.show",
+    result: {
+      contentIncluded: false,
+      method: "turn.show",
+      turn: {
+        id: "turn_a",
+        inputBytes: 4,
+        responseBytes: 4,
+        revision: "4",
+        sessionId: "session_a",
+        sessionRevision: "7",
+        state: "completed",
+        ...run,
+      },
+    },
+  });
+
+void test("turn show prints what ran a completed turn and its reported cost, only what it recorded", () => {
+  const fields =
+    "turn:     turn_a\nstate:    completed\nrevision: 4\nsession:  session_a\n";
+  assert.equal(
+    showRun({
+      harness: "claude-code",
+      model: "claude-model",
+      reportedCostUsd: 0.0125,
+    }),
+    `${fields}run: harness claude-code, model claude-model, reported cost $0.0125\n`,
+  );
+  assert.equal(
+    showRun({ model: "gpt-model" }),
+    `${fields}run: model gpt-model\n`,
+  );
+  assert.equal(showRun({}), fields);
 });
 
 const createdAt = "2026-10-23T08:00:00.000Z";
@@ -339,9 +388,105 @@ void test("turn cancel and queue call their own Node operations", async () => {
   assert.deepEqual(listResult, { ok: true, value: queue });
 });
 
+const promoted: TurnQueuePromoteResult = {
+  delivery: "new",
+  method: "turn.queue.promote",
+  outcome: "promoted",
+  path: "interrupt-restart",
+  receipt: receipt("turn.queue.promote", "promote-2"),
+  sourceTurnId: "turn_1",
+  turn: { ...runningTurn, id: "turn_2", revision: "2", state: "queued" },
+};
+
+const edited: TurnQueueEditResult = {
+  delivery: "new",
+  method: "turn.queue.edit",
+  receipt: receipt("turn.queue.edit", "edit-2"),
+  turn: {
+    ...runningTurn,
+    id: "turn_2",
+    input: { text: "Run the fast tests", type: "text" },
+    revision: "2",
+    state: "queued",
+  },
+};
+
+void test("turn queue promote and edit call their own Node operations", async () => {
+  const promote = clientAnswering(promoted);
+  const promoteResult = await runWithCliServices(
+    promote.client.promoteQueuedTurn({
+      commandId: "promote-2",
+      expectedRevision: "1",
+      turnId: "turn_2",
+    }),
+  );
+  const edit = clientAnswering(edited);
+  const editResult = await runWithCliServices(
+    edit.client.editQueuedTurn({
+      commandId: "edit-2",
+      expectedRevision: "1",
+      prompt: "Run the fast tests",
+      turnId: "turn_2",
+    }),
+  );
+  assert.deepEqual(promote.requests, [
+    {
+      method: "turn.queue.promote",
+      parameters: {
+        commandId: "promote-2",
+        expectedRevision: "1",
+        turnId: "turn_2",
+      },
+    },
+  ]);
+  assert.deepEqual(promoteResult, { ok: true, value: promoted });
+  assert.deepEqual(edit.requests, [
+    {
+      method: "turn.queue.edit",
+      parameters: {
+        commandId: "edit-2",
+        expectedRevision: "1",
+        input: { text: "Run the fast tests", type: "text" },
+        turnId: "turn_2",
+      },
+    },
+  ]);
+  assert.deepEqual(editResult, { ok: true, value: edited });
+});
+
+void test("turn send carries delivery now to the Node and no delivery when it queues", async () => {
+  const sent = {
+    delivery: "new",
+    method: "turn.send",
+    receipt: receipt("turn.send", "send-2"),
+    turn: { ...runningTurn, id: "turn_2", state: "queued" },
+  } as const;
+  const input = {
+    commandId: "send-2",
+    expectedRevision: "5",
+    prompt: "Run the tests",
+    sessionId: "session_1",
+  };
+  const parameters = {
+    commandId: "send-2",
+    expectedRevision: "5",
+    input: { text: "Run the tests", type: "text" },
+    sessionId: "session_1",
+  };
+  const now = clientAnswering(sent);
+  await runWithCliServices(now.client.sendTurn({ ...input, delivery: "now" }));
+  const queued = clientAnswering(sent);
+  await runWithCliServices(queued.client.sendTurn(input));
+  assert.deepEqual(now.requests, [
+    { method: "turn.send", parameters: { ...parameters, delivery: "now" } },
+  ]);
+  assert.deepEqual(queued.requests, [{ method: "turn.send", parameters }]);
+});
+
 const runQueueCli = async (
   argv: readonly string[],
   cancelAnswer: TurnCancelResult = cancelled,
+  promoteAnswer: TurnQueuePromoteResult = promoted,
 ) => {
   const calls: unknown[] = [];
   const output: string[] = [];
@@ -351,14 +496,25 @@ const runQueueCli = async (
         calls.push(["cancel", input]);
         return { ok: true as const, value: cancelAnswer };
       }),
+    editQueuedTurn: (input) =>
+      Effect.sync(() => {
+        calls.push(["edit", input]);
+        return { ok: true as const, value: edited };
+      }),
     listTurnQueue: (sessionId) =>
       Effect.sync(() => {
         calls.push(["queue", sessionId]);
         return { ok: true as const, value: queue };
       }),
+    promoteQueuedTurn: (input) =>
+      Effect.sync(() => {
+        calls.push(["promote", input]);
+        return { ok: true as const, value: promoteAnswer };
+      }),
   });
   const io: CliIo = {
     stderr: (text) => output.push(text),
+    stdin: () => Effect.succeed("Run the fast tests"),
     stdout: (text) => output.push(text),
   };
   const code = await makeTestCli(dependencies)(argv, "0.0.0", io);
@@ -446,8 +602,165 @@ void test("turn cancel names a turn that started first as already dispatched and
   );
 });
 
+const queueGroup = (...rest: readonly string[]) => [
+  "session",
+  "turn",
+  "queue",
+  ...rest,
+];
+const atRevision = ["turn_2", "--expected-turn-revision", "1"] as const;
+
+void test("turn queue list and turn queue cancel run the operations of turn queue and turn cancel", async () => {
+  const list = await runQueueCli(queueGroup("list", "--session", "session_1"));
+  const plain = await runQueueCli(queueGroup("session_1"));
+  assert.deepEqual(list.calls, [["queue", "session_1"]]);
+  assert.deepEqual([list.code, list.output], [plain.code, plain.output]);
+  const json = await runQueueCli([
+    "--json",
+    ...queueGroup("list", "--session", "session_1"),
+  ]);
+  assert.deepEqual(JSON.parse(json.output).result, {
+    command: "turn.queue.list",
+    result: queue,
+  });
+  const cancelArguments = [...atRevision, "--command-id", "cancel-2"];
+  const cancel = await runQueueCli(queueGroup("cancel", ...cancelArguments));
+  const direct = await runQueueCli([
+    "session",
+    "turn",
+    "cancel",
+    ...cancelArguments,
+  ]);
+  assert.deepEqual(cancel.calls, direct.calls);
+  assert.deepEqual([cancel.code, cancel.output], [direct.code, direct.output]);
+});
+
+void test("turn queue promote maps the turn's own revision and reports how it reached the running turn", async () => {
+  const argv = queueGroup(
+    "promote",
+    ...atRevision,
+    "--command-id",
+    "promote-2",
+  );
+  const text = await runQueueCli(argv);
+  assert.equal(text.code, 0);
+  assert.deepEqual(text.calls, [
+    [
+      "promote",
+      { commandId: "promote-2", expectedRevision: "1", turnId: "turn_2" },
+    ],
+  ]);
+  assert.equal(
+    text.output,
+    "turn:     turn_2\noutcome:  promoted\nstate:    queued\nrevision: 2\npath:     interrupt-restart\nsource:   turn_1\n",
+  );
+  const json = await runQueueCli(["--json", ...argv]);
+  assert.deepEqual(JSON.parse(json.output).result, {
+    command: "turn.queue.promote",
+    result: {
+      delivery: "new",
+      outcome: "promoted",
+      path: "interrupt-restart",
+      receipt: promoted.receipt,
+      revision: "2",
+      sessionId: "session_1",
+      sourceTurnId: "turn_1",
+      state: "queued",
+      turnId: "turn_2",
+    },
+  });
+});
+
+void test("turn queue promote reports a turn the running turn took as completed on the native path", async () => {
+  const steered: TurnQueuePromoteResult = {
+    ...promoted,
+    path: "native",
+    turn: { ...promoted.turn, responseText: "", state: "completed" },
+  };
+  const text = await runQueueCli(
+    queueGroup("promote", ...atRevision),
+    cancelled,
+    steered,
+  );
+  assert.equal(text.code, 0);
+  assert.equal(
+    text.output,
+    "turn:     turn_2\noutcome:  promoted\nstate:    completed\nrevision: 2\npath:     native\nsource:   turn_1\n",
+  );
+});
+
+void test("turn queue promote names a turn that left the queue as already dispatched and exits 0", async () => {
+  const argv = queueGroup("promote", ...atRevision);
+  const lost: TurnQueuePromoteResult = {
+    delivery: "new",
+    method: "turn.queue.promote",
+    outcome: "already_dispatched",
+    receipt: promoted.receipt,
+    turn: { ...runningTurn, id: "turn_2" },
+  };
+  const text = await runQueueCli(argv, cancelled, lost);
+  assert.equal(text.code, 0);
+  assert.equal(
+    text.output,
+    "turn:     turn_2\noutcome:  already_dispatched\nstate:    running\nrevision: 3\n",
+  );
+  const json = await runQueueCli(["--json", ...argv], cancelled, lost);
+  const { result } = JSON.parse(json.output).result;
+  assert.deepEqual(
+    [result.outcome, result.state, "path" in result],
+    ["already_dispatched", "running", false],
+  );
+});
+
+void test("turn queue edit sends the stdin text at the turn's own revision", async () => {
+  const argv = queueGroup(
+    "edit",
+    ...atRevision,
+    "--prompt-stdin",
+    "--command-id",
+    "edit-2",
+  );
+  const text = await runQueueCli(argv);
+  assert.equal(text.code, 0);
+  assert.deepEqual(text.calls, [
+    [
+      "edit",
+      {
+        commandId: "edit-2",
+        expectedRevision: "1",
+        prompt: "Run the fast tests",
+        turnId: "turn_2",
+      },
+    ],
+  ]);
+  assert.equal(
+    text.output,
+    "turn:     turn_2\nstate:    queued\nrevision: 2\n",
+  );
+  const json = await runQueueCli(["--json", ...argv]);
+  assert.deepEqual(JSON.parse(json.output).result, {
+    command: "turn.queue.edit",
+    result: {
+      delivery: "new",
+      receipt: edited.receipt,
+      revision: "2",
+      sessionId: "session_1",
+      state: "queued",
+      turnId: "turn_2",
+    },
+  });
+});
+
 void test("turn queue and cancel reject bad arguments before any request", async () => {
   const invalid = [
+    queueGroup("list"),
+    queueGroup("list", "session_1"),
+    queueGroup("promote", "turn_2"),
+    queueGroup("promote", "--expected-turn-revision", "1"),
+    queueGroup("edit", ...atRevision),
+    queueGroup("edit", "turn_2", "--prompt-stdin"),
+    queueGroup("edit", "--expected-turn-revision", "1", "--prompt-stdin"),
+    queueGroup("cancel", "turn_2"),
     ["session", "turn", "cancel", "turn_2"],
     ["session", "turn", "cancel", "--expected-turn-revision", "1"],
     ["session", "turn", "cancel", "turn_2", "--expected-turn-revision", "x"],

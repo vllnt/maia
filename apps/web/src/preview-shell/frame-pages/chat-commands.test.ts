@@ -44,7 +44,7 @@ describe("a chat's / commands", () => {
     });
   });
 
-  it("opens the Agent or Routine the text names, else Home, which lists and creates them", () => {
+  it("opens the Agent or Routine the text names, else Automation, which lists and creates them", () => {
     expect(stepOf(PROJECT_CHAT, "agent", "release MANAGER")).toEqual({
       href: "/preview/w/maia-labs/agents/agent-release",
       kind: "open",
@@ -55,7 +55,11 @@ describe("a chat's / commands", () => {
     });
     expect(stepOf(PROJECT_CHAT, "agent", "Nobody")).toEqual({
       kind: "panel",
-      tab: "home",
+      tab: "automation",
+    });
+    expect(stepOf(PROJECT_CHAT, "routine", "Nobody")).toEqual({
+      kind: "panel",
+      tab: "automation",
     });
   });
 

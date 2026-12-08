@@ -124,6 +124,41 @@ test.describe(
   },
 );
 
+test.describe("a long transcript", { tag: "@flow:session-transcript" }, () => {
+  /** Items `Fill:` grows the thread to (`codex-driver.ts`): past the rows a chat renders whole. */
+  const ITEMS = 150;
+
+  test("shows its newest messages, scrolls back to its oldest and takes the next turn", async ({
+    page,
+  }) => {
+    const watched = watchPage(page);
+    const fill = ownWords(`Fill: ${String(ITEMS)}`);
+    await startSession(page, fill);
+    const transcript = conversation(page);
+    await expect(transcript.getByText(replyTo(fill))).toBeVisible({
+      timeout: 60_000,
+    });
+    // The DOM holds the messages near the viewport, not the whole thread.
+    expect(await transcript.getByRole("article").count()).toBeLessThan(60);
+    const oldest = transcript.getByText(/^Item 0: check the next part/u);
+    await expect(async () => {
+      await transcript.evaluate((element) => {
+        element.scrollTop = -element.scrollHeight;
+      });
+      await expect(oldest).toBeVisible({ timeout: 1000 });
+    }).toPass({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Jump to latest" }).click();
+    await expect(transcript.getByText(replyTo(fill))).toBeVisible();
+    const next = ownWords("Check the long thread again");
+    await composer(page).fill(next);
+    await page.getByRole("button", { name: "Send message" }).click();
+    await expect(transcript.getByText(replyTo(next))).toBeVisible({
+      timeout: 60_000,
+    });
+    expectQuiet(watched);
+  });
+});
+
 test.describe(
   "ASCII motion on a Session at work",
   { tag: "@flow:session-transcript" },

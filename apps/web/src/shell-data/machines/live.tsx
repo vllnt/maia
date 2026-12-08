@@ -1,10 +1,26 @@
 "use client";
 
-import { useState } from "react";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
-import type { Fault } from "../../connection";
-import { HostProvider, type Loaded, useFlow, useLiveSource } from "../../host";
+import { type Fault, LOCAL_SHELL_NODE } from "../../connection";
+import {
+  HostProvider,
+  type Loaded,
+  useFlow,
+  useHost as usePageHost,
+  useLiveSource,
+} from "../../host";
 import { AddMachine, type MachineWait } from "../../preview-shell/onboarding";
+import {
+  type CardNode,
+  SessionCardNodeProvider,
+} from "../../preview-shell/session-card";
 import {
   Block,
   entryOf,
@@ -23,6 +39,7 @@ import {
   MissingItem,
   PAIR_UNAVAILABLE,
   REGISTER_UNAVAILABLE,
+  useFleetHealth,
 } from "../../preview-shell/settings/machines";
 
 import { confirmUpdate, previewUpdate } from "./commands";
@@ -41,6 +58,19 @@ const valueOf = <TValue,>(state: Loaded<TValue, Fault>): TValue | undefined =>
 /** This machine's live host readings: one source, read every 5 seconds while on screen. */
 const useHost = (): HostReading | undefined =>
   valueOf(useLiveSource(hostSource).state);
+
+/** The shell's connections name remotes in its local registry. */
+const useRemoteHealth = () => {
+  const { nodes } = usePageHost();
+  const fleet = useFleetHealth();
+  return nodes?.current.key === LOCAL_SHELL_NODE.key
+    ? new Map(
+        fleet?.hosts.flatMap(({ health, id }) =>
+          health === undefined ? [] : ([[id, health]] as const),
+        ),
+      )
+    : undefined;
+};
 
 type Baseline = ReadonlySet<string> | undefined;
 
@@ -133,7 +163,7 @@ const Machines = () => {
     baseline === undefined ? SOURCES.slow : SOURCES.fast,
   );
   const reading = valueOf(state);
-  const machines = machinesOf(host?.status, reading);
+  const machines = machinesOf(host?.status, reading, useRemoteHealth());
   const waiting = useWait(machines, baseline, setBaseline);
   const failed = failedText(reading);
   return (
@@ -155,7 +185,10 @@ const OneMachine = ({ id }: { readonly id: string }) => {
   const host = useHost();
   const { refresh, state } = useLiveSource(SOURCES.slow);
   const reading = valueOf(state);
-  const machine = machineOf(machinesOf(host?.status, reading), id);
+  const machine = machineOf(
+    machinesOf(host?.status, reading, useRemoteHealth()),
+    id,
+  );
   const updateNode =
     machine?.update?.state === "recorded" ? machine.update.node : undefined;
   const update = useFlow({
@@ -189,7 +222,11 @@ const OneMachine = ({ id }: { readonly id: string }) => {
 const Widget = () => {
   const host = useHost();
   const reading = valueOf(useLiveSource(SOURCES.slow).state);
-  return <MachinesWidget machines={machinesOf(host?.status, reading)} />;
+  return (
+    <MachinesWidget
+      machines={machinesOf(host?.status, reading, useRemoteHealth())}
+    />
+  );
 };
 
 /*
@@ -226,3 +263,45 @@ export const useThisMachineLoad = () => pickerLoadOf(useHost()?.status);
 /** Re-exported for screens that hold the reading themselves. */
 
 export { type HostReading } from "./reads";
+
+/** Reads the Node's host name every 5 seconds while it renders, and hands it on. */
+const HostNameReader = ({
+  onName,
+}: {
+  readonly onName: (name: string | undefined) => void;
+}) => {
+  const name = useHost()?.status.hostName;
+  useEffect(() => {
+    onName(name);
+  }, [name, onName]);
+  return null;
+};
+
+/** Gives each Session card the Node's host name (`node.status`), read while a card watches it. */
+export const LiveSessionCardNode = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}) => {
+  const [watchers, setWatchers] = useState(0);
+  const [hostName, setHostName] = useState<string>();
+  const watch = useCallback(() => {
+    setWatchers((count) => count + 1);
+    return () => {
+      setWatchers((count) => count - 1);
+    };
+  }, []);
+  const value = useMemo(
+    (): CardNode => ({
+      ...(hostName === undefined ? {} : { hostName }),
+      watch,
+    }),
+    [hostName, watch],
+  );
+  return (
+    <SessionCardNodeProvider value={value}>
+      {watchers > 0 ? <HostNameReader onName={setHostName} /> : null}
+      {children}
+    </SessionCardNodeProvider>
+  );
+};

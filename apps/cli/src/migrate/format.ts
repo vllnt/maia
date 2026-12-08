@@ -1,4 +1,12 @@
-import { routineScheduleSchema, secretNameSchema } from "@maiaos/sdk";
+import {
+  connectionModelIdSchema,
+  EXECUTOR_IDS,
+  goalSetParametersSchema,
+  protocolIdentifierSchema,
+  routineScheduleSchema,
+  secretNameSchema,
+  SESSION_EFFORT_LEVELS,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
@@ -118,17 +126,67 @@ const memory = Schema.Struct({
   text: text(16_384),
 });
 
+/**
+ * A Session by an exact reference: the `sourceId` of a session of this file,
+ * or the `id` of a Session the Node already holds. The format never guesses
+ * which one a bare string means.
+ */
+const sessionReference = Schema.Union([
+  Schema.Struct({ sourceId }),
+  Schema.Struct({
+    id: Schema.String.check(taken(protocolIdentifierSchema)),
+  }),
+]).pipe(
+  Schema.annotate({
+    description:
+      "A Session: the `sourceId` of a session of this file, or the `id` of a Session the Node holds.",
+  }),
+);
+
+/** A goal's text, as `maia goal set` takes it: the protocol's goal parser decides. */
+const goal = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.makeFilter(
+    (value: string) =>
+      goalSetParametersSchema.safeParse({
+        commandId: "command_goal",
+        sessionId: "session_goal",
+        text: value,
+      }).success,
+  ),
+);
+
+/**
+ * An effort level a vendor executor documents, the levels `maia session set`
+ * takes. Whether the agent's executor takes the level is the Agent
+ * definition's check at apply.
+ */
+const effort = Schema.Literals(SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex]);
+
+/**
+ * A model id as a Connection lists it. The plan checks it against the model
+ * catalogue of the executor's system-default Connection, which serves it.
+ */
+const model = Schema.String.check(
+  Schema.isMinLength(1),
+  taken(connectionModelIdSchema),
+);
+
 const agent = Schema.Struct({
+  effort: Schema.optionalKey(effort),
   executor: Schema.optionalKey(text(64)),
+  goal: Schema.optionalKey(goal),
   instructions: text(16_384),
   memory: list(memory),
+  model: Schema.optionalKey(model),
   name,
   project: Schema.optionalKey(sourceId),
+  session: Schema.optionalKey(sessionReference),
   sourceId,
 }).pipe(
   Schema.annotate({
     description:
-      "An agent or persona: its instructions, the project it works in, the executor that runs it, and what it remembers.",
+      "An agent or persona: its instructions, the project it works in, the executor that runs it at an optional effort and model, its home Session and the goal set on it, and what it remembers.",
   }),
 );
 
@@ -159,11 +217,12 @@ const routine = Schema.Struct({
   project: sourceId,
   prompt: text(65_536),
   schedule,
+  session: Schema.optionalKey(sessionReference),
   sourceId,
 }).pipe(
   Schema.annotate({
     description:
-      "A scheduled prompt in a project, run by an agent of this file or by an executor.",
+      "A scheduled prompt in a project, run by an agent of this file or by an executor, or sent into the exact Session `session` names.",
   }),
 );
 
@@ -246,6 +305,9 @@ export const migrationFile = Schema.Struct({
 );
 
 export type MigrationFile = typeof migrationFile.Type;
+type Agent = NonNullable<MigrationFile["agents"]>[number];
+type Session = NonNullable<MigrationFile["sessions"]>[number];
+type Routine = NonNullable<MigrationFile["routines"]>[number];
 
 /** The JSON Schema (draft 2020-12) of the migration file, generated from `migrationFile`. */
 export const migrationJsonSchema = (): Readonly<Record<string, unknown>> => ({
@@ -314,6 +376,21 @@ const repeated = ({
 const projectOf = ({ project: reference }: { readonly project?: string }) =>
   reference;
 
+/** The `sourceId` of the file's session an item names; an existing Session's id names none. */
+const sessionOf = ({ session: reference }: Pick<Agent, "session">) =>
+  reference !== undefined && "sourceId" in reference
+    ? reference.sourceId
+    : undefined;
+
+/** Whether a session of this file that an item names works in another project. */
+const elsewhere = (
+  item: Pick<Agent, "project" | "session">,
+  sessions: readonly Session[],
+): boolean => {
+  const target = sessions.find(({ sourceId: id }) => id === sessionOf(item));
+  return target !== undefined && target.project !== item.project;
+};
+
 /** References that resolve to an item of the file. */
 const unresolved = ({
   agents = [],
@@ -329,28 +406,76 @@ const unresolved = ({
     routines.map(({ agent: reference }) => reference),
     agents,
   ),
+  ...dangling(["agents", "session"], agents.map(sessionOf), sessions),
+  ...dangling(["routines", "session"], routines.map(sessionOf), sessions),
 ];
+
+/**
+ * A goal is a Session's, so an agent's goal goes on its home Session; a home
+ * Session of this file works in the agent's own project.
+ */
+const homeProblems = (
+  { goal: aim, project: home, session: reference }: Agent,
+  index: number,
+  sessions: readonly Session[],
+): readonly string[] => {
+  const where = `agents ${String(index)}`;
+  if (reference === undefined)
+    return aim === undefined
+      ? []
+      : [
+          `${where} goal needs session: name the agent's home Session, a session sourceId of this file or an existing Session id, that holds the goal`,
+        ];
+  return elsewhere({ project: home, session: reference }, sessions)
+    ? [`${where} session works in another project`]
+    : [];
+};
+
+/**
+ * A routine runs through one route: its agent, its executor, or the Session
+ * it targets with or without its agent. An agent and a Session of this file
+ * work in the routine's own project.
+ */
+const routineProblems = (
+  item: Routine,
+  index: number,
+  {
+    agents,
+    sessions,
+  }: {
+    readonly agents: readonly Agent[];
+    readonly sessions: readonly Session[];
+  },
+): readonly string[] => {
+  const where = `routines ${String(index)}`;
+  if (item.executor !== undefined && item.agent !== undefined)
+    return [`${where} gives agent and executor: give one`];
+  if (item.executor !== undefined && item.session !== undefined)
+    return [`${where} gives session and executor: give one`];
+  if (elsewhere(item, sessions))
+    return [`${where} session works in another project`];
+  const home = agents.find(({ sourceId: id }) => id === item.agent)?.project;
+  return home === undefined || home === item.project
+    ? []
+    : [`${where} agent works in another project`];
+};
 
 /** One place per project and one runner per routine; an agent runs the routines of its own project. */
 const incomplete = ({
   agents = [],
   projects = [],
   routines = [],
+  sessions = [],
 }: MigrationFile): readonly string[] => [
+  ...agents.flatMap((item, index) => homeProblems(item, index, sessions)),
   ...projects.flatMap(({ path: folder, remote: from }, index) =>
     folder === undefined && from === undefined
       ? [`projects ${String(index)} needs path or remote`]
       : [],
   ),
-  ...routines.flatMap((item, index) => {
-    if (item.agent === undefined) return [];
-    if (item.executor !== undefined)
-      return [`routines ${String(index)} gives agent and executor: give one`];
-    const home = agents.find(({ sourceId: id }) => id === item.agent)?.project;
-    return home === undefined || home === item.project
-      ? []
-      : [`routines ${String(index)} agent works in another project`];
-  }),
+  ...routines.flatMap((item, index) =>
+    routineProblems(item, index, { agents, sessions }),
+  ),
 ];
 
 /** Longest problem a refusal prints: a field's name comes from the file, and a refusal stays one short line. */
@@ -365,6 +490,62 @@ const refused = (problem: string): CliArgumentError =>
 const OTHER_VERSION = invalid(
   `The file is of another version of the format: this CLI reads ${MIGRATION_SCHEMA}.`,
 );
+
+/** The lists of a migration file, each of at most `MAX_MIGRATION_ITEMS` items. */
+const LISTS = [
+  "agents",
+  "hosts",
+  "projects",
+  "routines",
+  "sessions",
+  "skills",
+] as const;
+
+/** The length of an array longer than the format takes. */
+const overLimit = (value: unknown): number | undefined =>
+  Array.isArray(value) && value.length > MAX_MIGRATION_ITEMS
+    ? value.length
+    : undefined;
+
+/** Where a list is too long, and its length: a class, or the memory of an agent. */
+const longLists = (document: unknown): readonly [string, number][] =>
+  LISTS.flatMap((where) => {
+    const items: unknown = Predicate.hasProperty(document, where)
+      ? document[where]
+      : undefined;
+    const length = overLimit(items);
+    const own: readonly [string, number][] =
+      length === undefined ? [] : [[where, length]];
+    if (where !== "agents" || !Array.isArray(items)) return own;
+    return [
+      ...own,
+      ...items.flatMap((item: unknown, index): [string, number][] => {
+        const memory = Predicate.hasProperty(item, "memory")
+          ? overLimit(item.memory)
+          : undefined;
+        return memory === undefined
+          ? []
+          : [[`agents ${String(index)} memory`, memory]];
+      }),
+    ];
+  });
+
+/**
+ * A list over the format's limit, refused with the limit and the fix rather
+ * than a schema issue: a larger set-up splits into files of the same origin.
+ */
+const checkLength = (
+  document: unknown,
+): Effect.Effect<unknown, CliArgumentError> => {
+  const [first] = longLists(document);
+  return first === undefined
+    ? Effect.succeed(document)
+    : Effect.fail(
+        refused(
+          `${first[0]} has ${String(first[1])} items; a list holds at most ${String(MAX_MIGRATION_ITEMS)}; split the file into several files with the same origin`,
+        ),
+      );
+};
 
 /** The format's fields of a JSON document, once its tag is the one this CLI reads. */
 const decodeTagged = (
@@ -387,6 +568,7 @@ export const parseMigrationFile = (
 ): Effect.Effect<MigrationFile, CliArgumentError> =>
   decodeJson(content).pipe(
     Effect.mapError(() => invalid("The migration file is not valid JSON.")),
+    Effect.flatMap(checkLength),
     Effect.flatMap(decodeTagged),
     Effect.flatMap((file) => {
       const [problem] = [

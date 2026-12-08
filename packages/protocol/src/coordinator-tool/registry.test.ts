@@ -37,6 +37,12 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["approval.list", true, false],
   ["approval.respond", false, true],
   ["approval.show", true, false],
+  ["browser.act", false, false],
+  ["browser.close", false, false],
+  ["browser.navigate", false, false],
+  ["browser.open", false, false],
+  ["browser.screenshot", false, false],
+  ["browser.snapshot", true, false],
   ["connection.detect", true, false],
   ["connection.list", true, false],
   ["connection.models.list", true, false],
@@ -78,12 +84,15 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["session.observe", true, false],
   ["session.rename", false, false],
   ["session.resume", false, false],
+  ["session.search", true, false],
+  ["session.settings.set", false, false],
   ["session.show", true, false],
   ["session.start", false, false],
   ["session.stop", false, true],
   ["turn.cancel", false, true],
   ["turn.interrupt", false, true],
   ["turn.queue.list", true, false],
+  ["turn.queue.promote", false, true],
   ["turn.send", false, false],
   ["turn.show", true, false],
   ["turn.wait", true, false],
@@ -133,6 +142,38 @@ describe("coordinator tool registry", () => {
     expect([...parameters.keys()].toSorted()).toEqual(
       [...LOCAL_NODE_REQUEST_METHODS].toSorted(),
     );
+  });
+
+  it("keeps the operator-only worktree path option out of MCP tool inputs", () => {
+    [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ].forEach((tools) => {
+      const show = tools.find(({ operation }) => operation === "session.show");
+      expect(show?.inputSchema.properties).toEqual({
+        sessionId: expect.objectContaining({ type: "string" }),
+      });
+      expect(show?.inputSchema.required).toEqual(["sessionId"]);
+    });
+    expect(
+      operationParametersJsonSchemas()["session.show"]?.properties,
+    ).toHaveProperty("includeWorktreePath");
+  });
+
+  it("offers optional host health to the coordinator and Session tools", () => {
+    const definitions = [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ];
+    definitions.forEach((tools) => {
+      const status = tools.find(({ operation }) => operation === "node.status");
+      expect(status).toMatchObject({
+        inputSchema: { properties: { hostHealth: expect.any(Object) } },
+        readOnly: true,
+      });
+      expect(status?.inputSchema.required ?? []).not.toContain("hostHealth");
+    });
   });
 
   it("exposes the coordinator loop and, among human-only methods, only turn.send and the grant-gated approval.respond", () => {
@@ -347,6 +388,23 @@ describe("worker MCP projection", () => {
     tools.forEach((tool) => {
       expect(tool.inputSchema.additionalProperties).toBe(false);
     });
+  });
+
+  it("gives every Session fork and switch as proposals a person confirms, never their confirm", () => {
+    const tools = workerToolDefinitions();
+    ["session_fork_preview", "session_switch_preview"].forEach((name) => {
+      const tool = tools.find((candidate) => candidate.name === name);
+      expect(tool?.description).toContain(
+        "A person confirms it from their inbox",
+      );
+      expect(tool?.readOnly).toBe(false);
+    });
+    expect(tools.map(({ name }) => name)).not.toEqual(
+      expect.arrayContaining(["session_fork_confirm"]),
+    );
+    expect(
+      workerToolDefinitions("orchestrator").map(({ name }) => name),
+    ).not.toEqual(expect.arrayContaining(["session_switch_confirm"]));
   });
 
   it("gives a Session its mailbox tools, never the coordinator principal, and no way to name the sender", () => {

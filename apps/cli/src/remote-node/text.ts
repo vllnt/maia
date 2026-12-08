@@ -149,8 +149,10 @@ const LIST_HEADERS = [
   "HEALTH",
   "TREES",
   "READING",
+  "PRESSURE",
   "SESSIONS",
   "LOAD/CPU",
+  "CORES",
   "MEM FREE",
   "DISK FREE",
   "OBSERVED",
@@ -160,16 +162,33 @@ const LIST_HEADERS = [
 const percent = (value: number | undefined): string =>
   value === undefined ? "-" : `${value.toFixed(0)}%`;
 
+const storageCell = (share?: number, free?: number, total?: number): string =>
+  free === undefined && total === undefined
+    ? percent(share)
+    : `${percent(share)} (${free?.toFixed(1) ?? "-"}/${total?.toFixed(1) ?? "-"} GiB)`;
+
 /** What a Node measured of itself; `unknown` and dashes for a Node that gave no reading. */
 const readingCells = (reading: NodeReading): readonly string[] =>
   reading.state === "unknown"
-    ? ["unknown", "-", "-", "-", "-", "-"]
+    ? ["unknown", "-", "-", "-", "-", "-", "-", "-"]
     : [
         reading.state,
+        reading.pressure === undefined
+          ? "unknown"
+          : [reading.pressure.level, ...reading.pressure.resources].join(" "),
         String(reading.activeSessions ?? "-"),
         reading.loadPerCpu?.toFixed(2) ?? "-",
-        percent(reading.memoryAvailablePercent),
-        percent(reading.diskFreePercent),
+        String(reading.cpuCores ?? "-"),
+        storageCell(
+          reading.memoryAvailablePercent,
+          reading.memoryAvailableGib,
+          reading.memoryTotalGib,
+        ),
+        storageCell(
+          reading.diskFreePercent,
+          reading.diskFreeGib,
+          reading.diskTotalGib,
+        ),
         reading.observedAt,
       ];
 
@@ -284,15 +303,42 @@ const localRow = ({ name, reading, update }: LocalListing): string =>
     .map(cell)
     .join("\t");
 
-const NO_REMOTE_NODES =
-  "No remote Nodes. Add one with: maia node install <host>\n";
+/** A Node this client paired with: its origin stands where a host would. */
+export type PairedListing = {
+  readonly name: string;
+  readonly origin: string;
+  readonly reading: NodeReading;
+  readonly role: string;
+};
 
-/** This machine's row first, then a row for each remote Node; a hint when the registry holds none. */
+const pairedRow = ({ name, origin, reading, role }: PairedListing): string =>
+  [
+    name,
+    origin,
+    reading.state === "unknown" ? "unreachable" : "ready",
+    reading.state === "unknown" ? "-" : (reading.version ?? "-"),
+    "-",
+    reading.state === "unknown" ? "-" : reading.lifecycle,
+    "-",
+    ...readingCells(reading),
+    reading.state === "unknown"
+      ? `unknown: ${reading.reason}`
+      : `paired (${role})`,
+  ]
+    .map(cell)
+    .join("\t");
+
+const NO_REMOTE_NODES =
+  "No remote Nodes. Add one with: maia node install <host>, or pair one: maia node pair redeem <origin> --name <name>\n";
+
+/** This machine's row first, a row for each remote Node, then one for each paired Node; a hint when there is none. */
 export const listText = (
   nodes: readonly ListedRemoteNode[],
   local: LocalListing,
+  paired: readonly PairedListing[] = [],
 ): string =>
-  `${formatRows([localRow(local), ...nodes.map(listRow)], (row) => row, {
-    empty: "",
-    headers: LIST_HEADERS,
-  })}${updateNotes([local, ...nodes])}${nodes.length === 0 ? NO_REMOTE_NODES : ""}`;
+  `${formatRows(
+    [localRow(local), ...nodes.map(listRow), ...paired.map(pairedRow)],
+    (row) => row,
+    { empty: "", headers: LIST_HEADERS },
+  )}${updateNotes([local, ...nodes])}${nodes.length + paired.length === 0 ? NO_REMOTE_NODES : ""}`;

@@ -21,11 +21,14 @@ export type ForkResult = LocalNodeCallResult<"session.fork.confirm">;
 export const changedPathsOf = (diff: Pick<SessionDiffResult, "files">) =>
   diff.files.map(({ path }) => path);
 
-/** What the confirmation shows of a preview: the turn it stops at, the checkpoint and the proof's expiry. */
+/** What the confirmation shows of a preview: the turn it stops at, how it reruns it, the checkpoint and the proof's expiry. */
 export const forkViewOf = (preview: ForkPreview): ForkView => ({
   ...(preview.checkpoint === undefined
     ? {}
     : { checkpoint: preview.checkpoint }),
+  ...(preview.rerun === undefined
+    ? {}
+    : { rerun: preview.rerun.text === undefined ? "retry" : "edit" }),
   sessionId: preview.sessionId,
   turnId: preview.turnId,
   validUntil: preview.validUntil,
@@ -74,12 +77,6 @@ export const placementRefusalOf = (
     text: placementWordsOf(placement),
   };
 };
-
-/** Whether the Node's offer ran out at `now` (ms): the Node would refuse its proof, so the page asks again instead of confirming. */
-export const hasExpired = (
-  preview: Pick<ForkPreview, "validUntil">,
-  now: number,
-): boolean => now >= Date.parse(preview.validUntil);
 
 /** The fork as the dialog shows it once the Node confirmed: the new Session and its receipt. */
 export const forkedOf = (

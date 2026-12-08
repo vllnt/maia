@@ -5,6 +5,8 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 
 import {
   bridgeDeadlineMs,
+  HARNESS_CHANGE_DEADLINE_MS,
+  LOGIN_COMPLETE_DEADLINE_MS,
   requestDeadlineMs,
   USAGE_DEADLINE_MS,
 } from "./deadlines.js";
@@ -24,6 +26,8 @@ const HASHING = [
   "connection.system.confirm",
   "connection.system.preview",
   "discovery.sessions.list",
+  "harness.install.preview",
+  "harness.update.preview",
   "integration.apply.claude-code",
   "integration.apply.codex",
   "integration.plan.claude-code",
@@ -73,4 +77,20 @@ void test("a usage refresh outlasts the Node's 45 s probe, and the bridge outlas
   assert.ok(requestDeadlineMs(usage) > 45_000);
   assert.equal(requestDeadlineMs(usage), USAGE_DEADLINE_MS);
   assert.equal(bridgeDeadlineMs(usage), 60_000);
+});
+
+void test("a CLI install or update outlasts the Node's 5 min npm run, and the bridge outlasts it", () => {
+  ["harness.install.confirm", "harness.update.confirm"].forEach((method) => {
+    const change = envelope(method);
+    assert.ok(requestDeadlineMs(change) > 5 * 60_000, method);
+    assert.equal(requestDeadlineMs(change), HARNESS_CHANGE_DEADLINE_MS);
+    assert.ok(bridgeDeadlineMs(change) > requestDeadlineMs(change), method);
+  });
+});
+
+void test("finishing a Claude Code sign-in outlasts the Node's 20 s bound, and the bridge outlasts it", () => {
+  const complete = envelope("connection.login.complete");
+  assert.ok(requestDeadlineMs(complete) > 20_000);
+  assert.equal(requestDeadlineMs(complete), LOGIN_COMPLETE_DEADLINE_MS);
+  assert.ok(bridgeDeadlineMs(complete) > requestDeadlineMs(complete));
 });

@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { loadavg, tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
+import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
 import {
   describeScope,
@@ -32,8 +33,9 @@ import { runStamped } from "./gate-stamp.mjs";
  * little available memory before its first check (gate-memory.mjs).
  *
  * `--quick` is what the pre-push hook runs: the checks that build no package
- * and run no test (format of the changed files, the policies, the tooling
- * lint and typecheck when a script changed, the growth budget). It takes no
+ * (format of the changed files, the policies, the tooling lint and typecheck
+ * when a script changed, the tests related to the change from source, at most
+ * a cap of them (related-tests.mjs), the growth budget). It takes no
  * host lock and reads no memory floor, so pushes never queue behind one
  * another. A pass on a clean tree leaves the same stamp, so the push that
  * follows does not run the quick checks a second time. CI runs every check,
@@ -43,8 +45,9 @@ import { runStamped } from "./gate-stamp.mjs";
 /** @typedef {import("./change-scope.mjs").ChangeScope} ChangeScope */
 
 /**
- * The inputs of a plan. `quick` plans the checks that build no package
- * and run no test. `ownPaths` are the changed paths that differ from the
+ * The inputs of a plan. `quick` plans the checks that build no package.
+ * `since` is the commit the changed paths start from, when not the base.
+ * `ownPaths` are the changed paths that differ from the
  * base; the checks that read one file at a time use them when given.
  * `toolingTestConcurrency` reads the tooling tests' concurrency as they
  * start; without it they run at the `test:tooling` script's own.
@@ -56,6 +59,7 @@ import { runStamped } from "./gate-stamp.mjs";
  *   quick?: boolean;
  *   root: string;
  *   scope: ChangeScope;
+ *   since?: string;
  *   toolingTestConcurrency?: () => number;
  * }>} GateInput
  */
@@ -251,6 +255,7 @@ const policyScripts = [
   ["environment-variables.mjs", "environment variables"],
   ["add-harness.mjs", "add harness"],
   ["test-quarantine.mjs", "test quarantine"],
+  ["known-test-failures.mjs", "known test failures"],
 ];
 
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
@@ -375,17 +380,41 @@ const testSteps = ({ environment, root, scope, toolingTestConcurrency }) => [
   ...(scope.kind === "tooling" ? [] : [packageStep(root, scope, environment)]),
 ];
 
+/**
+ * The quick checks' tests: those the change since `since` relates to, a
+ * documentation change included (a test can read a README).
+ * @param {GateInput} input @returns {GateStep}
+ */
+const relatedTestStep = ({ base, root, since }) => ({
+  arguments: [
+    join(root, "scripts/quality/related-tests.mjs"),
+    "--base",
+    base,
+    ...(since === undefined ? [] : ["--since", since]),
+  ],
+  command: process.execPath,
+  name: "related tests",
+});
+
+/**
+ * The test steps: the related tests for the quick checks, else the tooling
+ * tests and the package tasks for a change that selects them.
+ * @param {GateInput} input @returns {ReadonlyArray<GateStep>}
+ */
+const plannedTests = (input) => {
+  if (input.quick === true) return [relatedTestStep(input)];
+  return input.scope.kind === "none" ? [] : testSteps(input);
+};
+
 /** @param {GateInput} input @returns {ReadonlyArray<GateStep>} */
 export const planGate = (input) => {
-  const { base, quick = false, root, scope } = input;
+  const { base, root, scope } = input;
   return [
     ...policySteps(input),
-    ...(scope.kind === "none"
+    ...(scope.kind === "none" || !touchesTooling(scope)
       ? []
-      : [
-          ...(touchesTooling(scope) ? toolingSteps(input) : []),
-          ...(quick ? [] : testSteps(input)),
-        ]),
+      : toolingSteps(input)),
+    ...plannedTests(input),
     growthStep(root, base),
   ];
 };
@@ -492,6 +521,7 @@ export const planChange = ({
     ...(quick === undefined ? {} : { quick }),
     root,
     scope,
+    ...(since === undefined ? {} : { since }),
     ...(concurrency === undefined
       ? {}
       : { toolingTestConcurrency: concurrency }),
@@ -517,6 +547,14 @@ const planSteps = (change, home, pinned) => {
   return steps;
 };
 
+/** @param {import("./gate-stamp.mjs").Stamp} stamp */
+const stampedLine = (stamp) =>
+  `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips the hook's quick checks for 24 hours.${
+    stamp.seconds === undefined
+      ? ""
+      : ` The gate took ${stamp.seconds} s, which the push names as this change set's Loop-Time.`
+  }`;
+
 /**
  * The quick checks plan against the base as a push does, so their plan stays
  * the one a push without a stamp runs; the gate plans from the pinned commit.
@@ -524,7 +562,9 @@ const planSteps = (change, home, pinned) => {
  * @param {Change & Readonly<{ dryRun: boolean; execute?: (steps: ReadonlyArray<GateStep>, root: string) => number }>} input
  */
 export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
-  const home = mkdtempSync(join(tmpdir(), "maia-check-home-"));
+  const { path: home, remove } = makeTemporaryDirectory(
+    join(tmpdir(), "maia-check-home-"),
+  );
   try {
     if (dryRun) {
       planSteps(change, home).forEach((step) => {
@@ -539,15 +579,13 @@ export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
         const pinned = change.quick === true ? undefined : base;
         return execute(planSteps(change, home, pinned), change.root);
       },
+      // The fast gate's time is the change set's local loop time (DX-3.1).
+      timed: change.quick !== true,
     });
-    if (stamp !== undefined) {
-      console.info(
-        `Stamped tree ${stamp.tree.slice(0, 8)}: a push of it skips the hook's quick checks for 24 hours.`,
-      );
-    }
+    if (stamp !== undefined) console.info(stampedLine(stamp));
     return code;
   } finally {
-    rmSync(home, { force: true, recursive: true });
+    remove();
   }
 };
 

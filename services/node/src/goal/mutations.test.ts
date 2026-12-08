@@ -5,6 +5,7 @@ import { it } from "@effect/vitest";
 import {
   goalChangedSchema,
   goalClearResultSchema,
+  goalListResultSchema,
   goalMarkResultSchema,
   goalSetResultSchema,
   goalShowResultSchema,
@@ -48,6 +49,8 @@ const decodeResult = (result: GoalResult): unknown => {
   switch (result.method) {
     case "goal.clear":
       return goalClearResultSchema.parse(result);
+    case "goal.list":
+      return goalListResultSchema.parse(result);
     case "goal.set":
       return goalSetResultSchema.parse(result);
     case "goal.mark":

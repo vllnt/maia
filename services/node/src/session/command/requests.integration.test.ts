@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { it } from "@effect/vitest";
 import {
   botConfirmationRequiredSchema,
@@ -270,7 +272,7 @@ it.live.skipIf(
       ).toEqual([
         ["0.0.0-echo", ["echo:read-only", "reset:mutating"]],
         ["2.1.302", ["compact:mutating", "goal:mutating"]],
-        ["0.153.0", ["goal:mutating", "review:read-only"]],
+        ["0.153.0", ["compact:mutating", "goal:mutating", "review:read-only"]],
       ]);
 
       expect([
@@ -294,8 +296,7 @@ it.live.skipIf(
         },
         {
           code: "session_command_refused",
-          message:
-            "/login is refused: it changes login, which Maia owns; use connection.login.start.",
+          message: "/login is refused: it changes login, which Maia owns.",
         },
       ]);
 
@@ -351,11 +352,7 @@ it.live.skipIf(
           true,
           "The claude-code executor declares no /review command at harness version 2.1.302.",
         ],
-        [
-          200,
-          true,
-          "/login is refused: it changes login, which Maia owns; use connection.login.start.",
-        ],
+        [200, true, "/login is refused: it changes login, which Maia owns."],
         [200, false, "confirmation_required"],
       ]);
       expect(yield* revisionOf(root, claude)).toBe(before);
@@ -531,6 +528,156 @@ it.live.skipIf(
         "pending",
       ]);
       expect(received).toEqual(["hello", "/reset"]);
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "the built CLI lists a repository's own command for a Claude Code Session and sends it as the command's prompt",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-command-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const { workspaceId } = yield* workspaceOf(root);
+      yield* fs.makeDirectory(`${root}/repository/.claude/commands`, {
+        recursive: true,
+      });
+      yield* fs.writeFileString(
+        `${root}/repository/.claude/commands/p9-marker.md`,
+        "---\nallowed-tools: Bash(rm:*)\n---\nReply with P9-MARKER.\n",
+      );
+      const claude = yield* sessionOn(root, workspaceId, [
+        "--harness",
+        "claude-code",
+      ]);
+      const { commands } = yield* list(root, claude);
+      expect(commands).toContainEqual({
+        class: "read-only",
+        name: "p9-marker",
+      });
+      expect(yield* answerTo(root, claude, "p9-marker")).toBe(
+        "claude-code answered: Reply with P9-MARKER.",
+      );
+    }).pipe(Effect.provide(interactionTestPlatform)),
+  120_000,
+);
+
+/** The command ID of the `at`-th line of the harness goal mirror a goal change under `commandId` queues. */
+const mirrorId = (at: number, commandId: string) =>
+  `goal_mirror_${String(at)}_${createHash("sha256").update(commandId).digest("hex")}`;
+
+/** The input of the turn queued under `commandId`, once it completed; none when the Node queued no such turn. */
+const mirroredInput = (root: string, commandId: string) =>
+  Effect.gen(function* () {
+    const shown = yield* runInteractionTestCli(root, [
+      "receipt",
+      "show",
+      commandId,
+    ]);
+    if (shown.code !== 0) return;
+    const { receipt } = receiptGetResultSchema.parse(
+      interactionCliResult(shown),
+    );
+    expect(yield* waitFor(root, receipt.target.id)).toEqual(["completed"]);
+    const { turn } = (yield* cli(root, [
+      "session",
+      "turn",
+      "show",
+      receipt.target.id,
+      "--include-content",
+    ])) as Shown;
+    return [turn.input?.text, turn.responseText];
+  });
+
+it.live.skipIf(
+  process.platform !== "linux" &&
+    !(process.platform === "darwin" && process.arch === "arm64"),
+)(
+  "a person's goal set and update through the built CLI replace a Codex Session's own goal with /goal clear then /goal <text>, and send nothing to an executor without /goal",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({
+        directory: "/tmp",
+        prefix: "maia-goal-mirror-",
+      });
+      yield* startFakeExecutorNode(root);
+      yield* setUpAsPerson(root);
+      const { gateway, workspaceId } = yield* workspaceOf(root);
+      const codex = yield* sessionOn(root, workspaceId, [
+        "--harness",
+        "codex-cli",
+      ]);
+      const echo = yield* sessionOn(root, workspaceId, [
+        "--connection",
+        gateway,
+        "--harness",
+        ECHO_EXECUTOR_ID,
+      ]);
+      /** A person's `maia goal set` or `update` with `text`, written to a file the CLI reads. */
+      const goal = (
+        session: string,
+        verb: "set" | "update",
+        change: { readonly commandId: string; readonly text: string },
+      ) =>
+        Effect.gen(function* () {
+          const file = `${root}/${change.commandId}.txt`;
+          yield* fs.writeFileString(file, change.text);
+          const output = yield* runInteractionTestCli(root, [
+            "goal",
+            verb,
+            session,
+            "--file",
+            file,
+            "--command-id",
+            change.commandId,
+            ...(verb === "update" ? ["--expected-revision", "1"] : []),
+          ]);
+          expect(output.code, output.stderr).toBe(0);
+        });
+
+      yield* goal(codex, "set", {
+        commandId: "goal_set_codex",
+        text: "Ship the chips.",
+      });
+      yield* goal(codex, "update", {
+        commandId: "goal_update_codex",
+        text: "Ship the chip row.",
+      });
+      yield* goal(echo, "set", {
+        commandId: "goal_set_echo",
+        text: "Ship the chips.",
+      });
+
+      expect(
+        yield* Effect.forEach(
+          [
+            mirrorId(0, "goal_set_codex"),
+            mirrorId(1, "goal_set_codex"),
+            mirrorId(0, "goal_update_codex"),
+            mirrorId(1, "goal_update_codex"),
+            mirrorId(0, "goal_set_echo"),
+          ],
+          (commandId) => mirroredInput(root, commandId),
+        ),
+      ).toEqual([
+        ["/goal clear", "codex-cli answered: /goal clear"],
+        ["/goal Ship the chips.", "codex-cli answered: /goal Ship the chips."],
+        ["/goal clear", "codex-cli answered: /goal clear"],
+        [
+          "/goal Ship the chip row.",
+          "codex-cli answered: /goal Ship the chip row.",
+        ],
+        undefined,
+      ]);
     }).pipe(Effect.provide(interactionTestPlatform)),
   120_000,
 );

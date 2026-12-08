@@ -9,7 +9,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { createConnection } from "node:net";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -21,11 +21,12 @@ import {
 } from "@maiaos/protocol";
 import { resolveCurrentLocalNodeProfileLocation } from "@maiaos/protocol/node-profile";
 import { connectNodeApi } from "@maiaos/sdk/node";
-import { Deferred, Effect, Fiber } from "effect";
+import { ConfigProvider, Deferred, Effect, Fiber } from "effect";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
+import { maiaSkillOf } from "../maia-skills/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -35,7 +36,12 @@ import { PROCESS_HOST_PROTOCOL_VERSION } from "../runtime/process/resource/nativ
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { DatabaseHealth } from "../storage/database/index.js";
 
-import { createStatus } from "./node-status.js";
+import {
+  checkoutOf,
+  createStatus,
+  hostNameOf,
+  readDevelopmentCheckout,
+} from "./node-status.js";
 import { runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
 
@@ -197,6 +203,89 @@ skipWindows(
       restoreEnvironment(
         "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
         previousFixture,
+      );
+    }
+  },
+);
+
+/** Variables that would point a harness folder away from the test's home. */
+const HARNESS_ROOTS = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] as const;
+
+skipWindows(
+  "shows the Maia skills in the user folders of the home the Node runs with",
+  async () => {
+    const root = await mkdtemp(join(tmpdir(), "m-ms-"));
+    const home = await mkdtemp("/tmp/m-ms-home-");
+    roots.add(root);
+    roots.add(home);
+    const skill = maiaSkillOf("maia-orchestration");
+    const folder = join(home, ".claude/skills", skill.name);
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, "SKILL.md"), skill.markdown);
+    const harnessRoots = HARNESS_ROOTS.map(
+      (name) => [name, process.env[name]] as const,
+    );
+    const previous = {
+      fixture: process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE,
+      home: process.env.HOME,
+      mode: process.env.MAIA_TEST_MODE,
+    };
+    process.env.MAIA_TEST_MODE = "1";
+    process.env.MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE = "1";
+    process.env.HOME = home;
+    // Each harness folder comes from the throwaway home alone, never this machine's own.
+    HARNESS_ROOTS.forEach((name) => {
+      Reflect.deleteProperty(process.env, name);
+    });
+    const readyWritten = Deferred.makeUnsafe<true>();
+    const fiber = Effect.runFork(
+      runDesktopNode({
+        io: {
+          stderr: noOperation,
+          stdout: () => {
+            Deferred.doneUnsafe(readyWritten, Effect.succeed(true));
+          },
+        },
+        profile: "default",
+        runtimeRootOverride: root,
+        version: "0.0.0-test",
+      }),
+    );
+    try {
+      await waitForReadiness(readyWritten, fiber);
+      const connection = await connectNodeApi({ runtimeRootOverride: root });
+      const shown = await connection.client.showSkillsSync(
+        { workspace: "team" },
+        { messageId: "maia_skills_show" },
+      );
+      expect(shown.maiaSkills).toEqual([
+        {
+          digest: `sha256:${skill.digest}`,
+          harnesses: [
+            {
+              digest: `sha256:${skill.digest}`,
+              id: "claude-code",
+              state: "installed",
+              version: skill.version,
+            },
+            { id: "codex-cli", state: "missing" },
+          ],
+          name: skill.name,
+          version: skill.version,
+        },
+      ]);
+      await connection.client.shutdown({ messageId: "maia_skills_shutdown" });
+      await withDeadline(Effect.runPromise(Fiber.join(fiber)), "Node shutdown");
+    } finally {
+      await Effect.runPromise(Fiber.interrupt(fiber));
+      restoreEnvironment("HOME", previous.home);
+      harnessRoots.forEach(([name, value]) => {
+        restoreEnvironment(name, value);
+      });
+      restoreEnvironment("MAIA_TEST_MODE", previous.mode);
+      restoreEnvironment(
+        "MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE",
+        previous.fixture,
       );
     }
   },
@@ -522,6 +611,105 @@ it("reads storage health on every status run", async () => {
   });
   expect(before.storage.integrity).toBe("ok");
   expect(after.storage.integrity).toBe("unavailable");
+});
+
+it("reports the release version and the build's source commit, and neither when the build has none", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const build = (options?: {
+    readonly commit?: string;
+    readonly version?: string;
+  }) =>
+    createStatus(
+      {
+        context: {
+          actor: { getSnapshot: () => ({ value: "ready" }) },
+          instanceId: "instance_status_test",
+        },
+        ...(options === undefined ? {} : { options }),
+        paths: { profile: "default" },
+        startedAt: "2026-10-31T00:00:00.000Z",
+      },
+      () => ({
+        integrity: "ok",
+        journalMode: "wal",
+        schemaTag: "maia.node-storage/v1",
+        schemaVersion: 1,
+      }),
+      { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+    );
+
+  const built = await Effect.runPromise(
+    build({ commit, version: "0.1.0-canary.1" })(),
+  );
+  const unbuilt = await Effect.runPromise(build()());
+
+  expect([built.version, built.commit]).toEqual(["0.1.0-canary.1", commit]);
+  expect(localNodeStatusResultSchema.parse(built).commit).toBe(commit);
+  expect("commit" in unbuilt || "version" in unbuilt).toBe(false);
+});
+
+const readCheckout = (environment: Record<string, string>) =>
+  Effect.runPromise(
+    readDevelopmentCheckout.pipe(
+      Effect.provide(
+        ConfigProvider.layer(ConfigProvider.fromEnvRecord(environment)),
+      ),
+    ),
+  );
+
+it("reports the checkout a dev launcher names, and none for a short commit", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const status = (checkout?: ReturnType<typeof checkoutOf>) =>
+    Effect.runPromise(
+      createStatus(
+        {
+          context: {
+            actor: { getSnapshot: () => ({ value: "ready" }) },
+            instanceId: "instance_status_test",
+          },
+          ...(checkout === undefined ? {} : { options: { checkout } }),
+          paths: { profile: "dev-fix-login-0a1b2c" },
+          startedAt: "2026-10-31T00:00:00.000Z",
+        },
+        () => ({
+          integrity: "ok",
+          journalMode: "wal",
+          schemaTag: "maia.node-storage/v1",
+          schemaVersion: 1,
+        }),
+        { health: Effect.succeed(unavailableProcessResourceManagerHealth) },
+      )(),
+    );
+
+  expect(
+    await readCheckout({
+      ["MAIA_DEV_CHECKOUT_BRANCH"]: "wt/fix-login",
+      ["MAIA_DEV_CHECKOUT_COMMIT"]: commit,
+    }),
+  ).toEqual({ branch: "wt/fix-login", commit });
+  expect(await readCheckout({ ["MAIA_DEV_CHECKOUT_COMMIT"]: commit })).toEqual({
+    commit,
+  });
+  expect(
+    await readCheckout({ ["MAIA_DEV_CHECKOUT_COMMIT"]: "0123456" }),
+  ).toBeUndefined();
+  expect(await readCheckout({})).toBeUndefined();
+  expect(checkoutOf(commit, "a b")).toEqual({ commit });
+  const reported = await status(checkoutOf(commit, "wt/fix-login"));
+  expect(localNodeStatusResultSchema.parse(reported).checkout).toEqual({
+    branch: "wt/fix-login",
+    commit,
+  });
+  expect("checkout" in (await status())).toBe(false);
+  // The status names the host the way the operating system does.
+  expect(reported.hostName).toBe(hostNameOf(hostname()));
+});
+
+it("names the host as its operating system does, trimmed, and none for an empty or overlong name", () => {
+  expect(hostNameOf("  build-box\n")).toBe("build-box");
+  expect(hostNameOf("")).toBeUndefined();
+  expect(hostNameOf(" \t ")).toBeUndefined();
+  expect(hostNameOf("a".repeat(254))).toBeUndefined();
 });
 
 it("reports the event retention block only when the database gives one", async () => {

@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   SessionArchiveResult,
   SessionSetupConfirmResult,
+  SessionUnarchiveResult,
 } from "@maiaos/protocol";
 import { DateTime, Effect, type Semaphore } from "effect";
 
@@ -16,6 +17,8 @@ import {
   type ArchiveSessionInput,
   recordSessionWorktreeRemoved,
   type SessionWorktreeRemoval,
+  unarchiveSession,
+  type UnarchiveSessionInput,
 } from "./command.js";
 import {
   type InjectedSkill,
@@ -81,6 +84,10 @@ export type SessionWorktreeStore = {
   readonly replaySetupApproval: (
     input: Pick<SetupApprovalInput, "actorId" | "commandId" | "requestDigest">,
   ) => Effect.Effect<SessionSetupConfirmResult | undefined, NodeRuntimeError>;
+  /** Restores an archived Session, and its worktree while the Node has not pruned it. */
+  readonly unarchive: (
+    input: UnarchiveSessionInput,
+  ) => Effect.Effect<SessionUnarchiveResult, NodeRuntimeError>;
 };
 
 const read = <TValue>(
@@ -164,16 +171,30 @@ const recordSkills =
       },
     );
 
+/** Archive and its reverse, each one write. */
+const archives = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+): Pick<SessionWorktreeStore, "archive" | "unarchive"> => ({
+  archive: (input) =>
+    write(semaphore, "The Maia session archive could not be persisted.", (at) =>
+      archiveSession(database, input, at),
+    ),
+  unarchive: (input) =>
+    write(
+      semaphore,
+      "The Maia session unarchive could not be persisted.",
+      (at) => unarchiveSession(database, input, at),
+    ),
+});
+
 export const makeSessionWorktreeStore = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
 ): SessionWorktreeStore => ({
   ...setupApprovals(database),
+  ...archives(database, semaphore),
   approveSetup: approveSetup(database, semaphore),
-  archive: (input) =>
-    write(semaphore, "The Maia session archive could not be persisted.", (at) =>
-      archiveSession(database, input, at),
-    ),
   isReferenced: (workspaceId) =>
     read(() => isWorkspaceReferencedBySession(database, workspaceId)),
   listDue: (now, limit) =>

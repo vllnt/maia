@@ -85,7 +85,7 @@ export const pairingRedeemResultEffectSchema = Schema.Struct({
 export const pairingRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("node.pairing.show"),
-    parameters: Schema.Struct({}),
+    parameters: Schema.Record(Schema.String, Schema.Never),
   }),
   Schema.Struct({
     method: Schema.Literal("node.pairing.preview"),

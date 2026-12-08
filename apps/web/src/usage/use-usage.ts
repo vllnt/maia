@@ -2,9 +2,7 @@
 
 import { useMemo } from "react";
 
-import { Stream } from "effect";
-
-import { useFollowed } from "../host";
+import { useFollowed, windowFocus } from "../host";
 
 import { displayUsage, type UsageDisplay } from "./display";
 import { readUsage } from "./usage";
@@ -21,11 +19,9 @@ const NO_USAGE: readonly UsageDisplay[] = [];
  * refresh keeps what the sidebar already shows.
  */
 export const useUsage = (): readonly UsageDisplay[] => {
-  // The page connects in the browser, so this never runs without a window.
-  const wake = useMemo(() => Stream.fromEventListener(window, "focus"), []);
   const { state } = useFollowed(readUsage, "offline", {
     every: USAGE_EVERY,
-    wake,
+    wake: windowFocus,
   });
   return useMemo(
     () => (state.status === "ready" ? displayUsage(state.value) : NO_USAGE),

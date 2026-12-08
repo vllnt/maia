@@ -27,6 +27,7 @@ import { findSecrets } from "../hooks/staged-guard.mjs";
 import {
   ambientCredentials,
   RELEASE_PACKAGES,
+  REQUIRED_PNPM_VERSION,
   verifyNpmTarballs,
 } from "./npm-packages.mjs";
 
@@ -336,14 +337,17 @@ export const emitInstallProject = (root, directory) => {
 /**
  * A pnpm project that depends on, and overrides, every release package. It
  * clones or copies files: pnpm hard-links them on ext4, and the Node refuses
- * a process host with a second hard link.
+ * a process host with a second hard link. `packageManager` names the pnpm
+ * this check runs. The Node's installer writes this file unchanged, so a
+ * newer pnpm (12, installed or through Corepack) runs that exact pnpm
+ * instead of failing the Node's version check.
  * @param {string} root @param {Record<string, string>} dependencies
  */
 export const writeInstallProject = (root, dependencies) => {
   mkdirSync(root);
   writeFileSync(
     join(root, "package.json"),
-    `${JSON.stringify({ dependencies, name: "maia-install-check", private: true, version: "0.0.0" })}\n`,
+    `${JSON.stringify({ dependencies, name: "maia-install-check", packageManager: `pnpm@${REQUIRED_PNPM_VERSION}`, private: true, version: "0.0.0" })}\n`,
   );
   const overrides = Object.entries(dependencies).map(
     ([id, spec]) => `  ${JSON.stringify(id)}: ${JSON.stringify(spec)}\n`,

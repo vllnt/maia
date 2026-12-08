@@ -51,6 +51,12 @@ export const GOAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Set a child Session's goal: sessionId, text (a prompt the child works toward), optional dod (definition-of-done lines; the child runs a line's run to prove it), optional budget {unit: turns, limit} and a unique commandId. Refused while the child has a goal; update it instead. A running turn gets it as a steer.",
+        group: "goals",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "setGoal" },
@@ -80,9 +86,51 @@ export const GOAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Show a child Session's goal: its text, version, state, budget and numbered definition-of-done lines with the evidence that marked each one done. history adds its newest versions, current first.",
+        group: "goals",
+        reach: "children",
+        readOnly: true,
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "showGoal" },
+  },
+  {
+    method: "goal.list",
+    nodeHandler: "goal",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not request goal.list yet; Sessions reach it as a Session tool.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      session: {
+        description:
+          "List the goals of your Project you may read: your own and, for an orchestrator, its children's. Each row has the sessionId, state, the start of the text, version, revision, budget and dod {done, total}. projectId is your Project; optional state and limit.",
+        group: "goals",
+        readOnly: true,
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "listGoals" },
   },
   {
     method: "goal.update",
@@ -105,6 +153,12 @@ export const GOAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Make a new version of a child Session's goal at expectedRevision (from goal_show) with a unique commandId: a new text, dod or both. A line whose text and run stay keeps its mark; state and budget stay. A running turn gets it as a steer.",
+        group: "goals",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "updateGoal" },
@@ -130,6 +184,12 @@ export const GOAL_FEATURE_OPERATIONS = [
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Clear a child Session's goal at expectedRevision with a unique commandId.",
+        group: "goals",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "clearGoal" },
@@ -159,6 +219,12 @@ export const GOAL_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Mark one definition-of-done line of a child's goal done: sessionId, line, evidence (a reference such as a commit, a pull request or a test run), expectedRevision and a unique commandId. Only you or a person marks a line; the child never does.",
+        group: "goals",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "markGoal" },
@@ -184,6 +250,12 @@ export const GOAL_FEATURE_OPERATIONS = [
       desktop: false,
       mobile: false,
       paired: true,
+      session: {
+        description:
+          "Move a child's goal to active, paused, blocked, done, failed or cancelled at expectedRevision with a unique commandId. done needs every line marked; budget is the Node's alone.",
+        group: "goals",
+        reach: "children",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "transitionGoal" },
@@ -208,7 +280,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },
@@ -233,7 +305,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "call" },

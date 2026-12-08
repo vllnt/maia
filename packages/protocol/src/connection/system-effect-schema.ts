@@ -10,6 +10,7 @@ import { EXECUTOR_IDS } from "../executor/index.js";
 import {
   connectionAbsolutePathEffectSchema,
   connectionEffectSchema,
+  connectionEndpointHostEffectSchema as endpointHostEffectSchema,
   connectionExecutorEffectSchema,
   connectionNameEffectSchema,
   connectionSessionLimitEffectSchema,
@@ -17,21 +18,17 @@ import {
 } from "./request-effect-schema.js";
 
 /** A vendor `--version` token such as `2.1.287`; never free text. */
-const versionEffectSchema = Schema.String.check(
+export const versionEffectSchema = Schema.String.check(
   Schema.isPattern(/^\d[0-9A-Za-z.+-]{0,63}$/u),
 );
 /** The vendor status command's own sign-in method, such as `claude.ai` or `chatgpt`. */
 const accountKindEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z0-9][a-z0-9._-]{0,63}$/u),
 );
-/** A host and optional port: no scheme, path, query or credentials. */
-const endpointHostEffectSchema = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z0-9.[\]:-]{1,260}$/u),
-);
-const proofEffectSchema = Schema.String.check(
+export const proofEffectSchema = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u),
 );
-const digestEffectSchema = Schema.String.check(
+export const digestEffectSchema = Schema.String.check(
   Schema.isPattern(/^sha256:[a-f0-9]{64}$/u),
 );
 
@@ -74,8 +71,12 @@ const systemConnectionEffectSchema = Schema.Struct({
   state: connectionStateEffectSchema,
 });
 
-/** Whether Node tells a person about a newer build (`notify`, the default) or stays quiet (`off`). */
-const upkeepPolicyEffectSchema = Schema.Literals(["notify", "off"]);
+/**
+ * What Node does about a newer build: tells a person (`notify`, the
+ * default), installs a release at least 7 days old itself (`auto`), or
+ * stays quiet (`off`).
+ */
+const upkeepPolicyEffectSchema = Schema.Literals(["auto", "notify", "off"]);
 /** A version the public registry named, with where it came from and when Node asked. */
 const availableVersionEffectSchema = Schema.Struct({
   checkedAt: recordedAtEffectSchema,
@@ -108,7 +109,7 @@ const executorUpkeepEffectSchema = Schema.Struct({
   ),
 }).check(
   Schema.makeFilter(
-    (value) => value.policy === "notify" || value.proposal === undefined,
+    (value) => value.policy !== "off" || value.proposal === undefined,
     { expected: "no proposal while the policy is off" },
   ),
 );
@@ -166,11 +167,32 @@ export const connectionDetectParametersEffectSchema = Schema.Struct({
    * detection strictly and would refuse a response that carries them, so the
    * Node adds them when the request asks.
    */
+  sessionCli: Schema.optional(Schema.Boolean),
   upkeep: Schema.optional(Schema.Boolean),
 });
+/**
+ * The maia a Session runs, which a request asks for the same way as the
+ * upkeep facts: the first one on the Node's PATH, `broken` when
+ * `maia --version` fails and `mismatched` when the version it prints, if
+ * any, differs from the Node's own.
+ */
+const sessionCliEffectSchema = Schema.Union([
+  Schema.Struct({ state: Schema.Literal("missing") }),
+  Schema.Struct({
+    path: connectionAbsolutePathEffectSchema,
+    state: Schema.Literals(["broken", "ok"]),
+  }),
+  Schema.Struct({
+    nodeVersion: versionEffectSchema,
+    path: connectionAbsolutePathEffectSchema,
+    state: Schema.Literal("mismatched"),
+    version: Schema.optional(versionEffectSchema),
+  }),
+]);
 export const connectionDetectResultEffectSchema = Schema.Struct({
   executors: executorPair(detectedExecutorEffectSchema),
   method: Schema.Literal("connection.detect"),
+  sessionCli: Schema.optional(sessionCliEffectSchema),
 }).check(Schema.makeFilter(orderedExecutors));
 
 /** Why setup leaves an executor alone. */

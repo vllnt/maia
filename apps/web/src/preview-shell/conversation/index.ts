@@ -1,4 +1,10 @@
 export { type Answer, AnswerCard, type AnswerCardProps } from "./answer";
+export {
+  GoalChipFace,
+  GoalSheet,
+  SessionChipsProvider,
+  useSessionChips,
+} from "./chips";
 export type { CommandName, PanelTab } from "./commands";
 export { COMMANDS } from "./commands";
 export type { TargetOption } from "./composer";
@@ -11,10 +17,12 @@ export {
 export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
 export {
   type ConversationRef,
+  conversationSessionOf,
   type ConversationSubject,
   subjectOf,
   type WaitingSession,
 } from "./lookup";
+export { NameField } from "./name-field";
 export type {
   SendMode,
   SendOptions,
@@ -26,6 +34,7 @@ export {
   type PickerChoice,
   type SessionCreateFields,
   type SessionStart,
+  TOOL_GROUPS,
 } from "./picker";
 export { Transcript, type TranscriptProps } from "./transcript";
 export { ConversationView, type ConversationViewProps } from "./view";

@@ -12,6 +12,7 @@ import type {
   ExecutionWorktreeRemoveApplyResult,
   ExecutionWorktreeRemovePlanResult,
   ExecutionWorktreeStatusResult,
+  ListedNode,
   ProjectContextListResult,
   ProjectContextRecordResult,
   ProjectContextShowResult,
@@ -34,9 +35,9 @@ import {
   type CliIo,
   fields,
   formatRows,
+  withNextPage,
   writeNodeResult,
 } from "../../command-line/index.js";
-import type { ListedNode } from "../../fleet/index.js";
 import type { CliNodeResult } from "../../local-node/index.js";
 
 /** The execution results the Project scope's leaves print. */
@@ -186,7 +187,10 @@ const PROJECT_TABLE = {
 };
 
 const formatProjectList = (result: ProjectListResult): string =>
-  formatRows(result.items, projectRow, PROJECT_TABLE);
+  withNextPage(
+    formatRows(result.items, projectRow, PROJECT_TABLE),
+    result.nextCursor,
+  );
 
 /** Every Node's Projects, each labeled with its Node, and each Node's next page or failure. */
 export type CliProjectList = {
@@ -203,22 +207,28 @@ export const formatProjectLists = ({ result }: CliProjectList): string =>
   formatMerged(result, projectRow, PROJECT_TABLE);
 
 const formatProjectContextList = (result: ProjectContextListResult): string =>
-  formatRows(
-    result.items,
-    (note: ProjectContextListResult["items"][number]) =>
-      `${note.id}\t${note.sequence}\t${cell(note.body)}`,
-    { empty: "No context notes.", headers: ["NOTE", "SEQUENCE", "BODY"] },
+  withNextPage(
+    formatRows(
+      result.items,
+      (note: ProjectContextListResult["items"][number]) =>
+        `${note.id}\t${note.sequence}\t${cell(note.body)}`,
+      { empty: "No context notes.", headers: ["NOTE", "SEQUENCE", "BODY"] },
+    ),
+    result.nextCursor,
   );
 
 const formatWorkspaceList = (result: WorkspaceListResult): string =>
-  formatRows(
-    result.items,
-    (workspace: WorkspaceListResult["items"][number]) =>
-      `${workspace.id}\t${cell(workspace.name)}\t${workspace.kind}\t${workspace.revision}`,
-    {
-      empty: "No Workspaces.",
-      headers: ["WORKSPACE", "NAME", "KIND", "REVISION"],
-    },
+  withNextPage(
+    formatRows(
+      result.items,
+      (workspace: WorkspaceListResult["items"][number]) =>
+        `${workspace.id}\t${cell(workspace.name)}\t${workspace.kind}\t${workspace.revision}`,
+      {
+        empty: "No Workspaces.",
+        headers: ["WORKSPACE", "NAME", "KIND", "REVISION"],
+      },
+    ),
+    result.nextCursor,
   );
 
 /** Each Workspace result as a person reads it. */

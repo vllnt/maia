@@ -4,6 +4,8 @@ import { cn } from "@vllnt/ui";
 import type { MouseEvent, Ref } from "react";
 
 import { ExecutorIcon, executorNameOf } from "../executor-icon";
+import { SessionHoverCard } from "../session-card";
+import { SessionMarks } from "../session-marks";
 import { dotOf, ErrorPill, StatusDot } from "../sessions-panel";
 
 import type { HomeRow } from "./list";
@@ -58,6 +60,7 @@ const RowBody = ({
 }) => (
   <>
     <StatusDot dot={dotOf(session.status)} />
+    <SessionMarks session={session} />
     <span
       className="min-w-0 flex-1 truncate text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))] md:max-w-[34%] md:flex-none"
       title={session.title}
@@ -110,7 +113,7 @@ const RowBody = ({
 /**
  * One Session on one 28 px line: status dot, title, Project chip, executor,
  * the last line (question, error or latest answer) and the age. A failed
- * row adds Retry.
+ * row adds Retry. The list (`WindowedList`) draws the list item around it.
  */
 export const HomeRowItem = ({
   active,
@@ -123,39 +126,41 @@ export const HomeRowItem = ({
   selected,
   showChip,
 }: HomeRowItemProps) => (
-  <li
-    className={cn(
-      ROW,
-      selected &&
-        "bg-[oklch(var(--shell-bubble-bg))] ring-1 ring-inset ring-[oklch(var(--shell-composer-border))]",
-    )}
-    data-home-row={row.session.id}
-  >
-    <a
-      aria-current={selected ? "true" : undefined}
-      className={LINK}
-      href={href}
-      onClick={(event) => {
-        if (!isPlain(event)) return;
-        event.preventDefault();
-        onOpen();
-      }}
-      onFocus={onFocus}
-      ref={linkRef}
-      tabIndex={active ? 0 : -1}
+  <SessionHoverCard session={row.session}>
+    <div
+      className={cn(
+        ROW,
+        selected &&
+          "bg-[oklch(var(--shell-bubble-bg))] ring-1 ring-inset ring-[oklch(var(--shell-composer-border))]",
+      )}
+      data-home-row={row.session.id}
     >
-      <RowBody row={row} showChip={showChip} />
-    </a>
-    {onRetry === undefined ? null : (
-      <button
-        aria-label={`Retry “${row.session.title}”`}
-        className={ACTION}
-        onClick={onRetry}
+      <a
+        aria-current={selected ? "true" : undefined}
+        className={LINK}
+        href={href}
+        onClick={(event) => {
+          if (!isPlain(event)) return;
+          event.preventDefault();
+          onOpen();
+        }}
+        onFocus={onFocus}
+        ref={linkRef}
         tabIndex={active ? 0 : -1}
-        type="button"
       >
-        Retry
-      </button>
-    )}
-  </li>
+        <RowBody row={row} showChip={showChip} />
+      </a>
+      {onRetry === undefined ? null : (
+        <button
+          aria-label={`Retry “${row.session.title}”`}
+          className={ACTION}
+          onClick={onRetry}
+          tabIndex={active ? 0 : -1}
+          type="button"
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  </SessionHoverCard>
 );

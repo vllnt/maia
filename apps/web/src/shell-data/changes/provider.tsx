@@ -3,12 +3,24 @@
 import { type ReactNode, useMemo } from "react";
 
 import { type PageConnection, rememberOnPage } from "../../connection";
-import { PageHost, useConnectedPage } from "../../host";
+import { type HostPage, PageHost, useConnectedPage } from "../../host";
 import { agentChange } from "../../preview-shell/agents";
+import { cliChange } from "../../preview-shell/cli-change";
+import { CliSignInContext } from "../../preview-shell/cli-sign-in";
 import {
   TerminalReaderProvider,
   terminalWrite,
 } from "../../preview-shell/dock";
+import { GatewayAddContext } from "../../preview-shell/gateway-add";
+import { ProjectAddProvider } from "../../preview-shell/new-project";
+import {
+  type GithubReader,
+  GithubReaderProvider,
+} from "../../preview-shell/project-github";
+import {
+  type PageReader,
+  PageReaderProvider,
+} from "../../preview-shell/project-page";
 import {
   projectChange,
   ProjectReaderProvider,
@@ -18,18 +30,52 @@ import {
   routineCreate,
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
+import { SecretEntryProvider } from "../../preview-shell/secrets";
+import { SessionTabReaderProvider } from "../../preview-shell/session-tab";
 import {
   type AccountActions,
   AccountActionsProvider,
 } from "../../preview-shell/settings";
 import { useLiveAgentChange } from "../agents";
+import { useLiveCliChange } from "../cli-change";
+import { useLiveCliSignIn } from "../cli-sign-in";
+import { liveGatewayAddOf } from "../gateway-add";
+import {
+  useLiveGithubSearch,
+  useLiveProjectAdd,
+  useLiveProjectFind,
+} from "../new-project";
+import {
+  useLiveGithubAccess,
+  useLiveGithubList,
+  useLiveGithubNow,
+  useLiveGithubWorkspace,
+} from "../project-github";
+import { useLivePageNow, useLiveProjectPage } from "../project-page";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
   useLiveRoutineCreate,
   useLiveRoutineRead,
 } from "../routines";
+import { LiveSessionSearch } from "../search";
+import { useLiveSecretEntry } from "../secret";
+import { useLiveSessionTab } from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
+
+/** The GitHub tab's reads of the Node. */
+const GITHUB_READER: GithubReader = {
+  useAccess: useLiveGithubAccess,
+  useList: useLiveGithubList,
+  useNow: useLiveGithubNow,
+  useWorkspace: useLiveGithubWorkspace,
+};
+
+/** The Page tab's reads of the Node. */
+const PAGE_READER: PageReader = {
+  useNow: useLivePageNow,
+  usePage: useLiveProjectPage,
+};
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
 const accountActionsOf = (page: PageConnection): AccountActions => ({
@@ -42,6 +88,45 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
+ * The GitHub, Page and Session tabs' reads, Add Project's search, the launcher's
+ * search of what Sessions say, and setting a secret where the page may take
+ * its value.
+ */
+const ShellReaders = ({
+  children,
+  live,
+  secretEntry,
+}: {
+  readonly children: ReactNode;
+  readonly live: boolean;
+  readonly secretEntry: boolean;
+}) => (
+  <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
+    <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
+      <ProjectAddProvider
+        {...(live
+          ? {
+              find: useLiveProjectFind,
+              github: useLiveGithubSearch,
+              hook: useLiveProjectAdd,
+            }
+          : {})}
+      >
+        <SecretEntryProvider
+          {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
+        >
+          <SessionTabReaderProvider
+            {...(live ? { reader: useLiveSessionTab } : {})}
+          >
+            <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+          </SessionTabReaderProvider>
+        </SecretEntryProvider>
+      </ProjectAddProvider>
+    </PageReaderProvider>
+  </GithubReaderProvider>
+);
+
+/**
  * The changes over one page connection. The live shell's tree sits beside
  * `HostProvider`, so this gives it the connection itself; without one (the
  * server render, the hydration pass) the views get the offline flows, and
@@ -52,7 +137,7 @@ export const ChangesOn = ({
   page,
 }: {
   readonly children: ReactNode;
-  readonly page?: PageConnection;
+  readonly page?: HostPage;
 }) => {
   const live = page !== undefined;
   const account = useMemo(
@@ -86,7 +171,22 @@ export const ChangesOn = ({
                       <TerminalReaderProvider
                         {...(live ? { reader: useLiveTerminalRead } : {})}
                       >
-                        {children}
+                        <cliChange.Provider
+                          {...(live ? { hook: useLiveCliChange } : {})}
+                        >
+                          <CliSignInContext
+                            value={live ? useLiveCliSignIn : undefined}
+                          >
+                            <GatewayAddContext value={liveGatewayAddOf(page)}>
+                              <ShellReaders
+                                live={live}
+                                secretEntry={page?.secretEntry === true}
+                              >
+                                {children}
+                              </ShellReaders>
+                            </GatewayAddContext>
+                          </CliSignInContext>
+                        </cliChange.Provider>
                       </TerminalReaderProvider>
                     </terminalWrite.Provider>
                   </ProjectReaderProvider>

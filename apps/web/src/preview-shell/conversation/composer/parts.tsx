@@ -1,12 +1,19 @@
-import { CornerDownLeft, Plus, Square, X } from "lucide-react";
+import { Button } from "@vllnt/ui";
+import {
+  CornerDownLeft,
+  Gauge,
+  LoaderCircle,
+  Play,
+  Square,
+} from "lucide-react";
 import type { ReactNode } from "react";
 
-import type { QueuedMessage, SendMode } from "../..";
+import type { SendMode } from "../..";
 
-import { type ComposerAction, textToSend } from "./send-intent";
+import type { ComposerAction } from "./send-intent";
 
 const SIDE_BUTTON =
-  "mb-[0.6875rem] inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
+  "mb-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] md:mb-[0.6875rem] md:size-7";
 
 const LINE =
   "m-0 px-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
@@ -82,26 +89,39 @@ export const RefusalLine = ({
   );
 };
 
-/** The "+" on the left: off until the caller can open an attachment chooser. */
-export const AttachButton = ({
-  onAttach,
-}: {
-  readonly onAttach?: () => void;
-}) => (
-  <button
-    aria-label={
-      onAttach === undefined ? "Attach (not available yet)" : "Attach"
+const ACTIONS = {
+  idle: { icon: CornerDownLeft, off: true },
+  limited: { icon: Gauge, label: "Usage limit reached", off: true },
+  resume: { icon: Play, label: "Resume", title: "Resume the Session" },
+  resuming: {
+    busy: true,
+    icon: LoaderCircle,
+    label: "Resuming Session",
+    off: true,
+  },
+  send: { icon: CornerDownLeft },
+  sending: {
+    busy: true,
+    icon: LoaderCircle,
+    label: "Sending message",
+    off: true,
+  },
+  stop: { icon: Square, label: "Stop", title: "Stop the running turn" },
+  stopping: { busy: true, icon: LoaderCircle, label: "Stopping", off: true },
+} satisfies Readonly<
+  Record<
+    ComposerAction,
+    {
+      readonly busy?: boolean;
+      readonly icon: typeof Square;
+      readonly label?: string;
+      readonly off?: boolean;
+      readonly title?: string;
     }
-    className={`${SIDE_BUTTON} text-[oklch(var(--shell-text-secondary))] enabled:hover:bg-[oklch(var(--shell-row-hover))]`}
-    disabled={onAttach === undefined}
-    onClick={onAttach}
-    type="button"
   >
-    <Plus aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-  </button>
-);
+>;
 
-/** The round button on the right: sends, or steers when the running turn takes the message live. */
+/** The one action inside the message box. A new action takes a new click. */
 export const ActionButton = ({
   action,
   mode,
@@ -110,34 +130,37 @@ export const ActionButton = ({
   readonly action: ComposerAction;
   readonly mode: SendMode;
   readonly onPress: () => void;
-}) => (
-  <button
-    aria-label={SEND_LABELS[mode]}
-    className={`${SIDE_BUTTON} text-[oklch(var(--shell-text-secondary))] enabled:hover:bg-[oklch(var(--shell-row-hover))] disabled:opacity-50`}
-    disabled={action === "idle"}
-    onClick={onPress}
-    type="button"
-  >
-    <CornerDownLeft aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-  </button>
-);
-
-/** Stops the running turn: a button of its own, so a send never turns into a Stop under the pointer. */
-export const StopButton = ({ onStop }: { readonly onStop: () => void }) => (
-  <button
-    aria-label="Stop"
-    className={`${SIDE_BUTTON} bg-[oklch(var(--shell-text-primary))] text-[oklch(var(--shell-composer-bg))]`}
-    onClick={onStop}
-    title="Stop the running turn"
-    type="button"
-  >
-    <Square
-      aria-hidden="true"
-      className="h-3 w-3 fill-current"
-      strokeWidth={1.5}
-    />
-  </button>
-);
+}) => {
+  const spec = ACTIONS[action];
+  const Icon = spec.icon;
+  const busy = "busy" in spec;
+  const label = "label" in spec ? spec.label : SEND_LABELS[mode];
+  const color =
+    action === "stop" || action === "resume"
+      ? "bg-[oklch(var(--shell-text-primary))] text-[oklch(var(--shell-composer-bg))]"
+      : "text-[oklch(var(--shell-text-secondary))] enabled:hover:bg-[oklch(var(--shell-row-hover))]";
+  return (
+    <Button
+      aria-busy={busy || undefined}
+      aria-label={label}
+      className={`${SIDE_BUTTON} ${color} disabled:opacity-50`}
+      disabled={"off" in spec}
+      key={action}
+      onClick={(event) => {
+        if (event.detail <= 1) onPress();
+      }}
+      title={"title" in spec ? spec.title : label}
+      type="button"
+      variant="unstyled"
+    >
+      <Icon
+        aria-hidden="true"
+        className={busy ? "size-4 motion-safe:animate-spin" : "size-4"}
+        strokeWidth={1.5}
+      />
+    </Button>
+  );
+};
 
 const MODE_WORDS: Readonly<Record<SendMode, string>> = {
   queue: "Queue",
@@ -162,95 +185,3 @@ export const ModeSwitch = ({
     {MODE_WORDS[mode]}
   </button>
 );
-
-/**
- * The buttons on the right: Send, with the queue or steer switch and Stop
- * beside it while a turn runs, where the page can switch or stop.
- */
-export const SendControls = ({
-  action,
-  draft,
-  mode,
-  onSend,
-  onStop,
-  onToggleMode,
-  running,
-}: {
-  readonly action: ComposerAction;
-  readonly draft: string;
-  readonly mode: SendMode;
-  readonly onSend: (text: string, mode?: SendMode) => void;
-  readonly onStop?: () => void;
-  readonly onToggleMode?: () => void;
-  readonly running: boolean;
-}) => (
-  <>
-    {running && onToggleMode !== undefined ? (
-      <ModeSwitch mode={mode} onToggle={onToggleMode} />
-    ) : null}
-    {running && onStop !== undefined ? <StopButton onStop={onStop} /> : null}
-    <ActionButton
-      action={action}
-      mode={mode}
-      onPress={() => {
-        onSend(textToSend(draft), mode);
-      }}
-    />
-  </>
-);
-
-/** One queued message's row: its text and Remove, or why the Node did not remove it. */
-export type QueuedRow = QueuedMessage & {
-  /** The Node's words when it did not remove the message. */
-  readonly problem?: string;
-  /** A removal is on its way. */
-  readonly removing?: boolean;
-};
-
-/** The messages waiting behind the running turn, over the composer, each with Remove. */
-export const QueuedList = ({
-  onRemove,
-  rows,
-}: {
-  readonly onRemove?: (id: string) => void;
-  readonly rows: readonly QueuedRow[];
-}) =>
-  rows.length === 0 ? null : (
-    <ol
-      aria-label={`${String(rows.length)} queued`}
-      className="m-0 flex list-none flex-col gap-y-1 p-0"
-    >
-      {rows.map((row) => (
-        <li
-          className="flex min-w-0 items-center gap-x-2 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] px-2.5 py-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]"
-          key={row.id}
-        >
-          <span className="shrink-0 font-[var(--shell-fw-medium)]">Queued</span>
-          <span className="min-w-0 flex-1 truncate text-[oklch(var(--shell-text-primary))]">
-            {row.text}
-          </span>
-          {row.problem === undefined ? null : (
-            <span
-              className="shrink-0 text-[oklch(var(--status-failed))]"
-              role="alert"
-            >
-              {row.problem}
-            </span>
-          )}
-          {onRemove === undefined ? null : (
-            <button
-              aria-label={`Remove queued message: ${row.text}`}
-              className="grid size-6 shrink-0 place-items-center rounded-[var(--radius-control)] outline-none enabled:hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] disabled:opacity-50"
-              disabled={row.removing === true}
-              onClick={() => {
-                onRemove(row.id);
-              }}
-              type="button"
-            >
-              <X aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
-            </button>
-          )}
-        </li>
-      ))}
-    </ol>
-  );

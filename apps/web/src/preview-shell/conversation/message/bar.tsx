@@ -19,7 +19,7 @@ import {
   SquareCode,
 } from "lucide-react";
 
-import type { ConversationMessage } from "../..";
+import type { ConversationMessage, ForkPoint } from "../..";
 
 import {
   type ActionId,
@@ -57,8 +57,10 @@ export type MessageBarProps = {
   /** The conversation's messages and the place of this one among them. */
   readonly index: number;
   readonly messages: readonly ConversationMessage[];
-  /** Forks the Session from its newest turn; absent leaves Fork disabled. */
-  readonly onFork?: () => void;
+  /** Opens the person's message for editing at its turn; Edit needs `onFork` too. */
+  readonly onEdit?: (point: ForkPoint) => void;
+  /** Starts a new Session at a turn: Fork and Retry; absent leaves them and Edit disabled. */
+  readonly onFork?: (point: ForkPoint) => void;
   readonly onOpenChange: (open: boolean) => void;
   /** Whether the "More" menu is open: the message opens it on a long press too. */
   readonly open: boolean;
@@ -209,6 +211,7 @@ const ROW =
 export const MessageBar = ({
   index,
   messages,
+  onEdit,
   onFork,
   onOpenChange,
   open,
@@ -218,8 +221,9 @@ export const MessageBar = ({
   const { copy, state } = useCopy();
   const run = (action: MessageAction) => {
     if (action.missing !== undefined) return;
-    if (action.id === "fork") {
-      onFork?.();
+    if (action.point !== undefined) {
+      if (action.id === "edit") onEdit?.(action.point);
+      else onFork?.(action.point);
       return;
     }
     const program = programOf(action.id, messages, index);

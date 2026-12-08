@@ -7,6 +7,7 @@ import {
   capacityText,
   executorsText,
   executorText,
+  executorTone,
   healthRows,
   machineHref,
   machineOf,
@@ -60,12 +61,12 @@ describe("sortMachines", () => {
 
 describe("stateView", () => {
   it("names each state with a status tone", () => {
-    expect(stateView(THIS)).toEqual({ label: "Online", tone: "done" });
+    expect(stateView(THIS)).toEqual({ label: "Online", tone: "ok" });
     expect(stateView(machine("lab"))).toEqual({
       label: "Install failed",
-      tone: "failed",
+      tone: "broken",
     });
-    expect(stateView(machine("old-box")).tone).toBe("muted");
+    expect(stateView(machine("old-box")).tone).toBe("off");
   });
 });
 
@@ -78,14 +79,14 @@ describe("readings", () => {
         meter.tone,
       ]),
     ).toEqual([
-      ["CPU", "42%", "muted"],
+      ["CPU", "42%", "off"],
       ["RAM", "85%", "needs-you"],
-      ["Disk", "38%", "muted"],
+      ["Disk", "38%", "off"],
     ]);
   });
 
   it("caps a load over one per core at a full meter", () => {
-    expect(meterOf(1.7)).toMatchObject({ figure: "100%", tone: "failed" });
+    expect(meterOf(1.7)).toMatchObject({ figure: "100%", tone: "broken" });
     expect(meterOf(Number.NaN).figure).toBe("0%");
   });
 
@@ -98,7 +99,7 @@ describe("readings", () => {
     ]);
     expect(
       usageParts(THIS).map(({ figure, label }) => `${label} ${figure}`),
-    ).toEqual(["CPU 42%", "RAM 85%", "Disk 38%"]);
+    ).toEqual(["CPU 0.42 load/core", "RAM 85%", "Disk 38%"]);
   });
 
   it("dates the reading", () => {
@@ -139,6 +140,27 @@ describe("machine lines", () => {
     ).toBe("Found · sign-in not reported yet");
   });
 
+  it("colours each executor red when it cannot run or is signed out, green signed in, gray unknown", () => {
+    const found = {
+      id: "codex-cli",
+      name: "Codex",
+      state: "available",
+    } as const;
+    expect(
+      [
+        { ...found, signIn: "signed-in" as const },
+        { ...found, signIn: "signed-out" as const },
+        { ...found, signIn: "unknown" as const },
+        found,
+        {
+          ...found,
+          reason: "Not found on this machine",
+          state: "unavailable" as const,
+        },
+      ].map(executorTone),
+    ).toEqual(["ok", "broken", "off", "off", "broken"]);
+  });
+
   it("compares a machine's version with this Node's", () => {
     expect(versionText(BUILD, "0.1.0-canary.70")).toBe(
       "Maia 0.1.0-canary.69, this Node runs 0.1.0-canary.70",
@@ -156,8 +178,7 @@ describe("machine lines", () => {
   });
 
   it("sums the list up without claiming the others are online", () => {
-    expect(summaryText(MACHINES)).toContain("This machine and 2 others");
-    expect(summaryText(MACHINES)).toContain("are not reported yet.");
+    expect(summaryText(MACHINES)).toBe("This machine and 2 others.");
     expect(summaryText([THIS])).toContain("Only this machine");
   });
 });
@@ -170,7 +191,7 @@ describe("sessionView", () => {
     expect(sessionView(running, NOW)).toMatchObject({
       meta: "Claude Code · started 1h ago",
       motion: "run",
-      state: { label: "Running", tone: "muted" },
+      state: { label: "Running", tone: "busy" },
     });
     expect(sessionView(waiting, NOW).state).toEqual({
       label: "Waiting for you",

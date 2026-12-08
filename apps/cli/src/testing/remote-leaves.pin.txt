@@ -1,0 +1,325 @@
+agents create
+agents detect
+agents disable
+agents list
+agents revise
+agents show
+board post
+board read
+board reply
+board show
+board tasks assign
+board tasks cancel
+board tasks claim
+board tasks complete
+board tasks create
+board tasks fail
+board tasks list
+board tasks needs
+board tasks plan
+board tasks release
+board tasks renew
+board tasks reopen
+board tasks show
+connection capacity set
+connection create
+connection detect
+connection disable
+connection enable
+connection github create
+connection github revoke
+connection github show
+connection grant list
+connection grant set
+connection install
+connection list
+connection login complete
+connection login start
+connection models list
+connection pool list
+connection pool set
+connection show
+connection update
+connection update-policy set
+connection usage show
+container create
+container index list
+container list
+container rename
+container show
+context show
+dashboard
+doctor
+events read
+execution catalog show
+execution checkpoint create
+execution checkpoint show
+execution command run
+execution file read
+execution placement create
+execution placement show
+execution relocation apply
+execution relocation plan
+execution relocation reconcile
+execution relocation show
+execution worktree create
+execution worktree import
+execution worktree reconcile
+execution worktree remove apply
+execution worktree remove plan
+execution worktree status
+executors detect
+executors list
+executors show
+goal clear
+goal list
+goal mark
+goal set
+goal show
+goal transition
+goal update
+hold list
+hold place
+hold release
+import scan
+inbox answer
+inbox approve
+inbox deny
+inbox list
+inbox settle
+inbox show
+inbox snooze
+integration apply antigravity
+integration apply claude-code
+integration apply codex
+integration apply grok-cli
+integration apply maia-agent
+integration apply pi
+integration plan antigravity
+integration plan claude-code
+integration plan codex
+integration plan grok-cli
+integration plan maia-agent
+integration plan pi
+integration remove antigravity
+integration remove claude-code
+integration remove codex
+integration remove grok-cli
+integration remove maia-agent
+integration remove pi
+integration status antigravity
+integration status claude-code
+integration status codex
+integration status grok-cli
+integration status maia-agent
+integration status pi
+login
+login gateway
+mcp
+mcp server add
+mcp server list
+mcp server remove
+migrate apply
+migrate plan
+migrate verify
+node monitor
+node pair
+node pair list
+node pair revoke
+node reach disable
+node reach enable
+node reach show
+node status
+node update apply
+node update check
+node update pause
+node update policy set
+node update policy show
+node update resume
+node update rollback
+node update show
+node update status
+port lease acquire
+port lease list
+port lease release
+port lease renew
+pr link
+pr status
+pr unlink
+pr watch
+presentation catalog show
+presentation project-list show
+presentation session-list show
+presentation workspace-directory show
+principal add bot
+principal list
+principal revoke
+project context list
+project context record
+project context show
+project create
+project discover
+project guard set
+project guard show
+project instructions set
+project instructions show
+project knowledge add
+project knowledge list
+project knowledge rm
+project list
+project page archive
+project page create
+project page history read
+project page list
+project page move
+project page patch
+project page restore
+project page show
+project propose
+project register
+project rename
+project show
+provider pool list
+receipt list
+receipt show
+reference resolve
+routine create
+routine disable
+routine import
+routine list
+routine move
+routine pause
+routine resume
+routine run
+routine runs
+routine show
+routine trigger add
+routine trigger disable
+routine trigger list
+routine update
+run create
+run dispatch settle-terminal
+run dispatch show
+run inbox ack
+run inbox check
+run ledger create
+run ledger list
+run ledger task dispatch
+run ledger task list
+run ledger task settle
+run ledger task show
+run list
+run question cancel
+run question open
+run question reply
+run show
+run task list
+run task show
+secret set
+session adopt
+session agent-permission set
+session answer
+session approval answer
+session approval approve
+session approval deny
+session approval list
+session approval show
+session archive
+session attach
+session browser act
+session browser close
+session browser navigate
+session browser open
+session browser screenshot
+session browser snapshot
+session command list
+session command send
+session create
+session defaults show
+session detach
+session diff
+session events list
+session fork
+session git status
+session history read
+session import
+session inbox ack
+session inbox check
+session interaction cancel
+session interaction create
+session interaction list
+session interaction respond
+session interaction show
+session list
+session message send
+session move
+session observe
+session open
+session pause
+session pin
+session placement show
+session reconcile
+session rename
+session resume
+session search
+session set
+session setup apply
+session show
+session spawn
+session spawn-caps set
+session spawn-caps show
+session start
+session stop
+session switch
+session turn cancel
+session turn check
+session turn interrupt
+session turn queue
+session turn queue cancel
+session turn queue edit
+session turn queue list
+session turn queue promote
+session turn read
+session turn send
+session turn show
+session turn steer
+session turn wait
+session unarchive
+session usage-limit set
+session wait
+setup
+source-control status
+status
+terminal close
+terminal controller acquire
+terminal controller release
+terminal controller request create
+terminal controller request show
+terminal create
+terminal events list
+terminal input write
+terminal list
+terminal read
+terminal resize
+terminal show
+terminal signal
+webhooks add
+webhooks deliveries
+webhooks list
+webhooks redeliver
+webhooks remove
+webhooks test
+workspace branches list
+workspace code-host access show
+workspace code-host issues list
+workspace code-host pull-requests list
+workspace code-host show
+workspace context show
+workspace execution clear
+workspace execution set
+workspace execution show
+workspace list
+workspace membership attach
+workspace repository attach
+workspace select
+workspace show

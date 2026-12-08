@@ -18,6 +18,8 @@ import {
   goalClearParametersSchema as clear,
   goalClearResultSchema as clearResult,
   goalDriftChangedSchema as driftChanged,
+  goalListParametersSchema as list,
+  goalListResultSchema as listResult,
   goalMarkParametersSchema as mark,
   goalMarkResultSchema as markResult,
   goalSetParametersSchema as set,
@@ -30,7 +32,9 @@ import {
   goalUpdateResultSchema as updateResult,
   MAX_GOAL_BUDGET_TURNS,
   MAX_GOAL_DOD_LINES,
+  MAX_GOAL_HISTORY,
   MAX_GOAL_LINE_BYTES,
+  MAX_GOAL_LIST,
   MAX_GOAL_TEXT_BYTES,
   MAX_PAUSE_TURNS,
   SESSION_GOAL_TARGET_TYPE,
@@ -54,6 +58,7 @@ const goal = {
   setAt: AT,
   state: "active",
   text: "Ship the goal slice.",
+  version: 1,
 } as const;
 const receiptOf = (
   method: string,
@@ -247,8 +252,19 @@ describe("goal.set", () => {
 });
 
 describe("goal.show", () => {
-  it("names one Session and nothing wider", () => {
+  it("names one Session and nothing wider, with up to 16 versions of history", () => {
     expect(show.safeParse({ sessionId: "session_1" }).success).toBe(true);
+    expect(MAX_GOAL_HISTORY).toBe(16);
+    [1, MAX_GOAL_HISTORY].forEach((history) => {
+      expect(show.safeParse({ history, sessionId: "session_1" }).success).toBe(
+        true,
+      );
+    });
+    [0, MAX_GOAL_HISTORY + 1, 1.5].forEach((history) => {
+      expect(show.safeParse({ history, sessionId: "session_1" }).success).toBe(
+        false,
+      );
+    });
     expect(show.safeParse({}).success).toBe(false);
     expect(show.safeParse({ sessionId: "" }).success).toBe(false);
     expect(show.safeParse({ all: true, sessionId: "session_1" }).success).toBe(
@@ -267,6 +283,26 @@ describe("goal.show", () => {
     expect(
       showResult.safeParse({ ...base, goal: NONE, revision: NONE }).success,
     ).toBe(true);
+    const version = {
+      digest: DIGEST,
+      dod: [{ run: "pnpm test", text: "Tests pass." }],
+      setAt: AT,
+      setBy: "actor_session_parent",
+      text: goal.text,
+      version: 1,
+    };
+    expect(
+      showResult.safeParse({ ...base, goal, history: [version], revision: "1" })
+        .success,
+    ).toBe(true);
+    [
+      Array.from({ length: MAX_GOAL_HISTORY + 1 }, () => version),
+      [{ ...version, version: 0 }],
+    ].forEach((history) => {
+      expect(
+        showResult.safeParse({ ...base, goal, history, revision: "1" }).success,
+      ).toBe(false);
+    });
   });
 
   it("refuses a result whose goal is another Session's or at another revision", () => {
@@ -284,6 +320,70 @@ describe("goal.show", () => {
   });
 });
 
+describe("goal.list", () => {
+  const item = {
+    budget: NONE,
+    dod: { done: 1, total: 3 },
+    revision: "2",
+    sessionId: "session_1",
+    setAt: AT,
+    state: "active",
+    text: "Ship the goal slice.",
+    version: 1,
+  };
+
+  it("names one Project with an optional state and a bounded limit, and nothing wider", () => {
+    expect(list.safeParse({ projectId: "project_1" }).success).toBe(true);
+    expect(
+      list.safeParse({
+        limit: MAX_GOAL_LIST,
+        projectId: "project_1",
+        state: "done",
+      }).success,
+    ).toBe(true);
+    [
+      {},
+      { projectId: "" },
+      { limit: MAX_GOAL_LIST + 1, projectId: "project_1" },
+      { projectId: "project_1", state: "unknown" },
+      { projectId: "project_1", sessionId: "session_1" },
+    ].forEach((candidate) => {
+      expect(list.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("lists each goal with the start of its text and its definition-of-done counts", () => {
+    const listed = {
+      items: [item],
+      method: "goal.list",
+      projectId: "project_1",
+    };
+    expect(listResult.parse(listed)).toEqual(listed);
+    expect(
+      localNodeSuccessResultSchema.safeParse(listed).success &&
+        localNodeRequestPayloadSchema.safeParse({
+          method: "goal.list",
+          parameters: { projectId: "project_1" },
+        }).success,
+    ).toBe(true);
+    [
+      { ...item, text: "x".repeat(201) },
+      { ...item, dod: { done: -1, total: 3 } },
+      { ...item, goal: "Ship." },
+    ].forEach((candidate) => {
+      expect(
+        listResult.safeParse({ ...listed, items: [candidate] }).success,
+      ).toBe(false);
+    });
+    expect(
+      listResult.safeParse({
+        ...listed,
+        items: Array.from({ length: MAX_GOAL_LIST + 1 }, () => item),
+      }).success,
+    ).toBe(false);
+  });
+});
+
 describe("goal.update", () => {
   const parameters = {
     commandId: "command_1",
@@ -292,9 +392,17 @@ describe("goal.update", () => {
     text: "Ship the goal slice, then the CLI.",
   };
 
-  it("replaces the text at an exact revision", () => {
-    expect(update.safeParse(parameters).success).toBe(true);
+  it("makes a new version from a new text, a new definition of done or both, at an exact revision", () => {
+    const { text: _text, ...withoutText } = parameters;
+    const dod = [{ run: "pnpm test", text: "Tests pass." }];
+    [parameters, { ...withoutText, dod }, { ...parameters, dod }].forEach(
+      (candidate) => {
+        expect(update.safeParse(candidate).success).toBe(true);
+      },
+    );
     [
+      withoutText,
+      { ...withoutText, dod: [] },
       { ...parameters, expectedRevision: undefined },
       { ...parameters, expectedRevision: "0" },
       { ...parameters, expectedRevision: "01" },
@@ -302,7 +410,6 @@ describe("goal.update", () => {
       { ...parameters, expectedRevision: "latest" },
       { ...parameters, expectedRevision: 1 },
       { ...parameters, commandId: undefined },
-      { ...parameters, text: undefined },
       { ...parameters, force: true },
     ].forEach((candidate) => {
       expect(update.safeParse(candidate).success).toBe(false);
@@ -642,6 +749,7 @@ describe("goal in the Node API", () => {
         .toSorted(),
     ).toEqual([
       "goal.clear",
+      "goal.list",
       "goal.mark",
       "goal.set",
       "goal.show",
@@ -777,12 +885,18 @@ describe("a definition of done, state and budget", () => {
   it("sets 1 to 32 lines and a budget in turns", () => {
     expect(MAX_GOAL_DOD_LINES).toBe(32);
     [
-      { ...parameters, dod: ["Tests pass."] },
+      { ...parameters, dod: [{ text: "Tests pass." }] },
       {
         ...parameters,
-        dod: Array.from({ length: MAX_GOAL_DOD_LINES }, () => "A line."),
+        dod: [{ run: "pnpm --filter @maiaos/node test", text: "Tests pass." }],
       },
-      { ...parameters, dod: ["x".repeat(MAX_GOAL_LINE_BYTES)] },
+      {
+        ...parameters,
+        dod: Array.from({ length: MAX_GOAL_DOD_LINES }, () => ({
+          text: "A line.",
+        })),
+      },
+      { ...parameters, dod: [{ text: "x".repeat(MAX_GOAL_LINE_BYTES) }] },
       { ...parameters, budget: { limit: 1, unit: "turns" } },
       {
         ...parameters,
@@ -795,11 +909,16 @@ describe("a definition of done, state and budget", () => {
       { ...parameters, dod: [] },
       {
         ...parameters,
-        dod: Array.from({ length: MAX_GOAL_DOD_LINES + 1 }, () => "A line."),
+        dod: Array.from({ length: MAX_GOAL_DOD_LINES + 1 }, () => ({
+          text: "A line.",
+        })),
       },
-      { ...parameters, dod: ["x".repeat(MAX_GOAL_LINE_BYTES + 1)] },
-      { ...parameters, dod: [" "] },
-      { ...parameters, dod: ["one\ntwo"] },
+      { ...parameters, dod: [{ text: "x".repeat(MAX_GOAL_LINE_BYTES + 1) }] },
+      { ...parameters, dod: [{ text: " " }] },
+      { ...parameters, dod: [{ text: "one\ntwo" }] },
+      { ...parameters, dod: ["Tests pass."] },
+      { ...parameters, dod: [{ run: "pnpm test" }] },
+      { ...parameters, dod: [{ run: "pnpm test\ntrue", text: "Tests." }] },
       { ...parameters, budget: { limit: 0, unit: "turns" } },
       {
         ...parameters,

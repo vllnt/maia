@@ -52,3 +52,31 @@ export class MaiaClientError extends Error {
     );
   }
 }
+
+const MAX_ISSUE_LENGTH = 512;
+
+/**
+ * The `invalid_request` of a request its protocol schema refused, naming the
+ * rule it broke. The schemas never report input, so the text names fields
+ * and rules, never values.
+ *
+ * @example
+ * invalidRequestError("The Maia request", schemaError).message;
+ * // "The Maia request failed runtime validation: Expected …"
+ */
+export const invalidRequestError = (
+  subject: string,
+  cause: unknown,
+): MaiaClientError => {
+  const issue =
+    cause instanceof Error ? cause.message.replaceAll(/\s+/gu, " ").trim() : "";
+  const bounded =
+    issue.length > MAX_ISSUE_LENGTH
+      ? `${issue.slice(0, MAX_ISSUE_LENGTH)}…`
+      : issue;
+  return new MaiaClientError(
+    "invalid_request",
+    `${subject} failed runtime validation${bounded === "" ? "" : `: ${bounded}`}.`,
+    { cause },
+  );
+};

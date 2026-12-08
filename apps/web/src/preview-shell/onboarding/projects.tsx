@@ -2,10 +2,10 @@ import { useId, useState } from "react";
 
 import { cn, Input } from "@vllnt/ui";
 
+import { FoundRepositories } from "../new-project";
 import {
   ActionButton,
   Block,
-  Chip,
   INPUT,
   Item,
   ItemList,
@@ -16,6 +16,7 @@ import {
   ROW_TEXT,
   SECONDARY,
 } from "../settings";
+import { StatusChip } from "../settings";
 
 import type {
   Loadable,
@@ -32,6 +33,8 @@ const nameOfPath = (path: string) =>
   path.split("/").findLast((part) => part !== "") ?? "";
 
 export type ProjectsStepProps = {
+  /** Reads the Node again once the person adds found repositories. */
+  readonly onFound?: () => void;
   readonly onRegister: (input: {
     readonly name: string;
     readonly path: string;
@@ -139,7 +142,7 @@ const ProjectItem = ({ project }: { readonly project: ProjectRow }) => (
       </p>
     </div>
     {project.pending === true ? (
-      <Chip tone="needs-you">Registering</Chip>
+      <StatusChip tone="needs-you">Registering</StatusChip>
     ) : null}
   </Item>
 );
@@ -181,10 +184,12 @@ const Suggestions = ({
 );
 
 /**
- * Projects: the Node's Projects, the repositories the found sessions worked
- * in that no Project holds, and a path to register any other repository.
+ * Projects: the Node's Projects, the Git repositories the Node found on its
+ * machine, the repositories the found sessions worked in that no Project
+ * holds, and a path to register any other repository.
  */
 export const ProjectsStep = ({
+  onFound,
   onRegister,
   register,
   view,
@@ -210,6 +215,7 @@ export const ProjectsStep = ({
           </ItemList>
         )}
       </Block>
+      <FoundRepositories onAdded={() => onFound?.()} />
       {suggestions.length === 0 ? null : (
         <Suggestions
           onRegister={onRegister}

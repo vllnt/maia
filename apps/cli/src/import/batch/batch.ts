@@ -8,7 +8,7 @@ import {
   type SessionAdoptPreviewResult,
   VENDOR_EXECUTOR_IDS,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
@@ -320,7 +320,7 @@ const confirmEntry = (
   entry: PlannedEntry,
   stopped: boolean,
   confirmAdopt: ConfirmAdopt,
-): Effect.Effect<ImportedEntry, never, Crypto.Crypto> => {
+): Effect.Effect<ImportedEntry, never, SecureRandom.SecureRandom> => {
   if (entry.outcome !== "adopt") return Effect.succeed(carried(entry));
   if (stopped)
     return Effect.succeed({

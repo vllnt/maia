@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
-import { access, chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { lstatSync } from "node:fs";
+import {
+  access,
+  chmod,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -245,6 +253,16 @@ describeDarwinArm64("Darwin H2 process-resource source candidate", () => {
   });
 });
 
+/** A regular file root owns, standing in for `/usr/bin/bwrap`; a host without one skips that case. */
+const rootOwnedFile = ["/usr/bin/true", "/bin/true"].find((path) => {
+  try {
+    const metadata = lstatSync(path);
+    return metadata.isFile() && metadata.uid === 0;
+  } catch {
+    return false;
+  }
+});
+
 const TOOL_BODY = (name: string): string => `#!/bin/sh\n# ${name}\n`;
 
 /** A tool file the vouch policy accepts at 0700 and refuses once others can write it. */
@@ -311,6 +329,63 @@ describe("system tools of the POSIX source candidate", () => {
       expect(without.map(({ adapter }) => adapter)).toEqual(["git"]);
     });
   });
+
+  it.skipIf(rootOwnedFile === undefined)(
+    "vouches a root-owned bubblewrap for Project commands alone",
+    async () => {
+      await withToolRoot(async (root) => {
+        const git = await writeTool(root, "git");
+        const bwrap = {
+          adapterVersion: "bubblewrap-test-v1",
+          path: rootOwnedFile ?? "",
+        };
+
+        const targets = await Effect.runPromise(
+          inspectSystemTargets({ bwrap, git }),
+        );
+
+        expect(
+          targets.map(({ adapter, ownerKinds }) => [adapter, ownerKinds]),
+        ).toEqual([
+          ["git", ["git-inspection"]],
+          ["bubblewrap", ["execution-command"]],
+        ]);
+        expect(targets[1]).toMatchObject({
+          executablePath: rootOwnedFile,
+          sandboxPolicyRevision: "bubblewrap-contained-script-v1",
+        });
+      });
+    },
+  );
+
+  it.skipIf(process.getuid?.() === 0)(
+    "starts without a bubblewrap that is absent, a link, or not root's",
+    async () => {
+      await withToolRoot(async (root) => {
+        const git = await writeTool(root, "git");
+        const own = await writeTool(root, "bwrap");
+        const link = join(root, "linked-bwrap");
+        await symlink(rootOwnedFile ?? "/usr/bin/true", link);
+        const variants = [
+          { adapterVersion: "absent-v1", path: join(root, "gone") },
+          { adapterVersion: "link-v1", path: link },
+          own,
+        ];
+
+        const adapters = await Promise.all(
+          variants.map((bwrap) =>
+            Effect.runPromise(
+              inspectSystemTargets({ bwrap, git }).pipe(
+                Effect.map((targets) => targets.map(({ adapter }) => adapter)),
+              ),
+            ),
+          ),
+        );
+
+        expect(adapters).toEqual([["git"], ["git"], ["git"]]);
+      });
+    },
+  );
 
   it("vouches each listed login shell the host has for a person's Terminal", async () => {
     await withToolRoot(async (root) => {

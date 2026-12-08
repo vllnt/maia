@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { trailerValues } from "./commit-message.mjs";
+import { descriptionTrailerValues, trailerValues } from "./commit-message.mjs";
 
 const log = [
   [
@@ -111,4 +111,22 @@ void test("a wrapped paragraph of prose still holds no trailer", () => {
     "The budget was discussed at length in the review, and the outcome is in the line\nGrowth-Accepted: which reads as prose here.",
   );
   assert.deepEqual(trailerValues(prose, "Growth-Accepted"), []);
+});
+
+void test("reads a description's trailers from its last paragraph alone, as GitHub stores it", () => {
+  assert.deepEqual(
+    descriptionTrailerValues(
+      "Text.\r\n\r\nGrowth-Accepted: too early\r\n\r\n\t \r\nGrowth-Accepted: kept\r\n  wrapped\r\n\r\n",
+      "growth-accepted",
+    ),
+    ["kept wrapped"],
+  );
+  assert.deepEqual(
+    descriptionTrailerValues(
+      "Growth-Accepted: a\n\nProse last.",
+      "Growth-Accepted",
+    ),
+    [],
+  );
+  assert.deepEqual(descriptionTrailerValues("", "Growth-Accepted"), []);
 });

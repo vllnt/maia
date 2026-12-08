@@ -1,0 +1,75 @@
+---
+title: Find the repositories on a machine
+description: List the Git repositories in the code folders of a Node's machine that are no Project yet, see what Maia reads to find them, and register the ones you pick.
+---
+
+Maia can look for the Git repositories you already have, so you do not type each path. `maia project discover` asks the Node to look in the code folders of its machine and lists the repositories that are no Project yet, the latest activity first. It is a read: it changes nothing and keeps nothing. Discovery is a source candidate: built and tested, but not release-qualified.
+
+```sh
+maia project discover
+maia project discover "$HOME/work"
+maia --json project discover
+```
+
+To add one, register it: `maia project register <path>`.
+
+## In the app
+
+The app shows the same list in three places: the **New Project** sheet (press **+** beside Projects in the sidebar), the Projects step of the onboarding, and **Settings → Workspace** under its Projects. Each names the machine it looked on. Type in **Search** to narrow it by name, path or remote, tick the repositories you want, and read the line beside the button: it says what one press adds. **Add** then registers each one as its own Project, with its own receipt. If the Node refuses one (its folder is gone, say), the others still go in and the refusal says why. The list reads the Node again afterwards, so an added repository leaves it.
+
+The list shows nothing when the Node found nothing new, or when the Node is older than this read.
+
+## From GitHub
+
+The **New Project** sheet also searches the GitHub repositories the Node's machine can reach through the `gh` CLI, signed in as the user the Node runs as. With an empty search it lists your own repositories, the ones you work on and your organizations', the latest push first. As you type it lists the ones whose name holds the text: your own first, then GitHub's search. Type `owner/` and part of a name to look under one owner. The sheet asks once you pause typing, and keeps each answer while it stays open, so going back to a search shows it at once.
+
+A repository whose checkout the Node found on its machine (a folder whose `origin` is that repository) shows the folder and an **Add** button: one press adds that folder as a Project. Every other repository says **Not on this machine**: clone it, and it shows up here.
+
+When `gh` is not installed, is signed out, or the Node may not run it (host authority is off), the section says so in one line and links to **Settings → Code → Source control & issues**, which names the fix.
+
+From the command line, `maia project propose` lists both: the folders on the machine and the GitHub repositories, each with the folder of its checkout when there is one.
+
+```sh
+maia project propose
+maia project propose --query maia
+maia --json project propose --query example-org/
+```
+
+The Node reads GitHub through one `gh api graphql` request per search, bounded to 4 seconds, and never reads `gh`'s token. The GitHub list is a source candidate, like the discovery.
+
+## Where Maia looks
+
+The Node looks under the home folder of the user it runs as, in these folders when they exist:
+
+- `$HOME/Github`
+- `$HOME/Projects`
+- `$HOME/code`
+- `$HOME/src`
+- `$HOME/Developer`
+
+Name more folders after the command, up to eight. Each must be an absolute path inside the same home folder, on the home folder's disk, and under no folder whose name starts with a dot; the Node refuses any other, such as `$HOME/.config` or a mounted disk. The answer lists every folder with what happened to it: `scanned`, `partial` when a bound stopped it, `missing` or `refused`.
+
+The discovery runs on the Node you reach. With `--node <name>`, it looks on that Node's machine, never on yours.
+
+A paired client reaches it with an operator credential only. A reader credential, a bot's included, is refused (`role_denied`): it may read the Node's records, not the folders on its disk.
+
+## What Maia reads
+
+- Folder names, down to four levels below each folder.
+- In a folder with a `.git` folder: `.git/HEAD`, `.git/config` (for the `origin` remote) and `.git/refs/remotes/origin/HEAD`, plus when `.git/logs/HEAD` last changed. Maia reads no file of the working tree and runs no Git command.
+
+From those it answers each repository's folder name and path, its default branch, when its `HEAD` last moved, and the host and path of its `origin` remote. A user name, password or token in the remote's URL never leaves the Node.
+
+## What Maia skips
+
+- Folders that start with a dot (caches and tool state), `node_modules`, `vendor`, `Library` and `Applications`.
+- Links: Maia never follows one, so the search stays inside the folder you named. Cloud-synced folders on macOS live under `Library` or are links to it, so Maia skips them.
+- Another disk mounted inside a folder, and folders another user owns.
+- The inside of a repository: a repository nested in another is not listed.
+- A linked worktree, whose `.git` is a file: it belongs to the repository it came from.
+
+## Bounds
+
+One discovery stops after 3 seconds, 20,000 folders or 500 repositories, whichever comes first, and reads the first 1,000 entries of a folder, by name. The answer then says `limited`, and the human output says a bound stopped the search; name a narrower folder to look further.
+
+The paths stay on the Node's machine and in the answer you asked for: the Node stores no result, and no other Node or service receives one.

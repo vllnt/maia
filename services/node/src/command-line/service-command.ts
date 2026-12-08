@@ -7,6 +7,11 @@ import { Config, Effect, type FileSystem, Layer, Option } from "effect";
 
 import { homeOf, layoutOf } from "../release/index.js";
 import {
+  LOCAL_HOST,
+  type RemoteCommand,
+  remoteCommandFor,
+} from "../remote/command/index.js";
+import {
   type NodeRuntimeError,
   toProtocolError,
 } from "../runtime/errors/index.js";
@@ -28,6 +33,10 @@ import {
 
 import { INVALID_PROFILE_MESSAGE, isProfileName } from "./profile-name.js";
 import { currentActor } from "./release-command.js";
+import {
+  type MachineServiceStart,
+  startMachineService,
+} from "./service-start.js";
 
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/u;
 const EXIT_SOFTWARE = 70;
@@ -37,22 +46,31 @@ const TWO_PHASE = "[--dry-run | --confirm-digest <digest> | --yes]";
 
 export const SERVICE_USAGE = [
   "maia-node service show [--profile <name>] [--json]",
-  `maia-node service install [--profile <name>] ${TWO_PHASE} [--json]`,
+  "maia-node service start [--profile <name>] [--json]",
+  `maia-node service install [--profile <name>] [--updater] ${TWO_PHASE} [--json]`,
   `maia-node service remove [--profile <name>] ${TWO_PHASE} [--json]`,
 ] as const;
 
 const USAGE = `Use one of: ${SERVICE_USAGE.map((line) => `'${line}'`).join(", ")}.`;
 
 export type ServiceCommandLine = {
-  readonly command: "install" | "remove" | "show";
+  readonly command: "install" | "remove" | "show" | "start";
   readonly confirmation: ServiceConfirmation;
   readonly json: boolean;
   readonly profile: string;
+  /** `install --updater`: also write the profile's updater agent. */
+  readonly updater?: true;
 };
 
-export type ServiceServices = FileSystem.FileSystem | ServiceManager;
+export type ServiceServices =
+  FileSystem.FileSystem | RemoteCommand | ServiceManager;
 
 export type NodeServiceResult =
+  | (MachineServiceStart & {
+      readonly command: "service.start";
+      readonly profile: string;
+      readonly schema: typeof SERVICE_SCHEMA;
+    })
   | (ServiceResult & {
       readonly command: "service.install" | "service.remove";
       readonly schema: typeof SERVICE_SCHEMA;
@@ -67,7 +85,7 @@ type Options = {
   readonly values: Readonly<Record<string, string>>;
 };
 
-const FLAGS = new Set(["--dry-run", "--json", "--yes"]);
+const FLAGS = new Set(["--dry-run", "--json", "--updater", "--yes"]);
 const VALUES = new Set(["--confirm-digest", "--profile"]);
 
 const parseOptions = (
@@ -107,7 +125,7 @@ const confirmationOf = (
     flags.includes("--yes"),
     digest !== undefined,
   ].filter(Boolean).length;
-  if (given > (command === "show" ? 0 : 1)) return USAGE;
+  if (given > (command === "show" || command === "start" ? 0 : 1)) return USAGE;
   if (digest === undefined) {
     return { kind: flags.includes("--yes") ? "yes" : "none" };
   }
@@ -116,28 +134,53 @@ const confirmationOf = (
     : "Option '--confirm-digest' takes the 64-character digest a preview printed.";
 };
 
-/** Reads `service show|install|remove` and its options, or says what is wrong. */
+const COMMANDS: ReadonlySet<string> = new Set([
+  "install",
+  "remove",
+  "show",
+  "start",
+]);
+
+const isCommand = (
+  word: string | undefined,
+): word is ServiceCommandLine["command"] =>
+  word !== undefined && COMMANDS.has(word);
+
+/** Reads `service show|start|install|remove` and its options, or says what is wrong. */
 export const parseServiceCommandLine = (
   arguments_: readonly string[],
 ): ServiceCommandLine | string => {
   const [, command, ...rest] = arguments_;
-  if (command !== "install" && command !== "remove" && command !== "show") {
-    return USAGE;
-  }
+  if (!isCommand(command)) return USAGE;
   const options = parseOptions(rest, { flags: [], values: {} });
   if (typeof options === "string") return options;
   const confirmation = confirmationOf(options, command);
   if (typeof confirmation === "string") return confirmation;
   const profile = options.values["--profile"] ?? "default";
+  const updater = options.flags.includes("--updater");
+  if (updater && command !== "install") {
+    return "Option '--updater' belongs to 'service install' alone.";
+  }
   return isProfileName(profile)
     ? {
         command,
         confirmation,
         json: options.flags.includes("--json"),
         profile,
+        ...(updater ? { updater } : {}),
       }
     : INVALID_PROFILE_MESSAGE;
 };
+
+const runStart = (request: ServiceHost & { readonly profile: string }) =>
+  startMachineService(request).pipe(
+    Effect.map((start): NodeServiceResult => ({
+      ...start,
+      command: "service.start",
+      profile: request.profile,
+      schema: SERVICE_SCHEMA,
+    })),
+  );
 
 /** Runs one parsed service command on the machine `host` describes. */
 export const runServiceCommand = (
@@ -145,6 +188,7 @@ export const runServiceCommand = (
   host: ServiceHost,
 ): Effect.Effect<NodeServiceResult, ServiceError, ServiceServices> => {
   const request = { ...host, ...command };
+  if (command.command === "start") return runStart(request);
   if (command.command === "show") {
     return showService(request).pipe(
       Effect.map((status) => ({
@@ -167,14 +211,17 @@ export const runServiceCommand = (
   );
 };
 
-/** The real files and service manager. */
-export const serviceServicesLayer: Layer.Layer<ServiceServices> = Layer.merge(
-  NodeFileSystem.layer,
-  serviceManagerLayer.pipe(
-    Layer.provide(NodeChildProcessSpawner.layer),
-    Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
-  ),
+const spawnerLayer = NodeChildProcessSpawner.layer.pipe(
+  Layer.provide(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
 );
+
+/** The real files and service managers: launchd's, and this machine's systemd user manager. */
+export const serviceServicesLayer: Layer.Layer<ServiceServices> =
+  Layer.mergeAll(
+    NodeFileSystem.layer,
+    serviceManagerLayer.pipe(Layer.provide(spawnerLayer)),
+    remoteCommandFor(LOCAL_HOST).pipe(Layer.provide(spawnerLayer)),
+  );
 
 /** This machine: its platform, the signed-in user and the Maia home. */
 const currentHost = (
@@ -224,6 +271,9 @@ const formatPlan = (plan: ServicePlan): string =>
     row("definition", plan.definitionPath),
     row("executable", plan.executable),
     row("log", plan.logPath),
+    ...(plan.actions.some((action) => action.endsWith("Updater"))
+      ? [row("updater", plan.updaterDefinitionPath)]
+      : []),
     ...formatPins(plan),
     row("actions", plan.actions.join(", ")),
     row("digest", plan.digest),
@@ -283,11 +333,23 @@ const formatStatus = (status: ServiceStatus): string =>
     ),
   ].join("");
 
+const formatStart = (
+  result: Extract<NodeServiceResult, { command: "service.start" }>,
+): string => {
+  if (!result.installed)
+    return `No background service of profile ${result.profile} is installed; nothing was started.\n`;
+  return result.started
+    ? `Asked ${result.manager} to start the background service of profile ${result.profile} (${result.label}).\n`
+    : `The background service of profile ${result.profile} (${result.label}) already runs; nothing was started.\n`;
+};
+
 /** The text a person reads for a service command's result. */
-export const formatService = (result: NodeServiceResult): string =>
-  result.command === "service.show"
+export const formatService = (result: NodeServiceResult): string => {
+  if (result.command === "service.start") return formatStart(result);
+  return result.command === "service.show"
     ? formatStatus(result)
     : formatChange(result);
+};
 
 type Io = {
   readonly stderr: (text: string) => void;

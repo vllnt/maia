@@ -14,7 +14,7 @@ import {
   remoteNodeRemoveConfirmParametersSchema,
 } from "@maiaos/sdk";
 import * as Clock from "effect/Clock";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -36,9 +36,11 @@ import {
   readTwoPhaseMode,
   reportError,
   requestedTwoPhaseMode,
+  requireNoArguments,
   requirePositionals,
   TWO_PHASE_FLAGS,
   type TwoPhaseMode,
+  writeSuccess,
 } from "../command-line/index.js";
 import {
   type CliNodeEffect,
@@ -46,6 +48,12 @@ import {
   commandIdentifier,
 } from "../local-node/index.js";
 
+import {
+  ensureRunning,
+  instanceOf,
+  LifecycleError,
+  type LocalLifecycle,
+} from "./lifecycle.js";
 import { withReachability } from "./reachability.js";
 import { ACTIVE_SESSIONS_QUERY, readingOf, unknownReading } from "./reading.js";
 import {
@@ -74,7 +82,7 @@ class NodeCommandError extends Data.TaggedError("NodeCommandError")<{
 /** The Node's result, or its error as a typed failure. */
 const required = <TValue>(
   effect: CliNodeEffect<TValue>,
-): Effect.Effect<TValue, NodeCommandError, Crypto.Crypto> =>
+): Effect.Effect<TValue, NodeCommandError, SecureRandom.SecureRandom> =>
   Effect.flatMap(effect, (result: CliNodeResult<TValue>) =>
     result.ok
       ? Effect.succeed(result.value)
@@ -245,7 +253,7 @@ const notSettled = () =>
 
 /** Repeats a long-polled request until its answer settles or the deadline passes. */
 const repeatUntil = <TValue>(
-  effect: Effect.Effect<TValue, NodeCommandError, Crypto.Crypto>,
+  effect: Effect.Effect<TValue, NodeCommandError, SecureRandom.SecureRandom>,
   settled: (value: TValue) => boolean,
   deadline: Duration.Input,
 ) =>
@@ -479,39 +487,61 @@ export const runNodeRegister = (
     context,
   );
 
-/** This machine's own reading: its status and its active Sessions, `unknown` when its Node does not answer. */
-const localReading = ({
-  listSessions,
-  readStatus,
-}: Pick<CliDependencies, "listSessions" | "readStatus">) =>
+/** A Node's reading through its own connection: its status and its active Sessions, `unknown` when it does not answer. */
+const readingThrough = (
+  {
+    listSessions,
+    readStatus,
+  }: Pick<CliDependencies, "listSessions" | "readStatus">,
+  silent = "this machine's Node did not answer",
+) =>
   Effect.gen(function* () {
-    const status = yield* readStatus();
+    const status = yield* readStatus(true);
     const sessions = yield* listSessions(ACTIVE_SESSIONS_QUERY);
     return readingOf({
       ...(sessions.ok ? { activeSessions: sessions.value.items.length } : {}),
       now: yield* Clock.currentTimeMillis,
       status,
     });
-  }).pipe(
-    Effect.catch(() =>
-      Effect.succeed(unknownReading("this machine's Node did not answer")),
-    ),
-  );
+  }).pipe(Effect.catch(() => Effect.succeed(unknownReading(silent))));
 
-/** This machine's Node and every registered Node, each read now and at the same time. */
+/** Each Node this client paired with, read over its own credential (N3). */
+const pairedReadings = ({ bindNode, dependencies }: CommandContext) =>
+  Effect.gen(function* () {
+    if (dependencies.listPairedNodes === undefined) return [];
+    const paired = yield* required(dependencies.listPairedNodes());
+    return yield* Effect.forEach(
+      paired,
+      (node) =>
+        Effect.map(
+          bindNode === undefined
+            ? Effect.succeed(unknownReading("no connection in this CLI"))
+            : readingThrough(bindNode(node.name), "the Node did not answer"),
+          (reading) => ({ ...node, reading }),
+        ),
+      { concurrency: 4 },
+    );
+  });
+
+/** This machine's Node, every registered Node and every paired Node, each read now and at the same time. */
 const observeFleet = (context: CommandContext, includeRemoved: boolean) =>
   Effect.gen(function* () {
     const listed = yield* required(
       operation(context.dependencies.listRemoteNodes)({ includeRemoved }),
     );
-    const [nodes, reading] = yield* Effect.all(
+    const [nodes, reading, paired] = yield* Effect.all(
       [
         withReachability(listed.nodes, context.dependencies.sshLayer),
-        localReading(context.dependencies),
+        readingThrough(context.dependencies),
+        pairedReadings(context),
       ],
-      { concurrency: 2 },
+      { concurrency: 3 },
     );
-    return { local: { name: LOCAL_NODE, reading, ...listed.local }, nodes };
+    return {
+      local: { name: LOCAL_NODE, reading, ...listed.local },
+      nodes,
+      paired,
+    };
   });
 
 /** `maia node list`: this machine's Node and the remote Nodes it registered, each with what this CLI observed now (D-228, N1). */
@@ -531,7 +561,7 @@ export const runNodeList = (
       write(
         context,
         { command: "node.remote.list", result },
-        listText(result.nodes, result.local),
+        listText(result.nodes, result.local, result.paired),
       );
       return 0;
     }),
@@ -668,7 +698,8 @@ export const runNodeRemove = (
   );
 
 const failure = (error: unknown): ProtocolError => {
-  if (error instanceof NodeCommandError) return error.error;
+  if (error instanceof NodeCommandError || error instanceof LifecycleError)
+    return error.error;
   const usage = error instanceof CliArgumentError;
   return {
     code: usage ? "invalid_argument" : "internal_error",
@@ -679,11 +710,63 @@ const failure = (error: unknown): ProtocolError => {
 
 /** A node leaf: it reports its failures and never throws them. */
 const guarded = (
-  program: Effect.Effect<number, unknown, Crypto.Crypto>,
+  program: Effect.Effect<number, unknown, SecureRandom.SecureRandom>,
   context: CommandContext,
 ): CommandEffect =>
   Effect.suspend(() => program).pipe(
     Effect.catch((error: unknown) =>
       Effect.sync(() => reportError(failure(error), context)),
     ),
+  );
+
+/**
+ * This machine's Node as `node start` drives it. A CLI composed without its
+ * launcher is a wiring fault, never the caller's usage, so it reports an
+ * internal error.
+ */
+const lifecycleOf = (
+  context: CommandContext,
+): Effect.Effect<LocalLifecycle, NodeCommandError> => {
+  const { readStatus, startLocalNode } = context.dependencies;
+  return startLocalNode === undefined
+    ? Effect.fail(
+        new NodeCommandError({
+          error: {
+            code: "internal_error",
+            message: "This CLI was composed without its Node launcher.",
+            retryable: false,
+          },
+        }),
+      )
+    : Effect.succeed({
+        ...(context.profile === undefined ? {} : { profile: context.profile }),
+        readStatus,
+        startLocalNode,
+        version: context.version,
+      });
+};
+
+/**
+ * `maia node start`: a running Node stays unchanged and the command says so;
+ * otherwise it launches `maia-node` in the background and waits until the
+ * Node answers ready.
+ */
+export const runNodeStart = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  guarded(
+    Effect.gen(function* () {
+      requireNoArguments(tokens, "Start");
+      const lifecycle = yield* lifecycleOf(context);
+      const { launched, status } = yield* ensureRunning(lifecycle);
+      const result = { ...instanceOf(status), started: launched };
+      writeSuccess({ command: "node.start", result }, context, () =>
+        launched
+          ? `Started the Node of profile ${status.profile} (instance ${status.instanceId}).\n`
+          : `The Node of profile ${status.profile} is already running (instance ${status.instanceId}); nothing changed.\n`,
+      );
+      return 0;
+    }),
+    context,
   );

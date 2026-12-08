@@ -4,6 +4,7 @@ const project = () => import("../index.js");
 const guard = () => import("../../project-guard/index.js");
 const instructions = () => import("../../project-instructions/index.js");
 const knowledge = () => import("../../project-knowledge/index.js");
+const page = () => import("../../project-page/index.js");
 const container = () => import("../../container/index.js");
 
 /** Projects, their Workspaces and containers. */
@@ -13,10 +14,15 @@ export const PROJECT_TREE: TreeFragment = {
     ["project guard", "A Project's guards."],
     ["project instructions", "A Project's instructions."],
     ["project knowledge", "A Project's knowledge files."],
+    ["project page", "A Project's pages."],
+    ["project page history", "A page's revisions."],
     ["project context", "A Project's context notes."],
     ["workspace", "Workspaces of a Project."],
     ["workspace branches", "A Workspace's branches."],
     ["workspace code-host", "The code host of a Workspace's repository."],
+    ["workspace code-host access", "Maia's read access."],
+    ["workspace code-host pull-requests", "Pull requests."],
+    ["workspace code-host issues", "Issues."],
     ["workspace context", "The active Workspace context."],
     ["workspace membership", "Repositories attached to a Workspace."],
     ["workspace execution", "A Workspace's execution settings."],
@@ -34,6 +40,26 @@ export const PROJECT_TREE: TreeFragment = {
         example:
           "maia --json project register . --name app --command-id project-1",
         run: [project, "runProjectRegister"],
+      },
+    ],
+    [
+      "project discover [<folder>...]",
+      1,
+      "project.discover",
+      "Find Git repositories on the Node's machine that are no Project yet.",
+      {
+        example: "maia --json project discover",
+        run: [project, "runProjectDiscover"],
+      },
+    ],
+    [
+      "project propose [--query <text>]",
+      1,
+      "source-control.repositories.list",
+      "Propose Projects: folders on the Node's machine and GitHub repositories.",
+      {
+        example: "maia --json project propose --query maia",
+        run: [project, "runProjectPropose"],
       },
     ],
     [
@@ -75,7 +101,7 @@ export const PROJECT_TREE: TreeFragment = {
       { route: "<project-id>", run: [guard, "runProjectGuardShow"] },
     ],
     [
-      "project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--browser-network <public|private>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["project.guard.preview", "project.guard.confirm"],
       "Set a Project's guards after a preview.",
@@ -108,6 +134,62 @@ export const PROJECT_TREE: TreeFragment = {
         route: "--project",
         run: [instructions, "runProjectInstructionsSet"],
       },
+    ],
+    [
+      "project page list --project <project-id> [--state <active|all>]",
+      1,
+      "project.page.list",
+      "List a Project's pages.",
+      { route: "--project", run: [page, "runProjectPageList"] },
+    ],
+    [
+      "project page show --project <project-id> [--page <page-id> | --slug <slug>]",
+      1,
+      "project.page.show",
+      "Show a Project's page, the Home unless another is named.",
+      { route: "--project", run: [page, "runProjectPageShow"] },
+    ],
+    [
+      "project page history read --project <project-id> [--page <page-id>] [--before <revision>] [--limit <1..50>]",
+      1,
+      "project.page.history",
+      "List a page's revisions, newest first.",
+      { route: "--project", run: [page, "runProjectPageHistory"] },
+    ],
+    [
+      "project page create --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.create",
+      "Create a page from a file of its slug, title, purpose and blocks.",
+      { route: "--project", run: [page, "runProjectPageCreate"] },
+    ],
+    [
+      "project page patch --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.patch",
+      "Change a page's blocks from a file of its page id and ops.",
+      { route: "--project", run: [page, "runProjectPagePatch"] },
+    ],
+    [
+      "project page move --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.move",
+      "Put a page before or after another one.",
+      { route: "--project", run: [page, "runProjectPageMove"] },
+    ],
+    [
+      "project page archive --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.archive",
+      "Archive a page at the revision you read.",
+      { route: "--project", run: [page, "runProjectPageArchive"] },
+    ],
+    [
+      "project page restore --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.restore",
+      "Make a page equal to an earlier revision.",
+      { route: "--project", run: [page, "runProjectPageRestore"] },
     ],
     [
       "project knowledge list --project <project-id>",
@@ -203,6 +285,36 @@ export const PROJECT_TREE: TreeFragment = {
       {
         route: "<workspace-id>",
         run: [project, "runWorkspaceCodeHostShow"],
+      },
+    ],
+    [
+      "workspace code-host access show <workspace-id> [--refresh]",
+      1,
+      "workspace.code-host.access.show",
+      "Show whether Maia may read the repository.",
+      {
+        route: "<workspace-id>",
+        run: [project, "runWorkspaceCodeHostAccessShow"],
+      },
+    ],
+    [
+      "workspace code-host pull-requests list --workspace <workspace-id> [--state <open|closed>] [--mine] [--draft <true|false>] [--limit <1..50>] [--after <cursor>] [--refresh]",
+      1,
+      "workspace.code-host.pull-requests.list",
+      "List the repository's pull requests.",
+      {
+        route: "--workspace",
+        run: [project, "runWorkspaceCodeHostPullRequestsList"],
+      },
+    ],
+    [
+      "workspace code-host issues list --workspace <workspace-id> [--state <open|closed>] [--mine] [--limit <1..50>] [--after <cursor>] [--refresh]",
+      1,
+      "workspace.code-host.issues.list",
+      "List the repository's issues.",
+      {
+        route: "--workspace",
+        run: [project, "runWorkspaceCodeHostIssuesList"],
       },
     ],
     [

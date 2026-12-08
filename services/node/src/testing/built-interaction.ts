@@ -44,10 +44,8 @@ export const interactionTestEnvironment = (root: string) =>
     ["USERPROFILE", root],
     ["TMPDIR", root],
     ["MAIA_TEST_MODE", "1"],
-    ["MAIA_CLI_TEST_RUNTIME_ROOT", root],
-    ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
+    ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`, root)),
     ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
-    ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
     ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
   ]);
 const nodeProcess = (root: string) =>
@@ -122,12 +120,21 @@ type CliCall = {
   readonly input?: unknown;
 };
 /** Flags that read their own stdin, so the harness adds no `--input-stdin`. */
-const NAMED_STDIN = ["--api-key-stdin", "--confirm-stdin", "--prompt-stdin"];
+const NAMED_STDIN = [
+  "--api-key-stdin",
+  "--code-stdin",
+  "--confirm-stdin",
+  "--prompt-stdin",
+];
+/** Flags whose stdin is plain text. */
+const TEXT_STDIN = ["--code-stdin", "--prompt-stdin"];
 
-/** A prompt goes in as text; every other input goes in as JSON. */
+/** A prompt or a pairing code goes in as text; every other input goes in as JSON. */
 const stdinBytes = (argv: readonly string[], input: unknown) =>
   Buffer.from(
-    argv.includes("--prompt-stdin") ? String(input) : JSON.stringify(input),
+    TEXT_STDIN.some((flag) => argv.includes(flag))
+      ? String(input)
+      : JSON.stringify(input),
   );
 
 const cliProcess = (root: string, call: CliCall) => {
@@ -230,7 +237,9 @@ const repositoryCommands = [
     "Create disposable fixture",
   ],
 ] as const;
-const gitCommand = (root: string, arguments_: readonly string[]) =>
+
+/** Runs `/usr/bin/git` in the fixture repository, with no hooks or upkeep. */
+export const gitCommand = (root: string, arguments_: readonly string[]) =>
   Effect.gen(function* () {
     const handle = yield* ChildProcess.make(
       "/usr/bin/git",

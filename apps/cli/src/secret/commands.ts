@@ -3,7 +3,7 @@ import {
   secretSetConfirmParametersSchema,
   type SecretSetPreviewResult,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -39,7 +39,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: SecretCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 /** A value in bytes a stdin read allows: the schema's own limit is lower, and it names the field. */
 const VALUE_READ = {
@@ -107,9 +111,18 @@ const invalidPreview = () =>
     "The piped preview is invalid; pipe the output of 'maia --json secret set <name> --dry-run' with the value added as 'secretValue'.",
   );
 
+/** The origin, header, Workspace and Project a preview bound, as the confirmation repeats them. */
+const bindingOf = (preview: object) =>
+  Object.fromEntries(
+    ["header", "origin", "projectId", "workspaceId"].flatMap((key) => {
+      const value: unknown = Reflect.get(preview, key);
+      return value === undefined ? [] : [[key, value]];
+    }),
+  );
+
 /**
- * What a confirmation takes: the preview's name, revision, expiry and digest,
- * the command, and the value. The checked parameters name no field the value
+ * What a confirmation takes: the preview's name, revision, expiry, digest and
+ * binding, the command, and the value. The checked parameters name no field the value
  * could appear in beyond `secretValue`, and a failure names none of its input.
  */
 const confirmation = (
@@ -118,6 +131,7 @@ const confirmation = (
   secretValue: unknown,
 ): Effect.Effect<SecretSetConfirmParameters, CliArgumentError> => {
   const parsed = secretSetConfirmParametersSchema.safeParse({
+    ...bindingOf(preview),
     commandId,
     expectedRevision: Reflect.get(preview, "expectedRevision"),
     expiresAt: Reflect.get(preview, "expiresAt"),
@@ -180,6 +194,13 @@ const confirmTyped =
       return yield* confirm(yield* confirmation(previewed, commandId, value));
     });
 
+/** The preview names the command, so a retry of a set it confirmed replays instead of refusing the name. */
+const previewParameters = (input: ReturnType<typeof readSecretSet>) => ({
+  ...input.binding,
+  ...(input.commandId === undefined ? {} : { commandId: input.commandId }),
+  name: input.name,
+});
+
 /**
  * `maia secret set <name>`: the Node previews the name, then a person types
  * the value at a terminal, or `--yes --value-stdin` previews and confirms with
@@ -207,7 +228,7 @@ export const runSecretSet = (
       confirm: confirmTyped(context, input, confirm),
       context,
       mode,
-      preview: () => preview({ name: input.name }),
+      preview: () => preview(previewParameters(input)),
       prompt: PROMPT,
       writeConfirm: writeResult,
       writePreview: writeResult,

@@ -3,10 +3,11 @@ import type {
   LocalNodeRequestPayload,
   Session,
   SessionResult,
+  SessionRole,
   SessionWaitParameters,
 } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MANAGER_EXISTS_ERROR_CODE } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Clock, Effect, Option } from "effect";
 
 import { AgentDefinitionResolver } from "../../agent/index.js";
 import type {
@@ -21,10 +22,17 @@ import {
   makeNodeRuntimeError,
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { createsWritingSession } from "../../session-guard/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import {
+  carriedBy,
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+} from "../handoff/index.js";
 import {
   hostAuthorityDeniedToSessions,
   type HostAuthoritySetting,
+  hostAuthorityWiderForChildren,
   isHostAuthoritySession,
   requireHostAuthorityEnabled,
   requireHostAuthorityExecutor,
@@ -39,16 +47,22 @@ import {
   requireMintedPreview,
 } from "../preview-proof/index.js";
 import {
+  claimsManagerSlot,
   type CreateSessionWorktree,
   sessionCreateResultFromCommand,
   type SessionDelegation,
   sessionStartResultFromCommand,
+  type SessionToolSelection,
+  successorToolSelection,
 } from "../storage/index.js";
 import {
   sessionCreateRequestDigest,
   sessionLifecycleRequestDigest,
+  sessionPinRequestDigest,
   sessionRenameRequestDigest,
+  sessionSettingsSetRequestDigest,
   sessionStartRequestDigest,
+  sessionUnarchiveRequestDigest,
 } from "../storage/record/index.js";
 import type { SessionWorktreeService } from "../worktree/index.js";
 
@@ -64,14 +78,22 @@ import {
   spawnDelegation,
   spawnDigest,
 } from "./delegate.js";
-import { FORK_HANDOFF_TURN_LIMIT, forkDigest, forkHandoff } from "./fork.js";
-import { showSessionHolding, withSessionHeldTasks } from "./held.js";
+import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
+import {
+  showSessionHolding,
+  showSessionWithWorktree,
+  withSessionHeldTasks,
+} from "./held.js";
 import {
   listSessionsWithAttention,
   observeSessions,
   sessionListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import {
+  type SessionSettingsServices,
+  setSessionSettingsRequest,
+} from "./settings/index.js";
 import { executeSetupRequest } from "./setup/index.js";
 import {
   isSameBinding,
@@ -87,6 +109,7 @@ type SessionRequest = Extract<
     readonly method:
       | "session.archive"
       | "session.create"
+      | "session.defaults.show"
       | "session.diff"
       | "session.events.list"
       | "session.fork.confirm"
@@ -94,9 +117,12 @@ type SessionRequest = Extract<
       | "session.git.status"
       | "session.list"
       | "session.observe"
+      | "session.pin"
       | "session.placement.show"
       | "session.rename"
       | "session.resume"
+      | "session.search"
+      | "session.settings.set"
       | "session.setup.confirm"
       | "session.setup.preview"
       | "session.show"
@@ -106,13 +132,15 @@ type SessionRequest = Extract<
       | "session.stop"
       | "session.switch.confirm"
       | "session.switch.preview"
+      | "session.unarchive"
+      | "session.usage-limit.set"
       | "session.wait";
   }
 >;
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-export type SessionRequestServices = {
+export type SessionRequestServices = SessionSettingsServices & {
   /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
   readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
   readonly database: NodeDatabaseResource;
@@ -123,14 +151,20 @@ export type SessionRequestServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   /** The host check a create passes, as an answer a placement read carries. */
   readonly hostPlacement?: PlacementServices["hostPlacement"];
+  readonly inferResumeParent?: boolean;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
+  readonly queueWake?: SessionActivationServices["queueWake"];
+  /** The authenticated operator's lookup for an opted-in Session read. */
+  readonly readWorktreePath?: SessionWorktreeService["path"];
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;
     readonly stateDirectory?: string;
   };
+  /** The synced Skills a Session launching now gets; absent without a skills sync. */
+  readonly syncedSkills?: SessionActivationServices["syncedSkills"];
   /** Coding Sessions; a Node without it refuses them. */
   readonly worktrees?: SessionWorktreeService;
 };
@@ -297,19 +331,18 @@ const requireUsableExecutor = Effect.fn("Session.requireUsableExecutor")(
 
 /**
  * Refuses a manager create that finds its slot taken before it provisions a
- * checkout. The create transaction repeats the check, so a racing create
- * finds the slot taken there.
+ * checkout, whether it names the orchestrator role or takes it by default.
+ * The create transaction repeats the check, so a racing create finds the
+ * slot taken there.
  */
 const requireFreeManagerSlot = (
   services: SessionRequestServices,
   input: Pick<
     Parameters<NodeDatabaseResource["createSession"]>[0],
-    "parameters" | "parentSessionId"
+    "actorId" | "delegation" | "parameters" | "parentSessionId"
   >,
 ) =>
-  input.parameters.worktree === undefined ||
-  input.parameters.role !== "orchestrator" ||
-  input.parentSessionId !== undefined
+  input.parameters.worktree === undefined || !claimsManagerSlot(input)
     ? Effect.void
     : services.database.checkManagerAdmission({
         ...(input.parameters.labels === undefined
@@ -319,12 +352,8 @@ const requireFreeManagerSlot = (
         workspaceId: input.parameters.workspaceId,
       });
 
-/**
- * When the create transaction loses the manager slot to a racing create, the
- * checkout this attempt provisioned has no Session to own or prune it, so the
- * worktree owner removes it.
- */
-const discardWorktreeOfLostManagerSlot =
+/** Discards an unowned checkout after a refused selection or lost manager slot. */
+const discardRefusedWorktree =
   (
     services: SessionRequestServices,
     worktree: CreateSessionWorktree | undefined,
@@ -334,7 +363,8 @@ const discardWorktreeOfLostManagerSlot =
   ): Effect.Effect<TResult, NodeRuntimeError> =>
     create.pipe(
       Effect.tapError((error) =>
-        error.code === MANAGER_EXISTS_ERROR_CODE &&
+        (error.code === MANAGER_EXISTS_ERROR_CODE ||
+          error.code === "configuration_invalid") &&
         worktree !== undefined &&
         services.worktrees !== undefined
           ? services.worktrees.discard(worktree.workspaceId)
@@ -383,7 +413,7 @@ const requestedWorktree = (
       ).pipe(Effect.map(Option.some));
 };
 
-/** Provisions the checkout, then creates the Session; a lost manager slot discards the checkout. */
+/** Creates the Session in its provisioned checkout. */
 const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
   services: SessionRequestServices,
   input: CreateInput,
@@ -396,7 +426,7 @@ const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
       ...input,
       ...(worktree === undefined ? {} : { worktree }),
     })
-    .pipe(discardWorktreeOfLostManagerSlot(services, worktree));
+    .pipe(discardRefusedWorktree(services, worktree));
 });
 
 /** The Session, created after the coding worktree its caller asks for. */
@@ -444,7 +474,9 @@ type ChildCreation = CreationCommand & {
 
 /**
  * A child's worktree is work its guards may still refuse. Under its parent's
- * lock, a racing duplicate takes the receipt, then the guards decide.
+ * lock, a racing duplicate takes the receipt, then the caps and guards decide
+ * in the order the create transaction checks them. A worker, the narrowest
+ * role, stands in for a child that names none: the transaction picks its role.
  */
 const createChild = Effect.fn("Session.createChild")(function* (
   services: SessionRequestServices,
@@ -453,12 +485,13 @@ const createChild = Effect.fn("Session.createChild")(function* (
 ) {
   const receipted = yield* receiptedCreation(services, request, child);
   if (receipted !== undefined) return receipted;
+  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   yield* services.database.checkChildAdmission({
     parentSessionId: child.parentSessionId,
     role: request.parameters.role ?? "worker",
     workspaceId: request.parameters.workspaceId,
+    writes: createsWritingSession(request.parameters),
   });
-  yield* services.database.checkSessionChildCaps(child.parentSessionId);
   return yield* child.create;
 });
 
@@ -530,11 +563,14 @@ export const createSessionRequest = Effect.fn("Session.create")(function* (
   request: Extract<SessionRequest, { readonly method: "session.create" }>,
   creator: SessionCreator = OPERATOR_CREATOR,
 ) {
+  if (
+    creator.parentSessionId !== undefined &&
+    (request.parameters.hostAuthority === true ||
+      request.parameters.permission !== undefined)
+  )
+    return yield* Effect.fail(hostAuthorityWiderForChildren());
   if (request.parameters.hostAuthority === true) {
-    if (
-      creator.actorId !== LOCAL_USER_ACTOR_ID ||
-      creator.parentSessionId !== undefined
-    )
+    if (creator.actorId !== LOCAL_USER_ACTOR_ID)
       return yield* Effect.fail(hostAuthorityDeniedToSessions());
     yield* requireHostAuthorityEnabled(services.hostAuthority);
   }
@@ -561,16 +597,18 @@ const forkSource = (
   source: Session,
   switching: boolean,
 ) => {
-  const { containment, executor, worktree } = source;
+  const { containment, executor, id, worktree } = source;
   if (executor === undefined || executors === undefined)
     return forkRefused("This node forks a Session that has an executor.");
   if (containment !== undefined)
     return forkRefused(
       "A host-authority Session cannot be forked or switched.",
     );
+  // A switch starts a new Session, and the worktree stays with this one; its
+  // model and effort still change in place, from its next turn (MODEL-3).
   if (switching && worktree !== undefined)
     return forkRefused(
-      "A coding Session cannot be switched: fork it to continue its work in a new worktree.",
+      `A coding Session cannot be switched: change its model or effort from its next turn with 'maia session set ${id} --model <id> --effort <level> --expected-revision <revision>', or fork it to continue its work in a new worktree.`,
     );
   return Effect.succeed({ executor, executors });
 };
@@ -605,27 +643,52 @@ export const forkBinding = Effect.fn("Session.forkBinding")(function* (
   };
 });
 
-/** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from. */
+/**
+ * Refuses a successor this Node would not create or start now, with the
+ * error that step would give: an account of another executor, one without a
+ * free slot, or no room under the Node's limit. A create alone would succeed
+ * and leave a Session that never takes its handoff, so a fork or switch
+ * checks at its preview and again before it creates.
+ */
+const requireSuccessorStart = Effect.fn("Session.requireSuccessorStart")(
+  function* (services: SessionRequestServices, binding: ForkBinding) {
+    const now = yield* Clock.currentTimeMillis;
+    yield* services.database.requireSuccessorStart({
+      executor: binding.executor,
+      recordedAt: new Date(now).toISOString(),
+    });
+  },
+);
+
+/** Where a fork stops: a completed turn and, for a coding Session, the commit its worktree branches from; or a settled turn it reruns. */
 type ForkPoint = {
   readonly checkpoint?: string;
+  readonly rerun?: ForkRerun;
   readonly turnId: string;
 };
 
 /**
- * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin. A fork names its turn and
- * branches a coding Session's new worktree from the checkpoint, in the
- * repository Workspace.
+ * A successor's role and parent wakes, the source's: a worker's successor
+ * names the worker role; an orchestrator's takes the role by the Node's
+ * default (D-480), so it claims no manager slot.
  */
-const forkCreateRequest = (
-  source: Session,
-  input: {
-    readonly binding: ForkBinding;
-    readonly commandId: string;
-    readonly fork?: ForkPoint & { readonly workspaceId: string };
-  },
-) => {
-  const { binding, commandId, fork } = input;
+const successorRole = (source: Session, role: SessionRole) => ({
+  ...(role === "worker" ? { role } : {}),
+  wakeOnChildSettle: source.wakeOnChildSettle === true,
+});
+
+/** What a fork or switch creates its successor from, beyond the source Session. */
+type ForkCreation = {
+  readonly binding: ForkBinding;
+  readonly commandId: string;
+  readonly fork?: ForkPoint & { readonly workspaceId: string };
+  readonly role: SessionRole;
+  readonly selection: SessionToolSelection;
+};
+
+/** A fork or switch carries the source's role, parent wakes and tool set to its successor. */
+const forkCreateRequest = (source: Session, input: ForkCreation) => {
+  const { binding, commandId, fork, role, selection } = input;
   const { kind, ...settings } = binding.executor;
   const { path } = binding;
   return {
@@ -638,8 +701,13 @@ const forkCreateRequest = (
       labels: {
         ["fork-of"]: source.id,
         ["fork-path"]: path,
+        ...(fork?.rerun === undefined
+          ? {}
+          : { ["fork-rerun"]: rerunLabel(fork.rerun) }),
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
+      ...successorRole(source, role),
+      ...successorToolSelection(selection, kind),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}
@@ -658,28 +726,50 @@ const priorCreation = (
     requestDigest: sessionCreateRequestDigest(create.parameters),
   });
 
-/** The Session a create made, with `handoff`, the text of its first turn: the source's completed turns up to its creation, or up to the turn a fork stops at. */
+/** A fork or switch its command already created replays; a new one needs room to start. */
+const requireRoomUnlessCreated = Effect.fn("Session.requireRoomUnlessCreated")(
+  function* (
+    services: SessionRequestServices,
+    create: ReturnType<typeof forkCreateRequest>,
+    binding: ForkBinding,
+  ) {
+    if ((yield* priorCreation(services, create)) === undefined)
+      yield* requireSuccessorStart(services, binding);
+  },
+);
+
+/**
+ * The Session a create made. A fork that reruns a turn also returns
+ * `handoff`, the text of its first turn: the turns the rerun turn carried
+ * from its own source, the source's completed turns before that turn, then
+ * its prompt. Any other fork or switch starts idle: the Node
+ * puts the source's turns before the first message it receives.
+ */
 const successorOf = Effect.fn("Session.successor")(function* (
   services: SessionRequestServices,
   source: Session,
   input: {
     readonly binding: ForkBinding;
     readonly created: Effect.Success<ReturnType<typeof createSessionRequest>>;
-    readonly throughTurnId?: string;
+    readonly rerun?: Effect.Success<ReturnType<typeof rerunOf>>["rerun"];
   },
 ) {
-  const { binding, created, throughTurnId } = input;
-  const turns = yield* services.database.listCompletedTurns({
-    asOf: created.session.createdAt,
-    limit: FORK_HANDOFF_TURN_LIMIT + 1,
-    sessionId: source.id,
-    ...(throughTurnId === undefined ? {} : { throughTurnId }),
-  });
-  return {
+  const { binding, created, rerun } = input;
+  const successor = {
     ...created,
-    handoff: forkHandoff(source.id, turns),
     path: binding.path,
     sourceSessionId: source.id,
+  };
+  if (rerun === undefined) return successor;
+  const turns = yield* services.database.listCompletedTurns({
+    asOf: created.session.createdAt,
+    end: { beforeTurnId: rerun.beforeTurnId },
+    limit: FORK_HANDOFF_TURN_LIMIT + 1,
+    sessionId: source.id,
+  });
+  return {
+    ...successor,
+    handoff: forkHandoff(source.id, [...rerun.carried, ...turns], rerun.text),
   };
 });
 
@@ -706,16 +796,68 @@ const forkTurn = Effect.fn("Session.forkTurn")(function* (
   );
 });
 
+/** The settled turn a fork reruns; its worktree holds no state from before it, so a coding Session reruns none. */
+const rerunTurn = Effect.fn("Session.rerunTurn")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  turnId: string,
+) {
+  const turn = yield* services.database.readRerunTurn({
+    sessionId: source.id,
+    turnId,
+  });
+  if (turn === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "resource_not_found",
+        "The Session has no settled turn with that ID.",
+      ),
+    );
+  if (source.worktree !== undefined)
+    return yield* forkRefused(
+      "A coding Session cannot rerun a turn: its worktree keeps no state from before it. Fork it at its newest turn instead.",
+    );
+  if (turn.sentFiles)
+    return yield* forkRefused(
+      "This turn sent files, and a rerun carries its text alone. Fork at the turn before it and send the files again.",
+    );
+  return turn;
+});
+
+/**
+ * The turn a fork reruns and its prompt, again or edited; none for a fork
+ * that starts idle. A turn that took the source's own handoff reruns its
+ * message, and the successor keeps the turns that handoff carried.
+ */
+const rerunOf = Effect.fn("Session.rerunOf")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  { rerun, turnId }: Pick<ForkConfirmation, "rerun" | "turnId">,
+) {
+  if (rerun === undefined) return {};
+  const turn = yield* rerunTurn(services, source, turnId);
+  const carried = carriedBy(turn);
+  return {
+    rerun: {
+      beforeTurnId: turnId,
+      carried: carried === undefined ? [] : [carried],
+      text: rerun.text ?? carried?.message ?? turn.inputText,
+    },
+  };
+});
+
 /**
  * Where a fork stops: its turn and, for a coding Session, the checkpoint. A
  * worktree holds no state per turn, so a coding Session forks at its newest
- * turn alone.
+ * turn alone and reruns none.
  */
 const forkPoint = Effect.fn("Session.forkPoint")(function* (
   services: SessionRequestServices,
   source: Session,
-  turnId: string | undefined,
+  { rerun, turnId }: { readonly rerun?: ForkRerun; readonly turnId?: string },
 ): Effect.fn.Return<ForkPoint, NodeRuntimeError> {
+  if (rerun !== undefined && turnId !== undefined)
+    return { rerun, turnId: (yield* rerunTurn(services, source, turnId)).id };
   const turn = yield* forkTurn(services, source.id, turnId);
   if (source.worktree === undefined) return { turnId: turn.id };
   if (!turn.newest)
@@ -746,6 +888,35 @@ const forkWorkspaceId = Effect.fn("Session.forkWorkspaceId")(function* (
   return record.sourceWorkspaceId;
 });
 
+/** The create a switch sends: the source's work on the successor's binding, in the source's role. */
+const switchCreation = Effect.fn("Session.switchCreation")(function* (
+  services: SessionRequestServices,
+  source: Session,
+  input: { readonly binding: ForkBinding; readonly commandId: string },
+) {
+  return forkCreateRequest(source, {
+    ...input,
+    role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
+  });
+});
+
+/** What a fork or switch preview proves: its input digest, sealed with its deadline, and the path the successor takes. */
+const sealedPreview = Effect.fn("Session.sealedPreview")(function* (
+  services: SessionRequestServices,
+  input: { readonly inputDigest: string; readonly path: ForkBinding["path"] },
+) {
+  const validUntil = yield* previewDeadline;
+  return {
+    ...input,
+    proof: services.database.previewProofs.seal(
+      previewProofBinding(input.inputDigest, validUntil),
+    ),
+    validUntil,
+  };
+});
+
 /** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
 const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   services: SessionRequestServices,
@@ -757,45 +928,54 @@ const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
   const { commandId, sessionId, target } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source, target);
-  const validUntil = yield* previewDeadline;
+  const create = yield* switchCreation(services, source, {
+    binding,
+    commandId,
+  });
+  yield* requireRoomUnlessCreated(services, create, binding);
   const bound = {
     commandId,
     expectedRevision: source.revision,
     sessionId,
     target,
   };
-  const inputDigest = switchDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
     ...bound,
-    inputDigest,
+    ...(yield* sealedPreview(services, {
+      inputDigest: switchDigest(LOCAL_USER_ACTOR_ID, bound),
+      path: binding.path,
+    })),
     method: "session.switch.preview" as const,
-    path: binding.path,
-    proof: services.database.previewProofs.seal(
-      previewProofBinding(inputDigest, validUntil),
-    ),
-    validUntil,
   };
 });
 
+/** A new switch confirmation is one this Node minted, for a successor it has room to start. */
 const requireSwitchConfirmation = (
   services: SessionRequestServices,
   source: Session,
-  parameters: Extract<
-    SessionRequest,
-    { readonly method: "session.switch.confirm" }
-  >["parameters"],
+  {
+    binding,
+    parameters,
+  }: {
+    readonly binding: ForkBinding;
+    readonly parameters: Extract<
+      SessionRequest,
+      { readonly method: "session.switch.confirm" }
+    >["parameters"];
+  },
 ) =>
   requireConfirmation(services, source, {
     digest: switchDigest(LOCAL_USER_ACTOR_ID, parameters),
     operation: "switch",
     parameters,
-  });
+  }).pipe(Effect.andThen(requireSuccessorStart(services, binding)));
 
 /**
  * A switch moves a Session's work to a successor Session on the target, since a
  * Session's executor binding never changes. It creates under the create
- * receipt, so a retry replays it even after the preview expires, and returns
- * the handoff for the successor's first turn. The source keeps its binding and history.
+ * receipt, so a retry replays it even after the preview expires. The
+ * successor starts idle and takes the source's turns with its first message.
+ * The source keeps its binding and history.
  */
 const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
   services: SessionRequestServices,
@@ -813,13 +993,13 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
     source,
     parameters.target,
   );
-  const create = forkCreateRequest(source, {
+  const create = yield* switchCreation(services, source, {
     binding,
     commandId: parameters.commandId,
   });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
-    yield* requireSwitchConfirmation(services, source, parameters);
+    yield* requireSwitchConfirmation(services, source, { binding, parameters });
   const created = prior ?? (yield* createSessionRequest(services, create));
   return {
     ...(yield* successorOf(services, source, { binding, created })),
@@ -832,27 +1012,28 @@ const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.fork.preview" }>,
 ) {
-  const { commandId, sessionId, turnId } = request.parameters;
+  const { commandId, sessionId } = request.parameters;
   const { session: source } = yield* services.database.showSession(sessionId);
   const binding = yield* forkBinding(services.executors, source);
-  const point = yield* forkPoint(services, source, turnId);
-  const validUntil = yield* previewDeadline;
+  const point = yield* forkPoint(services, source, request.parameters);
+  const create = yield* forkCreation(services, source, {
+    binding,
+    parameters: { ...point, commandId },
+  });
+  yield* requireRoomUnlessCreated(services, create, binding);
   const bound = {
     ...point,
     commandId,
     expectedRevision: source.revision,
     sessionId,
   };
-  const inputDigest = forkDigest(LOCAL_USER_ACTOR_ID, bound);
   return {
     ...bound,
-    inputDigest,
+    ...(yield* sealedPreview(services, {
+      inputDigest: forkDigest(LOCAL_USER_ACTOR_ID, bound),
+      path: binding.path,
+    })),
     method: "session.fork.preview" as const,
-    path: binding.path,
-    proof: services.database.previewProofs.seal(
-      previewProofBinding(inputDigest, validUntil),
-    ),
-    validUntil,
   };
 });
 
@@ -861,24 +1042,28 @@ type ForkConfirmation = Extract<
   { readonly method: "session.fork.confirm" }
 >["parameters"];
 
-/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds. */
+/** A new fork confirmation is one this Node minted, for the checkpoint the Session's worktree still holds and a successor it has room to start. */
 const requireForkConfirmation = Effect.fn("Session.requireForkConfirmation")(
   function* (
     services: SessionRequestServices,
     source: Session,
-    parameters: ForkConfirmation,
+    {
+      binding,
+      parameters,
+    }: { readonly binding: ForkBinding; readonly parameters: ForkConfirmation },
   ) {
     yield* requireConfirmation(services, source, {
       digest: forkDigest(LOCAL_USER_ACTOR_ID, parameters),
       operation: "fork",
       parameters,
     });
-    const point = yield* forkPoint(services, source, parameters.turnId);
+    const point = yield* forkPoint(services, source, parameters);
     if (point.checkpoint !== parameters.checkpoint)
       return yield* previewConflict(
         "The Session's worktree changed since the fork preview.",
         true,
       );
+    yield* requireSuccessorStart(services, binding);
   },
 );
 
@@ -888,7 +1073,10 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
   source: Session,
   input: {
     readonly binding: ForkBinding;
-    readonly parameters: ForkConfirmation;
+    readonly parameters: Pick<
+      ForkConfirmation,
+      "checkpoint" | "commandId" | "rerun" | "turnId"
+    >;
   },
 ) {
   const { binding, parameters } = input;
@@ -899,16 +1087,21 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
       ...(parameters.checkpoint === undefined
         ? {}
         : { checkpoint: parameters.checkpoint }),
+      ...(parameters.rerun === undefined ? {} : { rerun: parameters.rerun }),
       turnId: parameters.turnId,
       workspaceId: yield* forkWorkspaceId(services, source),
     },
+    role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 
 /**
  * A fork creates a Session under a create receipt, so a retry replays it even
- * after the preview expires, and returns the handoff for its first turn: the
- * source's turns up to the fork turn. A coding Session's successor gets its own
+ * after the preview expires. It starts idle and takes the source's turns up
+ * to the fork turn with its first message; a rerun returns the handoff for its
+ * first turn instead: the turns before it and its prompt, again or edited. A coding Session's successor gets its own
  * worktree, added in the repository, so the source's worktree stays unchanged.
  */
 const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
@@ -923,12 +1116,12 @@ const forkConfirmRequest = Effect.fn("Session.forkConfirm")(function* (
   const create = yield* forkCreation(services, source, { binding, parameters });
   const prior = yield* priorCreation(services, create);
   if (prior === undefined)
-    yield* requireForkConfirmation(services, source, parameters);
+    yield* requireForkConfirmation(services, source, { binding, parameters });
   const created = prior ?? (yield* createSessionRequest(services, create));
   const successor = yield* successorOf(services, source, {
     binding,
     created,
-    throughTurnId: parameters.turnId,
+    ...(yield* rerunOf(services, source, parameters)),
   });
   return { ...successor, method: "session.fork.confirm" as const };
 });
@@ -1286,7 +1479,13 @@ const activationServices = (services: SessionRequestServices) => ({
     : { hostAuthority: services.hostAuthority }),
   inspector: services.inspector,
   ...(services.pi === undefined ? {} : { pi: services.pi }),
+  ...(services.queueWake === undefined
+    ? {}
+    : { queueWake: services.queueWake }),
   runtime: services.runtime,
+  ...(services.syncedSkills === undefined
+    ? {}
+    : { syncedSkills: services.syncedSkills }),
   ...(services.worktrees === undefined
     ? {}
     : { worktrees: services.worktrees }),
@@ -1367,16 +1566,7 @@ const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "stopped",
 ]);
 
-/**
- * A stopped or failed Session owns no live runtime, so any fiber still
- * tearing down is stale: interrupting joins that teardown before resume
- * commits, and the resumed activation never races its predecessor. A
- * recovering Session may have a try opening, which this cancels so the
- * resume starts a fresh set of tries. The runtime selects its activation,
- * then this confirms the Session is still resumable at the revision the
- * request expects, so a duplicate or stale resume keeps the runtime of the
- * request that won.
- */
+/** Drain the old runtime at the expected Session revision. */
 const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   services: SessionRequestServices,
   sessionId: string,
@@ -1404,77 +1594,92 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
     );
 });
 
-/** Who resumes, and the digest of the request the receipt answers. */
 type ResumeCommand = {
   readonly actorId: string;
   readonly requestDigest: string;
+  readonly usageLimitTurnId?: string;
 };
 
-/**
- * A resume that no receipt answers yet waits for the host's headroom. Answers
- * whether the request is new; a replay changes nothing, so it ends no runtime.
- */
-const admitFreshResume = Effect.fn("Session.admitResume")(function* (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  { actorId, requestDigest }: ResumeCommand,
-) {
-  const existing = yield* services.database.findCommand({
-    actorId,
-    commandId: request.parameters.commandId,
-    method: request.method,
-    requestDigest,
-  });
-  if (existing === undefined) yield* services.headroom ?? Effect.void;
-  return existing === undefined;
-});
-
-/** A new resume drains the stale runtime of its target; a replay changes nothing. */
-const drainForResume = Effect.fn("Session.drainForResume")(function* (
+const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
   command: ResumeCommand,
 ) {
-  if (yield* admitFreshResume(services, request, command))
+  const prior = yield* services.database.findCommand({
+    ...command,
+    commandId: request.parameters.commandId,
+    method: request.method,
+  });
+  const fresh = prior === undefined;
+  if (fresh) {
+    yield* services.headroom ?? Effect.void;
     yield* drainStaleRuntime(
       services,
       request.parameters.sessionId,
       request.parameters.expectedRevision,
     );
+  }
+  return fresh;
 });
 
-const commitResume = (
+const initialResumeProvider = Effect.fn("Session.initialResumeProvider")(
+  function* (services: SessionRequestServices, sessionId: string) {
+    if (
+      (yield* services.database.readSessionWorkingDirectory(sessionId)) !==
+      undefined
+    )
+      return;
+    if (
+      (yield* requireStartableRuntime(services.database, sessionId)) !==
+      undefined
+    )
+      return;
+    return yield* selectPiProvider(services.providerPools);
+  },
+);
+
+const commitResume = Effect.fn("Session.commitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  { actorId, requestDigest }: ResumeCommand,
-) =>
-  services.database
+  { fresh, ...command }: ResumeCommand & { readonly fresh: boolean },
+) {
+  const provider = fresh
+    ? yield* initialResumeProvider(services, request.parameters.sessionId)
+    : undefined;
+  return yield* services.database
     .resumeSession({
-      actorId,
+      ...command,
+      ...(provider === undefined ? {} : { provider }),
+      ...(services.inferResumeParent ? { inferParent: true } : {}),
       parameters: request.parameters,
-      requestDigest,
+      resumableExecutors:
+        services.executors?.registrations
+          .filter(({ capabilities }) => capabilities.resume)
+          .map(({ id }) => id) ?? [],
     })
     .pipe(
       journalCapacityRefusal(services.database, request.parameters.sessionId),
     );
+});
 
 export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  actorId: string = LOCAL_USER_ACTOR_ID,
+  actor: Omit<ResumeCommand, "requestDigest"> | string = LOCAL_USER_ACTOR_ID,
 ) {
+  const identity = typeof actor === "string" ? { actorId: actor } : actor;
   yield* requireHostAuthorityAllowed(
     services,
     request.parameters.sessionId,
-    actorId,
+    identity.actorId,
   );
   const requestDigest = sessionLifecycleRequestDigest(
     "session.resume",
     request.parameters,
   );
-  const command = { actorId, requestDigest };
-  yield* drainForResume(services, request, command);
-  const result = yield* commitResume(services, request, command);
+  const command = { ...identity, requestDigest };
+  const fresh = yield* drainFreshResume(services, request, command);
+  const result = yield* commitResume(services, request, { ...command, fresh });
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),
@@ -1519,26 +1724,32 @@ type SessionReadRequest = Extract<
   SessionRequest,
   {
     readonly method:
+      | "session.defaults.show"
       | "session.diff"
       | "session.events.list"
       | "session.git.status"
       | "session.list"
       | "session.observe"
       | "session.placement.show"
-      | "session.show";
+      | "session.search"
+      | "session.show"
+      | "session.wait";
   }
 >;
 
 const isSessionReadRequest = (
   request: SessionRequest,
 ): request is SessionReadRequest =>
+  request.method === "session.defaults.show" ||
   request.method === "session.diff" ||
   request.method === "session.events.list" ||
   request.method === "session.git.status" ||
   request.method === "session.list" ||
   request.method === "session.observe" ||
   request.method === "session.placement.show" ||
-  request.method === "session.show";
+  request.method === "session.search" ||
+  request.method === "session.show" ||
+  request.method === "session.wait";
 
 /** The services a Session read joins with the Node's attention ledger. */
 const withAttention = (services: SessionRequestServices) => ({
@@ -1546,21 +1757,44 @@ const withAttention = (services: SessionRequestServices) => ({
   attention: services.database.runLedger.attention,
 });
 
+/** The operator's defaults: the one person whose creates this Node remembers today. */
+const showDefaults = (
+  database: NodeDatabaseResource,
+  parameters: Extract<
+    SessionReadRequest,
+    { readonly method: "session.defaults.show" }
+  >["parameters"],
+) => database.readSessionDefaults({ actorId: LOCAL_USER_ACTOR_ID, parameters });
+
+/** What the Session's worktree holds: its diff, or its git status. */
+const readWorktree = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionReadRequest,
+    { readonly method: "session.diff" | "session.git.status" }
+  >,
+): Effect.Effect<SessionResult, NodeRuntimeError> =>
+  requireWorktrees(services).pipe(
+    Effect.flatMap(
+      (worktrees): Effect.Effect<SessionResult, NodeRuntimeError> =>
+        request.method === "session.diff"
+          ? worktrees.diff(request.parameters)
+          : worktrees.gitStatus(request.parameters),
+    ),
+  );
+
 const executeSessionRead = (
   services: SessionRequestServices,
   request: SessionReadRequest,
 ): Effect.Effect<SessionResult, NodeRuntimeError> => {
   switch (request.method) {
+    case "session.defaults.show":
+      return showDefaults(services.database, request.parameters);
     case "session.diff":
-      return requireWorktrees(services).pipe(
-        Effect.flatMap((worktrees) => worktrees.diff(request.parameters)),
-      );
+    case "session.git.status":
+      return readWorktree(services, request);
     case "session.events.list":
       return services.database.listSessionEvents(request.parameters);
-    case "session.git.status":
-      return requireWorktrees(services).pipe(
-        Effect.flatMap((worktrees) => worktrees.gitStatus(request.parameters)),
-      );
     case "session.list":
       return listSessionsWithAttention(
         { ...services, ...sessionListReads(services.database) },
@@ -1570,8 +1804,12 @@ const executeSessionRead = (
       return observeSessions(withAttention(services), request.parameters);
     case "session.placement.show":
       return showPlacement(services, request.parameters);
+    case "session.search":
+      return services.database.searchSessions(request.parameters);
     case "session.show":
-      return showSessionHolding(services.database, request.parameters);
+      return showSessionWithWorktree(services, request.parameters);
+    case "session.wait":
+      return waitSessionHolding(services.database, request.parameters);
   }
 };
 
@@ -1584,6 +1822,26 @@ const waitSessionHolding = (
     withSessionHeldTasks(database.board.heldTasks, result),
   );
 
+const pinSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.pin" }>,
+) =>
+  services.database.pinSession({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionPinRequestDigest(request.parameters),
+  });
+
+const unarchiveSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<SessionRequest, { readonly method: "session.unarchive" }>,
+) =>
+  services.database.sessionWorktrees.unarchive({
+    actorId: LOCAL_USER_ACTOR_ID,
+    parameters: request.parameters,
+    requestDigest: sessionUnarchiveRequestDigest(request.parameters),
+  });
+
 const renameSessionRequest = (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.rename" }>,
@@ -1594,13 +1852,40 @@ const renameSessionRequest = (
     requestDigest: sessionRenameRequestDigest(request.parameters),
   });
 
+/** An edit of the Session's own row: its pin, its title, its model and effort. */
+const editSessionRequest = (
+  services: SessionRequestServices,
+  request: Extract<
+    SessionRequest,
+    {
+      readonly method:
+        | "session.pin"
+        | "session.rename"
+        | "session.settings.set"
+        | "session.usage-limit.set";
+    }
+  >,
+): Effect.Effect<SessionResult, NodeRuntimeError> => {
+  switch (request.method) {
+    case "session.pin":
+      return pinSessionRequest(services, request);
+    case "session.rename":
+      return renameSessionRequest(services, request);
+    case "session.settings.set":
+      return setSessionSettingsRequest(services, request.parameters, {
+        actorId: LOCAL_USER_ACTOR_ID,
+        requestDigest: sessionSettingsSetRequestDigest(request.parameters),
+      });
+    case "session.usage-limit.set":
+      return services.database.setSessionUsageLimit(request.parameters);
+  }
+};
+
 export const executeSessionRequest = Effect.fn("Session.executeRequest")(
   function* (
     services: SessionRequestServices,
     request: SessionRequest,
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
-    if (request.method === "session.wait")
-      return yield* waitSessionHolding(services.database, request.parameters);
     if (isSessionReadRequest(request))
       return yield* executeSessionRead(services, request);
     if (isPreviewedRequest(request))
@@ -1610,8 +1895,13 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
         return yield* archiveSessionRequest(services, request);
       case "session.create":
         return yield* createSessionRequest(services, request);
+      case "session.pin":
       case "session.rename":
-        return yield* renameSessionRequest(services, request);
+      case "session.settings.set":
+      case "session.usage-limit.set":
+        return yield* editSessionRequest(services, request);
+      case "session.unarchive":
+        return yield* unarchiveSessionRequest(services, request);
       case "session.resume":
         return yield* resumeSessionRequest(services, request);
       case "session.start":

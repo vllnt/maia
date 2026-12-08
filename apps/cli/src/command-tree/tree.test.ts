@@ -8,6 +8,7 @@ import {
   CLI_NODE_OPERATION_INVENTORY,
   CLI_NODE_STREAM_INVENTORY,
 } from "../testing/node-operation-registry.js";
+import { assertPinned } from "../testing/pins.js";
 
 import { parseUsage } from "./grammar.js";
 import {
@@ -27,16 +28,12 @@ import {
   treeUsages,
 } from "./tree.js";
 
-/**
- * The grammar identity: every usage line in tree order. A change here is a
- * change to a command's path or arguments; re-measure it once per slice.
- */
-const STABLE_TREE_DIGEST =
-  "sha256:4a51730bca885c7838949fc75c233628bfd66fa6c88890c3274cd931a44cb707";
 /** Operations that create, revise and disable, or apply and roll back, share, each leaf fixing the kind of one change. */
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "mcp.servers.change.confirm",
+  "mcp.servers.change.preview",
   "node.pairing.confirm",
   "node.pairing.preview",
   "node.principal.confirm",
@@ -48,8 +45,17 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "webhooks.change.confirm",
   "webhooks.change.preview",
 ]);
-/** Leaves that also hold subcommands: `agent skill`, `login gateway` and `node pair list`, `revoke` and `redeem`. */
-const LEAVES_WITH_SUBCOMMANDS = ["agent", "login", "node pair"] as const;
+/**
+ * Leaves that also hold subcommands: `agent skill`, `login gateway`, `node
+ * pair list`, `revoke` and `redeem`, and `session turn queue`.
+ */
+const LEAVES_WITH_SUBCOMMANDS = [
+  "agent",
+  "login",
+  "mcp",
+  "node pair",
+  "session turn queue",
+] as const;
 /** Leaves with more than one usage; every other leaf has one. `board tasks create` takes text or a thread id. */
 const LEAVES_WITH_FORMS = ["login", "board tasks create", "agent"] as const;
 /** Surfaces the CLI does not offer and its help must not mention. */
@@ -63,6 +69,7 @@ const ABSENT_FRAGMENTS = [
 /** A leaf ends in one of these verbs, or names an enumerated vendor; `board tasks needs` replaces a task's needs, and `principal add bot` names the kind of principal it adds. */
 const LEAF_VERBS = new Set([
   "ack",
+  "act",
   "add",
   "acquire",
   "adopt",
@@ -91,7 +98,9 @@ const LEAF_VERBS = new Set([
   "diff",
   "digest",
   "disable",
+  "discover",
   "dispatch",
+  "edit",
   "enable",
   "fail",
   "fork",
@@ -105,15 +114,20 @@ const LEAF_VERBS = new Set([
   "mark",
   "monitor",
   "move",
+  "navigate",
   "needs",
   "observe",
   "open",
   "pair",
+  "patch",
   "pause",
   "pi",
+  "pin",
   "place",
   "plan",
   "post",
+  "promote",
+  "propose",
   "queue",
   "read",
   "reconcile",
@@ -126,6 +140,7 @@ const LEAF_VERBS = new Set([
   "rename",
   "renew",
   "reopen",
+  "restore",
   "reply",
   "request",
   "resize",
@@ -139,13 +154,16 @@ const LEAF_VERBS = new Set([
   "run",
   "runs",
   "scan",
+  "search",
   "select",
+  "screenshot",
   "send",
   "set",
   "settle",
   "settle-terminal",
   "show",
   "signal",
+  "snapshot",
   "snooze",
   "spawn",
   "start",
@@ -155,7 +173,10 @@ const LEAF_VERBS = new Set([
   "switch",
   "test",
   "transition",
+  "unarchive",
+  "unlink",
   "update",
+  "verify",
   "wait",
   "watch",
   "write",
@@ -181,6 +202,7 @@ const SCOPE_FLAGS = new Set([
   "--all-nodes",
   "--connection",
   "--container",
+  "--in-project",
   "--instance",
   "--project",
   "--routine",
@@ -194,11 +216,13 @@ const LIST_FILTERS = new Set([
   "--actor",
   "--after",
   "--attention",
+  "--draft",
   "--idle-for",
   "--kind",
   "--label",
   "--limit",
   "--method",
+  "--mine",
   "--parent",
   "--path",
   "--query",
@@ -491,11 +515,16 @@ void test("finds the deepest node the leading tokens name, and which reach a Nod
   assert.equal(isNodeBacked(findNode(["session"]).node), false);
 });
 
-void test("keeps every usage unique and the grammar identity stable", () => {
+/**
+ * The grammar: every usage line, pinned in `usages.pin.txt`. A change there
+ * is a change to a command's path or arguments. The digest the CLI reports
+ * hashes the lines in tree order, so a new order is a new grammar identity.
+ */
+void test("keeps every usage unique and the grammar pinned", (context) => {
   const usages = treeUsages();
   assert.equal(new Set(usages).size, usages.length);
-  assert.equal(createTreeDigest(), STABLE_TREE_DIGEST);
-  assert.notEqual(createTreeDigest(usages.toReversed()), STABLE_TREE_DIGEST);
+  assertPinned(context, usages, "command-tree/usages.pin.txt");
+  assert.notEqual(createTreeDigest(usages.toReversed()), createTreeDigest());
 });
 
 void test("starts every option after a space, bracket, parenthesis or bar", () => {
@@ -642,4 +671,26 @@ void test("the grammar lint reads exactly the usages of the tree and finds none 
   const linted = runGrammarLint();
   assert.equal(linted.status, 0, linted.stderr);
   assert.equal(linted.stderr, "");
+});
+
+void test("each MCP server change goes through a preview and a confirmation, and the list reads only", () => {
+  assert.deepEqual(
+    TREE_FRAGMENTS.flatMap(({ leaves }) => leaves)
+      .filter(([usage]) => usage.startsWith("mcp server "))
+      .map(([usage, , operations]) => [
+        usage.split(" ").slice(0, 3).join(" "),
+        operations,
+      ]),
+    [
+      ["mcp server list", "mcp.servers.list"],
+      [
+        "mcp server add",
+        ["mcp.servers.change.preview", "mcp.servers.change.confirm"],
+      ],
+      [
+        "mcp server remove",
+        ["mcp.servers.change.preview", "mcp.servers.change.confirm"],
+      ],
+    ],
+  );
 });

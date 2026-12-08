@@ -173,6 +173,23 @@ const formatSessionInbox = (
       `${delivery.deliveryId}\t${delivery.sequence}\t${cell(delivery.message.senderSessionId)}\t${cell(delivery.message.subject)}\t${cell(delivery.message.body)}`,
   );
 
+/**
+ * What a sandboxed executor Session may change: a Session created without
+ * `--base` has no worktree and reads without writing, so its turns complete
+ * without an edit. A host-authority or agent Session shows none.
+ */
+const accessLabel = (session: {
+  readonly containment?: "none";
+  readonly executor?: unknown;
+  readonly worktree?: unknown;
+}): string | undefined => {
+  if (session.executor === undefined || session.containment !== undefined)
+    return undefined;
+  return session.worktree === undefined
+    ? "read-only (no worktree: create with --base to write)"
+    : "write (own worktree)";
+};
+
 /** The new Session, its account, and the worktree branch of a coding Session. */
 const formatSessionCreation = (
   result: Extract<
@@ -184,13 +201,14 @@ const formatSessionCreation = (
     ["session", result.sessionId],
     ["account", result.executor?.connectionId],
     ["containment", result.containment],
+    ["access", accessLabel(result)],
     ["permission", result.permission],
     [
       "workspace",
       result.worktree === undefined ? undefined : result.workspaceId,
     ],
     ["branch", result.worktree?.branch],
-  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision} --wait\n`;
+  ])}next: maia session start ${result.sessionId} --expected-revision ${result.revision}\n`;
 
 const formatArchive = ({
   archive,
@@ -258,13 +276,14 @@ const formatPrompt = (
         .join("")}`;
 
 /** One Session's identity, state and failure; `session show` and `session wait` print it. */
-/** One child on another Node, as the parent's Node records it: linked with the state its Node last reported, or orphaned since an instant (D-SPAWN). */
+/** One child on another Node, as the parent's Node records it: linked with the state its Node last reported, or orphaned since an instant (D-SPAWN), and marked when that Node cannot read the child's Node to wake its parent. */
 const formatRemoteChild = ({
   node,
   observedState,
   orphanedAt,
   sessionId,
   state,
+  unreachable,
 }: NonNullable<SessionShowResult["remoteChildren"]>[number]): string =>
   `${tab([
     "child",
@@ -273,7 +292,40 @@ const formatRemoteChild = ({
     state === "orphaned"
       ? `orphaned since ${orphanedAt ?? "-"}`
       : (observedState ?? state),
+    ...(unreachable === true
+      ? [`no parent wake: this Node cannot read Node ${node}`]
+      : []),
   ])}\n`;
+
+/** What a Session runs on: its harness, the model and effort it names, and the tool groups and MCP servers it started with. */
+const runFields = ({
+  executor,
+  mcpServers,
+  tools,
+}: SessionShowResult["session"]): [string, string | undefined][] => [
+  ["harness", executor?.kind],
+  ["model", executor?.model],
+  ["effort", executor?.effort],
+  ["tools", tools === undefined ? undefined : tools.join(",") || "core only"],
+  [
+    "mcp",
+    mcpServers === undefined ? undefined : mcpServers.join(",") || "none",
+  ],
+];
+
+const usageLimitFields = (
+  limit: SessionShowResult["session"]["usageLimit"],
+): [string, string | undefined][] =>
+  limit === undefined
+    ? []
+    : [
+        ["usage-limit", "Usage limit reached"],
+        ["usage-limit-reset", limit.resetAt],
+        ["usage-limit-snoozed", limit.snoozed ? "yes" : undefined],
+      ];
+
+const sessionLabels = (session: SessionShowResult["session"]) =>
+  session.labels === undefined ? undefined : labelCells(session.labels);
 
 export const formatSessionShow = ({
   remoteChildren = [],
@@ -292,15 +344,16 @@ export const formatSessionShow = ({
       ? []
       : [["latest-turn", session.latestTurnState] as [string, string]]),
     ["revision", session.revision],
+    ["project", session.projectId],
     ["workspace", session.workspaceId],
+    ...runFields(session),
     ["containment", session.containment],
+    ["access", accessLabel(session)],
     ["permission", session.permission],
-    [
-      "labels",
-      session.labels === undefined ? undefined : labelCells(session.labels),
-    ],
+    ["labels", sessionLabels(session)],
     ["updated", session.updatedAt],
     ["held-tasks", session.heldTaskCount?.toString()],
+    ...usageLimitFields(session.usageLimit),
   ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}${remoteChildren.map(formatRemoteChild).join("")}`;
 
 /** One child that `session stop --children` reached: its Node and state, or the reason it has not stopped. */
@@ -334,7 +387,7 @@ const formatLifecycle = ({
     ["session", sessionId],
     ["state", state],
     ["revision", revision],
-  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session start ${sessionId} --expected-revision ${revision} --wait returns once it runs; maia session show ${sessionId} shows it now\n` : ""}`;
+  ])}${children.map(formatChildStop).join("")}${state === "starting" ? `next: maia session wait ${sessionId} --until running returns once it runs\n` : ""}`;
 
 type SessionResultOf<TCommand extends CliSessionResult["command"]> = Extract<
   CliSessionResult,

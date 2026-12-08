@@ -36,7 +36,11 @@ export const readLabels = (
   return { labels: Object.fromEntries(pairs) };
 };
 
-/** `--role` bounds what the Session's own credential reaches; the Node defaults to `worker`. */
+/**
+ * `--role` bounds what the Session's own credential reaches. Without it the
+ * Node picks the role: `orchestrator` for a Session a person creates,
+ * `worker` for an adopted or attached one (D-480).
+ */
 export const readSessionRole = (
   value: string | undefined,
 ): { readonly role?: "orchestrator" | "worker" } => {

@@ -13,6 +13,7 @@ import {
   type Permission,
   readNotifyOn,
   readOffer,
+  readPermissionRequested,
   setNotifyOn,
 } from "./notifier";
 
@@ -82,12 +83,19 @@ const ROW =
 
 /**
  * Settings › Notifications: OS notifications in this browser when a Session
- * starts waiting on you, fails or finishes, while the tab is out of sight. A
- * click opens the Session; the tab's title counts what waits.
+ * asks for input, fails or finishes, or a machine reports pressure, while
+ * the tab is out of sight. The tab's title counts the same items.
  */
 export const NotificationsSection = () => {
   const { on, permission, toggle } = useNotifyChoice();
-  const blocked = permission === "denied" || permission === "unsupported";
+  const requested = useSyncExternalStore(
+    noSubscription,
+    () => runInBrowser(readPermissionRequested),
+    offFirst,
+  );
+  const undecided = permission === "default" && requested;
+  const blocked =
+    permission === "denied" || permission === "unsupported" || undecided;
   // A blocked browser still lets the person turn notifications off.
   const locked = blocked && !on;
   return (
@@ -98,9 +106,11 @@ export const NotificationsSection = () => {
             Notifications in this browser
           </p>
           <p className="text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]">
-            When a Session starts waiting on you, fails or finishes while this
-            tab is out of sight. A click opens the Session.{" "}
-            {STATE_WORDS[permission]}
+            When a Session asks for input, fails or finishes, or a machine
+            reports pressure while this tab is out of sight.{" "}
+            {undecided
+              ? "Allow notifications in the browser's site settings, then turn them on here."
+              : STATE_WORDS[permission]}
           </p>
         </div>
         <button
@@ -149,7 +159,7 @@ export const BellOffer = () => {
   return (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-[oklch(var(--shell-divider))] px-3 py-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]">
       <span className="min-w-0 flex-1">
-        Get a notification when a Session needs you?
+        Get notifications about Sessions and machines?
       </span>
       <button
         className="rounded-[var(--radius-control)] px-1.5 py-0.5 font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-primary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"

@@ -14,7 +14,7 @@ A routine has one of four schedules:
 - **Interval**: a step in minutes, `everyMinutes`, and the instant it counts from, `startsAt`. It fires at `startsAt` and every step after it.
 - **Event**: an event kind. The routine fires when the Node journals an event of that kind. The Node refuses a create with a kind it does not register.
 
-An instant is a UTC time with milliseconds, such as `2026-12-05T09:00:00.000Z`. The Node refuses a once instant that has passed, and a cron or interval schedule that fires more often than every 15 minutes (`routine_interval_too_short`). The longest step is 527,040 minutes, 366 days.
+An instant is a UTC time with milliseconds, such as `2026-12-05T09:00:00.000Z`. The Node refuses a once instant that has passed, and a cron or interval schedule that fires more often than every 5 minutes (`routine_interval_too_short`). The longest step is 527,040 minutes, 366 days.
 
 Create a routine with `maia routine create --input-stdin`, which reads one JSON document. The `schedule` holds one of the four shapes. An event routine names the kind:
 
@@ -31,7 +31,11 @@ Create a routine with `maia routine create --input-stdin`, which reads one JSON 
 }
 ```
 
-A once or interval routine takes the same document with its own `schedule`:
+A cron, once or interval routine takes the same document with its own `schedule`. A cron schedule names its `expression` and its `timezone`, here 07:30 Paris time from Monday to Friday:
+
+```json
+{ "expression": "30 7 * * 1-5", "timezone": "Europe/Paris" }
+```
 
 ```json
 { "at": "2026-12-05T09:00:00.000Z" }
@@ -39,6 +43,12 @@ A once or interval routine takes the same document with its own `schedule`:
 
 ```json
 { "everyMinutes": 90, "startsAt": "2026-12-01T06:00:00.000Z" }
+```
+
+The CLI refuses a document that does not match before any Node sees it, with exit code 64. The message names up to three wrong fields and what is wrong with each, never a value. It checks a wrong schedule against the kind its keys point at (`event`, `at`, `everyMinutes` or `startsAt`, else cron), and the message then lists the four schedule shapes:
+
+```text
+maia: The routine input is invalid: schedule cron UnexpectedKey; schedule timeZone UnexpectedKey; schedule expression MissingKey; a schedule is one of {"expression": "30 7 * * 1-5", "timezone": "Europe/Paris"} (cron), …
 ```
 
 `routine list` and `routine show` print a schedule as `*/15 * * * * UTC`, `once at 2026-12-05T09:00:00.000Z`, `every 90 min from 2026-12-01T06:00:00.000Z` or `on event session.stopped`. The preview lists the next fires of a cron or interval schedule, up to three, and the one fire of a once schedule. An event routine has no next fire time, so its `NEXT FIRE` cell is `-`, and so is that of a once routine that has fired.
@@ -84,14 +94,41 @@ A cron, once or interval routine can hold a precheck: a script that runs before 
 - **What a person confirms**: the preview reads the script files the command names and shows their digest as `precheck` (`precheckDigest` in `--json`). The confirmation binds that digest. A script that changes between the preview and the confirmation makes the confirmation fail, and nothing is created.
 - **A changed script**: before each run the Node reads the script files again. When their digest differs from the confirmed one, the precheck does not run and the fire is recorded as `failed` with reason `precheck_unconfirmed`. To run the changed script, a person confirms it: disable the routine and create it again, which previews the new digest.
 - **When it runs**: only before a time fire. A manual run (`routine run`) and a signed trigger call do not run it, and an event routine cannot have one (`routine_schedule_invalid`).
-- **Where it fails**: a precheck the Node cannot start, or one that ends on a signal, fails the fire with `precheck_failed`. A Node with no contained script runner refuses a create with a precheck (`command_not_implemented`) and fails the time fires of a routine that has one with `precheck_failed`.
+- **Where it fails**: a precheck the Node cannot start, or one that ends on a signal, fails the fire with `precheck_failed`. Every Node has the contained runner. A host that cannot run it, such as macOS, which has no `/usr/bin/bwrap`, refuses a create with a precheck at its preview and its confirmation, with `host_bubblewrap_missing` or `host_user_namespaces_restricted`, so no routine waits to fail at each fire.
 
 `routine show` prints the precheck as `precheck`, its command, `timeout=<seconds>s` and the confirmed digest. A Node restart while a precheck runs marks that fire `outcome_unknown`, as for any launch in flight, and never runs the fire twice.
+
+## Send into a chosen Session
+
+A routine can send its prompt into one exact Session at each fire instead of starting a new one. Its template names the Session with `sessionId` and `mode: "continue"`, with or without an `agentId`, and with no `executor`, `connectionId` or `model`:
+
+```json
+{
+  "mode": "continue",
+  "projectId": "<project-id>",
+  "prompt": "Post the morning summary.",
+  "sessionId": "<session-id>"
+}
+```
+
+Each fire delivers the prompt as a message to that Session, the way `maia session turn send --queue` does: a Session in the middle of a turn runs it after that turn and the turns queued before it, and an idle Session runs it at once. A fire never interrupts a running turn. A stopped Session is resumed first. Without `sessionId`, a `continue` routine sends into its Agent's home Session, as before.
+
+The target must be a sandboxed Session in the routine's own Project. A create
+or an update refuses a missing, archived, failed, host-authority or other
+Project's Session with `home_session_unavailable` and a message that explains
+why. The same authority check applies to an Agent's home Session. If the
+target becomes unavailable after confirmation, the fire records
+`home_session_unavailable` and sends nothing.
+
+A stopped child of a local orchestrator can resume when its parent has an
+available child slot. An older child whose parent requires reconciliation
+across Nodes needs a person to run `maia session resume` before the routine
+can deliver to it.
 
 ## Change a routine in place
 
 ```text
-maia routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+maia routine update <routine-id> [--expected-revision <revision>] [--prompt <text> | --prompt-file <path>] [--schedule <json>] [--agent <agent-id>] [--session <session-id>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 maia routine move (<routine-id> --project <project-id> [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 ```
 
@@ -108,6 +145,7 @@ An update names at least one field, and a field it does not name stays as it is:
 - `--prompt <text>` or `--prompt-file <path>` gives the new prompt. The file is read exactly as written.
 - `--schedule <json>` gives the new schedule as the JSON object a routine input holds, such as `'{"everyMinutes":60,"startsAt":"2026-12-05T09:00:00.000Z"}'`. The Node applies the rules of a create to it.
 - `--agent <agent-id>` gives another Agent of the routine's Project. A routine that runs no Agent cannot take one.
+- `--session <session-id>` gives another target Session to a routine that sends into one. A routine that starts new Sessions or continues an Agent's home Session cannot take one; the Node checks the new Session as a create does.
 
 The Node refuses a value the routine already holds (`configuration_invalid`). The update preview prints one line per changed field, with the value before and after, and for a schedule the next fire the change arms:
 
@@ -164,6 +202,14 @@ Text output is one line per fire, in padded columns:
 | `CAUSE`     | The failure the runtime reported, or `-`.                                                                                              |
 
 `--json` prints the fires as the Node returned them. A routine ID the Node does not hold exits with code 66 and names `resource_not_found`.
+
+### From a Session
+
+A Session of a Project reads that Project's routines with its own Maia tools, in the `routines` group: `routine_list`, `routine_show` and `routine_runs`. It loads the group with `session_tools_show` (see [Session tools](./session-tools.mdx)). The Node scopes each call to the Session's Project: a routine of another Project, or another Project's list, is refused as `role_denied`. Creating, changing, running, disabling and moving a routine stay with a person, who confirms each one.
+
+## In the app
+
+A Project's page keeps its Routines and its Agents on the **Automation** tab of the right panel, beside Home (its Sessions and goals), GitHub (its repository's pull requests and issues) and Settings. The address names the tab, `?panel=automation`, so a reload or a shared link opens it again, and `p/<project-id>/routines` opens it at the Routines. **New Routine** there opens the form with the Project picked; the form previews the routine and creates it after you confirm, as `maia routine create` does. When the panel is too narrow for every label, the tabs you are not on show their icon alone and keep their names for screen readers.
 
 ## Import routine files
 

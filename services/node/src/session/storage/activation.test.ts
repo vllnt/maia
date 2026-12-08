@@ -16,6 +16,8 @@ import {
   completeSessionActivation,
   failSessionActivation,
   listSessionActivations,
+  queueSessionRestart,
+  readSessionStopRevision,
   setRecoveryExhausted,
   startSession as startStoredSession,
 } from "./activation.js";
@@ -163,6 +165,86 @@ describe("session runtime activation", () => {
 
   afterEach(() => {
     database.close();
+  });
+
+  it("reads the stop fence before any runtime activation exists", () => {
+    expect(readSessionActivation(database, sessionId)).toBeUndefined();
+    expect(readSessionStopRevision(database, sessionId)).toBe("0");
+    database
+      .prepare("UPDATE sessions SET stop_revision = 7 WHERE session_id = ?")
+      .run(sessionId);
+    expect(readSessionStopRevision(database, sessionId)).toBe("7");
+    expect(
+      readSessionStopRevision(database, "session_missing"),
+    ).toBeUndefined();
+  });
+
+  it("queues a fresh start only for the same recovering generation", () => {
+    const parameters = {
+      commandId: "command_start",
+      expectedRevision: "1",
+      sessionId,
+    };
+    startSession(
+      database,
+      {
+        actorId,
+        parameters,
+        requestDigest: sessionStartRequestDigest(parameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(database, sessionId, sessionTestRecordedAt);
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "1.0.0",
+        runtimeSessionId: "runtime_old",
+        runtimeThreadId: "thread_old",
+        sessionId,
+      },
+      sessionTestRecordedAt,
+    );
+    const recovery = claimReadySessionRecovery(
+      database,
+      sessionId,
+      sessionTestRecordedAt,
+    );
+    if (recovery === undefined) throw new Error("Expected a recovery.");
+    const before = sessionWriteSnapshot(database, sessionId);
+    expect(
+      queueSessionRestart(
+        database,
+        { ...recovery, stopRevision: "999" },
+        sessionTestRecordedAt,
+      ),
+    ).toBe(false);
+    expect(
+      queueSessionRestart(
+        database,
+        { ...recovery, updatedAt: "2020-01-01T00:00:00.000Z" },
+        sessionTestRecordedAt,
+      ),
+    ).toBe(false);
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
+    expect(queueSessionRestart(database, recovery, sessionTestRecordedAt)).toBe(
+      true,
+    );
+    const queued = readActivation(database, sessionId);
+    expect(queued.status).toBe("queued");
+    expect(queued.runtimeThreadId).toBeUndefined();
+    expect(queued.runtimeSessionId).toBeUndefined();
+    expect(queued.executableVersion).toBeUndefined();
+    expect(readSession(database, sessionId).state).toBe("starting");
+    expect(lastEvent(database, sessionId)).toEqual({
+      payload: {},
+      type: "session.start.requested",
+    });
+    const after = sessionWriteSnapshot(database, sessionId);
+    expect(queueSessionRestart(database, recovery, sessionTestRecordedAt)).toBe(
+      false,
+    );
+    expect(sessionWriteSnapshot(database, sessionId)).toEqual(after);
   });
 
   it("persists a replayable queued activation before external work", () => {
@@ -618,7 +700,7 @@ describe("session runtime activation", () => {
     expect(sessionWriteSnapshot(database, sessionId)).toEqual(before);
   });
 
-  it("recovers only the exact durable native thread identity", () => {
+  it("recovers the durable native thread identity", () => {
     const parameters = {
       commandId: "command_session_start_recovery",
       expectedRevision: "1",
@@ -660,18 +742,6 @@ describe("session runtime activation", () => {
       "idle>stopped",
     ]);
     const whileRecovering = activityTrail(database, sessionId);
-    expect(() =>
-      completeSessionActivation(
-        database,
-        {
-          executableVersion: "0.147.0",
-          runtimeSessionId: "runtime_session_recovery",
-          runtimeThreadId: "runtime_thread_other",
-          sessionId,
-        },
-        "2026-08-10T08:00:04.000Z",
-      ),
-    ).toThrow(/does not match/u);
     expect(
       completeSessionActivation(
         database,

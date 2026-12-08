@@ -1,6 +1,15 @@
 "use client";
 
-import { type PointerEvent, type ReactNode, useRef } from "react";
+import {
+  createContext,
+  type PointerEvent,
+  type ReactNode,
+  use,
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cn, Sheet, SheetContent, SheetTitle } from "@vllnt/ui";
 
@@ -16,10 +25,38 @@ export const swipeCloses = (side: "left" | "right", dx: number, dy: number) => {
   return toward >= SWIPE_CLOSE_PX && Math.abs(dx) > Math.abs(dy);
 };
 
+/** The open drawer's place for the shell's toast, and how a drawer sets it. */
+type ToastSlot = {
+  readonly node: HTMLElement | null;
+  readonly set: (node: HTMLElement | null) => void;
+};
+
+const ToastSlotContext = createContext<ToastSlot | undefined>(undefined);
+
+/** Holds the place an open drawer gives the shell's toast. */
+export const ToastSlotProvider = ({
+  children,
+}: {
+  readonly children: ReactNode;
+}) => {
+  const [node, setNode] = useState<HTMLElement | null>(null);
+  const value = useMemo(() => ({ node, set: setNode }), [node]);
+  return <ToastSlotContext value={value}>{children}</ToastSlotContext>;
+};
+
+/**
+ * Where the shell's toast renders while a drawer is open: inside the
+ * drawer, the one layer a modal sheet lets a press reach. None while no
+ * drawer shows.
+ */
+export const useToastSlot = (): HTMLElement | null =>
+  use(ToastSlotContext)?.node ?? null;
+
 /**
  * A side drawer below the breakpoint where its pane sits in the row. The
  * library's sheet moves focus in, traps it and gives it back on close; Esc,
- * the backdrop and a swipe toward the edge close it.
+ * the backdrop and a swipe toward the edge close it. It holds the shell's
+ * toast while open.
  */
 export const FrameDrawer = ({
   children,
@@ -37,6 +74,17 @@ export const FrameDrawer = ({
   readonly side: "left" | "right";
 }) => {
   const start = useRef<{ x: number; y: number }>(undefined);
+  const setSlot = use(ToastSlotContext)?.set;
+  const handleSlot = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (setSlot === undefined || node === null) return;
+      setSlot(node);
+      return () => {
+        setSlot(null);
+      };
+    },
+    [setSlot],
+  );
   const handleDown = (event: PointerEvent) => {
     start.current = { x: event.clientX, y: event.clientY };
   };
@@ -55,10 +103,10 @@ export const FrameDrawer = ({
         aria-describedby={undefined}
         className={cn(
           "gap-0 border-[oklch(var(--shell-frame-border))] p-0 [&>button.absolute]:hidden",
-          // The right panel is a full-width sheet on a phone, so its Home and Settings tabs both fit.
+          // The right panel is a full-width sheet on a phone, so its Home and Settings tabs both fit; there its edge is the window's, with no line.
           side === "left"
             ? "w-[min(20rem,86vw)] bg-[oklch(var(--shell-rail-bg))]"
-            : "w-[min(28rem,100vw)] bg-[oklch(var(--shell-canvas))] sm:max-w-md",
+            : "w-[min(28rem,100vw)] bg-[oklch(var(--shell-canvas))] max-[448px]:border-l-0 sm:max-w-md",
         )}
         id={id}
         onPointerDown={handleDown}
@@ -67,6 +115,7 @@ export const FrameDrawer = ({
       >
         <SheetTitle className="sr-only">{label}</SheetTitle>
         {children}
+        <div ref={handleSlot} />
       </SheetContent>
     </Sheet>
   );

@@ -1,0 +1,154 @@
+---
+title: The tools a Session starts with
+description: Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
+---
+
+Maia gives each Claude Code and Codex Session its tools through one MCP server, `maia mcp --worker`. A host-authority Session gets the same server beside the MCP servers its user configuration names. The server reads the Session's own credential from a private file on every request, so no executor's environment or command line holds it; a Session never gets the operator's token. A Node started from an installed Maia home puts that home's `bin/` first on the PATH its Sessions get, so a Session's own `maia` commands run the Node's own `maia`, never another one earlier on the PATH the Node started with. Every tool in the list costs the Session context on every turn, so the Node shows each Session a small starting list and offers the rest in groups. The Node computes the list from facts it already owns, unless the Session's creator or its Agent picked a starting set (see [Pick the set a Session starts with](#pick-the-set-a-session-starts-with)). This is a source candidate: built and tested, but not release-qualified.
+
+## Showing is not granting
+
+The list decides what a Session sees, never what it may do. The Node checks every call against the Session's role, as before. A group that is shown grants nothing, and a group that is withheld takes nothing away.
+
+The MCP server serves the tools its list names. A call to a tool the list hides answers that the tool is not found; the Session loads the tool's group and calls it again.
+
+The Node starts that server from its own runtime and its own CLI bundle, by absolute path: the `maia.mjs` beside the Node's bundle, else the `@maiaos/cli` package that `@maiaos/node` depends on, at the Node's own version. npm and pnpm both install that dependency where the Node finds it, including pnpm 11's global install, which gives each package its own folder. It never looks up `maia` or `node` on `PATH`, so a stale `maia` there cannot break a Session's tools. When the Node finds no CLI of its own, or a file the Session or another user can write, the Session fails to start and names the file and the fix.
+
+## Groups
+
+| Group      | Tools                                                                                                                                                                                                          |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `core`     | `context_show`, `session_tools_show`                                                                                                                                                                           |
+| `board`    | The 12 `board_*` tools: tasks and threads                                                                                                                                                                      |
+| `browser`  | The six `browser_*` tools: your own headless browser                                                                                                                                                           |
+| `inbox`    | `inbox_post`: a text your person must read, in their inbox until they read it                                                                                                                                  |
+| `mailbox`  | `session_inbox_check`, `session_inbox_ack`, `session_message_send`                                                                                                                                             |
+| `pages`    | `project_page_list`, `project_page_show`, `project_page_history`, `project_page_patch`, `project_page_restore`; for an orchestrator also `project_page_create`, `project_page_move` and `project_page_archive` |
+| `project`  | `session_list`, `session_search`, `project_knowledge_search`; for an orchestrator also `project_guard_show`                                                                                                    |
+| `pulls`    | `pr_link`, `pr_status`, `pr_unlink`: the Session's own linked pull requests                                                                                                                                    |
+| `runtime`  | `node_status` and the four `port_lease_*` tools                                                                                                                                                                |
+| `secrets`  | `secret_request`                                                                                                                                                                                               |
+| `spawn`    | `session_create`                                                                                                                                                                                               |
+| `children` | `session_start`, `session_show`, `session_stop`, `turn_send`, `turn_show`, `approval_list`, `approval_show`, `approval_respond`; a worker holds `turn_show` alone                                              |
+| `goals`    | `goal_list`, your Project's goals you may read; for an orchestrator also the six `goal_*` tools that drive a child's goal                                                                                      |
+| `queue`    | `turn_queue_list`, `turn_queue_promote`, `turn_queue_edit` and `turn_cancel`, for a child's queued messages                                                                                                    |
+| `routines` | `routine_list`, `routine_show`, `routine_runs`: the routines of the Session's own Project, read-only                                                                                                           |
+| `fork`     | `session_fork_preview`, `session_switch_preview`: proposals a person confirms, for the Session itself or a child                                                                                               |
+
+`session_start` sits with `children`, not `spawn`: it acts on a child that exists, so it stays listed while a child lives, even for a Session that may create no more.
+
+## Pick the set a Session starts with
+
+A Session can start with a chosen set instead of the Node's own: tool groups by ID, and MCP servers from the Node's registry by name. Pick them when you create the Session, or put them on an Agent so every Session it starts takes them.
+
+```sh
+maia session create --project <project-id> --harness codex-cli --tools board,mailbox --mcp echo --text 'Post the plan to the board.'
+maia agents create --project <project-id> --name Planner --harness claude-code --accountable <actor-id> --instruction 'Plan the work on the board.' --tools board --mcp echo --yes
+```
+
+The web app offers the same choice: **Tools** and **MCP servers** in the new Session picker, and in the New Agent drawer. A value the Session's create names wins over its Agent's. Leaving the Maia sandbox clears selected MCP servers and disables their picker until the Session uses the sandbox again.
+
+- `core` is always loaded and is not a choice. An explicit `tools: []` through the SDK starts with core alone; details show **Core only**. Omitting `tools` keeps the Agent or Node defaults. A chosen group the Session's facts withhold, such as `spawn` at the depth limit, stays withheld: a choice never grants.
+- A Claude Code Session starts with the chosen groups and can still load every other group it is offered. A Codex Session gets exactly the chosen groups, plus `core`, and cannot load more, because Codex lists tools once.
+- MCP servers work for Claude Code and Codex Sessions alone. The Node refuses them for another executor, and for a host-authority Session, which keeps the servers of its own user configuration. Each server must be active in the registry when the Session is created.
+- A child a Session creates with its own credential may name only servers that Session has. A child the operator creates, or spawns under a Session, is not bound.
+- The Session keeps its set for its life, and a fork or switch successor takes it too (its servers only when the successor is a Claude Code or Codex Session); `session_tools_show` names its groups under `loaded` and its servers under `mcpServers`. A person sees the set too: `session.show` and `session.list` return it as `tools` and `mcpServers`, `maia session show` prints `tools` and `mcp` lines, and the Session's card in the web app lists **Tools** and **MCP servers**.
+- The set names each server, not its revision: every launch runs the server that holds the name then, so a server removed and added again under the same name runs its new command at the Session's next launch.
+
+The Node passes each server through the executor's own launch configuration: Claude Code gets it beside Maia's worker server in the Session's MCP configuration, with its tools allowed, and Codex gets it as `mcp_servers.maia_mcp_<name>` on its command line. A server's tools are named `mcp__maia_mcp_<name>__<tool>`. The Node never edits your user-level Claude Code or Codex configuration.
+
+### The MCP server registry
+
+The Node keeps one registry of MCP servers. A server is a name (lowercase letters, digits, `-` and `_`, starting with a letter) and one transport: a local command by absolute path with its arguments, or an HTTP URL. A server record holds no environment or secret yet.
+
+```sh
+maia mcp server add echo --command /usr/local/bin/echo-mcp --arg --quiet --dry-run
+maia mcp server add echo --command /usr/local/bin/echo-mcp --arg --quiet --yes
+maia mcp server list
+maia mcp server remove echo --expected-revision 1 --yes
+```
+
+Adding and removing follow preview, confirmation and receipt: `--dry-run` shows the preview, `--yes` confirms it at once, and `--confirm-stdin` confirms a preview you pipe in. Both run on the Node's own machine only (loopback), from a trusted client; listing is a read a paired device may make too. A removed server keeps its record as evidence, and adding its name again revives it at the next revision. A Session already running keeps the servers it started with; when it launches again, such as after the Node restarts, it leaves out any server removed since.
+
+## Who a message reaches
+
+`session_message_send` names its recipient by exact Session ID, and reaches any Session of the sender's Project: one in the same Workspace, or one in another Workspace of the Project, such as a Session with its own worktree. A recipient in another Project refuses the message as `session_message_cross_project` (the CLI exits 77). A delivered message names its sender as `senderSessionId`; its `workspaceId` is the recipient's Workspace, which keeps it.
+
+## A message wakes its recipient
+
+`session_message_send` delivers the message, then queues one short notice turn on the recipient, so a Session that waits between turns reads the message without a person prompting it. The notice asks the recipient to read its inbox with `session_inbox_check`, do what the message asks and acknowledge it with `session_inbox_ack`. A recipient that is running gets the notice after its current turn, never in the middle of it. A recipient holds one waiting notice at most: further messages before it runs share it. A replay of the same send adds no notice, and a host-authority Session never takes one, because only a person prompts it. Its messages still wait in its inbox.
+
+## Changes a person confirms
+
+A Session never forks or switches a Session itself. `session_fork_preview` and `session_switch_preview` take the inputs of `maia session fork` and `maia session switch`, for the Session itself or one of its children; any other Session is refused as `role_denied`. The Node previews the change as you would, pins a fork's turn, and stores it as a `confirmation` item in your inbox, the same item a [bot's proposal](./bots.mdx) makes. The tool answers with the preview and its `proposal`: the item ID, the digest you repeat and the expiry. Nothing runs until you approve the item; the Node then previews the change again as you and confirms it, and the new Session's receipt names you as the actor and the Session as the proposer.
+
+What a proposal binds, and what it does not:
+
+- The inputs and the fork's turn are fixed when the Session proposes. The Session's revision, its latest checkpoint and the switch's account are read again when you approve, so you confirm the Session as it stands then.
+- A coding Session forks at its newest turn alone, so it cannot propose its own fork while a turn runs, and an approval after a later turn is refused; its parent can propose the fork between turns. `session switch` refuses coding Sessions, so a switch proposal for one is refused too; `maia session set` changes a coding Session's model or effort in place, from its next turn.
+- A proposal stays in your inbox after the proposing Session stops, until it expires (24 hours) or you decline it.
+
+## From facts to the list
+
+Each group is **shown** (in the list from the start), **offered** (loaded on request) or **withheld** (not for this Session now).
+
+| Fact the Node owns                                                        | Effect                                                                                                         |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Every Session                                                             | `core` is shown. `board`, `browser`, `fork`, `inbox`, `mailbox`, `pulls`, `runtime` and `secrets` are offered. |
+| The Session belongs to a Project                                          | `goals`, `pages`, `project` and `routines` are offered. With no Project the last three are withheld.           |
+| It is a top-level orchestrator, its Project's main Session                | `project` is shown.                                                                                            |
+| Its role, the Project's depth guard and the spawn depth cap admit a child | `spawn` is shown. Otherwise it is withheld, always.                                                            |
+| At least one of its children has not ended                                | `children` is shown; `goals` and `queue` are offered.                                                          |
+| It created children and all of them ended                                 | `children`, `goals` and `queue` are offered.                                                                   |
+| It never created a child                                                  | `children` and `queue` are withheld; `goals` waits for a child with no Project.                                |
+| Its role holds no tool of a group                                         | The group is withheld. A worker never sees `spawn`, `children` or `queue`.                                     |
+| Its executor lists tools once                                             | Every offered group is loaded at start. See below.                                                             |
+| Its create or its Agent chose groups                                      | The chosen groups it is offered, and `core`, are loaded at start. See above.                                   |
+
+A Session at either depth limit never sees child-creation tools, loaded or not: `session_tools_show` answers that `spawn` is unavailable. Two limits apply, and the lower one wins: the Project's depth guard (4 levels by default) and the Node's spawn depth cap (3 generations below a person's Session by default). Under the defaults a person's Session and the two generations below it see `spawn` when they are orchestrators; the third generation does not.
+
+## Load a group
+
+`session_tools_show` with no argument returns the groups the Session is offered, each with a one-line summary and its tool names. With `load`, those groups join the list:
+
+```json
+{ "load": ["board", "secrets"] }
+```
+
+The answer names the whole list now (`tools`), the groups loaded (`loaded`), the groups still on offer (`offered`) and any asked group the Session's facts do not offer (`unavailable`). The MCP server keeps the loaded groups for as long as it runs.
+
+## The list follows the facts
+
+After every tool call, the MCP server asks the Node for the list again. When the names changed, it sends the standard MCP `notifications/tools/list_changed` notification before the tool's result. A Session that creates its first child therefore gets the `children` tools, `session_start` among them, with the result of `session_create`, and loses them from the list once every child ended.
+
+`claude-code` lists tools again on that notification. In the middle of a turn, Claude Code shows the new tools as deferred ones, whose schemas it has not loaded, so a worker Session also gets Claude's `ToolSearch` tool: it fetches the schemas, and the turn that loads a group calls its tools. `ToolSearch` grants nothing; each call still passes the worker guard and the Node's role gate. A Session on any other executor starts with every group it is offered, and with `children`, `goals` and `queue` when it may create a child, because it could not load them later. The fixed facts still apply to it: no `spawn` at the depth limit and no `project` tools without a Project.
+
+When the Node does not answer `session.tools.show`, the server lists every tool of the role, as it did before.
+
+## What a Session starts with
+
+Bytes of the `tools` array a `tools/list` returns, measured by the tests of `apps/cli/src/mcp/server.test.ts`. Before this change, measured on the commit it started from, a worker listed 24 tools (21,575 bytes) and an orchestrator 40 (36,639 bytes), whatever their facts.
+
+| Session                                        | Tools | Bytes  | Budget |
+| ---------------------------------------------- | ----- | ------ | ------ |
+| A Session of a Project                         | 2     | 1,272  | 1,280  |
+| A Session with no Project                      | 2     | 1,272  | 1,280  |
+| An orchestrator at the depth limit             | 2     | 1,272  | 1,280  |
+| An orchestrator with no Project                | 3     | 4,481  | 4,748  |
+| A Project's main Session                       | 7     | 7,583  | 7,850  |
+| A main Session with a live child               | 15    | 14,137 | 14,510 |
+| A worker whose executor lists tools once       | 50    | 43,293 | 43,293 |
+| A main Session whose executor lists tools once | 72    | 65,311 | 65,311 |
+
+A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. The `pages` group (KNOWLEDGE K1) is loaded on demand, so no starting list grows; it raised the lists-once budgets to their measured bytes. `session_create`'s optional `tools` and `mcpServers` raised every row that lists it to its measured size. One tool with its schema stays within 3,072 bytes and its description within 768.
+
+## Add a tool
+
+A Session tool is one entry in its operation's feature descriptor in `packages/protocol`:
+
+```ts
+projections: {
+  session: { group: "board", readOnly: true },
+}
+```
+
+The entry names the group. The description and the hints default to the coordinator tool's; `description` replaces the text and `reach: "children"` adds the own-children sentence. Add the operation to its role in `SESSION_ROLE_OPERATIONS`, which stays the list the Node's gate reads. The tool list, the group listing, the loader's schema and the per-Session list all derive from the descriptor. Put a new tool in a group a Session loads on demand; a tool added to a group that is shown at start fails that row's budget.

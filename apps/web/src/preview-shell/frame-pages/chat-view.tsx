@@ -1,36 +1,46 @@
 "use client";
 
-import { ArrowLeft, PanelRight, X } from "lucide-react";
+import { ArrowLeft, Info, PanelRight, X } from "lucide-react";
 
-import { AwayRecap, useArchiveSession } from "../attention";
-import { ForkDialog, useChatTools, useSessionFiles } from "../chat-tools";
+import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
+import {
+  ForkDialog,
+  useChatTools,
+  useHarnessCommands,
+  useSessionFiles,
+} from "../chat-tools";
 import {
   Conversation,
   type ConversationProps,
+  conversationSessionOf,
   subjectOf,
+  useSessionChips,
 } from "../conversation";
 import { useDock } from "../dock";
+import { OpenInEditorButton } from "../editor";
 import {
   type CentreChat,
   centreChatOf,
+  type ControlPort,
   conversationDataOf,
   draftRouteOf,
   NO_PROJECT_ID,
   pathOf,
+  type PreviewStore,
   type Route,
   sessionRouteOf,
   type StartedSession,
   usePreviewStore,
   useShellSource,
 } from "../frame";
-import { ShellLink as Link, useNavigate } from "../navigation";
+import { ShellLink as Link, useNavigate, useReturnTo } from "../navigation";
 import { SessionGitChips } from "../review";
 
 import { useChatCommands } from "./chat-commands";
 import { ViewPlaceholder } from "./placeholders";
 import { NotFoundPanel } from "./states";
 
-import type { PreviewData, SwitchTarget } from "..";
+import type { ForkPoint, PreviewData, SettingsChange, SwitchTarget } from "..";
 
 const ICON_LINK =
   "grid size-7 place-items-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]";
@@ -66,29 +76,50 @@ const ProjectsHome = ({
 );
 
 /** Shows the right panel while it stays closed. */
-const ShowPanel = ({ onShow }: { readonly onShow: () => void }) => (
-  <button
-    aria-label="Show the panel"
-    className={ICON_LINK}
-    onClick={onShow}
-    title="Panel ]"
-    type="button"
-  >
-    <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-  </button>
+const ShowPanel = ({
+  onSession,
+  onShow,
+}: {
+  readonly onSession?: () => void;
+  readonly onShow: () => void;
+}) => (
+  <>
+    {onSession === undefined ? null : (
+      <button
+        aria-label="Show Session details"
+        className={`${ICON_LINK} min-h-11 min-w-11 md:hidden`}
+        onClick={onSession}
+        type="button"
+      >
+        <Info aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      </button>
+    )}
+    <button
+      aria-label="Show the panel"
+      className={`${ICON_LINK}${onSession === undefined ? "" : " max-md:hidden"}`}
+      onClick={onShow}
+      title="Panel ]"
+      type="button"
+    >
+      <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+    </button>
+  </>
 );
 
 /**
  * A Session chat's Node tools: its changed files link to the Changes pane
- * at the file, Fork on the newest reply opens the fork's confirmation, and
- * "New Session with…" in the picker opens the switch's.
- * A Project's or an Agent's chat gets neither.
+ * at the file, Fork on the newest reply opens the fork's confirmation,
+ * "New Session with…" in the picker opens the switch's, and its executor's
+ * commands join the composer's menu. A Project's or an Agent's chat gets
+ * none of them.
  */
 const useSessionTools = (sessionId?: string) => {
   const tools = useChatTools();
   const files = useSessionFiles(sessionId);
+  const harness = useHarnessCommands(sessionId);
   const { openAt } = useDock();
   return {
+    ...(harness === undefined ? {} : { harness }),
     ...(files === undefined
       ? {}
       : {
@@ -103,8 +134,8 @@ const useSessionTools = (sessionId?: string) => {
     ...(tools === undefined || sessionId === undefined
       ? {}
       : {
-          onFork: () => {
-            tools.startFork(sessionId);
+          onFork: (point: ForkPoint) => {
+            tools.startFork(sessionId, point);
           },
           onSwitch: (target: SwitchTarget) => {
             tools.startSwitch(sessionId, target);
@@ -156,6 +187,7 @@ const BackLink = ({
 }) => (
   <Link
     aria-label={`Back to ${back.label}`}
+    back
     className={ICON_LINK}
     href={pathOf(back.route)}
   >
@@ -186,20 +218,38 @@ const projectSwitchOf = (
       };
 
 /**
- * Archive in a Session's header (`session.archive`, with Undo): the page
- * goes back where the Session came from, and a refusal puts the row back
- * with the Node's words. Nothing for any other conversation.
+ * The picker's in-place model and effort (`session.settings.set`) for the
+ * Session a chat shows: a Session's page, an Agent's chat or the Project
+ * chat its manager Session holds. A refusal shows the Node's words.
  */
-const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
-  const navigate = useNavigate();
-  const archive = useArchiveSession();
+const useSettingsOf = (chat: CentreChat | undefined, route: Route) => {
+  const edits = useSessionEdits();
   const { data } = usePreviewStore();
-  if (
-    archive === undefined ||
-    chat?.show.kind !== "session" ||
-    route.kind === "settings"
-  )
+  if (chat === undefined || edits === undefined || route.kind === "settings")
     return {};
+  const conversation = conversationDataOf(data);
+  const sessionId = conversationSessionOf(conversation, chat.show);
+  if (sessionId === undefined) return {};
+  const title = subjectOf(conversation, chat.show)?.title ?? "";
+  return {
+    onSettings: (change: SettingsChange, onSettled: () => void) => {
+      edits.settings({ id: sessionId, title }, change, onSettled);
+    },
+  };
+};
+
+/**
+ * Archive and Rename in a Session's header: Archive (`session.archive`,
+ * with Undo) goes back where the Session came from; Rename
+ * (`session.rename`) keeps the page. A refusal shows the Node's words.
+ * Nothing for any other conversation.
+ */
+const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
+  const returnTo = useReturnTo();
+  const archive = useArchiveSession();
+  const edits = useSessionEdits();
+  const { data } = usePreviewStore();
+  if (chat?.show.kind !== "session" || route.kind === "settings") return {};
   const { sessionId } = chat.show;
   const title = subjectOf(conversationDataOf(data), chat.show)?.title ?? "";
   const back = chat.back?.route ?? {
@@ -207,27 +257,84 @@ const useArchiveOpen = (chat: CentreChat | undefined, route: Route) => {
     workspaceId: route.workspaceId,
   };
   return {
-    onArchive: () => {
-      archive({ id: sessionId, title });
-      navigate(pathOf(back));
-    },
+    ...(archive === undefined
+      ? {}
+      : {
+          onArchive: () => {
+            archive({ id: sessionId, title });
+            returnTo(pathOf(back));
+          },
+        }),
+    ...(edits === undefined
+      ? {}
+      : {
+          onRename: (next: string, onFailed: () => void) => {
+            edits.rename({ id: sessionId, title }, next, onFailed);
+          },
+        }),
   };
 };
 
 type NodeActions = Pick<
   ConversationProps,
-  "onCancelQueued" | "onReload" | "onSend" | "onStop"
+  "attachments" | "control" | "onReload" | "onSend" | "onStop" | "queue"
 >;
 
-/** The conversation's Node actions on `route`: send, stop, remove a queued message, and read again after a failed read. */
-const useNodeActions = (route: Route): NodeActions => {
-  const { cancelQueued, reload, send, stop } = usePreviewStore();
+/** A Session's Pause and Resume, bound to `route`; none where the source has none. */
+const controlOn = (
+  control: ControlPort | undefined,
+  route: Route,
+): Pick<ConversationProps, "control"> => {
+  if (control === undefined) return {};
+  const snapshot = control.snapshotOf(route);
   return {
-    ...(cancelQueued === undefined
+    control: {
+      pause: (onPreview) => {
+        control.pause(route, onPreview);
+      },
+      read: (onRead) => {
+        control.read(route, onRead);
+      },
+      resume: (onOutcome) => {
+        control.resume(route, onOutcome);
+      },
+      ...(snapshot === undefined ? {} : { snapshot }),
+    },
+  };
+};
+
+/** The conversation's Node actions on `route`: send, stop, send now, edit or remove a queued message, and read again after a failed read. */
+const useNodeActions = (route: Route): NodeActions => {
+  const { attachments, control, queue, reload, send, stop } = usePreviewStore();
+  return {
+    ...(attachments === undefined
       ? {}
       : {
-          onCancelQueued: (queued, onOutcome) => {
-            cancelQueued(route, queued, onOutcome);
+          attachments: {
+            ...(attachments.file === undefined
+              ? {}
+              : {
+                  file: (sha256, onFile) => {
+                    attachments.file?.(route, sha256, onFile);
+                  },
+                }),
+            policy: (onPolicy) => {
+              attachments.policy(route, onPolicy);
+            },
+            read: attachments.read,
+          },
+        }),
+    ...controlOn(control, route),
+    ...(queue === undefined
+      ? {}
+      : {
+          queue: {
+            change: (queued, change, onOutcome) => {
+              queue.change(route, { change, queued }, onOutcome);
+            },
+            text: (turnId, onText) => {
+              queue.text(route, turnId, onText);
+            },
           },
         }),
     ...(reload === undefined ? {} : { onReload: reload }),
@@ -237,28 +344,60 @@ const useNodeActions = (route: Route): NodeActions => {
     ...(stop === undefined
       ? {}
       : {
-          onStop: (onOutcome) => {
-            stop(route, onOutcome);
+          onStop: (turnId, onOutcome) => {
+            stop(route, turnId, onOutcome);
           },
         }),
   };
 };
 
-/**
- * The centre's conversation for a route: a Project's chat, a Session full
- * page with a way back, an Agent's chat or a new Session whose first message
- * starts it. A "show panel" button sits in the header while the right panel
- * stays closed.
- */
+/** The header's Git chips and panel opener, with the Session sheet on phones. */
+const headerEndOf = (
+  chat: CentreChat,
+  {
+    panelOpen,
+    togglePanel: onShow,
+    toggleSession: onSession,
+  }: Pick<PreviewStore, "panelOpen" | "togglePanel" | "toggleSession">,
+) => (
+  <>
+    {chat.show.kind === "session" ? (
+      <>
+        <SessionGitChips sessionId={chat.show.sessionId} />
+        <OpenInEditorButton
+          key={chat.show.sessionId}
+          sessionId={chat.show.sessionId}
+        />
+      </>
+    ) : null}
+    {panelOpen ? null : (
+      <ShowPanel
+        {...(chat.show.kind === "session" ? { onSession } : {})}
+        onShow={onShow}
+      />
+    )}
+  </>
+);
+
+/** The route's conversation, with its header controls and links to other Sessions. */
 const ChatBody = ({ route }: { readonly route: Route }) => {
   const navigate = useNavigate();
-  const { data, drafts, panelOpen, togglePanel } = usePreviewStore();
+  const { data, drafts, panelOpen, togglePanel, toggleSession } =
+    usePreviewStore();
   const nodeActions = useNodeActions(route);
   const chat = centreChatOf(data, route);
   const sessionTools = useSessionTools(
     chat?.show.kind === "session" ? chat.show.sessionId : undefined,
   );
-  const archiveOpen = useArchiveOpen(chat, route);
+  const sessionHeader = useSessionHeader(chat, route);
+  const settings = useSettingsOf(chat, route);
+  const usageLimit = useShellSource()?.sessions?.usageLimit;
+  // Every chat a Session holds shows its chips: a Session's page, an Agent's chat and the Project chat.
+  const sessionId =
+    chat === undefined
+      ? undefined
+      : conversationSessionOf(conversationDataOf(data), chat.show);
+  const chips = useSessionChips(sessionId);
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -281,18 +420,13 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
       <ForkHost data={data} route={route} />
       <Conversation
         {...sessionTools}
-        {...archiveOpen}
+        {...sessionHeader}
+        {...settings}
         {...commands}
+        chips={chips}
         data={conversationDataOf(data)}
         drafts={drafts}
-        headerEnd={
-          <>
-            {chat.show.kind === "session" ? (
-              <SessionGitChips sessionId={chat.show.sessionId} />
-            ) : null}
-            {panelOpen ? null : <ShowPanel onShow={togglePanel} />}
-          </>
-        }
+        headerEnd={headerEndOf(chat, { panelOpen, togglePanel, toggleSession })}
         headerStart={
           chat.back === undefined ? undefined : <BackLink back={chat.back} />
         }
@@ -301,6 +435,13 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
           if (href !== undefined) navigate(href);
         }}
         {...nodeActions}
+        {...(sessionId === undefined || usageLimit === undefined
+          ? {}
+          : ({
+              onUsageLimit: (turnId, action, onFailed) => {
+                usageLimit({ action, sessionId, turnId }, onFailed);
+              },
+            } satisfies Pick<ConversationProps, "onUsageLimit">))}
         show={chat.show}
         {...projectSwitchOf(data, route, (href) => {
           navigate(href);

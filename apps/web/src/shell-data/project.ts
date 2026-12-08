@@ -1,7 +1,7 @@
 import type { AvatarTone, Project } from "../preview-shell";
 import type { SessionEntry } from "../session-state";
 
-import { sessionRowOf } from "./rows";
+import { runningChildrenOf, sessionRowOf, withRunningChildren } from "./rows";
 
 /** The label that names a manager Session's owner ([D-201](https://maia-os.vllnt.com/en/docs/decisions#d-201)). */
 export const OWNER_LABEL = "owner";
@@ -68,17 +68,28 @@ export const avatarOf = ({
   tone: toneOf(id),
 });
 
+/** What a settled turn says (`turn.show`): its answer's first line, or the code and words of its failure. */
+export type TurnWords =
+  string | { readonly code: string; readonly message: string };
+
+/** A turn's words as one line. */
+export const lineOf = (words: TurnWords): string =>
+  typeof words === "string" ? words : words.message;
+
 /** When the page read the Node, and the first line of each completed turn's answer it read, by turn id. */
 export type Reading = {
   /** The clock at the read, in milliseconds. */
   readonly now: number;
-  readonly results?: ReadonlyMap<string, string>;
+  readonly results?: ReadonlyMap<string, TurnWords>;
 };
 
-const resultOf = ({ session }: SessionEntry, { results }: Reading) =>
-  session.latestTurnId === undefined
-    ? ""
-    : (results?.get(session.latestTurnId) ?? "");
+const resultOf = ({ session }: SessionEntry, { results }: Reading) => {
+  const words =
+    session.latestTurnId === undefined
+      ? undefined
+      : results?.get(session.latestTurnId);
+  return words === undefined ? "" : lineOf(words);
+};
 
 /**
  * One Project of the Node as the shell shows it: its Sessions but the
@@ -92,13 +103,19 @@ export const projectOf = (
   entries: readonly SessionEntry[],
   reading: Reading,
 ): Project => {
-  const others = otherSessionsOf(entries, managerOf(entries)?.session.id);
+  const managerId = managerOf(entries)?.session.id;
+  const others = otherSessionsOf(entries, managerId);
+  const running = runningChildrenOf(entries);
   return {
     avatar: avatarOf(summary),
     id: summary.id,
+    ...(managerId === undefined ? {} : { managerSessionId: managerId }),
     name: summary.name,
     sessions: others.map((entry) =>
-      sessionRowOf(entry, reading.now, resultOf(entry, reading)),
+      withRunningChildren(
+        sessionRowOf(entry, reading.now, resultOf(entry, reading)),
+        running,
+      ),
     ),
     unread: 0,
   };

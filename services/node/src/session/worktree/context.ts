@@ -31,8 +31,8 @@ export type SessionWorktreeServiceInput = {
   readonly nodePrivateRoot: string;
   readonly pruneDelayMilliseconds?: number;
   readonly pruneIntervalMilliseconds?: number;
-  /** Present where the process manager admits Project commands. */
-  readonly setup?: SessionWorktreeSetupRunner;
+  /** The Node's contained script runner; it refuses each setup where this host cannot run it. */
+  readonly setup: SessionWorktreeSetupRunner;
   readonly worktrees: ExecutionWorktreeGitAdapter["Service"];
 };
 
@@ -93,10 +93,10 @@ const requireWorktree = (owned: boolean) =>
   });
 
 /**
- * The live worktree, checked without running Git there: its folder and the
- * repository's common Git directory keep their identities and its `.git`
- * file still names its own Git directory. The Node never uses a moved,
- * missing or re-pointed worktree, or one it did not create.
+ * The live worktree, checked without running Git there: its folder and
+ * both Git directories keep their identities, and its `.git` file still
+ * names its own Git directory. The Node never uses a moved, missing or
+ * re-pointed worktree, or one it did not create.
  */
 export const requireLiveWorktree = requireWorktree(true);
 

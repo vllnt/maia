@@ -1,10 +1,15 @@
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 import { Effect, FileSystem, Option, Schema } from "effect";
+import * as ChildProcess from "effect/process/ChildProcess";
 
 import { NODE_BUNDLE_FILES } from "../bundle/index.js";
-import type { NodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../runtime/errors/index.js";
 
+import { runProcess } from "./child-process.js";
 import {
   bundleIn,
   channelOfVersion,
@@ -19,6 +24,7 @@ import {
 } from "./layout.js";
 import { requireNoLivePnpm, runPnpmInstall } from "./pnpm.js";
 import {
+  decodeInstallRecord,
   decodeJournal,
   decodeProject,
   encodeInstallRecord,
@@ -29,6 +35,7 @@ import {
   type ReleaseProject,
   type ReleaseTarball,
   sha256Hex,
+  tarballsOfRecord,
 } from "./records.js";
 import { ReleaseSource } from "./source.js";
 import {
@@ -48,6 +55,10 @@ import {
 } from "./store.js";
 
 const SUPPORTED_PLATFORMS = ["darwin-arm64", "linux-x64"];
+
+/** The system's own tar, by absolute path, so no directory on `PATH` stands in for it. */
+const TAR = "/usr/bin/tar";
+const UNPACK_DEADLINE = "5 minutes";
 
 export type InstallResult = {
   readonly alreadyInstalled: boolean;
@@ -251,7 +262,7 @@ const requireUnlinkedHelper = (staging: string) =>
         fileSystem.stat(join(directory, name)).pipe(
           Effect.mapError(failedTo("inspect the process host")),
           Effect.filterOrFail(
-            (info) => Option.getOrUndefined(info.nlink) === 1,
+            (info) => Option.getOrUndefined(info.nlink) === 1n,
             () =>
               refuse(
                 "The installed process host is hard-linked, which the Node refuses at start; the install was discarded.",
@@ -348,10 +359,12 @@ const populate = (staging: string, version: string, release: Download) =>
  * renames it into `versions/<version>/`. The rename is what makes the
  * version exist; a failure first removes the staging directory.
  */
-const stageAndPublish = (
+const stageAndPublish = <TServices>(
   layout: ReleaseLayout,
   version: string,
-  release: Download,
+  populateIn: (
+    staging: string,
+  ) => Effect.Effect<InstallRecord, NodeRuntimeError, TServices>,
 ) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
@@ -362,12 +375,11 @@ const stageAndPublish = (
     yield* fileSystem
       .makeDirectory(staging, { mode: 0o700 })
       .pipe(Effect.mapError(failedTo("create a staging directory")));
-    const record = yield* populate(staging, version, release).pipe(
-      Effect.tapError(() =>
-        fileSystem
-          .remove(staging, { force: true, recursive: true })
-          .pipe(Effect.ignore),
-      ),
+    const removeStaging = fileSystem
+      .remove(staging, { force: true, recursive: true })
+      .pipe(Effect.ignore);
+    const record = yield* populateIn(staging).pipe(
+      Effect.tapError(() => removeStaging),
     );
     yield* fileSystem
       .rename(staging, versionDirectory(layout, version))
@@ -378,8 +390,12 @@ const stageAndPublish = (
     return record;
   });
 
-/** Installs under the install lock, after the caller reclaimed leftover staging with `recoverStaging`. */
-export const installLocked = (layout: ReleaseLayout, version: string) =>
+/** The record of an installed `version`, else what `install` installs. */
+const unlessInstalled = <TServices>(
+  layout: ReleaseLayout,
+  version: string,
+  install: Effect.Effect<InstallRecord, NodeRuntimeError, TServices>,
+) =>
   Effect.gen(function* () {
     const existing = yield* readInstalled(layout, version);
     if (existing !== undefined) {
@@ -388,10 +404,21 @@ export const installLocked = (layout: ReleaseLayout, version: string) =>
         record: existing,
       } satisfies InstallResult;
     }
-    const release = yield* download(version);
-    const record = yield* stageAndPublish(layout, version, release);
+    const record = yield* install;
     return { alreadyInstalled: false, record } satisfies InstallResult;
   });
+
+/** Installs under the install lock, after the caller reclaimed leftover staging with `recoverStaging`. */
+export const installLocked = (layout: ReleaseLayout, version: string) =>
+  unlessInstalled(
+    layout,
+    version,
+    Effect.flatMap(download(version), (release) =>
+      stageAndPublish(layout, version, (staging) =>
+        populate(staging, version, release),
+      ),
+    ),
+  );
 
 export const requireSupportedPlatform = (platform: string) =>
   SUPPORTED_PLATFORMS.includes(platform)
@@ -435,6 +462,134 @@ export const installRelease = (input: {
       layout,
       recoverStaging(layout).pipe(
         Effect.andThen(installLocked(layout, version)),
+      ),
+    );
+  });
+
+/** Every listed tarball in the unpacked tree, at the digest its record names. */
+const requireRecordedTarballs = (
+  staging: string,
+  tarballs: readonly ReleaseTarball[],
+) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* Effect.forEach(
+      tarballs,
+      ({ name, sha256 }) =>
+        fileSystem.readFile(join(staging, "tarballs", name)).pipe(
+          Effect.mapError(failedTo(`read tarballs/${name}`)),
+          Effect.filterOrFail(
+            (bytes) => sha256Hex(bytes) === sha256,
+            () =>
+              refuse(
+                `tarballs/${name} does not match its digest in the install record; nothing was installed.`,
+              ),
+          ),
+        ),
+      { discard: true },
+    );
+  });
+
+/** Unpacks `archive` into `staging` with the system's tar and no environment. */
+const unpackArchive = (staging: string, archive: string) =>
+  Effect.gen(function* () {
+    const unpacked = yield* runProcess(
+      "tar",
+      ChildProcess.make(TAR, ["-x", "-f", archive, "-C", staging], {
+        env: {},
+        extendEnv: false,
+        stderr: "pipe",
+        stdin: "ignore",
+        stdout: "pipe",
+      }),
+      UNPACK_DEADLINE,
+    );
+    if (unpacked.exitCode !== 0) {
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "release_failed",
+          `Could not unpack the release archive (tar exit ${String(unpacked.exitCode)}): ${unpacked.stderr.trim().slice(0, 512)}`,
+        ),
+      );
+    }
+  });
+
+/** The install record the archive holds, when it names `version`. */
+const archivedRecord = (staging: string, version: string) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const record = yield* fileSystem
+      .readFileString(join(staging, INSTALL_RECORD_FILE))
+      .pipe(
+        Effect.mapError(failedTo("read the archive's install record")),
+        Effect.flatMap(decodeInstallRecord),
+      );
+    if (record.version !== version) {
+      return yield* Effect.fail(
+        refuse(
+          `The archive holds release ${record.version}, not ${version}; nothing was installed.`,
+        ),
+      );
+    }
+    return record;
+  });
+
+/**
+ * Fills a staging directory from an archive of a tree `release install`
+ * built on another machine: the journal first, then the archive's files,
+ * then the same checks a download gets. The archive's own install record
+ * names the version and the tarballs that built it; each tarball must still
+ * match its digest, and the tree must pass `verifyTree`.
+ */
+const populateFromArchive = (
+  staging: string,
+  version: string,
+  archive: string,
+) =>
+  Effect.gen(function* () {
+    yield* replaceAtomically(
+      join(staging, JOURNAL_FILE),
+      encodeJournal(version),
+      0o600,
+    );
+    yield* unpackArchive(staging, archive);
+    const record = yield* archivedRecord(staging, version);
+    const tarballs = yield* tarballsOfRecord(record);
+    yield* requireRecordedTarballs(staging, tarballs);
+    yield* verifyTree(staging, version, tarballs);
+    yield* syncTree(staging);
+    return record;
+  });
+
+/**
+ * Installs one exact version from an archive of its installed tree, such as
+ * the one the Desktop app carries, with no download and no pnpm. It takes
+ * the install lock, reclaims leftover staging, stages, verifies and renames
+ * into place as `installRelease` does; an installed version is never
+ * changed again.
+ */
+export const installReleaseFromArchive = (input: {
+  readonly archive: string;
+  readonly layout: ReleaseLayout;
+  readonly platform: string;
+  readonly version: string;
+}) =>
+  Effect.gen(function* () {
+    yield* requireSupportedPlatform(input.platform);
+    const version = yield* installableVersion(input.version);
+    if (!isAbsolute(input.archive)) {
+      return yield* Effect.fail(
+        refuse("The archive must be named by an absolute path."),
+      );
+    }
+    const layout = yield* resolveHome(input.layout);
+    const install = stageAndPublish(layout, version, (staging) =>
+      populateFromArchive(staging, version, input.archive),
+    );
+    return yield* withInstallLock(
+      layout,
+      recoverStaging(layout).pipe(
+        Effect.andThen(unlessInstalled(layout, version, install)),
       ),
     );
   });

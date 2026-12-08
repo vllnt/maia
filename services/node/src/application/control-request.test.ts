@@ -23,6 +23,7 @@ import {
 } from "../testing/executor-registry.js";
 
 import { executeLocalControlRequest } from "./control-request.js";
+import { sessionRequestServices } from "./feature-handlers.js";
 
 const inaccessible = (): never => {
   throw new Error("Unavailable live Terminal routing touched a service.");
@@ -340,6 +341,7 @@ const makeTurnServices = (
             ? ({ profile: "pi-rpc", runtime: "pi" } as const)
             : ({ profile: "codex", runtime: "codex" } as const),
         ),
+      readSessionStopRevision: () => Effect.succeed("0"),
       sendTurn: () => candidateFailure("turn.send"),
       showSession: () => Effect.succeed(sessionShowResult),
       showTurn: () => Effect.succeed(turnShowResult),
@@ -1007,6 +1009,7 @@ const lifecycleServices = (
         value: {
           findCommand: noPersistedCommand,
           launches: makeSessionLaunchGate(),
+          readSessionWorkingDirectory: () => Effect.succeed("/runtime"),
           resumeSession: () =>
             Effect.sync(() => calls.push("database.resume")).pipe(
               Effect.andThen(
@@ -1054,6 +1057,52 @@ const lifecycleServices = (
 };
 
 describe("local control Session lifecycle routing", () => {
+  it("verifies the opened Session model when the binding inherits a model", async () => {
+    const verified: (string | undefined)[] = [];
+    const composed: Parameters<typeof executeLocalControlRequest>[0] =
+      Object.create(makeInaccessibleServices(), {
+        connectionUsage: {
+          value: {
+            verifyModelDefault: (_connection: unknown, model?: string) =>
+              Effect.sync(() => {
+                verified.push(model);
+              }),
+          },
+        },
+        database: {
+          value: {
+            readConnection: () => Effect.succeed({}),
+            readSessionActivation: () => Effect.void,
+          },
+        },
+        executors: {
+          value: testExecutorRegistry({
+            ["codex-cli"]: {
+              activateSession: () => Effect.die("Unexpected activation"),
+              interruptRunningTurn: () => Effect.die("Unexpected interrupt"),
+              observeSessions: Effect.succeed([]),
+              openedModelOf: () => Effect.succeed({ model: "opened-model" }),
+              steerRunningTurn: steerUnsupported,
+              stopSession: () => Effect.die("Unexpected stop"),
+              wakeSession: () => Effect.void,
+            },
+          }),
+        },
+        maiaVersion: { value: "0.0.0" },
+        runtimeDirectory: { value: "/runtime" },
+      });
+    const verify = sessionRequestServices(
+      composed,
+      inspector,
+    ).verifyModelDefault;
+    if (verify === undefined) throw new Error("Missing model default verifier");
+    await Effect.runPromise(verify("connection_a", undefined, "session_a"));
+    await Effect.runPromise(
+      verify("connection_a", "explicit-model", "session_a"),
+    );
+    expect(verified).toEqual(["opened-model", "explicit-model"]);
+  });
+
   it.each([
     ["stopped", ["runtime.stop", "database.resume"]],
     ["running", ["database.resume"]],

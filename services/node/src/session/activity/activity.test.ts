@@ -110,6 +110,10 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "the archived_at column",
   ],
   [
+    "session/storage/worktree/command.ts#markSessionUnarchived",
+    "the archived_at column",
+  ],
+  [
     "session/turn/storage/interrupt.ts#updateFailedTurnRow",
     "helper:updateSessionRevision",
   ],
@@ -118,15 +122,19 @@ const UNMARKED_WRITERS = new Map<string, string>([
     "helper:updateSessionRevision",
   ],
   [
+    "session/turn/storage/interrupt.ts#updateSteeredTurnRow",
+    "helper:updateSessionRevision",
+  ],
+  [
     "session/turn/storage/lifecycle.ts#interruptTurn",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#markTurnRunning",
+    "session/turn/storage/lifecycle.ts#setDispatching",
     "helper:updateSessionRevision",
   ],
   [
-    "session/turn/storage/lifecycle.ts#setDispatching",
+    "session/turn/storage/lifecycle.ts#setRunning",
     "helper:updateSessionRevision",
   ],
   [
@@ -136,6 +144,14 @@ const UNMARKED_WRITERS = new Map<string, string>([
   [
     "session/turn/storage/lifecycle.ts#updateFailedTurn",
     "helper:updateSessionRevision",
+  ],
+  [
+    "session/turn/storage/queue-order.ts#moveTurnToQueueFront",
+    "the sequence column",
+  ],
+  [
+    "session/turn/storage/queue.ts#reviseQueuedTurn",
+    "the input_text and revision columns",
   ],
   [
     "session/turn/storage/send.ts#advanceSessionRevision",

@@ -1,7 +1,7 @@
 import { createConnection } from "node:net";
 import type { Writable } from "node:stream";
 
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   localNodeResponseEnvelopeSchema,
   MAIA_PROTOCOL_VERSION,
@@ -19,7 +19,12 @@ import { describe, expect, it } from "vitest";
 import { quietObservationCommits } from "../../testing/observation-commits.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 
-import { localNodeErrorResponse } from "./request/index.js";
+import {
+  type CallerGate,
+  CallerOperations,
+  localNodeErrorResponse,
+  OPERATOR_CALLER,
+} from "./request/index.js";
 import { NODE_API_MAX_CONNECTIONS, NodeApiServer } from "./server.js";
 import { nextFrame, subscribe, token } from "./testing/observation-socket.js";
 import {
@@ -31,6 +36,7 @@ import {
   pipelineRequest,
   post,
   receiveControl,
+  response,
   shutdownResponse,
   socketCapacity,
   withServer,
@@ -1089,4 +1095,27 @@ describe("Node API refusal statuses", () => {
         ),
       ),
   );
+});
+
+describe("the caller gate the Node API sets (KNOWLEDGE K2)", () => {
+  it("runs an operator's request with the operator gate, so a Page's live blocks read for them", () =>
+    Effect.runPromise(
+      Effect.gen(function* () {
+        const seen: CallerGate[] = [];
+        const status = yield* withServer(
+          (origin) =>
+            Effect.promise(() => post(origin).then(({ status: code }) => code)),
+          {
+            ...input(),
+            executeRequest: (request) =>
+              Effect.map(CallerOperations, (gate) => {
+                seen.push(gate);
+                return { response: response(request.messageId), stop: false };
+              }),
+          },
+        );
+        expect(status).toBe(200);
+        expect(seen).toEqual([OPERATOR_CALLER]);
+      }),
+    ));
 });

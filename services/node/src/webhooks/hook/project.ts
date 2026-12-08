@@ -236,6 +236,7 @@ export const SOURCE_KINDS: readonly string[] = [
   "approval.resolved",
   "drift.raised",
   "drift.settled",
+  "inbox.must-read.posted",
   "interaction.answered",
   "interaction.cancelled",
   "interaction.created",

@@ -92,6 +92,27 @@ describe("session command contract", () => {
     ).toEqual([false, false, false, false, false, false, false]);
   });
 
+  it("declares a command that runs alone", () => {
+    expect(
+      sessionCommandSchema.safeParse({
+        class: "mutating",
+        name: "compact",
+        takesArguments: false,
+      }).success,
+    ).toBe(true);
+    expect(
+      [
+        { class: "mutating", name: "compact", takesArguments: true },
+        {
+          class: "refused",
+          name: "cd",
+          reason: "working-directory",
+          takesArguments: false,
+        },
+      ].map((command) => sessionCommandSchema.safeParse(command).success),
+    ).toEqual([false, false]);
+  });
+
   it("lists at most the bound of commands, with no transport when the executor declares none", () => {
     const listed = {
       commands: [{ class: "mutating", name: "compact" }],
@@ -284,7 +305,20 @@ describe("session command contract", () => {
     expect(parseSessionCommandLine("\u0600/compact")).toBeUndefined();
   });
 
-  it("lets a coordinator list and send commands but never preview or confirm one", () => {
+  it("strips the invisible edges of a long line in linear time", () => {
+    const spaces = "\t".repeat(100_000);
+    const started = performance.now();
+    expect(parseSessionCommandLine(`/compact${spaces}now`)).toEqual({
+      arguments: "now",
+      name: "compact",
+    });
+    expect(parseSessionCommandLine(`${spaces}/compact${spaces}`)).toEqual({
+      name: "compact",
+    });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("lets a coordinator list and send commands but never preview or confirm one, and the app list, preview and confirm them", () => {
     expect(
       MAIA_FEATURE_OPERATIONS.filter(({ method }) =>
         method.startsWith("session.command."),
@@ -292,12 +326,32 @@ describe("session command contract", () => {
         method,
         projections.coordinator !== false,
         projections.cli,
+        projections.desktop,
+        projections.paired,
       ]),
     ).toEqual([
-      ["session.command.list", true, true],
-      ["session.command.send", true, false],
-      ["session.command.preview", false, true],
-      ["session.command.confirm", false, true],
+      [
+        "session.command.list",
+        true,
+        true,
+        "reviewed-renderer-local-node",
+        true,
+      ],
+      ["session.command.send", true, false, false, false],
+      [
+        "session.command.preview",
+        false,
+        true,
+        "reviewed-renderer-local-node",
+        true,
+      ],
+      [
+        "session.command.confirm",
+        false,
+        true,
+        "reviewed-renderer-local-node",
+        true,
+      ],
     ]);
   });
 });

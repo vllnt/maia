@@ -1,11 +1,21 @@
 import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
+import { inboxMustReadPostedSchema } from "../inbox/index.js";
+import {
+  projectPageChangedSchema,
+  projectPageMovedSchema,
+} from "../project-page/index.js";
 import {
   projectInstructionsChangedSchema,
   projectKnowledgeChangedSchema,
 } from "../project-workspace/index.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
-import { secretRequestedSchema, secretSetSchema } from "../secret/index.js";
+import {
+  secretRequestedSchema,
+  secretSetSchema,
+  secretUsedSchema,
+} from "../secret/index.js";
+import { triggerChangedSchema } from "../trigger/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
@@ -76,6 +86,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   ["approval", ["requested", "resolved"]],
+  ["browser", ["acted", "closed", "navigated", "opened", "screenshot.taken"]],
+  ["editor", ["opened"]],
+  ["trigger", ["cancelled", "created", "expired", "fired"]],
   [
     "connection",
     [
@@ -84,6 +97,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "capacity.changed",
       "limit.recorded",
       "login.started",
+      "login.completed",
       "grant.changed",
       "pool.changed",
       "github.created",
@@ -137,8 +151,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   ["drift", ["raised", "settled"]],
   ["goal", ["changed"]],
+  ["harness", ["installed", "updated"]],
   ["hold", ["placed", "released"]],
-  ["inbox", ["posted", "settled", "snoozed"]],
+  ["inbox", ["must-read.posted", "posted", "settled", "snoozed"]],
   [
     "integration",
     [
@@ -148,6 +163,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   ["interaction", ["created", "answered", "cancelled"]],
+  ["mcp-server", ["added", "removed"]],
   [
     "port",
     [
@@ -168,9 +184,11 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "context.recorded",
       "instructions.changed",
       "knowledge.changed",
+      "page.changed",
+      "page.moved",
     ],
   ],
-  ["pr", ["linked", "status.changed", "watch.changed"]],
+  ["pr", ["linked", "status.changed", "unlinked", "watch.changed"]],
   ["question", ["opened", "answered", "cancelled"]],
   [
     "remote_node",
@@ -207,15 +225,18 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "ledger.task.settled",
     ],
   ],
-  ["secret", ["requested", "set"]],
+  ["secret", ["requested", "set", "used"]],
   [
     "session",
     [
       "created",
       "spawned",
       "renamed",
+      "pinned",
+      "settings.changed",
       "stopped",
       "archived",
+      "unarchived",
       "start.requested",
       "resume.requested",
       "runtime.started",
@@ -235,6 +256,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "child.reconciled",
       "activity.changed",
       "status.changed",
+      "usage-limit.changed",
       // A Session's claim on a native session (D-426), with strict payloads.
       "attached",
       "detached",
@@ -274,6 +296,9 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "interrupt.outcome-unknown",
       "interrupt.settled",
       "steered",
+      "promoted",
+      "promote.lost",
+      "edited",
     ],
   ],
   [
@@ -314,8 +339,13 @@ const INSTRUCTIONS_PAYLOAD_BYTES = 512;
 const UPDATE_PAYLOAD_BYTES = 512;
 const LIFECYCLE_PAYLOAD_BYTES = 256;
 const SECRET_PAYLOAD_BYTES = 512;
+const MUST_READ_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
 const KNOWLEDGE_PAYLOAD_BYTES = 512;
+/** A Session, a state, a topic and up to 16 trigger ids. */
+const TRIGGER_PAYLOAD_BYTES = 1024;
+/** Ids and a revision: a Page, its Project and up to 32 block ids. */
+const PAGE_PAYLOAD_BYTES = 3072;
 
 /** The kinds that carry their own payload schema and a cap tighter than the journal's. */
 const OWN_PAYLOADS: ReadonlyMap<
@@ -360,6 +390,13 @@ const OWN_PAYLOADS: ReadonlyMap<
   [
     "goal.changed",
     { maxPayloadBytes: GOAL_PAYLOAD_BYTES, payloadSchema: goalChangedSchema },
+  ],
+  [
+    "inbox.must-read.posted",
+    {
+      maxPayloadBytes: MUST_READ_PAYLOAD_BYTES,
+      payloadSchema: inboxMustReadPostedSchema,
+    },
   ],
   [
     "interaction.answered",
@@ -418,6 +455,20 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "project.page.changed",
+    {
+      maxPayloadBytes: PAGE_PAYLOAD_BYTES,
+      payloadSchema: projectPageChangedSchema,
+    },
+  ],
+  [
+    "project.page.moved",
+    {
+      maxPayloadBytes: PAGE_PAYLOAD_BYTES,
+      payloadSchema: projectPageMovedSchema,
+    },
+  ],
+  [
     "secret.requested",
     {
       maxPayloadBytes: SECRET_PAYLOAD_BYTES,
@@ -427,6 +478,10 @@ const OWN_PAYLOADS: ReadonlyMap<
   [
     "secret.set",
     { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretSetSchema },
+  ],
+  [
+    "secret.used",
+    { maxPayloadBytes: SECRET_PAYLOAD_BYTES, payloadSchema: secretUsedSchema },
   ],
   [
     "session.activity.changed",
@@ -454,6 +509,34 @@ const OWN_PAYLOADS: ReadonlyMap<
     {
       maxPayloadBytes: ACTIVITY_PAYLOAD_BYTES,
       payloadSchema: sessionStatusChangedSchema,
+    },
+  ],
+  [
+    "trigger.cancelled",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.created",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.expired",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.fired",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
     },
   ],
   [
@@ -492,6 +575,10 @@ const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "node.stopping",
   "session.activity.changed",
   "session.status.changed",
+  "trigger.cancelled",
+  "trigger.created",
+  "trigger.expired",
+  "trigger.fired",
 ]);
 
 /** A kind's registration: the journal's defaults, tightened for a kind with its own schema. */

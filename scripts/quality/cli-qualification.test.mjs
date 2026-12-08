@@ -96,7 +96,7 @@ void test("every listed leaf is in the command tree and run by a CLI test", () =
   assert.ok(MINIMUM_LEAVES >= 46);
 });
 
-void test("the leaves the roadmap row names are pinned", () => {
+void test("the leaves the B7 slice requires are pinned", () => {
   assert.deepEqual(REQUIRED_LEAVES, [
     "session start",
     "session turn send",
@@ -125,7 +125,7 @@ void test("a list that lost a named leaf or fell below the floor fails", () => {
       padded(REQUIRED_LEAVES.filter((leaf) => leaf !== "session archive")),
     ),
     [
-      `${LEAVES_FILE}: [required-leaf] maia session archive: the roadmap row of B7 names it, and the list lacks it; add it with what uses it`,
+      `${LEAVES_FILE}: [required-leaf] maia session archive: the B7 slice requires it, and the list lacks it; add it with what uses it`,
     ],
   );
   const short = checkListCoverage(listOf(REQUIRED_LEAVES));

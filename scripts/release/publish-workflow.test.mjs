@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -23,7 +24,7 @@ import {
   runIsolatedGit,
 } from "../lib/process.mjs";
 
-import { checkChangelog, renderChangelog } from "./changelog.mjs";
+import { checkChangelog, releaseNotes, renderChangelog } from "./changelog.mjs";
 import {
   minimumNpm,
   publishBudgetMilliseconds,
@@ -60,6 +61,12 @@ const PINNED_NPM = `npm install --global --ignore-scripts npm@${minimumNpm.join(
 const LIST_CHECK =
   "printf '%s  SHA256SUMS\\n' \"$DIGESTS\" | sha256sum --check --strict";
 const FILE_CHECK = "sha256sum --check --strict SHA256SUMS";
+/** The macOS app's release file: a download page looks for this exact name. */
+const DMG_NAME = "maia-nightly-macos-arm64.dmg";
+// The one build of every public package and the web app: one turbo task graph
+// whose hashes describe what ships, with the cache off in both directions.
+const BUILD =
+  /^pnpm exec turbo run build --cache=local:,remote: --filter=@maiaos\/node\.\.\. --filter=@maiaos\/client-core\.\.\. --filter=@maiaos\/cli\.\.\. --filter=@maiaos\/web$/u;
 const workflow = requireRecord(/** @type {unknown} */ (parse(source)));
 
 /** @param {string} name */
@@ -101,8 +108,14 @@ void test("publishes canary only, never a nightly, stable or next release, and n
   );
   assert.deepEqual(Object.keys(inputs), ["dry-run"]);
   assert.equal(requireRecord(workflow.env).RELEASE_CHANNEL, "canary");
+  // The macOS app is the one thing named Nightly: its own app, beside a
+  // later Stable one, attached to the canary release.
   assert.doesNotMatch(
-    source.replaceAll(/^\s*#.*$/gmu, ""),
+    source
+      .replaceAll(/^\s*#.*$/gmu, "")
+      .replaceAll(DMG_NAME, "")
+      .replaceAll("build:nightly", "")
+      .replaceAll("Build the Nightly app", ""),
     /nightly|NIGHTLY|promote/iu,
   );
   assert.doesNotMatch(source, /--tag[\s=]+latest|dist-tag add[^\n]*latest/u);
@@ -147,6 +160,13 @@ const stepUsing = (job, action) => {
 /** @param {string} job @param {Record<string, unknown>} step */
 const stepPosition = (job, step) => stepsOf(job).indexOf(step);
 
+/**
+ * The plan's same-repository check, repeated by each job that runs the
+ * release commit's code with a token that can write main's cache.
+ */
+const SAME_REPOSITORY =
+  "(github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.full_name == github.repository)";
+
 const JOB_ORDER = [
   "plan",
   "linux-host",
@@ -157,12 +177,14 @@ const JOB_ORDER = [
   "verify",
   "release",
   "latest",
+  "desktop",
+  "desktop-release",
 ];
 
 void test("builds once, tests the tarballs, then publishes those bytes", () => {
   assert.deepEqual(Object.keys(requireRecord(workflow.jobs)), JOB_ORDER);
   assert.ok(
-    stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u) <
+    stepIndex("build", BUILD) <
       stepIndex("build", /npm-packages\.mjs prepare --version/u),
   );
   assert.ok(
@@ -231,7 +253,7 @@ void test("builds the tarballs with both process hosts", () => {
   assert.equal(job["runs-on"], hosted);
   assert.equal(
     job.if,
-    "!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && needs.darwin-host.result == 'success'",
+    `!cancelled() && needs.plan.outputs.publish == 'true' && needs.linux-host.result == 'success' && needs.darwin-host.result == 'success' && ${SAME_REPOSITORY}`,
   );
   const darwin = stepsOf("build").find(
     ({ with: inputs }) =>
@@ -256,7 +278,7 @@ void test("embeds the process hosts in the build, pinned to the release commit",
     name: "linux-process-host",
     path: ".artifacts/linux-process-host",
   });
-  const compile = stepRunning("build", /pnpm --filter @maiaos\/node\.\.\./u);
+  const compile = stepRunning("build", BUILD);
   assert.ok(stepPosition("build", download) < stepPosition("build", compile));
   assert.deepEqual(compile.env, {
     ["MAIA_NODE_PREBUILT_DARWIN_PROCESS_HOST"]:
@@ -342,7 +364,7 @@ void test("hands the compiled helper to the build under the path it was compiled
     new RegExp(`--output ${String(helper)}$`, "u"),
   );
   assert.equal(
-    requireRecord(stepRunning("build", /pnpm --filter/u).env)
+    requireRecord(stepRunning("build", BUILD).env)
       .MAIA_NODE_PREBUILT_LINUX_PROCESS_HOST,
     [
       "${{ github.workspace }}",
@@ -389,7 +411,6 @@ void test("covers the tarballs and the install lockfile by one digest list, afte
   );
 });
 
-const WEB_BUILD = /^pnpm --filter @maiaos\/web build$/u;
 const WEB_PACK =
   /^node scripts\/release\/web-release\.mjs pack --standalone apps\/web\/\.next\/standalone --version "\$VERSION" --directory "\$WEB"$/u;
 const WEB_DIGEST_COPY =
@@ -403,8 +424,7 @@ const WEB_SUMS =
 
 void test("builds the web app, packs it, and puts its digest in the Node package before that package is packed", () => {
   const order = [
-    stepIndex("build", /pnpm --filter @maiaos\/node\.\.\./u),
-    stepIndex("build", WEB_BUILD),
+    stepIndex("build", BUILD),
     stepIndex("build", WEB_PACK),
     stepIndex("build", WEB_DIGEST_COPY),
     stepIndex("build", NODE_PACK),
@@ -415,7 +435,7 @@ void test("builds the web app, packs it, and puts its digest in the Node package
     `the build runs the web steps in order: ${order.join(" < ")}`,
   );
   assert.ok(
-    stepIndex("build", WEB_BUILD) <
+    stepIndex("build", BUILD) <
       stepIndex("build", /npm-packages\.mjs prepare --version/u),
     "pnpm refuses to run scripts once the manifests change",
   );
@@ -425,11 +445,22 @@ void test("builds the web app, packs it, and puts its digest in the Node package
   );
 });
 
+void test("builds every public package and the web app in one turbo run with the cache off", () => {
+  // `--cache=local:,remote:` neither reads nor writes: a release takes no
+  // bytes from a cache that another workflow could have written.
+  assert.equal(
+    stepsOf("build").filter(({ run }) => /\bturbo\b/u.test(String(run))).length,
+    1,
+  );
+  assert.doesNotMatch(commandsOf("build").join("\n"), /pnpm --filter/u);
+});
+
 void test("fixes the web build identifier to the release commit and lets no web step be skipped", () => {
-  assert.deepEqual(requireRecord(stepRunning("build", WEB_BUILD).env), {
-    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
-  });
-  [WEB_BUILD, WEB_PACK, WEB_DIGEST_COPY, WEB_VERIFY, WEB_SUMS].forEach(
+  assert.equal(
+    requireRecord(stepRunning("build", BUILD).env).MAIA_SOURCE_REVISION,
+    "${{ env.RELEASE_SHA }}",
+  );
+  [BUILD, WEB_PACK, WEB_DIGEST_COPY, WEB_VERIFY, WEB_SUMS].forEach(
     (pattern) => {
       const step = stepRunning("build", pattern);
       assert.equal(step.if, undefined, String(pattern));
@@ -620,7 +651,7 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
       ["needs.plan.outputs.release"]: "true",
       ["vars.MAIA_MOVE_LATEST"]: "true",
     };
-    ["publish", "release", "latest"].forEach((name) => {
+    ["publish", "release", "latest", "desktop-release"].forEach((name) => {
       assert.equal(
         holds(workflowJob(name).if, afterEverything),
         runs,
@@ -681,7 +712,10 @@ void test("runs every job on a GitHub-hosted runner", () => {
     Object.keys(requireRecord(workflow.jobs))
       .filter((name) => workflowJob(name)["runs-on"] !== hosted)
       .map((name) => [name, workflowJob(name)["runs-on"]]),
-    [["darwin-host", "macos-latest"]],
+    [
+      ["darwin-host", "macos-latest"],
+      ["desktop", "macos-latest"],
+    ],
   );
 });
 
@@ -1043,6 +1077,7 @@ void test("checks out the planned commit in every job that runs code", () => {
     "publish",
     "verify",
     "latest",
+    "desktop",
   ].forEach((name) => {
     const checkout = requireRecord(stepUsing(name, "checkout").with);
     assert.equal(checkout.ref, "${{ env.RELEASE_SHA }}");
@@ -1083,11 +1118,19 @@ case "$1 $2" in
     done
     [ -f "$store/$pattern" ] && cp "$store/$pattern" "$directory/$pattern"
     exit ;;
+  "release edit")
+    while [ $# -gt 0 ]; do
+      [ "$1" = --notes-file ] && cp "$2" "$FAKE_RELEASE/notes"
+      shift
+    done ;;
   "release upload" | "release create")
     shift 3
     clobber=0
+    notes=0
     for argument in "$@"; do [ "$argument" = --clobber ] && clobber=1; done
     for argument in "$@"; do
+      [ $notes = 1 ] && { cp "$argument" "$FAKE_RELEASE/notes"; notes=0; continue; }
+      [ "$argument" = --notes-file ] && { notes=1; continue; }
       [ -f "$argument" ] || continue
       name=$(basename "$argument")
       [ -f "$store/$name" ] && [ $clobber = 0 ] && { echo "asset exists" >&2; exit 1; }
@@ -1112,9 +1155,17 @@ const BUILT_REFERENCES = Object.fromEntries(
     version: RELEASE_VERSION,
   }),
 );
+// The changelog as the tag holds it, with this release's entry on top.
+const RELEASE_CHANGELOG = renderChangelog({
+  changelog: readFileSync(`${repositoryRoot}/CHANGELOG.md`, "utf8"),
+  date: "2026-11-19",
+  previous: "v0.1.0-canary.8",
+  pulls: [{ number: 42, title: "fix(node): keep the release notes short" }],
+  version: RELEASE_VERSION,
+});
 const REFERENCE_ASSETS = {
   ...BUILT_REFERENCES,
-  [CHANGELOG_NAME]: "changelog",
+  [CHANGELOG_NAME]: RELEASE_CHANGELOG,
   [DOCS_BUNDLE_NAME]: "bundle",
   [REFERENCE_INDEX_NAME]: "index",
 };
@@ -1152,7 +1203,9 @@ const prepareRelease = (work, published) => {
 /** @param {string} work */
 const readOutcome = (work) => {
   const assets = join(work, "release", "assets");
+  const notes = join(work, "release", "notes");
   return {
+    ...(existsSync(notes) ? { notes: readFileSync(notes, "utf8") } : {}),
     kept: Object.fromEntries(
       readdirSync(assets).map((name) => [
         name,
@@ -1169,9 +1222,10 @@ const releaseStepEnvironment = (work) => ({
   ["FAKE_LOG"]: join(work, "log"),
   ["FAKE_RELEASE"]: join(work, "release"),
   ["GITHUB_REPOSITORY"]: "vllnt/maia",
-  ["PATH"]: `${join(work, "bin")}:/usr/bin:/bin`,
+  ["PATH"]: `${join(work, "bin")}:${dirname(process.execPath)}:/usr/bin:/bin`,
   ["REFERENCES"]: join(work, "references"),
   ["RELEASE_SHA"]: "0".repeat(40),
+  ["RUNNER_TEMP"]: work,
   ["VERSION"]: RELEASE_VERSION,
   ["WEB"]: join(work, "web"),
 });
@@ -1189,7 +1243,9 @@ const runReleaseStep = (input) => {
     );
     assert.equal(typeof step?.run, "string");
     prepareRelease(work, input.published);
-    const result = spawnSync("sh", ["-c", String(step?.run)], {
+    // Actions runs a step's script with -e, so a failed command ends it.
+    const result = spawnSync("sh", ["-e", "-c", String(step?.run)], {
+      cwd: repositoryRoot,
       encoding: "utf8",
       env: releaseStepEnvironment(work),
     });
@@ -1362,6 +1418,23 @@ void test("refuses to replace a published asset whose bytes differ, and uploads 
     result.log.some((line) => /^release (upload|edit)/u.test(line)),
     false,
   );
+});
+
+void test("gives the release this version's changelog entry as its notes, never GitHub's generated list", () => {
+  const expected = releaseNotes(RELEASE_CHANGELOG, RELEASE_VERSION);
+  assert.match(
+    expected,
+    /^### Fixed\n\n- keep the release notes short \(#42\)/u,
+  );
+  [{}, { published: { ["SHA256SUMS"]: "sums" } }].forEach((input) => {
+    const result = runReleaseStep(input);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.notes, expected);
+    assert.equal(
+      result.log.some((line) => line.includes("--generate-notes")),
+      false,
+    );
+  });
 });
 
 void test("creates the release with every asset when none exists", () => {
@@ -1607,25 +1680,36 @@ const runIn = (work, run, environment) =>
     env: { ["PATH"]: process.env.PATH ?? "/usr/bin:/bin", ...environment },
   }).status;
 
-void test("refuses a digest list that is not the one the build reported", () => {
-  withWork((work) => {
-    const list = join(work, "SHA256SUMS");
-    const output = join(work, "output");
-    writeFileSync(list, "0a  maiaos-node-0.1.0-canary.9.tgz\n");
-    const record = stepsOf("build").find(({ id }) => id === "digests");
-    const written = { ["ARTIFACTS"]: work, ["GITHUB_OUTPUT"]: output };
-    assert.equal(runIn(work, record?.run, written), 0);
-    const reported = /^sha256=([0-9a-f]{64})\n$/u.exec(
-      readFileSync(output, "utf8"),
-    )?.[1];
-    assert.ok(reported, "the build reports a SHA-256 digest");
-    assert.equal(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
-    // A build that reported nothing proves nothing.
-    assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: "" }), 0);
-    writeFileSync(list, "0b  maiaos-node-0.1.0-canary.9.tgz\n");
-    assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
-  });
-});
+void test(
+  "refuses a digest list that is not the one the build reported",
+  {
+    // The release jobs run on Linux; macOS's sha256sum cannot --check a
+    // list it reads from a pipe.
+    skip:
+      process.platform === "linux"
+        ? false
+        : "the release jobs that check the digest list run on Linux",
+  },
+  () => {
+    withWork((work) => {
+      const list = join(work, "SHA256SUMS");
+      const output = join(work, "output");
+      writeFileSync(list, "0a  maiaos-node-0.1.0-canary.9.tgz\n");
+      const record = stepsOf("build").find(({ id }) => id === "digests");
+      const written = { ["ARTIFACTS"]: work, ["GITHUB_OUTPUT"]: output };
+      assert.equal(runIn(work, record?.run, written), 0);
+      const reported = /^sha256=([0-9a-f]{64})\n$/u.exec(
+        readFileSync(output, "utf8"),
+      )?.[1];
+      assert.ok(reported, "the build reports a SHA-256 digest");
+      assert.equal(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
+      // A build that reported nothing proves nothing.
+      assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: "" }), 0);
+      writeFileSync(list, "0b  maiaos-node-0.1.0-canary.9.tgz\n");
+      assert.notEqual(runIn(work, LIST_CHECK, { ["DIGESTS"]: reported }), 0);
+    });
+  },
+);
 
 const FIRST_PULL = { number: 10, title: "feat(node): add a" };
 const SECOND_PULL = { number: 11, title: "fix(sdk): fix b" };
@@ -1905,4 +1989,133 @@ void test("a byte difference between the two bundles fails the docs bundle step"
     `${result.stdout}${result.stderr}`,
     /docs-bundle\.tar[^\n]* differ/u,
   );
+});
+
+void test("builds the Nightly macOS app on a hosted macOS runner once the release exists, signed ad hoc, and smoke-tests it as a download", () => {
+  const job = workflowJob("desktop");
+  assert.equal(job["runs-on"], "macos-latest");
+  assert.deepEqual(job.needs, ["plan", "release"]);
+  assert.equal(
+    job.if,
+    `!cancelled() && needs.plan.outputs.publish == 'true' && (needs.plan.outputs.release != 'true' || needs.release.result == 'success') && ${SAME_REPOSITORY}`,
+  );
+  assert.equal(job.permissions, undefined);
+  assert.equal(
+    requireRecord(job.env).DMG,
+    `\${{ github.workspace }}/.artifacts/desktop/${DMG_NAME}`,
+  );
+  assert.ok(
+    stepsOf("desktop").every((step) => step["continue-on-error"] === undefined),
+  );
+  // No package cache that a later run on main could restore.
+  const node = requireRecord(stepUsing("desktop", "setup-node").with);
+  assert.equal(node["package-manager-cache"], false);
+  assert.equal(node.cache, undefined);
+});
+
+void test("signs the macOS app ad hoc, then checks and smoke-tests the disk image before it records its digest", () => {
+  const build = stepRunning(
+    "desktop",
+    /^pnpm --filter @maiaos\/desktop build:nightly$/u,
+  );
+  assert.deepEqual(build.env, {
+    ["APPLE_SIGNING_IDENTITY"]: "-",
+    ["MAIA_DESKTOP_NODE_RELEASE"]:
+      "${{ needs.plan.outputs.release == 'true' && needs.plan.outputs.version || 'canary' }}",
+    ["MAIA_SOURCE_REVISION"]: "${{ env.RELEASE_SHA }}",
+  });
+  const order = [
+    /pnpm --filter @maiaos\/node\.\.\. build/u,
+    /build:nightly/u,
+    /codesign --verify --deep --strict/u,
+    /^node scripts\/release\/desktop-smoke\.mjs --dmg "\$DMG"$/u,
+    /shasum -a 256/u,
+  ].map((pattern) => stepIndex("desktop", pattern));
+  assert.deepEqual(
+    order,
+    order.toSorted((left, right) => left - right),
+  );
+  const upload = requireRecord(stepUsing("desktop", "upload-artifact").with);
+  assert.equal(upload["if-no-files-found"], "error");
+  assert.equal(
+    upload.path,
+    `.artifacts/desktop/${DMG_NAME}\n.artifacts/desktop/maia-desktop.SHA256SUMS\n`,
+  );
+});
+
+void test("takes the image the channel build names and leaves quarantine to the smoke test", () => {
+  stepRunning(
+    "desktop",
+    new RegExp(`bundle/dmg/${DMG_NAME.replaceAll(".", "\\.")} "\\$DMG"\n`, "u"),
+  );
+  // The smoke test quarantines its own copy of the image; the job never
+  // marks the file it ships.
+  assert.doesNotMatch(
+    commandsOf("desktop").join("\n"),
+    /xattr|com\.apple\.quarantine/u,
+  );
+});
+
+void test("attaches the disk image under its contract name, after checking it, with write access and no third-party code", () => {
+  const job = workflowJob("desktop-release");
+  assert.equal(job["runs-on"], hosted);
+  assert.deepEqual(job.needs, ["plan", "release", "desktop"]);
+  assert.deepEqual(job.permissions, { contents: "write" });
+  assert.deepEqual(actionsOf(stepsOf("desktop-release")), [
+    "actions/download-artifact",
+  ]);
+  assert.doesNotMatch(JSON.stringify(stepsOf("desktop-release")), INSTALLS);
+  assert.equal(
+    requireRecord(job.env).DIGEST,
+    "${{ needs.desktop.outputs.sha256 }}",
+  );
+});
+
+void test("attaches the disk image once, after its digest, and never replaces it", () => {
+  const commands = commandsOf("desktop-release");
+  assert.deepEqual(commands.length, 2);
+  assert.match(
+    String(commands[0]),
+    new RegExp(
+      `^printf '%s  ${DMG_NAME}\\\\n' "\\$DIGEST" \\| sha256sum --check --strict$`,
+      "mu",
+    ),
+  );
+  const attach = String(commands[1]);
+  assert.match(
+    attach,
+    new RegExp(`gh release upload "v\\$VERSION" ${DMG_NAME} --repo`, "u"),
+  );
+  // Never --clobber the disk image: a published file never changes.
+  assert.doesNotMatch(attach, new RegExp(`${DMG_NAME}[^\\n]*--clobber`, "u"));
+  assert.ok(
+    attach.indexOf("maia-desktop.SHA256SUMS") < attach.lastIndexOf(DMG_NAME),
+  );
+});
+
+void test("keeps the macOS app out of the npm path: no npm job waits for it, and it leaves the release's SHA256SUMS alone", () => {
+  ["publish", "verify", "release", "latest"].forEach((name) => {
+    const needs = new Set([workflowJob(name).needs].flat());
+    assert.ok(!needs.has("desktop"), name);
+    assert.ok(!needs.has("desktop-release"), name);
+  });
+  // `maia release install` refuses a SHA256SUMS line it does not know.
+  ["desktop", "desktop-release"].forEach((name) => {
+    assert.doesNotMatch(
+      commandsOf(name).join("\n"),
+      /(?<![\w.-])SHA256SUMS/u,
+      name,
+    );
+  });
+  // A failed release, macOS build or smoke test attaches nothing.
+  ["release", "desktop"].forEach((job) => {
+    assert.equal(
+      holds(workflowJob("desktop-release").if, {
+        ...releasable,
+        [`needs.${job}.result`]: "failure",
+      }),
+      false,
+      job,
+    );
+  });
 });

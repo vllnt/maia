@@ -1,6 +1,8 @@
 import {
   type GoalClearParameters,
   goalClearResultSchema,
+  type GoalListParameters,
+  goalListResultSchema,
   type GoalMarkParameters,
   goalMarkResultSchema,
   type GoalSetParameters,
@@ -30,13 +32,23 @@ const requireMatch = (matches: boolean): void => {
     );
 };
 
+const dodMatches = (
+  lines: readonly { readonly run?: string; readonly text: string }[],
+  input: GoalSetParameters["dod"],
+) =>
+  lines.length === (input?.length ?? 0) &&
+  lines.every(
+    (line, index) =>
+      line.text === input?.[index]?.text && line.run === input[index]?.run,
+  );
+
 const parseSet = (value: unknown, input: GoalSetParameters) => {
   const result = goalSetResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
       result.goal.sessionId === input.sessionId &&
       result.goal.text === input.text &&
-      result.goal.dod.length === (input.dod?.length ?? 0),
+      dodMatches(result.goal.dod, input.dod),
   );
   return result;
 };
@@ -69,13 +81,25 @@ const parseShow = (value: unknown, input: GoalShowParameters) => {
   return result;
 };
 
+const parseList = (value: unknown, input: GoalListParameters) => {
+  const result = goalListResultSchema.parse(value);
+  requireMatch(
+    result.projectId === input.projectId &&
+      result.items.length <= (input.limit ?? result.items.length) &&
+      (input.state === undefined ||
+        result.items.every(({ state }) => state === input.state)),
+  );
+  return result;
+};
+
 const parseUpdate = (value: unknown, input: GoalUpdateParameters) => {
   const result = goalUpdateResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
       result.expectedRevision === input.expectedRevision &&
       result.goal.sessionId === input.sessionId &&
-      result.goal.text === input.text,
+      (input.text === undefined || result.goal.text === input.text) &&
+      (input.dod === undefined || dodMatches(result.goal.dod, input.dod)),
   );
   return result;
 };
@@ -176,6 +200,12 @@ export const makeGoalOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): GoalOperations<TError> => ({
   clearGoal: clearGoal(request),
+  listGoals: (parameters, options) =>
+    request(
+      { method: "goal.list", parameters },
+      { parse: (value) => parseList(value, parameters) },
+      options,
+    ),
   markGoal: markGoal(request),
   setGoal: setGoal(request),
   showGoal: (parameters, options) =>

@@ -126,10 +126,11 @@ const history = {
       toolName: "Bash",
       truncated: false,
     },
+    { index: 2, role: "compaction", text: "", truncated: false },
   ],
   method: "session.history.read",
   nativeId,
-  nextOffset: 2,
+  nextOffset: 3,
   offset: 0,
 };
 
@@ -420,7 +421,7 @@ void test("session adopt previews and session history reads a native target", as
   ]);
   assert.equal(
     read.output.stdout.join(""),
-    "#0\tuser\tFix�it\n#1\ttool:Bash\tBash ls\nnext\t--offset 2\n",
+    "#0\tuser\tFix�it\n#1\ttool:Bash\tBash ls\n#2\tcompaction\t\nnext\t--offset 3\n",
   );
 });
 

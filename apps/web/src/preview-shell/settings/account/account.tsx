@@ -11,11 +11,11 @@ import { RememberRow } from "./remember";
 import { rememberDays } from "./remember-view";
 import { SignOutDialog } from "./sign-out";
 
+import { StatusChip } from "..";
 import {
   ActionButton,
   ActionRow,
   Block,
-  Chip,
   Field,
   FieldList,
   formatInstant,
@@ -29,7 +29,6 @@ import {
   shortId,
   type WithParts,
 } from "..";
-
 /** What the account pages read: who signed in, the paired devices and the Node. */
 type AccountData = WithParts<"context" | "node" | "pairings">;
 
@@ -112,9 +111,9 @@ const Session = ({
     <Block title="This browser's session">
       <FieldList>
         <Field label="Status">
-          <Chip tone={session.state === "expired" ? "failed" : "done"}>
+          <StatusChip tone={session.state === "expired" ? "broken" : "ok"}>
             {session.state === "expired" ? "Expired" : "Signed in"}
-          </Chip>
+          </StatusChip>
         </Field>
         {session.issued === undefined ? (
           <GapField
@@ -149,7 +148,7 @@ const Session = ({
         onChange={onRemember}
       />
       <ActionRow
-        detail="Ends this browser's session at the Node. Other devices stay signed in."
+        detail="Signs this device out of the Node. Other devices stay signed in."
         title="Sign out"
       >
         <ActionButton onClick={onSignOut}>

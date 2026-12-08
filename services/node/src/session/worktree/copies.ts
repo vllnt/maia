@@ -7,6 +7,14 @@ import {
   NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  readSessionSkillFiles,
+  type SessionSkill,
+  type SessionSkillFile,
+  type SessionSkills,
+  skillDescriptionOf,
+  type SkippedSessionSkill,
+} from "../../skills-sync/index.js";
+import {
   MAIA_WORKER_SKILL,
   WORKER_SKILL_EXCLUDE_PATTERN,
   WORKER_SKILL_WORKTREE_PATH,
@@ -331,3 +339,183 @@ export const injectWorkerSkills = (
           Effect.logWarning(error.message).pipe(Effect.as([])),
         ),
       );
+
+/** Where Codex reads a project's Skills, relative to the worktree root. */
+const SYNCED_SKILLS_FOLDER = ".agents/skills";
+
+/**
+ * The `.gitignore` in each synced Skill's worktree folder: Git ignores the
+ * folder in this worktree alone, so neither the repository's shared
+ * `info/exclude` nor the person's own checkout changes. Its exact text also
+ * marks the folder as Maia's, to replace or remove on a later launch.
+ */
+const syncedIgnore = new TextEncoder().encode(
+  "# Maia: a synced Skill of this Session, kept out of Git\n*\n",
+);
+
+type SyncedSkillTarget = {
+  readonly git: SessionGit;
+  readonly input: SessionWorktreeServiceInput;
+  readonly root: string;
+};
+
+const skipped = (
+  skill: SessionSkill,
+  reason: SkippedSessionSkill["reason"],
+  why: string,
+) =>
+  Effect.logWarning(
+    `Synced Skill ${skill.name} of set ${skill.key} stays out of the worktree: ${why}`,
+  ).pipe(Effect.as({ key: skill.key, name: skill.name, reason }));
+
+/** True when the folder holds Maia's marker: a folder Maia wrote. */
+const isMaiaFolder = (root: string, folder: string) =>
+  readRegularFile(join(root, folder, ".gitignore"), 1024).pipe(
+    Effect.map(
+      (bytes) => Option.isSome(bytes) && sameBytes(bytes.value, syncedIgnore),
+    ),
+    Effect.catch(() => Effect.succeed(false)),
+  );
+
+const removeFolder = (target: SyncedSkillTarget, folder: string) =>
+  target.input.fileSystem
+    .remove(join(target.root, folder), { recursive: true })
+    .pipe(Effect.mapError(() => notWritten("an old synced Skill stays.")));
+
+/** Writes the Skill's folder afresh: Maia's marker first, then each file; answers the files. */
+const writeSyncedFolder = Effect.fn("SessionWorktree.writeSyncedSkill")(
+  function* (target: SyncedSkillTarget, skill: SessionSkill, folder: string) {
+    const files = yield* readSessionSkillFiles(target.input.fileSystem, skill);
+    if ((yield* pathKind(join(target.root, folder))) !== "missing")
+      yield* removeFolder(target, folder);
+    yield* Effect.forEach(
+      [{ bytes: syncedIgnore, path: ".gitignore" }, ...files],
+      (file) =>
+        makeRealFolders(target.root, `${folder}/${file.path}`).pipe(
+          Effect.andThen(
+            writeNewFile(
+              join(target.root, folder, file.path),
+              file.bytes,
+              SKILL_FILE_MODE,
+            ),
+          ),
+        ),
+      { discard: true },
+    );
+    return files;
+  },
+);
+
+/** The Skill with the description its SKILL.md gives, when it gives one. */
+const described = (
+  skill: SessionSkill,
+  files: readonly SessionSkillFile[],
+): SessionSkill => {
+  const manifest = files.find((file) => file.path === "SKILL.md");
+  const description =
+    manifest === undefined ? undefined : skillDescriptionOf(manifest.bytes);
+  return description === undefined ? skill : { ...skill, description };
+};
+
+/**
+ * One synced Skill into the worktree. A folder of that name Maia did not
+ * write, or a path the repository tracks or re-includes, keeps the Skill out
+ * (`repository_path`); a failed copy keeps it out too (`unreadable`).
+ */
+const deliverSyncedSkill = Effect.fn("SessionWorktree.deliverSyncedSkill")(
+  function* (target: SyncedSkillTarget, skill: SessionSkill) {
+    const folder = `${SYNCED_SKILLS_FOLDER}/${skill.name}`;
+    const kind = yield* pathKind(join(target.root, folder));
+    if (kind !== "missing" && !(yield* isMaiaFolder(target.root, folder)))
+      return yield* skipped(
+        skill,
+        "repository_path",
+        "its folder is not Maia's.",
+      );
+    const written = yield* Effect.result(
+      writeSyncedFolder(target, skill, folder).pipe(
+        Effect.provideService(FileSystem.FileSystem, target.input.fileSystem),
+      ),
+    );
+    if (written._tag === "Failure")
+      return yield* skipped(skill, "unreadable", written.failure.message);
+    if (yield* isIgnoredPath(target.git, target.root, `${folder}/SKILL.md`))
+      return described(skill, written.success);
+    yield* removeFolder(target, folder);
+    return yield* skipped(
+      skill,
+      "repository_path",
+      "the repository tracks or re-includes its path.",
+    );
+  },
+);
+
+const isDelivered = (
+  outcome: SessionSkill | SkippedSessionSkill,
+): outcome is SessionSkill => !("reason" in outcome);
+
+const isSkipped = (
+  outcome: SessionSkill | SkippedSessionSkill,
+): outcome is SkippedSessionSkill => "reason" in outcome;
+
+/** Removes the folders Maia wrote for Skills this launch no longer gives. */
+const removeStaleSyncedSkills = Effect.fn("SessionWorktree.removeStaleSkills")(
+  function* (target: SyncedSkillTarget, kept: ReadonlySet<string>) {
+    if ((yield* pathKind(join(target.root, ".agents"))) !== "directory") return;
+    if (
+      (yield* pathKind(join(target.root, SYNCED_SKILLS_FOLDER))) !== "directory"
+    )
+      return;
+    const names = yield* target.input.fileSystem
+      .readDirectory(join(target.root, SYNCED_SKILLS_FOLDER))
+      .pipe(Effect.catch(() => Effect.succeed([])));
+    yield* Effect.forEach(
+      names.filter((name) => !kept.has(name)),
+      (name) =>
+        isMaiaFolder(target.root, `${SYNCED_SKILLS_FOLDER}/${name}`).pipe(
+          Effect.flatMap((ours) =>
+            ours
+              ? removeFolder(target, `${SYNCED_SKILLS_FOLDER}/${name}`)
+              : Effect.void,
+          ),
+        ),
+      { discard: true },
+    );
+  },
+);
+
+/**
+ * Puts a Codex coding Session's synced Skills in its worktree's
+ * `.agents/skills`, where Codex reads a project's Skills, each kept out of
+ * Git, and removes the ones an earlier launch wrote that this one does not
+ * give. Answers the Skills written and the ones kept out.
+ */
+export const injectSyncedSkills = Effect.fn("SessionWorktree.injectSynced")(
+  function* (
+    input: SessionWorktreeServiceInput,
+    record: SessionWorktreeRecord,
+    skills: readonly SessionSkill[],
+  ) {
+    const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+    const target: SyncedSkillTarget = {
+      git: gitFor(
+        input,
+        { workspaceId: record.workspaceId },
+        worktree.gitDirectory,
+      ),
+      input,
+      root: worktree.rootPath,
+    };
+    yield* removeStaleSyncedSkills(
+      target,
+      new Set(skills.map((skill) => skill.name)),
+    );
+    const outcomes = yield* Effect.forEach(skills, (skill) =>
+      deliverSyncedSkill(target, skill),
+    );
+    return {
+      delivered: outcomes.filter(isDelivered),
+      skipped: outcomes.filter(isSkipped),
+    } satisfies SessionSkills;
+  },
+);

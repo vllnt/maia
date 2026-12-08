@@ -68,6 +68,17 @@ describe("MessageBody", () => {
     expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
   });
 
+  it("offers an html block, and one that only looks like HTML, as a preview on its source, running nothing", () => {
+    const html = body(
+      "Here:\n```html\n<script>alert(1)</script><p>hi</p>\n```\n```\n<!doctype html>\n<script>alert(2)</script>\n```",
+    );
+    expect(html.match(/aria-label="HTML preview"/gu)).toHaveLength(2);
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("srcdoc");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("alert");
+  });
+
   it("links a URL to a new tab", () => {
     const html = body("See https://example.com.");
     expect(html).toContain('href="https://example.com"');

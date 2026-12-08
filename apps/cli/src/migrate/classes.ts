@@ -2,6 +2,7 @@ import {
   MAX_AGENT_PAGE_SIZE,
   MAX_DISCOVERY_PAGE_SIZE,
   MAX_DISCOVERY_WINDOW_DAYS,
+  MIN_ROUTINE_INTERVAL_MINUTES,
   remoteNodeRegisterPreviewParametersSchema,
   type Routine,
   routineCreatePreviewParametersSchema,
@@ -14,6 +15,7 @@ import { classify, listLive, readyOf } from "../routine/portable/index.js";
 import type { MigrationFile } from "./format.js";
 import {
   ask,
+  type Clamp,
   CREATE,
   type Decision,
   held,
@@ -26,6 +28,7 @@ import {
   type PlanScope,
   type Read,
   skip,
+  unmatched,
 } from "./item.js";
 
 type ClassName = "agents" | "hosts" | "projects" | "routines" | "sessions";
@@ -52,13 +55,16 @@ const projectDecision =
         "A Project registers from a folder on the Node's machine: give 'path'.",
       );
     return live.some((item) => item.name === name)
-      ? skip(
+      ? unmatched(
           "A Project of this name exists; the plan cannot tell whether it is the same repository.",
         )
       : CREATE;
   };
 
-/** Projects: the receipt of an earlier apply is the one match, while the Node lists its Project. */
+/**
+ * Projects: the receipt of an earlier apply is the one match, while the Node
+ * lists its Project; that Project holds the item while it keeps the name.
+ */
 export const planProjects = (
   context: PlanScope,
   projects: Items<"projects">,
@@ -71,7 +77,17 @@ export const planProjects = (
         ),
     (live) =>
       Effect.map(
-        planned(context, ["projects", projects], projectDecision(live)),
+        planned(
+          context,
+          [
+            "projects",
+            projects,
+            undefined,
+            ({ name }, id) =>
+              live.some((item) => item.id === id && item.name === name),
+          ],
+          projectDecision(live),
+        ),
         (items) => items.map(listedIn(live.map(({ id }) => id))),
       ),
   );
@@ -106,8 +122,11 @@ const idsOf = (
 type LiveAgent = {
   readonly id: string;
   readonly spec: {
+    readonly effort?: string;
     readonly harness: string;
+    readonly homeSessionId?: string;
     readonly instruction: string;
+    readonly model?: string;
     readonly name: string;
   };
   readonly state: string;
@@ -141,70 +160,201 @@ const activeIn = (
     ),
   );
 
+/** The session plan item an agent's home names, when it names one of the file. */
+const homeItem = (
+  { session: home }: Persona,
+  sessions: readonly PlanItem[],
+): PlanItem | undefined =>
+  home !== undefined && "sourceId" in home
+    ? named(sessions, home.sourceId)
+    : undefined;
+
+/** The Node's id of an agent's home Session; undefined with no home, or one still to adopt. */
+const homeIdOf = (
+  persona: Persona,
+  sessions: readonly PlanItem[],
+): string | undefined => {
+  const { session: home } = persona;
+  if (home === undefined) return undefined;
+  return "id" in home ? home.id : idOf(homeItem(persona, sessions));
+};
+
+/** What each home Session the plan read holds: its goal text, when it has one. A Session the Node does not hold has no entry. */
+type Goals = ReadonlyMap<string, { readonly text?: string }>;
+
+/** The home Sessions whose goal the plan compares: those of agents with a goal. */
+const goalHomes = (
+  personas: readonly Persona[],
+  sessions: readonly PlanItem[],
+): readonly string[] => [
+  ...new Set(
+    personas.flatMap((persona) =>
+      persona.goal === undefined ? [] : (homeIdOf(persona, sessions) ?? []),
+    ),
+  ),
+];
+
+/** One Session's goal as an entry of `Goals`; none when the Node holds no such Session. */
+const goalEntry =
+  (context: PlanScope) =>
+  (
+    sessionId: string,
+  ): Read<readonly (readonly [string, { readonly text?: string }])[]> =>
+    ask(context.dependencies.showGoal?.({ sessionId })).pipe(
+      Effect.map(({ goal }) => [
+        [sessionId, goal === null ? {} : { text: goal.text }] as const,
+      ]),
+      Effect.catch((error) =>
+        error.code === "resource_not_found"
+          ? Effect.succeed([])
+          : Effect.fail(error),
+      ),
+    );
+
+/** The goal of each home Session an agent with a goal names, read once per Session. */
+const goalsOf = (
+  context: PlanScope,
+  personas: readonly Persona[],
+  sessions: readonly PlanItem[],
+): Read<Goals> =>
+  Effect.map(
+    Effect.forEach(goalHomes(personas, sessions), goalEntry(context)),
+    (entries) => new Map(entries.flat()),
+  );
+
+type AgentPlans = Readonly<
+  Record<"projects" | "sessions", readonly PlanItem[]>
+>;
+
+/** Whether a live Agent is the persona: its definition, effort, model, home Session and that Session's goal. */
+const sameAgent =
+  (persona: Persona, homeId: string | undefined, goals: Goals) =>
+  ({ spec }: LiveAgent): boolean =>
+    spec.instruction === persona.instructions &&
+    spec.harness === persona.executor &&
+    spec.effort === persona.effort &&
+    spec.model === persona.model &&
+    spec.homeSessionId === homeId &&
+    (persona.goal === undefined ||
+      (homeId !== undefined && goals.get(homeId)?.text === persona.goal));
+
+/** Why an agent cannot import as written, before the plan looks for its Agent. */
+const unplaced = (
+  persona: Persona,
+  homeId: string | undefined,
+  goals: Goals,
+): Decision | undefined => {
+  if (persona.project === undefined)
+    return skip("An Agent lives in a Project: give 'project'.");
+  if (persona.executor === undefined)
+    return skip("An Agent names its executor: give 'executor'.");
+  return persona.goal !== undefined &&
+    homeId !== undefined &&
+    !goals.has(homeId)
+    ? skip("The Node holds no Session of the id the agent names.")
+    : undefined;
+};
+
 const agentDecision =
   (
-    projects: readonly PlanItem[],
+    { projects, sessions }: AgentPlans,
     lives: ReadonlyMap<string, readonly LiveAgent[]>,
+    goals: Goals,
   ) =>
-  ({ executor, instructions, name, project }: Persona): Decision => {
-    if (project === undefined)
-      return skip("An Agent lives in a Project: give 'project'.");
-    if (executor === undefined)
-      return skip("An Agent names its executor: give 'executor'.");
-    const home = idOf(named(projects, project));
+  (persona: Persona): Decision => {
+    const homeId = homeIdOf(persona, sessions);
+    const early = unplaced(persona, homeId, goals);
+    if (early !== undefined) return early;
+    const home = idOf(named(projects, persona.project));
     const same = (lives.get(home ?? "") ?? []).filter(
-      ({ spec }) => spec.name === name,
+      ({ spec }) => spec.name === persona.name,
     );
     const match = same.find(
-      (live) =>
-        active(live) &&
-        live.spec.instruction === instructions &&
-        live.spec.harness === executor,
+      (live) => active(live) && sameAgent(persona, homeId, goals)(live),
     );
     if (match !== undefined) return held(match.id, "name");
     return same.length === 0
       ? CREATE
-      : skip(
-          "An Agent of this name is disabled, or holds another instruction or executor.",
+      : unmatched(
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
         );
   };
 
+/** An agent waits on its project and on a home Session of the file: the plan skips it when it skips either. */
+const blockedBy =
+  ({ projects, sessions }: AgentPlans) =>
+  (persona: Persona): boolean =>
+    skips(projects, persona.project) ||
+    homeItem(persona, sessions)?.action === "skip";
+
 /**
- * Agents, without their memory: an active Agent of the same name, instruction
- * and executor in the Project is the same Agent. A receipt counts while its
- * Agent is active in a Project the plan read.
+ * Agents, without their memory: an active Agent of the same name,
+ * instruction, executor, effort, model and home Session in the Project, whose home
+ * Session holds the agent's goal, is the same Agent. A receipt counts while
+ * its Agent is active in a Project the plan read; a change of any of them is
+ * drift.
  */
 export const planAgents = (
   context: PlanScope,
   agents: Items<"agents">,
-  projects: readonly PlanItem[],
+  plans: AgentPlans,
 ): Plans => {
   const personas = agents.map(({ memory: _memory, ...persona }) => persona);
   return Effect.flatMap(
-    perProject(
-      personas.map(({ project }) => project),
-      projects,
-      agentsOf(context),
-    ),
-    (lives: ReadonlyMap<string, readonly LiveAgent[]>) =>
+    Effect.all([
+      perProject(
+        personas.map(({ project }) => project),
+        plans.projects,
+        agentsOf(context),
+      ),
+      goalsOf(context, personas, plans.sessions),
+    ]),
+    ([lives, goals]) =>
       Effect.map(
         planned(
           context,
-          ["agents", personas, ({ project }) => skips(projects, project)],
-          agentDecision(projects, lives),
+          ["agents", personas, blockedBy(plans)],
+          agentDecision(plans, lives, goals),
         ),
         (items) => items.map(listedIn(activeIn(lives))),
       ),
   );
 };
 
-type Planned = Readonly<Record<"agents" | "projects", readonly PlanItem[]>>;
+type Planned = Readonly<
+  Record<"agents" | "projects" | "sessions", readonly PlanItem[]>
+>;
 
-/** The Project that holds a routine, its live routines, and the Agent that runs it when one does. */
+/** The Project that holds a routine, its live routines, the Agent that runs it and the Session it targets, when it names them. */
 type Home = {
   readonly agentId?: string;
   readonly live: readonly Routine[];
   readonly projectId: string;
+  readonly sessionId?: string;
+};
+
+/** The Node's id of the Session a routine targets: undefined with no target, or one still to adopt. */
+const targetIdOf = (
+  { session: target }: Item<"routines">,
+  sessions: readonly PlanItem[],
+): string | undefined => {
+  if (target === undefined) return undefined;
+  return "id" in target ? target.id : idOf(named(sessions, target.sourceId));
+};
+
+/** Where a routine goes on the Node, once its Project, Agent and target Session have records. */
+export const placeOf = (
+  routine: Item<"routines">,
+  { agents, projects, sessions }: Planned,
+): Omit<Home, "live"> | undefined => {
+  const projectId = idOf(named(projects, routine.project));
+  const agentId = idOf(named(agents, routine.agent));
+  const sessionId = targetIdOf(routine, sessions);
+  const placed =
+    projectId !== undefined &&
+    (routine.agent === undefined || agentId !== undefined) &&
+    (routine.session === undefined || sessionId !== undefined);
+  return placed ? { projectId, ...defined({ agentId, sessionId }) } : undefined;
 };
 
 /**
@@ -214,38 +364,88 @@ type Home = {
  * routine.
  */
 const homeOf = (
-  { agent, executor, name, project }: Item<"routines">,
-  { agents, projects }: Planned,
+  routine: Item<"routines">,
+  plans: Planned,
   lives: ReadonlyMap<string, readonly Routine[]>,
 ): Decision | Home => {
-  if (agent === undefined && executor === undefined)
-    return skip("A routine names who runs it: give 'agent' or 'executor'.");
-  const projectId = idOf(named(projects, project));
+  const { agent, executor, name, project, session } = routine;
+  if (agent === undefined && executor === undefined && session === undefined)
+    return skip(
+      "A routine names who runs it: give 'agent', 'executor' or 'session'.",
+    );
+  const projectId = idOf(named(plans.projects, project));
   if (projectId === undefined) return CREATE;
   const live = lives.get(projectId) ?? [];
-  const agentId = idOf(named(agents, agent));
-  if (agent === undefined) return { live, projectId };
-  if (agentId !== undefined) return { agentId, live, projectId };
+  const place = placeOf(routine, plans);
+  if (place !== undefined) return { ...place, live };
+  const pending =
+    agent !== undefined && idOf(named(plans.agents, agent)) === undefined
+      ? "Agent"
+      : "Session";
   return live.some((item) => item.name === name)
-    ? skip("A live routine has this name, and its Agent is still to create.")
+    ? unmatched(
+        `A live routine has this name, and its ${pending} is still to create.`,
+      )
     : CREATE;
 };
 
-/** The routine as the Node's create input, the shape `routine import` maps a file onto. */
-const inputOf = (
-  { enabled, executor, name, prompt, schedule }: Item<"routines">,
+/** The fields that hold a value; an absent one names nothing. */
+const defined = <T extends Record<string, string | undefined>>(value: T) =>
+  Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as { readonly [K in keyof T]?: string };
+
+/** The `sourceId` of the file's session a routine targets, when it names one. */
+const targetSourceOf = ({ session: target }: Item<"routines">) =>
+  target !== undefined && "sourceId" in target ? target.sourceId : undefined;
+
+/** How an import changes a routine's schedule: an interval shorter than the Node takes rises to the shortest it takes. */
+export const clampOf = ({
+  schedule,
+}: Pick<Item<"routines">, "schedule">): Clamp | undefined =>
+  "everyMinutes" in schedule &&
+  schedule.everyMinutes < MIN_ROUTINE_INTERVAL_MINUTES
+    ? {
+        everyMinutes: {
+          from: schedule.everyMinutes,
+          to: MIN_ROUTINE_INTERVAL_MINUTES,
+        },
+      }
+    : undefined;
+
+/** The schedule an import sends: the file's, with an interval shorter than the Node takes clamped to the shortest it takes. */
+export const scheduleOf = (
+  routine: Pick<Item<"routines">, "schedule">,
+): Item<"routines">["schedule"] => {
+  const clamp = clampOf(routine);
+  return clamp === undefined
+    ? routine.schedule
+    : { ...routine.schedule, everyMinutes: clamp.everyMinutes.to };
+};
+
+/**
+ * The routine as the Node's create input, the shape `routine import` maps a
+ * file onto, with its schedule as `scheduleOf` clamps it. An import creates
+ * every routine paused, so none fires before a person resumes it.
+ */
+export const inputOf = (
+  routine: Item<"routines">,
   commandId: string,
-  { agentId, projectId }: Home,
+  { agentId, projectId, sessionId }: Omit<Home, "live">,
 ) =>
   routineCreatePreviewParametersSchema.safeParse({
     commandId,
-    name,
-    ...(enabled === false ? { paused: true } : {}),
-    schedule,
+    name: routine.name,
+    paused: true,
+    schedule: scheduleOf(routine),
     template: {
-      ...(agentId === undefined ? { executor } : { agentId }),
+      ...(agentId === undefined && sessionId === undefined
+        ? { executor: routine.executor }
+        : {}),
+      ...defined({ agentId, sessionId }),
+      ...(sessionId === undefined ? {} : { mode: "continue" }),
       projectId,
-      prompt,
+      prompt: routine.prompt,
     },
   });
 
@@ -258,7 +458,7 @@ const liveDecision = (
   if (entry.action === "create") return CREATE;
   return entry.action === "unchanged" && entry.routineId !== undefined
     ? held(entry.routineId, "name")
-    : skip(entry.error?.message ?? "A live routine has this name.");
+    : unmatched(entry.error?.message ?? "A live routine has this name.");
 };
 
 const routineDecision =
@@ -280,6 +480,41 @@ const routineDecision =
           "The routine does not fit a Node routine: check its name, executor and prompt.",
         );
   };
+
+/** A routine the Node holds paused, marked so: an import creates each routine paused. */
+const pausedIn = (lives: ReadonlyMap<string, readonly Routine[]>) => {
+  const paused = new Set(
+    [...lives.values()]
+      .flat()
+      .flatMap(({ id, state }) => (state === "paused" ? [id] : [])),
+  );
+  return (item: PlanItem): PlanItem =>
+    item.action === "exists" && paused.has(item.id)
+      ? { ...item, paused: true }
+      : item;
+};
+
+/** A routine whose interval the import clamps, marked with the clamp, whatever the plan decides for it. */
+const clampedIn =
+  (routines: Items<"routines">) =>
+  (item: PlanItem): PlanItem => {
+    const routine = routines.find(({ sourceId }) => sourceId === item.sourceId);
+    const clamped = routine === undefined ? undefined : clampOf(routine);
+    return clamped === undefined ? item : { ...item, clamped };
+  };
+
+/** A planned routine as it stands on the Node: listed, paused and clamped. */
+const standingIn = (
+  lives: ReadonlyMap<string, readonly Routine[]>,
+  routines: Items<"routines">,
+) => {
+  const [listed, paused, clamped] = [
+    listedIn(idsOf(lives)),
+    pausedIn(lives),
+    clampedIn(routines),
+  ];
+  return (item: PlanItem): PlanItem => clamped(paused(listed(item)));
+};
 
 /**
  * Routines, by the classification `routine import` uses: a live routine of
@@ -304,12 +539,14 @@ export const planRoutines = (
           [
             "routines",
             routines,
-            ({ agent, project }) =>
-              skips(plans.projects, project) || skips(plans.agents, agent),
+            (item) =>
+              skips(plans.projects, item.project) ||
+              skips(plans.agents, item.agent) ||
+              skips(plans.sessions, targetSourceOf(item)),
           ],
           routineDecision(context, plans, lives),
         ),
-        (items) => items.map(listedIn(idsOf(lives))),
+        (items) => items.map(standingIn(lives, routines)),
       ),
   );
 
@@ -325,7 +562,7 @@ type Listing = {
   readonly listed: readonly Native[];
 };
 
-const INCOMPLETE = skip(
+const INCOMPLETE = unmatched(
   "The Node did not list every native session, so the plan cannot place this one: plan again.",
 );
 
@@ -342,7 +579,7 @@ const nativeDecision = (
     return held(match.adoptedSessionId, "native-id");
   if (match !== undefined) return CREATE;
   return complete
-    ? skip(
+    ? unmatched(
         `The Node does not list this native session among those of the last ${String(MAX_DISCOVERY_WINDOW_DAYS)} days.`,
       )
     : INCOMPLETE;
@@ -430,7 +667,7 @@ type Registered = {
 /** A registry record stays while a host installs, fails or goes: `ready` alone is a host the Node reaches. */
 const ready = ({ state }: Registered): boolean => state === "ready";
 
-const NOT_READY = skip(
+const NOT_READY = unmatched(
   "The registry holds a remote Node of this name that is not ready.",
 );
 
@@ -454,7 +691,9 @@ const hostDecision =
     if (!ready(match)) return NOT_READY;
     return match.host === host
       ? held(name, "name")
-      : skip("A remote Node of this name is registered at another address.");
+      : unmatched(
+          "A remote Node of this name is registered at another address.",
+        );
   };
 
 /**

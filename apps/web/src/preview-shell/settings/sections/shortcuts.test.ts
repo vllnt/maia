@@ -107,7 +107,11 @@ describe("the shortcut list, generated from the key maps", () => {
         `Alt+Shift+${letter}`,
       ]),
     );
-    expect(keysOf("Step the effort")).toEqual(["Alt+E", "Alt+Shift+E"]);
+    expect(keysOf("Open the picker at the effort")).toEqual([
+      "Alt+E",
+      "Alt+Shift+E",
+    ]);
+    expect(keysOf("Step the executor")).toEqual(["Alt+X", "Alt+Shift+X"]);
     expect(picker?.note).toContain("Firefox");
   });
 

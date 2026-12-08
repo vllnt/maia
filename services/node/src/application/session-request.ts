@@ -1,14 +1,22 @@
 import {
+  type BotConfirmationRequired,
+  EXECUTOR_IDS,
   INVOCATION_CONTEXT_SCHEMA_VERSION,
   type InvocationContextShowResult,
   invocationContextShowResultSchema,
   type LocalNodeSuccessResult,
   type ProjectGuardShowResult,
-  type SecretRequestParameters,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
+  SESSION_TOOL_GROUP_IDS,
   type SessionCreateResult,
   type SessionListResult,
+  type SessionSearchParameters,
+  type SessionSearchResult,
+  type SessionToolGroup,
+  type SessionToolsShowParameters,
+  type SessionToolsShowResult,
+  showSessionTools,
   type TurnShowResult,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -20,10 +28,22 @@ import {
   isBoardRequest,
 } from "../board/index.js";
 import {
+  type BrowserRequest,
+  type BrowserService,
+  isBrowserRequest,
+} from "../browser/index.js";
+import {
+  executeGithubRequestAs,
+  type GithubRequestServices,
+} from "../github/index.js";
+import {
   type GoalDatabaseOperations,
   type GoalRequest,
+  type GoalSteer,
   isGoalRequest,
+  steerChangedGoal,
 } from "../goal/index.js";
+import type { InboxService } from "../inbox/index.js";
 import {
   isPortLeaseRequest,
   type PortLeaseRequest,
@@ -31,39 +51,84 @@ import {
 } from "../port-lease/index.js";
 import type { ProjectKnowledgeSearchResult } from "../project-knowledge/index.js";
 import {
+  isProjectPageRequest,
+  type ProjectPageDatabaseOperations,
+  withLiveBlocks,
+} from "../project-page/index.js";
+import type { RoutineRequest, RoutineResult } from "../routine/index.js";
+import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
 import type { SessionControlRequest } from "../runtime/node-api/request/index.js";
-import type { SecretRecords } from "../secret/index.js";
+import {
+  requireNamedCustody,
+  type SecretRecords,
+  type SecretUseService,
+} from "../secret/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
 import {
   executeSessionMailboxRequest,
   isSessionMailboxRequest,
   listSessionsWithAttention,
+  type NotifyMessageRecipient,
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
-import type { SessionMailboxDatabaseOperations } from "../session/index.js";
+import type {
+  SessionMailboxDatabaseOperations,
+  SessionToolSelection,
+} from "../session/index.js";
 import type { SessionPrincipal } from "../session-credential/index.js";
-import type { SessionLineage } from "../session-guard/index.js";
+import {
+  isManagerLineage,
+  type SessionLineage,
+  type SessionSubtree,
+} from "../session-guard/index.js";
 
 type ChildCreateRequest = Extract<
   SessionControlRequest,
   { readonly method: "session.create" }
 >;
 
-/** What an orchestrator does to a Session it already has, aimed at its own children. */
-export type ChildDriveRequest = Extract<
+/** What an orchestrator does to the queue of a child: by the child's Session, or by one of its turns. */
+export type ChildQueueRequest = Extract<
   SessionControlRequest,
   {
     readonly method:
-      "session.show" | "session.start" | "session.stop" | "turn.send";
+      | "turn.cancel"
+      | "turn.queue.edit"
+      | "turn.queue.list"
+      | "turn.queue.promote";
   }
 >;
+
+/** What an orchestrator does to a Session it already has, aimed at its own children. */
+export type ChildDriveRequest =
+  | ChildQueueRequest
+  | Extract<
+      SessionControlRequest,
+      {
+        readonly method:
+          "session.show" | "session.start" | "session.stop" | "turn.send";
+      }
+    >;
+
+const CHILD_QUEUE_METHODS: ReadonlySet<string> = new Set([
+  "turn.cancel",
+  "turn.queue.edit",
+  "turn.queue.list",
+  "turn.queue.promote",
+]);
+
+export const isChildQueueRequest = (
+  request: SessionControlRequest,
+): request is ChildQueueRequest => CHILD_QUEUE_METHODS.has(request.method);
 
 const isChildDriveRequest = (
   request: SessionControlRequest,
 ): request is ChildDriveRequest =>
+  isChildQueueRequest(request) ||
   request.method === "session.show" ||
   request.method === "session.start" ||
   request.method === "session.stop" ||
@@ -73,6 +138,11 @@ const isChildDriveRequest = (
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
   readonly board: BoardStore;
+  readonly browser?: BrowserService;
+  /** The spawn depth cap admits a child of this Session (D-338). */
+  readonly capsAdmitChild: (
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   readonly createChild: (
     request: ChildCreateRequest,
     creator: SessionCreator,
@@ -82,34 +152,95 @@ export type SessionPrincipalServices = {
     request: ChildDriveRequest,
     actorId: string,
   ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
-  /** The goals of the principal's own children, changed as the parent (X2b). */
-  readonly goals: Pick<GoalDatabaseOperations, "executeGoalRequest">;
+  /** The Session's own pull requests; absent where the Node keeps no GitHub state. */
+  readonly github?: GithubRequestServices;
+  /** The goals of the principal's own children, changed as the parent (X2b), and the Project's goals it may list. */
+  readonly goals: Pick<
+    GoalDatabaseOperations,
+    "executeGoalRequest" | "listSessionGoals"
+  >;
   readonly mailbox: SessionMailboxDatabaseOperations;
+  /** Wakes a message's recipient; absent where the Node queues no wake. */
+  readonly notifyMessageRecipient?: NotifyMessageRecipient;
+  /** The Pages of the Session's own Project, as the Session; the store checks keepers and editors. */
+  readonly pages: Pick<
+    ProjectPageDatabaseOperations,
+    "executeSessionPageRequest"
+  >;
   readonly portLeases?: PortLeaseService;
+  /** Posts a Session's must-read text for its person (MUSTREAD-1). */
+  readonly postToInbox: InboxService["post"];
+  /** A fork or switch preview, run as the person to check it before a proposal stores it. */
+  readonly previewSuccessor: (
+    request: SuccessorProposal,
+  ) => Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError>;
+  /** Stores a Session's proposal for its person to confirm from the inbox. */
+  readonly propose: InboxService["propose"];
   readonly readLineage: (
     sessionId: string,
   ) => Effect.Effect<SessionLineage, NodeRuntimeError>;
+  /** Routine reads, as `actorId`; the Session's own Project scopes them. */
+  readonly readRoutines: (
+    actorId: string,
+    request: RoutineReadRequest,
+  ) => Effect.Effect<RoutineResult, NodeRuntimeError>;
+  /** The Session's children and whether the Project's depth guard admits another. */
+  readonly readSubtree: (
+    sessionId: string,
+  ) => Effect.Effect<SessionSubtree, NodeRuntimeError>;
+  /** The tool groups the Session's create stored; none when it took the defaults. */
+  readonly readToolSelection: (
+    sessionId: string,
+  ) => Effect.Effect<SessionToolSelection | undefined, NodeRuntimeError>;
   readonly searchProjectKnowledge: (
     projectId: string,
     parameters: { readonly limit?: number; readonly query: string },
   ) => Effect.Effect<ProjectKnowledgeSearchResult, NodeRuntimeError>;
+  readonly searchSessions: (
+    input: SessionSearchParameters,
+  ) => Effect.Effect<SessionSearchResult, NodeRuntimeError>;
   /** Cards a Session posts to ask a person for a secret by name. */
   readonly secretRecords: SecretRecords;
+  /** The Node's secret store; a request fails closed unless it can hold a secret set by name. */
+  readonly secretStore?: SecretStoreService;
+  /** One-use references and the requests that use them; absent, both fail closed. */
+  readonly secretUse?: SecretUseService;
   readonly sessions: SessionListServices;
   readonly showProjectGuard: (
     projectId: string,
   ) => Effect.Effect<ProjectGuardShowResult, NodeRuntimeError>;
   /** A Session's parent, through any link: lineage, a Node spawn or a delegation (A7). */
-  readonly showSession: (
-    sessionId: string,
-  ) => Effect.Effect<
-    { readonly session: { readonly parentSessionId?: string } },
+  readonly showSession: (sessionId: string) => Effect.Effect<
+    {
+      readonly session: {
+        readonly executor?: { readonly kind: string };
+        readonly parentSessionId?: string;
+      };
+    },
     NodeRuntimeError
   >;
   readonly showTurn: (
     turnId: string,
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
+  /** Hands a child's running turn the goal its parent changed. */
+  readonly steerGoal: GoalSteer;
 };
+
+type SuccessorProposal = Extract<
+  SessionControlRequest,
+  { readonly method: "session.fork.preview" | "session.switch.preview" }
+>;
+
+const isSuccessorProposal = (
+  request: SessionControlRequest,
+): request is SuccessorProposal =>
+  request.method === "session.fork.preview" ||
+  request.method === "session.switch.preview";
+
+type RoutineReadRequest = Extract<
+  RoutineRequest,
+  { readonly method: "routine.list" | "routine.runs" | "routine.show" }
+>;
 
 /** Receipts name the Session that acted, never the operator. */
 export const sessionActorId = (principal: SessionPrincipal): string =>
@@ -122,6 +253,13 @@ const roleDenied = (principal: SessionPrincipal, message: string) =>
       `The ${principal.role} role of this Session credential ${message}`,
     ),
   );
+
+/** The ids a Session works within; a Session of no Project names none. */
+const relatedIds = (principal: SessionPrincipal) => ({
+  ...(principal.projectId.length > 0 ? { projectId: principal.projectId } : {}),
+  sessionId: principal.sessionId,
+  workspaceId: principal.workspaceId,
+});
 
 const showContext = (
   principal: SessionPrincipal,
@@ -143,14 +281,29 @@ const showContext = (
         issuedAt: principal.issuedAt,
         method: "context.show",
         principal: { id: principal.sessionId, kind: "session" },
-        related: {
-          sessionId: principal.sessionId,
-          workspaceId: principal.workspaceId,
-        },
+        related: relatedIds(principal),
         role: principal.role,
         schemaVersion: INVOCATION_CONTEXT_SCHEMA_VERSION,
       }),
   });
+
+/** A Session drives its own browser; receipts name the Session. */
+const executeOwnBrowser = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: BrowserRequest,
+) =>
+  services.browser === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "browser_not_installed",
+          "This Node runs no browser.",
+        ),
+      )
+    : services.browser.execute(
+        { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+        request,
+      );
 
 const executePortLease = (
   services: SessionPrincipalServices,
@@ -210,16 +363,6 @@ const requireOwnChild = (
       ),
     );
 
-/** An orchestrator shows, starts, steers and stops its own children and no other Session. */
-const driveChild = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  request: ChildDriveRequest,
-) =>
-  requireOwnChild(services, principal, request.parameters.sessionId).pipe(
-    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
-  );
-
 /**
  * A turn belongs to its Session, so reading it takes that Session to be the
  * principal's child. An unknown turn is `role_denied` too, like an unknown child.
@@ -237,6 +380,48 @@ const showChildTurn = (
     Effect.tap((shown) =>
       requireOwnChild(services, principal, shown.turn.sessionId),
     ),
+  );
+
+/**
+ * A child's turn, read by its parent: a child through any parent link, the
+ * person's spawn or delegation as much as the parent's own create, since each
+ * wakes the parent with the turn's ID. Steering a child keeps to the children
+ * the parent created (`showChildTurn`).
+ */
+const readChildTurn = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  turnId: string,
+) => {
+  const denied = () =>
+    roleDenied(principal, "reaches its own child Sessions only.");
+  return services.showTurn(turnId).pipe(
+    Effect.catchIf((error) => error.code === "resource_not_found", denied),
+    Effect.tap((shown) =>
+      services
+        .showSession(shown.turn.sessionId)
+        .pipe(
+          Effect.flatMap(({ session }) =>
+            session.parentSessionId === principal.sessionId
+              ? Effect.void
+              : denied(),
+          ),
+        ),
+    ),
+  );
+};
+
+/** An orchestrator shows, starts, steers and stops its own children, and changes their queues, and no other Session. */
+const driveChild = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: ChildDriveRequest,
+) =>
+  ("turnId" in request.parameters
+    ? showChildTurn(services, principal, request.parameters.turnId)
+    : requireOwnChild(services, principal, request.parameters.sessionId)
+  ).pipe(
+    Effect.andThen(services.driveChild(request, sessionActorId(principal))),
   );
 
 type ApprovalRequest = Extract<
@@ -370,6 +555,28 @@ const searchOwnProjectKnowledge = (
     : roleDenied(principal, "searches its own Project's knowledge only.");
 
 /**
+ * A Session searches the titles and messages of its own Project's Sessions
+ * and no other's (SEARCH-ALL-NODES). The Project comes from the credential; a
+ * `projectId` parameter has to agree with it, and any other is `role_denied`.
+ */
+const searchOwnProjectSessions = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<
+    SessionControlRequest,
+    { readonly method: "session.search" }
+  >,
+) => {
+  const projectId = principal.projectId;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
+  return request.parameters.projectId === undefined ||
+    request.parameters.projectId === projectId
+    ? services.searchSessions({ ...request.parameters, projectId })
+    : roleDenied(principal, "searches its own Project's Sessions only.");
+};
+
+/**
  * The goal of one of the principal's own children, read or changed as its
  * parent (D-334): the receipt and a marked line name the parent. Its own goal
  * and any other Session's are `role_denied` alike, so the Session never
@@ -378,7 +585,7 @@ const searchOwnProjectKnowledge = (
 const executeChildGoal = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
-  request: GoalRequest,
+  request: Exclude<GoalRequest, { readonly method: "goal.list" }>,
 ) =>
   services.showSession(request.parameters.sessionId).pipe(
     Effect.catchIf(
@@ -387,11 +594,17 @@ const executeChildGoal = (
     ),
     Effect.flatMap(({ session }) =>
       session.parentSessionId === principal.sessionId
-        ? services.goals.executeGoalRequest(
-            sessionActorId(principal),
-            request,
-            principal.sessionId,
-          )
+        ? services.goals
+            .executeGoalRequest(
+              sessionActorId(principal),
+              request,
+              principal.sessionId,
+            )
+            .pipe(
+              Effect.flatMap((result) =>
+                steerChangedGoal(services.steerGoal, request, result),
+              ),
+            )
         : roleDenied(
             principal,
             "reaches the goals of its own child Sessions only.",
@@ -399,18 +612,18 @@ const executeChildGoal = (
     ),
   );
 
-/** A child's goal, turn or approval, read or answered by its orchestrator; any other operation is not the role's. */
+/** A child's goal or approval, read or answered by its orchestrator, or its turn, read by its parent; any other operation is not the role's. */
 const readOrSuperviseChild = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
   request: SessionControlRequest,
 ) => {
-  if (isGoalRequest(request))
+  if (isGoalRequest(request) && request.method !== "goal.list")
     return executeChildGoal(services, principal, request);
   if (isApprovalRequest(request))
     return superviseChildApproval(services, principal, request);
   return request.method === "turn.show"
-    ? showChildTurn(services, principal, request.parameters.turnId)
+    ? readChildTurn(services, principal, request.parameters.turnId)
     : roleDenied(principal, `does not allow ${request.method}.`);
 };
 
@@ -421,7 +634,12 @@ const executeOwnMailbox = (
   request: Parameters<typeof executeSessionMailboxRequest>[2],
 ) =>
   executeSessionMailboxRequest(
-    services.mailbox,
+    {
+      mailbox: services.mailbox,
+      ...(services.notifyMessageRecipient === undefined
+        ? {}
+        : { notify: services.notifyMessageRecipient }),
+    },
     {
       actorId: sessionActorId(principal),
       sessionId: principal.sessionId,
@@ -430,20 +648,465 @@ const executeOwnMailbox = (
     request,
   );
 
-/** A card that asks a person for a secret by name, posted as the Session. */
-const requestOwnSecret = (
-  services: SessionPrincipalServices,
-  principal: SessionPrincipal,
-  parameters: SecretRequestParameters,
-) =>
-  services.secretRecords.request(
-    { actorId: sessionActorId(principal), sessionId: principal.sessionId },
-    parameters,
+type SessionSecretRequest = Extract<
+  SessionControlRequest,
+  {
+    readonly method: "secret.http" | "secret.reference" | "secret.request";
+  }
+>;
+
+const isSecretRequest = (
+  request: SessionControlRequest,
+): request is SessionSecretRequest =>
+  request.method === "secret.http" ||
+  request.method === "secret.reference" ||
+  request.method === "secret.request";
+
+const noSecretUse = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "This Node sends no request with a secret.",
+    ),
   );
 
 /**
+ * A Session's own secret work, always as the Session: a card that asks a
+ * person for a secret by name, a one-use reference to one a person set, or
+ * a request that spends that reference.
+ */
+const executeOwnSecret = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionSecretRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> => {
+  const asker = {
+    actorId: sessionActorId(principal),
+    sessionId: principal.sessionId,
+  };
+  if (request.method === "secret.request")
+    return requireNamedCustody(services.secretStore).pipe(
+      Effect.andThen(() =>
+        services.secretRecords.request(asker, request.parameters),
+      ),
+    );
+  const use = services.secretUse;
+  if (use === undefined) return noSecretUse();
+  return request.method === "secret.reference"
+    ? use.reference(principal.sessionId, request.parameters)
+    : use.send(asker, request.parameters);
+};
+
+/**
+ * The executors that list tools again when Maia's server says its list
+ * changed, observed by running each one. Every other executor gets the
+ * offered groups at once, since it could never load one later.
+ */
+const RELISTING_EXECUTORS: ReadonlySet<string> = new Set([
+  EXECUTOR_IDS.claudeCode,
+]);
+
+const TOOL_GROUP_IDS: ReadonlySet<string> = new Set(SESSION_TOOL_GROUP_IDS);
+
+const isSessionToolGroup = (value: string): value is SessionToolGroup =>
+  TOOL_GROUP_IDS.has(value);
+
+/** The groups a selection names that the protocol knows; the create checked each one. */
+const chosenOf = (
+  selection: SessionToolSelection | undefined,
+): { readonly chosen?: readonly SessionToolGroup[] } =>
+  selection?.tools === undefined
+    ? {}
+    : { chosen: selection.tools.filter(isSessionToolGroup) };
+
+/**
+ * The Session's children and whether it may create one: its role, its
+ * Project's depth guard and the Node's spawn depth cap all admit a child, as
+ * the create transaction would decide.
+ */
+const readChildFacts = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+) =>
+  Effect.zipWith(
+    services.readSubtree(principal.sessionId),
+    services.capsAdmitChild(principal.sessionId),
+    ({ childDepthAdmitted, ...children }, capsAdmit) => ({
+      ...children,
+      canCreateChild:
+        principal.role === "orchestrator" && childDepthAdmitted && capsAdmit,
+    }),
+  );
+
+/**
+ * The tools the Node shows this Session now, from facts it owns: the role,
+ * the Project, the place in the Session tree, the children and the
+ * executor, then the groups the Session's create chose. A selection
+ * narrows what starts loaded and never grants: the role gate still answers
+ * every call.
+ */
+const showOwnTools = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  parameters: SessionToolsShowParameters,
+): Effect.Effect<SessionToolsShowResult, NodeRuntimeError> =>
+  Effect.all([
+    services.readLineage(principal.sessionId),
+    readChildFacts(services, principal),
+    services.showSession(principal.sessionId),
+    services.readToolSelection(principal.sessionId),
+  ]).pipe(
+    Effect.map(([lineage, childFacts, { session }, selection]) => ({
+      ...showSessionTools(
+        {
+          ...childFacts,
+          ...chosenOf(selection),
+          manager: isManagerLineage(lineage),
+          project: principal.projectId.length > 0,
+          relists:
+            session.executor !== undefined &&
+            RELISTING_EXECUTORS.has(session.executor.kind),
+          role: principal.role,
+        },
+        parameters.load,
+      ),
+      ...(selection?.mcpServers === undefined
+        ? {}
+        : { mcpServers: selection.mcpServers }),
+    })),
+  );
+
+type OwnPullRequestRequest = Extract<
+  SessionControlRequest,
+  { readonly method: "pr.link" | "pr.status" | "pr.unlink" }
+>;
+
+const isOwnPullRequestRequest = (
+  request: SessionControlRequest,
+): request is OwnPullRequestRequest =>
+  request.method === "pr.link" ||
+  request.method === "pr.status" ||
+  request.method === "pr.unlink";
+
+/**
+ * Passes for a live link of the principal's own Session. Another Session's
+ * link, an unknown one and one unlinked already are `role_denied` alike, so a
+ * refusal reveals nothing about other Sessions.
+ */
+const requireOwnLink = (
+  github: GithubRequestServices,
+  principal: SessionPrincipal,
+  linkId: string,
+) =>
+  github.database
+    .executeGithubRequest(sessionActorId(principal), {
+      method: "pr.status",
+      parameters: { sessionId: principal.sessionId },
+    })
+    .pipe(
+      Effect.flatMap((status) =>
+        status.method === "pr.status" &&
+        status.statuses.some(({ link }) => link.linkId === linkId)
+          ? Effect.void
+          : roleDenied(
+              principal,
+              "unlinks its own Session's pull requests only.",
+            ),
+      ),
+    );
+
+/** A retried unlink replays its first result before the ownership check, as a person's retry does. */
+const unlinkOwnPullRequest = (
+  github: GithubRequestServices,
+  principal: SessionPrincipal,
+  request: Extract<OwnPullRequestRequest, { readonly method: "pr.unlink" }>,
+) => {
+  const actorId = sessionActorId(principal);
+  return github.database
+    .replayGithubRequest(actorId, request)
+    .pipe(
+      Effect.flatMap((replayed) =>
+        replayed === undefined
+          ? requireOwnLink(github, principal, request.parameters.linkId).pipe(
+              Effect.andThen(executeGithubRequestAs(github, actorId, request)),
+            )
+          : Effect.succeed(replayed),
+      ),
+    );
+};
+
+/**
+ * The Session's own pull requests, as the Session: it links one to itself,
+ * reads its own links and unlinks one of them. Watching stays a person's
+ * call. A retried unlink replays its first result before the ownership check,
+ * as a person's retry does.
+ */
+const executeOwnPullRequests = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: OwnPullRequestRequest,
+) => {
+  const { github } = services;
+  if (github === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node keeps no pull request links.",
+      ),
+    );
+  if (request.method === "pr.unlink")
+    return unlinkOwnPullRequest(github, principal, request);
+  return request.parameters.sessionId === principal.sessionId
+    ? executeGithubRequestAs(github, sessionActorId(principal), request)
+    : roleDenied(
+        principal,
+        "links and reads its own Session's pull requests only.",
+      );
+};
+
+const isRoutineReadRequest = (
+  request: SessionControlRequest,
+): request is RoutineReadRequest =>
+  request.method === "routine.list" ||
+  request.method === "routine.runs" ||
+  request.method === "routine.show";
+
+const OWN_ROUTINES = "reads its own Project's routines only.";
+
+/**
+ * A routine of the principal's own Project, shown. Another Project's and an
+ * unknown one are `role_denied` alike, so a refusal reveals nothing.
+ */
+const showOwnRoutine = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  routineId: string,
+) =>
+  services
+    .readRoutines(sessionActorId(principal), {
+      method: "routine.show",
+      parameters: { routineId },
+    })
+    .pipe(
+      Effect.catchIf(
+        (error) => error.code === "resource_not_found",
+        () => roleDenied(principal, OWN_ROUTINES),
+      ),
+      Effect.filterOrElse(
+        (shown) =>
+          shown.method === "routine.show" &&
+          shown.routine.template.projectId === principal.projectId,
+        () => roleDenied(principal, OWN_ROUTINES),
+      ),
+    );
+
+/** The routine list of the Session's own Project, never another's. */
+const listOwnRoutines = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<RoutineReadRequest, { readonly method: "routine.list" }>,
+) =>
+  (request.parameters.projectId ?? principal.projectId) === principal.projectId
+    ? services.readRoutines(sessionActorId(principal), {
+        ...request,
+        parameters: { ...request.parameters, projectId: principal.projectId },
+      })
+    : roleDenied(principal, OWN_ROUTINES);
+
+/**
+ * A Session reads its own Project's routines as a person does: the list
+ * holds that Project's alone, and it shows one routine, or lists its runs,
+ * once the routine proves to be the Project's.
+ */
+const readOwnRoutines = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: RoutineReadRequest,
+) => {
+  const { projectId } = principal;
+  if (typeof projectId !== "string" || projectId.length === 0)
+    return roleDenied(principal, "has no resolved Project scope.");
+  if (request.method === "routine.list")
+    return listOwnRoutines(services, principal, request);
+  const { routineId } = request.parameters;
+  if (routineId === undefined)
+    return roleDenied(
+      principal,
+      "reads the runs of one routine of its own Project at a time.",
+    );
+  const shown = showOwnRoutine(services, principal, routineId);
+  return request.method === "routine.show"
+    ? shown
+    : shown.pipe(
+        Effect.andThen(
+          services.readRoutines(sessionActorId(principal), request),
+        ),
+      );
+};
+
+/**
+ * The Pages of the Session's own Project. The store refuses another Project
+ * with `role_denied` and decides from the Session's role and the Node's
+ * record of its Agent which blocks it changes. A shown Page's `live` blocks
+ * read as this Session would call each read: a read its role lacks is
+ * `role_denied`, and every other runs through the same scoping.
+ */
+const executeOwnPages = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<
+    SessionPrincipalServices["pages"]["executeSessionPageRequest"]
+  >[1],
+) =>
+  services.pages
+    .executeSessionPageRequest(
+      {
+        actorId: sessionActorId(principal),
+        projectId: principal.projectId,
+        role: principal.role,
+        sessionId: principal.sessionId,
+      },
+      request,
+    )
+    .pipe(
+      Effect.flatMap(
+        withLiveBlocks({
+          read: (bound) =>
+            SESSION_ROLE_OPERATIONS[principal.role].includes(bound.method)
+              ? executeSessionPrincipalRequest(services, principal, bound)
+              : roleDenied(principal, `does not allow ${bound.method}.`),
+          sessionId: principal.sessionId,
+        }),
+      ),
+    );
+
+/**
+ * The goals of the Session's own Project it may read: its own and, for an
+ * orchestrator, its children's. Another Project is `role_denied`.
+ */
+const listOwnGoals = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Extract<SessionControlRequest, { readonly method: "goal.list" }>,
+) =>
+  principal.projectId.length > 0 &&
+  request.parameters.projectId === principal.projectId
+    ? services.goals.listSessionGoals(
+        {
+          kind: "session",
+          role: principal.role,
+          sessionId: principal.sessionId,
+        },
+        request.parameters,
+      )
+    : roleDenied(principal, "lists its own Project's goals only.");
+
+/** A read of the Session's own Project: its guards, knowledge, goals or routines. */
+const readOwnProject = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+) => {
+  if (request.method === "project.guard.show")
+    return showOwnProjectGuard(services, principal, request);
+  if (request.method === "project.knowledge.search")
+    return searchOwnProjectKnowledge(services, principal, request);
+  if (request.method === "session.search")
+    return searchOwnProjectSessions(services, principal, request);
+  if (request.method === "goal.list")
+    return listOwnGoals(services, principal, request);
+  return isRoutineReadRequest(request)
+    ? readOwnRoutines(services, principal, request)
+    : undefined;
+};
+
+/** What the person confirms a stored proposal with: its item, digest and expiry. */
+const proposalOf = ({ confirmation, preview }: BotConfirmationRequired) => ({
+  by: confirmation.by,
+  expiresAt: preview.expiresAt,
+  itemId: confirmation.itemId,
+  requestDigest: preview.requestDigest,
+});
+
+/** The preview with its proposal and the stored command ID, the one the change's receipt will carry. */
+const proposalAnswer = (
+  preview: LocalNodeSuccessResult,
+  stored: BotConfirmationRequired,
+) => {
+  const { commandId } = stored.preview.input;
+  return {
+    ...preview,
+    ...(typeof commandId === "string" ? { commandId } : {}),
+    proposal: proposalOf(stored),
+  };
+};
+
+/**
+ * A fork or switch a Session proposes, of itself or its own child: the Node
+ * previews it as the person, pins the fork's turn, and stores it for that
+ * person to confirm from the inbox. Nothing runs; the answer is the preview
+ * with the proposal that names the item.
+ */
+const proposeSuccessor = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SuccessorProposal,
+) =>
+  (request.parameters.sessionId === principal.sessionId
+    ? Effect.void
+    : requireOwnChild(services, principal, request.parameters.sessionId)
+  ).pipe(
+    Effect.andThen(services.previewSuccessor(request)),
+    Effect.flatMap((preview) =>
+      services
+        .propose({
+          bot: { principalId: sessionActorId(principal), role: "session" },
+          operation: request.method,
+          parameters:
+            preview.method === "session.fork.preview"
+              ? { ...request.parameters, turnId: preview.turnId }
+              : request.parameters,
+        })
+        .pipe(Effect.map((stored) => proposalAnswer(preview, stored))),
+    ),
+  );
+
+/** A board call as the Session, under its own actor. */
+const executeOwnBoard = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<typeof executeSessionBoardRequest>[2],
+) =>
+  executeSessionBoardRequest(
+    services.board,
+    { ...principal, actorId: sessionActorId(principal) },
+    request,
+  );
+
+/** The Session's own mailbox, leases, browser, board, pull requests and Project Pages; none for any other operation. */
+const executeOwnResource = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionControlRequest,
+): Effect.Effect<LocalNodeSuccessResult, NodeRuntimeError> | undefined => {
+  if (isSessionMailboxRequest(request))
+    return executeOwnMailbox(services, principal, request);
+  if (isPortLeaseRequest(request))
+    return executePortLease(services, principal, request);
+  if (isBrowserRequest(request))
+    return executeOwnBrowser(services, principal, request);
+  if (isBoardRequest(request))
+    return executeOwnBoard(services, principal, request);
+  if (isOwnPullRequestRequest(request))
+    return executeOwnPullRequests(services, principal, request);
+  if (isProjectPageRequest(request))
+    return executeOwnPages(services, principal, request);
+  return undefined;
+};
+
+/**
  * Runs one operation the role gate admitted, as the Session: its own
- * context, its own leases, its own Project's Sessions and guards, and
+ * context, its own leases, its own Project's Sessions, guards and routines, and
  * children in its own Workspace. The gate already checked the role's operations.
  */
 export const executeSessionPrincipalRequest = (
@@ -454,24 +1117,23 @@ export const executeSessionPrincipalRequest = (
   if (request.method === "session.list")
     return listProjectSessions(services, principal, request);
   if (request.method === "context.show") return showContext(principal);
-  if (isSessionMailboxRequest(request))
-    return executeOwnMailbox(services, principal, request);
-  if (isPortLeaseRequest(request))
-    return executePortLease(services, principal, request);
-  if (isBoardRequest(request))
-    return executeSessionBoardRequest(
-      services.board,
-      { ...principal, actorId: sessionActorId(principal) },
-      request,
+  if (request.method === "session.tools.show")
+    return showOwnTools(services, principal, request.parameters);
+  const own = executeOwnResource(services, principal, request);
+  if (own !== undefined) return own;
+  if (request.method === "inbox.post")
+    return services.postToInbox(
+      { actorId: sessionActorId(principal), sessionId: principal.sessionId },
+      request.parameters,
     );
-  if (request.method === "secret.request")
-    return requestOwnSecret(services, principal, request.parameters);
-  if (request.method === "project.guard.show")
-    return showOwnProjectGuard(services, principal, request);
-  if (request.method === "project.knowledge.search")
-    return searchOwnProjectKnowledge(services, principal, request);
+  if (isSecretRequest(request))
+    return executeOwnSecret(services, principal, request);
+  const ownProject = readOwnProject(services, principal, request);
+  if (ownProject !== undefined) return ownProject;
   if (request.method === "session.create")
     return createChild(services, principal, request);
+  if (isSuccessorProposal(request))
+    return proposeSuccessor(services, principal, request);
   if (isChildDriveRequest(request))
     return driveChild(services, principal, request);
   return readOrSuperviseChild(services, principal, request);

@@ -9,16 +9,17 @@ import {
   PAUSE,
   PORTS_UNAVAILABLE,
   RELAY_UNAVAILABLE,
-  REMOTE_USAGE_UNAVAILABLE,
   removeUnavailable,
   SESSION_USAGE_UNAVAILABLE,
 } from "./commands";
+import { pressureResources } from "./fleet-health";
 import { FlowAction, type FlowControls } from "./flow";
 import { HealthMeter } from "./meter";
 import type { Machine, MachineSession } from "./model";
 import {
   capacityText,
   executorText,
+  executorTone,
   healthRows,
   MACHINES_HREF,
   nameText,
@@ -29,12 +30,13 @@ import {
   transportText,
   UNKNOWN,
   updateText,
+  usageParts,
   versionText,
 } from "./view";
 
+import { StatusChip, TONE_TEXT } from "..";
 import {
   Block,
-  Chip,
   Field,
   FieldList,
   FOCUS,
@@ -47,12 +49,15 @@ import {
   PRIMARY,
   ROW_TEXT,
   SECONDARY,
+  sectionHref,
   TextLink,
-  TONE_TEXT,
 } from "..";
-
 /** Where rollbacks and the updater's history live. */
 const UPDATES_HREF = "/updates";
+
+/** What sets a CLI up on another machine until the Node forwards it there. */
+const SETUP_THERE =
+  "maia connection install <claude-code|codex-cli> && maia login";
 
 export type MachineDetailProps = {
   readonly machine: Machine;
@@ -177,11 +182,11 @@ const StatusBlock = ({
     <Block title="Machine">
       <FieldList>
         <Field label="Status">
-          <Chip tone={state.tone}>{state.label}</Chip>
+          <StatusChip tone={state.tone}>{state.label}</StatusChip>
         </Field>
         {machine.error === undefined ? null : (
           <Field label="Error">
-            <span className={TONE_TEXT.failed}>{machine.error}</span>
+            <span className={TONE_TEXT.broken}>{machine.error}</span>
           </Field>
         )}
         <Field label="Reached by">{transportText(machine.transport)}</Field>
@@ -198,7 +203,12 @@ const StatusBlock = ({
   );
 };
 
-/** Live CPU, RAM and disk of this machine; another machine names the stream it waits for. */
+const gibText = (available?: number, total?: number) =>
+  available === undefined && total === undefined
+    ? undefined
+    : `${available?.toFixed(1) ?? UNKNOWN} of ${total?.toFixed(1) ?? UNKNOWN} GiB`;
+
+/** The selected machine's CPU, RAM and state disk. */
 const UsageBlock = ({
   machine,
   now,
@@ -206,32 +216,52 @@ const UsageBlock = ({
   readonly machine: Machine;
   readonly now: number;
 }) => {
-  if (!machine.isThis)
-    return (
-      <Block title="CPU, RAM and disk">
-        <ItemList>
-          <MissingItem
-            text="Not streamed from this machine yet."
-            unavailable={REMOTE_USAGE_UNAVAILABLE}
-          />
-        </ItemList>
-      </Block>
-    );
   const rows = healthRows(machine);
+  const health = machine.health;
+  const pressure = health?.pressure;
+  const amounts = {
+    disk: gibText(health?.diskFreeGib, health?.diskTotalGib),
+    load:
+      health?.cpuCores === undefined ? undefined : `${health.cpuCores} cores`,
+    memory: gibText(health?.memoryAvailableGib, health?.memoryTotalGib),
+  };
   return (
     <Block title="CPU, RAM and disk">
       <FieldList>
-        {rows.length === 0
-          ? (["CPU", "RAM", "Disk"] as const).map((label) => (
-              <Field key={label} label={label}>
-                <span className={cn("font-mono", MUTED)}>{UNKNOWN}</span>
-              </Field>
-            ))
-          : rows.map(({ id, label, meter }) => (
-              <Field key={id} label={label}>
-                <HealthMeter label={label} meter={meter} owner={machine.name} />
-              </Field>
-            ))}
+        <Field label="Pressure">
+          {pressure?.level ?? UNKNOWN}
+          {pressure?.resources.length
+            ? ` · ${pressureResources(pressure)}`
+            : ""}
+        </Field>
+        {usageParts(machine).map(({ figure, id, label }) => {
+          const meter = rows.find((row) => row.id === id)?.meter;
+          return (
+            <Field key={id} label={label}>
+              <span className="inline-flex flex-wrap items-center gap-x-2">
+                {id === "load" || meter === undefined ? (
+                  <span className={cn("font-mono", MUTED)}>{figure}</span>
+                ) : (
+                  <HealthMeter
+                    label={label}
+                    meter={meter}
+                    owner={machine.name}
+                  />
+                )}
+                {amounts[id] === undefined ? null : (
+                  <span className={cn(META_TEXT, MUTED)}>
+                    {amounts[id]}
+                    {id === "load"
+                      ? ""
+                      : id === "disk"
+                        ? " free"
+                        : " available"}
+                  </span>
+                )}
+              </span>
+            </Field>
+          );
+        })}
         <Field label="Read">
           <span aria-live="polite">{observedText(machine, now)}</span>
         </Field>
@@ -255,12 +285,30 @@ const ExecutorsBlock = ({ machine }: { readonly machine: Machine }) => (
             key={executor.id}
           >
             <span className={cn(ROW_TEXT, PRIMARY)}>{executor.name}</span>
-            <span className={cn("text-right", META_TEXT, SECONDARY)}>
+            <StatusChip plain tone={executorTone(executor)}>
               {executorText(executor)}
-            </span>
+            </StatusChip>
           </Item>
         ))
       )}
+      <Item className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        {machine.isThis ? (
+          <>
+            <p className={cn(META_TEXT, SECONDARY)}>
+              Install a CLI, update it or sign an account in.
+            </p>
+            <LinkButton href={sectionHref("clis")}>
+              CLIs and accounts
+            </LinkButton>
+          </>
+        ) : (
+          <p className={cn(META_TEXT, SECONDARY)}>
+            {"This page sets CLIs up on the Node's own machine. On "}
+            {machine.name}, run <code className="font-mono">{SETUP_THERE}</code>{" "}
+            there.
+          </p>
+        )}
+      </Item>
     </ItemList>
   </Block>
 );

@@ -20,18 +20,36 @@ export const MAX_TURN_WAIT_IDS = 16;
 export const MAX_TURN_WAIT_MILLISECONDS = 4000;
 /**
  * The media types a turn's attachment may have: the images every executor
- * that declares `attachments` takes as native input. The Node's type setting
- * narrows this set and never widens it, so a file the Node admits is a file an
- * executor can read.
+ * that declares `attachments` takes as native input, and the pages and
+ * drawings it reads as text (`TURN_ATTACHMENT_TEXT_MEDIA_TYPES`). The Node's
+ * type setting narrows this set and never widens it, so a file the Node
+ * admits is a file an executor can read.
  */
 export const TURN_ATTACHMENT_MEDIA_TYPES = [
   "image/gif",
   "image/jpeg",
   "image/png",
+  "image/svg+xml",
   "image/webp",
+  "text/html",
 ] as const;
 export type TurnAttachmentMediaType =
   (typeof TURN_ATTACHMENT_MEDIA_TYPES)[number];
+/**
+ * The attachment types that are UTF-8 text: an executor reads them as text,
+ * and a client shows them in a sandbox, a page in a frame that runs no
+ * script and a drawing as an image.
+ */
+export const TURN_ATTACHMENT_TEXT_MEDIA_TYPES = [
+  "image/svg+xml",
+  "text/html",
+] as const;
+export type TurnAttachmentTextMediaType =
+  (typeof TURN_ATTACHMENT_TEXT_MEDIA_TYPES)[number];
+const TEXT_TYPES: readonly string[] = TURN_ATTACHMENT_TEXT_MEDIA_TYPES;
+export const isTextTurnAttachment = (
+  mediaType: string,
+): mediaType is TurnAttachmentTextMediaType => TEXT_TYPES.includes(mediaType);
 /** Attachments one `turn.send` carries at most. */
 export const MAX_TURN_ATTACHMENTS = 4;
 /**
@@ -43,7 +61,11 @@ export const MAX_TURN_ATTACHMENTS = 4;
  * of their own.
  */
 export const MAX_TURN_ATTACHMENT_BYTES = 512 * 1024;
+/** The most characters an attachment's file name holds. */
 export const MAX_TURN_ATTACHMENT_NAME_LENGTH = 128;
+/** A name the Node shows but never opens as a path: no `.` or `..`, path separator or control character. */
+export const isPlainTurnAttachmentName = (name: string): boolean =>
+  name !== "." && name !== ".." && !/[/\\]|\p{Cc}/u.test(name);
 /** The `[node]` keys of `config.toml` that bound attachments, named in every refusal. */
 export const TURN_ATTACHMENT_SETTINGS = {
   maxBytes: "node.turn_attachment_max_bytes",
@@ -67,9 +89,12 @@ export type TurnAttachmentCandidate = {
 export const base64Length = (byteLength: number): number =>
   Math.ceil(byteLength / 3) * 4;
 
-/** The bytes a canonical base64 text decodes to. */
+/**
+ * The bytes a canonical base64 text decodes to. Canonical padding is at most
+ * two `=` at the end, so the last two characters are all it reads.
+ */
 export const base64ByteLength = (data: string): number => {
-  const padding = data.length - data.replace(/=+$/u, "").length;
+  const padding = data.endsWith("==") ? 2 : Number(data.endsWith("="));
   return (data.length / 4) * 3 - padding;
 };
 
@@ -109,9 +134,44 @@ const hexAt = (bytes: Uint8Array, from: number, length: number): string =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
 
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+
+/** The bytes as text, or `undefined` when they are not UTF-8. The decoder drops a leading byte order mark. */
+const utf8Text = (bytes: Uint8Array): string | undefined => {
+  try {
+    return strictUtf8.decode(bytes);
+  } catch {
+    return undefined;
+  }
+};
+
 /**
- * The media type a file's leading bytes show, or `undefined` for a type
- * attachments do not take. A claimed type counts when it matches this.
+ * A drawing: an optional XML declaration, comments or doctype, then the `<svg`
+ * element. A comment body never spans `-->`, so each character has one match
+ * and the cost stays linear in the text.
+ */
+const SVG_START =
+  /^(?:<\?xml[^>]*>\s*)?(?:<!--(?:[^-]|-(?!->))*-->\s*|<!doctype\s+svg[^>]*>\s*)*<svg[\s/>]/iu;
+
+/** A page: the HTML openings of the WHATWG MIME sniffing rules. */
+const HTML_START =
+  /^<(?:!doctype\s+html|html|head|script|iframe|h1|div|font|table|a|style|title|b|body|br|p|!--)[\s>]/iu;
+
+/** The text type UTF-8 bytes show by how they start, or `undefined`. */
+const detectTextMediaType = (
+  bytes: Uint8Array,
+): TurnAttachmentTextMediaType | undefined => {
+  const text = utf8Text(bytes);
+  if (text === undefined) return undefined;
+  const start = text.trimStart();
+  if (SVG_START.test(start)) return "image/svg+xml";
+  return HTML_START.test(start) ? "text/html" : undefined;
+};
+
+/**
+ * The media type a file's bytes show, or `undefined` for a type attachments
+ * do not take: an image by its leading signature, a drawing or a page by
+ * UTF-8 text that opens as one. A claimed type counts when it matches this.
  */
 export const detectTurnAttachmentMediaType = (
   bytes: Uint8Array,
@@ -123,5 +183,5 @@ export const detectTurnAttachmentMediaType = (
     return "image/gif";
   if (head.startsWith("52494646") && hexAt(bytes, 8, 4) === "57454250")
     return "image/webp";
-  return undefined;
+  return detectTextMediaType(bytes);
 };

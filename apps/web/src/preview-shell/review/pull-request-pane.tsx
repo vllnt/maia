@@ -27,7 +27,12 @@ import {
   useSessionReview,
 } from "./book";
 import { PaneLoading } from "./changes-pane";
-import { type PrBadge, pullRequestRefOf } from "./pull-request";
+import {
+  checksToneOf,
+  type PrBadge,
+  pullRequestRefOf,
+  stateOf,
+} from "./pull-request";
 
 /** The Node links five pull requests to one Session at most (`MAX_PR_LINKS_PER_SESSION`). */
 const MAX_LINKS = 5;
@@ -87,10 +92,49 @@ const CheckCounts = ({ pr }: { readonly pr: PrBadge }) => {
   );
 };
 
+const CHECKS_WORDS = {
+  failing: "Checks failing",
+  passing: "Checks passing",
+  pending: "Checks pending",
+} as const;
+
+const REVIEW_WORDS = {
+  approved: "Approved",
+  ["changes_requested"]: "Changes requested",
+  ["review_required"]: "Review required",
+} as const;
+
+/** The code host's read of the checks and review, beside the watch's counts: checks show here until the Node polls them. */
+const HostReadLine = ({ pr }: { readonly pr: PrBadge }) => {
+  const summary = pr.summary;
+  if (summary === undefined) return null;
+  const tone = checksToneOf(pr);
+  const checks =
+    pr.observation !== undefined || summary.checks === undefined ? undefined : (
+      <span className="inline-flex items-center gap-x-1">
+        {tone === undefined ? null : <StatusGlyph status={tone} />}
+        {CHECKS_WORDS[summary.checks]}
+      </span>
+    );
+  return (
+    <div
+      className={cn(
+        META_TEXT,
+        "mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1",
+      )}
+    >
+      {checks}
+      {summary.review === undefined ? null : (
+        <span>{REVIEW_WORDS[summary.review]}</span>
+      )}
+    </div>
+  );
+};
+
 const watchLineOf = (pr: PrBadge) => {
   if (pr.watching)
     return "The Node wakes this Session when checks fail or an allowed reviewer comments, so the agent fixes them.";
-  return pr.observation?.state === "open"
+  return stateOf(pr) === "open"
     ? "Off: the Session hears nothing until you send a message."
     : "The Node watches open pull requests alone.";
 };
@@ -117,7 +161,7 @@ const WatchToggle = ({
         <Switch
           aria-describedby={`${id}-line`}
           checked={pr.watching}
-          disabled={pr.observation?.state !== "open" && !pr.watching}
+          disabled={stateOf(pr) !== "open" && !pr.watching}
           id={id}
           onCheckedChange={(watching) => {
             book.setWatching(pr, watching);
@@ -132,13 +176,26 @@ const WatchToggle = ({
   );
 };
 
+/** The state and merge state to show: the watch's last poll, else the code host's read; absent before either. */
+const shownStateOf = (pr: PrBadge) => {
+  if (pr.observation !== undefined) return pr.observation;
+  const summary = pr.summary;
+  if (summary === undefined) return;
+  return {
+    mergeable: summary.mergeable ?? "unknown",
+    state: summary.draft && summary.state === "open" ? "draft" : summary.state,
+  } as const;
+};
+
 /** The pull request's state and merge state, or that the Node has not read it yet. */
 const StateLine = ({ pr }: { readonly pr: PrBadge }) => {
-  const observation = pr.observation;
-  if (observation === undefined)
-    return <span>Not read yet: the Node polls the code host.</span>;
-  const state = STATE[observation.state];
-  const merge = MERGE[observation.mergeable];
+  const shown = shownStateOf(pr);
+  if (shown === undefined)
+    return pr.summaryError === undefined ? (
+      <span>Not read yet: the Node polls the code host.</span>
+    ) : null;
+  const state = STATE[shown.state];
+  const merge = MERGE[shown.mergeable];
   const StateGlyph = state.glyph;
   const MergeGlyph = merge.glyph;
   return (
@@ -156,7 +213,7 @@ const StateLine = ({ pr }: { readonly pr: PrBadge }) => {
         />
         {state.label}
       </span>
-      {observation.state === "open" ? (
+      {shown.state === "open" || shown.state === "draft" ? (
         <span className={cn("inline-flex items-center gap-x-1", merge.tone)}>
           <MergeGlyph
             aria-hidden="true"
@@ -175,7 +232,7 @@ const OpenPullRequest = ({ url }: { readonly url: string }) => {
   const href = webLinkOf(url);
   return href === undefined ? null : (
     <a
-      className={cn(FOCUS_RING, BUTTON_LINK, "mt-3")}
+      className={cn(FOCUS_RING, BUTTON_LINK)}
       href={href}
       rel="noreferrer"
       target="_blank"
@@ -186,18 +243,38 @@ const OpenPullRequest = ({ url }: { readonly url: string }) => {
   );
 };
 
-/** One linked pull request: its state, merge state, check counts, the watch switch and a link out. */
-const PullRequestCard = ({
+/** "Unlink" (`pr.unlink`): the Node stops showing and watching the pull request; the pull request itself stays. */
+const UnlinkButton = ({
   book,
   pr,
 }: {
   readonly book: ReviewBook;
   readonly pr: PrBadge;
-}) => (
-  <article
-    aria-label={`Pull request #${String(pr.number)}`}
-    className={cn(PAD_X, DIVIDER, "border-b py-3")}
-  >
+}) => {
+  const sending = book.writes.get(`unlink:${pr.linkId}`)?.status === "sending";
+  return (
+    <button
+      aria-label={`Unlink pull request #${String(pr.number)}`}
+      className={cn(FOCUS_RING, BUTTON_LINK, "disabled:opacity-50")}
+      disabled={sending}
+      onClick={() => {
+        book.unlink(pr);
+      }}
+      type="button"
+    >
+      {sending ? "Unlinking…" : "Unlink"}
+    </button>
+  );
+};
+
+const CardError = ({ text }: { readonly text?: string }) =>
+  text === undefined ? null : (
+    <p className={cn(META_TEXT, ERROR, "mt-1.5")}>{text}</p>
+  );
+
+/** The card's heading: the repository and number, and the title the code host gave. */
+const CardHeading = ({ pr }: { readonly pr: PrBadge }) => (
+  <>
     <h2
       className={cn(
         PRIMARY,
@@ -207,30 +284,67 @@ const PullRequestCard = ({
       <span className="truncate font-mono">{pr.repository}</span>
       <span className={MUTED}>#{pr.number}</span>
     </h2>
-    <div
-      className={cn(
-        META_TEXT,
-        "mt-2 flex flex-wrap items-center gap-x-3 gap-y-1",
-      )}
-    >
-      <StateLine pr={pr} />
-    </div>
-    {pr.pollError === undefined ? null : (
-      <p className={cn(META_TEXT, ERROR, "mt-1.5")}>{pr.pollError}</p>
+    {pr.summary === undefined ? null : (
+      <p className={cn(ROW_TEXT, PRIMARY, "mt-1 break-words")}>
+        {pr.summary.title}
+      </p>
     )}
-    <CheckCounts pr={pr} />
-    <WatchToggle book={book} pr={pr} />
-    <OpenPullRequest url={pr.url} />
-    <p className={cn(META_TEXT, "mt-1.5")}>
-      Merging from Maia isn&apos;t available yet.
-    </p>
-  </article>
+  </>
 );
 
-const hintOf = (text: string, valid: boolean) =>
-  text.trim() !== "" && !valid
-    ? "That is not a pull request: use owner/name#12 or its address."
+/** One linked pull request: its title, state, merge state, checks and review, the watch switch, a link out and Unlink. */
+const PullRequestCard = ({
+  book,
+  pr,
+}: {
+  readonly book: ReviewBook;
+  readonly pr: PrBadge;
+}) => {
+  const unlinked = book.writes.get(`unlink:${pr.linkId}`);
+  return (
+    <article
+      aria-label={`Pull request #${String(pr.number)}`}
+      className={cn(PAD_X, DIVIDER, "border-b py-3")}
+    >
+      <CardHeading pr={pr} />
+      <div
+        className={cn(
+          META_TEXT,
+          "mt-2 flex flex-wrap items-center gap-x-3 gap-y-1",
+        )}
+      >
+        <StateLine pr={pr} />
+      </div>
+      <HostReadLine pr={pr} />
+      <CardError
+        {...(pr.summaryError === undefined ? {} : { text: pr.summaryError })}
+      />
+      <CardError
+        {...(pr.pollError === undefined ? {} : { text: pr.pollError })}
+      />
+      <CheckCounts pr={pr} />
+      <WatchToggle book={book} pr={pr} />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <OpenPullRequest url={pr.url} />
+        <UnlinkButton book={book} pr={pr} />
+      </div>
+      <Failure
+        {...(unlinked?.status === "failed" ? { text: unlinked.text } : {})}
+      />
+      <p className={cn(META_TEXT, "mt-1.5")}>
+        Merging from Maia isn&apos;t available yet.
+      </p>
+    </article>
+  );
+};
+
+const hintOf = (text: string, valid: boolean, throughHost: boolean) => {
+  if (text.trim() !== "" && !valid)
+    return "That is not a pull request: use owner/name#12 or its address.";
+  return throughHost
+    ? "The Node reads its state and checks through this computer's gh; watching stays off until you turn it on."
     : "The Node reads its state and checks; watching stays off until you turn it on.";
+};
 
 /** The connection a link goes through, when the Node has more than one. */
 const ConnectionPicker = ({
@@ -263,21 +377,24 @@ const ConnectionPicker = ({
     </select>
   );
 
-/** "Link existing pull request" (`pr.link`): its address or `owner/name#12`, through one of the Node's code-host connections. */
+/**
+ * "Link existing pull request" (`pr.link`): its address or `owner/name#12`,
+ * through one of the Node's code-host connections, or through the host's
+ * signed-in `gh` when the Node lists none to this browser.
+ */
 const LinkForm = ({
   book,
-  connections,
   sessionId,
 }: {
   readonly book: ReviewBook;
-  readonly connections: readonly CodeHostConnection[];
   readonly sessionId: string;
 }) => {
   const id = useId();
   const [text, setText] = useState("");
   const [picked, setPicked] = useState<string>();
   const write = book.writes.get(`link:${sessionId}`);
-  const connectionId = picked ?? connections[0]?.id ?? "";
+  const connections = book.connections ?? [];
+  const connectionId = picked ?? connections[0]?.id;
   const ref = pullRequestRefOf(text);
   const sending = write?.status === "sending";
   return (
@@ -312,44 +429,13 @@ const LinkForm = ({
       <ConnectionPicker
         connections={connections}
         onPick={setPicked}
-        value={connectionId}
+        value={connectionId ?? ""}
       />
       <p className={cn(META_TEXT, "mt-1.5")} id={`${id}-hint`}>
-        {hintOf(text, ref !== undefined)}
+        {hintOf(text, ref !== undefined, connectionId === undefined)}
       </p>
       <Failure {...(write?.status === "failed" ? { text: write.text } : {})} />
     </form>
-  );
-};
-
-/** The link form, or why the Node cannot link a pull request from this browser. */
-const LinkSection = ({
-  book,
-  sessionId,
-}: {
-  readonly book: ReviewBook;
-  readonly sessionId: string;
-}) => {
-  if (book.connections === undefined)
-    return (
-      <Note>
-        This Node does not list its code-host connections to this browser, so a
-        pull request cannot be linked here.
-      </Note>
-    );
-  if (book.connections.length === 0)
-    return (
-      <Note>
-        This Node has no code-host connection yet, so it cannot read a pull
-        request.
-      </Note>
-    );
-  return (
-    <LinkForm
-      book={book}
-      connections={book.connections}
-      sessionId={sessionId}
-    />
   );
 };
 
@@ -385,13 +471,13 @@ const Body = ({
         ))
       )}
       {read.value.length < MAX_LINKS ? (
-        <LinkSection book={book} sessionId={sessionId} />
+        <LinkForm book={book} sessionId={sessionId} />
       ) : null}
     </>
   );
 };
 
-/** The Pull request pane on the Node: the Session's linked pull requests, the watch switch, and a way to link one. */
+/** The Pull request pane on the Node: the Session's linked pull requests, the watch switch, and a way to link and unlink one. */
 export const LivePullRequestPane = ({
   sessionId,
 }: {
@@ -410,5 +496,58 @@ export const LivePullRequestPane = ({
         sessionId={sessionId}
       />
     </div>
+  );
+};
+
+/** One linked pull request on a line: its repository, number and title, its state and a link out. */
+const LinkedRow = ({ pr }: { readonly pr: PrBadge }) => (
+  <li className={cn(PAD_X, DIVIDER, "border-b py-2.5")}>
+    <CardHeading pr={pr} />
+    <div
+      className={cn(
+        META_TEXT,
+        "mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1",
+      )}
+    >
+      <StateLine pr={pr} />
+      <OpenPullRequest url={pr.url} />
+    </div>
+  </li>
+);
+
+/**
+ * The Linked pull requests pane on the Node: one line for each pull request
+ * linked to the Session, from the same `pr.status` read as the Pull request
+ * pane, where a person watches, links and unlinks them.
+ */
+export const LiveLinkedPullRequestsPane = ({
+  sessionId,
+}: {
+  readonly sessionId?: string;
+}) => {
+  const { review } = useSessionReview(sessionId);
+  const read = review?.pullRequests;
+  if (sessionId === undefined)
+    return <Note>Open a Session to see its linked pull requests.</Note>;
+  if (read === undefined || read.status === "loading")
+    return <PaneLoading label="Reading the linked pull requests" />;
+  if (read.status === "none")
+    return (
+      <Note>
+        This Session has no worktree of its own, so no pull request links to it.
+      </Note>
+    );
+  if (read.status === "failed") return <Note>{read.text}</Note>;
+  if (read.value.length === 0)
+    return <Note>No pull request links to this Session yet.</Note>;
+  return (
+    <ul
+      aria-label="Linked pull requests"
+      className="h-full min-h-0 overflow-y-auto"
+    >
+      {read.value.map((pr) => (
+        <LinkedRow key={pr.linkId} pr={pr} />
+      ))}
+    </ul>
   );
 };

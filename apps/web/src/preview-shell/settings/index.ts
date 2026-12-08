@@ -38,6 +38,7 @@ export { ConfirmDialog } from "./confirm-dialog";
 export {
   countText,
   formatInstant,
+  nextFreeName,
   percentText,
   relativeText,
   shortId,
@@ -48,7 +49,9 @@ export type {
   BrowserNode,
   ConnectionRecord,
   ConnectionUsage,
+  DetectedCli,
   ExecutorKind,
+  ExistingCli,
   InvocationContext,
   NamedEntry,
   NodeLifecycle,
@@ -63,7 +66,6 @@ export type {
   SectionCounts,
   SettingsData,
   SettingsPart,
-  Tone,
   UpdateCheck,
   UpdatePolicy,
   UsageUnavailableReason,
@@ -78,7 +80,6 @@ export {
   ActionRow,
   Block,
   CAPS_TEXT,
-  Chip,
   cliNameOf,
   DIALOG,
   DIALOG_TEXT,
@@ -100,10 +101,12 @@ export {
   ROW_TEXT,
   SECONDARY,
   SELECT,
+  StatusChip,
   SWITCH,
   TAB,
   TextLink,
   TONE_TEXT,
+  WARNING_SURFACE,
 } from "./parts";
 export { SectionPage } from "./section-page";
 export { SettingsSourceProvider, useSettingsData } from "./source";

@@ -1,4 +1,5 @@
 import type {
+  ConnectionDetectResult,
   NodeUpdateCheckResult,
   NodeUpdatePolicyGetResult,
   WebhooksListResult,
@@ -9,6 +10,10 @@ import { describe, expect, it } from "vitest";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
 import {
+  cliChangeOf,
+  concernsSettings,
+  existingOf,
+  SETTINGS_PACE,
   type SettingsBase,
   settingsDataOf,
   type SettingsReading,
@@ -26,6 +31,7 @@ const NOTHING: SettingsReading = {
   check: Option.none(),
   connections: Option.none(),
   context: Option.none(),
+  detected: Option.none(),
   node: Option.none(),
   pairings: Option.none(),
   policy: Option.none(),
@@ -124,6 +130,145 @@ describe("settingsDataOf", () => {
     expect(data.connections?.[1]).not.toHaveProperty("usage");
   });
 
+  it("gives each detected CLI its status against its account, once the Node gave both", () => {
+    const work = usageResult("work", snapshotOf([]));
+    const found: ConnectionDetectResult = {
+      executors: [
+        {
+          auth: "none",
+          binary: {
+            found: true,
+            onNodePath: true,
+            path: "/usr/bin/claude",
+            version: "2.1.0",
+          },
+          executableApproved: true,
+          executor: "claude-code",
+        },
+        {
+          auth: "none",
+          binary: { found: false },
+          executableApproved: false,
+          executor: "codex-cli",
+        },
+      ],
+      method: "connection.detect",
+    };
+    const detected = Option.some(found);
+    expect(settingsDataOf({ ...NOTHING, detected }, BASE)).not.toHaveProperty(
+      "clis",
+    );
+    expect(
+      settingsDataOf(
+        { ...NOTHING, connections: Option.some([work.connection]), detected },
+        BASE,
+      ).clis,
+    ).toEqual([
+      {
+        executorId: "claude-code",
+        existing: { login: "signed-out", path: "/usr/bin/claude" },
+        kind: "alpha",
+        name: "Claude Code",
+        readiness: "signed-out",
+        signIn: { command: "maia login claude", kind: "terminal" },
+        version: "2.1.0",
+      },
+      {
+        change: "install",
+        executorId: "codex-cli",
+        kind: "beta",
+        name: "Codex CLI",
+        readiness: "not-installed",
+      },
+    ]);
+  });
+
+  it("offers to install a missing CLI and to update one the Node proposes a newer release for", () => {
+    const binary = {
+      found: true,
+      onNodePath: true,
+      path: "/usr/bin/codex",
+      version: "0.170.0",
+    } as const;
+    const base = {
+      auth: "vendor-login",
+      binary,
+      executableApproved: true,
+      executor: "codex-cli",
+    } as const;
+    expect(cliChangeOf()).toBeUndefined();
+    expect(cliChangeOf({ ...base, binary: { found: false } })).toBe("install");
+    expect(cliChangeOf(base)).toBeUndefined();
+    expect(
+      cliChangeOf({
+        ...base,
+        upkeep: {
+          policy: "notify",
+          proposal: {
+            command: "maia connection update codex-cli",
+            kind: "update-available",
+          },
+        },
+      }),
+    ).toBe("update");
+    expect(
+      cliChangeOf({
+        ...base,
+        upkeep: {
+          policy: "notify",
+          proposal: {
+            command: "maia integration plan codex",
+            kind: "approve-installed",
+          },
+        },
+      }),
+    ).toBeUndefined();
+  });
+
+  it("reads the installed CLI and the person's own login as the Node found them", () => {
+    const binary = {
+      found: true,
+      onNodePath: true,
+      path: "/usr/bin/codex",
+    } as const;
+    const base = {
+      auth: "vendor-login",
+      binary,
+      executableApproved: true,
+      executor: "codex-cli",
+    } as const;
+    expect(existingOf()).toBeUndefined();
+    expect(existingOf({ ...base, binary: { found: false } })).toBeUndefined();
+    expect(
+      existingOf({
+        ...base,
+        accountKind: "chatgpt",
+        connection: {
+          connectionId: "connection_codex",
+          name: "codex",
+          state: "enabled",
+        },
+      }),
+    ).toEqual({
+      account: "codex",
+      kind: "chatgpt",
+      login: "signed-in",
+      path: "/usr/bin/codex",
+    });
+    expect(
+      existingOf({
+        ...base,
+        auth: "custom-endpoint",
+        endpoint: { credential: "env-key", host: "gateway.example.com" },
+      }),
+    ).toEqual({
+      host: "gateway.example.com",
+      login: "custom-endpoint",
+      path: "/usr/bin/codex",
+    });
+    expect(existingOf({ ...base, auth: "unknown" })?.login).toBe("unknown");
+  });
+
   it("shows the updater once the Node gave both its finding and its policy", () => {
     const check = Option.some(CHECK);
     expect(settingsDataOf({ ...NOTHING, check }, BASE)).not.toHaveProperty(
@@ -155,5 +300,29 @@ describe("settingsDataOf", () => {
         url: "https://hooks.example.com/hook_on",
       },
     ]);
+  });
+});
+
+describe("how Settings follows the Node", () => {
+  it("wakes on the Node's changes, not only on its 30 s poll", () => {
+    expect(SETTINGS_PACE.wake).toBeDefined();
+  });
+
+  /** The record types each Settings part commits (`node.update.policy.set` gave `node` on a seeded Node, 3 Dec). */
+  it.each([
+    ["the update policy, pause and private listener", "node"],
+    ["a paired device", "pairing"],
+    ["a provider account", "connection"],
+    ["an outbound webhook", "webhook"],
+  ])("reads again when %s changes", (_, type) => {
+    expect(concernsSettings({ aggregateTypes: [type], kind: "records" })).toBe(
+      true,
+    );
+  });
+
+  it("does not read again for a Session's change", () => {
+    expect(
+      concernsSettings({ aggregateTypes: ["session"], kind: "records" }),
+    ).toBe(false);
   });
 });

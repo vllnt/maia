@@ -3,11 +3,11 @@ title: Effect boundaries
 description: What the maia-effect ESLint rules check in application code, what to write instead, and how the shrink-only baseline works.
 ---
 
-Status: Implemented (R0b EF2-P0, [decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). The
+Status: Implemented ([decision](https://maia-os.vllnt.com/en/docs/decisions#d-066)). The
 [`maia-effect` ESLint rules](https://github.com/vllnt/maia/blob/main/scripts/eslint/effect-boundaries/index.mjs)
 run at error severity in every ESLint config, and the code that predates them
-sits in a shrink-only [baseline](#baseline). The per-package EF2 migrations
-only shrink it. The [repository rules](https://github.com/vllnt/maia/blob/main/AGENTS.md#effect-everywhere-in-typescript)
+sits in a shrink-only [baseline](#baseline).
+The [repository rules](https://github.com/vllnt/maia/blob/main/AGENTS.md#effect-everywhere-in-typescript)
 own the requirement; this page says what the lint checks and what to write
 instead.
 
@@ -22,6 +22,7 @@ orchestrate processes, by review). [Tests](./testing.mdx) have their own rules.
 | `promise-orchestration` | `new Promise`, `Promise.all/race/allSettled/any/withResolvers/try`, `async` functions, `await`          | `Effect.fn`, `Effect.gen`, `Effect.all`, `Effect.race`, `Effect.callback`                                                 |
 | `restricted-imports`    | `node:child_process`, `node:fs`, `fs/promises`, `node:http(s)`, `node:events`, `xstate`, `jsonc-parser` | `ChildProcess` (`effect/process`), `FileSystem`, `HttpClient` and `HttpServer` (`effect/http`), `PubSub`/`Queue`/`Stream` |
 | `raw-globals`           | `fetch`, `setTimeout`, `setInterval`, `queueMicrotask`                                                  | `HttpClient`, `Effect.sleep`, `Effect.timeout`, `Schedule`, `Effect.yieldNow`                                             |
+| `recursive-loop`        | `return yield* self(…)` inside `self`; `Stream.concat(Stream.suspend(() => self))`                      | `Effect.repeat`, `Effect.whileLoop`, `Effect.forever`, `Stream.forever`                                                   |
 | `ambient-reads`         | `process.env`, `JSON.parse`, `Date.now()`, `new Date()`, `Math.random`, `randomUUID`                    | `Config`, `Schema.fromJsonString`, `Clock`, `DateTime`, `Random`, `Crypto`                                                |
 | `module-state`          | top-level `let` and `var`                                                                               | a `Ref` owned by the service's `Layer`                                                                                    |
 | `error-classes`         | `class … extends Error` (and the other built-in errors)                                                 | `Data.TaggedError`, `Schema.TaggedError`                                                                                  |
@@ -41,10 +42,7 @@ Write a workflow as `Effect.fn` or `Effect.gen` and `yield*` its steps. Lift a
 third-party Promise once, in its adapter, with `Effect.tryPromise` (or
 `Effect.promise` when it cannot fail), and a callback API with
 `Effect.callback`. Run a program once at the process entry, not in every
-function. The Expo client has no single entry: its React hooks, event
-handlers and vendor callbacks start programs only through the runtime bridge
-in `apps/client/src/platform/runtime`, which returns a canceller for effect
-cleanup and reports every exit. The CLI runs one program per process through
+function. The CLI runs one program per process through
 `runProcessMain` in `apps/cli/src/bootstrap`; its startup path loads Effect
 Schema, `Stream` and Node's `Stdio` through local dynamic imports on first
 use, because evaluating them costs every `help` and `--version`.
@@ -54,10 +52,10 @@ use, because evaluating them costs every `help` and `--version`.
 Processes go through `ChildProcess` from `effect/process` with the
 `NodeChildProcessSpawner` layer, files through `FileSystem` with the
 `NodeFileSystem` layer, HTTP calls through `HttpClient`, and events through
-`PubSub`, `Queue` or `Stream`. XState is being replaced by Effect: model a
+`PubSub`, `Queue` or `Stream`. Instead of XState, model a
 machine as a service with `Ref` or `SubscriptionRef` state and `Effect.fn`
-transitions. `jsonc-parser` left with the unwired Node configuration code (F7;
-[D-065](https://maia-os.vllnt.com/en/docs/decisions#d-065)). Type imports load nothing and pass,
+transitions. `jsonc-parser` left with the unwired Node configuration code
+([D-065](https://maia-os.vllnt.com/en/docs/decisions#d-065)). Type imports load nothing and pass,
 including `import { type X }` (the repository does not set
 `verbatimModuleSyntax`).
 
@@ -67,14 +65,37 @@ including `import { type X }` (the repository does not set
 `TestClock` drives them in tests and interruption cancels them. Use
 `Effect.yieldNow` or a `Deferred` instead of `queueMicrotask`.
 
+## Long-lived loops
+
+A loop that runs for the life of a page or a command repeats in place with
+`Stream.forever`, `Effect.forever` or `Effect.repeat`. A stream that concats
+itself again (`Stream.concat(Stream.suspend(() => self))`) nests one level
+per pass and keeps it, about 1 KB each, and so does a `return yield* self()`
+loop in `Effect.gen`: a page that resubscribes all day grows without bound.
+The SDK's stream tests measure the heap over 2,000 passes to hold that bound.
+
+The `recursive-loop` rule reports both shapes. It reads syntax: it sees
+`return yield* self(…)` inside the function that `self` names, also through
+`?:`, a trailing `.pipe(…)` and `Effect.suspend(() => self(…))`, and
+`Stream.concat(Stream.suspend(() => self))` inside the constant or function
+that `self` names. It misses a loop through a second function, a method or a
+property, and a `yield*` that is not returned (a tree walk recurses that way
+and ends). Measured on Effect 4.1.7 over 3,000 passes, heap after a full
+collection: the generator loop keeps about 0.8 KB a pass and an `Effect.fn`
+one about 3 KB, while `Effect.repeat` keeps nothing. A combinator that calls
+itself (`step.pipe(Effect.flatMap((next) => self(next)))`) keeps nothing
+either, so the rule leaves it; it keeps about 0.35 KB a pass once
+`Effect.ensuring` wraps that call, which reviewers still check. Loops that
+predate the rule sit in the [baseline](#baseline) and only shrink.
+
 ## Ambient reads
 
 Configuration comes from `Config` with a `ConfigProvider` layer; tests provide
 one instead of setting variables. JSON is decoded with
 `Schema.decodeUnknownEffect(Schema.fromJsonString(schema))`. Time comes from
 `Clock.currentTimeMillis` or `DateTime.now`, random numbers from `Random`, and
-identifiers from the `Crypto` service or one `IdGenerator` service per
-package (client-core and the client each define one as a context reference
+identifiers from the `SecureRandom` service (`effect/crypto/SecureRandom`)
+or one `IdGenerator` service per package (client-core and the client each define one as a context reference
 whose default draws from `Random`, so tests seed or replace it).
 
 ## Module state
@@ -87,6 +108,12 @@ creates.
 
 Declare each failure with `Data.TaggedError` or `Schema.TaggedError` and fail
 through the Effect error channel, so callers match it by `_tag`.
+
+A finalizer that dies (`Effect.ensuring`, `Effect.onExit`, `acquireRelease` or
+a scope finalizer) turns the typed failure beside it into a defect too, so no
+typed handler sees it. Code that must report a failed cleanup reads the cause:
+the Codex probe keeps the defects that are not its own failure, and a test
+reads the first failure with `Cause.squash`.
 
 ## Logging and output
 
@@ -138,7 +165,7 @@ when a receipt already exists, and one nests as a `SAVEPOINT`.
 
 Only the events module (`services/node/src/events`) reads or writes the
 journal tables `domain_events` and `event_journal_meta`. Every other module
-gets what it needs through that module's functions (D-188, EV0d). The rule
+gets what it needs through that module's functions (D-188). The rule
 reads syntax: it reports a string or template literal that names either table.
 It misses a name built from parts or held in a variable. Migrations (schema
 history), tests and test support are out of scope. The baseline for this rule
@@ -149,7 +176,7 @@ files, and the observation-commit trigger that watches the journal for appends.
 ## Harness literals
 
 The executor registry (`services/node/src/harness/registry`) names every
-executor ([roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) H1a). A string or template literal that is
+executor. A string or template literal that is
 exactly `claude-code`, `codex-cli`, `maia-agent` or `pi` fails the lint
 anywhere in application code except the adapter folders
 `services/node/src/harness/{claude,codex,pi-managed,pi-rpc}/`,
@@ -161,9 +188,7 @@ runs on. A new
 adapter folder joins that list in the rule (`harness-literal.mjs`). The rule reads syntax: it sees the
 literal in a value or a type, and it misses an id built from parts or held in
 a variable. Tests and test support are out of scope. Every package is in
-scope: the literals that predate the rule sit in the [baseline](#baseline) and
-only shrink as the executors move onto the registry (H2); `packages/protocol`
-has none left.
+scope, and the [baseline](#baseline) holds no entry for this rule.
 
 ## Boundary adapters
 
@@ -199,6 +224,10 @@ every other rule still applies to it.
 - **Node API HTTP server** and **native process host:** the hardened loopback
   servers keep `node:http`; the process host spawns its helper and process
   trees.
+- **Session browser network gate** (`services/node/src/browser/proxy.ts`):
+  the browser's loopback forward proxy keeps `node:http` to answer `CONNECT`
+  and splice the socket to the checked address; its policy runs in Effect in
+  `gate.ts`.
 - **Dashboard terminal** (`apps/cli/src/dashboard`): one scoped service owns
   the terminal, its signals and pi-tui's callbacks, and releases them in its
   `Scope`. It lifts pi-tui by `Effect.tryPromise` and needs no allowance. It
@@ -237,94 +266,3 @@ by a helper, `.then` chains, `Effect.runPromise` islands, `throw` or
 `try`/`catch`. A binding shadows a global name only inside the scopes that
 declare it, and an alias of a global object (`const clock = Date;
 clock.now()`) passes `ambient-reads`. Reviewers still check those.
-
-## Completed phases
-
-Rows moved verbatim from the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) R0b table once done.
-
-| Phase                                  | Deliverable                                                                                                                                                                  | Acceptance                                                                                                                                         |
-| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **EF0 — Effect 4.0.0 / Done**          | Move `effect` and `@effect/*` from `4.0.0-beta.106` to `4.0.0` stable after the TypeScript 7 upgrade and SO6g land; the owner approved the release-age exception for Effect. | Every package builds and tests green; registry parity 0 findings; public export snapshots unchanged unless a documented Effect change requires it. |
-| **EF1 — Effect adoption audit / Done** | Per-package inventory of non-Effect orchestration, timers, retries, validation, configuration, logging, HTTP, process and file access outside named boundary adapters.       | Counts per package and an allow-list of boundary adapters, recorded beside the rules.                                                              |
-
-## Progress notes
-
-Moved from the [roadmap](https://github.com/vllnt/maia/blob/main/ROADMAP.md) R0b section.
-
-**EF0, done 2 October 2026 ([D-065](https://maia-os.vllnt.com/en/docs/decisions#d-065)).** `effect`,
-`@effect/platform-node-shared` and `@effect/vitest` are 4.0.0, with Vitest
-5.0.1. Every package builds and tests green, registry parity has 0 findings
-and the protocol public export snapshot is unchanged. The CLI standalone grows
-from 259,700 to 279,060 bytes under a ceiling raised to 277 KiB, the Node
-executable from 3,006,405 to 3,037,358 bytes, and the client web entry by
-81,447 bytes (62,147 after the Lucide removal below).
-
-**R0b gates, 2 October 2026 ([D-066](https://maia-os.vllnt.com/en/docs/decisions#d-066)).** EF1 is
-done and EF2's lint gate is in place: the `maia-effect` rules
-(this document) run at error severity on every
-workspace `src/`, with an allow-list of adapter files per capability. Their
-baseline holds 1,422 occurrences in 303 entries: Node 920, CLI 230, agent 178,
-client 44, client-core 27, SDK 21 and protocol 2 (1,005 Promise orchestration,
-265 ambient reads, 110 restricted imports, 25 error classes, 9 raw globals, 8
-module-level `let`, no console). The `maia-test` rules
-([testing policy](./testing.mdx)) hold 66 occurrences in 38 entries (59
-owned double casts, 7 test sleeps, no owned module mocks): Node 30, CLI 19,
-client-core 14, client 2 and agent 1. TQ0 coverage, lines and branches of the
-files each suite loads: protocol 97.92/87.80%, client-core 93.71/87.90%,
-client 92.38/88.04%, SDK 91.17/90.30%, Node 87.77/75.43%, agent
-85.83/80.02%, CLI 84.85/86.29%, desktop scripts 66.50/88.24% and site
-100/100% (`pnpm coverage`). TQ0 still names no flaky tests. The startup budget
-measures again (native protocol 3 accepted; Node bundle ceiling 3,264 KiB),
-and a managed Pi worker cold start takes 222-248 ms on a laptop
-(`agent.worker.cold_start.ms`).
-
-**DEP1, first wave (2 October 2026).** Removed `typebox` (agent),
-`@tailwindcss/typography`, `@mdx-js/react`, `postcss` and `autoprefixer`
-(site) and `lucide-react-native` (client), together with Effect 4.0.0's
-runtime dependencies and the Pi 0.87.1 update. Direct external dependencies go
-from 60 to 55, lockfile package versions from 1,478 to 1,472 (package names
-from 1,349 to 1,308; Pi 0.87.1 pins its own esbuild 0.28.2 beside the
-repository's 0.28.1), and a clean install from 1,627 to 1,586 MiB. Next:
-`jsonc-parser` and the unwired Node configuration code, the React Native
-peer-only packages after a native build check, `yaml` and `xstate`.
-
-**EF2 and TQ1 for client-core and the client (2 October 2026).** Both
-packages reach 0 in the `maia-effect` and `maia-test` baselines (client-core
-27 and 14, the client 44 and 2): one `IdGenerator` per package on Effect
-`Random` replaces the module-level ID counters, `Clock` replaces the clock
-read, `Data.TaggedError` replaces nine error classes, the client runs every
-program through one runtime bridge in `src/platform/runtime`, and an Effect
-transition table with a `Ref` replaces the client's XState terminal
-lifecycle, so the client no longer depends on `xstate`. Tests build the real
-SDK client over a scripted transport and use `TestClock` instead of sleeps.
-Coverage: client-core 94.56/89.03% (from 93.71/87.90%); the client
-90.14/88.21% (from 92.38/88.04%), lower in lines only because its tests now
-load the terminal controller, which no test loaded before. The web entry
-grows by 7,203 bytes (0.21%). The protocol's two `process.env`
-reads in `local-node/profile-location.ts` remain: removing them without a
-behavior change needs the SDK and Node callers to pass those values.
-
-**EF2 and TQ1 for the SDK and the CLI (2 October 2026,
-[D-068](https://maia-os.vllnt.com/en/docs/decisions#d-068)).** Both packages reach 0 in the
-`maia-effect` and `maia-test` baselines (the SDK 21 and 0, the CLI 230 and
-19). Every SDK operation is an Effect value behind the unchanged Promise API,
-and `@maiaos/sdk/node/effect` is the one public Effect entry for Node clients; browser clients use `@maiaos/sdk/browser/effect`. Every CLI command
-runs as an Effect program on one runtime at the process entry, with `Config`,
-`Crypto`, `Stdio`, `FileSystem` and `ChildProcess` services; its tests build
-the real Effect SDK client over a scripted transport instead of 19 owned
-casts. Coverage: SDK 90.49/91.05% (from 91.17/90.30%), CLI 88.55/86.86%
-(from 88.17/86.25%). The CLI standalone grows from 279,060 to 291,324 bytes
-under a ceiling raised to 288 KiB, and the cold start of `help` and
-`--version` from 73 to 84 ms (`pnpm metrics:compare`, load average 29).
-
-**DEP1, Pi 1.0.0 (2 October 2026, [D-067](https://maia-os.vllnt.com/en/docs/decisions#d-067)).** Pi
-moves from 0.87.1 to 1.0.0 under a name-level release-age exclusion for
-official `@earendil-works/pi-*` packages and one exact
-`@earendil-works/chord@1.0.0` entry, removed after 8 October 2026, 19:13 UTC.
-Pi's built-in codemode, llama.cpp, MCP and tool-search extensions are proven
-off on every Maia path, and two older ambient reads of the user's Pi profile
-and project prompt files are closed. Lockfile package versions go from 1,480
-to 1,473 and a clean install grows by 117,855 bytes (0.01%). The agent npm
-pack grows by 116,916 bytes (4.25%; the managed worker bundles Pi), the Node
-executable by 91 bytes, and a cold managed worker start is unchanged (261 ms
-before, 264 ms after, p = 0.67).

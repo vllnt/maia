@@ -3,14 +3,17 @@ import {
   ALREADY_ADOPTED_ERROR_CODE,
   APPROVAL_ERROR_CODES,
   BOARD_ERROR_CODES,
+  BROWSER_ERROR_CODES,
   EXECUTOR_HOST_ERROR_CODES,
   type FailureDetail,
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   HOLD_ADMISSION_ERROR_CODE,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
+  INBOX_POST_LIMIT_ERROR_CODE,
   INTERACTION_EXPIRED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
   PORT_LEASE_ERROR_CODES,
+  PROJECT_PAGE_ERROR_CODES,
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   type ProtocolError,
   REMOTE_NODE_ERROR_CODES,
@@ -18,15 +21,19 @@ import {
   RUN_LEDGER_ERROR_CODES,
   SECRET_ERROR_CODES,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_DETACHED_ERROR_CODE,
   SESSION_GUARD_ERROR_CODES,
+  SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   SESSION_PAUSED_ERROR_CODE,
   SESSION_READ_ONLY_ERROR_CODE,
+  SESSION_RESUME_REFUSED_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_WIDER_ERROR_CODE,
   TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
+  TRIGGER_ERROR_CODES,
   TURN_ERROR_CODES,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
@@ -38,6 +45,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   ...APPROVAL_ERROR_CODES,
   "authentication_failed",
   ...BOARD_ERROR_CODES,
+  ...BROWSER_ERROR_CODES,
   "command_not_implemented",
   "configuration_ambiguous",
   "configuration_conflict",
@@ -53,14 +61,17 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   HOLD_ADMISSION_ERROR_CODE,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
+  INBOX_POST_LIMIT_ERROR_CODE,
   "internal_error",
   INTERACTION_EXPIRED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
   "mailbox_saturated",
+  "native_resume_unavailable",
   "node_running",
   "outcome_unknown",
   "path_invalid",
   ...PORT_LEASE_ERROR_CODES,
+  ...PROJECT_PAGE_ERROR_CODES,
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   ...REMOTE_NODE_ERROR_CODES,
   "release_failed",
@@ -73,9 +84,13 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   ...ROUTINE_ERROR_CODES,
   ...SECRET_ERROR_CODES,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
+  SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_DETACHED_ERROR_CODE,
+  SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   SESSION_PAUSED_ERROR_CODE,
   SESSION_READ_ONLY_ERROR_CODE,
+  SESSION_RESUME_REFUSED_ERROR_CODES.archived,
+  SESSION_RESUME_REFUSED_ERROR_CODES.harness,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_SPAWN_WIDER_ERROR_CODE,
   SESSION_SPAWN_CAP_ERROR_CODES.concurrency,
@@ -93,6 +108,7 @@ export const nodeRuntimeErrorCodeSchema = Schema.Literals([
   "transport_failed",
   ...TEAM_WORKSPACE_BOOTSTRAP_ERROR_CODES,
   TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE,
+  ...TRIGGER_ERROR_CODES,
   ...TURN_ERROR_CODES,
 ]);
 
@@ -129,6 +145,8 @@ export class NodeRuntimeError extends Error {
   readonly retryable: boolean;
   /** What is full, on a `saturated` refusal that knows. */
   readonly saturation?: SaturationKind;
+  /** A harness identified a provider usage limit for this turn. */
+  readonly usageLimit?: ProviderUsageLimit;
 
   constructor(options: {
     readonly code: NodeRuntimeErrorCode;
@@ -139,6 +157,7 @@ export class NodeRuntimeError extends Error {
     readonly resource?: SaturatedResource;
     readonly retryable: boolean;
     readonly saturation?: SaturationKind;
+    readonly usageLimit?: ProviderUsageLimit;
   }) {
     super(options.message);
     this.name = "NodeRuntimeError";
@@ -149,8 +168,29 @@ export class NodeRuntimeError extends Error {
     if (options.resource !== undefined) this.resource = options.resource;
     this.retryable = options.retryable;
     if (options.saturation !== undefined) this.saturation = options.saturation;
+    if (options.usageLimit !== undefined) this.usageLimit = options.usageLimit;
   }
 }
+
+export type ProviderUsageLimit = {
+  readonly replayable: boolean;
+  readonly resetAt?: string;
+};
+
+export const makeProviderUsageLimitError = (
+  provider: "claude" | "codex",
+  usageLimit: ProviderUsageLimit,
+): NodeRuntimeError =>
+  new NodeRuntimeError({
+    code: "saturated",
+    message:
+      provider === "claude"
+        ? "The Claude account reached its usage limit."
+        : "The Codex account reached its usage limit.",
+    retryable: true,
+    saturation: "account",
+    usageLimit,
+  });
 
 const boundedMessage = (message: string): string => {
   const encoded = Buffer.from(message, "utf8");

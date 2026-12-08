@@ -27,6 +27,8 @@ export type WaitingSession = {
   readonly id: string;
   readonly line: string;
   readonly title: string;
+  /** Red once the Session broke, yellow while it waits on the person. */
+  readonly tone: "failed" | "needs-you";
 };
 
 /** Everything the conversation view shows about one conversation, read from the view model. */
@@ -54,6 +56,8 @@ export type ConversationSubject = {
   readonly running: readonly string[];
   /** An Agent's scope: `Workspace` or `Project: <name>`. */
   readonly scope?: string;
+  /** For a Session: the secrets it asked for that no one set yet, by name (open `secret_request` items of `inbox.list`). */
+  readonly secretNames?: readonly string[];
   /** First messages an empty chat offers as chips. */
   readonly suggestions: readonly string[];
   /** Who a message goes to when the centre shows a child Session, or the Session a new chat's first message starts. */
@@ -62,6 +66,7 @@ export type ConversationSubject = {
   readonly targetId?: string;
   readonly title: string;
   readonly turn: TurnState;
+  readonly usageLimit?: NonNullable<SessionRow["usageLimit"]>;
   /** Up to three Sessions that wait on the person, shown under an empty Project chat. */
   readonly waiting: readonly WaitingSession[];
 };
@@ -122,6 +127,14 @@ const liveOf = (data: PreviewData, id: string) => {
 const pickerOf = (data: PreviewData, id: string): Picker =>
   data.pickers?.[id] ?? data.picker;
 
+const usageLimitOf = (data: PreviewData, sessionId: string | undefined) => {
+  const usageLimit =
+    sessionId === undefined
+      ? undefined
+      : sessionIn(data, sessionId)?.usageLimit;
+  return usageLimit === undefined ? {} : { usageLimit };
+};
+
 /**
  * An Agent's chat picker: its home Session's once the page read it, else
  * the new-Session picker set to what the Agent runs on, so the chat and the
@@ -150,12 +163,13 @@ const waitingIn = (project: Project): readonly WaitingSession[] =>
   project.sessions
     .filter(waitsOnYou)
     .slice(0, WAITING_SHOWN)
-    .map(({ detail, executor, id, statusLine, title }) => ({
+    .map(({ detail, executor, id, status, statusLine, title }) => ({
       ...(detail === undefined ? {} : { detail }),
       executor,
       id,
       line: statusLine,
       title,
+      tone: status === "failed" ? "failed" : "needs-you",
     }));
 
 /** A Session is running when its row says so and its turn is not paused for limits. */
@@ -224,6 +238,7 @@ const projectSubject = (
     ...(fresh ? { target: project.name, targetId: project.id } : {}),
     title: project.name,
     ...turnPartsOf(data, project.id, fresh),
+    ...usageLimitOf(data, fresh ? undefined : project.managerSessionId),
     waiting: waitingIn(project),
   };
 };
@@ -239,6 +254,18 @@ const projectIdOf = (data: PreviewData, sessionId: string) => {
 /** The Session's latest answer as the page last read it, as a spread; none before the page read one. */
 const lastKnownOf = ({ result }: SessionRow) =>
   result.trim() === "" ? {} : { lastKnown: `Latest answer: ${result}` };
+
+/** The secrets a Session asked for that wait on the person, as a spread; none when it asked for none. */
+const secretsAskedIn = (data: PreviewData, sessionId: string) => {
+  const names = (data.inbox ?? []).flatMap((entry) =>
+    entry.kind === "secret_request" &&
+    entry.sessionId === sessionId &&
+    entry.secretName !== undefined
+      ? [entry.secretName]
+      : [],
+  );
+  return names.length === 0 ? {} : { secretNames: names };
+};
 
 const sessionSubject = (
   data: PreviewData,
@@ -261,10 +288,12 @@ const sessionSubject = (
   picker: pickerOf(data, session.id),
   ...projectIdOf(data, session.id),
   running: NO_IDS,
+  ...secretsAskedIn(data, session.id),
   suggestions: NO_SUGGESTIONS,
   target: session.title,
   title: session.title,
   ...liveOf(data, session.id),
+  ...usageLimitOf(data, session.id),
   waiting: NO_WAITING,
 });
 
@@ -292,8 +321,31 @@ const agentSubject = (
     suggestions: agent.suggestions ?? NO_SUGGESTIONS,
     title: agent.name,
     ...liveOf(data, home),
+    ...usageLimitOf(data, agent.homeSessionId),
     waiting: NO_WAITING,
   };
+};
+
+/**
+ * The Session a conversation shows: a Session's own, an Agent's home Session
+ * or a Project's manager Session. None for a new Session, nor for a chat
+ * whose first message has not started its Session yet.
+ */
+export const conversationSessionOf = (
+  data: PreviewData,
+  ref: ConversationRef,
+): string | undefined => {
+  switch (ref.kind) {
+    case "agent":
+      return agentIn(data, ref.agentId)?.homeSessionId;
+    case "new":
+      return undefined;
+    case "project":
+      return data.projects.find(({ id }) => id === ref.projectId)
+        ?.managerSessionId;
+    case "session":
+      return ref.sessionId;
+  }
 };
 
 /** The subject for a reference, or `undefined` when the Project, Session or Agent is not in the data. */

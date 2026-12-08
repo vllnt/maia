@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
@@ -78,6 +80,22 @@ describe("a model the provider does not serve", () => {
     ).toBe("model_rejected");
   });
 
+  it("reads Codex's own class for a model no configured provider serves", () => {
+    expect(
+      codexFailureDetail(
+        {
+          codexErrorInfo: "modelNotFound",
+          message: "unknown provider for model gpt-5.5",
+        },
+        "gpt-5.5",
+      ),
+    ).toEqual({
+      code: "model_rejected",
+      message:
+        "The model provider does not serve model 'gpt-5.5'. Pick a model the account serves.",
+    });
+  });
+
   it("cuts an overlong model and keeps the structured class of any other error", () => {
     expect(
       codexFailureDetail(refusal, "m".repeat(256)).message.length,
@@ -125,7 +143,12 @@ describe("Codex signals", () => {
       undefined,
     ],
     ["compaction starts", "item/started", compaction, { set: "compacting" }],
-    ["compaction ends", "item/completed", compaction, { clear: "compacting" }],
+    [
+      "compaction ends",
+      "item/completed",
+      compaction,
+      { clear: "compacting", compacted: true },
+    ],
     [
       "a message item",
       "item/completed",
@@ -178,10 +201,23 @@ describe("Codex turn input", () => {
   it("sends each file after the text as an image data URL", () => {
     const png = new Uint8Array(Buffer.from("89504E47", "hex"));
     expect(
-      codexTurnInput("look", [{ content: png, mediaType: "image/png" }]),
+      codexTurnInput("look", [
+        { content: png, mediaType: "image/png", name: "shot.png" },
+      ]),
     ).toEqual([
       { text: "look", type: "text" },
       { type: "image", url: "data:image/png;base64,iVBORw==" },
     ]);
+  });
+
+  it("sends a page or a drawing as its text under a header that names its digest", () => {
+    const page = new TextEncoder().encode("<p>chart</p>");
+    const [, block] = codexTurnInput("see", [
+      { content: page, mediaType: "text/html", name: "chart.html" },
+    ]);
+    expect(block).toEqual({
+      text: `Attached file "chart.html" (text/html, sha256 ${createHash("sha256").update(page).digest("hex")}):\n<p>chart</p>`,
+      type: "text",
+    });
   });
 });

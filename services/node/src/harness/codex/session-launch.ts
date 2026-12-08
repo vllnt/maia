@@ -1,7 +1,12 @@
 import { join } from "node:path";
 
-import { type Connection, SESSION_PERMISSION_MODES } from "@maiaos/protocol";
+import {
+  type Connection,
+  type McpServerSpec,
+  SESSION_PERMISSION_MODES,
+} from "@maiaos/protocol";
 
+import { mcpServerKey } from "../../mcp-servers/index.js";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
@@ -14,7 +19,6 @@ import {
   hostAuthorityEnvironment,
 } from "../host-authority/index.js";
 import {
-  WORKER_MCP_ENVIRONMENT,
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
   type WorkerMcpLaunch,
@@ -62,7 +66,20 @@ export const codexProgramReads = (
 
 const tomlPath = (path: string): string => JSON.stringify(path);
 
+/**
+ * What every worker profile starts with: no path but the system files a
+ * command needs to run. On macOS, Codex 0.170's `:minimal` also lets a
+ * command write the shared `/tmp`, even marked "read", so the profile denies
+ * it by name.
+ */
+const BASE_ENTRIES = [
+  '":root"="deny"',
+  '":minimal"="read"',
+  '":slash_tmp"="deny"',
+] as const;
+
 const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
+  ...BASE_ENTRIES,
   ...sandbox.reads.map((path) => `${tomlPath(path)}="read"`),
   ...sandbox.denials.map((path) => `${tomlPath(path)}="deny"`),
 ];
@@ -79,8 +96,6 @@ export const codexReadOnlyProfileArguments = (
   'permissions.maia-read.extends=":read-only"',
   "-c",
   `permissions.maia-read.filesystem={${[
-    '":root"="deny"',
-    '":minimal"="read"',
     ...sandboxEntries(sandbox),
     '":workspace_roots"={"."="read"}',
   ].join(",")}}`,
@@ -138,8 +153,6 @@ const writeFilesystem = (
   sandbox: CodexSandboxPaths,
 ): string =>
   [
-    '":root"="deny"',
-    '":minimal"="read"',
     ...sandboxEntries(sandbox),
     ...(grants.platform === "darwin"
       ? [`${tomlPath(MACOS_OPENSSL_CONFIG)}="read"`]
@@ -153,11 +166,12 @@ const writeFilesystem = (
   ].join(",");
 
 /**
- * Where a coding worker's commands find Git's configuration and macOS's
- * `xcrun` cache instead of the owner's home folder and the shared per-user
- * temporary folder, both denied. Codex sets them on the commands it runs in
- * the profile, not on itself, so its own Git outside the profile never reads
- * a file the worker can write.
+ * Where a coding worker's commands find Git's configuration, their temporary
+ * folder and macOS's `xcrun` cache instead of the owner's home folder and the
+ * shared temporary folders, all denied: the temporary files go in the
+ * Session's own cache folder. Codex sets them on the commands it runs in the
+ * profile, not on itself, so its own Git outside the profile never reads a
+ * file the worker can write.
  */
 export const codexWorkerCommandEnvironment = (
   grants: CodexWriteGrants,
@@ -165,6 +179,7 @@ export const codexWorkerCommandEnvironment = (
   Object.fromEntries([
     ["GIT_CONFIG_GLOBAL", grants.gitConfigFile],
     ["GIT_CONFIG_NOSYSTEM", "1"],
+    ["TMPDIR", grants.cacheDirectory],
     ...(grants.platform === "darwin"
       ? [["xcrun_db", join(grants.cacheDirectory, "xcrun_db")] as const]
       : []),
@@ -271,8 +286,30 @@ export const codexInstructions = (
   return present.length === 0 ? {} : { instructions: present.join("\n\n") };
 };
 
+/**
+ * Names a coding worker's synced Skills in its instructions, since Codex's
+ * own Skills list stays off: that list would also show the person's own
+ * Skills. None without synced Skills (D-234).
+ */
+export const codexSyncedSkillsInstructions = (
+  skills: readonly { readonly description?: string; readonly name: string }[],
+): string | undefined =>
+  skills.length === 0
+    ? undefined
+    : [
+        "# Synced Skills",
+        "",
+        "Your Maia Node synced these Skills into this worktree. Before a task one of them fits, read its `.agents/skills/<name>/SKILL.md` and follow it.",
+        "",
+        ...skills.map(({ description, name }) =>
+          description === undefined ? `- ${name}` : `- ${name}: ${description}`,
+        ),
+      ].join("\n");
+
 /** The profile's instructions as developer instructions, replacing the user's own. */
-const instructionArguments = (profile: CodexWorkerProfile) =>
+const instructionArguments = (
+  profile: Pick<CodexWorkerProfile, "instructions">,
+) =>
   profile.instructions === undefined
     ? []
     : ["-c", `developer_instructions=${JSON.stringify(profile.instructions)}`];
@@ -424,12 +461,10 @@ type LaunchInput = {
   readonly prefixArguments: readonly string[];
   /** The Session's permission profile; a coding Session's names its grants. */
   readonly profile: CodexWorkerProfile;
-  /** The Session's own credential and the Node origin; never the operator's bearer. */
-  readonly sessionCredential?: Readonly<Record<string, string>>;
   readonly workerMcp?: WorkerMcpLaunch;
 };
 
-/** The exact launch allow-list plus `MAIA_PORTS` and the Session's own credential. */
+/** The exact launch allow-list plus `MAIA_PORTS`; never a Session credential (G1). */
 const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
   ...codexSessionEnvironment({
     base: input.base,
@@ -445,7 +480,6 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
     temporaryDirectory: codexSessionTemporaryDirectory(input.activation),
   }),
   ...leasedPortsEnvironment(input.leasedPorts ?? []),
-  ...input.sessionCredential,
 });
 
 /**
@@ -456,20 +490,90 @@ const launchEnvironment = (input: LaunchInput): NodeJS.ProcessEnv => ({
 const codexModelArguments = (model: string | undefined): readonly string[] =>
   model === undefined ? [] : ["-c", `model=${JSON.stringify(model)}`];
 
+/**
+ * Maia's worker MCP server, required, reading the Session's credential file
+ * named in its arguments; no variable passes to it (G1). Codex approves its
+ * tools without asking: the Node
+ * authorizes each call, and Codex asking too refuses a destructive tool such
+ * as `session_stop` under `approval_policy="never"`.
+ */
+const workerMcpArguments = (
+  workerMcp: undefined | WorkerMcpLaunch,
+): readonly string[] =>
+  workerMcp === undefined
+    ? []
+    : [
+        "-c",
+        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
+      ];
+
+/**
+ * The registered MCP servers the Session selected. Each replaces any table
+ * of the person's under its key, so nothing of theirs merges in. The person
+ * confirmed each server into the registry and the Session selected it, so
+ * Codex approves its tools without asking, as for Maia's worker server.
+ */
+const selectedMcpArguments = (
+  servers: readonly McpServerSpec[] = [],
+): readonly string[] =>
+  servers.flatMap(({ name, transport }) => [
+    "-c",
+    `mcp_servers.${mcpServerKey(name)}={${
+      transport.kind === "stdio"
+        ? `command=${JSON.stringify(transport.command)},args=${JSON.stringify(transport.args)}`
+        : `url=${JSON.stringify(transport.url)}`
+    },enabled=true,default_tools_approval_mode="approve"}`,
+  ]);
+
+/**
+ * The MCP servers a worker Session may start: Maia's worker server when it
+ * runs, and each server the Session selected. Any other server coming up
+ * ends the Session.
+ */
+export const codexAdmittedMcpServers = (
+  activation: Pick<ExecutorSessionActivationInput, "executor">,
+  worker: boolean,
+): ReadonlySet<string> =>
+  new Set([
+    ...(worker ? [WORKER_MCP_SERVER] : []),
+    ...(activation.executor.mcpServers ?? []).map(({ name }) =>
+      mcpServerKey(name),
+    ),
+  ]);
+
+/** Where the thread starts: the Session's start directory, else its root. */
+export const codexLaunchDirectory = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "startDirectory" | "workingDirectory"
+  >,
+): string => activation.startDirectory?.path ?? activation.workingDirectory;
+
+/**
+ * Trusts the thread's folder for this launch alone. Codex 0.170 otherwise
+ * records trust in its home's `config.toml` when it opens a Git folder with
+ * a writable sandbox: for a system-default Connection, the person's own
+ * `~/.codex`. With the trust already set by an override, Codex writes
+ * nothing; the person's other `projects` entries stay as they are.
+ */
+const projectTrustArguments = (
+  activation: ExecutorSessionActivationInput,
+): readonly string[] => [
+  "-c",
+  `projects={${tomlPath(codexLaunchDirectory(activation))}={trust_level="trusted"}}`,
+];
+
 const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
+  ...projectTrustArguments(input.activation),
   ...codexWorkerArguments(input.disabledMcpServers, input.profile),
   ...(input.gateway === undefined
     ? codexModelArguments(input.activation.executor.model)
     : codexGatewayArguments(input.gateway)),
-  ...(input.workerMcp === undefined
-    ? []
-    : [
-        "-c",
-        `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(input.workerMcp.command)},args=${JSON.stringify(input.workerMcp.args)},env_vars=${JSON.stringify(WORKER_MCP_ENVIRONMENT)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)}}`,
-      ]),
+  ...workerMcpArguments(input.workerMcp),
+  ...selectedMcpArguments(input.activation.executor.mcpServers),
 ];
 
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
@@ -507,24 +611,47 @@ export const codexHostApprovalPolicy = (
     : SESSION_PERMISSION_MODES["codex-cli"].find((mode) => mode === permission);
 };
 
-/**
- * A host-authority app-server: no profile, feature, MCP, prompt or worker
- * override, so Codex runs with the user's own configuration plus the model
- * the Session names. The thread's sandbox and approval policy ride
- * `thread/start` and `thread/resume`.
- */
-export const codexHostLaunch = (input: {
+type CodexHostLaunchInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly base: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
   readonly prefixArguments: readonly string[];
-}): CodexSessionLaunch => ({
-  arguments_: [
-    ...input.prefixArguments,
-    "app-server",
-    "--stdio",
-    ...codexModelArguments(input.activation.executor.model),
-  ],
+  readonly workerMcp?: WorkerMcpLaunch;
+};
+
+const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
+  ...input.prefixArguments,
+  "app-server",
+  "--stdio",
+  ...projectTrustArguments(input.activation),
+  ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature]),
+  ...codexModelArguments(input.activation.executor.model),
+  ...instructionArguments(
+    codexInstructions([
+      input.activation.projectInstructions,
+      input.activation.executor.instruction,
+    ]),
+  ),
+  ...workerMcpArguments(input.workerMcp),
+];
+
+/**
+ * A host-authority app-server: no profile, prompt or worker override, so
+ * Codex runs with the user's own configuration plus the model the Session
+ * names and the question tool outside Plan mode, whose questions reach a
+ * person; as developer instructions, its Project's instructions
+ * ahead of its Agent's, as every Codex Session gets them; and, when the
+ * launch has one, Maia's worker MCP server reading the Session's own
+ * credential file, as a sandboxed Session gets it (G1). Its environment is
+ * the host allow-list, which never carries the credential. The thread's
+ * sandbox and approval policy ride `thread/start` and `thread/resume`; its
+ * folder's trust rides the launch, so Codex never writes it into the user's
+ * configuration.
+ */
+export const codexHostLaunch = (
+  input: CodexHostLaunchInput,
+): CodexSessionLaunch => ({
+  arguments_: codexHostArguments(input),
   environment: hostAuthorityEnvironment(input.base),
   executable: input.executable,
   maximumMemoryBytes: executorSessionMemoryBytes(input.activation),

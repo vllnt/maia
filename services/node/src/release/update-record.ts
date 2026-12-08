@@ -1,7 +1,8 @@
 import { join } from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node-shared/NodeCrypto";
-import { Crypto, Effect, FileSystem, Schema } from "effect";
+import { Effect, FileSystem, Schema } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { ReleaseLayout } from "./layout.js";
 import { decoder } from "./records.js";
@@ -55,8 +56,8 @@ const decodeRecord = decoder(recordSchema, UPDATE_FORMAT, "update record");
 
 /** A fresh 32-character id; every preview gets its own. */
 export const newUpdateId = Effect.gen(function* () {
-  const crypto = yield* Crypto.Crypto;
-  return (yield* Effect.orDie(crypto.randomUUIDv4)).replaceAll("-", "");
+  const crypto = yield* SecureRandom.SecureRandom;
+  return (yield* Effect.orDie(crypto.uuidV4())).replaceAll("-", "");
 }).pipe(Effect.provide(NodeCrypto.layer));
 
 const namesIn = (directory: string) =>

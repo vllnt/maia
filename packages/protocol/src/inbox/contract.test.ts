@@ -1,9 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { COORDINATOR_TOOL_OPERATIONS } from "../coordinator-tool/index.js";
+import {
+  COORDINATOR_TOOL_OPERATIONS,
+  showSessionTools,
+} from "../coordinator-tool/index.js";
 import { agentExposureOf } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
+  localNodeSuccessResultSchema,
   RECEIPT_LIST_FILTER_METHODS,
   RECEIPT_LIST_NON_FILTER_METHODS,
 } from "../local-node/index.js";
@@ -13,6 +17,9 @@ import {
   inboxItemSchema as itemSchema,
   inboxListParametersSchema as list,
   inboxListResultSchema as listResult,
+  inboxMustReadPostedSchema as mustReadPosted,
+  inboxPostParametersSchema as post,
+  inboxPostResultSchema as postResult,
   inboxRespondParametersSchema as respond,
   inboxRespondResultSchema as respondResult,
   inboxSettleParametersSchema as settle,
@@ -20,7 +27,10 @@ import {
   inboxShowResultSchema as showResult,
   inboxSnoozeParametersSchema as snooze,
 } from "./contract.js";
-import { inboxItemEffectSchema } from "./effect-schema.js";
+import {
+  inboxItemEffectSchema,
+  MAX_INBOX_MARKDOWN_BYTES,
+} from "./effect-schema.js";
 import { INBOX_FEATURE } from "./feature.js";
 
 const at = "2026-10-03T12:00:00.000Z";
@@ -105,7 +115,7 @@ describe("inbox items", () => {
     });
   });
 
-  it("holds exactly these fields: ids, kinds, a state, times and a secret's name, never a text", () => {
+  it("holds exactly these fields: ids, kinds, a state, times, a secret's name and a must-read title, never a text", () => {
     expect(Object.keys(inboxItemEffectSchema.fields).toSorted()).toEqual([
       "approvalId",
       "createdAt",
@@ -118,6 +128,7 @@ describe("inbox items", () => {
       "sessionId",
       "snoozedUntil",
       "state",
+      "title",
       "turnId",
       "updatedAt",
     ]);
@@ -274,9 +285,10 @@ describe("inbox operations", () => {
     ).toBe(false);
   });
 
-  it("lets a paired client read the person's items and keeps the three changes off its credential", () => {
+  it("lets a paired client read, settle and snooze the person's items and keeps the answer off its credential", () => {
     // A paired client acts for the person who paired it (WEB-R1a, #538): it
-    // reads that person's items and never answers or settles one.
+    // reads that person's items, marks one done or snoozes it, and never
+    // answers one: the answer goes through the request it holds.
     expect(
       INBOX_FEATURE.operations.map(({ method, projections }) => [
         method,
@@ -284,10 +296,11 @@ describe("inbox operations", () => {
       ]),
     ).toEqual([
       ["inbox.list", true],
+      ["inbox.post", false],
       ["inbox.show", true],
       ["inbox.respond", false],
-      ["inbox.settle", false],
-      ["inbox.snooze", false],
+      ["inbox.settle", true],
+      ["inbox.snooze", true],
     ]);
   });
 
@@ -432,5 +445,198 @@ describe("bot proposals (B4)", () => {
     ].forEach((value) => {
       expect(respondResult.safeParse(value).success).toBe(false);
     });
+  });
+});
+
+describe("must-read items (MUSTREAD-1)", () => {
+  const mustRead = {
+    createdAt: at,
+    itemId,
+    kind: "must_read",
+    principalId: "actor_local_user",
+    revision: "1",
+    schemaVersion: "maia.inbox/v1",
+    sessionId: "session_01",
+    state: "open",
+    title: "Draft: release notes",
+    updatedAt: at,
+  } as const;
+  const posted = {
+    commandId: "command_03",
+    delivery: "new",
+    item: mustRead,
+    method: "inbox.post",
+    receipt: {
+      ...receipt,
+      aggregateRevision: "1",
+      commandId: "command_03",
+      method: "inbox.post",
+      target: { id: itemId, type: "inbox_item" },
+    },
+  } as const;
+
+  it("names its Session and carries a one-line title; no other kind has one", () => {
+    expect(itemSchema.safeParse(mustRead).success).toBe(true);
+    [
+      { ...mustRead, title: undefined },
+      { ...mustRead, sessionId: undefined },
+      { ...mustRead, title: " " },
+      { ...mustRead, title: "two\nlines" },
+      { ...mustRead, title: "bell\u0007" },
+      { ...mustRead, title: "Notes\u202Edaer kraM" },
+      { ...mustRead, title: "Notes\u2067isolated" },
+      { ...mustRead, title: "x".repeat(121) },
+      { ...item, title: "Not a must-read item." },
+    ].forEach((value) => {
+      expect(itemSchema.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("checks a long run of tabs in linear time, then refuses a control character after it", () => {
+    const tabs = "\t".repeat(60_000);
+    const parameters = { commandId: "command_04", title: "Tabs" };
+    const started = performance.now();
+    expect(
+      post.safeParse({ ...parameters, markdown: `${tabs}x` }).success,
+    ).toBe(true);
+    // The worst case for a backtracking pattern: the refusal comes at the end.
+    expect(
+      post.safeParse({ ...parameters, markdown: `x${tabs}\u0007` }).success,
+    ).toBe(false);
+    expect(
+      post.safeParse({ ...parameters, markdown: `x${"\t\n".repeat(30_000)}\r` })
+        .success,
+    ).toBe(false);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("takes Markdown with line breaks and tabs, and refuses an escape, an empty text or one past the cap", () => {
+    const parameters = {
+      commandId: "command_03",
+      markdown: "# Release notes\n\n- one\n\t- two",
+      title: "Draft: release notes",
+    };
+    expect(post.safeParse(parameters).success).toBe(true);
+    expect(
+      post.safeParse({
+        ...parameters,
+        markdown: "é".repeat(MAX_INBOX_MARKDOWN_BYTES / 2),
+      }).success,
+    ).toBe(true);
+    [
+      "",
+      " \n",
+      "\u001B[31mred\u001B[0m",
+      "carriage\rreturn",
+      "nul\u0000",
+      "reversed\u202Etxt.exe",
+      "é".repeat(MAX_INBOX_MARKDOWN_BYTES / 2 + 1),
+    ].forEach((markdown) => {
+      expect(post.safeParse({ ...parameters, markdown }).success).toBe(false);
+    });
+    expect(
+      localNodeRequestPayloadSchema.safeParse({
+        method: "inbox.post",
+        parameters,
+      }).success,
+    ).toBe(true);
+  });
+
+  it("shows the text of a must-read item, and of no other kind", () => {
+    const shown = {
+      item: mustRead,
+      markdown: "# Release notes",
+      method: "inbox.show",
+    };
+    expect(showResult.safeParse(shown).success).toBe(true);
+    expect(
+      showResult.safeParse({ ...shown, markdown: undefined }).success,
+    ).toBe(false);
+    expect(
+      showResult.safeParse({
+        approval,
+        item,
+        markdown: "# Notes",
+        method: "inbox.show",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("returns the posted item bound to its receipt", () => {
+    expect(postResult.parse(posted)).toEqual(posted);
+    expect(localNodeSuccessResultSchema.safeParse(posted).success).toBe(true);
+    [
+      {
+        ...posted,
+        item: {
+          ...item,
+          approvalId: undefined,
+          kind: "goal_drift",
+          turnId: undefined,
+        },
+      },
+      { ...posted, receipt: { ...posted.receipt, method: "inbox.settle" } },
+      {
+        ...posted,
+        receipt: {
+          ...posted.receipt,
+          target: { id: itemId, type: "approval" },
+        },
+      },
+    ].forEach((value) => {
+      expect(postResult.safeParse(value).success).toBe(false);
+    });
+  });
+
+  it("is posted by a Session alone, offered to every Session, and its event carries no text", () => {
+    const descriptor = INBOX_FEATURE.operations.find(
+      ({ method }) => method === "inbox.post",
+    );
+    expect(descriptor?.projections).toMatchObject({
+      cli: false,
+      coordinator: false,
+      desktop: false,
+      paired: false,
+      session: { group: "inbox" },
+    });
+    expect(agentExposureOf("inbox.post").access).toBe("unsupported");
+    expect(
+      showSessionTools({
+        canCreateChild: false,
+        children: 0,
+        liveChildren: 0,
+        manager: false,
+        project: false,
+        relists: true,
+        role: "worker",
+      }).offered.map(({ group }) => group),
+    ).toContain("inbox");
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("inbox.post");
+    expect(
+      mustReadPosted.safeParse({ itemId, sessionId: "session_01" }).success,
+    ).toBe(true);
+    expect(
+      mustReadPosted.safeParse({
+        itemId,
+        sessionId: "session_01",
+        title: "Draft: release notes",
+      }).success,
+    ).toBe(false);
+  });
+
+  it("reaches the Desktop renderer for the reads and changes a paired browser makes", () => {
+    expect(
+      INBOX_FEATURE.operations.map(({ method, projections }) => [
+        method,
+        projections.desktop,
+      ]),
+    ).toEqual([
+      ["inbox.list", "reviewed-renderer-local-node"],
+      ["inbox.post", false],
+      ["inbox.show", "reviewed-renderer-local-node"],
+      ["inbox.respond", false],
+      ["inbox.settle", "reviewed-renderer-local-node"],
+      ["inbox.snooze", "reviewed-renderer-local-node"],
+    ]);
   });
 });

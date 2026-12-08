@@ -1,3 +1,4 @@
+import type { Connection } from "@maiaos/protocol";
 import { Effect, type FileSystem, Option, Schema } from "effect";
 
 import {
@@ -40,11 +41,27 @@ export type CodexThreadListing = {
   readonly threads: readonly CodexThread[];
 };
 
+/** One raw thread item and the ID of the Codex turn it belongs to, when Codex names one. */
+export type CodexThreadItem = {
+  readonly item: unknown;
+  readonly turnId?: string;
+};
+
+/** The account folder a read opens: the user's own, or a Maia-managed account's. */
+export type CodexConfigRoot = Connection["configRoot"];
+
+/** Discovery lists and shows the user's own threads. */
+const USER_ACCOUNT: CodexConfigRoot = { kind: "system-default" };
+
 export type CodexThreadStore = {
-  /** Raw thread items in order, for one bounded history page. */
+  /**
+   * Raw thread items in order, each with its turn, for one bounded history
+   * page, read from that account's folder alone.
+   */
   readonly items: (
     threadId: string,
-  ) => Effect.Effect<readonly unknown[], NodeRuntimeError>;
+    configRoot: CodexConfigRoot,
+  ) => Effect.Effect<readonly CodexThreadItem[], NodeRuntimeError>;
   /**
    * User threads updated at or after `since` and, when resuming a page, at or
    * before `before` (epoch milliseconds); the listing drops newer threads.
@@ -133,12 +150,24 @@ const decodeRead = Schema.decodeUnknownEffect(
   Schema.Struct({ thread: threadSchema }),
   decodeOptions,
 );
+/** A Codex turn: its ID, which a legacy thread may lack, and its items. */
+const turnSchema = Schema.Struct({
+  id: Schema.optional(Schema.String),
+  items: Schema.Array(Schema.Unknown),
+});
+
+/** Each turn's items in order, each with the turn's ID. */
+const turnItems = (
+  turns: readonly (typeof turnSchema.Type)[],
+): readonly CodexThreadItem[] =>
+  turns.flatMap(({ id, items }) =>
+    items.map((item) => (id === undefined ? { item } : { item, turnId: id })),
+  );
+
 const decodeTurns = Schema.decodeUnknownEffect(
   Schema.Struct({
     thread: Schema.Struct({
-      turns: Schema.Array(
-        Schema.Struct({ items: Schema.Array(Schema.Unknown) }),
-      ),
+      turns: Schema.Array(turnSchema),
     }),
   }),
   decodeOptions,
@@ -154,7 +183,7 @@ const decodeMode = Schema.decodeUnknownEffect(
 );
 const decodeTurnPage = Schema.decodeUnknownEffect(
   Schema.Struct({
-    data: Schema.Array(Schema.Struct({ items: Schema.Array(Schema.Unknown) })),
+    data: Schema.Array(turnSchema),
     nextCursor: nullable(Schema.String),
   }),
   decodeOptions,
@@ -241,13 +270,14 @@ const withChannel = <TValue>(
   use: (
     channel: CodexSessionChannel,
   ) => Effect.Effect<TValue, NodeRuntimeError>,
+  configRoot: CodexConfigRoot,
 ): Effect.Effect<TValue, NodeRuntimeError> =>
   Effect.scoped(
     Effect.gen(function* () {
       yield* prepareDirectory(dependencies);
       const channel = yield* openCodexReadChannel({
         commandId: "discovery.codex",
-        configRoot: { kind: "system-default" },
+        configRoot,
         environment: dependencies.environment,
         executable: yield* dependencies.resolveExecutable(),
         maiaVersion: dependencies.maiaVersion,
@@ -408,7 +438,7 @@ const turnPage = (
 
 type TurnPages = {
   readonly cursor?: string;
-  readonly items: readonly unknown[];
+  readonly items: readonly CodexThreadItem[];
   readonly page: number;
 };
 
@@ -417,13 +447,10 @@ const turnPages = (
   channel: CodexSessionChannel,
   threadId: string,
   state: TurnPages,
-): Effect.Effect<readonly unknown[], NodeRuntimeError> =>
+): Effect.Effect<readonly CodexThreadItem[], NodeRuntimeError> =>
   turnPage(channel, threadId, state.cursor).pipe(
     Effect.flatMap((answer) => {
-      const items = [
-        ...state.items,
-        ...answer.data.flatMap((turn) => turn.items),
-      ];
+      const items = [...state.items, ...turnItems(answer.data)];
       const cursor = answer.nextCursor ?? undefined;
       const page = state.page + 1;
       return cursor === undefined || page >= MAXIMUM_TURN_PAGES
@@ -445,24 +472,36 @@ const threadItems = (channel: CodexSessionChannel, threadId: string) =>
         ? turnPages(channel, threadId, { items: [], page: 0 })
         : readThread(channel, threadId, true).pipe(
             Effect.flatMap(decodeTurns),
-            Effect.map((answer) =>
-              answer.thread.turns.flatMap((turn) => turn.items),
-            ),
+            Effect.map((answer) => turnItems(answer.thread.turns)),
             Effect.mapError(schemaFailure),
           ),
     ),
   );
 
-/** Codex threads through `codex app-server`, on the system-default account root. */
+/**
+ * Codex threads through `codex app-server`: listings on the system-default
+ * account root, a history page on the account root its Session runs on.
+ */
 export const makeCodexThreadStore = (
   dependencies: CodexDiscoveryDependencies,
 ): CodexThreadStore => ({
-  items: (threadId) =>
-    withChannel(dependencies, (channel) => threadItems(channel, threadId)),
+  items: (threadId, configRoot) =>
+    withChannel(
+      dependencies,
+      (channel) => threadItems(channel, threadId),
+      configRoot,
+    ),
   list: (window) =>
-    withChannel(dependencies, (channel) =>
-      listPages(channel, window, { more: false, page: 0, raw: [] }),
+    withChannel(
+      dependencies,
+      (channel) =>
+        listPages(channel, window, { more: false, page: 0, raw: [] }),
+      USER_ACCOUNT,
     ).pipe(Effect.map((accumulated) => listingOf(window, accumulated))),
   show: (threadId) =>
-    withChannel(dependencies, (channel) => showThread(channel, threadId)),
+    withChannel(
+      dependencies,
+      (channel) => showThread(channel, threadId),
+      USER_ACCOUNT,
+    ),
 });

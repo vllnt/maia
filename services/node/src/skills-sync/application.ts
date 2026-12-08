@@ -20,6 +20,11 @@ import {
   type SkillsFolders,
 } from "./files.js";
 import {
+  type MaiaSkillFolders,
+  type MaiaSkillReads,
+  readMaiaSkills,
+} from "./maia-skills.js";
+import {
   type ApplySet,
   digestsOf,
   pinHolds,
@@ -29,6 +34,7 @@ import {
   type VerifiedSet,
   verifySet,
 } from "./manifest.js";
+import { readSessionSkills } from "./session-skills.js";
 import type {
   SkillsSyncConfirmation,
   SkillsSyncState,
@@ -40,6 +46,8 @@ type Change = SkillsSyncPreviewParameters["change"];
 export type SkillsSyncInput = {
   readonly database: SkillsSyncDatabaseOperations;
   readonly fileSystem: FileSystem.FileSystem;
+  /** Where each harness reads its user skills; without it, `show` names no Maia skill. */
+  readonly maiaSkillFolders?: MaiaSkillFolders;
   /** Holds one folder per Workspace: `<root>/<workspace>/skills/<name>/...`. */
   readonly root: string;
 };
@@ -231,8 +239,12 @@ const pinShown = (state: SkillsSyncState) =>
         },
       };
 
-/** The pin, and how each skill stands against it. */
-const showWorkspace = (input: SkillsSyncInput, workspace: string) =>
+/** The pin, how each skill stands against it, and each harness's copy of Maia's own skills. */
+const showWorkspace = (
+  input: SkillsSyncInput,
+  workspace: string,
+  reads: MaiaSkillReads,
+) =>
   Effect.gen(function* () {
     const { local, pinned, state, tampered } = yield* readState(
       input,
@@ -240,6 +252,15 @@ const showWorkspace = (input: SkillsSyncInput, workspace: string) =>
     );
     const skills = showSkills(pinned, local);
     return {
+      ...(input.maiaSkillFolders === undefined
+        ? {}
+        : {
+            maiaSkills: yield* readMaiaSkills(
+              input.fileSystem,
+              input.maiaSkillFolders,
+              reads,
+            ),
+          }),
       ...pinShown(state),
       revision: state.revision,
       skills,
@@ -258,13 +279,18 @@ export const makeSkillsSync = Effect.fn("SkillsSync.make")(function* (
   input: SkillsSyncInput,
 ) {
   const gate = yield* Semaphore.make(1);
+  const maiaSkillReads = yield* Semaphore.make(1);
   return {
     confirm: (actorId: string, request: SkillsSyncConfirmation) =>
       gate.withPermit(confirmChange(input, actorId, request)),
     preview: (actorId: string, parameters: SkillsSyncPreviewParameters) =>
       gate.withPermit(previewChange(input, actorId, parameters)),
+    /** The synced Skills a Session launching now gets, read between applies. */
+    sessionSkills: gate.withPermit(
+      readSessionSkills(input.fileSystem, input.root),
+    ),
     show: (workspace: string) =>
-      gate.withPermit(showWorkspace(input, workspace)),
+      gate.withPermit(showWorkspace(input, workspace, maiaSkillReads)),
   };
 });
 

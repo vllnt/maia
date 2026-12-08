@@ -7,10 +7,18 @@
       "items": {
         "type": "object",
         "properties": {
+          "effort": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "xhigh", "max", "ultra"]
+          },
           "executor": {
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "goal": {
+            "type": "string",
+            "minLength": 1
           },
           "instructions": {
             "type": "string",
@@ -41,6 +49,10 @@
             },
             "maxItems": 64
           },
+          "model": {
+            "type": "string",
+            "minLength": 1
+          },
           "name": {
             "type": "string",
             "minLength": 1,
@@ -50,6 +62,32 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
           },
+          "session": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+                  }
+                },
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              }
+            ],
+            "description": "A Session: the `sourceId` of a session of this file, or the `id` of a Session the Node holds."
+          },
           "sourceId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
@@ -57,7 +95,7 @@
         },
         "required": ["instructions", "name", "sourceId"],
         "additionalProperties": false,
-        "description": "An agent or persona: its instructions, the project it works in, the executor that runs it, and what it remembers."
+        "description": "An agent or persona: its instructions, the project it works in, the executor that runs it at an optional effort and model, its home Session and the goal set on it, and what it remembers."
       },
       "maxItems": 64
     },
@@ -219,7 +257,9 @@
                 "type": "object",
                 "properties": {
                   "everyMinutes": {
-                    "type": "integer"
+                    "type": "integer",
+                    "minimum": -9007199254740991,
+                    "maximum": 9007199254740991
                   },
                   "startsAt": {
                     "type": "string"
@@ -250,6 +290,32 @@
               }
             ]
           },
+          "session": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "sourceId": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
+                  }
+                },
+                "required": ["sourceId"],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": ["id"],
+                "additionalProperties": false
+              }
+            ],
+            "description": "A Session: the `sourceId` of a session of this file, or the `id` of a Session the Node holds."
+          },
           "sourceId": {
             "type": "string",
             "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$"
@@ -257,7 +323,7 @@
         },
         "required": ["name", "project", "prompt", "schedule", "sourceId"],
         "additionalProperties": false,
-        "description": "A scheduled prompt in a project, run by an agent of this file or by an executor."
+        "description": "A scheduled prompt in a project, run by an agent of this file or by an executor, or sent into the exact Session `session` names."
       },
       "maxItems": 64
     },

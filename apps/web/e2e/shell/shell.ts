@@ -3,6 +3,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { FIXTURES, type ProjectKey } from "../fixture.ts";
 import { nodeClientOf } from "../node.ts";
+import { failedOperationLog } from "../operations.ts";
 import { collectErrors, shot } from "../page.ts";
 import { idOf } from "../seed.ts";
 import { askAgain } from "../seed-sessions.ts";
@@ -107,27 +108,17 @@ export const openIn = async (
   await whenHydrated(page);
 };
 
-/**
- * The Node operations the page called that failed, as "<method> <status>",
- * so a failing check names the operation as well as the address.
- */
+/** The Node operations the page called that failed (see `failedOperationLog`). */
 export const failedOperations = (page: Page) => {
-  const failed: string[] = [];
+  const log = failedOperationLog();
   page.on("response", (response) => {
-    if (!response.url().endsWith("/panel/api/operations") || response.ok())
-      return;
-    const body: unknown = response.request().postDataJSON();
-    const payload: unknown =
-      typeof body === "object" && body !== null && "payload" in body
-        ? body.payload
-        : undefined;
-    const method =
-      typeof payload === "object" && payload !== null && "method" in payload
-        ? String(payload.method)
-        : "unknown";
-    failed.push(`${method} ${String(response.status())}`);
+    if (!response.url().endsWith("/panel/api/operations")) return;
+    log.note({
+      body: response.request().postDataJSON(),
+      status: response.status(),
+    });
   });
-  return failed;
+  return log.failed;
 };
 
 /** The guards every page keeps: no console error and no failed Node operation. */
@@ -163,9 +154,18 @@ export const whenHydrated = async (page: Page) => {
 /** Console errors and page errors; the shell starts in an empty browser, so nothing leaks between tests. */
 export const watchErrors = (page: Page) => collectErrors(page);
 
-/** Zero serious or critical axe violations on the page as it stands. */
-export const expectNoSeriousViolations = async (page: Page) => {
-  const { violations } = await new AxeBuilder({ page }).analyze();
+/**
+ * Zero serious or critical axe violations on the page as it stands, or
+ * within the part of it that `within` selects.
+ */
+export const expectNoSeriousViolations = async (
+  page: Page,
+  within?: string,
+) => {
+  const builder = new AxeBuilder({ page });
+  const { violations } = await (
+    within === undefined ? builder : builder.include(within)
+  ).analyze();
   expect(
     violations
       .filter(({ impact }) => impact === "serious" || impact === "critical")

@@ -53,7 +53,7 @@ test.describe("the Workspace pages on the seeded Node", () => {
   );
 
   // The Node holds a question and finished turns for the Inbox; the shell
-  // does not read `inbox.list` yet (a known gap, `defects.md`).
+  // reads both from `inbox.list` and the Session list.
   test(
     "the Inbox lists what the Node holds for a person",
     { tag: "@flow:inbox" },

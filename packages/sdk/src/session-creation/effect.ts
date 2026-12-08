@@ -2,20 +2,30 @@ import type {
   FailureDetail,
   Session,
   SessionCreateParameters,
+  SessionDefaultsShowParameters,
+  SessionDefaultsShowResult,
   SessionStartParameters,
   TurnSendParameters,
   Workspace,
 } from "@maiaos/protocol";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 
+import type { LocalNodeEffectCallClient } from "../call/index.js";
+import type { LocalNodeClient } from "../client/index.js";
+import { readEveryPage } from "../list-pages/effect.js";
 import type { EffectClient } from "../request/effect.js";
 import { classifyClientError, MaiaClientError } from "../request/index.js";
 
+import {
+  type Receipt,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+} from "./successor.js";
 import {
   orderExecutionWorkspaces,
   type SessionCreationClient,
@@ -25,12 +35,27 @@ import {
   type SessionCreationOutcome,
   type SessionCreationPlan,
   sessionCreationSettled,
+  type SessionCreationTemplate,
   splitTasks,
 } from "./tasks.js";
 
-/** The operations a batch composes, as Effect values failing with `TError`. */
+export {
+  type HandedOff,
+  handOffToSuccessor,
+  type Successor,
+  SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+  type SuccessorClient,
+  SuccessorNotRunning,
+} from "./successor.js";
+
+/**
+ * The operations a batch composes, as Effect values failing with `TError`.
+ * The typed call reads `session.defaults.show`; a client without it plans a
+ * batch that names its Project or Workspace and its selection.
+ */
 export type SessionCreationEffectClient<TError = MaiaClientError> =
-  EffectClient<SessionCreationClient, TError>;
+  EffectClient<SessionCreationClient, TError> &
+    Partial<LocalNodeEffectCallClient<TError>>;
 
 /** Fresh command and request IDs as Effect values. */
 export type NextIdentifier = (
@@ -46,7 +71,10 @@ type PromiseOperation = (
   options: { readonly messageId: string; readonly signal: AbortSignal },
 ) => Promise<unknown>;
 
-/** A Promise client's operations as Effect values; interruption aborts the request. */
+/**
+ * A Promise client's operations as Effect values; interruption aborts the
+ * request. The typed call takes the method first, so it stays out.
+ */
 export const fromPromiseClient = <
   TClient extends Partial<SessionCreationClient>,
 >(
@@ -54,16 +82,16 @@ export const fromPromiseClient = <
 ): EffectClient<TClient, unknown> =>
   // The mapped entries keep every operation name and parameter list.
   Object.fromEntries(
-    Object.entries<PromiseOperation>(
-      client as Record<string, PromiseOperation>,
-    ).map(([name, operation]) => [
-      name,
-      (parameters: unknown, options: { readonly messageId: string }) =>
-        Effect.tryPromise({
-          catch: (error) => error,
-          try: (signal) => operation(parameters, { ...options, signal }),
-        }),
-    ]),
+    Object.entries<PromiseOperation>(client as Record<string, PromiseOperation>)
+      .filter(([name]) => name !== "call")
+      .map(([name, operation]) => [
+        name,
+        (parameters: unknown, options: { readonly messageId: string }) =>
+          Effect.tryPromise({
+            catch: (error) => error,
+            try: (signal) => operation(parameters, { ...options, signal }),
+          }),
+      ]),
   ) as EffectClient<TClient, unknown>;
 
 const invalid = (message: string) =>
@@ -95,14 +123,85 @@ const chooseWorkspace = <TError>(
     return workspaceId === undefined
       ? Effect.fail(invalid("Name a Project or a Workspace."))
       : Effect.succeed(workspaceId);
-  return nextId("request").pipe(
-    Effect.flatMap((messageId) =>
-      client.listWorkspaces(
-        { afterCursor: "0", limit: WORKSPACE_PAGE, projectId },
-        { messageId },
+  return readEveryPage((afterCursor = "0") =>
+    nextId("request").pipe(
+      Effect.flatMap((messageId) =>
+        client.listWorkspaces(
+          { afterCursor, limit: WORKSPACE_PAGE, projectId },
+          { messageId },
+        ),
       ),
     ),
-    Effect.flatMap((page) => pickWorkspace(page.items, workspaceId)),
+  ).pipe(Effect.flatMap(({ items }) => pickWorkspace(items, workspaceId)));
+};
+
+const NAMED_SELECTION = [
+  "agentId",
+  "connectionId",
+  "definitionRef",
+  "executor",
+] as const;
+
+/** A batch takes the default when it asks for one and names no selection. */
+const wantsDefault = (input: SessionCreationInput): boolean =>
+  input.defaults === true &&
+  NAMED_SELECTION.every((field) => input.session[field] === undefined);
+
+/** Whose default the batch asks the Node for: its Project's, else its Workspace's Project's. */
+const defaultsTarget = (
+  input: SessionCreationInput,
+): SessionDefaultsShowParameters | undefined => {
+  if (!wantsDefault(input)) return undefined;
+  if (input.projectId !== undefined) return { projectId: input.projectId };
+  return input.workspaceId === undefined
+    ? undefined
+    : { workspaceId: input.workspaceId };
+};
+
+/** The session on the person's last-used executor; a named model or effort wins, and a worktree needs one. */
+const withDefault = (
+  session: SessionCreationTemplate,
+  executor: SessionDefaultsShowResult["executor"],
+): Effect.Effect<SessionCreationTemplate, MaiaClientError> => {
+  if (executor === undefined)
+    return session.effort === undefined &&
+      session.model === undefined &&
+      session.worktree === undefined
+      ? Effect.succeed(session)
+      : Effect.fail(
+          invalid(
+            "The Project has no last-used harness for this person: name a harness or an account with the model, effort or base.",
+          ),
+        );
+  const model = session.model ?? executor.model;
+  const effort = session.effort ?? executor.effort;
+  return Effect.succeed({
+    ...session,
+    connectionId: executor.connectionId,
+    executor: executor.kind,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  });
+};
+
+/** The session with the selection the Node's defaults read gives, when the batch asks for it. */
+const resolveDefaults = <TError>(
+  client: SessionCreationEffectClient<TError>,
+  input: SessionCreationInput,
+  nextId: NextIdentifier,
+): Effect.Effect<SessionCreationTemplate, MaiaClientError | TError> => {
+  const target = defaultsTarget(input);
+  if (target === undefined) return Effect.succeed(input.session);
+  const { call } = client;
+  if (call === undefined)
+    return Effect.fail(
+      invalid("This client cannot read the Node's Session defaults."),
+    );
+  return nextId("request").pipe(
+    Effect.flatMap((messageId) =>
+      call("session.defaults.show", target, { messageId }),
+    ),
+    Effect.flatMap((found) => withDefault(input.session, found.executor)),
   );
 };
 
@@ -113,7 +212,10 @@ const mintCommands = (nextId: NextIdentifier) =>
     start: nextId("command"),
   });
 
-/** Splits the input, chooses the Workspace and mints each command ID once. */
+/**
+ * Splits the input, reads the person's default selection when the input asks
+ * for it and names none, chooses the Workspace and mints each command ID once.
+ */
 export const planSessionCreationWith = <TError>(
   client: SessionCreationEffectClient<TError>,
   input: SessionCreationInput,
@@ -123,6 +225,7 @@ export const planSessionCreationWith = <TError>(
     const { accepted, refusals } = splitTasks(input);
     if (accepted.length === 0)
       return yield* Effect.fail(invalid("Add at least one task line."));
+    const session = yield* resolveDefaults(client, input, nextId);
     const workspaceId = yield* chooseWorkspace(client, input, nextId);
     const items = yield* Effect.forEach(
       accepted,
@@ -133,7 +236,7 @@ export const planSessionCreationWith = <TError>(
           ...entry,
         })),
     );
-    return { items, refusals, session: input.session, workspaceId };
+    return { items, refusals, session, workspaceId };
   });
 
 const STOPPED_STATES: ReadonlySet<Session["state"]> = new Set([
@@ -176,9 +279,18 @@ const showWhileOffline = <TError>(
   );
 
 /**
- * Polls `session.show` with backoff until the Session runs or stops. At the
- * deadline it returns the last state seen, so the caller reads `state`
- * instead of guessing.
+ * Whether a wait for a running Session can end: it runs or stops, or it
+ * recovers with a `recovery` reason, which the Node records once it stops
+ * retrying and clears in the transaction of a resume.
+ */
+const settled = (session: Session): boolean =>
+  SETTLED_STATES.has(session.state) ||
+  (session.state === "recovering" && session.recovery !== undefined);
+
+/**
+ * Polls `session.show` with backoff until the Session runs or stops, or the
+ * Node stops retrying its recovery. At the deadline it returns the last state
+ * seen, so the caller reads `state` instead of guessing.
  */
 export const awaitSessionRunningWith = <TError>(
   client: Pick<SessionCreationEffectClient<TError>, "showSession">,
@@ -193,7 +305,7 @@ export const awaitSessionRunningWith = <TError>(
       Effect.tap((session) => Ref.set(last, Option.some(session))),
       Effect.repeat({
         schedule: backoff,
-        until: (session) => SETTLED_STATES.has(session.state),
+        until: settled,
       }),
       Effect.timeoutOrElse({
         duration: options.deadlineMilliseconds,
@@ -536,46 +648,104 @@ export const createSessionsWith = <TError>(
     return yield* Effect.forEach(outcomes, Ref.get);
   });
 
-/** Command and request IDs from the Crypto service: `<prefix>_` and 32 hex digits. */
+/** Command and request IDs from the SecureRandom service: `<prefix>_` and 32 hex digits. */
 const cryptoIdentifier =
-  (crypto: Crypto.Crypto): NextIdentifier =>
+  (crypto: SecureRandom.SecureRandom["Service"]): NextIdentifier =>
   (prefix) =>
     Effect.map(
-      Effect.orDie(crypto.randomUUIDv4),
+      Effect.orDie(crypto.uuidV4()),
       (uuid) => `${prefix}_${uuid.replaceAll("-", "")}`,
     );
 
 const withCrypto = <TValue, TError>(
   program: (nextId: NextIdentifier) => Effect.Effect<TValue, TError>,
-): Effect.Effect<TValue, TError, Crypto.Crypto> =>
-  Effect.flatMap(Crypto.Crypto, (crypto) => program(cryptoIdentifier(crypto)));
+): Effect.Effect<TValue, TError, SecureRandom.SecureRandom> =>
+  Effect.flatMap(SecureRandom.SecureRandom, (crypto) =>
+    program(cryptoIdentifier(crypto)),
+  );
 
-/** `planSessionCreation` for Effect programs; IDs come from the Crypto service. */
+/** `planSessionCreation` for Effect programs; IDs come from the SecureRandom service. */
 export const planSessionCreationEffect = (
   client: SessionCreationEffectClient,
   input: SessionCreationInput,
-): Effect.Effect<SessionCreationPlan, MaiaClientError, Crypto.Crypto> =>
-  withCrypto((nextId) => planSessionCreationWith(client, input, nextId));
+): Effect.Effect<
+  SessionCreationPlan,
+  MaiaClientError,
+  SecureRandom.SecureRandom
+> => withCrypto((nextId) => planSessionCreationWith(client, input, nextId));
 
-/** `createSessions` for Effect programs; IDs come from the Crypto service. */
+/** `createSessions` for Effect programs; IDs come from the SecureRandom service. */
 export const createSessionsEffect = (
   client: SessionCreationEffectClient,
   plan: SessionCreationPlan,
   options: Omit<RunOptions, "nextId"> = {},
-): Effect.Effect<readonly SessionCreationOutcome[], never, Crypto.Crypto> =>
+): Effect.Effect<
+  readonly SessionCreationOutcome[],
+  never,
+  SecureRandom.SecureRandom
+> =>
   withCrypto((nextId) =>
     createSessionsWith(client, plan, { ...options, nextId }),
   );
 
-/** `awaitSessionRunning` for Effect programs; IDs come from the Crypto service. */
+/** `awaitSessionRunning` for Effect programs; IDs come from the SecureRandom service. */
 export const awaitSessionRunningEffect = (
   client: Pick<SessionCreationEffectClient, "showSession">,
   sessionId: string,
   deadlineMilliseconds: number,
-): Effect.Effect<Session, MaiaClientError, Crypto.Crypto> =>
+): Effect.Effect<Session, MaiaClientError, SecureRandom.SecureRandom> =>
   withCrypto((nextId) =>
     awaitSessionRunningWith(client, sessionId, {
       deadlineMilliseconds,
       nextId,
     }),
   );
+
+/** One request of an SDK client under a fresh message ID. */
+const withMessageId =
+  <TParameters, TResult, TError>(
+    nextId: NextIdentifier,
+    request: (
+      parameters: TParameters,
+      options: { readonly messageId: string },
+    ) => Effect.Effect<TResult, TError>,
+  ) =>
+  (parameters: TParameters): Effect.Effect<TResult, TError> =>
+    Effect.flatMap(nextId("request"), (messageId) =>
+      request(parameters, { messageId }),
+    );
+
+/** A receipt the Node does not hold reads as none; any other failure stays. */
+const receiptOrNone = <TError>(
+  found: Effect.Effect<{ readonly receipt: Receipt }, TError>,
+): Effect.Effect<Receipt | undefined, MaiaClientError | TError> =>
+  found.pipe(
+    Effect.map(({ receipt }): Receipt | undefined => receipt),
+    Effect.catchIf(
+      (error) =>
+        classifyClientError(error, { mutation: false }).kind === "not_found",
+      () => Effect.undefined,
+    ),
+  );
+
+/** `handOffToSuccessor`'s requests on an SDK client, each under a fresh message ID. */
+export const successorClientOf = <TError>(
+  client: EffectClient<
+    Pick<
+      LocalNodeClient,
+      "getReceipt" | "sendTurn" | "showSession" | "startSession"
+    >,
+    TError
+  >,
+  nextId: NextIdentifier,
+): SuccessorClient<MaiaClientError | TError> => ({
+  awaitRunning: (sessionId) =>
+    awaitSessionRunningWith(client, sessionId, {
+      deadlineMilliseconds: SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+      nextId,
+    }),
+  findReceipt: (commandId) =>
+    receiptOrNone(withMessageId(nextId, client.getReceipt)({ commandId })),
+  sendTurn: withMessageId(nextId, client.sendTurn),
+  startSession: withMessageId(nextId, client.startSession),
+});

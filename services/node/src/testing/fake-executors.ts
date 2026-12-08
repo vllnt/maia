@@ -1,5 +1,12 @@
-import { EXECUTOR_IDS, type VendorExecutorId } from "@maiaos/protocol";
-import { Duration, Effect } from "effect";
+import { readFileSync } from "node:fs";
+
+import {
+  EXECUTOR_IDS,
+  SESSION_CREDENTIAL_VARIABLE,
+  SESSION_NODE_ORIGIN_VARIABLE,
+  type VendorExecutorId,
+} from "@maiaos/protocol";
+import { Deferred, Duration, Effect } from "effect";
 
 import type {
   ExecutorTestServices,
@@ -49,6 +56,13 @@ export const FAKE_EXECUTOR_SLOW_MARKER = "[settle after a second]";
  * vendor turn does, and ends once a person answers it.
  */
 export const FAKE_EXECUTOR_APPROVAL_MARKER = "[ask for approval]";
+
+/**
+ * A prompt that carries this marker runs until its turn takes a native steer,
+ * then answers with the prompt and the steer, the way a vendor turn takes a
+ * steer while it works.
+ */
+export const FAKE_EXECUTOR_STEER_MARKER = "[settle on a steer]";
 
 /** The text a fake executor answers a prompt with. */
 export const fakeExecutorAnswer = (
@@ -120,6 +134,20 @@ const commandApprovalRun = (
     ),
 });
 
+/** A turn that settles once it takes a steer, answering with the prompt and the steer. */
+const steerableRun = (
+  kind: FakeVendor,
+  input: { readonly message: string; readonly requestId: string },
+): Effect.Effect<ConversationPromptRun> =>
+  Effect.map(Deferred.make<string>(), (steered) => ({
+    interrupt: Deferred.succeed(steered, "").pipe(Effect.asVoid),
+    requestId: input.requestId,
+    settled: Effect.map(Deferred.await(steered), (steer) => ({
+      responseText: `${fakeExecutorAnswer(kind, input.message)}\n${kind} was steered: ${steer}`,
+    })),
+    steer: (message) => Deferred.succeed(steered, message).pipe(Effect.asVoid),
+  }));
+
 const promptRun = (
   session: FakeSession,
   input: {
@@ -133,6 +161,8 @@ const promptRun = (
     return Effect.succeed(questionRun(session, input));
   if (input.message.includes(FAKE_EXECUTOR_APPROVAL_MARKER))
     return Effect.succeed(commandApprovalRun(session, input));
+  if (input.message.includes(FAKE_EXECUTOR_STEER_MARKER))
+    return steerableRun(kind, input);
   return input.message.includes(FAKE_EXECUTOR_HOLD_MARKER)
     ? holdRun(input.requestId)
     : Effect.succeed({
@@ -160,11 +190,28 @@ const conversation = (session: FakeSession): SessionConversation => ({
   prompt: (input) => promptRun(session, input),
 });
 
-/** Launch credentials of the Sessions that opened a conversation, by Session. */
+/**
+ * Launch credentials of the Sessions that opened a conversation, by Session:
+ * the credential the Node wrote to the launch's file, as the two variables a
+ * CLI reads, and `credentialFile`, the path `maia mcp --worker` reads.
+ */
 export type FakeLaunchCredentials = Map<
   string,
   Readonly<Record<string, string>>
 >;
+
+/** The launch's credential file and origin, as a CLI's two variables plus the file's path. */
+const launchRecord = (launched: {
+  readonly credentialFile: string;
+  readonly origin: string;
+}): Readonly<Record<string, string>> => ({
+  credentialFile: launched.credentialFile,
+  [SESSION_CREDENTIAL_VARIABLE]: readFileSync(
+    launched.credentialFile,
+    "utf8",
+  ).trim(),
+  [SESSION_NODE_ORIGIN_VARIABLE]: launched.origin,
+});
 
 type FakeRuntimeInput = {
   readonly admission: SessionRuntimeAdmission;
@@ -187,7 +234,9 @@ const fakeRuntime = ({
           if (credentials !== undefined)
             credentials.set(
               activation.sessionId,
-              yield* services.sessionCredential(activation.sessionId),
+              launchRecord(
+                yield* services.sessionCredential(activation.sessionId),
+              ),
             );
           return conversation({
             kind,

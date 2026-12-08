@@ -28,17 +28,20 @@ import {
 import {
   assertWorktreeName,
   createProfileName,
+  developmentDirectories,
+  developmentNodeState,
   developmentProfilePattern,
+  ensureIsolation,
+  forgetProfile,
   isInside,
+  isolatedCliEnvironment,
   isOwnedProfileDirectory,
-  nodeState,
-  profileDirectories,
   profileTemporaryDirectory,
   readIsolation,
   writeIsolation,
 } from "./isolation.mjs";
 import { busyLabNode, labLock, labRuntimeDirectories } from "./lab/record.mjs";
-import { freePortSlot, hashedPortSlot, portBlock } from "./ports.mjs";
+import { checkoutPortSlot, portBlock } from "./ports.mjs";
 
 /**
  * `pnpm dev:worktree` creates, lists and removes development worktrees. Each
@@ -58,9 +61,12 @@ const usage = `Usage:
   pnpm dev:worktree list
   pnpm dev:worktree remove <name> [--force]
   pnpm dev:worktree adopt
+  pnpm dev:worktree env
 create starts from origin/main unless --base names another ref.
 adopt gives the checkout it runs in the shared Turborepo cache, the
-dependencies, and files group and others cannot write.`;
+dependencies, and files group and others cannot write.
+env prints the shell exports that make a plain maia in this worktree reach
+its own Node: eval "$(pnpm -s -w dev:worktree env)".`;
 
 /** @param {string} root @param {ReadonlyArray<string>} arguments_ */
 const git = (root, arguments_) =>
@@ -103,6 +109,15 @@ export const listWorktrees = (root) =>
         path: location,
       };
     });
+
+/**
+ * Whether `pnpm dev:worktree create` made the worktree, so this tooling owns
+ * its checkout and may remove it. Another tool owns a worktree with no
+ * isolation or an adopted one.
+ * @param {WorktreeEntry} entry
+ */
+export const ownsCheckout = ({ isolation }) =>
+  isolation !== undefined && isolation.adopted !== true;
 
 /**
  * Where worktrees share Turborepo cache entries. Entries are content-addressed
@@ -243,7 +258,8 @@ const planCreation = ({ base = defaultBase, branch, name, path, root }) => {
   assertWorktreeName(name);
   const location = resolve(path ?? defaultWorktreePath(root, name));
   const target = branch ?? `wt/${name}`;
-  if (listWorktrees(root).some(({ isolation }) => isolation?.name === name)) {
+  const named = listWorktrees(root).filter(ownsCheckout);
+  if (named.some(({ isolation }) => isolation?.name === name)) {
     throw new Error(
       `A dev worktree named "${name}" already exists; pick another name or remove it with pnpm dev:worktree remove ${name}.`,
     );
@@ -282,24 +298,10 @@ const assertIsolationSupport = (location, base) => {
   }
 };
 
-/**
- * The port slots other checkouts hold: a dev worktree's recorded slot, or the
- * slot hashed from any other checkout's path.
- * @param {string} root
- */
-const takenPortSlots = (root) =>
-  new Set(
-    listWorktrees(root).flatMap(({ isolation, path }) => {
-      if (isolation !== undefined) return [isolation.portSlot];
-      return existsSync(path) ? [hashedPortSlot(path)] : [];
-    }),
-  );
-
 /** @param {CreateOptions} options */
 export const createWorktree = (options) => {
   const { environment, install = installDependencies, name, root } = options;
   const plan = planCreation(options);
-  const taken = takenPortSlots(root);
   const branchArguments = plan.create
     ? ["-b", plan.target, plan.location, plan.base]
     : [plan.location, plan.target];
@@ -309,7 +311,7 @@ export const createWorktree = (options) => {
     linkTurboCache(plan.location, sharedTurboCacheDirectory(environment));
     const isolation = writeIsolation(plan.location, {
       name,
-      portSlot: freePortSlot(hashedPortSlot(plan.location), taken),
+      portSlot: checkoutPortSlot(plan.location),
       profile: createProfileName(name),
     });
     install(plan.location);
@@ -324,10 +326,10 @@ export const createWorktree = (options) => {
 
 /**
  * Gives an existing checkout what `create` gives a new one after
- * `git worktree add`, the isolation aside: the shared Turborepo cache, the
- * dependencies, and no file that group or others can write. A worktree another
- * tool made starts with a private, empty cache, and under a umask of 0002 with
- * files the Node build refuses.
+ * `git worktree add`: the shared Turborepo cache, the dependencies, no file
+ * that group or others can write and, in a linked worktree, its isolation. A
+ * worktree another tool made starts with a private, empty cache, and under a
+ * umask of 0002 with files the Node build refuses.
  * @param {Readonly<{
  *   environment: Readonly<NodeJS.ProcessEnv>;
  *   install?: (worktree: string) => void;
@@ -341,9 +343,10 @@ export const adoptWorktree = ({
 }) => {
   const cache = sharedTurboCacheDirectory(environment);
   linkTurboCache(path, cache);
+  const isolation = ensureIsolation(path);
   install(path);
   restrictWriteAccess(path);
-  return { cache, path };
+  return { cache, ...(isolation === undefined ? {} : { isolation }), path };
 };
 
 /**
@@ -352,7 +355,7 @@ export const adoptWorktree = ({
  * the single-home layout moves them into MAIA_HOME.
  * @param {ReadonlyArray<ProfileDirectories>} directories
  */
-const removeProfileState = (directories) =>
+export const removeProfileState = (directories) =>
   directories
     .flatMap((entry) => [
       { anchor: entry.anchors.state, hash: entry.hash, path: entry.state },
@@ -412,7 +415,7 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
   if (isInside(process.cwd(), path)) {
     throw new Error(`Leave ${path} before removing it.`);
   }
-  const node = nodeState(directories.runtime);
+  const node = developmentNodeState(isolation.profile, directories.runtime);
   if (node.state === "running") {
     throw new Error(
       `The dev Node for ${isolation.profile} still runs (pid ${String(node.pid)}); stop it first.`,
@@ -427,7 +430,8 @@ const assertRemovable = ({ directories, force, isolation, path }) => {
 };
 
 /**
- * The linked dev worktree of that name, with its isolation.
+ * The linked dev worktree of that name that `create` made, with its
+ * isolation.
  * @param {string} root @param {string} name
  * @returns {WorktreeEntry & Readonly<{ isolation: Isolation }>}
  */
@@ -435,6 +439,7 @@ const requireDevelopmentWorktree = (root, name) => {
   assertWorktreeName(name);
   const entry = listWorktrees(root)
     .slice(1)
+    .filter(ownsCheckout)
     .find(({ isolation }) => isolation?.name === name);
   if (entry?.isolation === undefined) {
     throw new Error(
@@ -475,7 +480,7 @@ const assertVerified = (path, verify) => {
  */
 export const removeWorktree = ({
   force,
-  locate = (profile) => profileDirectories(profile, process.env),
+  locate = developmentDirectories,
   name,
   root,
   verify,
@@ -488,17 +493,11 @@ export const removeWorktree = ({
     if (verify === undefined) assertCommitted(path, force);
     const labRuntimes = labRuntimeDirectories(path);
     assertVerified(path, verify);
-    gitChecked(root, [
-      "worktree",
-      "remove",
-      ...(force ? ["--force"] : []),
-      path,
-    ]);
-    return {
-      branch,
-      path,
-      removed: removeProfileState([directories, ...labRuntimes]),
-    };
+    const forced = force ? ["--force"] : [];
+    gitChecked(root, ["worktree", "remove", ...forced, path]);
+    const removed = removeProfileState([directories, ...labRuntimes]);
+    forgetProfile(root, isolation.profile);
+    return { branch, path, removed };
   } finally {
     release();
   }
@@ -509,6 +508,7 @@ export const removeWorktree = ({
 /**
  * @typedef {Readonly<
  *   | { command: "adopt" }
+ *   | { command: "env" }
  *   | { command: "list" }
  *   | { command: "create"; name: string; options: CreateFlags }
  *   | { command: "remove"; force: boolean; name: string }
@@ -535,7 +535,10 @@ const parseCreateOptions = (tokens, parsed) => {
 /** @param {ReadonlyArray<string>} arguments_ @returns {WorktreeCommand} */
 export const parseWorktreeArguments = (arguments_) => {
   const [command, name, ...rest] = arguments_;
-  if ((command === "list" || command === "adopt") && name === undefined) {
+  if (
+    (command === "list" || command === "adopt" || command === "env") &&
+    name === undefined
+  ) {
     return { command };
   }
   if (command === "create" && name !== undefined) {
@@ -571,8 +574,9 @@ const printList = (root) => {
     );
   }
   entries.forEach(({ branch, isolation, path }) => {
-    const node = nodeState(
-      profileDirectories(isolation.profile, process.env).runtime,
+    const node = developmentNodeState(
+      isolation.profile,
+      developmentDirectories(isolation.profile).runtime,
     );
     const ports = portBlock(isolation.portSlot);
     console.info(
@@ -618,9 +622,36 @@ Next:
 const runAdopt = (root) => {
   assertToolchain(root);
   const adopted = adoptWorktree({ environment: process.env, path: root });
+  const profile = adopted.isolation?.profile;
   console.info(
-    `Adopted ${adopted.path}: .cache/turbo links to ${adopted.cache}, dependencies are installed, and group and others can write no file.`,
+    `Adopted ${adopted.path}: .cache/turbo links to ${adopted.cache}, dependencies are installed, and group and others can write no file.${profile === undefined ? "" : ` Its Maia profile is ${profile}.`}`,
   );
+};
+
+/** One POSIX shell word: single-quoted, any single quote closed and escaped. @param {string} value */
+const shellWord = (value) => `'${value.replaceAll("'", String.raw`'\''`)}'`;
+
+/**
+ * The exports that make a plain `maia` in the linked worktree at `root` reach
+ * that worktree's Node, as `pnpm maia` does: its profile, its MAIA_HOME and
+ * the runtime folder its Node lives under. A main checkout has no dev profile,
+ * so it refuses rather than print nothing a shell would mistake for success.
+ * @param {string} root @param {Readonly<NodeJS.ProcessEnv>} [inherited]
+ * @returns {string}
+ */
+export const worktreeExports = (root, inherited = {}) => {
+  const isolation = ensureIsolation(root);
+  if (isolation === undefined) {
+    throw new Error(
+      "This checkout is not a linked worktree, so it has no dev profile to export. Run it in one from pnpm dev:worktree create <name>.",
+    );
+  }
+  const environment = isolatedCliEnvironment(isolation, inherited);
+  return Object.entries(environment)
+    .filter(([name, value]) => value !== undefined && inherited[name] !== value)
+    .map(([name, value]) => `export ${name}=${shellWord(value ?? "")}`)
+    .sort()
+    .join("\n");
 };
 
 /** @param {ReadonlyArray<string>} arguments_ @param {string} root */
@@ -632,6 +663,9 @@ const runWorktreeCommand = (arguments_, root) => {
       break;
     case "create":
       runCreate(root, parsed.name, parsed.options);
+      break;
+    case "env":
+      console.info(worktreeExports(root));
       break;
     case "list":
       printList(root);

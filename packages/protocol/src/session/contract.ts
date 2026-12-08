@@ -2,6 +2,7 @@ import { worktreeBranchNameEffectSchema } from "../execution/worktree/effect-sch
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
+import type { SessionDefaultsShowResult } from "./defaults/index.js";
 import {
   sessionArchiveResultEffectSchema,
   sessionCreateParametersEffectSchema,
@@ -26,8 +27,12 @@ import {
   sessionMessageEffectSchema,
   sessionMessageSendParametersEffectSchema,
   sessionMessageSendResultEffectSchema,
+  sessionPinParametersEffectSchema,
+  sessionPinResultEffectSchema,
   sessionRenameParametersEffectSchema,
   sessionRenameResultEffectSchema,
+  sessionSettingsSetParametersEffectSchema,
+  sessionSettingsSetResultEffectSchema,
   sessionSetupConfirmParametersEffectSchema,
   sessionSetupConfirmResultEffectSchema,
   sessionSetupPreviewParametersEffectSchema,
@@ -58,10 +63,17 @@ import {
 } from "./effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
+import type { SessionSearchResult } from "./search/index.js";
 import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import {
+  sessionUsageLimitEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
+} from "./turn-event-effect-schema.js";
+import type { SessionUnarchiveResult } from "./unarchive/index.js";
 import {
   sessionArchiveParametersEffectSchema,
   sessionBaseRefEffectSchema,
@@ -235,6 +247,7 @@ export type SessionStartResult = InferRuntimeSchema<
 export type SessionResult =
   | SessionArchiveResult
   | SessionCreateResult
+  | SessionDefaultsShowResult
   | SessionDiffResult
   | SessionEventsListResult
   | SessionForkConfirmResult
@@ -245,9 +258,12 @@ export type SessionResult =
   | SessionListResult
   | SessionMessageSendResult
   | SessionObserveResult
+  | SessionPinResult
   | SessionPlacementShowResult
   | SessionRenameResult
   | SessionResumeResult
+  | SessionSearchResult
+  | SessionSettingsSetResult
   | SessionSetupConfirmResult
   | SessionSetupPreviewResult
   | SessionShowResult
@@ -257,6 +273,8 @@ export type SessionResult =
   | SessionStopResult
   | SessionSwitchConfirmResult
   | SessionSwitchPreviewResult
+  | SessionUnarchiveResult
+  | SessionUsageLimitSetResult
   | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(
@@ -431,6 +449,43 @@ export type SessionSwitchConfirmResult = InferRuntimeSchema<
   typeof sessionSwitchConfirmResultSchema
 >;
 
+export const sessionPinParametersSchema = makeEffectRuntimeSchema(
+  sessionPinParametersEffectSchema,
+);
+
+export type SessionPinParameters = InferRuntimeSchema<
+  typeof sessionPinParametersSchema
+>;
+
+export const sessionPinResultSchema = makeEffectRuntimeSchema(
+  sessionPinResultEffectSchema,
+);
+
+export type SessionPinResult = InferRuntimeSchema<
+  typeof sessionPinResultSchema
+>;
+
+export const sessionUsageLimitSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitEffectSchema,
+);
+export type SessionUsageLimit = InferRuntimeSchema<
+  typeof sessionUsageLimitSchema
+>;
+
+export const sessionUsageLimitSetParametersSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitSetParametersEffectSchema,
+);
+export type SessionUsageLimitSetParameters = InferRuntimeSchema<
+  typeof sessionUsageLimitSetParametersSchema
+>;
+
+export const sessionUsageLimitSetResultSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitSetResultEffectSchema,
+);
+export type SessionUsageLimitSetResult = InferRuntimeSchema<
+  typeof sessionUsageLimitSetResultSchema
+>;
+
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(
   sessionRenameParametersEffectSchema,
 );
@@ -445,6 +500,22 @@ export const sessionRenameResultSchema = makeEffectRuntimeSchema(
 
 export type SessionRenameResult = InferRuntimeSchema<
   typeof sessionRenameResultSchema
+>;
+
+export const sessionSettingsSetParametersSchema = makeEffectRuntimeSchema(
+  sessionSettingsSetParametersEffectSchema,
+);
+
+export type SessionSettingsSetParameters = InferRuntimeSchema<
+  typeof sessionSettingsSetParametersSchema
+>;
+
+export const sessionSettingsSetResultSchema = makeEffectRuntimeSchema(
+  sessionSettingsSetResultEffectSchema,
+);
+
+export type SessionSettingsSetResult = InferRuntimeSchema<
+  typeof sessionSettingsSetResultSchema
 >;
 
 export const sessionSpawnCapsRecordSchema = makeEffectRuntimeSchema(

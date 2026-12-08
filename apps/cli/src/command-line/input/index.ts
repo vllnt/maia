@@ -1,5 +1,5 @@
 export {
-  argumentsAreBounded,
+  argumentLimitBreach,
   type ArgumentToken,
   CliArgumentError,
   LOCAL_NODE,
@@ -36,6 +36,7 @@ export {
   promptLine,
   type PromptOptions,
   standardInputIsTerminal,
+  standardOutputIsTerminal,
   terminalIsInteractive,
 } from "./prompt.js";
 export {

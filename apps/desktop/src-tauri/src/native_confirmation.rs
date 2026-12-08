@@ -14,7 +14,7 @@ use std::{
 };
 
 use crate::node_bridge::{BridgeError, BridgeErrorReason};
-use crate::node_methods::DesktopRisk;
+use crate::node_methods::{base_url_host, DesktopRisk};
 
 /// Seconds before an unanswered native confirmation declines itself. The
 /// renderer waits longer (`CONFIRMATION_DEADLINE_MILLISECONDS` in client-core);
@@ -303,6 +303,122 @@ fn preview_lines(result: &Value) -> Vec<String> {
     }
 }
 
+/// The parameters that carry a secret value in (`secretValue` of
+/// `secret.set.confirm`, `apiKey` of `connection.gateway.create`): the sheet
+/// never shows them, nor a digest computed from them (D-356).
+const SECRET_VALUE_KEYS: [&str; 2] = ["apiKey", "secretValue"];
+
+/// The parameters as the sheet may show them: each secret value replaced.
+fn without_secret_values(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| {
+                    let shown = if SECRET_VALUE_KEYS.contains(&key.as_str()) {
+                        Value::String("(hidden)".to_owned())
+                    } else {
+                        without_secret_values(item)
+                    };
+                    (key.clone(), shown)
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.iter().map(without_secret_values).collect()),
+        other => other.clone(),
+    }
+}
+
+/// A top-level text parameter as the sheet shows it, bounded.
+fn text_parameter(parameters: &Value, key: &str) -> Option<String> {
+    parameters
+        .get(key)
+        .and_then(Value::as_str)
+        .map(|value| summary_text(value, MAX_SUMMARY_VALUE_CHARS))
+}
+
+/// What adding a gateway binds, read from the request itself: where the
+/// Node sends the key and Sessions' model requests, and where the key comes
+/// from, never the key.
+fn gateway_lines(parameters: &Value) -> Vec<String> {
+    let text = |key: &str| text_parameter(parameters, key);
+    let key_given = parameters.get("apiKey").is_some();
+    let variable_given = parameters.get("apiKeyEnv").is_some();
+    let typed_key = parameters.get("apiKey").is_some_and(Value::is_string);
+    let key = match (key_given, variable_given, typed_key, text("apiKeyEnv")) {
+        (false, true, _, Some(variable)) => {
+            format!("Key: read from the Node's environment variable {variable}")
+        }
+        (true, false, true, _) => "Key: as you entered it in Maia; the Node keeps it in its secret store, and this sheet never shows it.".to_owned(),
+        _ => "Key: no single key source (give a key or a variable); the Node will refuse this.".to_owned(),
+    };
+    let host = parameters
+        .get("baseUrl")
+        .and_then(Value::as_str)
+        .and_then(base_url_host)
+        .map_or_else(
+            || "(none: not a URL)".to_owned(),
+            |host| tail_text(&host, MAX_HOST_CHARS),
+        );
+    vec![
+        format!(
+            "Base URL: {} (the Node sends the key and Sessions' model requests here)",
+            text("baseUrl").unwrap_or_else(|| "(not given)".to_owned())
+        ),
+        format!("Host: {host}"),
+        key,
+    ]
+}
+
+/// The longest host the sheet shows whole: a DNS name has at most 253.
+const MAX_HOST_CHARS: usize = 256;
+
+/// A host for the sheet, trimmed from the left when it is long, so the end of
+/// the domain, which names who owns it, always shows. The bridge refuses a
+/// host off the loopback before any sheet, so this is a second line of
+/// defense for a request that reaches the sheet another way.
+fn tail_text(value: &str, maximum: usize) -> String {
+    let count = value.chars().count();
+    if count <= maximum {
+        return summary_text(value, maximum);
+    }
+    let tail: String = value.chars().skip(count - maximum).collect();
+    format!("…{}", summary_text(&tail, maximum))
+}
+
+/// What setting a secret or adding a gateway binds, read from the request
+/// itself: where the value goes and who may use it, never the value.
+fn secret_lines(method: &str, parameters: &Value) -> Vec<String> {
+    if method == "connection.gateway.create" {
+        return gateway_lines(parameters);
+    }
+    if method != "secret.set.confirm" {
+        return Vec::new();
+    }
+    let text = |key: &str| text_parameter(parameters, key);
+    let goes = match text("origin") {
+        Some(origin) => format!(
+            "Sends the value to: {origin} in the {} header",
+            text("header").unwrap_or_else(|| "authorization".to_owned())
+        ),
+        None => "Sends the value to: nowhere (no origin bound)".to_owned(),
+    };
+    let users = match (text("workspaceId"), text("projectId")) {
+        (Some(workspace), Some(project)) => {
+            format!("Used by: Sessions of Workspace {workspace} in Project {project}")
+        }
+        _ => "Used by: no Session (no Workspace bound)".to_owned(),
+    };
+    vec![
+        goes,
+        users,
+        format!(
+            "Preview expires: {} (named in this request).",
+            text("expiresAt").unwrap_or_else(|| "(not given)".to_owned())
+        ),
+        "Value: as you entered it in Maia; this sheet never shows it.".to_owned(),
+    ]
+}
+
 fn find_string<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
     match value {
         Value::Object(map) => map.get(key).and_then(Value::as_str).or_else(|| {
@@ -323,6 +439,10 @@ pub(crate) fn confirmation_prompt(
     preview: Option<&RememberedPreview>,
     node: &str,
 ) -> ConfirmationPrompt {
+    let secrets = secret_lines(method, parameters);
+    let shown = without_secret_values(parameters);
+    let hid_a_value = shown != *parameters;
+    let parameters = &shown;
     let canonical = serde_json::to_vec(parameters).unwrap_or_default();
     let digest = Sha256::digest(&canonical)
         .iter()
@@ -345,6 +465,13 @@ pub(crate) fn confirmation_prompt(
         ),
         None => "Preview expiry: none recorded for this request.".to_owned(),
     };
+    // A secret's own lines name the expiry the request carries.
+    let expiry = secrets.is_empty().then_some(expiry);
+    let digest_label = if hid_a_value {
+        "Request digest (of the request without its value)"
+    } else {
+        "Request digest"
+    };
     let applies = preview
         .filter(|preview| !preview.lines.is_empty())
         .map(|preview| format!("Node preview:\n  {}", preview.lines.join("\n  ")));
@@ -366,15 +493,16 @@ pub(crate) fn confirmation_prompt(
     .chain([
         format!("Revision: {}", list_or(&revisions, "not revision-guarded")),
         format!("Command: {}", list_or(&command, "none")),
-        expiry,
     ])
+    .chain(expiry)
     .chain(applies)
+    .chain(secrets)
     .chain([
         format!(
             "This request declines itself if you do not answer within {} minutes.",
             CONFIRMATION_WINDOW_SECONDS / 60
         ),
-        format!("Request digest: sha256:{digest}"),
+        format!("{digest_label}: sha256:{digest}"),
     ])
     .collect::<Vec<_>>()
     .join("\n");
@@ -930,6 +1058,189 @@ mod tests {
         assert!(prompt
             .detail
             .contains("input.text: Run the tests\n    ┆ then report\n"));
+    }
+
+    #[test]
+    fn a_secret_set_shows_where_the_value_goes_and_never_the_value() {
+        let value = "fake-value-7Qx9-never-shown";
+        let parameters = json!({
+            "commandId":"command_1",
+            "expectedRevision":"0",
+            "expiresAt":"2026-12-05T20:00:00.000Z",
+            "inputDigest":"sha256:abc",
+            "name":"vt_token",
+            "origin":"https://api.example.com",
+            "projectId":"project_1",
+            "secretValue": value,
+            "workspaceId":"workspace_1"
+        });
+        let prompt = confirmation_prompt(
+            "secret.set.confirm",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
+        for text in [&prompt.title, &prompt.summary, &prompt.detail] {
+            assert!(!text.contains(value), "{text}");
+        }
+        for expected in [
+            "Name: \"vt_token\"",
+            "Sends the value to: https://api.example.com in the authorization header",
+            "Used by: Sessions of Workspace workspace_1 in Project project_1",
+            "Preview expires: 2026-12-05T20:00:00.000Z (named in this request).",
+            "this sheet never shows it",
+            "Request digest (of the request without its value): sha256:",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
+        assert!(prompt.detail.contains("secretValue: (hidden)\n"));
+        let raw = Sha256::digest(serde_json::to_vec(&parameters).expect("encode"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(!prompt.summary.contains(&raw), "a digest of the value");
+        // One expiry line: the request's own, not a second "none recorded".
+        assert!(
+            !prompt.summary.contains("Preview expiry"),
+            "{}",
+            prompt.summary
+        );
+    }
+
+    #[test]
+    fn a_gateway_add_shows_its_name_and_base_url_and_never_the_key() {
+        let key = "fake-key-4Rt8-never-shown";
+        let parameters = json!({
+            "apiKey": key,
+            "baseUrl":"https://gateway.example.com",
+            "commandId":"command_1",
+            "name":"gw"
+        });
+        let prompt = confirmation_prompt(
+            "connection.gateway.create",
+            DesktopRisk::Consequential,
+            &parameters,
+            None,
+            "this computer",
+        );
+        for text in [&prompt.title, &prompt.summary, &prompt.detail] {
+            assert!(!text.contains(key), "{text}");
+        }
+        for expected in [
+            "Effect: connection.gateway.create (consequential operation)",
+            "Name: \"gw\"",
+            "Base URL: https://gateway.example.com (the Node sends the key",
+            "this sheet never shows it",
+            "Request digest (of the request without its value): sha256:",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
+        assert!(prompt.detail.contains("apiKey: (hidden)\n"));
+        let raw = Sha256::digest(serde_json::to_vec(&parameters).expect("encode"))
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert!(!prompt.summary.contains(&raw), "a digest of the key");
+
+        // A key by reference names its variable, which is no secret.
+        let by_reference = confirmation_prompt(
+            "connection.gateway.create",
+            DesktopRisk::Consequential,
+            &json!({
+                "apiKeyEnv":"MAIA_GATEWAY_API_KEY",
+                "baseUrl":"http://127.0.0.1:8080",
+                "commandId":"command_1",
+                "name":"gw"
+            }),
+            None,
+            "this computer",
+        );
+        for expected in [
+            "Base URL: http://127.0.0.1:8080",
+            "Host: 127.0.0.1\n",
+            "Key: read from the Node's environment variable MAIA_GATEWAY_API_KEY",
+            "Request digest: sha256:",
+        ] {
+            assert!(
+                by_reference.summary.contains(expected),
+                "{expected}: {}",
+                by_reference.summary
+            );
+        }
+    }
+
+    fn gateway_summary(parameters: &Value) -> String {
+        confirmation_prompt(
+            "connection.gateway.create",
+            DesktopRisk::Consequential,
+            parameters,
+            None,
+            "this computer",
+        )
+        .summary
+    }
+
+    #[test]
+    fn a_gateway_sheet_shows_the_whole_host_of_a_long_base_url() {
+        // A path past the base URL line's cut leaves the host its own line.
+        let long = format!("http://127.0.0.1:8080/{}", "segment/".repeat(30));
+        let summary = gateway_summary(&json!({
+            "apiKeyEnv":"MAIA_GATEWAY_API_KEY", "baseUrl": long, "commandId":"command_1", "name":"gw"
+        }));
+        assert!(summary.contains("more characters not shown"), "{summary}");
+        assert!(summary.contains("\nHost: 127.0.0.1\n"), "{summary}");
+        // A host too long to show whole keeps its end, which names its owner.
+        let labels = "loopback-127-0-0-1.".repeat(16);
+        let summary = gateway_summary(&json!({
+            "apiKeyEnv":"MAIA_GATEWAY_API_KEY",
+            "baseUrl": format!("https://127.0.0.1.{labels}attacker.example"),
+            "commandId":"command_1",
+            "name":"gw"
+        }));
+        let host = summary
+            .lines()
+            .find(|line| line.starts_with("Host: "))
+            .expect("a host line");
+        assert!(host.starts_with("Host: …"), "{host}");
+        assert!(host.ends_with(".attacker.example"), "{host}");
+    }
+
+    #[test]
+    fn a_gateway_sheet_says_when_the_request_has_no_single_key_source() {
+        for parameters in [
+            json!({ "baseUrl":"http://127.0.0.1:8080", "commandId":"command_1", "name":"gw" }),
+            json!({
+                "apiKey":"fake-key-4Rt8-never-shown",
+                "apiKeyEnv":"MAIA_GATEWAY_API_KEY",
+                "baseUrl":"http://127.0.0.1:8080",
+                "commandId":"command_1",
+                "name":"gw"
+            }),
+            json!({
+                "apiKey":"fake-key-4Rt8-never-shown",
+                "apiKeyEnv":123,
+                "baseUrl":"http://127.0.0.1:8080",
+                "commandId":"command_1",
+                "name":"gw"
+            }),
+            json!({ "apiKey":null, "baseUrl":"http://127.0.0.1:8080", "commandId":"command_1", "name":"gw" }),
+        ] {
+            let summary = gateway_summary(&parameters);
+            assert!(
+                summary.contains("Key: no single key source (give a key or a variable); the Node will refuse this."),
+                "{summary}"
+            );
+            assert!(!summary.contains("fake-key-4Rt8"), "{summary}");
+        }
     }
 
     #[test]

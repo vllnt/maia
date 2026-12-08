@@ -12,7 +12,7 @@ import {
   spawn,
 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
@@ -21,7 +21,10 @@ import { promisify } from "node:util";
 import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 
+import { makeTemporaryDirectory } from "../../../scripts/lib/temporary-directory.mjs";
+
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
+import { CODEX_DRIVER_VERSION } from "./codex-driver.ts";
 import { appendRunLog, lineSplitter } from "./run-log.ts";
 import { stopUnlessEnded } from "./stop.ts";
 
@@ -43,6 +46,11 @@ export type TestNode = {
   readonly environment: NodeJS.ProcessEnv;
   /** The Node's loopback origin, for example `http://127.0.0.1:41000`. */
   readonly origin: string;
+  /**
+   * Shuts the Node down and starts it again on the same root; it serves on
+   * the same port, so the front and every page reach it again.
+   */
+  readonly restart: () => Promise<void>;
   /** The fresh temporary root that holds the Node's whole state. */
   readonly root: string;
   /** Shuts the Node down with `node.shutdown` and removes the root. */
@@ -59,6 +67,11 @@ export type NodeOptions = {
    * and take a turn. Without it the Node starts no process.
    */
   readonly codexDriver?: string;
+  /**
+   * Lines added to the Node's `[node]` table, after the run's own, so a
+   * spec sets a limit the way a person would: `["headroom_enabled = true"]`.
+   */
+  readonly nodeSettings?: readonly string[];
 };
 
 /** Where the stand-in for the Codex app-server lives: inside the root, as the Node requires of a test executable. */
@@ -96,7 +109,6 @@ const environmentOf = (
   options: NodeOptions,
 ): NodeJS.ProcessEnv => ({
   ["HOME"]: root,
-  ["MAIA_CLI_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_HOME"]: join(root, "maia-home"),
   ...(options.codexDriver === undefined
     ? {}
@@ -105,13 +117,12 @@ const environmentOf = (
         ["MAIA_NODE_TEST_CODEX_EXECUTABLE_SHA256"]: createHash("sha256")
           .update(executableOf(options.codexDriver))
           .digest("hex"),
-        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: "0.153.4",
+        ["MAIA_NODE_TEST_CODEX_EXECUTABLE_VERSION"]: CODEX_DRIVER_VERSION,
         ["MAIA_NODE_TEST_INTEGRATION_AUTHORIZATION"]: "1",
       }),
   // The test hook that lets a test-mode Linux Node run Git for a Project.
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
   ["MAIA_NODE_TEST_PANEL_DIRECTORY"]: join(root, "panel"),
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ["NODE_ENV"]: "test",
   ["PATH"]: pathOf(root, bin, options),
@@ -123,14 +134,14 @@ const environmentOf = (
 
 /**
  * The folders and files the Node reads at start: its `config.toml` with the
- * front's origin and host headroom admission off (a busy machine would
+ * root as `runtime.root`, the front's origin and host headroom admission off (a busy machine would
  * otherwise refuse a test's Session), and a stand-in page for the `/panel/` route, which the Node
  * mounts when an asset folder exists. The web app serves no page there.
  */
 const prepare = async (
   root: string,
   panelOrigin: string,
-  { codexDriver }: NodeOptions,
+  { codexDriver, nodeSettings = ["headroom_enabled = false"] }: NodeOptions,
 ) => {
   await Promise.all(
     ["maia-home", "panel", "run", "state"].map((name) =>
@@ -139,7 +150,7 @@ const prepare = async (
   );
   await writeFile(
     join(root, "maia-home", "config.toml"),
-    `[node]\nheadroom_enabled = false\npanel_origin = "${panelOrigin}"\n`,
+    `[node]\n${nodeSettings.map((line) => `${line}\n`).join("")}panel_origin = "${panelOrigin}"\n[runtime]\nroot = ${JSON.stringify(root)}\n`,
   );
   await writeFile(
     join(root, "panel", "index.html"),
@@ -219,17 +230,19 @@ const waitForExit = (child: ChildProcess) =>
     });
   });
 
-/** The run's fresh root, its `maia` folder, and how to remove both. */
+/**
+ * The run's fresh root, its `maia` folder, and how to remove both. A run a
+ * signal ends removes them too.
+ */
 const makeFolders = async () => {
-  const root = await mkdtemp("/tmp/m-web-");
-  const bin = await mkdtemp("/tmp/m-web-bin-");
-  await writeFile(join(bin, "maia"), maiaShimOf(), { mode: 0o700 });
-  const remove = async () => {
-    await Promise.all(
-      [root, bin].map((path) => rm(path, { force: true, recursive: true })),
-    );
+  const root = makeTemporaryDirectory("/tmp/m-web-");
+  const bin = makeTemporaryDirectory("/tmp/m-web-bin-");
+  await writeFile(join(bin.path, "maia"), maiaShimOf(), { mode: 0o700 });
+  const remove = () => {
+    root.remove();
+    bin.remove();
   };
-  return { bin, remove, root };
+  return { bin: bin.path, remove, root: root.path };
 };
 
 /**
@@ -243,25 +256,54 @@ export const startNode = async (
   const { bin, remove, root } = await makeFolders();
   const environment = environmentOf(root, bin, options);
   await prepare(root, panelOrigin, options);
-  const child = await launch(root, environment).catch(
-    async (error: unknown) => {
-      await remove();
-      throw error;
-    },
-  );
+  const child = await launch(root, environment).catch((error: unknown) => {
+    remove();
+    throw error;
+  });
   const { client, descriptor } = await connectNodeApi({
     profile: PROFILE,
     runtimeRootOverride: root,
   });
+  const running = { child, client };
   return {
-    client,
+    get client() {
+      return running.client;
+    },
     environment,
     origin: descriptor.endpoint.origin,
+    ...lifecycleOf({ environment, remove, root, running }),
     root,
+  };
+};
+
+/** The Node process and the client a restart replaces. */
+type Running = { child: ChildProcess; client: LocalNodeClient };
+
+/** Restarts and stops the Node in `running`; each shutdown carries its own message id. */
+const lifecycleOf = (node: {
+  readonly environment: NodeJS.ProcessEnv;
+  readonly remove: () => void;
+  readonly root: string;
+  readonly running: Running;
+}): Pick<TestNode, "restart" | "stop"> => {
+  const { environment, remove, root, running } = node;
+  const shutdowns = { count: 0 };
+  const shutdown = async () => {
+    shutdowns.count += 1;
+    await running.client.shutdown({
+      messageId: `web_e2e_shutdown_${String(shutdowns.count)}`,
+    });
+    await waitForExit(running.child);
+  };
+  return {
+    restart: async () => {
+      await shutdown();
+      running.child = await launch(root, environment);
+      running.client = await nodeClientOf(root);
+    },
     stop: async () => {
-      await client.shutdown({ messageId: "web_e2e_shutdown" });
-      await waitForExit(child);
-      await remove();
+      await shutdown();
+      remove();
     },
   };
 };
@@ -280,7 +322,7 @@ export const nodeClientOf = async (root: string): Promise<LocalNodeClient> => {
  * already over stays as the Node left it (`stopUnlessEnded`). A test Node runs at most 8 stand-in Sessions at
  * once for its one integration authorization and the seed holds most of
  * them, so a started Session left running takes the place of the next one
- * a test starts. A retry keeps the command id, as the Node asks.
+ * a test starts. A retry at the same revision keeps the command id.
  */
 export const stopSession = async (root: string, sessionId: string) => {
   const client = await nodeClientOf(root);
@@ -295,7 +337,7 @@ export const stopSession = async (root: string, sessionId: string) => {
     stop: async (revision, attempt) =>
       client.stopSession(
         {
-          commandId: `command_web_stop_${sessionId}`,
+          commandId: `command_web_stop_${sessionId}_${revision}`,
           expectedRevision: revision,
           sessionId,
         },
@@ -345,6 +387,72 @@ const runAdmitted = async (
     return runAdmitted(cliArguments, options, attempt + 1);
   }
 };
+
+type CliRun = { readonly code: number; readonly stdout: string };
+
+/** Runs `[file, ...arguments]` in the test Node's environment with `input` on stdin: its exit code and what it printed. */
+const runProgram = async (
+  node: Pick<TestNode, "environment" | "root">,
+  [file = "", ...programArguments]: readonly string[],
+  input: string,
+): Promise<CliRun> => {
+  const running = run(file, programArguments, {
+    cwd: node.root,
+    env: { ...node.environment },
+  });
+  running.child.stdin?.end(input);
+  try {
+    const { stdout } = await running;
+    return { code: 0, stdout };
+  } catch (error: unknown) {
+    const code = fieldOf(error, "code");
+    const stdout = fieldOf(error, "stdout");
+    if (typeof code !== "number") throw error;
+    return { code, stdout: typeof stdout === "string" ? stdout : "" };
+  }
+};
+
+/**
+ * Runs the built CLI against the test Node, as a person at the terminal
+ * does: its exit code and what it printed, whether it passed or failed.
+ * `input` is its stdin, for a `--prompt-stdin` command.
+ */
+export const runCli = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+  input = "",
+): Promise<CliRun> =>
+  runProgram(
+    node,
+    [process.execPath, CLI_BIN, "--profile", PROFILE, ...cliArguments],
+    input,
+  );
+
+/** One shell word: `script` takes the command as a single line. */
+const shellWord = (word: string): string =>
+  `'${word.replaceAll("'", `'\\''`)}'`;
+
+/**
+ * Runs the built CLI at a pseudo-terminal, through util-linux `script`: a
+ * command that a person alone may run, such as `maia inbox answer`, refuses
+ * a pipe. The terminal merges stdout and stderr, so `stdout` holds both.
+ */
+export const runCliAtTerminal = async (
+  node: Pick<TestNode, "environment" | "root">,
+  cliArguments: readonly string[],
+): Promise<CliRun> =>
+  runProgram(
+    node,
+    [
+      "script",
+      "-qec",
+      [process.execPath, CLI_BIN, "--profile", PROFILE, ...cliArguments]
+        .map(shellWord)
+        .join(" "),
+      "/dev/null",
+    ],
+    "",
+  );
 
 /**
  * The sign-in link that `maia panel open --json` prints for the front, run

@@ -6,7 +6,10 @@ export {
   failSessionActivationRejectingTurns,
   isStaleActivationAttempt,
   listSessionActivations,
+  queueSessionRestart,
   readSessionActivation,
+  readSessionStopRevision,
+  recordSyncedSkills,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
@@ -14,8 +17,10 @@ export {
 } from "./activation.js";
 export {
   readPlacement,
+  requireSuccessorStart,
   sessionStartResultFromCommand,
   startSession,
+  type SuccessorExecutor,
 } from "./activation-command.js";
 export {
   adoptSession,
@@ -24,9 +29,11 @@ export {
   type NativeSessionClaim,
 } from "./adopt.js";
 export {
+  claimsManagerSlot,
   createSession,
   type CreateSessionInput,
   type CreateSessionWorktree,
+  readSessionDefaults,
   sessionCreateResultFromCommand,
   type SessionDelegation,
 } from "./create.js";
@@ -60,6 +67,7 @@ export {
   pendingApprovalSql,
   readDefinitionSnapshot,
   readSession,
+  requireWorkAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionCreateRequestDigest,
   type SessionListAttentionContext,
@@ -68,7 +76,17 @@ export {
   settledUnreviewedSql,
   showSession,
   statementWithBigInts,
+  usageLimitSnoozedSql,
 } from "./record/index.js";
+export { readSessionRestartHandoff } from "./restart-handoff.js";
+export { searchSessions } from "./search/index.js";
+export {
+  makeToolSelectionDatabaseOperations,
+  readToolSelection,
+  type SessionToolSelection,
+  successorToolSelection,
+  type ToolSelectionDatabaseOperations,
+} from "./tool-selection/index.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

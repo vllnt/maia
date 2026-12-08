@@ -10,9 +10,11 @@ import {
  * read, answered, settled or snoozed. Each item belongs to one principal and
  * no other principal reads or changes it. An answer is `approval.respond`
  * through the item: the person reads the request with `inbox.show`, and the
- * answer binds the digest read, a command ID and one receipt. The CLI alone
- * exposes them: a coordinator never answers for a person, and Desktop and the
- * phone join in their own slices.
+ * answer binds the digest read, a command ID and one receipt. The CLI and a
+ * paired browser read, settle and snooze; a coordinator never answers for a
+ * person. A Session posts a text its person must read with `inbox.post`
+ * (MUSTREAD-1); the person reads it with `inbox.show` and settles it once read.
+ * The Desktop renderer reads, settles and snoozes as a paired browser does.
  */
 export const INBOX_FEATURE_OPERATIONS = [
   {
@@ -37,12 +39,46 @@ export const INBOX_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "listInbox" },
+  },
+  {
+    method: "inbox.post",
+    nodeHandler: "inbox",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "reversible",
+    },
+    primitives: ["message", "receipt"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason:
+          "Agent definitions may not post to an inbox yet; a Session posts through its own credential.",
+      },
+      cli: false,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      session: {
+        description:
+          "Put a text your user must read in their inbox until they read it: a draft, a report, what a question refers to. title: one line, up to 120. markdown: up to 64 KiB, no control characters but line breaks and tabs. commandId: unique, reused only to retry. Never a secret. 16 unread a Session.",
+        group: "inbox",
+      },
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "postInboxItem" },
   },
   {
     method: "inbox.show",
@@ -66,7 +102,7 @@ export const INBOX_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,
@@ -122,9 +158,9 @@ export const INBOX_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "settleInboxItem" },
@@ -150,9 +186,9 @@ export const INBOX_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "snoozeInboxItem" },

@@ -13,6 +13,7 @@ const PROTOCOL_ERROR_CODE = /^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$/u;
 const METHOD_CODES = new Map([
   ["account/rateLimits/read", "codex_account_rate_limits_read_rejected"],
   ["account/read", "codex_account_read_rejected"],
+  ["config/read", "codex_config_read_rejected"],
   ["initialize", "codex_initialize_rejected"],
   ["mcpServerStatus/list", "codex_mcp_server_status_list_rejected"],
   ["thread/resume", "codex_thread_resume_rejected"],
@@ -180,6 +181,25 @@ describe("a rejection", () => {
     expect(byDefault.logged).toEqual([]);
     const debugging = await rejection(error, quiet, "Debug");
     expect(debugging.logged.map((entry) => entry.level)).toEqual(["Debug"]);
+  });
+
+  it("names Maia's worker MCP server when Codex could not start it, with what to check and what the vendor said", async () => {
+    const worker =
+      "Codex rejected thread/start: Maia's worker MCP server did not start ('maia doctor' checks this install). It said: ";
+    const said = await hintFor(
+      "error creating thread: Fatal error: Failed to initialize session: required MCP servers failed to initialize: maia_worker: handshaking with MCP server failed: connection closed: initialize response",
+    );
+    expect(said?.startsWith(`${worker}"error creating thread`)).toBe(true);
+    expect(
+      await hintFor(
+        "required MCP servers failed to initialize: user_server: connection closed",
+      ),
+    ).not.toContain("worker MCP server");
+    const { logged } = await rejection({
+      code: -32_603,
+      message: "required MCP servers failed to initialize: maia_worker: boom",
+    });
+    expect(logged[0]?.message).toContain('"cause":"worker_mcp"');
   });
 
   it("names the sandbox helper only for bwrap or a sandbox exec failure, with what to check and what the vendor said", async () => {

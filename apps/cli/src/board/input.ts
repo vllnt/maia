@@ -6,7 +6,7 @@ import {
   MAX_BOARD_THREAD_PAGE_SIZE,
   MIN_BOARD_LEASE_SECONDS,
 } from "@maiaos/sdk";
-import type * as Crypto from "effect/Crypto";
+import type { SecureRandom } from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import type { CliIo } from "../command-line/emit/index.js";
@@ -221,7 +221,7 @@ const CLAIM_OPTIONS = [
 /** One task by id at its revision, or the oldest ready task under a path. */
 export const readClaim = (
   tokens: readonly string[],
-): Effect.Effect<BoardTaskClaimParameters, never, Crypto.Crypto> => {
+): Effect.Effect<BoardTaskClaimParameters, never, SecureRandom> => {
   const { options, positionals } = parse(tokens, CLAIM_OPTIONS);
   if (positionals.length > 1) requirePositionals(positionals, 1);
   const taskId = positionals[0];
@@ -363,11 +363,12 @@ export type BoardRead<TParameters> = {
   readonly parameters: TParameters;
 };
 
-/** `--workspace`, `--session` and `--project` scope a task list; given together, they intersect. */
+/** `--workspace`, `--session`, `--project` and `--in-project` scope a task list; given together, they intersect. */
 const LIST_SCOPES = [
   ["--workspace", "workspaceId"],
   ["--session", "sessionId"],
   ["--project", "projectId"],
+  ["--in-project", "inProjectId"],
 ] as const;
 
 const readListScope = (options: ParsedOptions["options"]) => {
@@ -379,7 +380,7 @@ const readListScope = (options: ParsedOptions["options"]) => {
   );
   if (Object.keys(scope).length === 0)
     throw new CliArgumentError(
-      "Name the tasks to list with --workspace, --session or --project.",
+      "Name the tasks to list with --workspace, --session, --project or --in-project.",
     );
   return scope;
 };
@@ -388,6 +389,7 @@ export const readList = (tokens: readonly string[]) => {
   const parsed = parse(tokens, [
     "--after",
     "--as",
+    "--in-project",
     "--label",
     "--limit",
     "--path",

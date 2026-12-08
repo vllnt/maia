@@ -15,7 +15,7 @@ import type {
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -51,22 +51,22 @@ export type CliNodeConnection = Pick<
 /** Opens the Node a command addresses; the SDK's Effect discovery by default. */
 export type CliNodeConnector = (
   options: NodeApiEffectDiscoveryOptions,
-) => Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>;
+) => Effect.Effect<CliNodeConnection, unknown, SecureRandom.SecureRandom>;
 
-/** A CLI identifier from the Crypto service: `<prefix>_` and 32 hexadecimal digits. */
+/** A CLI identifier from the SecureRandom service: `<prefix>_` and 32 hexadecimal digits. */
 export const newCliIdentifier = (
   prefix: "command" | "request",
-): Effect.Effect<string, never, Crypto.Crypto> =>
+): Effect.Effect<string, never, SecureRandom.SecureRandom> =>
   Effect.gen(function* () {
-    const crypto = yield* Crypto.Crypto;
-    const uuid = yield* Effect.orDie(crypto.randomUUIDv4);
+    const crypto = yield* SecureRandom.SecureRandom;
+    const uuid = yield* Effect.orDie(crypto.uuidV4());
     return `${prefix}_${uuid.replaceAll("-", "")}`;
   });
 
 /** The caller's command ID, or a fresh one that a retry must reuse. */
 export const commandIdentifier = (
   commandId: string | undefined,
-): Effect.Effect<string, never, Crypto.Crypto> =>
+): Effect.Effect<string, never, SecureRandom.SecureRandom> =>
   commandId === undefined
     ? newCliIdentifier("command")
     : Effect.succeed(commandId);
@@ -77,7 +77,7 @@ export const commandIdentifier = (
  */
 export const fillCommandIdentifier = (
   input: unknown,
-): Effect.Effect<unknown, never, Crypto.Crypto> =>
+): Effect.Effect<unknown, never, SecureRandom.SecureRandom> =>
   typeof input === "object" &&
   input !== null &&
   "commandId" in input &&
@@ -89,37 +89,50 @@ export const fillCommandIdentifier = (
     : Effect.succeed(input);
 
 const testRuntimeRootMissing = () =>
-  new Error("The CLI test runtime root is missing.");
+  new Error(
+    "In test mode, config.toml in MAIA_HOME must set runtime.root, so no test reaches a real Node.",
+  );
 
 /**
- * Discovery options from the environment: in test mode a test runtime root
- * and, to prove the suite over a private-network reach listener (D-230), the
- * Node origin to use. A product client has no such option until pairing (N3).
- * A release build defines `MAIA_RELEASE_BUILD`, which folds the test branch
- * away with the names it reads (`scripts/lib/release-build.mjs`).
+ * In test mode, the Node origin to prove the suite over a private-network
+ * reach listener (D-230). A release build defines `MAIA_RELEASE_BUILD`,
+ * which folds this branch away with the names it reads
+ * (`scripts/lib/release-build.mjs`).
  */
-const cliDiscoveryOptions: Effect.Effect<
-  NodeApiEffectDiscoveryOptions,
-  unknown
-> = Effect.suspend(() =>
+const testDiscoveryOptions = (
+  runtimeRoot: string | undefined,
+): Effect.Effect<NodeApiEffectDiscoveryOptions, unknown> =>
   typeof MAIA_RELEASE_BUILD === "undefined"
     ? Effect.gen(function* () {
         const testMode = yield* Config.option(Config.String("MAIA_TEST_MODE"));
         if (Option.getOrUndefined(testMode) !== "1") return {};
-        const root = yield* Config.option(
-          Config.String("MAIA_CLI_TEST_RUNTIME_ROOT"),
-        );
-        if (Option.isNone(root))
+        if (runtimeRoot === undefined)
           return yield* Effect.fail(testRuntimeRootMissing());
         const origin = yield* Config.option(
           Config.String("MAIA_CLI_TEST_NODE_ORIGIN"),
         );
-        return {
-          runtimeRootOverride: root.value,
-          ...(Option.isSome(origin) ? { origin: origin.value } : {}),
-        };
+        return Option.isSome(origin) ? { origin: origin.value } : {};
       })
-    : Effect.succeed({}),
+    : Effect.succeed({});
+
+/**
+ * Discovery options of every command: `runtime.root` of `config.toml`, where
+ * the profile's Node keeps its socket, token and descriptor, and the test
+ * options of `testDiscoveryOptions`.
+ */
+const cliDiscoveryOptions: Effect.Effect<
+  NodeApiEffectDiscoveryOptions,
+  unknown
+> = Effect.promise(() => import("./runtime-root.js")).pipe(
+  Effect.flatMap((module) => module.configuredRuntimeRoot),
+  Effect.flatMap((runtimeRoot) =>
+    Effect.map(testDiscoveryOptions(runtimeRoot), (options) => ({
+      ...options,
+      ...(runtimeRoot === undefined
+        ? {}
+        : { runtimeRootOverride: runtimeRoot }),
+    })),
+  ),
 );
 
 /** The SDK's discovery of this machine's Node. */
@@ -128,9 +141,13 @@ export const connectLocalNode: CliNodeConnector = (options) =>
     Effect.flatMap((sdk) => sdk.connectNodeApiEffect(options)),
   );
 
-/** A local failure that is already the protocol error the command reports. */
+/**
+ * A local failure that is already the protocol error the command reports; a
+ * failed discovery keeps the SDK's reason beside it.
+ */
 class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
   readonly error: ProtocolError;
+  readonly reason?: NodeDiscoveryFailure["reason"];
 }> {}
 
 // The protocol's SESSION_CREDENTIAL_VARIABLE and SESSION_NODE_ORIGIN_VARIABLE.
@@ -187,7 +204,7 @@ export const holdsSessionCredential: Effect.Effect<boolean> = Effect.map(
  * other: a missing or invalid origin fails closed and never falls back to
  * the operator's profile.
  */
-const sessionLaunch: Effect.Effect<
+const environmentSessionLaunch: Effect.Effect<
   Option.Option<SessionNodeApiEffectOptions>,
   unknown
 > = Effect.gen(function* () {
@@ -206,6 +223,41 @@ const sessionLaunch: Effect.Effect<
     return yield* Effect.fail(sessionLaunchInvalid());
   return Option.some({ credential: credential.value, origin: origin.value });
 });
+
+/**
+ * Where `maia mcp --worker` finds its Session: the credential file the Node
+ * writes and rotates (D-478, G1) and the Node's exact loopback origin. The
+ * arguments name a path, never the credential.
+ */
+export type SessionCredentialFile = {
+  readonly origin: string;
+  readonly path: string;
+};
+
+/** The file's credential, read again for each connection so a rotation takes effect at once. */
+const fileSessionLaunch = (file: SessionCredentialFile) =>
+  SESSION_NODE_ORIGIN.test(file.origin)
+    ? Effect.all([
+        Effect.promise(() => import("@maiaos/sdk/node/effect")),
+        Effect.promise(
+          () => import("@effect/platform-node-shared/NodeFileSystem"),
+        ),
+      ]).pipe(
+        Effect.flatMap(([sdk, nodeFileSystem]) =>
+          sdk
+            .readSessionCredentialFileEffect(file.path)
+            .pipe(Effect.provide(nodeFileSystem.layer)),
+        ),
+        Effect.map((credential) =>
+          Option.some({ credential, origin: file.origin }),
+        ),
+      )
+    : Effect.fail(sessionLaunchInvalid());
+
+const sessionLaunchOf = (
+  file: SessionCredentialFile | undefined,
+): Effect.Effect<Option.Option<SessionNodeApiEffectOptions>, unknown> =>
+  file === undefined ? environmentSessionLaunch : fileSessionLaunch(file);
 
 const connectSession = (options: SessionNodeApiEffectOptions) =>
   Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
@@ -291,6 +343,7 @@ const explained = (error: unknown, profile: string | undefined) =>
         ? error
         : new CliLocalNodeError({
             error: discoveryUnavailable(failure, profile),
+            reason: failure.reason,
           });
     },
   );
@@ -309,6 +362,12 @@ export const discoveryError = (error: unknown): ProtocolError | undefined =>
     ? error.error
     : undefined;
 
+/** The SDK's reason for a failed local discovery, if `error` is one. */
+export const discoveryReason = (
+  error: unknown,
+): NodeDiscoveryFailure["reason"] | undefined =>
+  error instanceof CliLocalNodeError ? error.reason : undefined;
+
 const localOperationError = (code: string): ProtocolError | undefined => {
   if (code === "deadline_exceeded") return LOCAL_DEADLINE_ERROR;
   if (code === "outcome_unknown") return LOCAL_OUTCOME_UNKNOWN_ERROR;
@@ -316,9 +375,15 @@ const localOperationError = (code: string): ProtocolError | undefined => {
   return undefined;
 };
 
-/** What the CLI says for an answer the Node did not write. */
+/**
+ * What the CLI says for an answer the Node did not write. The SDK builds a
+ * `protocol_incompatible` answer when the Node refuses a request this CLI's
+ * contract validated: the two run different builds.
+ */
 const builtAnswerMessage = (code: string): string =>
-  `The request ended with '${code}'; the Node sent no message of its own.`;
+  code === "protocol_incompatible"
+    ? "This CLI and the Node run different builds of Maia, and the Node refused a request it does not know. Update one of them so both run the same release."
+    : `The request ended with '${code}'; the Node sent no message of its own.`;
 
 /** The answer inside a failed request, whoever built it. */
 const answerOf = (error: unknown): ProtocolError | undefined => {
@@ -354,10 +419,10 @@ export const operationError = (error: unknown): ProtocolError => {
       ? { ...answer, message: builtAnswerMessage(answer.code) }
       : answer;
   const clientErrorCode = maiaClientErrorCode(error);
-  if (clientErrorCode === "invalid_request") {
+  if (clientErrorCode === "invalid_request" && error instanceof Error) {
     return {
       code: "invalid_argument",
-      message: "Command input is invalid.",
+      message: error.message,
       retryable: false,
     };
   }
@@ -415,7 +480,7 @@ export type ParameterSchema<TParameters> = {
 export type CliNodeEffect<TValue> = Effect.Effect<
   CliNodeResult<TValue>,
   never,
-  Crypto.Crypto
+  SecureRandom.SecureRandom
 >;
 
 /**
@@ -474,25 +539,26 @@ export type CliNodeOperations = {
    * then admits the coordinator tool operations and no others.
    */
   readonly asCoordinator: () => CliNodeOperations;
-  /** Requires this launch's Session credential, even when both variables are missing. */
-  readonly asSession: () => CliNodeOperations;
-  readonly readStatus: Effect.Effect<
-    LocalNodeStatusResult,
-    unknown,
-    Crypto.Crypto
-  >;
+  /**
+   * Requires this launch's Session credential, even when both variables are
+   * missing; with `file`, the credential that file holds at each connection.
+   */
+  readonly asSession: (file?: SessionCredentialFile) => CliNodeOperations;
+  readonly readStatus: (
+    includeHostHealth?: true,
+  ) => Effect.Effect<LocalNodeStatusResult, unknown, SecureRandom.SecureRandom>;
   /** The connector reaches a remote Node, whose bridge carries a Session's stream. */
   readonly remote: boolean;
   /** Runs an operation on the connected Node, with the connection itself. */
   readonly runConnectionOperation: <TValue>(
     operation: (
       connection: CliNodeConnection,
-    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+    ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   ) => CliNodeEffect<TValue>;
   readonly runDiscoveryOperation: <TValue>(
     operation: (
       options: NodeApiEffectDiscoveryOptions,
-    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+    ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
     recovery?: CliMutationRecovery,
   ) => CliNodeEffect<TValue>;
   readonly runNodeClientOperation: <TValue>(
@@ -523,6 +589,8 @@ export type CliNodeOperationsOptions = {
   /** The connector reaches a remote Node (`--node`), which a Session may not address. */
   readonly remote?: boolean;
   readonly requireSession?: boolean;
+  /** The Session's credential file in place of its launch environment. */
+  readonly sessionFile?: SessionCredentialFile;
 };
 
 /** How dependencies bound on first use reach a Node: a profile and, for tests, a connector. */
@@ -553,7 +621,7 @@ const failedOperation = <TValue>(
 
 /** Any failure or defect becomes the result's error; interruption stays interruption. */
 const completeOperation = <TValue>(
-  program: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  program: Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   recovery?: CliMutationRecovery,
 ): CliNodeEffect<TValue> =>
   program.pipe(
@@ -641,7 +709,11 @@ export const retryBriefSaturation = <TValue, TError, TServices>(
 /** Runs an SDK operation on the connected client under a fresh request ID. */
 const nodeClientOperation =
   (
-    connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto>,
+    connect: Effect.Effect<
+      CliNodeConnection,
+      unknown,
+      SecureRandom.SecureRandom
+    >,
   ): CliNodeOperations["runNodeClientOperation"] =>
   (operation, recovery) =>
     completeOperation(
@@ -674,21 +746,23 @@ const validatedNodeOperation =
     );
   };
 
-/** The Session's own program when its launch environment has a credential, else the operator's. */
+/** The Session's own program when its credential file or launch environment has a credential, else the operator's. */
 const asSessionOr = <TValue>(
-  operator: Effect.Effect<TValue, unknown, Crypto.Crypto>,
+  operator: Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   session: (
     launch: SessionNodeApiEffectOptions,
-  ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
-  required = false,
-): Effect.Effect<TValue, unknown, Crypto.Crypto> =>
-  Effect.flatMap(
-    sessionLaunch,
+  ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
+  options: Pick<CliNodeOperationsOptions, "requireSession" | "sessionFile">,
+): Effect.Effect<TValue, unknown, SecureRandom.SecureRandom> => {
+  const required = options.requireSession === true;
+  return Effect.flatMap(
+    sessionLaunchOf(options.sessionFile),
     Option.match({
       onNone: () => (required ? Effect.fail(sessionLaunchInvalid()) : operator),
       onSome: session,
     }),
   );
+};
 
 /** The same discovery, marked as an external coordinator's. */
 const coordinatorOptions = (
@@ -712,12 +786,14 @@ const discoveryOperation = <TValue>(
   discoveryOptions: Effect.Effect<NodeApiEffectDiscoveryOptions, unknown>,
   operation: (
     discovered: NodeApiEffectDiscoveryOptions,
-  ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
-): Effect.Effect<TValue, unknown, Crypto.Crypto> =>
+  ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
+): Effect.Effect<TValue, unknown, SecureRandom.SecureRandom> =>
   options.remote === true
     ? Effect.fail(remoteDiscoveryDenied())
-    : asSessionOr(Effect.flatMap(discoveryOptions, operation), () =>
-        Effect.fail(sessionAttachmentDenied()),
+    : asSessionOr(
+        Effect.flatMap(discoveryOptions, operation),
+        () => Effect.fail(sessionAttachmentDenied()),
+        { ...options, requireSession: false },
       );
 
 /** The connector of one command: a local one explains a failed discovery. */
@@ -725,6 +801,26 @@ const connectorOf = (options: CliNodeOperationsOptions): CliNodeConnector => {
   const connector = options.connector ?? connectLocalNode;
   return options.remote === true ? connector : explainingDiscovery(connector);
 };
+
+/** A command that must act as a Session: from its credential file, or from its launch variables without one. */
+const sessionOptions = (
+  options: CliNodeOperationsOptions,
+  file: SessionCredentialFile | undefined,
+): CliNodeOperationsOptions => ({
+  ...options,
+  requireSession: true,
+  ...(file === undefined ? {} : { sessionFile: file }),
+});
+
+const statusOf = (
+  { client, status }: CliNodeConnection,
+  includeHostHealth: true | undefined,
+) =>
+  includeHostHealth === true
+    ? Effect.flatMap(newCliIdentifier("request"), (messageId) =>
+        client.status({ hostHealth: "pressure", messageId }),
+      ).pipe(Effect.orElseSucceed(() => status))
+    : Effect.succeed(status);
 
 /**
  * The Node operations of one command, sharing its discovery options and
@@ -735,18 +831,17 @@ export const makeCliNodeOperations = (
   options: CliNodeOperationsOptions = {},
 ): CliNodeOperations => {
   const discoveryOptions = discoveryOptionsOf(options.discoveryOptions);
-  const connect: Effect.Effect<CliNodeConnection, unknown, Crypto.Crypto> =
-    asSessionOr(
-      Effect.flatMap(discoveryOptions, connectorOf(options)),
-      boundSession(options),
-      options.requireSession === true,
-    );
+  const connect = asSessionOr(
+    Effect.flatMap(discoveryOptions, connectorOf(options)),
+    boundSession(options),
+    options,
+  );
   const runNodeClientOperation = nodeClientOperation(connect);
   return {
     asCoordinator: () => makeCliNodeOperations(coordinatorOptions(options)),
-    asSession: () =>
-      makeCliNodeOperations({ ...options, requireSession: true }),
-    readStatus: Effect.map(connect, (connection) => connection.status),
+    asSession: (file) => makeCliNodeOperations(sessionOptions(options, file)),
+    readStatus: (includeHostHealth) =>
+      Effect.flatMap(connect, (entry) => statusOf(entry, includeHostHealth)),
     remote: options.remote === true,
     runConnectionOperation: (operation) =>
       completeOperation(Effect.flatMap(connect, operation)),
@@ -772,7 +867,7 @@ export const discoveryOptionsFor = (
 /** Loads a command module on first use and runs one of its Node operations. */
 export const runLazyNodeDependency = <TModule, TClient>(
   input: LazyNodeDependencyInput<TModule, TClient>,
-): Effect.Effect<unknown, unknown, Crypto.Crypto> =>
+): Effect.Effect<unknown, unknown, SecureRandom.SecureRandom> =>
   Effect.promise(input.loadClient).pipe(
     Effect.flatMap((clientModule) => {
       const { connector, profile, remote } = input.binding;
@@ -786,7 +881,7 @@ export const runLazyNodeDependency = <TModule, TClient>(
       );
       const operation = client[input.name] as (
         ...arguments_: readonly unknown[]
-      ) => Effect.Effect<unknown, unknown, Crypto.Crypto>;
+      ) => Effect.Effect<unknown, unknown, SecureRandom.SecureRandom>;
       return operation(...input.arguments_);
     }),
   );

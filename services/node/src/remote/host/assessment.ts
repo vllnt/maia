@@ -88,6 +88,9 @@ const platformBlockers = (facts: HostFacts): readonly Blocker[] =>
         blocker(
           "unsupported_os",
           `Remote install supports Linux hosts; this host runs ${facts.os}.`,
+          facts.os === "Darwin"
+            ? "A macOS Node updates through its launchd service instead: 'maia-node service install --updater --profile <profile>', then 'maia node update check'."
+            : undefined,
         ),
       ];
 

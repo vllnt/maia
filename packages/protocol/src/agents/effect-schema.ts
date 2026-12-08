@@ -9,11 +9,17 @@ import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
-import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "../executor/index.js";
+import {
+  EXECUTOR_IDS,
+  isVendorExecutorId,
+  VENDOR_EXECUTOR_IDS,
+} from "../executor/index.js";
+import { mcpServerNamesEffectSchema } from "../mcp-servers/effect-schema.js";
 import {
   sessionEffortEffectSchema,
   supportsEffort,
 } from "../session/effect-schema.js";
+import { sessionToolSelectionEffectSchema } from "../session-tool/effect-schema.js";
 
 export const AGENT_SCHEMA_VERSION = "maia.agent/v1";
 export const AGENT_AGGREGATE_TYPE = "agent";
@@ -33,7 +39,8 @@ export const agentHarnessEffectSchema = Schema.Literals([
   EXECUTOR_IDS.pi,
 ]);
 
-const instruction = Schema.String.check(
+/** An Agent's instruction: one non-blank text of at most 16 KiB, with no NUL. */
+export const agentInstructionEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, MAX_AGENT_INSTRUCTION_BYTES),
   Schema.isPattern(/^[^\0]*$/u),
   Schema.makeFilter(
@@ -48,15 +55,23 @@ const uniqueBy = <TValue>(
   key: (value: TValue) => string,
 ): boolean => new Set(values.map(key)).size === values.length;
 
-/** An effort must be one the vendor documents; a model needs its gateway Connection. */
+/**
+ * An effort must be one the vendor documents; a model needs its gateway
+ * Connection; MCP servers need a vendor CLI, whose own launch configuration
+ * carries them.
+ */
 const validRoute = (route: {
   readonly connectionId?: string;
   readonly effort?: string;
   readonly harness: typeof agentHarnessEffectSchema.Type;
+  readonly mcpServers?: readonly string[];
   readonly model?: string;
 }): boolean =>
   (route.model === undefined || route.connectionId !== undefined) &&
-  (route.effort === undefined || supportsEffort(route.harness, route.effort));
+  (route.effort === undefined || supportsEffort(route.harness, route.effort)) &&
+  (route.mcpServers === undefined ||
+    route.mcpServers.length === 0 ||
+    isVendorExecutorId(route.harness));
 
 /**
  * A person versions where the Agent runs, its instruction and who answers for
@@ -70,15 +85,19 @@ export const agentSpecEffectSchema = Schema.Struct({
   effort: Schema.optional(sessionEffortEffectSchema),
   harness: agentHarnessEffectSchema,
   homeSessionId: Schema.optional(id),
-  instruction,
+  instruction: agentInstructionEffectSchema,
   managerAgentId: Schema.optional(agentId),
+  /** The registered MCP servers its Sessions start with, by name. */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   name: displayNameEffectSchema,
   placement: Schema.Literal("local"),
+  /** The Session tool groups its Sessions start with; absent, the Node's own choice. */
+  tools: Schema.optional(sessionToolSelectionEffectSchema),
 }).check(
   Schema.makeFilter(validRoute, {
     expected:
-      "a model only with a Connection; an effort only for a vendor executor, at a level it supports",
+      "a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
   }),
 );
 

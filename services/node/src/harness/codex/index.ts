@@ -6,6 +6,12 @@ export {
   makeCodexExecutorRuntime,
 } from "./executor-runtime.js";
 export {
+  CODEX_MODEL_LIST_REQUEST,
+  codexModelsFromResponse,
+  configuredCodexModel,
+  readCodexModelDefault,
+} from "./models/index.js";
+export {
   type CodexReadChannelInput,
   openCodexReadChannel,
 } from "./read-channel.js";
@@ -15,6 +21,7 @@ export {
 } from "./service.js";
 export { type CodexExecutorDependencies } from "./session.js";
 export {
+  codexConfigBudget,
   type CodexRouteBudget,
   CodexSessionChannel,
   codexTurnBudget,

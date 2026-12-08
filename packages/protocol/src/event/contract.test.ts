@@ -257,6 +257,12 @@ describe("event kind registry", () => {
       source: "turn",
     });
   });
+  it("registers the promote and edit receipts as internal turn kinds", () => {
+    const kinds = ["turn.promoted", "turn.promote.lost", "turn.edited"];
+    expect(kinds.map((kind) => findEventKind(kind))).toMatchObject(
+      kinds.map(() => ({ exposure: "internal", source: "turn" })),
+    );
+  });
   it("registers the pairing change as an internal node kind", () => {
     expect(findEventKind("node.pairing.changed")).toMatchObject({
       exposure: "internal",
@@ -331,6 +337,10 @@ describe("event kind registry", () => {
       "admission.refused",
       "approval.requested",
       "approval.resolved",
+      "trigger.cancelled",
+      "trigger.created",
+      "trigger.expired",
+      "trigger.fired",
       "drift.raised",
       "drift.settled",
       "goal.changed",

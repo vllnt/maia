@@ -7,8 +7,8 @@
 - **A bug:** open an issue with the **Bug report** template. Include the
   exact error text, the version (`maia --version`) and the steps that
   reproduce it, with secrets removed.
-- **An idea:** open an issue with the **Feature request** template. Read
-  the [roadmap](./ROADMAP.md) first: the slice may already be planned.
+- **An idea:** open an issue with the **Feature request** template. Search
+  the open issues first: someone may already have asked for it.
 - **A vulnerability:** never in a public issue. Report it privately as
   [`SECURITY.md`](./SECURITY.md) describes.
 

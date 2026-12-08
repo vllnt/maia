@@ -39,7 +39,7 @@ import type {
   LocalNodeEffectClient,
   SessionCreationEffectClient,
 } from "@maiaos/sdk/node/effect";
-import * as Crypto from "effect/Crypto";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import { makeRelocateClient } from "../execution/index.js";
@@ -82,18 +82,26 @@ export type CreateSessionInput = {
    * kind; with a gateway connection, the executor the gateway serves.
    */
   readonly executor?: SessionCreateParameters["executor"];
+  /** The Session's first goal and its definition of done, set with the Session. */
+  readonly goal?: SessionCreateParameters["goal"];
   /** Opts the Session out of the Maia sandbox (D-198): it runs as the Node's user in an existing `cwd`. */
   readonly hostAuthority?: SessionCreateParameters["hostAuthority"];
   /** Up to 8 owner/lane/goal labels, shown in every Session list. */
   readonly labels?: SessionCreateParameters["labels"];
+  /** Registered MCP servers a Claude Code or Codex Session launches with; the Agent's otherwise. */
+  readonly mcpServers?: SessionCreateParameters["mcpServers"];
   /** The Session's model: one the gateway serves, or one the executor's CLI accepts. */
   readonly model?: string;
   /** The vendor permission mode or approval policy of a host-authority Session. */
   readonly permission?: SessionCreateParameters["permission"];
-  /** What the Session's own credential reaches; the Node defaults to `worker`. */
+  /** What the Session's own credential reaches; without it the Node picks the role (D-480). */
   readonly role?: SessionCreateParameters["role"];
   /** Otherwise the Session takes the first line of its first turn. */
   readonly title?: string;
+  /** The tool groups the Session starts with, beside `core`; the Agent's otherwise. The protocol schema checks each. */
+  readonly tools?: SessionCreateParameters["tools"];
+  /** Each ended turn of a child queues one turn on this Session naming the child, the turn and its state (SELF-3). */
+  readonly wakeOnChildSettle?: SessionCreateParameters["wakeOnChildSettle"];
   readonly workspaceId: string;
 };
 
@@ -214,9 +222,15 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     );
   };
 
-  const showSession = (sessionId: string): CliNodeEffect<SessionShowResult> => {
+  const showSession = (
+    sessionId: string,
+    includeWorktreePath?: true,
+  ): CliNodeEffect<SessionShowResult> => {
     return node.runValidatedNodeOperation(
-      { sessionId },
+      {
+        ...(includeWorktreePath === true ? { includeWorktreePath } : {}),
+        sessionId,
+      },
       sessionShowParametersSchema,
       (client, parameters, options) => client.showSession(parameters, options),
     );
@@ -387,18 +401,18 @@ export const makeSessionClient = (node: CliNodeOperations) => {
     });
   };
 
-  /** Runs an SDK Effect operation that draws IDs from the command's Crypto service. */
+  /** Runs an SDK Effect operation that draws IDs from the command's SecureRandom service. */
   const withSdk = <TValue>(
     operation: (
       sdk: typeof NodeEffect,
       client: LocalNodeEffectClient,
-    ) => Effect.Effect<TValue, unknown, Crypto.Crypto>,
+    ) => Effect.Effect<TValue, unknown, SecureRandom.SecureRandom>,
   ): CliNodeEffect<TValue> =>
-    Effect.flatMap(Crypto.Crypto, (crypto) =>
+    Effect.flatMap(SecureRandom.SecureRandom, (crypto) =>
       node.runNodeClientOperation((client) =>
         Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
           Effect.flatMap((sdk) => operation(sdk, client)),
-          Effect.provideService(Crypto.Crypto, crypto),
+          Effect.provideService(SecureRandom.SecureRandom, crypto),
         ),
       ),
     );

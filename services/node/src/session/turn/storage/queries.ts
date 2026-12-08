@@ -10,12 +10,13 @@ import {
 import { type TurnShowResult, turnShowResultSchema } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { HANDOFF_FROM_SQL } from "../../handoff/index.js";
+
 import { readTurnAttachmentRecords } from "./attachments.js";
 import {
   decodeTurnRow,
   readTurn,
   statementWithBigInts,
-  type TurnRow,
   turnSelect,
 } from "./record.js";
 
@@ -44,42 +45,6 @@ const representableHistoryTurn = (
   utf8Bytes(responseText) <= MANAGED_PI_WORKER_MAX_RESPONSE_BYTES
     ? { inputText, responseText }
     : undefined;
-
-/**
- * A Session's newest completed turns, oldest first, as of `asOf` and, when
- * `throughTurnId` names a turn of the Session, no later than it, so a retried
- * fork reads the turns it first read.
- */
-export const listCompletedTurns = (
-  database: DatabaseSync,
-  input: {
-    readonly asOf: string;
-    readonly limit: number;
-    readonly sessionId: string;
-    readonly throughTurnId?: string;
-  },
-): readonly TurnRow[] =>
-  statementWithBigInts(
-    database,
-    `${turnSelect} WHERE session_id = ? AND state = 'completed' AND updated_at <= ?
-      ${
-        input.throughTurnId === undefined
-          ? ""
-          : `AND sequence <= (SELECT sequence FROM session_turns
-              WHERE turn_id = ? AND session_id = ?)`
-      }
-      ORDER BY sequence DESC LIMIT ?`,
-  )
-    .all(
-      input.sessionId,
-      input.asOf,
-      ...(input.throughTurnId === undefined
-        ? []
-        : [input.throughTurnId, input.sessionId]),
-      input.limit,
-    )
-    .map(decodeTurnRow)
-    .toReversed();
 
 const forkTurnRowSchema = Schema.Struct({
   id: Schema.String,
@@ -113,6 +78,46 @@ export const readForkTurn = (
   if (row === undefined) return undefined;
   const { id, newest } = decodeForkTurnRow(row);
   return { id, newest: newest === 1 };
+};
+
+const rerunTurnRowSchema = Schema.Struct({
+  handoffFrom: Schema.NullOr(Schema.String),
+  id: Schema.String,
+  inputText: Schema.String,
+  sentFiles: Schema.Number,
+});
+const decodeRerunTurnRow = Schema.decodeUnknownSync(rerunTurnRowSchema);
+
+/**
+ * The turn a fork reruns: a turn of the Session that settled, whether it
+ * completed, failed, stopped at an interrupt or ended with an unknown outcome, with
+ * its prompt and whether it sent files; none when the Session has no such turn.
+ */
+export const readRerunTurn = (
+  database: DatabaseSync,
+  input: { readonly sessionId: string; readonly turnId: string },
+):
+  | undefined
+  | {
+      readonly handoffFrom: null | string;
+      readonly id: string;
+      readonly inputText: string;
+      readonly sentFiles: boolean;
+    } => {
+  const row = database
+    .prepare(
+      `SELECT t.turn_id AS id, t.input_text AS inputText,
+        ${HANDOFF_FROM_SQL} AS handoffFrom,
+        EXISTS (SELECT 1 FROM session_turn_attachments AS files
+          WHERE files.turn_id = t.turn_id) AS sentFiles
+      FROM session_turns AS t LEFT JOIN sessions AS s USING (session_id)
+      WHERE t.session_id = ? AND t.turn_id = ?
+        AND t.state IN ('completed', 'failed', 'interrupted', 'outcome-unknown')`,
+    )
+    .get(input.sessionId, input.turnId);
+  if (row === undefined) return undefined;
+  const { sentFiles, ...turn } = decodeRerunTurnRow(row);
+  return { ...turn, sentFiles: sentFiles === 1 };
 };
 
 export const listManagedPiHistory = (

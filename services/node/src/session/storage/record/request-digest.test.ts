@@ -43,6 +43,23 @@ describe("Session request digests", () => {
     );
   });
 
+  it("binds the selected tool groups and MCP servers, including an explicit empty set", () => {
+    const selections = [
+      {},
+      { tools: [] },
+      { tools: ["board"] },
+      { tools: ["mailbox"] },
+      { mcpServers: [] },
+      { mcpServers: ["echo"] },
+      { mcpServers: ["docs"] },
+      { mcpServers: ["echo"], tools: ["board"] },
+    ] as const;
+    const digests = selections.map((selection) =>
+      sessionCreateRequestDigest({ ...create, ...selection }),
+    );
+    expect(new Set(digests).size).toBe(selections.length);
+  });
+
   it("binds a coding Session creation to its base ref", () => {
     const coding = sessionCreateRequestDigest({
       ...create,
@@ -81,6 +98,34 @@ describe("Session request digests", () => {
         worktree: { baseRef: "main", branch: "maia/df-d-other" },
       }),
     );
+  });
+
+  it("binds a first goal by its text and lines, whatever order their keys came in", () => {
+    const goal = sessionCreateRequestDigest({
+      ...create,
+      goal: { dod: [{ run: "pnpm test", text: "Tests pass." }], text: "Ship." },
+    });
+    expect(goal).not.toBe(sessionCreateRequestDigest(create));
+    // The same goal with its keys in the other order, as another client may send it.
+    const line: { run?: string; text: string } = { text: "Tests pass." };
+    line.run = "pnpm test";
+    const reordered: { dod?: (typeof line)[]; text: string } = {
+      text: "Ship.",
+    };
+    reordered.dod = [line];
+    expect(Object.keys(reordered)).toEqual(["text", "dod"]);
+    expect(sessionCreateRequestDigest({ ...create, goal: reordered })).toBe(
+      goal,
+    );
+    expect(
+      sessionCreateRequestDigest({
+        ...create,
+        goal: {
+          dod: [{ run: "pnpm lint", text: "Tests pass." }],
+          text: "Ship.",
+        },
+      }),
+    ).not.toBe(goal);
   });
 
   it("binds start, stop, resume and archive to their method", () => {

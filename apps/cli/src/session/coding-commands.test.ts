@@ -179,7 +179,7 @@ void test("session create --base makes a coding Session in its own worktree", as
   ]);
   assert.equal(
     created.output,
-    "session:   session_coder\naccount:   connection_codex\nworkspace: workspace_coder\nbranch:    maia/workspace_coder\nnext: maia session start session_coder --expected-revision 1 --wait\n",
+    "session:   session_coder\naccount:   connection_codex\naccess:    write (own worktree)\nworkspace: workspace_coder\nbranch:    maia/workspace_coder\nnext: maia session start session_coder --expected-revision 1\n",
   );
 });
 
@@ -204,7 +204,7 @@ void test("session show prints the revision that every Session mutation needs as
   assert.deepEqual(shown.calls, [["show", session.id]]);
   assert.equal(
     shown.output,
-    `session:   session_coder\nstate:     idle\nrevision:  1\nworkspace: workspace_coder\nupdated:   ${at}\n`,
+    `session:   session_coder\nstate:     idle\nrevision:  1\nproject:   project_app\nworkspace: workspace_coder\nharness:   codex-cli\naccess:    write (own worktree)\nupdated:   ${at}\n`,
   );
 });
 

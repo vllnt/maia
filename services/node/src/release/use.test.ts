@@ -120,7 +120,7 @@ layer(platformLayer)("maia-node release use", (it) => {
         });
         expect(result.plan.from).toBeUndefined();
         expect(result.plan.digest).toMatch(/^[0-9a-f]{64}$/u);
-        expect(result.plan.artifacts.tarballs).toHaveLength(5);
+        expect(result.plan.artifacts.tarballs).toHaveLength(6);
         expect(yield* selectionOf(world)).toBeUndefined();
       }),
   );

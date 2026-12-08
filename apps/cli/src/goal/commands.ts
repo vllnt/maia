@@ -1,4 +1,4 @@
-import type * as Crypto from "effect/Crypto";
+import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
 import {
@@ -17,6 +17,7 @@ import { readTextInput } from "../text-input/index.js";
 import type { GoalCliDependencies } from "./client.js";
 import {
   readGoalClear,
+  readGoalList,
   readGoalMark,
   readGoalSet,
   readGoalShow,
@@ -30,7 +31,11 @@ type CommandContext = OutputContext & {
   readonly dependencies: GoalCliDependencies;
 };
 
-type CommandEffect = Effect.Effect<number, CliArgumentError, Crypto.Crypto>;
+type CommandEffect = Effect.Effect<
+  number,
+  CliArgumentError,
+  SecureRandom.SecureRandom
+>;
 
 const write =
   (context: CommandContext) =>
@@ -85,7 +90,7 @@ const revisionToReplace = (
         : { ok: true, value: goal.revision },
   );
 
-/** `maia goal set <session-id> [--file <path>] [--dod <line>...] [--budget-turns <n>] [--command-id <id>]`. */
+/** `maia goal set <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--budget-turns <n>] [--command-id <id>]`. */
 export const runGoalSet = (
   tokens: readonly string[],
   context: CommandContext,
@@ -99,7 +104,7 @@ export const runGoalSet = (
     return write(context)(yield* set({ ...input, commandId, text }));
   });
 
-/** `maia goal show <session-id>`. */
+/** `maia goal show <session-id> [--history <n>]`. */
 export const runGoalShow = (
   tokens: readonly string[],
   context: CommandContext,
@@ -110,7 +115,22 @@ export const runGoalShow = (
     return write(context)(yield* show(readGoalShow(tokens)));
   });
 
-/** `maia goal update <session-id> [--file <path>] [--expected-revision <revision>] [--command-id <id>]`. */
+/** `maia goal list --project <project-id> [--state <state>] [--limit <1..50>]`. */
+export const runGoalList = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const list = context.dependencies.listGoals;
+    if (list === undefined) return yield* unavailable();
+    return write(context)(yield* list(readGoalList(tokens)));
+  });
+
+/**
+ * `maia goal update <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--expected-revision <revision>] [--command-id <id>]`.
+ * A new text comes from `--file` or standard input; an update that names
+ * `--dod` lines without `--file` keeps the text.
+ */
 export const runGoalUpdate = (
   tokens: readonly string[],
   context: CommandContext,
@@ -119,7 +139,10 @@ export const runGoalUpdate = (
     const { showGoal: show, updateGoal: update } = context.dependencies;
     if (show === undefined || update === undefined) return yield* unavailable();
     const input = readGoalUpdate(tokens);
-    const text = yield* readTextInput(input.file, context.io, "goal");
+    const text =
+      input.dod !== undefined && input.file === undefined
+        ? undefined
+        : yield* readTextInput(input.file, context.io, "goal");
     const expected = yield* revisionToReplace(
       show,
       input.sessionId,
@@ -129,9 +152,10 @@ export const runGoalUpdate = (
     const commandId = yield* commandIdentifier(input.commandId);
     const result = yield* update({
       commandId,
+      ...(input.dod === undefined ? {} : { dod: input.dod }),
       expectedRevision: expected.value,
       sessionId: input.sessionId,
-      text,
+      ...(text === undefined ? {} : { text }),
     });
     return write(context)(withStaleHint(result, input.sessionId));
   });

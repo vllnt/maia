@@ -10,7 +10,7 @@
  */
 
 /**
- * @typedef {"coverage" | "dx" | "health" | "lab" | "node" | "observation" | "size" | "startup" | "terminal"} Suite
+ * @typedef {"coverage" | "dx" | "health" | "lab" | "lists" | "node" | "observation" | "size" | "startup" | "terminal"} Suite
  * @typedef {"bytes" | "count" | "min" | "ms" | "percent" | "s"} Unit
  * @typedef {"higher" | "lower"} Direction
  * @typedef {"exact" | "timing"} Noise
@@ -59,6 +59,7 @@ export const suites = Object.freeze([
   "coverage",
   "dx",
   "lab",
+  "lists",
   "terminal",
 ]);
 
@@ -74,6 +75,8 @@ export const suiteDescriptions = Object.freeze({
   dx: "developer loop durations (check:quality, tooling tests, typecheck per package)",
   health: "codebase health counts (dependencies, baselines, tests)",
   lab: "dev lab stress runs (recorded by pnpm dev:lab scenario stress, not collected here)",
+  lists:
+    "long lists in the web app (headless Chromium), the SDK and the CLI on a seeded test Node; only when named (minutes, web build included)",
   node: "existing Node benchmarks (startup budget, port lease, event append, hold admission, Pi worker start)",
   observation: "the S12a and S12b observation benchmarks (about five minutes)",
   size: "artifact, package, bundle, declaration and install sizes",
@@ -424,6 +427,24 @@ const runtimeMetrics = [
     owner: node,
     suite: "node",
   }),
+  timing("session.search.warm.p95.ms", {
+    description:
+      "THREAD-SEARCH `session.search` on a file database of 5,000 turns over 200 Sessions, seven queries, one open connection, p95 of 140",
+    owner: node,
+  }),
+  timing("session.search.cold.p95.ms", {
+    description:
+      "THREAD-SEARCH the first `session.search` on a connection that has just opened the file of 5,000 turns, p95 of 30",
+    owner: node,
+  }),
+  bytes("session.search.index.bytes", {
+    description:
+      "THREAD-SEARCH page bytes of the two full-text indexes (from `dbstat`) over 5,000 turns of about 2.7 MB of text",
+    fail: { absolute: 65_536, relative: 0.1 },
+    owner: node,
+    suite: "node",
+    warn: { absolute: 16_384, relative: 0.02 },
+  }),
   timing("events.read.p95.ms", {
     description:
       "D-188 `events.read` of a 100-event page from a fresh cursor on a file database of 4,000 events, p95 of 200",
@@ -581,6 +602,107 @@ const labMetrics = [
 ];
 
 /** @param {string} id @param {Omit<MetricFields, "owner">} fields @returns {MetricDefinition} */
+const listTiming = (id, fields) =>
+  timing(id, {
+    owner: "apps/web",
+    subject: "scenario",
+    suite: "lists",
+    warn: { absolute: 5, relative: 0.1 },
+    ...fields,
+  });
+
+/**
+ * The list benchmark (apps/web/e2e/bench): one row per list the web app
+ * opens, per SDK read and per CLI command, on the same seed every run. Its
+ * budgets live in the benchmark (`budgets.ts`), which exits non-zero past
+ * them; here every row is wall time or a count that loading order moves, so
+ * it warns and never fails.
+ * @type {ReadonlyArray<MetricDefinition>}
+ */
+const listMetrics = [
+  listTiming("lists.web.first_row.ms", {
+    description:
+      "Navigation start to the list's target row in the DOM (a chat: its newest message), median of the runs",
+  }),
+  listTiming("lists.web.after_read.ms", {
+    description:
+      "The target row in the DOM after the end of the last read that feeds it (budget 500 ms for a chat)",
+  }),
+  listTiming("lists.web.interactive.ms", {
+    description:
+      "Navigation start to the end of the last long task before a second free of them",
+  }),
+  listTiming("lists.web.script.ms", {
+    description: "Renderer script time from navigation to interactive (CDP)",
+  }),
+  listTiming("lists.web.layout.ms", {
+    description:
+      "Renderer layout and style time from navigation to interactive (CDP)",
+  }),
+  listTiming("lists.web.long_tasks.ms", {
+    description: "Long tasks summed from navigation to interactive",
+  }),
+  listTiming("lists.web.heap.bytes", {
+    description: "JavaScript heap in use once interactive, after a collection",
+    unit: "bytes",
+    warn: { absolute: 1024 * 1024, relative: 0.1 },
+  }),
+  listTiming("lists.web.dom.elements", {
+    description: "Elements in the document once interactive",
+    unit: "count",
+    warn: { absolute: 50, relative: 0.1 },
+  }),
+  listTiming("lists.web.dom.rows", {
+    description:
+      "The list's rows in the DOM once interactive (budget: three viewports of rows and 30)",
+    unit: "count",
+    warn: { absolute: 10, relative: 0.1 },
+  }),
+  listTiming("lists.web.reads", {
+    description: "Node operations the page sent from navigation to interactive",
+    unit: "count",
+    warn: { absolute: 2, relative: 0.1 },
+  }),
+  listTiming("lists.web.read.bytes", {
+    description:
+      "Response bytes of those operations, decoded, from navigation to interactive",
+    unit: "bytes",
+    warn: { absolute: 4096, relative: 0.1 },
+  }),
+  listTiming("lists.web.scroll.fps", {
+    description:
+      "Mean frames per second of a 2 s scroll from one end of the list to the other (budget 55 for a chat)",
+    direction: "higher",
+    unit: "count",
+    warn: { absolute: 3, relative: 0.05 },
+  }),
+  listTiming("lists.web.scroll.dropped", {
+    description: "Frames longer than 25 ms during that scroll",
+    unit: "count",
+    warn: { absolute: 2, relative: 0.1 },
+  }),
+  listTiming("lists.node.read.p95.ms", {
+    description:
+      "A list read's first page straight through the SDK on loopback, p95 of 10 (budget 200 ms)",
+  }),
+  listTiming("lists.node.read.bytes", {
+    description: "The JSON bytes of that page",
+    unit: "bytes",
+    warn: { absolute: 1024, relative: 0.05 },
+  }),
+  listTiming("lists.cli.ms", {
+    description:
+      "A CLI list command against the seeded Node, process start to exit, median of 3",
+    warn: { absolute: 10, relative: 0.1 },
+  }),
+  listTiming("lists.cli.bytes", {
+    description: "The bytes that command printed",
+    unit: "bytes",
+    warn: { absolute: 256, relative: 0.05 },
+  }),
+];
+
+/** @param {string} id @param {Omit<MetricFields, "owner">} fields @returns {MetricDefinition} */
 const terminalTiming = (id, fields) =>
   timing(id, {
     owner: tooling,
@@ -652,6 +774,7 @@ export const metricCatalog = Object.freeze([
   ...runtimeMetrics,
   ...developerMetrics,
   ...labMetrics,
+  ...listMetrics,
   ...terminalMetrics,
 ]);
 
@@ -660,11 +783,14 @@ const byId = new Map(metricCatalog.map((metric) => [metric.id, metric]));
 /** @param {string} id @returns {MetricDefinition | undefined} */
 export const findMetric = (id) => byId.get(id);
 
-/** `all` leaves out terminal, which starts other tools. @param {string} value @returns {ReadonlyArray<Suite>} */
+/** The suites `all` leaves out: terminal starts other tools, lists a browser and a seeded Node. */
+const whenNamed = new Set(["lists", "terminal"]);
+
+/** `all` leaves out the suites that run when named. @param {string} value @returns {ReadonlyArray<Suite>} */
 export const parseSuites = (value) => {
   const names =
     value === "all"
-      ? suites.filter((suite) => suite !== "terminal")
+      ? suites.filter((suite) => !whenNamed.has(suite))
       : value.split(",");
   const unknown = names.filter(
     (name) => !suites.includes(/** @type {Suite} */ (name)),

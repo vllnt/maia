@@ -14,6 +14,7 @@ export {
   runConnectionDisable,
   runConnectionEnable,
   runConnectionList,
+  runConnectionLoginComplete,
   runConnectionLoginStart,
   runConnectionModelsList,
   runConnectionShow,
@@ -39,6 +40,8 @@ export {
 } from "./resolve.js";
 export {
   runConnectionDetect,
+  runConnectionInstall,
+  runConnectionUpdate,
   runConnectionUpdatePolicySet,
   runSetup,
 } from "./system.js";

@@ -30,7 +30,8 @@ const NODE_DEFAULTS: NodeSettings = {
   minMemoryAvailablePercent: 10,
   portRange: "41000-41999",
   turnAttachmentMaxBytes: 524_288,
-  turnAttachmentTypes: "image/gif,image/jpeg,image/png,image/webp",
+  turnAttachmentTypes:
+    "image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html",
   warnMemoryAvailablePercent: 20,
 };
 
@@ -67,7 +68,7 @@ thinking = "low"
     log: { level: "info" },
     network: {},
     node: NODE_DEFAULTS,
-    runtime: { profile: "default" },
+    runtime: {},
     schemaVersion: 1,
     telemetry: { enabled: false },
   };
@@ -168,7 +169,7 @@ void test("the network, log and telemetry tables decode, and each refuses a bad 
         httpsProxy: "http://proxy.example.com:3128",
       },
       node: NODE_DEFAULTS,
-      runtime: { profile: "default" },
+      runtime: {},
       schemaVersion: 1,
       telemetry: { enabled: true },
     },
@@ -201,6 +202,24 @@ void test("the network, log and telemetry tables decode, and each refuses a bad 
     refused('[network]\nhttps_proxy = "user:secret@proxy"\n').message,
     /secret/u,
     "a proxy value can carry a credential and is never quoted",
+  );
+});
+
+void test("runtime.root takes one absolute folder, and runtime.profile is accepted and ignored", () => {
+  assert.deepEqual(
+    parseMaiaConfig({
+      file: FILE,
+      text: '[runtime]\nroot = "/srv/maia-dev2"\nprofile = "old"\n',
+    }).runtime,
+    { profile: "old", root: "/srv/maia-dev2" },
+  );
+  assert.match(
+    refused('[runtime]\nroot = "relative/root"\n').message,
+    /^\/srv\/maia\/config\.toml:2: runtime\.root: Expected a string matching the RegExp /u,
+  );
+  assert.equal(
+    refused('[runtime]\nroot = ""\n').message,
+    `${FILE}:2: runtime.root: Expected a value with a length between 1 and 4096`,
   );
 });
 
@@ -263,6 +282,18 @@ const NODE_KEYS: readonly {
     key: "default_account_sessions",
     property: "defaultAccountSessions",
     refused: ["0", "65", "1.5", '"2"'],
+  },
+  {
+    accepted: ['"--goto {path}:{line}"', "--goto {path}:{line}"],
+    key: "editor_arguments",
+    property: "editorArguments",
+    refused: ['"--goto {line}"', '""', "5"],
+  },
+  {
+    accepted: ['"my-editor"', "my-editor"],
+    key: "editor_command",
+    property: "editorCommand",
+    refused: ['"my editor"', '"bin/edit"', '""', "5"],
   },
   {
     accepted: ['"off"', "off"],
@@ -357,16 +388,10 @@ const NODE_KEYS: readonly {
     refused: ["0", "524289", "1.5", '"512"'],
   },
   {
-    accepted: ["image/png,image/gif", "image/png,image/gif"],
+    accepted: ["image/png,text/html", "image/png,text/html"],
     key: "turn_attachment_types",
     property: "turnAttachmentTypes",
-    refused: [
-      '"image/svg+xml"',
-      '"image/png,application/pdf"',
-      '" , "',
-      '""',
-      "5",
-    ],
+    refused: ['"image/svg"', '"image/png,application/pdf"', '" , "', '""', "5"],
   },
   {
     accepted: ["35", 35],
@@ -376,13 +401,15 @@ const NODE_KEYS: readonly {
   },
 ];
 
-void test("the node table holds the seventeen keys, fifteen of them once environment variables", () => {
+void test("the node table holds the nineteen keys, fifteen of them once environment variables", () => {
   assert.deepEqual(
     NODE_KEYS.map(({ key }) => key),
     [
       "auto_resume_limit",
       "compile_cache",
       "default_account_sessions",
+      "editor_arguments",
+      "editor_command",
       "headless_approvals",
       "headroom_enabled",
       "host_authority",
@@ -401,7 +428,13 @@ void test("the node table holds the seventeen keys, fifteen of them once environ
   );
   assert.deepEqual(
     NODE_KEYS.map(({ property }) => property).toSorted(),
-    [...Object.keys(NODE_DEFAULTS), "panelOrigin", "secretStore"].toSorted(),
+    [
+      ...Object.keys(NODE_DEFAULTS),
+      "editorArguments",
+      "editorCommand",
+      "panelOrigin",
+      "secretStore",
+    ].toSorted(),
   );
 });
 

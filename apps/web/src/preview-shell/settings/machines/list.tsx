@@ -15,9 +15,9 @@ import {
   versionText,
 } from "./view";
 
+import { StatusChip } from "..";
 import {
   Block,
-  Chip,
   FOCUS,
   Item,
   ItemList,
@@ -30,7 +30,6 @@ import {
   SECONDARY,
   TextLink,
 } from "..";
-
 const ROW_FOCUS =
   "has-[a:focus-visible]:outline has-[a:focus-visible]:outline-2 has-[a:focus-visible]:-outline-offset-2 has-[a:focus-visible]:outline-[oklch(var(--shell-text-secondary))]";
 
@@ -81,20 +80,14 @@ const MachineRow = ({
               .join(" · ")}
           </p>
         </div>
-        <Chip tone={state.tone}>{state.label}</Chip>
+        <StatusChip tone={state.tone}>{state.label}</StatusChip>
         <ChevronRight
           aria-hidden="true"
           className={cn("size-4 shrink-0", MUTED)}
         />
       </div>
       <p className="mt-1.5">
-        {machine.isThis ? (
-          <UsageLine machine={machine} />
-        ) : (
-          <span className={cn("font-mono", META_TEXT, MUTED)}>
-            CPU, RAM, disk: not streamed yet
-          </span>
-        )}
+        <UsageLine machine={machine} />
       </p>
     </Item>
   );

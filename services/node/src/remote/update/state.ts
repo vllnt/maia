@@ -3,7 +3,11 @@ import { dirname, join } from "node:path";
 import { Effect, FileSystem, Option, type PlatformError, Schema } from "effect";
 
 import { DEFAULT_INSTALL_ROOT } from "../host/index.js";
-import { defaultPauseFile, RemoteInstallError } from "../install/index.js";
+import {
+  RemoteInstallError,
+  UPDATER_FILES,
+  updaterDirectoryOf,
+} from "../install/index.js";
 
 import { nodeProfile, type UpdaterNode } from "./config.js";
 import { requireTrustedPath } from "./lock.js";
@@ -31,6 +35,14 @@ const nodeStateSchema = Schema.Struct({
     Schema.Struct({ since: Schema.Number, version: Schema.String }),
   ),
   failed: Schema.optionalKey(Schema.String),
+  /**
+   * Why the updater holds a release it never started to install, such as one
+   * that would migrate the profile's data. It explains `failed` while both
+   * name the same version.
+   */
+  held: Schema.optionalKey(
+    Schema.Struct({ reason: Schema.String, version: Schema.String }),
+  ),
   instanceId: Schema.optionalKey(Schema.String),
   reachedAt: Schema.optionalKey(Schema.Number),
   repair: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
@@ -104,11 +116,13 @@ export type WebState = typeof webStateSchema.Type;
 /** The web record of a machine whose updater has not run a web step yet. */
 export const noWeb: WebState = {};
 
-/** Beside the pause flag, in the state home. */
-export const defaultStateFile: Effect.Effect<string> = Effect.map(
-  defaultPauseFile,
-  (flag) => join(dirname(flag), "update-state.json"),
-);
+/** One profile's update state, beside its pause flag in the profile's updater folder. */
+export const stateFileOf = (
+  profile: string,
+): Effect.Effect<string, RemoteInstallError, FileSystem.FileSystem> =>
+  Effect.map(updaterDirectoryOf(profile), (folder) =>
+    join(folder, UPDATER_FILES.state),
+  );
 
 export const EMPTY_STATE: UpdaterState = { nodes: {} };
 
@@ -337,6 +351,20 @@ export const withoutRequest = (
 export const withoutBusy = (state: UpdaterState, key: string): UpdaterState => {
   const { busy: _ended, ...rest } = state.nodes[key] ?? {};
   return { ...state, nodes: { ...state.nodes, [key]: rest } };
+};
+
+/**
+ * The state with `record` merged into the Node's, which names a release a
+ * rollback took out as `failed`: the reason an earlier check held a release
+ * for stops applying.
+ */
+export const withRolledBack = (
+  state: UpdaterState,
+  key: string,
+  record: NodeState,
+): UpdaterState => {
+  const { held: _explained, ...rest } = state.nodes[key] ?? {};
+  return { ...state, nodes: { ...state.nodes, [key]: { ...rest, ...record } } };
 };
 
 /** The state once the Node's crashes stop counting: its watch has ended. */

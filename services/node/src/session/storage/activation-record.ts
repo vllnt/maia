@@ -1,11 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  type McpServerSpec,
+  SESSION_EFFORT_LEVELS,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { activeServersNamed } from "../../mcp-servers/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import type { SessionEffort } from "./executor/index.js";
+import { readToolSelection } from "./tool-selection/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
@@ -27,6 +33,11 @@ export type SessionRuntimeActivation = {
   readonly access: "read" | "write";
   readonly commandId: string;
   readonly createdAt: string;
+  /**
+   * No turn has reached the runtime, so it holds no conversation to reopen:
+   * a resume opens a new one in its place.
+   */
+  readonly empty?: true;
   readonly executableVersion?: string;
   /** Present for vendor executor Sessions (runtime 'codex'). */
   readonly executor?: {
@@ -36,6 +47,8 @@ export type SessionRuntimeActivation = {
     /** The instruction of the Agent revision the Session started from. */
     readonly instruction?: string;
     readonly kind: string;
+    /** The selected MCP servers still active in the Node's registry, read at each launch. */
+    readonly mcpServers?: readonly McpServerSpec[];
     /** The model a gateway Session fixed at creation. */
     readonly model?: string;
   };
@@ -72,6 +85,7 @@ const activationRowSchema = Schema.Struct({
   coding: Schema.Literals([0, 1]),
   commandId: Schema.String,
   createdAt: Schema.String,
+  empty: Schema.Literals([0, 1]),
   executableVersion: Schema.NullOr(Schema.String),
   executorConnectionId: Schema.NullOr(Schema.String),
   executorEffort: Schema.NullOr(
@@ -235,6 +249,7 @@ const activationFromRow = (row: unknown): SessionRuntimeActivation => {
     access: value.coding === 1 ? "write" : "read",
     commandId: value.commandId,
     createdAt: value.createdAt,
+    ...(value.empty === 1 ? { empty: true } : {}),
     ...(value.executableVersion === null
       ? {}
       : { executableVersion: value.executableVersion }),
@@ -288,7 +303,11 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   repositories.git_common_inode AS gitCommonInode,
   EXISTS (SELECT 1 FROM session_worktrees
     WHERE session_worktrees.session_id = activation.session_id
-      AND session_worktrees.state = 'active') AS coding
+      AND session_worktrees.state = 'active') AS coding,
+  NOT EXISTS (SELECT 1 FROM session_turns
+    WHERE session_turns.session_id = activation.session_id
+      AND (session_turns.runtime_turn_id IS NOT NULL OR
+        session_turns.state NOT IN ('queued', 'failed'))) AS empty
   FROM session_runtime_activations AS activation
   JOIN sessions ON sessions.session_id = activation.session_id
   LEFT JOIN session_executor_bindings AS binding
@@ -334,6 +353,34 @@ const withAgentInstruction = (
       };
 };
 
+/**
+ * Adds the MCP servers the Session selected that the registry still holds
+ * active; this launch drops one removed since creation.
+ */
+const withMcpServers = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation => {
+  if (activation.executor === undefined) return activation;
+  const names = readToolSelection(database, activation.sessionId)?.mcpServers;
+  if (names === undefined || names.length === 0) return activation;
+  return {
+    ...activation,
+    executor: {
+      ...activation.executor,
+      mcpServers: activeServersNamed(database, names).map(
+        ({ name, transport }) => ({ name, transport }),
+      ),
+    },
+  };
+};
+
+const withExecutorInputs = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation =>
+  withMcpServers(database, withAgentInstruction(database, activation));
+
 export const readSessionActivation = (
   database: DatabaseSync,
   sessionId: string,
@@ -343,7 +390,25 @@ export const readSessionActivation = (
     .get(sessionId);
   return row === undefined
     ? undefined
-    : withAgentInstruction(database, activationFromRow(row));
+    : withExecutorInputs(database, activationFromRow(row));
+};
+
+/** A stop fences sends and launches even before the Session has an activation. */
+export const readSessionStopRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT CAST(COALESCE(stop_revision, 0) AS TEXT) AS stopRevision
+       FROM sessions WHERE session_id = ?`,
+    )
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(Schema.Struct({ stopRevision: Schema.String }))(
+        row,
+      ).stopRevision;
 };
 
 export const listSessionActivations = (
@@ -357,7 +422,7 @@ export const listSessionActivations = (
        ORDER BY activation.created_at LIMIT ?`,
     )
     .all(status, limit)
-    .map((row) => withAgentInstruction(database, activationFromRow(row)));
+    .map((row) => withExecutorInputs(database, activationFromRow(row)));
 
 /**
  * The value every write of an activation row gives `updated_at`: the record

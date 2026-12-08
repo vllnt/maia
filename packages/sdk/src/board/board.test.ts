@@ -275,6 +275,17 @@ void test("board SDK lists the tasks a Session or a Project holds and refuses an
     ),
     isInvalidResponse,
   );
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(listed, seen).listBoardTasks(
+      { inProjectId: "project_01" },
+      options,
+    ),
+    listed,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.list", parameters: { inProjectId: "project_01" } },
+  ]);
 });
 
 void test("board SDK pages a task's messages and refuses a page past the limit", async () => {

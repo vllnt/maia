@@ -145,13 +145,17 @@ const requestDigestFor = (value: unknown): string =>
 const storageFailure = (error: unknown, message: string): NodeRuntimeError =>
   asNodeRuntimeError(error, "storage_failed", message);
 
-/** Probes carry a command; Sessions also bind their Session and Workspace. */
+/** A command-scoped launch: a Codex probe or a Claude Code sign-in, bound to no Session. */
+const commandScoped = (kind: ProcessOwnerKind): boolean =>
+  kind === "claude-code-login" || kind === "codex-probe";
+
+/** Probes and sign-ins carry a command; Sessions also bind their Session and Workspace. */
 const vendorOwner = (
   integration: VendorIntegration,
   owner: ProcessResourceLaunchRequest["owner"],
 ): owner is ProcessResourceLaunchRequest["owner"] & VendorLaunchOwner => {
   if (vendorIntegrationForOwner(owner.kind) !== integration) return false;
-  if (owner.kind === "codex-probe") return owner.commandId !== undefined;
+  if (commandScoped(owner.kind)) return owner.commandId !== undefined;
   return (
     owner.commandId !== undefined &&
     owner.sessionId !== undefined &&
@@ -295,8 +299,9 @@ const issuePermitInput = (
       },
     }),
     scopeCommandId: input.owner.commandId,
-    scopeSessionId:
-      input.owner.kind === "codex-probe" ? undefined : input.owner.sessionId,
+    scopeSessionId: commandScoped(input.owner.kind)
+      ? undefined
+      : input.owner.sessionId,
   };
 };
 

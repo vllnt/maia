@@ -7,6 +7,7 @@ export {
 export {
   ensureConnectionConfigRoot,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "./application.js";
 export {
   type ConnectionRequest,
@@ -30,6 +31,10 @@ export {
   readGatewayAccess,
 } from "./gateway/index.js";
 export {
+  type HarnessInstallerService,
+  makeHarnessInstaller,
+} from "./install/index.js";
+export {
   findStoredConnection,
   listStoredExecutorConnections,
   readStoredConnection,
@@ -42,8 +47,10 @@ export {
   locateVendorCli,
   makeUpdateAvailability,
   makeVendorCliService,
+  parseClaudeStatus,
   type SystemIntegration,
   type UpdateAvailability,
+  vendorCliEnvironment,
   type VendorCliService,
 } from "./system/index.js";
 export {

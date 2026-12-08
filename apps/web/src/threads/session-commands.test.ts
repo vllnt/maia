@@ -12,10 +12,17 @@ import {
 import {
   archiveCurrent,
   archiveSession,
+  pinCurrent,
+  renameCurrent,
   renameSession,
   type SessionTarget,
+  settingsCurrent,
   stopSession,
+  unarchiveCurrent,
 } from "./session-commands";
+
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
 
 const TARGET: SessionTarget = { revision: "4", sessionId: "session_one" };
 
@@ -103,4 +110,94 @@ describe("Session commands", () => {
     expect(archive).toContain('"expectedRevision":"9"');
     expect(failure.text).toBe("The Session is still stopping.");
   });
+
+  it.each([
+    {
+      command: () =>
+        Effect.asVoid(renameCurrent("session_one", "Ship the fix")),
+      fields: { title: "Ship the fix" },
+      method: "session.rename",
+      name: "renames",
+    },
+    {
+      command: () => Effect.asVoid(pinCurrent("session_one", true)),
+      fields: { pinned: true },
+      method: "session.pin",
+      name: "pins",
+    },
+    {
+      command: () => Effect.asVoid(pinCurrent("session_one", false)),
+      fields: { pinned: false },
+      method: "session.pin",
+      name: "unpins",
+    },
+    {
+      command: () => Effect.asVoid(unarchiveCurrent("session_one")),
+      fields: {},
+      method: "session.unarchive",
+      name: "restores",
+    },
+    {
+      command: () =>
+        Effect.asVoid(
+          settingsCurrent("session_one", { effort: "high", model: "gpt-next" }),
+        ),
+      fields: { effort: "high", model: "gpt-next" },
+      method: "session.settings.set",
+      name: "sets the next turn's model and effort",
+    },
+    {
+      command: () =>
+        Effect.asVoid(settingsCurrent("session_one", { effort: "xhigh" })),
+      fields: { effort: "xhigh" },
+      method: "session.settings.set",
+      name: "sets the next turn's effort alone",
+    },
+    {
+      command: () =>
+        Effect.asVoid(
+          settingsCurrent("session_one", {
+            effort: defaultEffort,
+            model: "plain",
+          }),
+        ),
+      fields: { effort: defaultEffort, model: "plain" },
+      method: "session.settings.set",
+      name: "restores default effort with a model change",
+    },
+  ] as const)(
+    "$name at the revision the Node holds now and says why the Node refused",
+    async ({ command, fields, method }) => {
+      const page = fakePage((sent) =>
+        sent.body.includes("session.show")
+          ? succeeded(sent, {
+              method: "session.show",
+              session: sessionRecord("session_one", { revision: "9" }),
+            })
+          : failedWith(sent, {
+              code: "storage_conflict",
+              message: "The Session moved on.",
+            }),
+      );
+      const failure = await Effect.runPromise(
+        command().pipe(
+          Effect.flip,
+          Effect.provide(
+            Layer.succeed(Connection, makeConnection(page.platform)),
+          ),
+        ),
+      );
+      const write = page.sent[1]?.body ?? "{}";
+      const parsed = JSON.parse(write) as {
+        payload?: { method?: string; parameters?: object };
+      };
+      expect(parsed.payload?.method).toBe(method);
+      expect(parsed.payload?.parameters).toMatchObject({
+        expectedRevision: "9",
+        sessionId: "session_one",
+        ...fields,
+      });
+      expect(failure.text).toBe("The Session moved on.");
+    },
+  );
 });

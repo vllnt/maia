@@ -67,7 +67,7 @@ maia board tasks show task_01
 task_01  ready  revision=1  dev/api  Fix the login redirect.
 ```
 
-`list` prints a table with `TASK`, `STATE`, `REVISION`, `PATH`, `CLAIMANT` and `TITLE`, 20 tasks a page unless `--limit` says otherwise. `show` prints the task line, the claimant and `lease until:` while it is claimed, the `result:` or `reason:` once it is settled, `replies:`, then a page of its thread.
+`list` prints a table with `TASK`, `STATE`, `REVISION`, `PATH`, `CLAIMANT` and `TITLE`, 20 tasks a page unless `--limit` says otherwise. `--workspace` lists one Workspace's tasks, `--session` the tasks a Session holds, `--project` the tasks any Session of a Project holds, and `--in-project` every task on the boards of a Project's Workspaces, held or not. Given together, they intersect. `show` prints the task line, the claimant and `lease until:` while it is claimed, the `result:` or `reason:` once it is settled, `replies:`, then a page of its thread.
 
 ## Claim a task on a lease
 
@@ -249,4 +249,4 @@ The reason is the error code. When a next command helps, the line names it, fill
 
 A usage error, such as a missing `--claim-token-stdin`, exits 64 and sends no request. Exit 69 means the Node is unavailable.
 
-These commands do not make `blocked` tasks. Holds for a person and a worker pool are [planned](https://github.com/vllnt/maia/blob/main/ROADMAP.md).
+These commands do not make `blocked` tasks. Holds for a person and a worker pool are planned.

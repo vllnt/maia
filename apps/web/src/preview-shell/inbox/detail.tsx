@@ -2,14 +2,16 @@
 
 import { cn } from "@vllnt/ui";
 
-import { useArchiveSession } from "../attention";
-import { usePreviewStore } from "../frame";
+import { useArchiveSession, useInboxActions } from "../attention";
+import { usePreviewStore, useShellNow } from "../frame";
 import { ShellLink as Link } from "../navigation";
-import { CliOnly } from "../node-flow";
 import { type Principal, PrincipalAvatar } from "../people";
 import { RequestPeekCard } from "../requests";
+import { SecretAnswer } from "../secrets";
 
 import type { InboxItem } from "./model";
+import { MustRead } from "./must-read";
+import { snoozeUntilOf } from "./triage";
 import { crumbsOf, targetOf } from "./where";
 
 const META =
@@ -56,50 +58,126 @@ export const Crumbs = ({
   );
 };
 
-/** Settling an item in the Node's Inbox: the CLI's, until the browser may call it. */
-const SETTLE_CLI =
-  "maia inbox settle <inbox-id> --expected-revision <revision>";
+/**
+ * Done or Snooze on an item, where the item names the Node's own (`node`),
+ * or Archive on the Session the item names.
+ */
+export type Change = (
+  item: InboxItem,
+  change: "archive" | "done" | "snooze",
+) => void;
+
+/** Whether the person can archive the Session behind an item from the Inbox. */
+export const useCanArchive = () => {
+  const archive = useArchiveSession();
+  return (item: InboxItem) =>
+    archive !== undefined && item.place.sessionId !== undefined;
+};
 
 /**
- * Archives the Session behind a failed item (`session.archive`, with Undo):
- * the Node's answer settles it, and a refusal puts the item back.
+ * Done and Snooze on the Node's item behind an Inbox item, and Archive on its
+ * Session (`session.archive`), each with Undo: the item leaves at once, and a
+ * refusal puts it back. An item without the Node's item or a Session keeps
+ * its own answer.
  */
-const ArchiveFailed = ({ item }: { readonly item: InboxItem }) => {
+export const useChange = (): Change => {
+  const actions = useInboxActions();
   const archive = useArchiveSession();
-  const sessionId = item.place.sessionId;
-  if (archive === undefined || sessionId === undefined) return null;
-  const handleArchive = () => {
-    archive({ id: sessionId, title: item.actorId });
+  const now = useShellNow();
+  return (item, change) => {
+    if (change === "archive") {
+      const { sessionId } = item.place;
+      if (archive !== undefined && sessionId !== undefined)
+        archive({ id: sessionId, title: item.actorId });
+      return;
+    }
+    if (actions === undefined || item.node === undefined) return;
+    const held = { ...item.node, title: item.actorId };
+    if (change === "done") actions.settle(held);
+    else actions.snooze(held, snoozeUntilOf(now));
   };
+};
+
+/** Archive (E) on the Session behind an item, with Undo. */
+const ArchiveSession = ({ item }: { readonly item: InboxItem }) => {
+  const change = useChange();
+  if (!useCanArchive()(item)) return null;
   return (
-    <button className={BUTTON} onClick={handleArchive} type="button">
+    <button
+      aria-keyshortcuts="E"
+      className={BUTTON}
+      onClick={() => {
+        change(item, "archive");
+      }}
+      title="Archive the Session (E)"
+      type="button"
+    >
       Archive Session
     </button>
   );
 };
 
+/** Done (D) and Snooze until tomorrow 9:00 (H) for an item the Node holds; none for a Session that waits on an answer. A person marks a text to read as read. */
+const DoneAndSnooze = ({ item }: { readonly item: InboxItem }) => {
+  const change = useChange();
+  if (item.node === undefined) return null;
+  return (
+    <>
+      <button
+        aria-keyshortcuts="D"
+        className={PRIMARY}
+        onClick={() => {
+          change(item, "done");
+        }}
+        title={item.kind === "read" ? "Mark read (D)" : "Mark done (D)"}
+        type="button"
+      >
+        {item.kind === "read" ? "Mark read" : "Done"}
+      </button>
+      <button
+        aria-keyshortcuts="H"
+        className={BUTTON}
+        onClick={() => {
+          change(item, "snooze");
+        }}
+        title="Snooze until tomorrow 9:00 (H)"
+        type="button"
+      >
+        Snooze
+      </button>
+    </>
+  );
+};
+
 /**
  * What the person can do from the Inbox: answer the request the Session
- * waits on (`approval.respond`, through the request book), archive a failed
- * Session, or open it. Settling or snoozing the item itself needs
- * `inbox.settle` and `inbox.snooze`, which the browser cannot call yet.
+ * waits on (`approval.respond`, through the request book), set the secret
+ * it asked for, mark the Node's item done or snooze it, archive the
+ * Session, or open it.
  */
 const Actions = ({ item }: { readonly item: InboxItem }) => (
   <div className="flex flex-col gap-y-3">
     {item.wait === undefined ? null : <RequestPeekCard wait={item.wait} />}
+    {item.secretName === undefined ? null : (
+      <SecretAnswer name={item.secretName} />
+    )}
     <div className="flex flex-wrap gap-2">
-      <Link
-        className={cn(item.wait === undefined ? PRIMARY : BUTTON, "w-fit")}
-        href={targetOf(item.place)}
-      >
-        Open the Session
-      </Link>
-      {item.kind === "failure" ? <ArchiveFailed item={item} /> : null}
+      <DoneAndSnooze item={item} />
+      {item.place.sessionId === undefined ? null : (
+        <Link
+          className={cn(
+            item.wait === undefined && item.node === undefined
+              ? PRIMARY
+              : BUTTON,
+            "w-fit",
+          )}
+          href={targetOf(item.place)}
+        >
+          Open the Session
+        </Link>
+      )}
+      <ArchiveSession item={item} />
     </div>
-    <CliOnly
-      command={SETTLE_CLI}
-      missing="Marking an item done or snoozing it is not in the browser yet."
-    />
   </div>
 );
 
@@ -135,6 +213,9 @@ export const InboxDetail = ({
         {item.detail}
       </blockquote>
     )}
+    {item.kind === "read" && item.node !== undefined ? (
+      <MustRead itemId={item.node.id} />
+    ) : null}
     {item.nodeWords === undefined ? null : (
       <details className={META}>
         <summary className="cursor-pointer select-none">

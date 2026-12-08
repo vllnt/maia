@@ -44,6 +44,18 @@ describe("the Session record", () => {
     expect(markup).toContain(">working</dd>");
   });
 
+  it("names a recovery in place of the starting status the Node reports for it", () => {
+    const recovering = { state: "recovering", status: "starting" } as const;
+    expect(record(recovering)).toContain(">recovering</dd>");
+    expect(
+      record({
+        ...recovering,
+        recovery: { code: "recovery_exhausted", message: "Gave up." },
+      }),
+    ).toContain(">recovery stopped</dd>");
+    expect(record({ status: "starting" })).toContain(">starting</dd>");
+  });
+
   it("shows the harness, model and effort only when the record carries them", () => {
     const bare = record({});
     ["Harness", "Model", "Effort", "Branch", "Worktree"].forEach((label) => {

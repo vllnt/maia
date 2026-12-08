@@ -2,7 +2,11 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, type Semaphore } from "effect";
 
-import { adoptSession, managerSessionTitle } from "../../session/index.js";
+import {
+  adoptSession,
+  managerSessionTitle,
+  requireWorkAdmission,
+} from "../../session/index.js";
 import {
   findPersistedCommand,
   wrapStoreRead,
@@ -24,6 +28,7 @@ import {
   readKnowledge,
   readNativeIdentity,
   readTarget,
+  readTurnKeys,
   readWorkspacesAt,
 } from "./reads.js";
 
@@ -95,10 +100,16 @@ export const makeDiscoveryDatabaseOperations = (
   semaphore: Semaphore.Semaphore,
 ): DiscoveryDatabaseOperations => ({
   ...makeReads(database),
+  requireAdoptionAdmission: (subject) =>
+    wrapStoreRead(() => {
+      requireWorkAdmission(database, subject);
+    }),
   ...makeClaimDatabaseOperations(database, semaphore),
   confirmAdoption: confirmAdoption(database, semaphore),
   readAdoptionWorkspacesAt: (checkoutPath) =>
     wrapStoreRead(() => readWorkspacesAt(database, checkoutPath)),
+  readSessionTurnKeys: (sessionId) =>
+    wrapStoreRead(() => readTurnKeys(database, sessionId)),
   reissueDiscoveryPreview: (input) =>
     wrapStoreWrite(semaphore, Effect.void, (now) => {
       reissuePreview(database, input, now);

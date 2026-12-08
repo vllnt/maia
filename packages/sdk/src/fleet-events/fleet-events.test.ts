@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 import {
   EVENT_KIND_REGISTRY,
@@ -454,4 +456,87 @@ void test("the fleet stream carries every public kind of its sources: a new one 
       exposure === "public" && FLEET_SOURCES.has(source),
   ).map(({ kind }) => kind);
   assert.deepEqual([...FLEET_EVENT_KINDS].sort(), publicKinds.sort());
+});
+
+const isCollector = (value: unknown): value is () => void =>
+  typeof value === "function";
+
+/** `gc` from a new context, built once: the flag exposes it to contexts made after the flag. */
+const collector = (): (() => void) => {
+  setFlagsFromString("--expose-gc");
+  const collect: unknown = runInNewContext("gc");
+  assert.ok(isCollector(collect), "gc is exposed to a new context");
+  return collect;
+};
+
+const SETTLED_BYTES = 8 * 1024;
+const MAX_COLLECTIONS = 10;
+
+/** Heap in use once a further full collection frees under 8 KiB: one collection can leave a replaced table behind. */
+const settledHeap = (collect: () => void): number => {
+  const collectUntilSettled = (previous: number, rounds: number): number => {
+    collect();
+    const heap = process.memoryUsage().heapUsed;
+    return rounds === 1 || Math.abs(previous - heap) < SETTLED_BYTES
+      ? heap
+      : collectUntilSettled(heap, rounds - 1);
+  };
+  return collectUntilSettled(Number.POSITIVE_INFINITY, MAX_COLLECTIONS);
+};
+
+/** The middle sample of an odd count. */
+const median = (samples: readonly number[]): number =>
+  samples.toSorted((a, b) => a - b)[Math.floor(samples.length / 2)] ?? 0;
+
+const kib = (bytes: number): string => String(Math.round(bytes / 1024));
+
+/** A relay that refuses every subscription. */
+const refusing: FleetNode["relay"] = () => Promise.reject(new Error("refused"));
+
+const BATCH_TRIES = 1000;
+const BATCHES = 5;
+/** Settled batches grow under 64 KiB; the leak below kept 1.3 MB in every batch. */
+const BATCH_BUDGET = 256 * 1024;
+
+/**
+ * Before the fix each try nested one more stream and kept it: 1,000 tries kept about 1.3 MB.
+ * One-time growth (a hash table doubling, compiled code) adds up to 0.9 MB to
+ * whichever batch it falls in, so the verdict is the median batch: a leak grows
+ * every batch, a one-time step grows one.
+ */
+void test("asking an unreachable Node again keeps no memory per try: a fleet view open all day holds the same heap", async () => {
+  const collect = collector();
+  const tries = (count: number) =>
+    Effect.forEach(
+      Array.from({ length: count }),
+      () => Effect.andThen(settle, TestClock.adjust("2 seconds")),
+      { discard: true },
+    );
+  const batch = Effect.gen(function* () {
+    const before = settledHeap(collect);
+    yield* tries(BATCH_TRIES);
+    return settledHeap(collect) - before;
+  });
+  const growths = await Effect.runPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkChild(
+        Stream.runDrain(
+          watchFleetEventsStream([{ node: "node-a", relay: refusing }], {
+            nextId: () => Effect.succeed("request_1"),
+          }),
+        ),
+      );
+      yield* tries(BATCH_TRIES);
+      const measured = yield* Effect.forEach(
+        Array.from({ length: BATCHES }),
+        () => batch,
+      );
+      yield* Fiber.interrupt(fiber);
+      return measured;
+    }).pipe(Effect.provide(TestClock.layer())),
+  );
+  assert.ok(
+    median(growths) < BATCH_BUDGET,
+    `1,000 tries kept a median of ${kib(median(growths))} KiB (batches: ${growths.map(kib).join(", ")} KiB)`,
+  );
 });

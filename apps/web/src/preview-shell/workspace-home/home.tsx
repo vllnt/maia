@@ -6,14 +6,19 @@ import {
   conversationDataOf,
   pathOf,
   type PreviewStore,
-  replaceUrl,
   sessionRouteOf,
   usePreviewStore,
   useShellFailure,
   useShellStatus,
 } from "../frame";
 import { ErrorPanel } from "../frame-pages";
-import { useAddress, useNavigate, useSearchParameter } from "../navigation";
+import {
+  useAddress,
+  useNavigate,
+  useReplace,
+  useSearchParameter,
+} from "../navigation";
+import { PageNode } from "../node-switch";
 
 import { FilterBar, projectChoicesOf } from "./filter-bar";
 import {
@@ -56,12 +61,18 @@ const useFilters = () => {
     [FILTER_PARAMETERS.status, useSearchParameter(FILTER_PARAMETERS.status)],
   ]);
   const [path = "", query = ""] = useAddress().split("?");
+  const replace = useReplace();
   return {
     filters: filtersOf((name) => values.get(name)),
     handleFilters: (next: HomeFilters) => {
-      replaceUrl(`${path}${queryOf(next, query)}`);
+      replace(`${path}${queryOf(next, query)}`);
     },
   };
+};
+
+/** A Retry's resume needs no word of its own: the Session it opens shows where the resume left it. */
+const leaveOutcome = () => {
+  // The opened Session's state says it.
 };
 
 /** Each listed Session's address from Home, by id. */
@@ -82,12 +93,14 @@ const hrefsOf = (
   );
 
 /**
- * What Home does: open a Session, open a failed one with a retry message
- * in its composer for the person to send, and start a New Session in the
- * one Project the filters keep, else ask which Project.
+ * What Home does: open a Session; on a failed one, start it again when its
+ * runtime failed (`session.resume`; a Session whose turn failed stays as
+ * the Node holds it) and open it with a retry message in its composer for
+ * the person to send; and start a New Session in the one Project the
+ * filters keep, else ask which Project.
  */
 const useHomeActions = (
-  { data, drafts, openLauncher }: PreviewStore,
+  { control, data, drafts, openLauncher }: PreviewStore,
   {
     filters,
     hrefs,
@@ -116,9 +129,18 @@ const useHomeActions = (
         kind: "session",
         sessionId: id,
       })?.key;
+      const { draft } = retryPlanOf(row);
       // A draft the person already wrote stays theirs.
-      if (key !== undefined && drafts.read(key).trim() === "")
-        drafts.write(key, retryPlanOf(row).draft);
+      if (
+        draft !== undefined &&
+        key !== undefined &&
+        drafts.read(key).trim() === ""
+      )
+        drafts.write(key, draft);
+      control?.retry(
+        { kind: "loose-session", sessionId: id, workspaceId },
+        leaveOutcome,
+      );
       handleOpen(id);
     },
     navigate,
@@ -171,6 +193,7 @@ const HomeHeader = ({
         total={total}
       />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <PageNode />
         <FilterBar
           filters={filters}
           onChange={handleFilters}

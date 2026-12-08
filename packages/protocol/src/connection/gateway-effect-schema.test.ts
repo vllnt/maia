@@ -16,6 +16,10 @@ import {
   connectionModelIdSchema as modelId,
   connectionModelsListParametersSchema as modelsList,
   connectionModelsListResultSchema as modelsListResult,
+  isConnectionName,
+  isEndpointBaseUrl,
+  isGatewayKeyEnvironment,
+  isLoopbackGatewayBaseUrl,
   MAX_CONNECTION_MODELS,
 } from "./contract.js";
 
@@ -105,6 +109,78 @@ describe("gateway base URLs", () => {
     ].forEach((baseUrl) => {
       expect(acceptsBaseUrl(baseUrl)).toBe(false);
     });
+  });
+});
+
+describe("endpoint base URLs", () => {
+  it("shares the gateway rule and accepts a trailing /v1 the gateway refuses", () => {
+    [
+      "https://proxy.example.test:8317/v1",
+      "https://openrouter.ai/api/v1",
+      "http://127.0.0.1:8317/v1",
+    ].forEach((baseUrl) => {
+      expect([isEndpointBaseUrl(baseUrl), acceptsBaseUrl(baseUrl)]).toEqual([
+        true,
+        false,
+      ]);
+    });
+    expect(isEndpointBaseUrl("https://proxy.example.test")).toBe(true);
+  });
+
+  it("refuses everything else the gateway refuses", () => {
+    [
+      "http://proxy.example.test",
+      "https://user:secret@proxy.example.test",
+      "https://proxy.example.test/?key=secret",
+      "https://proxy.example.test/#fragment",
+      "https://proxy.example.test/v1/",
+      "https://proxy.example.test\u0000",
+      `https://proxy.example.test/${"a".repeat(2048)}`,
+    ].forEach((baseUrl) => {
+      expect(isEndpointBaseUrl(baseUrl)).toBe(false);
+    });
+  });
+});
+
+describe("what a paired client may name (D-356)", () => {
+  it("accepts a gateway on the Node's loopback alone, over http or https", () => {
+    [
+      "http://127.0.0.1:8080",
+      "https://127.0.0.1:8443/openai",
+      "http://localhost:8080",
+      "http://[::1]:8080",
+    ].forEach((baseUrl) => {
+      expect(isLoopbackGatewayBaseUrl(baseUrl), baseUrl).toBe(true);
+    });
+    [
+      "https://gateway.example.com",
+      "https://127.0.0.1.example.com",
+      "https://localhost.example.com",
+      "http://127.0.0.1:8080/v1",
+      "http://192.0.2.1:8080",
+      "not a url",
+    ].forEach((baseUrl) => {
+      expect(isLoopbackGatewayBaseUrl(baseUrl), baseUrl).toBe(false);
+    });
+  });
+
+  it("checks a Connection name and a key variable as the request schema does", () => {
+    expect(["gateway-1", "a"].map(isConnectionName)).toEqual([true, true]);
+    expect(
+      ["Gateway", "1gw", "", "a".repeat(64)].map(isConnectionName),
+    ).toEqual([false, false, false, false]);
+    expect(
+      ["MAIA_GATEWAY_API_KEY", "MAIA_GATEWAY_API_KEY_TEAM_B"].map(
+        isGatewayKeyEnvironment,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      [
+        "PATH",
+        "MAIA_GATEWAY_API_KEY_team",
+        `MAIA_GATEWAY_API_KEY_${"A".repeat(44)}`,
+      ].map(isGatewayKeyEnvironment),
+    ).toEqual([false, false, false]);
   });
 });
 
@@ -231,6 +307,29 @@ describe("gateway results", () => {
       truncated: false,
     } as const;
     expect(modelsListResult.parse(listed)).toEqual(listed);
+    const withEfforts = {
+      ...listed,
+      format: "executor",
+      models: [
+        {
+          defaultEffort: "medium",
+          displayName: "GPT-5.5",
+          efforts: ["low", "medium", "high"],
+          id: "gpt-5.5",
+        },
+      ],
+    } as const;
+    expect(modelsListResult.parse(withEfforts)).toEqual(withEfforts);
+    expect(
+      modelsListResult.parse({ ...listed, models: [{ efforts: [], id: "m" }] })
+        .models,
+    ).toEqual([{ efforts: [], id: "m" }]);
+    // A vendor account's list comes from its CLI or from Maia's short list.
+    expect(
+      ["declared", "executor"].map(
+        (format) => modelsListResult.safeParse({ ...listed, format }).success,
+      ),
+    ).toEqual([true, true]);
     [
       { ...listed, models: [listed.models[0], listed.models[0]] },
       { ...listed, models: [{ id: "bad model" }] },
@@ -238,6 +337,16 @@ describe("gateway results", () => {
       { ...listed, models: [{ displayName: "x\u202Ey", id: "m" }] },
       { ...listed, models: [{ displayName: "x\u2028y", id: "m" }] },
       { ...listed, format: "gemini" },
+      { ...listed, models: [{ defaultEffort: "low", efforts: [], id: "m" }] },
+      { ...listed, models: [{ efforts: ["low", "low"], id: "m" }] },
+      { ...listed, models: [{ efforts: ["Turbo mode"], id: "m" }] },
+      { ...listed, models: [{ efforts: ["x".repeat(33)], id: "m" }] },
+      { ...listed, models: [{ defaultEffort: "high", id: "m" }] },
+      {
+        ...listed,
+        models: [{ defaultEffort: "high", efforts: ["low"], id: "m" }],
+      },
+      { ...listed, models: [{ id: "m", speed: "fast" }] },
       { ...listed, omitted: -1 },
       {
         ...listed,

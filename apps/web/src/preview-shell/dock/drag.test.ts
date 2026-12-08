@@ -6,7 +6,9 @@ import {
   isFocusTerminalKey,
   MORE_BUTTON_PX,
   overflowOf,
+  stripFitOf,
   TAB_GAP_PX,
+  tabIconWidthOf,
   tabKeyOf,
   tabWidthOf,
 } from "./drag";
@@ -159,6 +161,37 @@ describe("overflowOf", () => {
     expect(overflowOf(widths, 40, 2)).toEqual({
       hidden: [0, 1, 3],
       shown: [2],
+    });
+  });
+});
+
+describe("stripFitOf", () => {
+  const widths = {
+    compact: [100, tabIconWidthOf(false), tabIconWidthOf(false)],
+    full: [100, 100, 100],
+  };
+
+  it("keeps every label while every tab fits", () => {
+    expect(stripFitOf(widths, fit(3), 0)).toEqual({
+      compact: false,
+      hidden: [],
+      shown: [0, 1, 2],
+    });
+  });
+
+  it("shows the inactive tabs as icons before it hides any", () => {
+    expect(stripFitOf(widths, fit(2), 0)).toEqual({
+      compact: true,
+      hidden: [],
+      shown: [0, 1, 2],
+    });
+  });
+
+  it("moves to the more menu what does not fit as an icon", () => {
+    expect(stripFitOf(widths, 100 + TAB_GAP_PX + MORE_BUTTON_PX, 0)).toEqual({
+      compact: true,
+      hidden: [1, 2],
+      shown: [0],
     });
   });
 });

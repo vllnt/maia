@@ -3,6 +3,18 @@ import { describe, expect, it } from "vitest";
 import { MAIA_PROTOCOL_VERSION } from "../envelope/index.js";
 
 import {
+  nodeApiHttpRequestSchema,
+  nodeApiHttpResponseSchema,
+} from "./contract.js";
+import {
+  nodeApiConnectionDescriptorSchema,
+  nodeApiEndpointSchema,
+  nodeApiLoopbackEndpointSchema,
+  nodeApiReadyRecordSchema,
+} from "./endpoint.js";
+import {
+  LOCAL_NODE_CONTROL_REQUEST_METHODS,
+  LOCAL_NODE_REQUEST_METHODS,
   MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
   MAX_NODE_API_OBSERVATION_SCOPES,
   NODE_API_CONNECTION_DESCRIPTOR_VERSION,
@@ -13,20 +25,12 @@ import {
   NODE_API_SCHEMA_VERSION,
   NODE_API_SIGNED_CURSOR_BINDINGS,
   NODE_API_STREAM_OPERATION_IDS,
-  nodeApiConnectionDescriptorSchema,
-  nodeApiEndpointSchema,
-  nodeApiHttpRequestSchema,
-  nodeApiHttpResponseSchema,
-  nodeApiLoopbackEndpointSchema,
+  nodeApiOperationExposure,
+} from "./node-api/index.js";
+import {
   nodeApiObservationFrameSchema,
   nodeApiObservationSubscribeSchema,
-  nodeApiOperationExposure,
-  nodeApiReadyRecordSchema,
-} from "./contract.js";
-import {
-  LOCAL_NODE_CONTROL_REQUEST_METHODS,
-  LOCAL_NODE_REQUEST_METHODS,
-} from "./node-api/index.js";
+} from "./observation.js";
 
 const token = "a".repeat(43);
 const cursor = `scur_${"b".repeat(43)}`;

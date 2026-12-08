@@ -1,9 +1,10 @@
 //! The profile Desktop serves: the shared `MAIA_PROFILE` setting, read the way
-//! the CLI reads it. The Desktop-only `MAIA_DESKTOP_PROFILE` it replaced never
+//! the CLI reads it, else the release channel's profile (`default` on Stable). The Desktop-only `MAIA_DESKTOP_PROFILE` it replaced never
 //! selects a profile; while it is still set, Desktop says so once at launch.
 
 use std::ffi::OsString;
 
+#[cfg(test)]
 pub(crate) const DEFAULT_PROFILE: &str = "default";
 const MAX_PROFILE_BYTES: usize = 64;
 
@@ -33,13 +34,17 @@ pub(crate) struct ProfileChoice {
     pub(crate) warning: Option<&'static str>,
 }
 
-/// `MAIA_PROFILE` selects the profile: unset or empty is the default profile, as
-/// in the CLI, and an invalid or non-Unicode value selects none. The removed
+/// `MAIA_PROFILE` selects the profile: unset or empty is `fallback` (the
+/// channel's profile; on Stable the default profile, as in the CLI), and an
+/// invalid or non-Unicode value selects none. The removed
 /// `MAIA_DESKTOP_PROFILE` only adds the warning.
-pub(crate) fn choose_profile(variable: impl Fn(&str) -> Option<OsString>) -> ProfileChoice {
+pub(crate) fn choose_profile(
+    variable: impl Fn(&str) -> Option<OsString>,
+    fallback: &str,
+) -> ProfileChoice {
     let name = match variable(SHARED_VARIABLE).map(OsString::into_string) {
-        None => Some(DEFAULT_PROFILE.to_owned()),
-        Some(Ok(value)) if value.is_empty() => Some(DEFAULT_PROFILE.to_owned()),
+        None => Some(fallback.to_owned()),
+        Some(Ok(value)) if value.is_empty() => Some(fallback.to_owned()),
         Some(Ok(value)) => valid_profile_name(&value).then_some(value),
         Some(Err(_)) => None,
     };
@@ -54,12 +59,15 @@ mod tests {
     use super::*;
 
     fn choose(environment: &[(&str, &str)]) -> ProfileChoice {
-        choose_profile(|name| {
-            environment
-                .iter()
-                .find(|(key, _)| *key == name)
-                .map(|(_, value)| OsString::from(value))
-        })
+        choose_profile(
+            |name| {
+                environment
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| OsString::from(value))
+            },
+            DEFAULT_PROFILE,
+        )
     }
 
     /// The table the CLI's `MAIA_PROFILE` contract test in
@@ -100,7 +108,11 @@ mod tests {
     fn a_setting_that_is_not_unicode_selects_no_profile() {
         use std::os::unix::ffi::OsStringExt;
 
-        let choice = choose_profile(|_| Some(OsString::from_vec(vec![b'w', 0xff]))).name;
+        let choice = choose_profile(
+            |_| Some(OsString::from_vec(vec![b'w', 0xff])),
+            DEFAULT_PROFILE,
+        )
+        .name;
         assert_eq!(choice, None);
     }
 
@@ -123,6 +135,29 @@ mod tests {
     fn the_removed_variable_never_selects_a_profile() {
         let choice = choose(&[(REMOVED_VARIABLE, "legacy")]);
         assert_eq!(choice.name.as_deref(), Some(DEFAULT_PROFILE));
+    }
+
+    #[test]
+    fn an_unset_setting_selects_the_channel_profile_and_a_set_one_wins() {
+        let environment = |value: Option<&'static str>| {
+            move |name: &str| (name == SHARED_VARIABLE).then_some(value?.into())
+        };
+        assert_eq!(
+            choose_profile(environment(None), "nightly").name.as_deref(),
+            Some("nightly")
+        );
+        assert_eq!(
+            choose_profile(environment(Some("")), "nightly")
+                .name
+                .as_deref(),
+            Some("nightly")
+        );
+        assert_eq!(
+            choose_profile(environment(Some("work")), "nightly")
+                .name
+                .as_deref(),
+            Some("work")
+        );
     }
 
     #[test]

@@ -25,7 +25,9 @@ const runWithAttachments = (
   readAttachments: AttachmentReader,
   finishOn: string,
   extra: {
+    readonly isCommandLine?: (text: string) => boolean;
     readonly queued?: readonly (typeof turn)[];
+    readonly readSettings?: ExecutorSessionActivationInput["turns"]["readSettings"];
     readonly turnContext?: readonly TurnContextSource[];
   } = {},
 ): Promise<{
@@ -53,10 +55,19 @@ const runWithAttachments = (
         const base = activation(state, finishOn, extra.queued);
         yield* runtime.activateSession({
           ...base,
+          ...(extra.isCommandLine === undefined
+            ? {}
+            : { isCommandLine: extra.isCommandLine }),
           ...(extra.turnContext === undefined
             ? {}
             : { turnContext: extra.turnContext }),
-          turns: { ...base.turns, readAttachments },
+          turns: {
+            ...base.turns,
+            readAttachments,
+            ...(extra.readSettings === undefined
+              ? {}
+              : { readSettings: extra.readSettings }),
+          },
         });
         yield* Deferred.await(state.done).pipe(Effect.timeout("2 seconds"));
         return { callbacks: state.callbacks, prompts };
@@ -64,7 +75,42 @@ const runWithAttachments = (
     ),
   );
 
+/** The test's one declared command: `/goal`. */
+const isGoalLine = (text: string) => text.startsWith("/goal");
+
 describe("shared Session conversation scheduler", () => {
+  describe("model and effort", () => {
+    it("hands each turn the model and effort the Session holds as it dispatches", async () => {
+      const second = { ...turn, id: "turn_second" };
+      const held = [
+        { effort: "high", model: "model-a" },
+        { effort: "low", model: "model-b" },
+      ] as const;
+      let reads = 0;
+      const { prompts } = await runWithAttachments(
+        () => Effect.succeed([]),
+        "turn.started:executor.turn_second",
+        {
+          queued: [turn, second],
+          readSettings: Effect.sync(() => held[reads++]),
+        },
+      );
+      expect(prompts).toMatchObject([
+        { settings: held[0], turnId: turn.id },
+        { settings: held[1], turnId: second.id },
+      ]);
+    });
+
+    it("sends no settings field when the Session holds none", async () => {
+      const { prompts } = await runWithAttachments(
+        () => Effect.succeed([]),
+        "turn.completed",
+        { readSettings: Effect.undefined },
+      );
+      expect(prompts[0]).not.toHaveProperty("settings");
+    });
+  });
+
   describe("attachments", () => {
     const stored = {
       content: new Uint8Array(Buffer.from("89504e47", "hex")),
@@ -114,6 +160,25 @@ describe("shared Session conversation scheduler", () => {
           requestId: "executor.turn_executor",
           turnId: "turn_executor",
         },
+      ]);
+    });
+
+    it("sends a declared command line alone, and an undeclared /word after the due block", async () => {
+      const source: TurnContextSource = {
+        name: "goal",
+        read: () => Effect.succeed({ block: "[Goal]", revision: "2" }),
+      };
+      const sent = (text: string) =>
+        runWithAttachments(() => Effect.succeed([]), "turn.completed", {
+          isCommandLine: isGoalLine,
+          queued: [{ ...turn, input: { text, type: "text" } }],
+          turnContext: [source],
+        }).then(({ prompts }) => prompts);
+      expect(await sent("/goal clear")).toMatchObject([
+        { message: "/goal clear" },
+      ]);
+      expect(await sent("/plan the release")).toMatchObject([
+        { message: "[Goal]\n\n/plan the release" },
       ]);
     });
 

@@ -1,15 +1,23 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { runInBrowser, useStoredText, writeKey } from "../../browser-store";
 import { usePlacementRefusal } from "../chat-tools";
+import { useShellSource } from "../frame";
 
 import type { Answer } from "./answer";
+import {
+  type ConversationAttachments,
+  type HeldFile,
+  useAttachments,
+} from "./attachments";
+import { type ConversationControl, useControl } from "./control";
 import type { DraftStore } from "./drafts";
 import { Header } from "./header";
 import {
   type ConversationRef,
+  conversationSessionOf,
   type ConversationSubject,
   subjectOf,
 } from "./lookup";
@@ -19,11 +27,13 @@ import {
   isSending,
   type Outgoing as Bubble,
   outgoingOf,
+  pendingOf,
   restoresDraft,
   type SendMode,
   type SendOptions,
   type SendOutcome,
   settledOf,
+  unshadowed,
   withOutbox,
   type WriteOutcome,
 } from "./outbox";
@@ -31,6 +41,8 @@ import {
   choiceOf,
   choose,
   decodeChoice,
+  DEFAULT_MODEL,
+  MODEL_DEFAULT_EFFORT,
   phaseOf,
   type PickerChange,
   type PickerChoice,
@@ -42,6 +54,7 @@ import {
   startsOf,
   worktreeProblem,
 } from "./picker";
+import { type ConversationQueue, useQueue } from "./queue";
 import {
   type Latches,
   NO_LATCHES,
@@ -52,47 +65,43 @@ import {
 } from "./turn-latch";
 import { ConversationView, type ConversationViewProps } from "./view";
 
-import type {
-  ConversationMessage,
-  PreviewData,
-  QueuedMessage,
-  TurnState,
-} from "..";
+import type { ConversationMessage, PreviewData, TurnState } from "..";
 
 type Passthrough = Omit<
   ConversationViewProps,
+  | "attach"
   | "choice"
+  | "control"
   | "draft"
   | "mentions"
   | "onAnswer"
   | "onChoose"
+  | "onCommandSent"
   | "onDraftChange"
-  | "onRemoveQueued"
   | "onRetry"
   | "onSend"
   | "onStop"
   | "onToggleMode"
   | "pickerOptions"
   | "presence"
+  | "queueActions"
   | "queued"
   | "refusal"
+  | "savingSettings"
   | "sending"
   | "sendMode"
+  | "stopping"
   | "subject"
 >;
 
-/** Removes a queued message; `onOutcome` hears whether the Node removed it. */
-type CancelQueued = (
-  queued: QueuedMessage,
-  onOutcome: (outcome: WriteOutcome) => void,
-) => void;
-
 export type ConversationProps = Passthrough & {
+  /** What the Session takes and a reader for picked files; absent leaves the "+" off. */
+  readonly attachments?: ConversationAttachments;
+  /** Reads, pauses and resumes the Session; absent shows no state bar. */
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   /** Keeps unsent text per conversation beyond this component's life; absent keeps it while mounted. */
   readonly drafts?: DraftStore;
-  /** Removes a message waiting behind the running turn; absent shows the queue without Remove. */
-  readonly onCancelQueued?: CancelQueued;
   /** Called with the new selection after the person changes the executor, model or effort. */
   readonly onPickerChange?: (choice: PickerChoice) => void;
   /**
@@ -104,18 +113,25 @@ export type ConversationProps = Passthrough & {
    */
   readonly onSend?: (text: string, options?: SendOptions) => void;
   /** Stops the running turn; `onOutcome` hears whether the Node stopped it. Absent shows no Stop. */
-  readonly onStop?: (onOutcome: (outcome: WriteOutcome) => void) => void;
+  readonly onStop?: (
+    turnId: string,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+  /** Sends now, edits or removes a message waiting behind the running turn; absent shows the queue without those actions. */
+  readonly queue?: ConversationQueue;
   /** Which conversation to show. */
   readonly show: ConversationRef;
 };
 
 type LiveProps = Passthrough & {
+  readonly attachments?: ConversationAttachments;
+  readonly control?: ConversationControl;
   readonly data: PreviewData;
   readonly drafts?: DraftStore;
-  readonly onCancelQueued?: CancelQueued;
   readonly onPickerChange?: ConversationProps["onPickerChange"];
   readonly onSend?: ConversationProps["onSend"];
   readonly onStop?: ConversationProps["onStop"];
+  readonly queue?: ConversationQueue;
   readonly subject: ConversationSubject;
 };
 
@@ -173,6 +189,7 @@ type Outbox = { readonly items: readonly Bubble[]; readonly next: number };
 type Post = {
   /** Hears the Node's answer; returns whether a refused text is back in the composer. */
   readonly after: (outcome: SendOutcome) => boolean;
+  readonly background?: true;
   readonly deliver: (onOutcome: (outcome: SendOutcome) => void) => void;
   readonly messages: readonly ConversationMessage[];
   readonly text: string;
@@ -198,7 +215,7 @@ const useOutbox = (key: string) => {
   return {
     items: outbox.items,
     /** Shows `text` as sending, then runs `deliver`, whose answer settles the bubble and reaches `after`. */
-    post: ({ after, deliver, messages, text }: Post) => {
+    post: ({ after, background, deliver, messages, text }: Post) => {
       const id = `${key}:out:${String(outbox.next)}`;
       setOutbox((current) => ({
         // Sending the same text again replaces the refused copy.
@@ -206,7 +223,10 @@ const useOutbox = (key: string) => {
           ...current.items.filter(
             (item) => item.status !== "failed" || item.text !== text,
           ),
-          outgoingOf(id, text, messages),
+          {
+            ...outgoingOf(id, text, messages),
+            ...(background ? { background } : {}),
+          },
         ],
         next: current.next + 1,
       }));
@@ -249,68 +269,51 @@ const useSendMode = () => {
   };
 };
 
-/** The queue over the composer: a removal waits, and the Node's words stay on a row it did not remove. */
-const useQueue = (
-  queue: readonly QueuedMessage[],
-  onCancel: CancelQueued | undefined,
-) => {
-  const [removal, setRemoval] = useState<
-    ReadonlyMap<
-      string,
-      { readonly problem?: string; readonly removed: boolean }
-    >
-  >(new Map());
-  const rows = queue.flatMap((queued) => {
-    const state = removal.get(queued.id);
-    if (state?.removed === true) return [];
-    return [
-      {
-        ...queued,
-        ...(state?.problem === undefined ? {} : { problem: state.problem }),
-        ...(state === undefined || state.problem !== undefined
-          ? {}
-          : { removing: true }),
-      },
-    ];
-  });
-  const remove =
-    onCancel === undefined
-      ? undefined
-      : (id: string) => {
-          const queued = queue.find((candidate) => candidate.id === id);
-          if (queued === undefined) return;
-          setRemoval((current) => new Map(current).set(id, { removed: false }));
-          onCancel(queued, (outcome) => {
-            setRemoval((current) =>
-              new Map(current).set(
-                id,
-                outcome.status === "done"
-                  ? { removed: true }
-                  : { problem: outcome.text, removed: false },
-              ),
-            );
-          });
-        };
-  return { remove, rows };
-};
-
 /**
  * What the picker offers this conversation: a new Session alone offers a
  * worktree, since worktrees belong to normal Sessions the message creates,
  * never to an Agent's chat or the Project's manager.
  */
-const offerFor = (
+export const offerFor = (
   subject: ConversationSubject,
   options: PickerOffer | undefined,
 ): PickerOffer | undefined => {
   if (subject.kind === "new" || options === undefined) return options;
   const { worktrees: _none, ...offer } = options;
-  return offer;
+  const { connectionId, executor } = subject.picker;
+  if (
+    phaseOf(subject.kind) !== "started" ||
+    connectionId === undefined ||
+    offer.accountModels === undefined
+  )
+    return offer;
+  const catalog = offer.accountModels.get(connectionId);
+  return {
+    ...offer,
+    executors: offer.executors.map((entry) => {
+      if (entry.id !== executor || entry.connectionId === connectionId)
+        return entry;
+      const { modelFacts: _oldFacts, ...kept } = entry;
+      return { ...kept, connectionId, ...(catalog ?? { models: [] }) };
+    }),
+  };
 };
 
 /** The Project whose new Sessions remember the picker's last choice: a new Session's draft. */
 const rememberedProject = (subject: ConversationSubject) =>
   phaseOf(subject.kind) === "new" ? subject.projectId : undefined;
+
+/** Running model and effort always come from the Session, including after a local pick. */
+export const currentChoice = (
+  subject: ConversationSubject,
+  options: PickerOffer | undefined,
+  local: PickerChoice | undefined,
+): PickerChoice => {
+  const current = choiceOf(subject.picker, options, subject.machine);
+  if (phaseOf(subject.kind) !== "started") return local ?? current;
+  const { effort: _effort, model: _model, ...other } = local ?? {};
+  return { ...current, ...other };
+};
 
 /**
  * The picker's selection; a change reaches `onPickerChange` too. A new
@@ -329,8 +332,7 @@ const useChoice = (
     projectId === undefined || options === undefined
       ? undefined
       : decodeChoice(stored, options);
-  const choice =
-    picked ?? recalled ?? choiceOf(subject.picker, options, subject.machine);
+  const choice = currentChoice(subject, options, picked ?? recalled);
   return {
     change: (change: PickerChange) => {
       if (options === undefined) return;
@@ -345,6 +347,74 @@ const useChoice = (
     setChoice: setPicked,
   };
 };
+
+/**
+ * A picker change, and for a started Session whose data marks the model or
+ * effort changeable, the same change sent to the Node (`onSettings`). A
+ * refusal leaves the Node's choice in view. Ignore picks until the write
+ * settles and submit each change at the revision the picker displays.
+ */
+export const chooseOf =
+  (
+    subject: ConversationSubject,
+    {
+      onPending,
+      onSettings,
+      pending,
+    }: {
+      readonly onPending?: (pending: boolean) => void;
+      readonly onSettings: ConversationViewProps["onSettings"];
+      readonly pending: { current: boolean };
+    },
+    {
+      change,
+      choice,
+      offer,
+    }: Pick<ReturnType<typeof useChoice>, "change" | "choice" | "offer">,
+  ) =>
+  (next: PickerChange) => {
+    const { changeable, revision } = subject.picker;
+    if (onSettings === undefined || phaseOf(subject.kind) !== "started") {
+      change(next);
+      return;
+    }
+    if (next.kind === "model" && next.value === DEFAULT_MODEL) return;
+    const field =
+      next.kind === "effort" && changeable?.effort === true
+        ? "effort"
+        : next.kind === "model" && changeable?.model === true
+          ? "model"
+          : undefined;
+    if (field === undefined) {
+      change(next);
+      return;
+    }
+    const value =
+      field === "effort" && next.value === MODEL_DEFAULT_EFFORT
+        ? null
+        : next.value;
+    if (pending.current || choice[field] === value) return;
+    const selected = offer === undefined ? choice : choose(choice, offer, next);
+    pending.current = true;
+    onPending?.(true);
+    onSettings(
+      {
+        ...(field === "model"
+          ? {
+              model: next.value,
+              ...(choice.effort === undefined
+                ? {}
+                : { effort: selected.effort ?? null }),
+            }
+          : { effort: value }),
+        ...(revision === undefined ? {} : { expectedRevision: revision }),
+      },
+      () => {
+        pending.current = false;
+        onPending?.(false);
+      },
+    );
+  };
 
 /**
  * Why the send waits, in the picker's words: a new Session's executor that
@@ -383,7 +453,14 @@ type Picked = {
   readonly setChoice: (choice: PickerChoice) => void;
 };
 
+/** The files the next message carries, and how to empty the composer of them once the Node took it. */
+type Carried = {
+  readonly clear: () => void;
+  readonly files: readonly HeldFile[];
+};
+
 type Outgoing = Picked & {
+  readonly carried?: Carried;
   readonly onSend: ConversationProps["onSend"];
   readonly post: ReturnType<typeof useOutbox>["post"];
   readonly settle: ReturnType<typeof useDraft>["settle"];
@@ -406,15 +483,27 @@ export const sendOut = (
     mode,
   }: { readonly background: boolean; readonly mode: SendMode },
 ) => {
-  const { choice, onSend, post, setChoice, settle, subject } = out;
+  const { carried, choice, onSend, post, setChoice, settle, subject } = out;
   if (heldBy(subject, out) !== undefined || onSend === undefined) return;
   const start = startOf(subject, out, background);
-  const after = (outcome: SendOutcome) => settle(text, outcome);
+  const files = start === undefined ? (carried?.files ?? []) : [];
+  const after = (outcome: SendOutcome) => {
+    if (outcome.status === "accepted" && files.length > 0) carried?.clear();
+    return settle(text, outcome);
+  };
   const { permission: _consented, ...kept } = choice;
   if (start?.background === true) {
     const { branch: _taken, ...next } = kept;
     setChoice(next);
-    onSend(text, { onOutcome: after, start });
+    post({
+      after,
+      background: true,
+      deliver: (onOutcome) => {
+        onSend(text, { onOutcome, start });
+      },
+      messages: subject.messages,
+      text,
+    });
     return;
   }
   if (start !== undefined) setChoice(kept);
@@ -422,6 +511,7 @@ export const sendOut = (
     after,
     deliver: (onOutcome) => {
       onSend(text, {
+        ...(files.length === 0 ? {} : { attachments: files }),
         mode,
         onOutcome,
         ...(start === undefined ? {} : { start }),
@@ -489,23 +579,31 @@ const sendsOf = (out: Outgoing) => ({
 /**
  * Everything the composer sends with: the draft (kept until the Node takes
  * a message), the bubbles on their way, queue or steer for a running turn,
- * and the queue over the composer with Remove. `outgoing` feeds the
+ * and the queue over the composer with Send now, Edit and Remove. `outgoing` feeds the
  * transcript; `props` goes to the view as is.
  */
 const useSending = (
   {
     drafts,
-    onCancelQueued,
     onSend,
+    queue,
     subject,
-  }: Pick<LiveProps, "drafts" | "onCancelQueued" | "onSend" | "subject">,
+  }: Pick<LiveProps, "drafts" | "onSend" | "queue" | "subject">,
   picked: Picked,
+  carried?: Carried,
 ) => {
   const { changeDraft, draft, settle } = useDraft(drafts, subject.key);
   const { items, post, retry } = useOutbox(subject.key);
   const { mode, toggle } = useSendMode();
-  const { remove, rows } = useQueue(subject.queue, onCancelQueued);
-  const out = { ...picked, onSend, post, settle, subject };
+  const { actions, rows } = useQueue(subject.queue, queue);
+  const out = {
+    ...picked,
+    ...(carried === undefined ? {} : { carried }),
+    onSend,
+    post,
+    settle,
+    subject,
+  };
   return {
     ...(onSend === undefined
       ? {}
@@ -517,12 +615,15 @@ const useSending = (
     outgoing: items,
     props: {
       draft,
+      onCommandSent: (line: string) => {
+        settle(line, { status: "accepted" });
+      },
       onDraftChange: changeDraft,
-      ...(remove === undefined ? {} : { onRemoveQueued: remove }),
       onRetry: retry,
       onToggleMode: toggle,
-      queued: rows,
-      sending: isSending(items, draft.trim()),
+      ...(actions === undefined ? {} : { queueActions: actions }),
+      queued: unshadowed(rows, pendingOf(items, subject.messages)),
+      sending: isSending(items),
       sendMode: mode,
       ...sendsOf(out),
     },
@@ -537,19 +638,25 @@ const useSending = (
  */
 const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
   const [latches, setLatches] = useState<Latches>(NO_LATCHES);
+  const stopPending = useRef(false);
   const settled = settledLatches(turn, latches);
   if (settled !== latches) setLatches(settled);
+  const shown = shownTurnOf(turn, settled);
+  const turnId = shown.kind === "working" ? shown.turnId : undefined;
   return {
     answer: (answered: boolean) => {
       setLatches((current) => ({ ...current, answered }));
     },
-    ...(onStop === undefined
+    ...(onStop === undefined || turnId === undefined
       ? {}
       : {
           stop: () => {
+            if (stopPending.current) return;
+            stopPending.current = true;
             const stopping = stopOf(turn);
             setLatches((current) => ({ ...current, stopping }));
-            onStop((outcome) => {
+            onStop(turnId, (outcome) => {
+              stopPending.current = false;
               setLatches((current) => {
                 // A later stop owns the latch; this answer is about an earlier one.
                 if (current.stopping !== stopping) return current;
@@ -561,7 +668,28 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
             });
           },
         }),
-    turn: shownTurnOf(turn, settled),
+    stopping: settled.stopping?.phase === "pending",
+    turn: shown,
+  };
+};
+
+const useSettings = (
+  subject: ConversationSubject,
+  onSettings: LiveProps["onSettings"],
+  picked: ReturnType<typeof useChoice>,
+) => {
+  const pending = useRef(false);
+  const [savingSettings, setSavingSettings] = useState(false);
+  return {
+    isSendHeld: () => pending.current,
+    onChoose: (next: PickerChange) => {
+      chooseOf(
+        subject,
+        { onPending: setSavingSettings, onSettings, pending },
+        picked,
+      )(next);
+    },
+    savingSettings,
   };
 };
 
@@ -575,21 +703,26 @@ const useTurn = (turn: TurnState, onStop: ConversationProps["onStop"]) => {
  */
 const Live = (props: LiveProps) => {
   const {
+    attachments,
+    control: port,
     data,
     drafts: _drafts,
-    onCancelQueued: _onCancelQueued,
     onCommand,
     onPickerChange,
     onSend: _onSend,
     onStop,
+    queue: _queue,
     subject,
     ...rest
   } = props;
   const offer = offerFor(subject, data.pickerOptions);
   const picked = useChoice(subject, offer, onPickerChange);
-  const { change, choice } = picked;
-  const sending = useSending(props, picked);
-  const { answer, stop, turn } = useTurn(subject.turn, onStop);
+  const settings = useSettings(subject, rest.onSettings, picked);
+  const { choice } = picked;
+  const files = useAttachments(attachments);
+  const sending = useSending(props, picked, files);
+  const { answer, stop, stopping, turn } = useTurn(subject.turn, onStop);
+  const control = useControl(port, turn.kind === "working");
   // A new chat's first message starts a Session per executor: ask the Node for room first.
   const refusal = usePlacementRefusal(
     subject.kind === "new"
@@ -600,8 +733,15 @@ const Live = (props: LiveProps) => {
     <ConversationView
       {...rest}
       {...sending.props}
+      {...(files === undefined ? {} : { attach: files.attach })}
+      {...(attachments?.file === undefined
+        ? {}
+        : { readFile: attachments.file })}
       choice={choice}
+      {...(control === undefined ? {} : { control })}
       {...(refusal === undefined ? {} : { refusal })}
+      {...settings}
+      stopping={stopping}
       {...(sending.answer === undefined
         ? {}
         : {
@@ -612,7 +752,6 @@ const Live = (props: LiveProps) => {
               });
             },
           })}
-      onChoose={change}
       {...(onCommand === undefined ? {} : { onCommand })}
       {...(stop === undefined ? {} : { onStop: stop })}
       pickerOptions={offer}
@@ -636,6 +775,11 @@ export const Conversation = ({
   ...rest
 }: ConversationProps) => {
   const subject = subjectOf(data, show);
+  const source = useShellSource();
+  const nodeKey =
+    conversationSessionOf(data, show) === undefined
+      ? undefined
+      : source?.nodeKey;
   if (subject === undefined)
     return (
       <section
@@ -659,6 +803,7 @@ export const Conversation = ({
       data={data}
       drafts={drafts}
       key={subject.key}
+      {...(nodeKey === undefined ? {} : { nodeKey })}
       onPickerChange={onPickerChange}
       onSend={onSend}
       subject={subject}

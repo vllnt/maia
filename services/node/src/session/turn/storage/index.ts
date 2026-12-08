@@ -1,6 +1,7 @@
 export {
   type PreparedTurnAttachment,
   prepareTurnAttachments,
+  readSessionAttachment,
   readTurnAttachmentContent,
   type TurnAttachmentContent,
 } from "./attachments.js";
@@ -10,6 +11,7 @@ export {
   checkTurnText,
   confirmedCommandText,
 } from "./checked-text.js";
+export { listCompletedTurns, type TurnListEnd } from "./completed.js";
 export {
   acknowledgeTurnInterrupt,
   claimPreparedTurnInterrupt,
@@ -41,21 +43,32 @@ export {
   type TurnFailureState,
 } from "./lifecycle.js";
 export {
-  listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
+  readRerunTurn,
   showTurn,
 } from "./queries.js";
-export { cancelQueuedTurn, readTurnQueue } from "./queue.js";
+export {
+  cancelQueuedTurn,
+  editQueuedTurn,
+  type PromotedTurn,
+  promoteQueuedTurn,
+  readTurnQueue,
+} from "./queue.js";
+export { readDueUsageLimitTurns } from "./queue.js";
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,
+  turnPromoteDeliveryDigest,
+  turnQueueEditRequestDigest,
+  turnQueuePromoteRequestDigest,
   turnSendRequestDigest,
 } from "./request-digest.js";
 export {
+  checkTurnSend,
   queueTurnInCurrentTransaction,
   sendAuthorizedTurn,
   sendTurn,
   turnSendResultFromCommand,
 } from "./send.js";
-export { nativeSteerCommand } from "./steer.js";
+export { nativeSendCommand, nativeSteerCommand } from "./steer.js";

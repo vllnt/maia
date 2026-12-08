@@ -60,7 +60,7 @@ export const checkTurnText = (
     SESSION_COMMAND_REFUSED_ERROR_CODE,
     found.class === "refused"
       ? refusedCommandMessage(found)
-      : `/${found.name} is a native command of the ${executorKind ?? ""} executor: send it with session.command.send, not as a turn.`,
+      : `/${found.name} is a command of the ${executorKind ?? ""} executor: run it as a Session command, not as a message.`,
   );
 };
 

@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Connection, makeConnection } from "../connection";
+import { Connection, makeConnection, type WriteFailure } from "../connection";
 import {
   failedWith,
   fakePage,
@@ -10,7 +10,7 @@ import {
   succeeded,
 } from "../testing/fake-page";
 
-import { startGoal, stopTurn } from "./commands";
+import { settleInbox, snoozeInbox, startGoal, stopTurn } from "./commands";
 
 const AT = "2026-11-23T08:00:00.000Z";
 
@@ -92,9 +92,9 @@ const nodeWithRunningTurn = (
     }
   });
 
-const stopOn = (page: ReturnType<typeof fakePage>) =>
+const stopOn = (page: ReturnType<typeof fakePage>, turnId = "turn_live") =>
   Effect.runPromise(
-    Effect.result(stopTurn("session_one")).pipe(
+    Effect.result(stopTurn("session_one", turnId)).pipe(
       Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
     ),
   );
@@ -113,6 +113,14 @@ describe("stopTurn", () => {
         turnId: "turn_live",
       }),
     ]);
+  });
+
+  it("leaves a replacement turn running when the displayed turn already ended", async () => {
+    const page = nodeWithRunningTurn();
+    expect(await stopOn(page, "turn_earlier")).toMatchObject({
+      _tag: "Success",
+    });
+    expect(page.sent.map(methodOf)).not.toContain("turn.interrupt");
   });
 
   it("shows the Node's words when it refuses the interrupt for a stale revision", async () => {
@@ -165,5 +173,47 @@ describe("startGoal", () => {
     expect(page.sent[0]?.body).toContain('"method":"board.task.claim"');
     expect(page.sent[0]?.body).toContain('"expectedRevision":"4"');
     expect(page.sent[0]?.body).toContain('"leaseSeconds":3600');
+  });
+});
+
+const ITEM = { id: `inbox_${"a".repeat(32)}`, revision: "3" };
+const runInbox = async (
+  command: Effect.Effect<unknown, WriteFailure, Connection>,
+) => {
+  const page = fakePage((sent) =>
+    failedWith(sent, {
+      code: "storage_conflict",
+      message: "The item changed.",
+    }),
+  );
+  const failure = await Effect.runPromise(
+    command.pipe(
+      Effect.flip,
+      Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
+    ),
+  );
+  const [sent] = page.sent;
+  return { failure, sent };
+};
+
+describe("Inbox Done and Snooze", () => {
+  it("settles the item at the revision the page read", async () => {
+    const { failure, sent } = await runInbox(settleInbox(ITEM));
+    expect(sent === undefined ? "" : methodOf(sent)).toBe("inbox.settle");
+    expect(sent === undefined ? {} : parametersOf(sent)).toMatchObject({
+      expectedRevision: "3",
+      itemId: ITEM.id,
+    });
+    expect(failure.text).toBe("The item changed.");
+  });
+
+  it("snoozes the item until the time given", async () => {
+    const { sent } = await runInbox(snoozeInbox(ITEM, AT));
+    expect(sent === undefined ? "" : methodOf(sent)).toBe("inbox.snooze");
+    expect(sent === undefined ? {} : parametersOf(sent)).toMatchObject({
+      expectedRevision: "3",
+      itemId: ITEM.id,
+      until: AT,
+    });
   });
 });

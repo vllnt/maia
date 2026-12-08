@@ -1,4 +1,5 @@
 import type { RouteKind } from "@maiaos/client-core/cockpit";
+import { askEveryNode, type ListedNode, type NodeAnswer } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
@@ -20,14 +21,11 @@ import {
 } from "../command-line/index.js";
 import { type LeafRoute, ROUTE_ARGUMENT } from "../command-tree/index.js";
 import {
-  askEach,
   failureOf,
   type FleetNode,
   fleetNodes,
   type HeldId,
   holderIn,
-  type ListedNode,
-  type NodeAnswer,
   refused,
   routes,
 } from "../fleet/index.js";
@@ -47,6 +45,7 @@ const addressSpace = (
       bindNode &&
       ((name) => ({ ...context, dependencies: bindNode(name), node: name })),
     chosen: node !== undefined,
+    listPairedNodes: dependencies.listPairedNodes,
     listRemoteNodes: dependencies.listRemoteNodes,
     local: { node: node ?? LOCAL_NODE, reach: context },
   });
@@ -73,7 +72,7 @@ const readEach = <TValue>(
           ),
         );
       return Effect.map(
-        askEach(space.value, (bound) => read(bound.dependencies)),
+        askEveryNode(space.value, (bound) => read(bound.dependencies)),
         (value) => ({ ok: true as const, value }),
       );
     },
@@ -93,7 +92,7 @@ export const everyNode =
       everyFleetNode(context),
       (nodes): CliNodeEffect<readonly NodeAnswer<TValue>[]> =>
         nodes.ok
-          ? Effect.map(askEach(nodes.value, read), (value) => ({
+          ? Effect.map(askEveryNode(nodes.value, read), (value) => ({
               ok: true as const,
               value,
             }))
@@ -105,6 +104,7 @@ const everyFleetNode = ({ bindNode, dependencies }: CommandContext) => {
   return fleetNodes({
     bind: bindNode,
     chosen: false,
+    listPairedNodes: local.listPairedNodes,
     listRemoteNodes: local.listRemoteNodes,
     local: { node: LOCAL_NODE, reach: local },
   });

@@ -40,6 +40,7 @@ export {
   readDefinitionSnapshot,
   readSession,
   readSessionActivation,
+  requireWorkAdmission,
   type SessionActivationFailureReason,
   sessionCreateRequestDigest,
   sessionInboxAckRequestDigest,
@@ -51,11 +52,13 @@ export {
   sessionRuntimeProfile,
   sessionStartRequestDigest,
   sessionStartResultFromCommand,
+  type SessionToolSelection,
   setRecoveryExhausted,
   settledUnreviewedSql,
   showSession,
   startSession,
   statementWithBigInts,
+  usageLimitSnoozedSql,
 } from "./storage/index.js";
 export {
   admitGoalBudget,
@@ -98,10 +101,12 @@ export {
   turnSendRequestDigest,
 } from "./turn/storage/index.js";
 export {
+  bubblewrapReady,
   type ContainedScriptRunner,
   makeBubblewrapScriptRunner,
   makeContainedScriptRunner,
   makeSessionWorktreeService,
+  readFileInside,
   readSetupScript,
   type SessionWorktreeService,
   type SessionWorktreeSetupRunner,

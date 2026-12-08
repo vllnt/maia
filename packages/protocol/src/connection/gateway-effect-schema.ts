@@ -11,27 +11,20 @@ const isLoopbackHost = (hostname: string): boolean =>
   hostname === "[::1]" ||
   /^127(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/u.test(hostname);
 
-/**
- * A gateway's root URL in canonical form: `https://`, or `http://` to a
- * loopback host; no credentials, query or fragment; no trailing slash and no
- * trailing `/v1`, which Maia appends itself. The
- * canonical check also refuses dot segments, upper-case hosts, default ports
- * and anything else the WHATWG parser would rewrite.
- */
-export const isGatewayBaseUrl = (value: string): boolean => {
+/** The path of a base URL Maia accepts, `""` at the root; none for any other value. */
+const endpointPath = (value: string): string | undefined => {
   if (
     value.length > MAX_GATEWAY_BASE_URL_LENGTH ||
     !printable.test(value) ||
     !URL.canParse(value)
   )
-    return false;
+    return undefined;
   const url = new URL(value);
   const secure =
     url.protocol === "https:" ||
     (url.protocol === "http:" && isLoopbackHost(url.hostname));
   const path = url.pathname === "/" ? "" : url.pathname;
-  return (
-    secure &&
+  return secure &&
     url.username === "" &&
     url.password === "" &&
     url.search === "" &&
@@ -39,10 +32,33 @@ export const isGatewayBaseUrl = (value: string): boolean => {
     !value.includes("?") &&
     !value.includes("#") &&
     !path.endsWith("/") &&
-    !path.endsWith("/v1") &&
     `${url.origin}${path}` === value
-  );
+    ? path
+    : undefined;
 };
+
+/**
+ * A model endpoint's base URL in canonical form: `https://`, or `http://` to
+ * a loopback host; no credentials, query or fragment; at most 2048 printable
+ * characters; no trailing slash. The canonical check also refuses dot
+ * segments, upper-case hosts, default ports and anything else the WHATWG
+ * parser would rewrite. A Claude Code worker takes its CLI's base URL in this
+ * form alone.
+ */
+export const isEndpointBaseUrl = (value: string): boolean =>
+  endpointPath(value) !== undefined;
+
+/** A gateway's root URL: an endpoint base URL without the trailing `/v1` Maia appends itself. */
+export const isGatewayBaseUrl = (value: string): boolean =>
+  endpointPath(value)?.endsWith("/v1") === false;
+
+/**
+ * A gateway base URL on the Node's own loopback (`localhost`, `127.0.0.0/8`,
+ * `[::1]`), over http or https: the kind a paired client may add, since
+ * the Node sends the key to it (D-356).
+ */
+export const isLoopbackGatewayBaseUrl = (value: string): boolean =>
+  isGatewayBaseUrl(value) && isLoopbackHost(new URL(value).hostname);
 
 export const gatewayBaseUrlEffectSchema = Schema.String.check(
   Schema.makeFilter(isGatewayBaseUrl, {
@@ -66,6 +82,9 @@ export const gatewayApiKeyEffectSchema = Schema.String.check(
 export const gatewayKeyEnvironmentEffectSchema = Schema.String.check(
   Schema.isMaxLength(64),
   Schema.isPattern(/^MAIA_GATEWAY_API_KEY(?:_[A-Z0-9]+)*$/u),
+);
+export const isGatewayKeyEnvironment = Schema.is(
+  gatewayKeyEnvironmentEffectSchema,
 );
 
 /**

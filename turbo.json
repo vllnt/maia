@@ -6,6 +6,7 @@
   "concurrency": "2",
   "globalEnv": ["NODE_OPTIONS"],
   "globalPassThroughEnv": [
+    "APPLE_SIGNING_IDENTITY",
     "CI",
     "GITHUB_ACTIONS",
     "GITHUB_REPOSITORY",
@@ -19,8 +20,10 @@
     "ImageVersion",
     "LOCALAPPDATA",
     "LOGNAME",
+    "npm_execpath",
     "MAIA_DARWIN_G2_CODEX_EXECUTABLE",
     "MAIA_DARWIN_G2_RELEASE_MANIFEST",
+    "MAIA_DESKTOP_NODE_RELEASE",
     "MAIA_GATE_CONCURRENCY",
     "MAIA_GATE_LOCKED",
     "MAIA_GIT_MANAGER_MIGRATION_EVIDENCE",
@@ -32,7 +35,6 @@
     "MAIA_NODE_BUNDLE_BYTES",
     "MAIA_NODE_BUNDLE_SHA256",
     "MAIA_TEST_MODE",
-    "MAIA_CLI_TEST_RUNTIME_ROOT",
     "MAIA_NODE_QUALIFY_CODEX",
     "MAIA_NODE_RUN_PORT_LEASE_BENCHMARK",
     "MAIA_NODE_PERFORMANCE_TEST",
@@ -57,7 +59,6 @@
     "MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER",
     "MAIA_NODE_TEST_STARTUP_BARRIER",
     "MAIA_NODE_TEST_TELEMETRY_WRITE_BARRIER",
-    "MAIA_NODE_TEST_RUNTIME_ROOT",
     "MAIA_NODE_TEST_SENTINEL_SECRET",
     "MAIA_OBSERVATION_BENCHMARK",
     "MAIA_REAL_PI_RPC_EVIDENCE",
@@ -79,7 +80,11 @@
     },
     "@maiaos/cli#build": {
       "dependsOn": ["^build"],
-      "env": ["MAIA_RELEASE_BUILD", "MAIA_RELEASE_VERSION"],
+      "env": [
+        "MAIA_RELEASE_BUILD",
+        "MAIA_RELEASE_VERSION",
+        "MAIA_SOURCE_REVISION"
+      ],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/scripts/lib/**",
@@ -106,7 +111,14 @@
     "@maiaos/web#build": {
       "cache": false,
       "dependsOn": ["^build"],
-      "env": ["NEXT_TELEMETRY_DISABLED"]
+      "env": [
+        "MAIA_SOURCE_REVISION",
+        "MAIA_WEB_DIST_DIR",
+        "MAIA_WEB_OUTPUT",
+        "MAIA_WEB_PUBLIC_ORIGIN",
+        "NEXT_TELEMETRY_DISABLED",
+        "NODE_ENV"
+      ]
     },
     "@maiaos/web#build:export": {
       "dependsOn": ["^build"],
@@ -114,7 +126,18 @@
     },
     "@maiaos/web#test": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/src/**"]
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/client/**"]
+    },
+    "@maiaos/client#test": {
+      "dependsOn": ["build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/src/html-preview/policy.ts",
+        "$TURBO_ROOT$/packages/sdk/src/shell/**",
+        "$TURBO_ROOT$/scripts/lib/test-environment.mjs",
+        "$TURBO_ROOT$/services/node/src/pairing/store.ts",
+        "$TURBO_ROOT$/services/node/src/runtime/node-api/request/answer-status.ts"
+      ]
     },
     "@maiaos/protocol#build": {
       "dependsOn": ["^build"],
@@ -126,7 +149,7 @@
       "outputs": ["dist/**"]
     },
     "lint": {
-      "dependsOn": ["^build", "^lint"],
+      "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
@@ -135,7 +158,7 @@
       ]
     },
     "@maiaos/node#lint": {
-      "dependsOn": ["build", "^lint"],
+      "dependsOn": ["build"],
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/eslint.config.mjs",
@@ -165,6 +188,7 @@
       "cache": false,
       "dependsOn": ["build"],
       "env": [
+        "MAIA_BROWSER_TESTS",
         "MAIA_CLI_BUNDLE_*",
         "MAIA_DARWIN_G2_*",
         "MAIA_NODE_BUNDLE_*",
@@ -180,6 +204,7 @@
       ],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/plugins/maia/skills/**",
         "$TURBO_ROOT$/plugins/maia/worker-skills/**"
       ]
     },

@@ -21,4 +21,5 @@ export {
   type StatusValue,
   type TurnSignal,
   type TurnSignalChange,
+  WITHDRAWN_TURN,
 } from "./status.js";

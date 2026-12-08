@@ -40,8 +40,12 @@ const UNSET_BY_DEFAULT = new Set([
   "agent.thinking",
   "network.ca_file",
   "network.https_proxy",
+  "node.editor_arguments",
+  "node.editor_command",
   "node.panel_origin",
   "node.secret_store",
+  "runtime.profile",
+  "runtime.root",
 ]);
 
 const generated = (): Node => maiaConfigJsonSchema();
@@ -59,6 +63,8 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.auto_resume_limit",
       "node.compile_cache",
       "node.default_account_sessions",
+      "node.editor_arguments",
+      "node.editor_command",
       "node.headless_approvals",
       "node.headroom_enabled",
       "node.host_authority",
@@ -74,6 +80,7 @@ void test("every key has a type, a range, and a default unless it is unset by de
       "node.turn_attachment_types",
       "node.warn_memory_available_percent",
       "runtime.profile",
+      "runtime.root",
       "schema_version",
       "telemetry.enabled",
     ],
@@ -187,6 +194,22 @@ void test("the generated JSON Schema is pinned", () => {
             minimum: 1,
             type: "integer",
           },
+          ["editor_arguments"]: {
+            description:
+              "The words `editor_command` takes, split on spaces with no shell: `{path}` becomes the folder or file and `{line}` the line, as in `--goto {path}:{line}`. Unset: `{path}`.",
+            maxLength: 1024,
+            minLength: 3,
+            pattern: String.raw`^\P{Cc}*\{path\}\P{Cc}*$`,
+            type: "string",
+          },
+          ["editor_command"]: {
+            description:
+              "Your editor's command, a name on the Node's PATH or an absolute path. `editor.open` lists it first and uses it when no editor is named.",
+            maxLength: 4096,
+            minLength: 1,
+            pattern: String.raw`^(?:\/\P{Cc}+|[A-Za-z0-9._+-]+)$`,
+            type: "string",
+          },
           ["headless_approvals"]: {
             default: "on",
             description:
@@ -279,13 +302,14 @@ void test("the generated JSON Schema is pinned", () => {
             type: "integer",
           },
           ["turn_attachment_types"]: {
-            default: "image/gif,image/jpeg,image/png,image/webp",
+            default:
+              "image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html",
             description:
-              "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp`.",
+              "The media types a turn may carry as attachments, as a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html`.",
             maxLength: 256,
             minLength: 1,
             pattern:
-              "^ *image\\/(?:gif|jpeg|png|webp)(?: *, *image\\/(?:gif|jpeg|png|webp))* *$",
+              "^ *(?:image\\/(?:gif|jpeg|png|svg\\+xml|webp)|text\\/html)(?: *, *(?:image\\/(?:gif|jpeg|png|svg\\+xml|webp)|text\\/html))* *$",
             type: "string",
           },
           ["warn_memory_available_percent"]: {
@@ -304,11 +328,19 @@ void test("the generated JSON Schema is pinned", () => {
         description: "Settings for the runtime profile.",
         properties: {
           profile: {
-            default: "default",
-            description: "The runtime profile a Node and its clients use.",
+            description:
+              "Deprecated and ignored: nothing reads it. Remove it; `--profile` (or `MAIA_PROFILE`) picks the profile, `default` when neither is set.",
             maxLength: 64,
             minLength: 1,
             pattern: "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            type: "string",
+          },
+          root: {
+            description:
+              "An absolute folder that holds all of this profile's Node files: database, observability, socket, lock and token, under `<root>/<hash>/`. The Node fails at start, naming this key, when the socket path would be too long. Unset: the platform folders.",
+            maxLength: 4096,
+            minLength: 1,
+            pattern: "^(?:\\/|[A-Za-z]:[\\\\/]|\\\\\\\\)",
             type: "string",
           },
         },
@@ -364,6 +396,11 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ runtime: { profile: "bad name" } }, false],
     [{ runtime: { profile: "p".repeat(65) } }, false],
     [{ runtime: { profile: 5 } }, false],
+    [{ runtime: { root: "/srv/maia" } }, true],
+    [{ runtime: { root: "C:\\Maia" } }, true],
+    [{ runtime: { root: "relative/root" } }, false],
+    [{ runtime: { root: "" } }, false],
+    [{ runtime: { root: "/".repeat(4097) } }, false],
     [
       {
         log: { level: "debug" },
@@ -413,6 +450,14 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["min_disk_free_gib"]: 10.5 } }, false],
     [{ node: { ["headless_approvals"]: "yes" } }, false],
     [{ node: { ["secret_store"]: "keychain" } }, false],
+    [{ node: { ["editor_command"]: "my-editor" } }, true],
+    [{ node: { ["editor_command"]: "/opt/My Editor/bin/edit" } }, true],
+    [{ node: { ["editor_command"]: "my editor" } }, false],
+    [{ node: { ["editor_command"]: "bin/edit" } }, false],
+    [{ node: { ["editor_command"]: "" } }, false],
+    [{ node: { ["editor_arguments"]: "--goto {path}:{line}" } }, true],
+    [{ node: { ["editor_arguments"]: "--goto {line}" } }, false],
+    [{ node: { ["editor_arguments"]: "{path}\n--x" } }, false],
     [{ node: { ["panel_origin"]: "https://panel.example.internal" } }, true],
     [
       { node: { ["panel_origin"]: "https://panel.example.internal:8443/" } },
@@ -441,7 +486,8 @@ void test("the published JSON Schema accepts and refuses what the decoder does",
     [{ node: { ["turn_attachment_max_bytes"]: 524_289 } }, false],
     [{ node: { ["turn_attachment_max_bytes"]: 0 } }, false],
     [{ node: { ["turn_attachment_types"]: "image/png,image/gif" } }, true],
-    [{ node: { ["turn_attachment_types"]: "image/svg+xml" } }, false],
+    [{ node: { ["turn_attachment_types"]: "image/svg+xml,text/html" } }, true],
+    [{ node: { ["turn_attachment_types"]: "image/svg" } }, false],
     [{ node: { ["turn_attachment_types"]: " , " } }, false],
     [{ node: { ["compile_cache"]: "off" } }, false],
     [{ node: { ["headroom"]: true } }, false],

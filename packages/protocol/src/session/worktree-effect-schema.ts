@@ -47,7 +47,8 @@ export const sessionBaseRefEffectSchema = Schema.String.check(
  * Where a Session starts, on the Node that runs it: a path relative to the
  * Workspace root (or to the Session's worktree), or an absolute path inside
  * the Workspace root. No `..` segment, NUL or control character. The Node
- * resolves the path and refuses one outside that boundary.
+ * resolves the path and refuses one outside that boundary, except, for a
+ * host-authority Session, the root of a Git worktree of the same repository.
  */
 export const sessionStartDirectoryEffectSchema = Schema.String.check(
   Schema.makeFilter(
@@ -114,6 +115,24 @@ export const sessionWorktreeCreatedEffectSchema = Schema.Struct({
   baseRef: sessionBaseRefEffectSchema,
   baseRevision: gitRevisionEffectSchema,
   branch: sessionBranchEffectSchema,
+});
+
+export const shownWorktreeEffectSchema = Schema.Struct({
+  ...sessionWorktreeEffectSchema.fields,
+  path: Schema.optional(
+    sessionStartDirectoryEffectSchema.check(Schema.isPattern(/^\//u)),
+  ),
+}).check(
+  Schema.makeFilter(
+    ({ path, state }) => path === undefined || state !== "removed",
+    { expected: "a path only for a retained worktree" },
+  ),
+);
+
+export const sessionShowParametersEffectSchema = Schema.Struct({
+  /** Ask for the absolute path of the Session's live worktree on its Node. */
+  includeWorktreePath: Schema.optional(Schema.Literal(true)),
+  sessionId: protocolIdentifierEffectSchema,
 });
 
 const diffPathEffectSchema = Schema.String.check(

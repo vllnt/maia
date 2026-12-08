@@ -4,10 +4,10 @@ import { cn } from "@vllnt/ui";
 
 import { type BrowserRow, browserRow } from "./browser-view";
 
+import { StatusChip } from "..";
 import {
   ActionButton,
   Block,
-  Chip,
   Item,
   ItemList,
   MEDIUM,
@@ -18,7 +18,6 @@ import {
   SECONDARY,
   type WithParts,
 } from "..";
-
 const BrowserItem = ({
   onSignOut,
   row,
@@ -32,7 +31,7 @@ const BrowserItem = ({
       <p className={cn("truncate", ROW_TEXT, MEDIUM, PRIMARY)}>{row.name}</p>
       <p className={cn(META_TEXT, SECONDARY)}>{row.active}</p>
     </div>
-    {row.current ? <Chip tone="muted">This browser</Chip> : null}
+    {row.current ? <StatusChip tone="off">This browser</StatusChip> : null}
     {onSignOut === undefined ? null : (
       <ActionButton label={`Sign out ${row.name}`} onClick={onSignOut}>
         Sign out

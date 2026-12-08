@@ -232,6 +232,8 @@ typedef struct {
   uint8_t *pending_input;
   size_t pending_input_offset;
   size_t pending_input_length;
+  /* A stdin chunk waits in the parser for room in the pending input. */
+  bool input_held;
   bool input_close_requested;
   bool target_reaped;
   bool target_exit_reported;
@@ -256,6 +258,7 @@ typedef struct {
   uint64_t next_sample_milliseconds;
   uint64_t cleanup_deadline_milliseconds;
   const char *prepare_diagnostic;
+  char prepare_diagnostic_buffer[MAIA_MAX_DIAGNOSTIC_BYTES + 1U];
 } maia_host;
 
 static uint64_t maia_monotonic_nanoseconds(void) {
@@ -1397,9 +1400,8 @@ static bool maia_normalized_path(const char *path) {
  * every program, so such a denial fails the launch: the runtime directory
  * belongs under $XDG_RUNTIME_DIR on Linux.
  */
-static bool maia_has_shared_ancestor(const char *path) {
-  char ancestor[PATH_MAX];
-  (void)snprintf(ancestor, sizeof(ancestor), "%s", path);
+static bool maia_shared_ancestor(const char *path, char ancestor[PATH_MAX]) {
+  (void)snprintf(ancestor, PATH_MAX, "%s", path);
   for (char *slash = strrchr(ancestor, '/'); slash != NULL && slash != ancestor;
        slash = strrchr(ancestor, '/')) {
     *slash = '\0';
@@ -1591,8 +1593,15 @@ static int maia_build_landlock_ruleset(maia_host *host) {
     return -1;
   }
   for (size_t index = 0U; index < denials.count; index += 1U) {
-    if (maia_has_shared_ancestor(denials.paths[index])) {
-      host->prepare_diagnostic = "read_denial_shared_ancestor";
+    char ancestor[PATH_MAX];
+    if (maia_shared_ancestor(denials.paths[index], ancestor)) {
+      const int length = snprintf(host->prepare_diagnostic_buffer,
+                                  sizeof(host->prepare_diagnostic_buffer),
+                                  "read_denial_shared_ancestor:%s", ancestor);
+      host->prepare_diagnostic =
+          length > 0 && (size_t)length < sizeof(host->prepare_diagnostic_buffer)
+              ? host->prepare_diagnostic_buffer
+              : "read_denial_shared_ancestor";
       return -1;
     }
   }
@@ -2825,6 +2834,7 @@ static void maia_detach(maia_host *host, uint64_t now) {
   }
   /* A partial frame died with the connection; the head frame goes again whole. */
   host->parser.length = 0U;
+  host->input_held = false;
   maia_queue_restart_head(&host->outbound);
   host->lease.detached = true;
   host->lease.deadline_milliseconds = now + host->lease.milliseconds;
@@ -2935,6 +2945,7 @@ static void maia_attach(maia_host *host, bool *control_eof,
   lease->pending = -1;
   lease->detached = false;
   host->parser.length = 0U;
+  host->input_held = false;
   *control_eof = false;
   *output_eof = false;
 }
@@ -3585,6 +3596,36 @@ static int maia_protocol_failure(maia_host *host) {
   return -1;
 }
 
+/*
+ * The Node sends stdin chunks without waiting for the target to read them. A
+ * chunk the pending input has no room for stays in the parser, and the frames
+ * after it wait behind it, until the target drains the input.
+ */
+static bool maia_input_waits(const maia_host *host, const maia_frame *frame) {
+  return host->phase == MAIA_PHASE_RUNNING &&
+         frame->type == MAIA_MESSAGE_STDIN_DATA &&
+         !host->launch.interactive_terminal && !host->input_close_requested &&
+         host->target_stdin >= 0 &&
+         frame->payload_length <= host->launch.maximum_data_chunk_bytes &&
+         host->pending_input_length + frame->payload_length >
+             host->launch.maximum_pending_input_bytes;
+}
+
+static int maia_handle_control_frames(maia_host *host) {
+  maia_frame frame;
+  for (;;) {
+    const int parsed = maia_parser_next(&host->parser, &frame);
+    host->input_held = parsed > 0 && maia_input_waits(host, &frame);
+    if (parsed == 0 || host->input_held) {
+      return 0;
+    }
+    if (parsed < 0 || maia_handle_frame(host, &frame) != 0) {
+      return maia_protocol_failure(host);
+    }
+    maia_parser_consume(&host->parser, &frame);
+  }
+}
+
 static int maia_read_control(maia_host *host, bool *control_eof,
                              bool *output_eof) {
   bool eof = false;
@@ -3613,17 +3654,7 @@ static int maia_read_control(maia_host *host, bool *control_eof,
     }
     return 0;
   }
-  maia_frame frame;
-  for (;;) {
-    const int parsed = maia_parser_next(&host->parser, &frame);
-    if (parsed < 0 || (parsed > 0 && maia_handle_frame(host, &frame) != 0)) {
-      return maia_protocol_failure(host);
-    }
-    if (parsed == 0) {
-      return 0;
-    }
-    maia_parser_consume(&host->parser, &frame);
-  }
+  return maia_handle_control_frames(host);
 }
 
 static void maia_poll_descriptors(maia_host *host, bool control_eof,
@@ -3633,8 +3664,8 @@ static void maia_poll_descriptors(maia_host *host, bool control_eof,
   const bool want_input =
       host->control_in >= 0 && !control_eof &&
       host->phase != MAIA_PHASE_FINISHING &&
-      (host->phase != MAIA_PHASE_RUNNING ||
-       host->pending_input_length < host->launch.maximum_pending_input_bytes);
+      /* A full parser stops the reads: the Node's writes wait in the socket. */
+      host->parser.length < sizeof(host->parser.bytes);
   const bool want_output = host->control_out >= 0 && !output_eof &&
                            !maia_queue_empty(&host->outbound);
   if (want_input && want_output && host->control_in == host->control_out) {
@@ -3800,6 +3831,11 @@ static int maia_event_loop(maia_host *host) {
   for (;;) {
     struct pollfd descriptors[8];
     nfds_t count = 0U;
+    /* A chunk held for room in the pending input goes once the target read. */
+    if (!control_eof && host->input_held &&
+        maia_handle_control_frames(host) != 0) {
+      return -1;
+    }
     maia_poll_descriptors(host, control_eof, output_eof, descriptors, &count);
     const int result = poll(descriptors, count, MAIA_POLL_MILLISECONDS);
     if (result < 0 && errno != EINTR) {

@@ -19,6 +19,7 @@ import {
   requireHostAuthorityExecutor,
   requireOperatorForHostSession,
   requirePermissionForExecutor,
+  requirePrompterForHostSession,
 } from "./index.js";
 
 const reader = (containment?: "none") => ({
@@ -83,6 +84,114 @@ describe("host-authority rules", () => {
         requireOperatorForHostSession(reader("none"), "s", "actor_other"),
       ),
     ).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+  });
+
+  it("lets the parent wake prompt a host Session a person opted in, and no one else", async () => {
+    const optedIn = {
+      ...reader("none"),
+      showSession: () =>
+        Effect.succeed({
+          session: { containment: "none", wakeOnChildSettle: true } as const,
+        }),
+    };
+    const parentWake = "actor_node-automation_parent-wake_session_child";
+    await Effect.runPromise(
+      requirePrompterForHostSession(optedIn, "s", parentWake),
+    );
+    await Effect.runPromise(
+      requirePrompterForHostSession(optedIn, "s", "actor_local_user"),
+    );
+    await Effect.runPromise(
+      requirePrompterForHostSession(reader(), "s", "actor_other"),
+    );
+    expect(
+      await Promise.all([
+        code(requirePrompterForHostSession(reader("none"), "s", parentWake)),
+        code(
+          requirePrompterForHostSession(
+            optedIn,
+            "s",
+            "actor_node-automation_pr-watcher_link_01",
+          ),
+        ),
+        code(requirePrompterForHostSession(optedIn, "s", "actor_other")),
+        code(requireOperatorForHostSession(optedIn, "s", parentWake)),
+      ]),
+    ).toEqual(Array.from({ length: 4 }, () => SESSION_ROLE_DENIED_ERROR_CODE));
+  });
+
+  it("lets a host Session's own wake prompt it, and no other Session's", async () => {
+    const own = "actor_node-automation_self-wake_s";
+    await Effect.runPromise(
+      requirePrompterForHostSession(reader("none"), "s", own),
+    );
+    expect(
+      await Promise.all([
+        code(
+          requirePrompterForHostSession(
+            reader("none"),
+            "s",
+            "actor_node-automation_self-wake_other",
+          ),
+        ),
+        code(requireOperatorForHostSession(reader("none"), "s", own)),
+      ]),
+    ).toEqual([SESSION_ROLE_DENIED_ERROR_CODE, SESSION_ROLE_DENIED_ERROR_CODE]);
+  });
+
+  it("refuses a message's notice to a host Session: another Session's message never prompts it", async () => {
+    expect(
+      await code(
+        requirePrompterForHostSession(
+          reader("none"),
+          "s",
+          "actor_node-automation_message-wake_s",
+        ),
+      ),
+    ).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+  });
+
+  it("lets the Node hand a host Session the answer it holds for that Session's cut-off question, and refuses every other Node prompt", async () => {
+    const answered = {
+      approvalId: "approval_1",
+      kind: "question",
+      sessionId: "s",
+      status: "answered",
+    };
+    const holding = (...held: readonly (typeof answered)[]) => ({
+      ...reader("none"),
+      approvals: { heldAnswers: Effect.succeed(held) },
+    });
+    const keptAnswer = "actor_node-automation_kept-answer_approval_1";
+    await Effect.runPromise(
+      requirePrompterForHostSession(holding(answered), "s", keptAnswer),
+    );
+    expect(
+      await Promise.all([
+        ...[
+          holding({ ...answered, sessionId: "other" }),
+          holding({ ...answered, status: "pending" }),
+          holding({ ...answered, kind: "command" }),
+          holding({ ...answered, approvalId: "approval_2" }),
+          holding(),
+          reader("none"),
+        ].map((database) =>
+          code(requirePrompterForHostSession(database, "s", keptAnswer)),
+        ),
+        ...[
+          "actor_node-automation_harness-updater_s",
+          "actor_node-automation_kept-answer_approval_1x",
+          "actor_node-automation_parent-wake_approval_1",
+          "actor_node-automation_pr-watcher_approval_1",
+          "actor_node-automation_routine-scheduler_approval_1",
+          "actor_node-automation_self-wake_approval_1",
+          "node",
+        ].map((actorId) =>
+          code(requirePrompterForHostSession(holding(answered), "s", actorId)),
+        ),
+        code(requireOperatorForHostSession(holding(answered), "s", keptAnswer)),
+      ]),
+    ).toEqual(Array.from({ length: 14 }, () => SESSION_ROLE_DENIED_ERROR_CODE));
   });
 
   it("denies a coordinator on a host Session or its turn only", async () => {

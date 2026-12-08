@@ -68,6 +68,8 @@ export type RevalidatableRepositoryIdentity = Pick<
   InspectedRepository,
   | "gitCommonDirectory"
   | "gitCommonDirectoryIdentity"
+  | "gitDirectory"
+  | "gitDirectoryIdentity"
   | "rootIdentity"
   | "rootPath"
 >;
@@ -89,12 +91,23 @@ const validateDirectory = (
     ? Effect.void
     : Effect.fail(makeNodeRuntimeError("repository_invalid", message));
 
+const isMissing = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  Reflect.get(error, "code") === "ENOENT";
+
+/** A folder that is no longer there: `missing` says so, `message` covers every other failure. */
 const statDirectory = Effect.fn("RepositoryInspector.statDirectory")(function* (
   path: string,
   message: string,
+  missing: string = message,
 ) {
   const metadata = yield* Effect.tryPromise({
-    catch: () => makeNodeRuntimeError("repository_invalid", message),
+    catch: (error) =>
+      makeNodeRuntimeError(
+        "repository_invalid",
+        isMissing(error) ? missing : message,
+      ),
     try: () => lstat(path, { bigint: true }),
   });
   yield* validateDirectory(metadata, message);
@@ -255,14 +268,11 @@ const requireCleanManagedGit = Effect.fn(
 const writeRepositoryCleanupTestBarrier = (
   process_: Pick<ManagedProcess, "treeId">,
 ): Effect.Effect<void, NodeRuntimeError> => {
-  if (
-    process.env.MAIA_TEST_MODE !== "1" ||
-    process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER !== "1"
-  ) {
-    return Effect.void;
-  }
-  const runtimeRoot = process.env.MAIA_NODE_TEST_RUNTIME_ROOT;
-  if (runtimeRoot === undefined) return Effect.void;
+  const barrierDirectory =
+    process.env.MAIA_TEST_MODE === "1"
+      ? process.env.MAIA_NODE_TEST_REPOSITORY_CLEANUP_BARRIER
+      : undefined;
+  if (barrierDirectory === undefined) return Effect.void;
   return Effect.tryPromise({
     catch: () =>
       makeNodeRuntimeError(
@@ -271,7 +281,7 @@ const writeRepositoryCleanupTestBarrier = (
       ),
     try: () =>
       writeFile(
-        join(runtimeRoot, `repository-cleanup-${process_.treeId}.barrier`),
+        join(barrierDirectory, `repository-cleanup-${process_.treeId}.barrier`),
         "reaped\n",
         { encoding: "utf8", flag: "wx", mode: 0o600 },
       ),
@@ -660,28 +670,46 @@ const requireRepositoryIdentity = Effect.fn(
 )(function* (
   path: string,
   identity: RepositoryDirectoryIdentity,
-  message: string,
+  messages: { readonly changed: string; readonly missing?: string },
 ) {
-  const metadata = yield* statDirectory(path, message);
+  const metadata = yield* statDirectory(
+    path,
+    messages.changed,
+    messages.missing,
+  );
   if (!matchesIdentity(metadata, identity)) {
     return yield* Effect.fail(
-      makeNodeRuntimeError("repository_invalid", message),
+      makeNodeRuntimeError("repository_invalid", messages.changed),
     );
   }
 });
 
 const revalidateRepository = Effect.fn("RepositoryInspector.revalidate")(
-  function* (repository: RevalidatableRepositoryIdentity) {
+  function* ({
+    gitCommonDirectory,
+    gitCommonDirectoryIdentity,
+    gitDirectory,
+    gitDirectoryIdentity,
+    rootIdentity,
+    rootPath,
+  }: RevalidatableRepositoryIdentity) {
+    yield* requireRepositoryIdentity(rootPath, rootIdentity, {
+      changed: "The repository root changed before use.",
+      missing: "The Project's folder is missing: it was moved or deleted.",
+    });
     yield* requireRepositoryIdentity(
-      repository.rootPath,
-      repository.rootIdentity,
-      "The repository root changed before use.",
+      gitCommonDirectory,
+      gitCommonDirectoryIdentity,
+      { changed: "The Git common directory changed before use." },
     );
-    yield* requireRepositoryIdentity(
-      repository.gitCommonDirectory,
-      repository.gitCommonDirectoryIdentity,
-      "The Git common directory changed before use.",
-    );
+    if (
+      gitDirectory !== undefined &&
+      gitDirectoryIdentity !== undefined &&
+      gitDirectory !== gitCommonDirectory
+    )
+      yield* requireRepositoryIdentity(gitDirectory, gitDirectoryIdentity, {
+        changed: "The worktree's Git directory changed before use.",
+      });
   },
 );
 

@@ -1,28 +1,35 @@
+import { homedir } from "node:os";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type {
-  LocalNodeRequestPayload,
-  LocalNodeSuccessResult,
+import {
+  EXECUTOR_IDS,
+  type LocalNodeRequestPayload,
+  type LocalNodeSuccessResult,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   MAIA_FEATURE_OPERATIONS,
   type MaiaFeatureNodeHandler,
   type MaiaFeatureNodeHandlerMethod,
 } from "@maiaos/protocol/feature-registry";
-import { Effect } from "effect";
+import { Effect, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
 import { executeBoardRequest } from "../board/index.js";
+import { executeBrowserRequest } from "../browser/index.js";
 import {
   connectionAccountsDirectory,
   type ConnectionRequest,
   executeConnectionRequest,
+  startHarnessAutoUpdate,
 } from "../connection/index.js";
 import {
   adoptionGuardOf,
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
+import { executeEditorRequest } from "../editor/index.js";
 import {
   executeExecutionRequest,
   type ExecutionRequest,
@@ -32,8 +39,15 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
-import { executeGithubRequest } from "../github/index.js";
-import { executeGoalRequest } from "../goal/index.js";
+import {
+  listSourceControlRepositories,
+  readSourceControlStatus,
+} from "../github/host/index.js";
+import {
+  executeGithubRequest,
+  type GithubRequestServices,
+} from "../github/index.js";
+import { executeGoalRequest, type GoalSteer } from "../goal/index.js";
 import {
   executeHarnessRequest,
   type HarnessRequestServices,
@@ -50,6 +64,8 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { executeMcpServersRequest } from "../mcp-servers/index.js";
+import { executeMigrationRequest } from "../migration/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -58,14 +74,21 @@ import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
 import {
+  executeProjectPageRequest,
+  withLiveBlocks,
+} from "../project-page/index.js";
+import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
   executeProjectWorkspaceRequest,
 } from "../project-workspace/application/index.js";
+import { discoverProjects } from "../project-workspace/discovery/index.js";
 import { RepositoryInspector } from "../project-workspace/repository/index.js";
 import { executeProviderRequest } from "../provider/index.js";
 import { executeReachRequest } from "../reach/index.js";
 import { executeReferenceRequest } from "../reference/index.js";
+import { sshRemoteCommand } from "../remote/command/index.js";
+import { remotePlatformLayer } from "../remote/index.js";
 import {
   executeRemoteNodeRequest,
   type RemoteNodeRequest,
@@ -77,18 +100,39 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import {
+  callerAdmits,
+  CallerOperations,
+} from "../runtime/node-api/request/index.js";
 import { executeSecretRequest } from "../secret/index.js";
 import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  launchStartDirectory,
+  resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
+  startSessionRequest,
 } from "../session/application/index.js";
 import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
+  mirrorGoalCommands,
 } from "../session/command/index.js";
+import {
+  startKeptAnswers,
+  startKeptSettledWakes,
+} from "../session/kept-answer/index.js";
+import { startParentWakes } from "../session/parent-wake/application/index.js";
+import {
+  makeBridgeChildReader,
+  startRemoteChildWakes,
+} from "../session/parent-wake/remote/index.js";
+import {
+  queueMessageNotice,
+  queueSelfWake,
+} from "../session/self-wake/index.js";
 import { executeSpawnCapsRequest } from "../session/spawn-caps/index.js";
 import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
@@ -104,6 +148,7 @@ import {
   executeLiveTerminalRequest,
   executeTerminalRequest,
 } from "../terminal/application/index.js";
+import { executeTriggerRequest } from "../trigger/index.js";
 import { executeVoiceRequest } from "../voice/index.js";
 import { executeWebhooksRequest } from "../webhooks/index.js";
 
@@ -113,6 +158,7 @@ import type {
   LocalControlRequest,
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
+import { sendResume, type SessionWake } from "./send-resume/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
 export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =
@@ -152,6 +198,79 @@ const sessionRuntime = (services: ControlServices) => ({
     : { stateDirectory: services.stateDirectory }),
 });
 
+/** What a Session's launch writes: its worktree and the synced Skills it gets. */
+const sessionFilesOf = (services: ControlServices) => ({
+  ...(services.sessionWorktrees === undefined
+    ? {}
+    : { worktrees: services.sessionWorktrees }),
+  ...(services.skillsSync === undefined
+    ? {}
+    : { syncedSkills: services.skillsSync.sessionSkills }),
+});
+
+const sessionLaunchDirectory = Effect.fn("Session.settingsLaunchDirectory")(
+  function* (
+    database: ControlServices["database"],
+    inspector: RepositoryInspector["Service"],
+    sessionId: string,
+  ) {
+    const activation = yield* database.readSessionActivation(sessionId);
+    if (activation === undefined) return;
+    const start = yield* launchStartDirectory({ inspector }, activation);
+    return start?.path ?? activation.workingDirectory;
+  },
+);
+
+const openedSessionModel = Effect.fn("Session.settingsOpenedModel")(function* (
+  services: ControlServices,
+  sessionId: string,
+) {
+  if (services.executors === undefined) return;
+  const runtime = yield* services.executors.runtime(EXECUTOR_IDS.codex);
+  if (runtime.openedModelOf === undefined) return;
+  const opened = yield* runtime.openedModelOf(sessionId);
+  if (opened === undefined) return;
+  if (opened.model === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The running Session did not report its model. Select a model or an explicit effort.",
+      ),
+    );
+  return opened.model;
+});
+
+const sessionModelDefaultsOf = (
+  services: ControlServices,
+  inspector: RepositoryInspector["Service"],
+) => {
+  const verify = services.connectionUsage?.verifyModelDefault;
+  return verify === undefined
+    ? {}
+    : {
+        verifyModelDefault: (
+          connectionId: string,
+          model: string | undefined,
+          sessionId: string,
+        ) =>
+          Effect.gen(function* () {
+            const connection =
+              yield* services.database.readConnection(connectionId);
+            const effectiveModel =
+              model ?? (yield* openedSessionModel(services, sessionId));
+            const cwd =
+              effectiveModel === undefined
+                ? yield* sessionLaunchDirectory(
+                    services.database,
+                    inspector,
+                    sessionId,
+                  )
+                : undefined;
+            yield* verify(connection, effectiveModel, cwd);
+          }),
+      };
+};
+
 export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -177,14 +296,22 @@ export const sessionRequestServices = (
   ...(services.providerPools === undefined
     ? {}
     : { providerPools: services.providerPools }),
-  ...(services.sessionWorktrees === undefined
-    ? {}
-    : { worktrees: services.sessionWorktrees }),
+  queueWake: (sessionId) => queueSelfWake(services, sessionId),
+  ...sessionFilesOf(services),
+  ...sessionModelDefaultsOf(services, inspector),
 });
 
 type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];
 
 /** Resuming an adopted Session first proves its native session idle (D-078). */
+const requireResumable = (services: ControlServices, sessionId: string) =>
+  services.discovery === undefined
+    ? Effect.void
+    : requireAdoptedSessionResumable(
+        { ...services.discovery, database: services.database },
+        sessionId,
+      );
+
 export const executeSessionControlRequest = Effect.fn(
   "LocalControl.executeSession",
 )(function* (
@@ -195,17 +322,75 @@ export const executeSessionControlRequest = Effect.fn(
   NodeRuntimeError,
   RepositoryInspector
 > {
-  if (request.method === "session.resume" && services.discovery !== undefined)
-    yield* requireAdoptedSessionResumable(
-      { ...services.discovery, database: services.database },
-      request.parameters.sessionId,
-    );
+  if (request.method === "session.resume")
+    yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
-  return yield* executeSessionRequest(
-    sessionRequestServices(services, inspector),
-    request,
-  );
+  const session = sessionRequestServices(services, inspector);
+  if (
+    request.method === "session.show" &&
+    request.parameters.includeWorktreePath === true &&
+    session.worktrees !== undefined
+  ) {
+    const caller = yield* CallerOperations;
+    if (
+      caller.kind === "operator" ||
+      (caller.kind === "role" && caller.role === "operator")
+    )
+      return yield* executeSessionRequest(
+        { ...session, readWorktreePath: session.worktrees.path },
+        request,
+      );
+  }
+  return yield* executeSessionRequest(session, request);
 });
+
+/** The resume that precedes a turn, with the Node's own proof for a local orchestrator's child. */
+export const resumeBeforeTurn =
+  (services: ControlServices, sessions: SessionRequestServices) =>
+  (
+    request: Parameters<typeof resumeSessionRequest>[1],
+    actor: Parameters<typeof resumeSessionRequest>[2],
+  ) =>
+    requireResumable(services, request.parameters.sessionId).pipe(
+      Effect.andThen(
+        resumeSessionRequest(
+          { ...sessions, inferResumeParent: true },
+          request,
+          actor,
+        ),
+      ),
+    );
+
+/** The resume or start a send to a Session that does not run makes first. */
+const sessionWake =
+  (
+    services: ControlServices,
+    inspector: RepositoryInspector["Service"],
+  ): SessionWake =>
+  (request, actorId, usageLimitTurnId) => {
+    const sessions = sessionRequestServices(services, inspector);
+    return request.method === "session.resume"
+      ? resumeBeforeTurn(services, sessions)(
+          request,
+          usageLimitTurnId === undefined
+            ? actorId
+            : { actorId, usageLimitTurnId },
+        ).pipe(Effect.asVoid)
+      : Effect.asVoid(startSessionRequest(sessions, request, actorId));
+  };
+
+/** A person's or a parent's turn services: a send resumes a Session that does not run. */
+export const sendingTurnServices = (services: ControlServices) =>
+  Effect.gen(function* () {
+    const inspector = yield* RepositoryInspector;
+    return {
+      ...turnRequestServices(services),
+      resumeForSend: sendResume(
+        services.database,
+        sessionWake(services, inspector),
+      ),
+    } satisfies TurnRequestServices;
+  });
 
 export const turnRequestServices = (
   services: ControlServices,
@@ -219,6 +404,55 @@ export const turnRequestServices = (
     : { memoryHeadroom: services.memoryHeadroom }),
   ...(services.pi === undefined ? {} : { pi: services.pi }),
 });
+
+/**
+ * Wakes an opted-in parent Session each time a turn of one of its children
+ * ends (SELF-3), for the life of the caller's scope: through the same turn
+ * path as every client, after each journal commit. The Node reads a child
+ * on another Node over the bridge its registered Node opens (row 15), and a
+ * read that finds a wake nudges the sender.
+ */
+export const startParentWake = (services: ControlServices) =>
+  Effect.gen(function* () {
+    const nudges = yield* Queue.dropping<true>(1);
+    const reader = yield* makeBridgeChildReader({
+      hostLayer: sshRemoteCommand,
+      platform: remotePlatformLayer,
+      store: services.database.remoteNodes,
+    });
+    yield* Effect.forkScoped(
+      startParentWakes(
+        { ...turnRequestServices(services), database: services.database },
+        services.database.observationCommits,
+        Queue.take(nudges),
+      ),
+    );
+    yield* Effect.forkScoped(
+      startRemoteChildWakes(
+        { database: services.database, reader },
+        Queue.offer(nudges, true).pipe(Effect.asVoid),
+        services.database.observationCommits,
+      ),
+    );
+  });
+
+/**
+ * Hands a person's answer to a kept question its worker did not ask again to
+ * the Session, and wakes a Session whose kept request settled, for the life of
+ * the Node's scope.
+ */
+export const startKeptAnswerDelivery = (services: ControlServices) => {
+  const kept = {
+    ...turnRequestServices(services),
+    database: services.database,
+  };
+  return Effect.forkScoped(
+    startKeptAnswers(kept, services.database.observationCommits),
+  ).pipe(
+    Effect.andThen(Effect.forkScoped(startKeptSettledWakes(kept))),
+    Effect.asVoid,
+  );
+};
 
 /** Session commands read the Session's reported harness version beside what a turn needs. */
 const executeSessionCommandControlRequest = (
@@ -252,10 +486,29 @@ const pauseInterrupt =
       ),
     );
 
+/**
+ * Hands a Session's running turn the goal a person or its parent changed,
+ * through its executor's native steer, once per command ID. A Session with
+ * no executor, no running turn or nothing due gets nothing; its next turn
+ * leads with the goal.
+ */
+export const goalSteer =
+  ({ database, executors }: ControlServices): GoalSteer =>
+  (input) =>
+    Effect.gen(function* () {
+      const { session } = yield* database.showSession(input.sessionId);
+      if (session.executor === undefined || executors === undefined) return;
+      const runtime = yield* executors.runtime(session.executor.kind);
+      yield* runtime.steerTurnContext?.(input) ?? Effect.void;
+    });
+
 const executeTurnControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"turn">,
-) => executeTurnRequest(turnRequestServices(services), request);
+) =>
+  Effect.flatMap(sendingTurnServices(services), (turns) =>
+    executeTurnRequest(turns, request),
+  );
 
 const voiceRequestServices = ({
   database,
@@ -334,7 +587,9 @@ export const executeRemoteNodeControlRequest = (
         : { jobs: services.remoteNodes }),
       profile: services.profile,
       store: services.database.remoteNodes,
-      updates: readHostListing.pipe(Effect.provide(NodeFileSystem.layer)),
+      updates: readHostListing(services.profile).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      ),
     },
     request,
     context.invocationCredential,
@@ -396,6 +651,10 @@ const connectionServices = (services: ControlServices) => {
     },
   };
 };
+
+/** Keeps each CLI whose policy is `auto` current, for the life of the caller's scope. */
+export const startConnectionUpkeep = (services: ControlServices) =>
+  startHarnessAutoUpdate(connectionServices(services));
 
 export const executeConnectionControlRequest = (
   services: ControlServices,
@@ -486,7 +745,11 @@ const executeAttachedSessionMailboxRequest = Effect.fn(
   if (!attachment.allowedActions.includes(request.method))
     return yield* attachmentUnavailable();
   return yield* executeSessionMailboxRequest(
-    services.database,
+    {
+      mailbox: services.database,
+      notify: (recipientSessionId, messageId) =>
+        queueMessageNotice(services, recipientSessionId, messageId),
+    },
     {
       actorId: "actor_local_user",
       sessionId: attachment.sessionId,
@@ -626,31 +889,41 @@ const rejectUnavailableTerminalControlRequest = (
     `The live Terminal method ${request.method} is not release-enabled by this node.`,
   );
 
-/** GitHub Connections keep each App key in its own root beside the accounts' roots. */
+/**
+ * What a GitHub request reaches: GitHub Connections keep each App key in its
+ * own root beside the accounts' roots, and a host link's summary comes from
+ * the Workspace code host read. None without a state directory.
+ */
+export const githubRequestServicesOf = (
+  services: ControlServices,
+): GithubRequestServices | undefined =>
+  services.stateDirectory === undefined
+    ? undefined
+    : {
+        accountsDirectory: connectionAccountsDirectory(services.stateDirectory),
+        ...(services.codeHostListing === undefined
+          ? {}
+          : { codeHost: services.codeHostListing }),
+        database: services.database,
+        ...(services.githubHost === undefined
+          ? {}
+          : { host: services.githubHost }),
+        profile: services.profile,
+        ...(services.secrets === undefined
+          ? {}
+          : { secrets: services.secrets }),
+      };
+
 const executeGithubControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"github">,
   context: LocalControlCommandContext,
-) =>
-  services.stateDirectory === undefined
+) => {
+  const github = githubRequestServicesOf(services);
+  return github === undefined
     ? unavailable("This Node has no state directory for GitHub App keys.")
-    : executeGithubRequest(
-        {
-          accountsDirectory: connectionAccountsDirectory(
-            services.stateDirectory,
-          ),
-          database: services.database,
-          ...(services.githubHost === undefined
-            ? {}
-            : { host: services.githubHost }),
-          profile: services.profile,
-          ...(services.secrets === undefined
-            ? {}
-            : { secrets: services.secrets }),
-        },
-        request,
-        context.invocationCredential,
-      );
+    : executeGithubRequest(github, request, context.invocationCredential);
+};
 
 /** The Node API answers `node.status` and `node.shutdown` before control dispatch, which never reaches this row. */
 const executeNodeStatusControlRequest = () =>
@@ -677,11 +950,28 @@ const runConfirmedProposal = (
         }).pipe(Effect.provideService(RepositoryInspector, inspector));
   return (request: LocalNodeRequestPayload) =>
     Effect.flatMap(run(request), (result) => {
-      const confirmation = confirmationOfSentCommand(result);
+      const confirmation =
+        confirmationOfSentCommand(result) ?? confirmationOfSuccessor(result);
       return confirmation === undefined
         ? Effect.succeed(result)
         : run(confirmation);
     });
+};
+
+/**
+ * The confirmation of a fork or switch preview a person approved: a Session
+ * proposed it, and the person's preview is what they confirm.
+ */
+const confirmationOfSuccessor = (
+  result: LocalNodeSuccessResult,
+): LocalNodeRequestPayload | undefined => {
+  if (result.method === "session.fork.preview") {
+    const { method, path, proposal, ...parameters } = result;
+    return { method: "session.fork.confirm", parameters };
+  }
+  if (result.method !== "session.switch.preview") return undefined;
+  const { method, path, proposal, ...parameters } = result;
+  return { method: "session.switch.confirm", parameters };
 };
 
 /**
@@ -701,10 +991,25 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  browser: (services, request, context) =>
+    executeBrowserRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),
   discovery: executeDiscoveryControlRequest,
+  editor: (services, request, context) =>
+    executeEditorRequest(
+      {
+        database: services.database,
+        platform: process.platform,
+        profile: services.profile,
+        ...(services.sessionWorktrees === undefined
+          ? {}
+          : { worktrees: services.sessionWorktrees }),
+      },
+      request,
+      context.invocationCredential,
+    ),
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
   execution: executeExecutionControlRequest,
@@ -714,7 +1019,13 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       {
         database: services.database,
         interruptTurn: pauseInterrupt(services),
+        mirrorGoal: (mirror) =>
+          mirrorGoalCommands(
+            { ...turnRequestServices(services), database: services.database },
+            mirror,
+          ),
         profile: services.profile,
+        steerGoal: goalSteer(services),
       },
       request,
       context.invocationCredential,
@@ -738,6 +1049,18 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
   invocationContext: executeInvocationContextControlRequest,
+  mcpServers: (services, request, context) =>
+    executeMcpServersRequest(services, request, context.invocationCredential),
+  migration: (services, request) =>
+    executeMigrationRequest(
+      {
+        database: services.database,
+        ...(services.executors === undefined
+          ? {}
+          : { executors: services.executors }),
+      },
+      request,
+    ),
   monitor: (services) => services.monitor.createBootstrap,
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>
@@ -750,6 +1073,14 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executePresentationRequest(services, request, context.invocationCredential),
   principal: (services, request, context) =>
     executePrincipalRequest(services, request, context.invocationCredential),
+  projectDiscovery: (services, request) =>
+    discoverProjects(
+      {
+        home: homedir(),
+        registeredRootKeys: services.database.listRepositoryRootKeys(),
+      },
+      request.parameters,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
   projectGuard: (services, request) =>
     executeProjectGuardRequest(services.database, request),
   projectInstructions: (services, request, context) =>
@@ -769,6 +1100,33 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
+  projectPage: (services, request, context) =>
+    executeProjectPageRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ).pipe(
+      Effect.flatMap(
+        withLiveBlocks({
+          read: (bound) =>
+            Effect.flatMap(CallerOperations, (gate) =>
+              callerAdmits(gate, bound.method)
+                ? executeFeatureControlRequest(services, bound, context)
+                : Effect.fail(
+                    makeNodeRuntimeError(
+                      SESSION_ROLE_DENIED_ERROR_CODE,
+                      gate.kind === "unset"
+                        ? `The Node does not know the caller's gate, so it refuses ${bound.method}.`
+                        : `The caller's pairing role does not allow ${bound.method}.`,
+                    ),
+                  ),
+            ),
+        }),
+      ),
+    ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
   provider: executeProviderControlRequest,
@@ -808,18 +1166,50 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  sessionTools: () =>
+    Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
+      ),
+    ),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
+  sourceControl: ({ githubHost }, request) => {
+    if (githubHost === undefined)
+      return unavailable("Source-control reads are unavailable on this Node.");
+    return request.method === "source-control.status"
+      ? readSourceControlStatus(githubHost)
+      : listSourceControlRepositories(githubHost, request.parameters);
+  },
   teamWorkspace: (services, request) =>
     executeTeamWorkspaceRequest(services.teamWorkspace, request),
   terminal: executeTerminalControlRequest,
   terminalLive: (services, request) =>
     executeLiveTerminalRequest(services.terminal, request),
   terminalUnavailable: rejectUnavailableTerminalControlRequest,
+  trigger: (services, request, context) =>
+    executeTriggerRequest(
+      { database: services.database, profile: services.profile },
+      request,
+      context.invocationCredential,
+    ),
   turn: executeTurnControlRequest,
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>
     executeWebhooksRequest(services, request, context.invocationCredential),
+  workspaceCodeHost: ({ codeHostListing }, request) => {
+    if (codeHostListing === undefined)
+      return unavailable("Code host reads are unavailable on this Node.");
+    switch (request.method) {
+      case "workspace.code-host.access.show":
+        return codeHostListing.accessShow(request.parameters);
+      case "workspace.code-host.issues.list":
+        return codeHostListing.issues(request.parameters);
+      case "workspace.code-host.pull-requests.list":
+        return codeHostListing.pullRequests(request.parameters);
+    }
+  },
   workspaceGit: ({ sessionWorktrees }, request) => {
     if (sessionWorktrees === undefined)
       return unavailable("Workspace Git reads are unavailable on this Node.");

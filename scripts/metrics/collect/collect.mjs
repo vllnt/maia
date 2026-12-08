@@ -36,6 +36,7 @@ import {
   throwIfInterrupted,
   withInterruptCleanup,
 } from "./interrupt.mjs";
+import { listsSamples } from "./lists.mjs";
 import {
   cliStartSamples,
   developerLoopSamples,
@@ -46,6 +47,7 @@ import {
   observationSamples,
   piWorkerStartSamples,
   portLeaseSamples,
+  sessionSearchSamples,
 } from "./runtime.mjs";
 import {
   clientBundleSizes,
@@ -93,11 +95,13 @@ export const suiteCollectors = Object.freeze({
     },
   ],
   lab: [],
+  lists: [{ runs: 1, sample: listsSamples, warmup: false }],
   node: [
     { runs: 1, sample: nodeStartupSamples, warmup: false },
     { runs: 1, sample: portLeaseSamples, warmup: false },
     { runs: 1, sample: eventAppendSamples, warmup: false },
     { runs: 1, sample: eventPruneSamples, warmup: false },
+    { runs: 1, sample: sessionSearchSamples, warmup: false },
     { runs: 1, sample: holdSamples, warmup: false },
     { runs: 3, sample: piWorkerStartSamples, warmup: false },
     { runs: 1, sample: nodeIdleSamples, warmup: false },
@@ -309,7 +313,6 @@ export const withThrowawayHome = (work) => {
 export const measuredPackages = Object.freeze([
   "@maiaos/agent",
   "@maiaos/cli",
-  "@maiaos/client",
   "@maiaos/node",
   "@maiaos/protocol",
   "@maiaos/sdk",

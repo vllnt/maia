@@ -765,8 +765,10 @@ void test("node list text lines up health, load and the reason a host failed", a
     "HEALTH",
     "TREES",
     "READING",
+    "PRESSURE",
     "SESSIONS",
     "LOAD/CPU",
+    "CORES",
     "MEM FREE",
     "DISK FREE",
     "OBSERVED",
@@ -781,10 +783,10 @@ void test("node list text lines up health, load and the reason a host failed", a
     "ready healthy",
     "0/128",
   ]);
-  assert.match(up?.[13] ?? "", /^reachable pid 4242 \d+ ms$/u);
+  assert.match(up?.at(-1) ?? "", /^reachable pid 4242 \d+ ms$/u);
   assert.deepEqual(down?.slice(5, 7), ["-", "-"]);
   assert.match(
-    down?.[13] ?? "",
+    down?.at(-1) ?? "",
     /^unreachable: .*The host refused the connection\./u,
   );
   assert.equal(
@@ -835,7 +837,7 @@ void test("node list shows a Node that did not answer as unknown beside a live o
     .slice(1)
     .map((line) => line.split(/ {2,}/u));
   assert.deepEqual(
-    rows.map((row) => [row[0], row[2], row[7], row[8]]),
+    rows.map((row) => [row[0], row[2], row[7], row[9]]),
     [
       ["local", "ready", "live", "0"],
       ["up", "ready", "live", "0"],
@@ -878,14 +880,96 @@ void test("node list shows a frozen host reading as stale beside the time the No
     .trimEnd()
     .split("\n")
     .map((line) => line.split(/ {2,}/u))[2];
-  assert.deepEqual(frozenRow?.slice(7, 13), [
+  assert.deepEqual(frozenRow?.slice(7, 15), [
     "stale",
+    "unknown",
     "0",
     "0.37",
+    "-",
     "62%",
     "41%",
     frozen,
   ]);
+});
+
+void test("node list keeps each host's reported pressure and absolute readings", async () => {
+  const version = "0.1.0-nightly.20261023.1";
+  const hostHealth = {
+    cpuCores: 4,
+    diskFreeGib: 12,
+    diskFreePercent: 12,
+    diskTotalGib: 100,
+    loadPerCpu: 1.25,
+    observedAt: at,
+    pressure: { level: "overloaded", resources: ["cpu"] },
+  } as const;
+  const ssh = fakeSsh([
+    [
+      "ubuntu@loaded",
+      {
+        answer: ({ envelope: { payload } }) => {
+          if (
+            typeof payload !== "object" ||
+            payload === null ||
+            !("method" in payload)
+          )
+            return;
+          if (payload.method === "session.list")
+            return { ok: true, result: { items: [], method: "session.list" } };
+          if (payload.method !== "node.status") return;
+          const parameters =
+            "parameters" in payload ? payload.parameters : undefined;
+          const detailed =
+            typeof parameters === "object" &&
+            parameters !== null &&
+            "hostHealth" in parameters &&
+            parameters.hostHealth === "pressure";
+          return {
+            ok: true,
+            result: {
+              ...NODE_STATUS,
+              version,
+              ...(detailed ? { hostHealth } : {}),
+            },
+          };
+        },
+        kind: "ready",
+        status: { ...NODE_STATUS, version },
+        version,
+      },
+    ],
+  ]);
+  const run = (argv: readonly string[]) =>
+    runCliWith({ sshLayer: ssh.layer })(
+      argv,
+      scriptedNode([
+        [
+          "node.remote.list",
+          [{ method: "node.remote.list", nodes: [registeredNode("loaded")] }],
+        ],
+      ]),
+    );
+  const json = await run(["--json", "node", "list"]);
+  assert.equal(json.code, 0);
+  const { local, nodes } = (
+    JSON.parse(json.stdout) as {
+      readonly result: { readonly result: ListedReadings };
+    }
+  ).result.result;
+  assert.equal("pressure" in local.reading, false);
+  assert.deepEqual(nodes[0]?.reading, {
+    ...hostHealth,
+    activeSessions: 0,
+    lifecycle: "ready",
+    state: "stale",
+    version,
+  });
+  const human = await run(["node", "list"]);
+  assert.equal(human.code, 0);
+  assert.match(
+    human.stdout,
+    /overloaded cpu +0 +1\.25 +4 +- +12% \(12\.0\/100\.0 GiB\)/u,
+  );
 });
 
 void test("node list text never calls a host ready that did not answer, and shows an unknown version as -", () => {

@@ -24,12 +24,12 @@ mod tests {
 
     #[test]
     fn only_the_app_origins_are_trusted_in_every_build() {
-        for trusted in [
+        for origin in [
             "tauri://localhost/workspace",
             "http://tauri.localhost/workspace",
         ] {
-            let url = tauri::Url::parse(trusted).expect("renderer URL");
-            assert!(is_trusted_renderer_origin(&url), "{trusted}");
+            let url = tauri::Url::parse(origin).expect("renderer URL");
+            assert!(is_trusted_renderer_origin(&url), "{origin}");
         }
         for untrusted in [
             "http://localhost:1420/workspace",

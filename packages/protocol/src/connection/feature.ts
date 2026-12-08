@@ -303,7 +303,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "List the models a gateway Connection serves, read from the gateway now. Pass an id as model to session_create with that connectionId.",
+          "List the models a Connection offers: a gateway's or Codex's, read from it now, or Maia's short list for Claude Code. Pass an id as model to session_create with that connectionId.",
         destructive: false,
         readOnly: true,
       },
@@ -593,7 +593,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "createConnection" },
@@ -601,17 +601,22 @@ export const CONNECTION_FEATURE_OPERATIONS = [
   {
     method: "connection.gateway.create",
     nodeHandler: "connection",
+    // Consequential: it names where the Node sends a key and Sessions' model
+    // requests, so Desktop asks the person in its native sheet, which shows
+    // the name and base URL and hides `apiKey`. Like `terminal.create`, it
+    // has no preview: a new name is its compare-and-set, the command ID its
+    // idempotency, and it records its own receipt.
     policy: {
-      confirmation: "none",
+      confirmation: "trusted-client-required",
       effectClass: "native-idempotent",
       idempotency: "command-id",
       ownReceipt: true,
       receipt: "required",
       releaseQualified: false,
       revisionGuard: false,
-      risk: "reversible",
+      risk: "consequential",
     },
-    primitives: ["receipt"],
+    primitives: ["confirmation", "receipt"],
     projections: {
       agent: {
         access: "human-only",
@@ -619,10 +624,10 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       loopbackOnly: true,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "createGatewayConnection" },
@@ -650,7 +655,7 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
-      paired: false,
+      paired: true,
       voice: false,
     },
     sdk: { client: "local-node", operation: "startConnectionLogin" },
@@ -682,6 +687,34 @@ export const CONNECTION_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "setConnectionState" },
+  },
+  {
+    method: "connection.login.complete",
+    nodeHandler: "connection",
+    policy: {
+      confirmation: "none",
+      effectClass: "external-uncertain",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person signs a connection in.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "completeConnectionLogin" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 

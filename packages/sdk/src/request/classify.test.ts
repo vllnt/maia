@@ -149,6 +149,61 @@ void test("names a Node refusal by its code and keeps its retry advice", () => {
   );
 });
 
+/** Every Node code the SDK sorts into a kind of its own, never `refused`. */
+const SORTED_CODES = [
+  ["authentication_failed", "denied"],
+  ["authorization_failed", "denied"],
+  ["role_denied", "denied"],
+  ["session_message_cross_project", "denied"],
+  ["terminal_program_not_admitted", "denied"],
+  ["port_lease_conflict", "conflict"],
+  ["revision_conflict", "conflict"],
+  ["storage_conflict", "conflict"],
+  ["port_lease_not_found", "not_found"],
+  ["resource_not_found", "not_found"],
+  ["command_not_implemented", "unavailable"],
+  ["unsupported_method", "unavailable"],
+] as const;
+
+SORTED_CODES.forEach(([code, kind]) => {
+  void test(`the Node's ${code} is ${kind} and final, whatever retry advice came with it`, () => {
+    [true, false].forEach((mutation) => {
+      assert.deepEqual(classifyClientError(remote(code, true), { mutation }), {
+        _tag: "MaiaError",
+        code,
+        kind,
+        retryable: false,
+      });
+    });
+  });
+});
+
+/** The shell's reasons for a request it stopped before the Node saw it. */
+const STOPPED_BEFORE_DISPATCH = [
+  ["cancelled_before_dispatch", "cancelled", true],
+  ["deadline_before_dispatch", "offline", true],
+  ["credential_invalid", "denied", false],
+  ["request_denied", "denied", false],
+  ["node_connecting", "offline", true],
+  ["node_unreachable", "offline", true],
+] as const;
+
+STOPPED_BEFORE_DISPATCH.forEach(([reason, kind, retryable]) => {
+  void test(`the shell's ${reason} is ${kind} for a mutation and a read, never an unknown outcome`, () => {
+    const stopped = new MaiaClientError("transport_failure", "Stopped.", {
+      cause: { reason },
+    });
+    [true, false].forEach((mutation) => {
+      assert.deepEqual(classifyClientError(stopped, { mutation }), {
+        _tag: "MaiaError",
+        code: reason,
+        kind,
+        retryable,
+      });
+    });
+  });
+});
+
 void test("an unanswered mutation is outcome_unknown while the same failure of a read is offline", () => {
   const failures = [
     new MaiaClientError("transport_failure", "Lost."),
@@ -201,6 +256,7 @@ void test("a request that never left is cancelled, offline or invalid, never unk
         _tag: "MaiaError",
         code: "invalid_request",
         kind: "invalid",
+        message: "Bad input.",
         retryable: false,
       },
       {

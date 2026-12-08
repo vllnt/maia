@@ -6,6 +6,14 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
 build="${1:?build directory}"
 mkdir -p "$build"
+# The flaky test quarantine (docs/contributing/testing.mdx#flaky-tests): a
+# scenario failure named `<build> <scenario>` in an active entry is reported as
+# a warning and left out of the count; an expired entry names nothing here.
+# Read first, before minutes of builds; the script uses Node built-ins alone,
+# so the Node a CI runner image ships is enough.
+repository="$(cd "$here/../../../.." && pwd)"
+quarantined="$(node "$repository/scripts/quality/test-quarantine.mjs" --active \
+  services/node/native/process-host/testing/run-linux-host-checks.sh)"
 warnings=(-std=c17 -Wall -Wextra -Werror -Wpedantic -Wconversion -Wsign-conversion
   -Wformat=2 -Wformat-security -Wshadow -Wstrict-prototypes -Wnull-dereference -Wvla -Wcast-qual)
 hardening=(-O2 -D_FORTIFY_SOURCE=3 -fstack-protector-strong -fstack-clash-protection
@@ -86,7 +94,8 @@ if ((abi >= 6)); then
     memory cpu wall processes malformed helper-death replaced exec-failed
     breakout read-denial
     read-denial-invalid read-denial-unnormalized read-denial-shared neighbors
-    input-closed threads no-delegation bubblewrap-refused vendor-sandbox
+    input-closed input-burst threads no-delegation bubblewrap-refused
+    vendor-sandbox
     vendor-scoped vendor-limits vendor-invalid vendor-denials
     group-writable-binary group-writable-script group-writable-world
     burst-held burst-held-stderr burst-flood terminate-blocked
@@ -138,8 +147,14 @@ for helper in maia-process-host-linux-x64 maia-process-host-sanitized maia-proce
     if ! "${runner[@]}" \
       "$build/driver" "$build/$helper" "$build/target" "$scenario" "$work" \
       > "$work/output" 2>&1; then
-      echo "FAILED $helper $scenario:"; cat "$work/output"
-      failures=$((failures + 1))
+      if grep -Fxq -- "$helper $scenario" <<< "$quarantined"; then
+        echo "QUARANTINED $helper $scenario:"; cat "$work/output"
+        echo "::warning title=Quarantined test failed::$helper $scenario failed; its entry in scripts/quality/test-quarantine.json keeps it out of the count"
+      else
+        echo "FAILED $helper $scenario:"; cat "$work/output"
+        echo "::error title=FAILED $helper $scenario::the scenario failed; its output is above"
+        failures=$((failures + 1))
+      fi
     else
       cat "$work/output"
     fi

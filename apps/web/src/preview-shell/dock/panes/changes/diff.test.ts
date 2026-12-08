@@ -4,6 +4,7 @@ import {
   diffLineKindOf,
   diffTextOf,
   diffTotalsOf,
+  firstLineOf,
   lineCountOf,
   numberedLinesOf,
   splitPath,
@@ -122,5 +123,23 @@ describe("tokensOf", () => {
     ).toBe(line);
     const long = "x".repeat(2001);
     expect(tokensOf(long)).toEqual([{ kind: "plain", text: long }]);
+  });
+});
+
+/** A changed file whose first hunk carries `header`, or none. */
+const fileWith = (header?: string) => ({
+  hunks: header === undefined ? [] : [{ header, lines: [] }],
+  path: "src/a.ts",
+  status: "modified" as const,
+});
+
+describe("where a file's change starts", () => {
+  it("reads the new file's first line from the first hunk", () => {
+    expect(firstLineOf(fileWith("@@ -10,4 +12,6 @@ export const a"))).toBe(12);
+    expect(firstLineOf(fileWith("@@ -1 +1 @@"))).toBe(1);
+  });
+  it("names none for a file with no hunk or an added empty one", () => {
+    expect(firstLineOf(fileWith())).toBeUndefined();
+    expect(firstLineOf(fileWith("@@ -0,0 +0,0 @@"))).toBeUndefined();
   });
 });

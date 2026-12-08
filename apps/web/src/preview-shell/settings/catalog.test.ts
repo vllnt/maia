@@ -22,10 +22,11 @@ describe("the Settings sections", () => {
     expect(SECTION_IDS[0]).toBe("account");
   });
 
-  it("splits the list into the person's sections, the Workspace's and the Node's, each id once", () => {
+  it("splits the list into the person's sections, the Workspace's, its code's and the Node's, each id once", () => {
     expect(SECTION_GROUPS.map(({ title }) => title)).toEqual([
       "Personal",
       "Workspace",
+      "Code",
       "Node and capacity",
     ]);
     expect(
@@ -50,7 +51,7 @@ describe("the Settings sections", () => {
       "skills",
       "instructions",
       "secrets",
-      "integrations",
+      "source-control",
       "clis",
       "machines",
       "node",
@@ -67,11 +68,12 @@ describe("the Settings sections", () => {
     expect(movedOf("updates")).toEqual({ section: "node" });
     expect(movedOf("about")).toEqual({ section: "node" });
     expect(movedOf("projects")).toEqual({ section: "workspace" });
+    expect(movedOf("integrations")).toEqual({ section: "source-control" });
     expect(movedOf("agents")).toEqual({ screen: "agents" });
     expect(movedOf("routines")).toEqual({ screen: "routines" });
     expect(movedOf("goals")).toEqual({ screen: "goals" });
-    // Every one of the 28 old addresses still opens somewhere.
-    expect(new Set([...SECTION_IDS, ...MOVED_IDS]).size).toBe(30);
+    // Every old address still opens somewhere.
+    expect(new Set([...SECTION_IDS, ...MOVED_IDS]).size).toBe(31);
     expect(MOVED_IDS.filter((id) => sectionOf(id) !== undefined)).toEqual([]);
     expect(movedOf("account")).toBeUndefined();
     expect(movedOf("toString")).toBeUndefined();

@@ -248,6 +248,7 @@ const makeNode = Effect.fn("makeNode")(function* (world: World = {}) {
           });
           return Effect.succeed(result);
         }),
+      editTurn: unexpected,
       fenceTurnInterruptUnknown: unexpected,
       findCommand: ({ commandId, method, requestDigest }) =>
         Effect.suspend(() => {
@@ -270,6 +271,7 @@ const makeNode = Effect.fn("makeNode")(function* (world: World = {}) {
           return Effect.fail(interruptReached);
         }),
       previewProofs: makePreviewProofs(),
+      promoteTurn: unexpected,
       readSessionIdentity: () =>
         Effect.succeed({ profile: "codex", runtime: "codex" } as const),
       readTurnInterrupt: unexpected,
@@ -934,10 +936,9 @@ describe("turn.steer on an executor that declares steer", () => {
   );
 });
 
-const LOGIN_REFUSED =
-  "/login is refused: it changes login, which Maia owns; use connection.login.start.";
+const LOGIN_REFUSED = "/login is refused: it changes login, which Maia owns.";
 const COMPACT_REFUSED =
-  "/compact is a native command of the test-steer executor: send it with session.command.send, not as a turn.";
+  "/compact is a command of the test-steer executor: run it as a Session command, not as a message.";
 
 /** Text whose first word is a command the executor declares, as a harness reads it, and the refusal it gets. */
 const commandSteers = [

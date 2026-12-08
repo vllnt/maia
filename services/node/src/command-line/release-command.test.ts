@@ -56,6 +56,16 @@ describe("parsing release commands", () => {
       { command: "release-install", json: false, request: "nightly" },
     ],
     [
+      "install from an archive",
+      ["release", "install", NIGHTLY_1, "--from", "/bundle/release.tar.gz"],
+      {
+        archive: "/bundle/release.tar.gz",
+        command: "release-install",
+        json: false,
+        request: NIGHTLY_1,
+      },
+    ],
+    [
       "a preview",
       ["release", "use", "canary", "--profile", "work"],
       {
@@ -236,7 +246,27 @@ describe("parsing release commands", () => {
     [
       "install with extra arguments",
       ["release", "install", "nightly", "x"],
-      "Use one of",
+      "release install",
+    ],
+    [
+      "--from with no archive",
+      ["release", "install", NIGHTLY_1, "--from"],
+      "release install",
+    ],
+    [
+      "--from with a relative archive",
+      ["release", "install", NIGHTLY_1, "--from", "release.tar.gz"],
+      "absolute path",
+    ],
+    [
+      "--from with a channel name",
+      ["release", "install", "canary", "--from", "/bundle/release.tar.gz"],
+      "exact version",
+    ],
+    [
+      "--from with an extra argument",
+      ["release", "install", NIGHTLY_1, "--from", "/a.tar.gz", "x"],
+      "release install",
     ],
     [
       "a version with a path in it",
@@ -936,7 +966,9 @@ layer(platformLayer)("maia-node release", (it) => {
       const result = yield* cli(world, ["release", "use", "nightly"]);
       expect(result.exitCode).toBe(64);
       expect(result.stderr).toContain("--profile");
-      expect(yield* fileSystem.readDirectory(world.layout.root)).toEqual([]);
+      expect(yield* fileSystem.readDirectory(world.layout.root)).toEqual([
+        "config.toml",
+      ]);
     }),
   );
 

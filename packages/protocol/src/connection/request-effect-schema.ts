@@ -32,6 +32,7 @@ const connectionConfigRootKindEffectSchema = Schema.Literals([
 export const connectionNameEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
 );
+export const isConnectionName = Schema.is(connectionNameEffectSchema);
 export const connectionStateEffectSchema = Schema.Literals([
   "disabled",
   "enabled",
@@ -57,6 +58,21 @@ const connectionConfigRootEffectSchema = Schema.Union([
   }),
   Schema.Struct({ kind: Schema.Literal("system-default") }),
 ]);
+
+/** A host and optional port: no scheme, path, query or credentials. */
+export const connectionEndpointHostEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[A-Za-z0-9.[\]:-]{1,260}$/u),
+);
+/**
+ * The custom endpoint a system-default account reaches through the CLI's own
+ * config (`cli-config`): the CLI's settings name the base URL and a credential
+ * helper, and the CLI runs that helper itself. Maia keeps the host alone,
+ * never the helper, its output or a key.
+ */
+const connectionEndpointEffectSchema = Schema.Struct({
+  credential: Schema.Literal("cli-config"),
+  host: connectionEndpointHostEffectSchema,
+});
 
 const boundedText = (maximum: number) =>
   Schema.String.check(Schema.isBetweenLength(1, maximum));
@@ -131,6 +147,7 @@ export const connectionEffectSchema = Schema.Struct({
   configRoot: connectionConfigRootEffectSchema,
   connectionId: id,
   createdAt: recordedAtEffectSchema,
+  endpoint: Schema.optional(connectionEndpointEffectSchema),
   executor: connectionRecordExecutorEffectSchema,
   gateway: Schema.optional(connectionGatewayEffectSchema),
   limitedUntil: Schema.NullOr(recordedAtEffectSchema),
@@ -157,15 +174,34 @@ export const connectionEffectSchema = Schema.Struct({
         "a gateway record with a base URL and a Maia-managed root, or a vendor account without one",
     },
   ),
+  Schema.makeFilter(
+    (value) =>
+      value.endpoint === undefined ||
+      (value.executor !== "gateway" &&
+        value.configRoot.kind === "system-default"),
+    { expected: "an endpoint only on a system-default vendor account" },
+  ),
 );
 
+/**
+ * `endpointHost` records the custom endpoint a system-default account
+ * reaches through the CLI's own config, as `maia setup` detected it.
+ */
 export const connectionCreateParametersEffectSchema = Schema.Struct({
   commandId: id,
   configRootKind: connectionConfigRootKindEffectSchema,
+  endpointHost: Schema.optional(connectionEndpointHostEffectSchema),
   executor: connectionExecutorEffectSchema,
   maxConcurrentSessions: Schema.optional(connectionSessionLimitEffectSchema),
   name: connectionNameEffectSchema,
-});
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.endpointHost === undefined ||
+      value.configRootKind === "system-default",
+    { expected: "an endpoint host only on a system-default account" },
+  ),
+);
 export const connectionListParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(id),
   limit: Schema.Int.check(
@@ -191,15 +227,37 @@ export const connectionUsageShowParametersEffectSchema = Schema.Struct({
   connectionId: id,
   refresh: Schema.optional(Schema.Boolean),
 });
+/**
+ * How a vendor sign-in finishes: Codex in a `browser` or with a `device-code`;
+ * Claude Code with a `pasted-code`, the one-time code the vendor page shows
+ * after sign-in, which `connection.login.complete` hands to the waiting CLI.
+ */
 const connectionLoginFlowEffectSchema = Schema.Literals([
   "browser",
   "device-code",
+  "pasted-code",
 ]);
 export const connectionLoginStartParametersEffectSchema = Schema.Struct({
   commandId: id,
   connectionId: id,
   expectedRevision: connectionRevisionEffectSchema,
   flow: connectionLoginFlowEffectSchema,
+});
+/**
+ * The one-time code a vendor page shows after sign-in: a credential-like
+ * value Maia writes to the waiting CLI alone and never records, logs or
+ * echoes back.
+ */
+const connectionLoginCodeEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(1, 4096),
+  Schema.isPattern(/^\S+$/u),
+);
+export const connectionLoginCompleteParametersEffectSchema = Schema.Struct({
+  authorizationCode: connectionLoginCodeEffectSchema,
+  commandId: id,
+  connectionId: id,
+  expectedRevision: connectionRevisionEffectSchema,
+  loginId: boundedText(128),
 });
 /**
  * Stores a gateway's base URL and the reference to its key: the key itself
@@ -259,5 +317,9 @@ export const connectionRequestEffectSchema = Schema.Union([
   Schema.Struct({
     method: Schema.Literal("connection.models.list"),
     parameters: connectionModelsListParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("connection.login.complete"),
+    parameters: connectionLoginCompleteParametersEffectSchema,
   }),
 ]);

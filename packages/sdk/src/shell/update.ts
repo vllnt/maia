@@ -5,11 +5,23 @@ import { MaiaClientError } from "../request/index.js";
 import { ANSWER_DEADLINE } from "./lifecycle.js";
 import { bridgeClientError } from "./transport.js";
 
-/** The shell's two update commands, as the host's `invoke` offers them: the status read takes no parameter, the busy report one record. */
+/** The shell's three update commands, as the host's `invoke` offers them: the status read takes no parameter, the busy report and the apply one record each. */
 export type ShellUpdateInvoke = (
-  command: "page_busy_set" | "shell_update_status",
-  parameters?: { readonly busy: boolean },
+  command: "page_busy_set" | "shell_update_apply" | "shell_update_status",
+  parameters?: { readonly busy: boolean } | { readonly when: ShellUpdateWhen },
 ) => Promise<unknown>;
+
+/** When the shell applies a ready update: at once, or once the page reports itself idle. */
+export type ShellUpdateWhen = "idle" | "now";
+
+/**
+ * What the shell did with an apply: `restarting` onto the ready update,
+ * `waiting_for_idle` until the page reports itself idle, or nothing,
+ * because the page is `busy` (for an apply `now`) or no update is ready
+ * (`nothing_ready`).
+ */
+export type ShellUpdateApplied =
+  "busy" | "nothing_ready" | "restarting" | "waiting_for_idle";
 
 /**
  * What the shell knows about updates of the page and of itself.
@@ -50,6 +62,17 @@ const statusSchema = Schema.Struct({
 });
 
 const decodeStatus = Schema.decodeUnknownOption(statusSchema);
+
+const decodeApplied = Schema.decodeUnknownOption(
+  Schema.Struct({
+    outcome: Schema.Literals([
+      "busy",
+      "nothing_ready",
+      "restarting",
+      "waiting_for_idle",
+    ]),
+  }),
+);
 
 /** A part of the record as the status holds it: `null` when the shell left it out or sent `null`. */
 const partOf = <TPart extends object>(
@@ -113,8 +136,24 @@ const answered = (send: () => Promise<unknown>) =>
     },
   );
 
-/** The status read and the busy report as Effect values; each Promise function below runs one once. */
+/** The status read, the busy report and the apply as Effect values; each Promise function below runs one once. */
 export const shellUpdate = {
+  apply: (invoke: ShellUpdateInvoke, when: ShellUpdateWhen) =>
+    Effect.flatMap(
+      answered(() => invoke("shell_update_apply", { when })),
+      (answer) =>
+        Option.match(decodeApplied(answer), {
+          onNone: () =>
+            Effect.fail(
+              new MaiaClientError(
+                "invalid_response",
+                "The shell answered the update apply with no outcome.",
+                { cause: answer },
+              ),
+            ),
+          onSome: ({ outcome }) => Effect.succeed<ShellUpdateApplied>(outcome),
+        }),
+    ),
   pageBusy: (invoke: ShellUpdateInvoke, busy: boolean) =>
     Effect.flatMap(
       answered(() => invoke("page_busy_set", { busy })),
@@ -170,3 +209,23 @@ export const reportShellPageBusy = (
   invoke: ShellUpdateInvoke,
   busy: boolean,
 ): Promise<void> => Effect.runPromise(shellUpdate.pageBusy(invoke, busy));
+
+/**
+ * Asks the shell to apply its ready native update, through
+ * `shell_update_apply`, once, with no retry. `now` restarts the app onto the
+ * update unless the page reported itself busy; `idle` restarts it at once
+ * when the page is idle, or as soon as the page reports itself idle.
+ * An answer that is no outcome rejects with `invalid_response`; refusals
+ * and a host that never answers reject as `readShellUpdateStatus` does.
+ *
+ * @param invoke - The host's command call.
+ * @param when - `now` or `idle`.
+ * @returns What the shell did.
+ * @example
+ * const outcome = await applyShellUpdate(invoke, "idle");
+ */
+export const applyShellUpdate = (
+  invoke: ShellUpdateInvoke,
+  when: ShellUpdateWhen,
+): Promise<ShellUpdateApplied> =>
+  Effect.runPromise(shellUpdate.apply(invoke, when));

@@ -34,6 +34,7 @@ type Line = {
     readonly evidence: string;
   };
   readonly line: number;
+  readonly run?: string;
   readonly text: string;
 };
 
@@ -50,6 +51,7 @@ type Goal = {
   readonly setAt: string;
   readonly state: string;
   readonly text: string;
+  readonly version: number;
 };
 
 const field = (value: unknown, name: string): unknown =>
@@ -78,6 +80,14 @@ const receiptOf = (method: string, commandId: string, revision: string) => ({
 const failure = (code: string, message: string, retryable = false) =>
   ({ error: { code, message, retryable }, ok: false }) as const;
 
+/** The lines a set or an update names, numbered from 1 and open. */
+const numbered = (dod: readonly unknown[]): readonly Line[] =>
+  dod.map((line, index) => ({
+    done: NONE,
+    line: index + 1,
+    ...(line as { readonly run?: string; readonly text: string }),
+  }));
+
 /**
  * A Node that keeps one Session's goal as the protocol says: a set needs no
  * goal, an update and a clear need one at the revision they name, and each
@@ -102,6 +112,7 @@ const goalNode = (
             setAt: at,
             state: "active",
             text: "",
+            version: 1,
             ...state.goal,
             ...change,
             revision: state.revision,
@@ -113,8 +124,15 @@ const goalNode = (
     method: string,
     parameters: unknown,
   ): null | Partial<Goal> => {
-    if (method === "goal.update")
-      return { text: textField(parameters, "text") };
+    if (method === "goal.update") {
+      const dod = field(parameters, "dod");
+      const text = field(parameters, "text");
+      return {
+        ...(typeof text === "string" ? { text } : {}),
+        ...(Array.isArray(dod) ? { dod: numbered(dod) } : {}),
+        version: (state.goal?.version ?? 0) + 1,
+      };
+    }
     if (method === "goal.transition")
       return { state: textField(parameters, "state") };
     if (method !== "goal.mark") return NONE;
@@ -158,13 +176,7 @@ const goalNode = (
           budget === undefined
             ? NONE
             : { ...(budget as Goal["budget"] & object), used: 0 },
-        dod: Array.isArray(dod)
-          ? dod.map((line: string, index) => ({
-              done: NONE,
-              line: index + 1,
-              text: line,
-            }))
-          : [],
+        dod: Array.isArray(dod) ? numbered(dod) : [],
         state: "active",
         text,
       });
@@ -223,6 +235,7 @@ const goalAt = (revision: string, text = TEXT): Goal => ({
   setAt: at,
   state: "active",
   text,
+  version: 1,
 });
 
 type FixtureOptions = {
@@ -480,7 +493,7 @@ void test("goal show prints the text with its revision, digest and time, control
   ]);
   assert.equal(
     output.stdout(),
-    `Revision: 3\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nLine one\nLine two\uFFFD[31m\n`,
+    `Revision: 3\nVersion:  1\nState:    active\nDigest:   ${DIGEST}\nSet:      ${at}\n\nLine one\nLine two\uFFFD[31m\n`,
   );
 });
 
@@ -813,7 +826,7 @@ void test("goal set sends each --dod line in order, a comma kept, and --budget-t
     assert.deepEqual(parameters(output.requests[0]), {
       budget: { limit: 40, unit: "turns" },
       commandId: "command_goal1",
-      dod: ["Tests pass, lint passes.", "Docs updated."],
+      dod: [{ text: "Tests pass, lint passes." }, { text: "Docs updated." }],
       sessionId,
       text: TEXT,
     });
@@ -826,7 +839,7 @@ void test("goal set sends each --dod line in order, a comma kept, and --budget-t
     assert.equal(await shown.run(["goal", "show", sessionId]), 0);
     assert.match(
       shown.stdout(),
-      /^Revision: 1\nState: {4}active\nBudget: {3}3\/40 turns\n/u,
+      /^Revision: 1\nVersion: {2}1\nState: {4}active\nBudget: {3}3\/40 turns\n/u,
     );
     assert.match(
       shown.stdout(),
@@ -929,6 +942,11 @@ void test("goal mark and goal transition refuse a bad line, no evidence, budget 
       ["goal", "transition", sessionId],
       ["goal", "set", sessionId, "--dod"],
       ["goal", "set", sessionId, "--dod", "--budget-turns", "1"],
+      ["goal", "set", sessionId, "--check", "pnpm test", "--dod", "Tests."],
+      ["goal", "set", sessionId, "--dod", "T.", "--check", "a", "--check", "b"],
+      ["goal", "set", sessionId, "--dod", "Tests.", "--check"],
+      ["goal", "show", sessionId, "--history", "0"],
+      ["goal", "show", sessionId, "--history", "17"],
       ["goal", "set", sessionId, "--budget-turns", "0"],
       ["goal", "set", sessionId, "--budget-turns", "ten"],
       ["goal", "set", sessionId, "--budget-turns", "10001"],
@@ -943,6 +961,149 @@ void test("goal mark and goal transition refuse a bad line, no evidence, budget 
         [],
         argv.join(" "),
       );
+    }),
+  );
+});
+
+void test("goal set gives each --dod line the --check after it, a comma kept in both", async () => {
+  await withFile(TEXT, async (path) => {
+    const output = fixture(goalNode(NO_GOAL).answer);
+    assert.equal(
+      await output.run([
+        "goal",
+        "set",
+        sessionId,
+        "--file",
+        path,
+        "--dod",
+        "Tests pass.",
+        "--check",
+        "pnpm test --filter a,b",
+        "--dod=Docs updated.",
+        ...COMMAND,
+      ]),
+      0,
+      output.stderr(),
+    );
+    assert.deepEqual(field(parameters(output.requests[0]), "dod"), [
+      { run: "pnpm test --filter a,b", text: "Tests pass." },
+      { text: "Docs updated." },
+    ]);
+  });
+});
+
+void test("goal update with --dod alone keeps the text, reads no input and makes the next version", async () => {
+  const node = goalNode({ goal: DOD_GOAL, revision: "1" });
+  const output = fixture(node.answer);
+  assert.equal(
+    await output.run([
+      "goal",
+      "update",
+      sessionId,
+      "--dod",
+      "Tests pass.",
+      "--check=pnpm test",
+      "--expected-revision",
+      "1",
+      ...COMMAND,
+    ]),
+    0,
+    output.stderr(),
+  );
+  assert.deepEqual(output.stdinRequests, []);
+  assert.deepEqual(output.requests, [
+    {
+      method: "goal.update",
+      parameters: {
+        commandId: "command_goal1",
+        dod: [{ run: "pnpm test", text: "Tests pass." }],
+        expectedRevision: "1",
+        sessionId,
+      },
+    },
+  ]);
+  assert.equal(node.state.goal?.version, 2);
+  assert.equal(node.state.goal?.text, TEXT);
+});
+
+void test("goal show --history asks for that many versions", async () => {
+  const output = fixture(goalNode({ goal: DOD_GOAL, revision: "1" }).answer);
+  assert.equal(
+    await output.run(["goal", "show", sessionId, "--history", "16"]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    { method: "goal.show", parameters: { history: 16, sessionId } },
+  ]);
+});
+
+const PROJECT = "project_01";
+const LISTED = {
+  items: [
+    {
+      budget: { limit: 8, unit: "turns", used: 3 },
+      dod: { done: 1, total: 2 },
+      revision: "4",
+      sessionId,
+      setAt: at,
+      state: "active",
+      text: "Ship the goal slice.",
+      version: 2,
+    },
+  ],
+  method: "goal.list",
+  projectId: PROJECT,
+} as const;
+
+void test("goal list reads a Project's goals: one row each, and --json carries the SDK result", async () => {
+  const output = fixture(() => ({ ok: true, result: LISTED }));
+  assert.equal(
+    await output.run([
+      "goal",
+      "list",
+      "--project",
+      PROJECT,
+      "--state",
+      "active",
+      "--limit",
+      "5",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "goal.list",
+      parameters: { limit: 5, projectId: PROJECT, state: "active" },
+    },
+  ]);
+  assert.match(
+    output.stdout(),
+    new RegExp(
+      `^SESSION +STATE +DONE +BUDGET +GOAL\\n${sessionId} +active +1/2 +3/8 turns +Ship the goal slice\\.\\n$`,
+      "u",
+    ),
+  );
+  const json = fixture(() => ({ ok: true, result: LISTED }));
+  assert.equal(
+    await json.run(["goal", "list", "--project", PROJECT, "--json"]),
+    0,
+  );
+  assert.deepEqual(JSON.parse(json.stdout()), {
+    ok: true,
+    result: { command: "goal.list", result: LISTED },
+  });
+});
+
+void test("goal list needs --project, a known state and a limit from 1 to 50 before any request", async () => {
+  await Promise.all(
+    [
+      ["goal", "list"],
+      ["goal", "list", "--project", PROJECT, "--state", "asleep"],
+      ["goal", "list", "--project", PROJECT, "--limit", "51"],
+    ].map(async (argv) => {
+      const output = fixture(() => ({ ok: true, result: LISTED }));
+      assert.equal(await output.run(argv), 64, argv.join(" "));
+      assert.deepEqual(output.requests, []);
     }),
   );
 });

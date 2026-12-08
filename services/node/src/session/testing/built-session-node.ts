@@ -374,7 +374,9 @@ let testExecutableBuild:
 
 /**
  * The agent package stays external to the test executables, so the bundler
- * inlines each export they load from the built package. The CLI reads
+ * inlines each export they load from the built package. `playwright-core`
+ * stays external as in the Node's own bundle: the browser host imports it
+ * on a Session's first browser open. The CLI reads
  * config.toml through the config export before a Node-backed command.
  */
 const AGENT_EXPORT_ALIASES = {
@@ -398,7 +400,7 @@ const buildTestExecutable = async (
     bundle: true,
     ...(define === undefined ? {} : { define }),
     entryPoints: [entryPoint],
-    external: ["@maiaos/agent"],
+    external: ["@maiaos/agent", "playwright-core"],
     format: "esm",
     logLevel: "silent",
     outfile,
@@ -575,9 +577,8 @@ const makeNodeEnvironment = (
   options: StartBuiltSessionNodeOptions,
 ): NodeJS.ProcessEnv => ({
   ...process.env,
-  ...builtNodeHomeEnvironment(join(root, "maia-home")),
+  ...builtNodeHomeEnvironment(join(root, "maia-home"), root),
   ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE"]: "1",
-  ["MAIA_NODE_TEST_RUNTIME_ROOT"]: root,
   ["MAIA_TEST_MODE"]: "1",
   ...(options.codexDriver === undefined
     ? {}
@@ -711,7 +712,7 @@ const sessionCliEnvironment = (
   node: BuiltSessionNode,
 ): Record<string, string | undefined> => ({
   ...process.env,
-  ["MAIA_CLI_TEST_RUNTIME_ROOT"]: node.root,
+  ["MAIA_HOME"]: join(node.root, "maia-home"),
   ["MAIA_TEST_MODE"]: "1",
 });
 

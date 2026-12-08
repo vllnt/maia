@@ -5,14 +5,11 @@ import { ApprovalListView } from "./list.js";
 import type { SessionLabels } from "./session-labels.js";
 import {
   makeApproval,
+  makeMustRead,
   makeQuestion,
   SESSION_ID,
 } from "./testing/approval-fixtures.js";
-import {
-  type ApprovalsSnapshot,
-  type ApprovalsState,
-  INBOX_LIMIT,
-} from "./use-approvals.js";
+import type { ApprovalsSnapshot, ApprovalsState } from "./use-approvals.js";
 
 /** The markup as a person reads it: React's text separators removed. */
 const text = (markup: string): string => markup.replaceAll("<!-- -->", "");
@@ -22,7 +19,7 @@ const ready = (
   rest: Partial<ApprovalsSnapshot> = {},
 ): ApprovalsState => ({
   status: "ready",
-  value: { items, truncated: false, ...rest },
+  value: { items, mustRead: [], truncated: false, ...rest },
 });
 
 const NO_NAMES: SessionLabels = new Map();
@@ -109,7 +106,7 @@ describe("the Inbox list that is empty, long or out of date", () => {
   it("says the Node may hold more than it lists", () => {
     const markup = listHtml(ready([makeApproval(1)], { truncated: true }));
     expect(markup).toContain(
-      `Showing the newest ${String(INBOX_LIMIT)} requests. The Node may hold more.`,
+      "The Node may hold more requests or texts than this list shows.",
     );
     expect(listHtml(ready())).not.toContain("may hold more");
   });
@@ -145,6 +142,42 @@ describe("the Inbox list that is empty, long or out of date", () => {
   it("says a Node without approvals is not on this Node yet", () => {
     expect(listHtml({ status: "unavailable" })).toContain(
       "Not on this Node yet",
+    );
+  });
+});
+
+describe("the Inbox list of must-read texts (MUSTREAD-1)", () => {
+  it("lists a must-read text beside the requests, newest first, with its title, who posted it and when (MUSTREAD-1)", () => {
+    const markup = listHtml(
+      ready([makeApproval(3), makeApproval(1)], {
+        mustRead: [makeMustRead(2)],
+      }),
+    );
+    const order = [
+      "pnpm test --filter package-3",
+      "Draft 2: release notes",
+      "pnpm test --filter package-1",
+    ].map((words) => markup.indexOf(words));
+    expect(order).toEqual(order.toSorted((left, right) => left - right));
+    expect(order).not.toContain(-1);
+    expect(markup).toContain(">Must read<");
+    expect(markup).toContain(">Unread<");
+    expect(markup).toContain("From session_inbox_one<");
+    expect(markup).toContain("Posted <time");
+  });
+
+  it("marks the open must-read text as the current row, and lists only texts as not empty", () => {
+    const item = makeMustRead(2);
+    const markup = listHtml(ready([], { mustRead: [item] }), item.itemId);
+    expect(markup).toContain('aria-current="true"');
+    expect(markup).not.toContain("Nothing waiting.");
+  });
+
+  it("keeps the requests and says the texts may be missing when inbox.list failed", () => {
+    const markup = listHtml(ready([makeApproval(1)], { textsFault: "denied" }));
+    expect(markup).toContain("pnpm test --filter package-1");
+    expect(markup).toContain(
+      "The Node did not list the texts to read, so some may be missing.",
     );
   });
 });

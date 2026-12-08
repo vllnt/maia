@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { NodeRuntimeError } from "../../../runtime/errors/index.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../../../storage/journal/index.js";
 import {
+  grantTestConnection,
+  seedTestConnection,
+} from "../../../testing/connection-access.js";
+import {
   makeSessionTestDatabase,
   sessionTestRecordedAt,
 } from "../../../testing/database.js";
@@ -30,6 +34,7 @@ import {
   type UnreadableFailure,
 } from "../../storage/record/index.js";
 
+import { listCompletedTurns, type TurnListEnd } from "./completed.js";
 import {
   claimNextQueuedTurn,
   completeTurn,
@@ -41,9 +46,9 @@ import {
   reconcileInFlightTurns,
 } from "./lifecycle.js";
 import {
-  listCompletedTurns,
   listManagedPiHistory,
   readForkTurn,
+  readRerunTurn,
   showTurn,
 } from "./queries.js";
 import { cancelQueuedTurn, readTurnQueue } from "./queue.js";
@@ -180,6 +185,32 @@ describe("durable session turns", () => {
     ).toEqual(["Prompt for queued"]);
   });
 
+  it("keeps the executor's own ID of a turn that starts with one", () => {
+    const sent = send(database, {
+      commandId: "command_native",
+      expectedRevision: "3",
+      sessionId,
+    });
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+    markTurnRunning(
+      database,
+      {
+        nativeTurnId: "codex-turn-1",
+        runtimeTurnId: "runtime_native",
+        turnId: sent.turn.id,
+      },
+      "2026-08-10T08:00:06.000Z",
+    );
+
+    expect(
+      database
+        .prepare(
+          "SELECT native_turn_id AS id FROM session_turns WHERE turn_id = ?",
+        )
+        .get(sent.turn.id),
+    ).toEqual({ id: "codex-turn-1" });
+  });
+
   it("bounds the listed completed turns at a turn and names the turn a fork stops at", () => {
     const turnIds: string[] = [];
     ["first", "second", "third"].forEach((commandId, index) => {
@@ -204,18 +235,33 @@ describe("durable session turns", () => {
     });
     const [first, second, third] = turnIds;
     const asOf = "2026-08-10T08:00:20.000Z";
-    const through = (throughTurnId?: string) =>
+    const listed = (end?: TurnListEnd) =>
       listCompletedTurns(database, {
         asOf,
         limit: 10,
         sessionId,
-        ...(throughTurnId === undefined ? {} : { throughTurnId }),
+        ...(end === undefined ? {} : { end }),
       }).map(({ inputText }) => inputText);
+    const through = (throughTurnId: string) => listed({ throughTurnId });
 
-    expect(through(second)).toEqual(["Prompt for first", "Prompt for second"]);
-    expect(through(third)).toHaveLength(3);
-    expect(through()).toHaveLength(3);
+    expect(through(second ?? "")).toEqual([
+      "Prompt for first",
+      "Prompt for second",
+    ]);
+    expect(through(third ?? "")).toHaveLength(3);
+    expect(listed()).toHaveLength(3);
     expect(through("turn_absent")).toEqual([]);
+    expect(listed({ beforeTurnId: second ?? "" })).toEqual([
+      "Prompt for first",
+    ]);
+    expect(listed({ beforeTurnId: first ?? "" })).toEqual([]);
+    const rerun = readRerunTurn(database, { sessionId, turnId: second ?? "" });
+    expect(rerun).toMatchObject({
+      id: second,
+      inputText: "Prompt for second",
+      sentFiles: false,
+    });
+    expect(rerun?.handoffFrom).toBeNull();
     expect(readForkTurn(database, { sessionId })).toEqual({
       id: third,
       newest: true,
@@ -238,6 +284,9 @@ describe("durable session turns", () => {
     });
     expect(
       readForkTurn(database, { sessionId, turnId: queued.turn.id }),
+    ).toBeUndefined();
+    expect(
+      readRerunTurn(database, { sessionId, turnId: queued.turn.id }),
     ).toBeUndefined();
   });
 
@@ -649,6 +698,10 @@ describe("durable session turns", () => {
       state: "completed",
       tokenUsage: { modelCallCount: 3, totalTokens: 14 },
     });
+    /* A Session bound to no executor, whose runtime reported no model or cost, keeps none. */
+    expect(completed).not.toHaveProperty("harness");
+    expect(completed).not.toHaveProperty("model");
+    expect(completed).not.toHaveProperty("reportedCostUsd");
     expect(
       listSessionEvents(database, {
         afterSessionCursor: "3",
@@ -664,6 +717,143 @@ describe("durable session turns", () => {
       { eventType: "turn.started", sessionCursor: "6" },
       { eventType: "turn.completed", sessionCursor: "7" },
     ]);
+  });
+
+  it("keeps a completed turn's executor, account, model and reported cost, and only a model and cost the protocol carries", () => {
+    const connectionId = seedTestConnection(database, "usage", {
+      executor: "claude-code",
+    });
+    grantTestConnection(database, connectionId, {
+      id: "project_01",
+      kind: "project",
+    });
+    database
+      .prepare(
+        `INSERT INTO session_executor_bindings(session_id, executor,
+           connection_id, model, created_at)
+         VALUES (?, 'claude-code', ?, 'claude-chosen', ?)`,
+      )
+      .run(sessionId, connectionId, sessionTestRecordedAt);
+    const run = (commandId: string, revision: string, at: number) => {
+      const sent = send(database, {
+        commandId,
+        expectedRevision: revision,
+        sessionId,
+      }).turn;
+      claimNextQueuedTurn(
+        database,
+        sessionId,
+        `2026-08-10T08:00:${String(at)}.000Z`,
+      );
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: sent.id },
+        `2026-08-10T08:00:${String(at + 1)}.000Z`,
+      );
+      return sent.id;
+    };
+    const reported = run("command_usage_reported", "3", 10);
+    expect(
+      completeTurn(
+        database,
+        {
+          model: "claude-reported",
+          reportedSessionCostUsd: 0.0125,
+          responseText: "Done.",
+          tokenUsage: {
+            cachedInputTokens: 2,
+            cacheWriteTokens: 5,
+            inputTokens: 10,
+            outputTokens: 4,
+            reasoningOutputTokens: 0,
+            totalTokens: 14,
+          },
+          turnId: reported,
+        },
+        "2026-08-10T08:00:12.000Z",
+      ),
+    ).toMatchObject({
+      harness: "claude-code",
+      model: "claude-reported",
+      reportedCostUsd: 0.0125,
+      tokenUsage: { cachedInputTokens: 2, cacheWriteTokens: 5 },
+    });
+    const unreadable = run("command_usage_unreadable", "7", 20);
+    const fallback = completeTurn(
+      database,
+      {
+        model: "not a model id",
+        reportedSessionCostUsd: -1,
+        responseText: "Done.",
+        turnId: unreadable,
+      },
+      "2026-08-10T08:00:22.000Z",
+    );
+    expect(fallback).toMatchObject({
+      harness: "claude-code",
+      model: "claude-chosen",
+    });
+    expect(fallback).not.toHaveProperty("reportedCostUsd");
+    expect(readTurn(database, reported)).toMatchObject({
+      model: "claude-reported",
+      reportedCostUsd: 0.0125,
+    });
+    expect(
+      database
+        .prepare(
+          `SELECT connection_id AS connectionId, harness, model,
+             reported_cost_usd AS cost, reported_session_cost_usd AS total
+           FROM session_turns ORDER BY sequence`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        connectionId: "connection_usage",
+        cost: 0.0125,
+        harness: "claude-code",
+        model: "claude-reported",
+        total: 0.0125,
+      },
+      {
+        connectionId: "connection_usage",
+        cost: JSON.parse("null"),
+        harness: "claude-code",
+        model: "claude-chosen",
+        total: JSON.parse("null"),
+      },
+    ]);
+  });
+
+  it("derives each turn's own cost from the vendor's running total, and a lower total starts a new count", () => {
+    const totals = [0.25, undefined, 0.75, 0.1];
+    const costs = totals.map((total, index) => {
+      const commandId = `command_cost_${String(index)}`;
+      const sent = send(database, {
+        commandId,
+        expectedRevision: String(3 + 4 * index),
+        sessionId,
+      }).turn;
+      claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:05.000Z");
+      markTurnRunning(
+        database,
+        { runtimeTurnId: `runtime_${commandId}`, turnId: sent.id },
+        "2026-08-10T08:00:06.000Z",
+      );
+      const completed = completeTurn(
+        database,
+        {
+          responseText: "Done.",
+          ...(total === undefined ? {} : { reportedSessionCostUsd: total }),
+          turnId: sent.id,
+        },
+        "2026-08-10T08:00:07.000Z",
+      );
+      return "reportedCostUsd" in completed
+        ? completed.reportedCostUsd
+        : undefined;
+    });
+    /* The second turn reported none, so the third rises from the first's total; the last total fell, a new count. */
+    expect(costs).toEqual([0.25, undefined, 0.5, 0.1]);
   });
 
   it("bounds the recoverable pending queue and releases capacity on completion", () => {

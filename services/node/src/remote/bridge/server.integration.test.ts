@@ -13,26 +13,26 @@ import {
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 import { afterAll, beforeAll, describe, expect } from "vitest";
 
+import type { TemporaryDirectory } from "../../../../../scripts/lib/temporary-directory.mjs";
 import { createInteractionTestRepository } from "../../testing/built-interaction.js";
 import { platformLayer } from "../testing/host.js";
 import {
   BRIDGE_TEST_PROFILE,
   builtNodeCommand,
   makeNodeRoot,
-  removeNodeRoot,
   startBridgeTestNode,
 } from "../testing/node.js";
 
 import { BRIDGE_EXIT_PROTOCOL, BRIDGE_EXIT_UNAVAILABLE } from "./server.js";
 
-let root: string;
+let root: TemporaryDirectory;
 let nodeScope: Scope.Closeable;
 
 beforeAll(async () => {
-  root = await makeNodeRoot();
+  root = makeNodeRoot();
   nodeScope = await Effect.runPromise(Scope.make());
   await Effect.runPromise(
-    startBridgeTestNode(root).pipe(
+    startBridgeTestNode(root.path).pipe(
       Scope.provide(nodeScope),
       Effect.provide(platformLayer),
     ),
@@ -41,12 +41,14 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await Effect.runPromise(Scope.close(nodeScope, Exit.void));
-  await removeNodeRoot(root);
+  root.remove();
 });
 
 const spawnBridge = (profile: string) =>
   Effect.flatMap(ChildProcessSpawner, (spawner) =>
-    spawner.spawn(builtNodeCommand(root, ["bridge", "--profile", profile])),
+    spawner.spawn(
+      builtNodeCommand(root.path, ["bridge", "--profile", profile]),
+    ),
   );
 
 /** A write that meets a reader that has already closed its end. */
@@ -83,11 +85,13 @@ describe("SSH stdio bridge against a real Node", () => {
         lifecycle: "ready",
         profile: BRIDGE_TEST_PROFILE,
       });
+      expect(bridge.hello.status.hostHealth).toBeUndefined();
       const client = createLocalNodeClient(bridge.transport);
       const status = yield* call((signal) =>
         client.status({ messageId: "bridge_status_1", signal }),
       );
       expect(status.instanceId).toBe(bridge.hello.status.instanceId);
+      expect(status.hostHealth).toBeUndefined();
       const parameters = {
         commandId: "bridge_lease_1",
         purpose: "bridge-test",
@@ -128,6 +132,14 @@ describe("SSH stdio bridge against a real Node", () => {
           .listRemoteNodes({}, { messageId: "bridge_coordinator_remote" })
           .pipe(Effect.flip);
         expect(refused).toMatchObject({ remoteError: { code: "role_denied" } });
+        const status = yield* bridge.coordinator.status({
+          hostHealth: "pressure",
+          messageId: "bridge_coordinator_health",
+        });
+        expect(status.hostHealth).toMatchObject({
+          diskPressure: expect.stringMatching(/^(ok|overloaded|warn)$/u),
+          observedAt: expect.any(String),
+        });
         const leases = yield* bridge.coordinator.listPortLeases(
           { limit: 10 },
           { messageId: "bridge_coordinator_leases" },
@@ -153,7 +165,7 @@ describe("SSH stdio bridge against a real Node", () => {
             commandId: "bridge_attach_register",
             expectedRevision: "0",
             name: "Bridge attach fixture",
-            rootPath: yield* createInteractionTestRepository(root),
+            rootPath: yield* createInteractionTestRepository(root.path),
           },
           { messageId: "bridge_attach_register_1" },
         );

@@ -2,14 +2,19 @@ import {
   ChartColumn,
   FileDiff,
   FolderTree,
+  GitBranch,
   GitPullRequest,
+  GitPullRequestArrow,
   Globe,
   House,
+  Info,
+  LayoutDashboard,
   ListChecks,
   type LucideIcon,
   ScrollText,
   Settings,
   SquareTerminal,
+  Workflow,
 } from "lucide-react";
 
 import type { CheckStatus, PanelTools } from "./data";
@@ -20,13 +25,21 @@ import { checkSummaryOf, diffTotalsOf, overallOf } from "./panes";
 export const PANE_INFO: Readonly<
   Record<PaneKind, { readonly icon: LucideIcon; readonly label: string }>
 > = {
+  automation: { icon: Workflow, label: "Automation" },
   browser: { icon: Globe, label: "Browser" },
   changes: { icon: FileDiff, label: "Changes" },
   checks: { icon: ListChecks, label: "Checks" },
   files: { icon: FolderTree, label: "Files" },
+  github: { icon: GitBranch, label: "GitHub" },
   home: { icon: House, label: "Home" },
+  linkedPullRequests: {
+    icon: GitPullRequestArrow,
+    label: "Linked pull requests",
+  },
   logs: { icon: ScrollText, label: "Logs" },
+  page: { icon: LayoutDashboard, label: "Page" },
   pullRequest: { icon: GitPullRequest, label: "Pull request" },
+  session: { icon: Info, label: "Session" },
   settings: { icon: Settings, label: "Settings" },
   terminal: { icon: SquareTerminal, label: "Terminal" },
   usage: { icon: ChartColumn, label: "Usage" },

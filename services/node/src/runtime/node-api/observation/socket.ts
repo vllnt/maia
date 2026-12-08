@@ -1,4 +1,4 @@
-import { NodeWS } from "@effect/platform-node-shared/NodeSocket";
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   NODE_API_OBSERVATION_HEARTBEAT_MS,
   NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS,

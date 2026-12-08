@@ -6,24 +6,51 @@ import {
   type RefObject,
   useEffect,
   useRef,
+  useState,
 } from "react";
 
+import { parseSessionCommandLine } from "@maiaos/protocol";
 import { Server } from "lucide-react";
 
+import {
+  type HarnessCommands,
+  type HarnessEntry,
+  type HarnessTools,
+  isRunBusy,
+} from "../chat-tools";
 import { ExecutorIcon } from "../executor-icon";
+import type { ReadAttachedFile } from "../frame";
 import type { Principal } from "../people";
 import { HereNowStrip } from "../presence";
+import { SecretAsks } from "../secrets";
 
 import type { Answer } from "./answer";
-import type { CommandName, PanelTab, Reach } from "./commands";
-import { resolveCommand } from "./commands";
+import type { ComposerAttach } from "./attachments";
+import {
+  type ChipJump,
+  ChipRow,
+  DiskPressure,
+  StateChips,
+  stateChipsOf,
+  type UsageLimitAction,
+  UsageLimitBanner,
+} from "./chips";
+import {
+  CommandConfirm,
+  type CommandName,
+  heldHintOf,
+  type Outcome,
+  type PanelTab,
+  type Reach,
+  resolveCommand,
+} from "./commands";
 import {
   Composer,
   type ComposerRefusal,
-  type QueuedRow,
   TargetChip,
   type TargetOption,
 } from "./composer";
+import { ControlBar, type ControlBarProps } from "./control";
 import { EmptyState } from "./empty-state";
 import { mayTakeFocus, openFocusOf } from "./focus";
 import { GoalBar, type SessionGoal } from "./goal-bar";
@@ -38,30 +65,51 @@ import {
   phaseOf,
   type PickerChange,
   type PickerChoice,
+  type PickerColumn,
+  pickerColumnOf,
   pickerSections,
   SessionPicker,
+  StartProblem,
+  startProblemOf,
   summaryOf,
 } from "./picker";
+import type { QueueActions, QueuedRow } from "./queue";
 import { ReadNotice } from "./read-notice";
 import { Transcript, TurnFooter } from "./transcript";
 
-import type { PickerOptions, SwitchTarget } from "..";
+import type {
+  ForkPoint,
+  PickerOptions,
+  SettingsChange,
+  SwitchTarget,
+} from "..";
 
 export type ConversationViewProps = {
+  /** The files the next message carries and the "+" that adds them; absent leaves the "+" off. */
+  readonly attach?: ComposerAttach;
+  /** The chips the page adds first to the row over the composer, such as a Session's goal; the conversation adds its own after them. */
+  readonly chips?: ReactNode;
   /** What the picker has selected now; it starts from `subject.picker`. */
   readonly choice: PickerChoice;
+  /** Lifecycle and goal controls for this Session. */
+  readonly control?: ControlBarProps;
   /** The unsent text. The caller owns it, so it can outlive the view. */
   readonly draft: string;
   /** The file paths the Node listed for this conversation (a Session's changed files): the transcript links them. */
   readonly files?: readonly string[];
   /** The goal the Session works on, pinned over the transcript; absent shows no bar. */
   readonly goal?: SessionGoal;
+  /** A Session's executor commands: the menu lists them, a line naming one runs through its preview and confirmation, and the header offers Compact. Absent for any other chat. */
+  readonly harness?: HarnessTools;
   readonly headerEnd?: ReactNode;
   readonly headerStart?: ReactNode;
   /** Gives each child row and each waiting Session a real link, for an app that routes by URL. */
   readonly hrefOf?: (sessionId: string) => string;
+  /** Holds a send while the Node saves the Session's next-turn settings. */
+  readonly isSendHeld?: () => boolean;
   /** What mentions can name and who is who: the composer's `@`, `#` and `~` menu, the chips in the transcript and the authors' faces. Absent shows plain text. */
   readonly mentions?: MentionSource;
+  readonly nodeKey?: string;
   /** Called with the answer to a question card; absent shows the question as text. */
   readonly onAnswer?: (answer: Answer) => void;
   /** Archives the Session the view shows, with Undo; absent leaves the header without Archive. */
@@ -70,11 +118,13 @@ export type ConversationViewProps = {
   readonly onChoose: (change: PickerChange) => void;
   /** Runs `/new`, `/goal`, `/agent` and `/routine`; absent leaves them out of the menu. */
   readonly onCommand?: (name: CommandName, arguments_: string) => void;
+  /** The Node took an executor command sent from the draft: the draft empties while it still holds that line. */
+  readonly onCommandSent?: (line: string) => void;
   readonly onDraftChange: (value: string) => void;
   /** Saves the edited goal; absent shows the goal as plain text. */
   readonly onEditGoal?: (text: string) => void;
-  /** Forks the Session from its newest turn, from the newest reply's actions; absent leaves Fork disabled with what it needs. */
-  readonly onFork?: () => void;
+  /** Starts a new Session at a message's turn: Fork, Retry or Edit from its actions; absent leaves them disabled with what they need. */
+  readonly onFork?: (point: ForkPoint) => void;
   /** Opens a file the transcript links in the right panel; absent leaves paths as text. */
   readonly onOpenFile?: (path: string, line?: number) => void;
   /** Opens a right-panel tab for `/sessions` and `/settings`, and for `/agent` and `/routine` with no text; absent leaves them out. */
@@ -84,14 +134,21 @@ export type ConversationViewProps = {
   readonly onOpenSession?: (sessionId: string) => void;
   /** Reads the transcript again after a read that failed; absent shows no Retry. */
   readonly onReload?: () => void;
-  /** Removes a queued message by its turn id; absent shows the queue without Remove. */
-  readonly onRemoveQueued?: (id: string) => void;
+  /** Renames the Session the view shows (the header's name); absent keeps the name plain. */
+  readonly onRename?: (title: string, onFailed: () => void) => void;
   /** Sends a message the Node refused again, by its id; absent shows no Retry. */
   readonly onRetry?: (messageId: string) => void;
   /** Sends plain text to the conversation, queued or steering while a turn runs; a command goes to `onCommand` or `onOpenPanel` instead. */
   readonly onSend: (text: string, mode?: SendMode) => void;
   /** Starts a new Session with plain text in the background on Mod+Enter, keeping the draft page; absent makes Mod+Enter send. */
   readonly onSendInBackground?: (text: string) => void;
+  /**
+   * Sends a model or effort a started Session's picker changed in place
+   * (`session.settings.set`, where `subject.picker.changeable` allows it);
+   * `onSettled` releases the next choice after the write. Absent keeps the
+   * change in the picker.
+   */
+  readonly onSettings?: (change: SettingsChange, onSettled: () => void) => void;
   readonly onStop?: () => void;
   readonly onStopSession?: (sessionId: string) => void;
   /** "New Session with…" in a started Session's picker: the Node carries this conversation to that executor or model (`session.switch`); absent hides the action. */
@@ -100,24 +157,106 @@ export type ConversationViewProps = {
   readonly onTargetChange?: (projectId: string) => void;
   /** Switches what Enter does while a turn runs (queue or steer); absent shows no switch. */
   readonly onToggleMode?: () => void;
+  readonly onUsageLimit?: UsageLimitAction;
   /** The executors, models and efforts the picker offers; absent shows the selection as text. */
   readonly pickerOptions?: PickerOptions;
   /** The people and Agents here now, for the strip in a Project chat or Session header; absent shows no strip. */
   readonly presence?: readonly Principal[];
-  /** The queue over the composer, with what a removal left; absent shows `subject.queue` unchanged. */
+  /** Send now, Edit and Remove on each queued message; absent shows the queue without them. */
+  readonly queueActions?: QueueActions;
+  /** The queue over the composer, with what a change left; absent shows `subject.queue` unchanged. */
   readonly queued?: readonly QueuedRow[];
+  /** Reads a page or drawing a message carried, to show it under the message; absent shows its name alone. */
+  readonly readFile?: ReadAttachedFile;
   /** The Node would refuse the Session a new chat's first message starts (no room): the composer says why and Send waits. */
   readonly refusal?: ComposerRefusal;
+  readonly savingSettings?: boolean;
   /** A message with the draft's text is on its way, so Send waits. */
   readonly sending?: boolean;
   /** What Enter does with a message while a turn runs; queue when absent. */
   readonly sendMode?: SendMode;
+  readonly stopping?: boolean;
   readonly subject: ConversationSubject;
   /** The Projects a new chat could go to. */
   readonly targets?: readonly TargetOption[];
 };
 
 const COMMAND_HINT = "Type / for commands";
+
+/** The names of the commands a Session runs (declared and not refused): a message that starts with one shows it as a chip. */
+const runnableNamesOf = (
+  list: HarnessCommands | undefined,
+): ReadonlySet<string> | undefined =>
+  list === undefined
+    ? undefined
+    : new Set(
+        list.entries
+          .filter((entry) => entry.class !== "refused")
+          .map(({ name }) => name),
+      );
+
+const CHECKING_WORDS = "Checking this Session's commands…";
+const UNCHECKED_WORDS = "Couldn't check this Session's commands. Trying again…";
+const ELSEWHERE_WORDS =
+  "A command on another Session is on its way. Run this one once it answers.";
+const SETTLE_WORDS =
+  "The last command may have run: Try again or Dismiss it first.";
+
+/** Why the executor's commands wait right now: another Session's command is on its way, or this Session's may have run. */
+const waitOf = (harness: HarnessTools): string | undefined => {
+  if (harness.busyElsewhere === true) return ELSEWHERE_WORDS;
+  return harness.run.status === "unanswered" ? SETTLE_WORDS : undefined;
+};
+
+/**
+ * The list the composer runs from: the Session's, where each runnable
+ * command holds with why while the commands wait (`waitOf`), so a typed
+ * line and a menu row hold the same way, with the same words.
+ */
+const composerListOf = (
+  harness: HarnessTools | undefined,
+): HarnessCommands | undefined => {
+  const list = harness?.list;
+  const why = harness === undefined ? undefined : waitOf(harness);
+  if (list === undefined || why === undefined) return list;
+  return {
+    ...list,
+    entries: list.entries.map((entry): HarnessEntry =>
+      entry.class === "refused"
+        ? entry
+        : { ...entry, class: "refused", summary: why },
+    ),
+  };
+};
+
+/**
+ * Why Send waits on a line before the Session's list answered, in words:
+ * it starts with a `/word` the list may declare, which never goes as text.
+ * The page is checking, or could not check and reads again soon. None
+ * while it may go.
+ */
+const waitHintOf = (
+  harness: HarnessTools | undefined,
+  outcome: Outcome,
+  text: string,
+): string | undefined => {
+  if (
+    harness?.list !== undefined ||
+    outcome.kind !== "text" ||
+    parseSessionCommandLine(text) === undefined
+  )
+    return undefined;
+  return harness?.listFailed === true ? UNCHECKED_WORDS : CHECKING_WORDS;
+};
+
+/** Whether Send holds the line: this Session's command is on its way (its bar says so), or the line waits (`waitHintOf`). */
+const holdsFor = (
+  harness: HarnessTools | undefined,
+  outcome: Outcome,
+  text: string,
+): boolean =>
+  harness !== undefined &&
+  (isRunBusy(harness.run) || waitHintOf(harness, outcome, text) !== undefined);
 
 const reachOf = ({
   onCommand,
@@ -130,11 +269,13 @@ const reachOf = ({
 const Top = ({
   choice,
   goal,
+  harness,
   headerEnd,
   headerStart,
   onArchive,
   onEditGoal,
   onOpenProfile,
+  onRename,
   pickerOptions,
   presence,
   subject,
@@ -166,6 +307,17 @@ const Top = ({
         }
         name={subject.title}
         {...(onArchive === undefined ? {} : { onArchive })}
+        {...(harness === undefined ||
+        runnableNamesOf(harness.list)?.has("compact") !== true
+          ? {}
+          : {
+              compactBusy:
+                isRunBusy(harness.run) || waitOf(harness) !== undefined,
+              onCompact: () => {
+                harness.start({ name: "compact" });
+              },
+            })}
+        {...(onRename === undefined ? {} : { onRename })}
         presence={
           presence === undefined ? undefined : (
             <HereNowStrip principals={presence} />
@@ -175,15 +327,29 @@ const Top = ({
         start={headerStart}
       />
       {goal === undefined ? null : <GoalBar goal={goal} onEdit={onEditGoal} />}
+      <SecretAsks names={subject.secretNames} />
     </>
   );
 };
 
-/** Steps a picker field with its Alt chord from the composer, without opening the picker. */
+/**
+ * A picker chord from the composer: Alt M and Alt E open the picker at the
+ * model or effort column, and the other Alt chords step their field
+ * without opening it.
+ */
 const stepFieldOn =
-  ({ choice, onChoose, pickerOptions, subject }: ConversationViewProps) =>
+  (
+    { choice, onChoose, pickerOptions, subject }: ConversationViewProps,
+    onOpen: (column: PickerColumn) => void,
+  ) =>
   (event: KeyboardEvent<HTMLElement>) => {
     if (pickerOptions === undefined) return;
+    const column = pickerColumnOf(event);
+    if (column !== undefined) {
+      event.preventDefault();
+      onOpen(column);
+      return;
+    }
     const change = fieldStepOf(
       event,
       pickerSections({
@@ -198,87 +364,284 @@ const stepFieldOn =
     onChoose(change);
   };
 
-/** Mod+Enter's start in the background: plain text alone; a command runs as Enter runs it. */
-const inBackgroundOf = (
-  { onSendInBackground }: ConversationViewProps,
+/** Mod+Enter's start in the background: plain text alone, unless Send holds it; a command runs as Enter runs it. */
+export const inBackgroundOf = (
+  { harness, isSendHeld, onSendInBackground }: ConversationViewProps,
   reach: Reach,
   send: (text: string) => void,
 ) =>
   onSendInBackground === undefined
     ? undefined
     : (text: string) => {
-        if (resolveCommand(text, reach).kind === "text")
+        if (isSendHeld?.() === true) return;
+        const outcome = resolveCommand(text, reach, composerListOf(harness));
+        if (outcome.kind === "text" && !holdsFor(harness, outcome, text))
           onSendInBackground(text);
         else send(text);
       };
 
-const Foot = ({
-  onLeave,
-  ...props
-}: ConversationViewProps & { readonly onLeave: () => void }) => {
-  const { choice, draft, mentions, onChoose, onDraftChange } = props;
-  const { onOpenPanel, onSend, onStop, onSwitch } = props;
-  const { onRemoveQueued, onTargetChange, onToggleMode, pickerOptions } = props;
-  const { queued, refusal, sending, sendMode, subject, targets } = props;
-  const reach = reachOf(props);
-  const send = (text: string, mode?: SendMode) => {
-    const outcome = resolveCommand(text, reach);
-    if (outcome.kind === "needs-args") return;
-    if (outcome.kind === "text") {
-      onSend(text, mode);
+const stoppedControl = ({ control }: ConversationViewProps) =>
+  control?.label === "Stopped" ? control : undefined;
+
+const interrupting = ({ control, stopping }: ConversationViewProps) =>
+  stopping === true || control?.stopping === true;
+
+const usageLimited = ({ subject }: ConversationViewProps) =>
+  subject.usageLimit !== undefined || subject.turn.kind === "paused";
+
+/**
+ * What Send does with a line: plain text goes to `onSend`; Maia's command
+ * runs or opens its tab; an executor command goes to its preview, and the
+ * draft stays until the Node took it, then settles as it read at Send (a
+ * menu pick sends `/clear` from a draft of `/cl`); a line that holds
+ * (`heldHintOf`, `holdsFor`) sends nothing.
+ */
+export const sendOf =
+  (props: ConversationViewProps, reach: Reach) =>
+  (text: string, mode?: SendMode) => {
+    const {
+      control,
+      draft,
+      harness,
+      onCommandSent,
+      onDraftChange,
+      onOpenPanel,
+      sending,
+    } = props;
+    if (
+      props.isSendHeld?.() === true ||
+      sending === true ||
+      interrupting(props) ||
+      control?.resuming === true ||
+      usageLimited(props)
+    )
       return;
+    const outcome = resolveCommand(text, reach, composerListOf(harness));
+    if (holdsFor(harness, outcome, text) || heldHintOf(outcome) !== undefined)
+      return;
+    const typed = draft.trim();
+    if (outcome.kind === "text") props.onSend(text, mode);
+    else if (outcome.kind === "harness")
+      harness?.start({
+        name: outcome.entry.name,
+        onDone: () => {
+          onCommandSent?.(typed);
+        },
+        ...(outcome.args === undefined ? {} : { text: outcome.args }),
+      });
+    else {
+      onDraftChange("");
+      if (outcome.kind === "panel") onOpenPanel?.(outcome.tab);
+      else if (outcome.kind === "command")
+        props.onCommand?.(outcome.name, outcome.args);
     }
-    onDraftChange("");
-    if (outcome.kind === "panel") onOpenPanel?.(outcome.tab);
-    else props.onCommand?.(outcome.name, outcome.args);
   };
+
+type FootProps = ConversationViewProps & {
+  readonly onJump: (jump: ChipJump) => void;
+  readonly onLeave: () => void;
+};
+
+/** The row of chips over the composer: the page's own first, then the conversation's state. */
+const FootChips = ({
+  chips,
+  nodeKey,
+  onJump,
+  onUsageLimit,
+  queued,
+  subject,
+}: Pick<
+  FootProps,
+  "chips" | "nodeKey" | "onJump" | "onUsageLimit" | "queued" | "subject"
+>) => (
+  <ChipRow
+    notice={
+      <>
+        {nodeKey === undefined ? null : <DiskPressure nodeKey={nodeKey} />}
+        {subject.usageLimit === undefined ? null : (
+          <UsageLimitBanner
+            key={subject.usageLimit.turnId}
+            limit={subject.usageLimit}
+            {...(onUsageLimit === undefined ? {} : { onAction: onUsageLimit })}
+          />
+        )}
+      </>
+    }
+  >
+    {chips}
+    <StateChips
+      chips={stateChipsOf(subject.turn, (queued ?? subject.queue).length)}
+      onJump={onJump}
+    />
+  </ChipRow>
+);
+
+/** Why a new Session cannot start on the picker's choice; none for a started Session or no offer. */
+const startProblemFor = ({
+  choice,
+  pickerOptions,
+  subject,
+}: ConversationViewProps) =>
+  phaseOf(subject.kind) === "new" && pickerOptions !== undefined
+    ? startProblemOf(choice, pickerOptions)
+    : undefined;
+
+/** The chip beside Send and the picker it opens, at the column `at` names. */
+const FootPicker = ({
+  at,
+  choice,
+  onAt,
+  onChoose,
+  onSwitch,
+  pickerOptions,
+  subject,
+}: ConversationViewProps & {
+  readonly at?: PickerColumn;
+  readonly onAt: (column?: PickerColumn) => void;
+}) => (
+  <SessionPicker
+    {...(at === undefined ? {} : { at })}
+    changeable={subject.picker.changeable}
+    choice={choice}
+    onAt={onAt}
+    onChange={onChoose}
+    {...(onSwitch === undefined ? {} : { onSwitch })}
+    options={pickerOptions}
+    phase={phaseOf(subject.kind)}
+  />
+);
+
+/** Closes an open picker when the Session or settings shown in it change. */
+const usePickerOpening = (subject: ConversationSubject) => {
+  const pickerTarget =
+    phaseOf(subject.kind) === "started"
+      ? JSON.stringify([
+          subject.key,
+          subject.picker.connectionId,
+          subject.picker.executor,
+          subject.picker.model,
+          subject.picker.effort,
+        ])
+      : subject.key;
+  const [opening, setOpening] = useState<{
+    readonly column: PickerColumn;
+    readonly target: string;
+  }>();
+  const current = opening?.target === pickerTarget ? opening : undefined;
+  if (opening !== undefined && current === undefined) setOpening(undefined);
+  const pickerAt = current?.column;
+  const setPickerAt = (column?: PickerColumn) => {
+    setOpening(
+      column === undefined ? undefined : { column, target: pickerTarget },
+    );
+  };
+  return { pickerAt, setPickerAt };
+};
+
+const busyOf = (props: ConversationViewProps) => {
+  if (interrupting(props)) return "stopping";
+  if (props.control?.resuming === true) return "resuming";
+  return props.sending === true ? "sending" : undefined;
+};
+
+const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
+  const { attach, draft, harness, mentions } = props;
+  const { onDraftChange, onStop } = props;
+  const { onTargetChange, onToggleMode, queueActions } = props;
+  const { queued, refusal, savingSettings, sendMode, subject, targets } = props;
+  const reach = reachOf(props);
+  const send = sendOf(props, reach);
   const inBackground = inBackgroundOf(props, reach, send);
+  const line = draft.trim();
+  const list = composerListOf(harness);
+  const outcome = resolveCommand(line, reach, list);
+  const holds = holdsFor(harness, outcome, line);
+  const waitHint = waitHintOf(harness, outcome, line);
+  const { pickerAt, setPickerAt } = usePickerOpening(subject);
+  const stopped = stoppedControl(props);
+  const busy = busyOf(props);
+  return (
+    <Composer
+      {...(attach === undefined ? {} : { attach })}
+      {...(busy === undefined ? {} : { busy })}
+      draft={draft}
+      focusOnMount={openFocusOf(subject.kind) === "composer"}
+      {...(list === undefined ? {} : { harness: list })}
+      mentions={mentions}
+      onChord={stepFieldOn(props, setPickerAt)}
+      onDraftChange={onDraftChange}
+      onLeave={onLeave}
+      onSend={send}
+      {...(inBackground === undefined
+        ? {}
+        : { onSendInBackground: inBackground })}
+      {...(stopped === undefined ? {} : { onResume: stopped.onResume })}
+      onStop={onStop}
+      picker={
+        <FootPicker
+          {...props}
+          {...(pickerAt === undefined ? {} : { at: pickerAt })}
+          onAt={setPickerAt}
+        />
+      }
+      {...(queueActions === undefined ? {} : { queueActions })}
+      {...(onToggleMode === undefined ? {} : { onToggleMode })}
+      queued={queued ?? subject.queue}
+      reach={reach}
+      {...(refusal === undefined ? {} : { refusal })}
+      sendBlocked={savingSettings === true || holds}
+      {...(sendMode === undefined ? {} : { sendMode })}
+      target={
+        subject.target === undefined ? undefined : (
+          <TargetChip
+            label={subject.target}
+            onChange={onTargetChange}
+            options={targets}
+            selected={subject.targetId}
+          />
+        )
+      }
+      targetIsNew={subject.kind === "new"}
+      turn={subject.turn}
+      usageLimited={usageLimited(props)}
+      {...(waitHint === undefined ? {} : { waitHint })}
+    />
+  );
+};
+
+const Foot = ({ onJump, ...props }: FootProps) => {
+  const { control, harness } = props;
+  const problem = startProblemFor(props);
   return (
     <footer className="mx-auto w-full max-w-[56rem] shrink-0 px-[var(--shell-composer-inset-x)] pb-[max(var(--shell-chat-foot-pad-b),env(safe-area-inset-bottom))]">
-      <Composer
-        draft={draft}
-        focusOnMount={openFocusOf(subject.kind) === "composer"}
-        mentions={mentions}
-        onChord={stepFieldOn(props)}
-        onDraftChange={onDraftChange}
-        onLeave={onLeave}
-        onSend={send}
-        {...(inBackground === undefined
-          ? {}
-          : { onSendInBackground: inBackground })}
-        onStop={onStop}
-        {...(onRemoveQueued === undefined ? {} : { onRemoveQueued })}
-        {...(onToggleMode === undefined ? {} : { onToggleMode })}
-        queued={queued ?? subject.queue}
-        reach={reach}
-        {...(refusal === undefined ? {} : { refusal })}
-        {...(sending === undefined ? {} : { sending })}
-        {...(sendMode === undefined ? {} : { sendMode })}
-        target={
-          subject.target === undefined ? undefined : (
-            <TargetChip
-              label={subject.target}
-              onChange={onTargetChange}
-              options={targets}
-              selected={subject.targetId}
-            />
-          )
-        }
-        targetIsNew={subject.kind === "new"}
-        turn={subject.turn}
-      />
-      <div className="mt-[var(--shell-composer-gap)]">
-        <SessionPicker
-          changeable={subject.picker.changeable}
-          choice={choice}
-          onChange={onChoose}
-          {...(onSwitch === undefined ? {} : { onSwitch })}
-          options={pickerOptions}
-          phase={phaseOf(subject.kind)}
-        />
-      </div>
+      <FootChips {...props} onJump={onJump} />
+      {control === undefined ? null : <ControlBar {...control} />}
+      {harness === undefined ? null : <CommandConfirm {...harness} />}
+      <FootComposer {...props} />
+      {problem === undefined ? null : (
+        <div className="mt-[var(--shell-composer-gap)]">
+          <StartProblem problem={problem} />
+        </div>
+      )}
     </footer>
   );
+};
+
+/**
+ * Brings what a chip names into view and focus: the card that waits for
+ * the person, at the newest end of the transcript, or the queued messages.
+ * The focus lands on the box, which a ring shows, never on a control inside
+ * it, so an Enter after a jump answers or sends nothing by itself.
+ */
+const jumpIn = (section: RefObject<HTMLElement | null>, jump: ChipJump) => {
+  const root = section.current;
+  if (root === null) return;
+  if (jump === "turn") root.querySelector('[role="log"]')?.scrollTo({ top: 0 });
+  const target = root.querySelector<HTMLElement>(
+    jump === "turn" ? "[data-turn-footer]" : "[data-queued]",
+  );
+  target?.scrollIntoView({ block: "nearest" });
+  target?.focus({ preventScroll: true });
 };
 
 /** Moves the focus to the conversation itself, where the frame's single keys act. */
@@ -328,8 +691,9 @@ const NotYetRead = ({ subject }: { readonly subject: ConversationSubject }) => (
  * leaves as a callback, so the Session launcher can render an empty `subject` too.
  */
 export const ConversationView = (props: ConversationViewProps) => {
-  const { hrefOf, mentions, onAnswer, onArchiveSession, onDraftChange } = props;
-  const { files, onFork, onOpenFile, onReload, onRetry } = props;
+  const { harness, hrefOf, mentions, onAnswer, onArchiveSession } = props;
+  const { onDraftChange } = props;
+  const { files, onFork, onOpenFile, onReload, onRetry, readFile } = props;
   const { onOpenSession, onStopSession, subject } = props;
   const reach = reachOf(props);
   const section = useRef<HTMLElement>(null);
@@ -369,6 +733,7 @@ export const ConversationView = (props: ConversationViewProps) => {
       ) : (
         <Transcript
           cards={subject.kind === "project"}
+          commandNames={runnableNamesOf(harness?.list)}
           files={files}
           hrefOf={hrefOf}
           mentions={mentions}
@@ -380,12 +745,16 @@ export const ConversationView = (props: ConversationViewProps) => {
           onOpenSession={onOpenSession}
           onRetry={onRetry}
           onStop={onStopSession}
+          readFile={readFile}
           running={subject.running}
           turn={subject.turn}
         />
       )}
       <Foot
         {...props}
+        onJump={(jump) => {
+          jumpIn(section, jump);
+        }}
         onLeave={() => {
           focusConversation(section);
         }}

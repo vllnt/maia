@@ -29,7 +29,9 @@ import { sessionRuntimePolicy } from "../runtime/index.js";
 import type { SessionPiProviderSelection } from "./activation-record.js";
 import {
   readExecutorPlacement,
+  requireBindableConnection,
   requireExecutorCapacity,
+  type SessionEffort,
 } from "./executor/index.js";
 import {
   projectPersistedSession,
@@ -186,13 +188,57 @@ const requireActivationCapacity = (
     throw activeCapacityExhausted(active, maximumActiveSessions);
 };
 
+/** The binding a fork's or switch's successor would take; with no account, the Node picks one at the create. */
+export type SuccessorExecutor = {
+  readonly connectionId?: string;
+  readonly effort?: SessionEffort;
+  readonly kind: string;
+  readonly model?: string;
+};
+
+/**
+ * Whether this Node would create and start a successor on `executor` now,
+ * read without writing: the account it names serves that executor and has a
+ * free slot, or, naming none, some account can take it; and the Node runs
+ * fewer Sessions than its limit. Throws the error the create or the start
+ * would fail with, in their order, so a fork or switch refuses before its
+ * Session exists. The create and start check again, so this is a best
+ * effort against a race.
+ */
+export const requireSuccessorStart = (
+  database: DatabaseSync,
+  input: {
+    readonly executor: SuccessorExecutor;
+    readonly maximumActiveSessions: number;
+    readonly recordedAt: string;
+  },
+): void => {
+  const { connectionId, effort, kind, model } = input.executor;
+  if (connectionId === undefined) {
+    const { refusal } = readExecutorPlacement(database, {
+      kind,
+      recordedAt: input.recordedAt,
+    });
+    if (refusal !== undefined) throw refusal;
+    requireActivationCapacity(database, input.maximumActiveSessions);
+    return;
+  }
+  const bound = requireBindableConnection(database, {
+    connectionId,
+    executor: kind,
+    ...(effort === undefined ? {} : { effort }),
+    ...(model === undefined ? {} : { model }),
+  });
+  requireActivationCapacity(database, input.maximumActiveSessions);
+  requireExecutorCapacity(database, bound, { recordedAt: input.recordedAt });
+};
+
 type ActivationInsert = {
   readonly commandId: string;
   readonly database: DatabaseSync;
   readonly provider?: SessionPiProviderSelection;
   readonly recordedAt: string;
   readonly session: StoredSession;
-  readonly workingDirectory: string;
 };
 
 const identifierPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
@@ -223,8 +269,22 @@ const requireActivationProvider = (
   }
 };
 
-const insertActivationRecord = (input: ActivationInsert): void => {
+const requireInitialRuntime = (session: StoredSession): void => {
+  if (session.agentDefinitionRef !== undefined)
+    throw makeNodeRuntimeError(
+      "command_not_implemented",
+      "Bound Agent definition runtime policy is not implemented.",
+    );
+};
+
+/** Initial activation shared by an idle start and a resume before the first start. */
+export const insertInitialActivation = (input: ActivationInsert): void => {
+  requireInitialRuntime(input.session);
   requireActivationProvider(input.session, input.provider);
+  const workingDirectory = readPrimaryWorkingDirectory(
+    input.database,
+    input.session,
+  );
   input.database
     .prepare(
       `INSERT INTO session_runtime_activations(
@@ -237,7 +297,7 @@ const insertActivationRecord = (input: ActivationInsert): void => {
       input.commandId,
       input.session.runtime,
       sessionRuntimeProfile(input.session).profile,
-      input.workingDirectory,
+      workingDirectory,
       input.provider?.poolId ?? sqliteNull,
       input.provider?.providerId ?? sqliteNull,
       input.provider?.model ?? sqliteNull,
@@ -262,7 +322,7 @@ const markSessionStarting = (input: ActivationInsert): void => {
 };
 
 const insertActivation = (input: ActivationInsert): void => {
-  insertActivationRecord(input);
+  insertInitialActivation(input);
   markSessionStarting(input);
 };
 
@@ -291,12 +351,7 @@ const requireStartableSession = (
   parameters: SessionStartParameters,
 ): StoredSession => {
   const current = readSession(database, parameters.sessionId);
-  if (current.agentDefinitionRef !== undefined) {
-    throw makeNodeRuntimeError(
-      "command_not_implemented",
-      "Bound Agent definition runtime policy is not implemented.",
-    );
-  }
+  requireInitialRuntime(current);
   if (current.state !== "idle") {
     throw makeNodeRuntimeError(
       "storage_conflict",
@@ -331,9 +386,11 @@ export const requireStartCapacity = (
   database: DatabaseSync,
   session: StoredSession,
   {
+    earlyProbeReset,
     maximumActiveSessions = sessionRuntimePolicy.maximumActiveSessions,
     recordedAt,
   }: {
+    readonly earlyProbeReset?: string;
     readonly maximumActiveSessions?: number;
     readonly recordedAt: string;
   },
@@ -342,14 +399,16 @@ export const requireStartCapacity = (
   if (session.state === "recovering") return;
   requireActivationCapacity(database, maximumActiveSessions);
   if (session.executor !== undefined)
-    requireExecutorCapacity(database, session.executor, recordedAt);
+    requireExecutorCapacity(database, session.executor, {
+      ...(earlyProbeReset === undefined ? {} : { earlyProbeReset }),
+      recordedAt,
+    });
 };
 
 const commitSessionStart = (
   input: CommitSessionStartInput,
 ): SessionStartResult => {
   const { command, current, database, parameters, recordedAt } = input;
-  const workingDirectory = readPrimaryWorkingDirectory(database, current);
   const capacity = { ...command, recordedAt };
   requireStartCapacity(database, current, capacity);
   const session = startingSession(current, recordedAt);
@@ -366,7 +425,6 @@ const commitSessionStart = (
           : { provider: command.provider }),
         recordedAt,
         session,
-        workingDirectory,
       });
     },
     recordedAt,

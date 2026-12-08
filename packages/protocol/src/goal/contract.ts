@@ -12,6 +12,8 @@ import {
   goalClearParametersEffectSchema,
   goalClearResultEffectSchema,
   goalDriftChangedEffectSchema,
+  goalListParametersEffectSchema,
+  goalListResultEffectSchema,
   goalMarkParametersEffectSchema,
   goalMarkResultEffectSchema,
   goalSetParametersEffectSchema,
@@ -24,10 +26,14 @@ import {
   goalUpdateResultEffectSchema,
   MAX_GOAL_BUDGET_TURNS as maximumBudgetTurns,
   MAX_GOAL_DOD_LINES as maximumDodLines,
+  MAX_GOAL_HISTORY as maximumGoalHistory,
   MAX_GOAL_LINE_BYTES as maximumLineBytes,
+  MAX_GOAL_LIST as maximumGoalList,
   MAX_GOAL_TEXT_BYTES as maximumGoalTextBytes,
   MAX_PAUSE_TURNS as maximumPauseTurns,
+  OPEN_GOAL_STATES as openStates,
   SESSION_GOAL_TARGET_TYPE as sessionGoalTargetType,
+  SESSION_LIST_GOAL_PREVIEW_LENGTH as listGoalPreviewLength,
   SESSION_PAUSED_ERROR_CODE as sessionPausedCode,
   sessionGoalEffectSchema,
   sessionPauseConfirmParametersEffectSchema,
@@ -38,7 +44,10 @@ import {
 
 export const MAX_GOAL_TEXT_BYTES: number = maximumGoalTextBytes;
 export const MAX_GOAL_DOD_LINES: number = maximumDodLines;
+export const MAX_GOAL_HISTORY: number = maximumGoalHistory;
 export const MAX_GOAL_LINE_BYTES: number = maximumLineBytes;
+/** The most goals one `goal.list` returns. */
+export const MAX_GOAL_LIST: number = maximumGoalList;
 export const MAX_GOAL_BUDGET_TURNS: number = maximumBudgetTurns;
 
 /** Where a goal stands; see `GOAL_STATES`. */
@@ -48,6 +57,11 @@ export const GOAL_STATES: readonly GoalState[] = states;
 /** The states a person or a parent may move a goal to; `budget` is the Node's alone. */
 export const GOAL_TRANSITION_STATES: readonly Exclude<GoalState, "budget">[] =
   transitionStates;
+/** The states of a goal still open: it ends in none of them. */
+export const OPEN_GOAL_STATES: readonly ("active" | "blocked" | "paused")[] =
+  openStates;
+/** The characters of a goal's text a Session list carries, ending in `…` when it cuts. */
+export const SESSION_LIST_GOAL_PREVIEW_LENGTH: number = listGoalPreviewLength;
 export const GOAL_BUDGET_UNITS: readonly "turns"[] = budgetUnits;
 export const GOAL_BUDGET_EXHAUSTED_ERROR_CODE: "goal_budget_exhausted" =
   budgetExhaustedCode;
@@ -100,6 +114,17 @@ export const goalShowResultSchema = makeEffectRuntimeSchema(
   goalShowResultEffectSchema,
 );
 export type GoalShowResult = InferRuntimeSchema<typeof goalShowResultSchema>;
+
+export const goalListParametersSchema = makeEffectRuntimeSchema(
+  goalListParametersEffectSchema,
+);
+export type GoalListParameters = InferRuntimeSchema<
+  typeof goalListParametersSchema
+>;
+export const goalListResultSchema = makeEffectRuntimeSchema(
+  goalListResultEffectSchema,
+);
+export type GoalListResult = InferRuntimeSchema<typeof goalListResultSchema>;
 
 export const goalUpdateParametersSchema = makeEffectRuntimeSchema(
   goalUpdateParametersEffectSchema,

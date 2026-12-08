@@ -59,6 +59,48 @@ void test("maia mcp accepts the fail-closed worker surface", async () => {
   assert.deepEqual(worker.served, ["1.2.3"]);
 });
 
+void test("maia mcp --worker hands the server the Session credential file and origin together, and only with --worker (G1)", async () => {
+  const files: unknown[] = [];
+  const serving = scriptedDependencies(absentNodeConnector, {
+    serveMcp: (_version, worker, fleet) =>
+      Effect.sync(() => {
+        files.push({ fleet, worker });
+        return 0;
+      }),
+  });
+  const output: string[] = [];
+  const io: CliIo = {
+    stderr: (text) => output.push(text),
+    stdout: (text) => output.push(text),
+  };
+  const run = (argv: readonly string[]) =>
+    makeTestCli(serving)(argv, "1.2.3", io);
+  const file = "/state/session-credentials/session_01/credential";
+  const origin = "http://127.0.0.1:41999";
+  const served = await run([
+    "mcp",
+    "--worker",
+    "--credential-file",
+    file,
+    "--origin",
+    origin,
+  ]);
+  assert.equal(served, 0);
+  assert.deepEqual(files, [
+    { fleet: undefined, worker: { origin, path: file } },
+  ]);
+  const refused = await Promise.all(
+    [
+      ["mcp", "--credential-file", file, "--origin", origin],
+      ["mcp", "--worker", "--credential-file", file],
+      ["mcp", "--worker", "--origin", origin],
+    ].map(run),
+  );
+  assert.deepEqual(refused, [64, 64, 64]);
+  assert.equal(files.length, 1);
+  assert.ok(!output.join("").includes(file));
+});
+
 /** A CLI whose Nodes record each binding and coordinator tool call, and whose server keeps the fleet it got. */
 const fleetCli = () => {
   const bound: string[] = [];

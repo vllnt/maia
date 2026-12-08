@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { cn } from "@vllnt/ui";
-import { ChevronLeft } from "lucide-react";
+import { Archive, ChevronLeft } from "lucide-react";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import {
   isTextField,
   onWindowKeyDown,
@@ -14,16 +15,23 @@ import {
 import { ageOf } from "../goals";
 import { useNavigate } from "../navigation";
 import {
-  CAPS,
   type Principal,
   PrincipalAvatar,
   principalOf,
   rosterOf,
 } from "../people";
+import { listedSessionOf, SessionHoverCard } from "../session-card";
 
-import { Crumbs, InboxDetail } from "./detail";
+import {
+  type Change,
+  Crumbs,
+  InboxDetail,
+  useCanArchive,
+  useChange,
+} from "./detail";
 import type { InboxFilter, InboxItem, InboxKind } from "./model";
 import { inboxItemsOf } from "./queue";
+import { RunningSessions } from "./running";
 import {
   clampActive,
   INBOX_FILTERS,
@@ -35,6 +43,8 @@ import {
   triageItem,
 } from "./triage";
 import { targetOf } from "./where";
+
+import type { SessionRow } from "..";
 
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
@@ -49,11 +59,15 @@ const Age = ({ at }: { readonly at: string }) => (
 const KIND_LABEL: Readonly<Record<InboxKind, string>> = {
   approval: "Approval",
   assignment: "Assigned",
+  drift: "Goal",
   failure: "Failed",
+  finished: "Finished",
   mention: "Mention",
   proposal: "Proposal",
   question: "Question",
+  read: "To read",
   review: "Review",
+  secret: "Secret",
 };
 
 const EMPTY: Readonly<Record<InboxFilter, string>> = {
@@ -63,65 +77,136 @@ const EMPTY: Readonly<Record<InboxFilter, string>> = {
   mentions: "No one mentioned you.",
 };
 
+/**
+ * Archive on a row: one press archives the item's Session, with Undo. It
+ * shows on hover and focus over the age.
+ */
+const RowArchive = ({
+  name,
+  onArchive,
+}: {
+  readonly name: string;
+  readonly onArchive: () => void;
+}) => (
+  <button
+    aria-keyshortcuts="E"
+    aria-label={`Archive ${name}`}
+    className={cn(
+      "absolute right-2 top-1/2 inline-flex h-6 w-8 -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] bg-[oklch(var(--shell-row-hover))] text-[oklch(var(--shell-text-secondary))] hover:text-[oklch(var(--shell-text-primary))]",
+      FOCUS,
+      "opacity-0 group-focus-within/inbox-row:opacity-100 group-hover/inbox-row:opacity-100",
+      // A touch screen has no hover: the button stays, beside the age, at a 44 px touch size.
+      "[@media(hover:none)]:h-11 [@media(hover:none)]:w-11 [@media(hover:none)]:opacity-100",
+    )}
+    onClick={onArchive}
+    // The list stays one Tab stop per row: E on the active row archives too.
+    tabIndex={-1}
+    title="Archive the Session (E)"
+    type="button"
+  >
+    <Archive aria-hidden="true" className="h-3.5 w-3.5" />
+  </button>
+);
+
+/** Who sent the item and what it says, the sender bold while unread. */
+const TitleOf = ({
+  item,
+  name,
+}: {
+  readonly item: InboxItem;
+  readonly name: string;
+}) => (
+  <>
+    <span
+      className={
+        item.unread
+          ? "font-[var(--shell-fw-semibold)]"
+          : "font-[var(--shell-fw-medium)]"
+      }
+    >
+      {name}
+    </span>{" "}
+    <span className="font-normal text-[oklch(var(--shell-text-soft))]">
+      {item.summary}
+    </span>
+  </>
+);
+
+/** The item's kind, then where it happened. */
+const SubtitleOf = ({ item }: { readonly item: InboxItem }) => (
+  <span className="flex min-w-0 items-center gap-x-1.5">
+    <span className="shrink-0">{KIND_LABEL[item.kind]}</span>
+    <span aria-hidden="true">·</span>
+    <Crumbs item={item} withWorkspace={false} />
+  </span>
+);
+
+/** The row's button inside its Session's card, when the page lists that Session. */
+const WithCard = ({
+  children,
+  session,
+}: {
+  readonly children: ReactNode;
+  readonly session?: SessionRow;
+}) =>
+  session === undefined ? (
+    children
+  ) : (
+    <SessionHoverCard session={session}>{children}</SessionHoverCard>
+  );
+
 const Row = ({
   active,
   actor,
   item,
+  onArchive,
   onPress,
+  session,
 }: {
   readonly active: boolean;
   readonly actor?: Principal;
   readonly item: InboxItem;
+  /** Archives the item's Session; absent where the item names none. */
+  readonly onArchive?: () => void;
   readonly onPress: () => void;
+  /** The Session the item names, when the page lists it: its card shows over the row. */
+  readonly session?: SessionRow;
 }) => (
-  <li className="border-b border-[oklch(var(--shell-divider))]">
-    <button
-      aria-current={active ? "true" : undefined}
-      className={cn(
-        "flex h-14 w-full items-center gap-x-2.5 px-3 text-left",
-        FOCUS,
-        active
-          ? "bg-[oklch(var(--shell-rail-row-active))]"
-          : "hover:bg-[oklch(var(--shell-row-hover))]",
-      )}
-      data-inbox-row=""
-      onClick={onPress}
-      type="button"
-    >
-      <span className="flex w-2 shrink-0 justify-center">
-        {item.unread ? (
-          <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
-            <span className="sr-only">Unread</span>
-          </span>
-        ) : null}
-      </span>
-      {actor === undefined ? null : <PrincipalAvatar principal={actor} />}
-      <span className="flex min-w-0 flex-1 flex-col gap-y-0.5">
-        <span className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]">
-          <span
-            className={
-              item.unread
-                ? "font-[var(--shell-fw-semibold)]"
-                : "font-[var(--shell-fw-medium)]"
-            }
-          >
-            {actor?.name ?? item.actorId}
-          </span>{" "}
-          <span className="text-[oklch(var(--shell-text-soft))]">
-            {item.summary}
-          </span>
-        </span>
-        <Crumbs item={item} withWorkspace={false} />
-      </span>
-      <span className="flex shrink-0 flex-col items-end gap-y-0.5">
-        <span className={cn(META, "tabular-nums")}>
-          <Age at={item.at} />
-        </span>
-        <span className={cn(CAPS, "text-[0.625rem]")}>
-          {KIND_LABEL[item.kind]}
-        </span>
-      </span>
-    </button>
+  <li className="group/inbox-row relative">
+    <WithCard {...(session === undefined ? {} : { session })}>
+      <button
+        aria-current={active ? "true" : undefined}
+        className={cn(
+          listRowClass({ selected: active, twoLines: true }),
+          onArchive !== undefined && "[@media(hover:none)]:pr-14",
+        )}
+        data-inbox-row=""
+        onClick={onPress}
+        type="button"
+      >
+        <ListRowBody
+          icon={
+            actor === undefined ? undefined : (
+              <PrincipalAvatar principal={actor} />
+            )
+          }
+          status={
+            item.unread ? (
+              <span className="h-2 w-2 rounded-full bg-[oklch(var(--status-unread))]">
+                <span className="sr-only">Unread</span>
+              </span>
+            ) : null
+          }
+          subtitle={<SubtitleOf item={item} />}
+          time={<Age at={item.at} />}
+          title={<TitleOf item={item} name={actor?.name ?? item.actorId} />}
+          titleText={`${actor?.name ?? item.actorId} ${item.summary}`}
+        />
+      </button>
+    </WithCard>
+    {onArchive === undefined ? null : (
+      <RowArchive name={actor?.name ?? item.actorId} onArchive={onArchive} />
+    )}
   </li>
 );
 
@@ -243,7 +328,10 @@ type Inbox = ReturnType<typeof useInbox>;
 const runKey = (
   inbox: Inbox,
   action: NonNullable<ReturnType<typeof inboxKeyOf>>,
-  open: (item: InboxItem) => void,
+  {
+    change,
+    open,
+  }: { readonly change: Change; readonly open: (item: InboxItem) => void },
 ) => {
   const { current, index, view } = inbox;
   if (current === undefined) return;
@@ -261,6 +349,12 @@ const runKey = (
     case "toggle-unread":
       inbox.act(current.id, "toggle-unread");
       return;
+
+    case "archive":
+    case "done":
+    case "snooze":
+      change(current, action);
+      return;
   }
 };
 
@@ -270,8 +364,12 @@ const onControl = (target: EventTarget | null) =>
   target.closest("a, button, [role=menuitem]") !== null &&
   target.closest("[data-inbox-row]") === null;
 
-/** j/k move, u unread, Enter opens: outside text fields, without modifiers. */
-const useTriageKeys = (inbox: Inbox, open: (item: InboxItem) => void) => {
+/** j/k move, u unread, Enter opens, d done, h snooze, e archive: outside text fields, without modifiers. */
+const useTriageKeys = (
+  inbox: Inbox,
+  open: (item: InboxItem) => void,
+  change: Change,
+) => {
   useEffect(
     () =>
       onWindowKeyDown((event) => {
@@ -285,44 +383,66 @@ const useTriageKeys = (inbox: Inbox, open: (item: InboxItem) => void) => {
         if (action === undefined || inbox.current === undefined) return;
         if (action === "open" && onControl(event.target)) return;
         event.preventDefault();
-        runKey(inbox, action, open);
+        runKey(inbox, action, { change, open });
       }),
-    [inbox, open],
+    [change, inbox, open],
   );
 };
 
+/** The Session an item names, as a prop, when the page lists it. */
+const sessionPropertyOf = (
+  data: Parameters<typeof listedSessionOf>[0],
+  { place }: InboxItem,
+): { readonly session?: SessionRow } => {
+  const session =
+    place.sessionId === undefined
+      ? undefined
+      : listedSessionOf(data, place.sessionId);
+  return session === undefined ? {} : { session };
+};
+
 const List = ({
+  change,
   inbox,
   roster,
 }: {
+  readonly change: Change;
   readonly inbox: Inbox;
   readonly roster: ReturnType<typeof rosterOf>;
-}) => (
-  <ul
-    aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
-    className={cn(
-      "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
-      inbox.phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
-    )}
-  >
-    {inbox.view.length === 0 ? (
-      <li className={cn(META, "px-4 py-6")}>{EMPTY[inbox.filter]}</li>
-    ) : null}
-    {inbox.view.map((item, position) => (
-      <Row
-        active={position === inbox.index}
-        actor={principalOf(roster, item.actorId)}
-        item={item}
-        key={item.id}
-        onPress={() => {
-          inbox.setActive(position);
-          inbox.act(item.id, "open");
-          inbox.setPhoneDetail(true);
-        }}
-      />
-    ))}
-  </ul>
-);
+}) => {
+  const canArchive = useCanArchive();
+  const { data } = usePreviewStore();
+  return (
+    <ul
+      aria-label={`${INBOX_FILTERS.find(({ id }) => id === inbox.filter)?.label ?? "All"} items`}
+    >
+      {inbox.view.length === 0 ? (
+        <li className={cn(META, "px-4 py-6")}>{EMPTY[inbox.filter]}</li>
+      ) : null}
+      {inbox.view.map((item, position) => (
+        <Row
+          active={position === inbox.index}
+          actor={principalOf(roster, item.actorId)}
+          item={item}
+          key={item.id}
+          {...sessionPropertyOf(data, item)}
+          {...(canArchive(item)
+            ? {
+                onArchive: () => {
+                  change(item, "archive");
+                },
+              }
+            : {})}
+          onPress={() => {
+            inbox.setActive(position);
+            inbox.act(item.id, "open");
+            inbox.setPhoneDetail(true);
+          }}
+        />
+      ))}
+    </ul>
+  );
+};
 
 const Pane = ({
   inbox,
@@ -376,7 +496,8 @@ const Pane = ({
 
 /**
  * The Inbox page (owner decision 31): one queue with All, Mentions,
- * Approvals and Assigned to me. A split view on a wide window; a
+ * Approvals and Assigned to me. Under All, the Sessions at work follow in
+ * a Working section of their own, outside the queue and its counts. A split view on a wide window; a
  * full-screen list on a phone, where a row opens its detail full screen.
  */
 export const InboxView = ({
@@ -393,8 +514,9 @@ export const InboxView = ({
     inbox.act(item.id, "open");
     navigate(targetOf(item.place));
   };
-  useTriageKeys(inbox, open);
-  const { choose: handleFilter, filter, items } = inbox;
+  const change = useChange();
+  useTriageKeys(inbox, open, change);
+  const { choose: handleFilter, filter, items, phoneDetail } = inbox;
   return (
     <section
       aria-label="Inbox"
@@ -407,7 +529,17 @@ export const InboxView = ({
         onFilter={handleFilter}
       />
       <div className="flex min-h-0 flex-1">
-        <List inbox={inbox} roster={roster} />
+        <div
+          className={cn(
+            "min-h-0 w-full overflow-y-auto [@container(min-width:44rem)]:w-[24rem] [@container(min-width:44rem)]:shrink-0 [@container(min-width:44rem)]:border-r [@container(min-width:44rem)]:border-[oklch(var(--shell-divider))]",
+            phoneDetail ? "hidden [@container(min-width:44rem)]:block" : "",
+          )}
+        >
+          <List change={change} inbox={inbox} roster={roster} />
+          {filter === "all" ? (
+            <RunningSessions workspaceId={workspaceId} />
+          ) : null}
+        </div>
         <Pane inbox={inbox} roster={roster} />
       </div>
     </section>

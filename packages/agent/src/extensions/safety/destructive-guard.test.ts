@@ -173,3 +173,11 @@ void test("blocks a destructive command nested beyond the parser limit", () => {
     reasonCode: "PARSER_DEPTH_EXCEEDED",
   });
 });
+
+void test("reads a long run of dashes in linear time", () => {
+  const dashes = "-".repeat(100_000);
+  const started = performance.now();
+  assertAllowed(`rm ${dashes} x`);
+  assertBlocked(`rm -rf / ${dashes}`);
+  assert.ok(performance.now() - started < 1000);
+});

@@ -115,6 +115,22 @@ describe("a message this page sent", () => {
     expect(html).not.toContain("Retry");
   });
 
+  it("shows Resuming… while the Node resumes its Session, never an error", () => {
+    const html = renderToStaticMarkup(
+      <PersonMessage
+        message={{
+          delivery: { status: "resuming" },
+          id: "o",
+          kind: "person",
+          text: "Fix it",
+        }}
+      />,
+    );
+    expect(html).toContain("Resuming…");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("Not sent");
+  });
+
   it("shows Not sent with the Node's words and a Retry when refused", () => {
     const html = renderToStaticMarkup(
       <PersonMessage
@@ -167,5 +183,68 @@ describe("ToolMessage", () => {
     );
     expect(html).toContain("read_file");
     expect(html).toContain("The Node cut this message short.");
+    expect(html).not.toContain("<iframe");
+  });
+
+  it("offers each HTML block its output fences as a preview that starts on its source, running nothing", () => {
+    const html = renderToStaticMarkup(
+      <ToolMessage
+        message={{
+          id: "t",
+          kind: "tool",
+          name: "write_file",
+          output:
+            "wrote page.html\n```html\n<p>one</p><script>alert(1)</script>\n```\n```ts\nconst a = 1;\n```",
+          truncated: false,
+        }}
+      />,
+    );
+    expect(html.match(/aria-label="HTML preview"/gu)).toHaveLength(1);
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("alert");
+  });
+});
+
+describe("PersonMessage attached files (HTML-ATTACH)", () => {
+  const page = {
+    mediaType: "text/html",
+    name: "chart.html",
+    sha256: "a".repeat(64),
+  } as const;
+  const drawing = {
+    mediaType: "image/svg+xml",
+    name: "chart.svg",
+    sha256: "b".repeat(64),
+  } as const;
+  const withFiles = (read?: Parameters<typeof PersonMessage>[0]["readFile"]) =>
+    renderToStaticMarkup(
+      <PersonMessage
+        message={{
+          files: [page, drawing],
+          id: "m",
+          kind: "person",
+          text: "See",
+        }}
+        {...(read === undefined ? {} : { readFile: read })}
+      />,
+    );
+
+  it("names each file and reads it by its digest while it loads", () => {
+    const asked: string[] = [];
+    const html = withFiles((sha256) => {
+      asked.push(sha256);
+    });
+    expect(html).toContain("chart.html");
+    expect(html).toContain("chart.svg");
+    expect(html).toContain("Loading…");
+    expect(html).not.toContain("<iframe");
+    expect(html).not.toContain("<img");
+  });
+
+  it("shows only the names where nothing reads the files", () => {
+    const html = withFiles();
+    expect(html).toContain("chart.svg");
+    expect(html).not.toContain("Loading…");
   });
 });

@@ -1,8 +1,9 @@
 import { deepEqual } from "node:assert/strict";
+import { Stats } from "node:fs";
 import {
   chmod,
+  lstat,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   rm,
@@ -16,6 +17,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
 import { Effect, Layer } from "effect";
 
+import { makeTemporaryDirectory } from "../../../../../scripts/lib/temporary-directory.mjs";
 import { localRemoteCommand } from "../command/index.js";
 
 /**
@@ -82,23 +84,87 @@ esac | /usr/bin/awk "$@"
 
 /**
  * The Node socket path bound keeps install roots short; macOS temporary
- * directories are too long, so tests use /tmp.
+ * directories are too long, so tests use /tmp. A coding Session's sandbox
+ * socket under `<home>/.maia` needs 106 of the 107 bytes, so the folder name
+ * cannot grow.
  */
 const SHORT_TEMPORARY_ROOT = "/tmp";
+const TEST_HOME_PREFIX = "maia-remote-";
+/** Holds the PID of the test process that made the HOME. */
+const OWNER_FILE = "owner.pid";
+/** A run killed this long ago, with its owner gone, left its HOME behind. */
+const STALE_AFTER_MS = 2 * 60 * 60 * 1000;
+
+/** True unless signalling the PID says no such process (`ESRCH`). */
+const processAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return !(
+      error instanceof Error &&
+      "code" in error &&
+      error.code === "ESRCH"
+    );
+  }
+};
+
+/** True when this user owns a stale HOME whose owner process has exited. */
+const abandoned = async (home: string, uid: number): Promise<boolean> => {
+  const info = await lstat(home).catch((error: unknown) => error);
+  if (
+    !(info instanceof Stats) ||
+    !info.isDirectory() ||
+    info.uid !== uid ||
+    Date.now() - info.mtimeMs < STALE_AFTER_MS
+  )
+    return false;
+  const text = await readFile(join(home, OWNER_FILE), "utf8").catch(() => "");
+  const owner = Number(text.trim());
+  return Number.isSafeInteger(owner) && owner > 0 && !processAlive(owner);
+};
+
+/**
+ * Removes the test HOMEs that killed or timed-out runs left in the temporary
+ * root, which is often memory. The sweep removes a HOME this user owns, older
+ * than {@link STALE_AFTER_MS}, whose owner file names an exited process; a
+ * HOME with no owner file stays.
+ */
+const sweepStaleTestHomes = async (): Promise<void> => {
+  const uid = process.getuid?.();
+  if (uid === undefined) return;
+  const names = await readdir(SHORT_TEMPORARY_ROOT);
+  const homes = names
+    .filter((name) => name.startsWith(TEST_HOME_PREFIX))
+    .map((name) => join(SHORT_TEMPORARY_ROOT, name));
+  await Promise.all(
+    homes.map(async (home) => {
+      if (await abandoned(home, uid))
+        await rm(home, { force: true, recursive: true });
+    }),
+  );
+};
 
 export type TestHome = {
   readonly environment: Readonly<Record<string, string>>;
   readonly home: string;
+  readonly remove: () => void;
 };
 
 /**
  * A temporary HOME with the calm resource readings, and by default the fake
- * systemctl, first on PATH.
+ * systemctl, first on PATH. Callers remove it with {@link removeTestHome};
+ * exit, SIGINT and SIGTERM remove it too, and the next call sweeps one a
+ * SIGKILL left.
  */
 export const makeTestHome = async (
   options: { readonly fakeSystemctl?: boolean } = {},
 ): Promise<TestHome> => {
-  const home = await mkdtemp(join(SHORT_TEMPORARY_ROOT, "maia-remote-"));
+  await sweepStaleTestHomes();
+  const { path: home, remove } = makeTemporaryDirectory(
+    join(SHORT_TEMPORARY_ROOT, TEST_HOME_PREFIX),
+  );
+  await writeFile(join(home, OWNER_FILE), `${String(process.pid)}\n`);
   const bin = join(home, "bin");
   await mkdir(bin);
   if (options.fakeSystemctl ?? true) {
@@ -117,11 +183,14 @@ export const makeTestHome = async (
       ["TMPDIR"]: home,
     },
     home,
+    remove,
   };
 };
 
-export const removeTestHome = (home: TestHome): Promise<void> =>
-  rm(home.home, { force: true, recursive: true });
+export const removeTestHome = (home: TestHome): Promise<void> => {
+  home.remove();
+  return Promise.resolve();
+};
 
 export const platformLayer = Layer.mergeAll(
   NodeFileSystem.layer,

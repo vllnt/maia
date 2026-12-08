@@ -55,11 +55,30 @@ export type AdoptionTarget = {
   readonly workspaceId: string;
 };
 
-/** The native session behind an executor Session, and its account root kind. */
+/**
+ * Where a Session's account keeps its native transcripts: the user's own
+ * folder, the Maia-managed folder of that account, or, for a gateway
+ * account, a folder each Session has to itself.
+ */
+export type SessionAccount =
+  | { readonly kind: "gateway" }
+  | { readonly kind: "maia-managed"; readonly path: string }
+  | { readonly kind: "system-default" };
+
+/** The native session behind an executor Session, and the account it runs on. */
 export type SessionNativeIdentity = {
-  readonly executor: VendorExecutorId;
+  readonly account: SessionAccount;
+  /** The Session's harness: a vendor CLI, or another harness a gateway account serves. */
+  readonly executor: string;
   readonly nativeId?: string;
-  readonly systemDefault: boolean;
+};
+
+/** One turn of a Session, with the executor's own ID of it when the executor named one. */
+export type SessionTurnKey = {
+  /** The source of the handoff the turn may carry: the Session's `fork-of` on its first message. */
+  readonly handoffFrom?: string;
+  readonly nativeTurnId?: string;
+  readonly turnId: string;
 };
 
 export type SystemDefaultConnection = {
@@ -107,6 +126,10 @@ export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
   readonly readSessionNativeIdentity: (
     sessionId: string,
   ) => Effect.Effect<SessionNativeIdentity | undefined, NodeRuntimeError>;
+  /** Each turn of the Session, oldest first, with the executor's own ID of it when it named one. */
+  readonly readSessionTurnKeys: (
+    sessionId: string,
+  ) => Effect.Effect<readonly SessionTurnKey[], NodeRuntimeError>;
   readonly readSystemDefaultConnection: (
     executor: VendorExecutorId,
   ) => Effect.Effect<SystemDefaultConnection | undefined, NodeRuntimeError>;
@@ -116,6 +139,11 @@ export type DiscoveryDatabaseOperations = ClaimDatabaseOperations & {
       readonly replacedDigest: string;
     },
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Refuses, as an adopted Session's admission does, a held Project or Connection and a Connection no grant offers the Project. */
+  readonly requireAdoptionAdmission: (input: {
+    readonly connectionId: string;
+    readonly projectId: string;
+  }) => Effect.Effect<void, NodeRuntimeError>;
   readonly storeDiscoveryPreview: (
     input: PreviewInput,
   ) => Effect.Effect<void, NodeRuntimeError>;

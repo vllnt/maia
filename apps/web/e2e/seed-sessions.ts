@@ -7,6 +7,7 @@ import { EXECUTOR_IDS, type Session, type Turn } from "@maiaos/sdk";
 
 import type { Fixture, SessionKey } from "./fixture.ts";
 import { inOrder, options, pollUntil, type SeedContext } from "./seed-steps.ts";
+import { stopUnlessEnded } from "./stop.ts";
 
 /** A Session the seed drives, by its id and the key that names its requests. */
 export type Driven = SeedContext & {
@@ -15,7 +16,7 @@ export type Driven = SeedContext & {
 };
 
 /** Reads the Session until `done` holds; a timeout names its state and failure. */
-const sessionWhen = (
+export const sessionWhen = (
   { client, id, key }: Driven,
   done: (session: Session) => boolean,
 ) =>
@@ -54,7 +55,7 @@ const turnSettled = ({ client, key }: Driven, turnId: string) =>
  * Sends one turn once the Session is idle, and waits for its course: a
  * question leaves the Session waiting on a person, and any other turn settles.
  */
-const runTurn = async (session: Driven, words: string) => {
+export const runTurn = async (session: Driven, words: string) => {
   const ready = await sessionWhen(
     session,
     ({ state, status }) => state === "running" && status !== "working",
@@ -166,7 +167,32 @@ export const createFixtureSession = async (
 /** The largest page of `inbox.list`. */
 const INBOX_PAGE_SIZE = 50;
 
-/** One Session that runs more short turns than one Inbox page holds: each finished turn leaves an item. */
+/** Stops a seeded Session at its current revision, unless it already ended. */
+const stopSeeded = (client: SeedContext["client"], sessionId: string) =>
+  stopUnlessEnded({
+    show: async (attempt) => {
+      const { session } = await client.showSession(
+        { sessionId },
+        options(`stop_show_${sessionId}_${String(attempt)}`),
+      );
+      return session;
+    },
+    stop: async (revision, attempt) =>
+      client.stopSession(
+        {
+          commandId: `command_web_stop_${sessionId}`,
+          expectedRevision: revision,
+          sessionId,
+        },
+        options(`stop_${sessionId}_${String(attempt)}`),
+      ),
+  });
+
+/**
+ * One Session that runs more short turns than one Inbox page holds: each
+ * finished turn leaves an item. It stops once they ran, so it holds none of
+ * the stand-in's eight places (a switch runs two Sessions at once).
+ */
 export const fillInbox = async ({
   client,
   workspaceId,
@@ -189,4 +215,5 @@ export const fillInbox = async ({
     { client, id: session.id, key: "load_inbox", revision: session.revision },
     turns,
   );
+  await stopSeeded(client, session.id);
 };

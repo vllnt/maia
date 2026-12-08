@@ -60,6 +60,7 @@ import {
   approvalEvents,
   askingExecutors,
   call,
+  nextOpenRequest,
   openRequests,
   queueMessage,
   resumeTurns,
@@ -1429,7 +1430,7 @@ describe.skipIf(process.platform !== "linux")(
 describe.skipIf(process.platform !== "linux")(
   "a request a person has not answered, across a Node stop and start",
   () => {
-    it("is kept, asked again by the resumed worker, answered once and resolved once", async () => {
+    it("is kept with no resume until a person answers it, then asked again by the resumed worker, answered once and resolved once", async () => {
       await Effect.runPromise(
         Effect.gen(function* () {
           const filesystem = yield* FileSystem.FileSystem;
@@ -1454,17 +1455,11 @@ describe.skipIf(process.platform !== "linux")(
           yield* Effect.scoped(
             Effect.gen(function* () {
               yield* startFakeExecutorNode(root, askingExecutors);
+              // The start leaves the Session waiting for the person: the request stays open, nothing resumes.
               expect(yield* openRequests(root, sessionId)).toEqual([asked]);
-              yield* resumeTurns(root).pipe(
-                Effect.flatMap((turns) =>
-                  turns.some(({ state }) => state === "running")
-                    ? Effect.void
-                    : Effect.fail("not asked again yet"),
-                ),
-                Effect.eventually,
-              );
-              expect(yield* openRequests(root, sessionId)).toEqual([asked]);
+              expect(yield* resumeTurns(root)).toEqual([]);
 
+              // The answer resumes the cut turn; its worker asks again and takes the answer.
               yield* answerAsPerson(root, asked, "SQLite");
               yield* resumeTurns(root).pipe(
                 Effect.flatMap((turns) =>
@@ -1493,7 +1488,7 @@ describe.skipIf(process.platform !== "linux")(
       );
     }, 90_000);
 
-    it("is kept when a message is queued behind its turn, which runs once as written and is connected to it", async () => {
+    it("is kept when a message is queued behind its turn, which waits for the answer: then the resume note runs first and takes it, and the message runs after it once as written", async () => {
       const queuedMessage = "Also name the migration tool.";
       await Effect.runPromise(
         Effect.gen(function* () {
@@ -1524,25 +1519,33 @@ describe.skipIf(process.platform !== "linux")(
           yield* Effect.scoped(
             Effect.gen(function* () {
               yield* startFakeExecutorNode(root, askingExecutors);
-              yield* sessionTurns(root).pipe(
-                Effect.flatMap((turns) =>
-                  turns[1]?.state === "running"
-                    ? Effect.void
-                    : Effect.fail("the queued message has not started yet"),
-                ),
-                Effect.eventually,
-              );
+              const settled = (index: number, state: string) =>
+                sessionTurns(root).pipe(
+                  Effect.flatMap((turns) =>
+                    turns[index]?.state === state
+                      ? Effect.void
+                      : Effect.fail(
+                          `turn ${String(index)} is not ${state} yet`,
+                        ),
+                  ),
+                  Effect.eventually,
+                );
+              // The start leaves the Session waiting for the person: no resume note, and the message stays queued.
               expect(yield* openRequests(root, sessionId)).toEqual([asked]);
-
+              expect(yield* resumeTurns(root)).toEqual([]);
+              expect((yield* sessionTurns(root))[1]).toMatchObject({
+                state: "queued",
+                text: queuedMessage,
+              });
+              // The answer resumes the cut turn: the note runs first, and its worker asks again and takes the answer.
               yield* answerAsPerson(root, asked, "SQLite");
-              yield* sessionTurns(root).pipe(
-                Effect.flatMap((turns) =>
-                  turns[1]?.state === "completed"
-                    ? Effect.void
-                    : Effect.fail("the queued message has not finished yet"),
-                ),
-                Effect.eventually,
-              );
+              yield* settled(1, "completed");
+              // The queued message runs next and asks anew.
+              const askedAgain = yield* nextOpenRequest(root, sessionId);
+              if (askedAgain === undefined)
+                throw new Error("The queued message never asked.");
+              yield* answerAsPerson(root, askedAgain, "PostgreSQL");
+              yield* settled(2, "completed");
             }),
           );
 
@@ -1550,14 +1553,19 @@ describe.skipIf(process.platform !== "linux")(
           expect(turns.map(({ state }) => state)).toEqual([
             "outcome-unknown",
             "completed",
+            "completed",
           ]);
           expect(turns[1]).toMatchObject({
-            commandId: "command_queued_behind",
+            commandId: expect.stringMatching(/^auto-resume\./u),
             responseText: "codex-cli was told: SQLite",
+          });
+          expect(turns[2]).toMatchObject({
+            commandId: "command_queued_behind",
+            responseText: "codex-cli was told: PostgreSQL",
             text: queuedMessage,
           });
-          expect(yield* resumeTurns(root)).toEqual([]);
-          expect(yield* allApprovalIds(root)).toEqual([asked.approvalId]);
+          expect(yield* resumeTurns(root)).toHaveLength(1);
+          expect((yield* allApprovalIds(root))[0]).toBe(asked.approvalId);
           expect(yield* approvalEvents(root, asked.approvalId)).toEqual([
             "approval.requested",
             "approval.resolved",

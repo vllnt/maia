@@ -23,6 +23,11 @@ export type ProcessResourceLayerOptions = {
   readonly nativeProcessHostIdentity?: NativeProcessHostReleaseIdentity;
   readonly nodeExecutablePath?: string;
   readonly runtimeRootOverride?: string;
+  /**
+   * A test run, whose `runtimeRootOverride` holds the test runtime's drivers.
+   * Outside one the root moves the Node's files and changes no process policy.
+   */
+  readonly testRun?: boolean;
 };
 
 type ProcessResourceLayer = Layer.Layer<
@@ -58,13 +63,14 @@ const keepingTerminals = (
 ): ProcessResourceLayer =>
   layer.pipe(Layer.provide(Layer.succeed(KeepTerminals, keep)));
 
-/** The process manager of one Node: the source candidate, or the test runtime under `runtimeRootOverride`. */
+/** The process manager of one Node: the source candidate, or in a test run the test runtime under `runtimeRootOverride`. */
 export const processResourceLayer = (
   options: ProcessResourceLayerOptions,
 ): Effect.Effect<ProcessResourceLayer, NodeRuntimeError> => {
   const identity = options.nativeProcessHostIdentity;
   const nodeExecutablePath = options.nodeExecutablePath;
-  const runtimeRoot = options.runtimeRootOverride;
+  const runtimeRoot =
+    options.testRun === true ? options.runtimeRootOverride : undefined;
   return (
     runtimeRoot === undefined
       ? Effect.succeed(productionProcessResourceLayer(options))

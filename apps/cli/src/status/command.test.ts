@@ -188,6 +188,67 @@ void test("human status reports storage a failed rollback retired as unavailable
   assert.match(text, /storage: unavailable \(wal\)\n/u);
 });
 
+void test("status names the Node's version and source commit, for humans and JSON, and neither when the Node sends none", async () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const built = { ...NODE_STATUS, commit, version: "0.1.0-canary.1" };
+  const text = formatHumanStatus({ command: "status", node: built });
+  assert.match(
+    text,
+    /\n {2}version: 0\.1\.0-canary\.1\n {2}commit: 0123456789abcdef0123456789abcdef01234567\n/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /version:|commit:/u,
+  );
+
+  const json = createIo();
+  assert.equal(
+    await runWithCliServices(
+      runNodeStatus([], {
+        dependencies: makeDependencies(() => Effect.succeed(built)),
+        io: json.io,
+        json: true,
+        version: "0.0.0",
+      }),
+    ),
+    0,
+  );
+  const parsed = JSON.parse(json.stdout.join("")) as {
+    result: ReturnType<typeof projectStatusResult>;
+  };
+  assert.deepEqual(
+    [parsed.result.version, parsed.result.commit],
+    ["0.1.0-canary.1", commit],
+  );
+  const bare = projectStatusResult(NODE_STATUS);
+  assert.equal("commit" in bare || "version" in bare, false);
+});
+
+void test("status names a dev Node's checkout, for humans and JSON, and a detached one without a branch", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  const branched = {
+    ...NODE_STATUS,
+    checkout: { branch: "wt/fix-login", commit },
+  };
+  assert.match(
+    formatHumanStatus({ command: "status", node: branched }),
+    /\n {2}checkout: wt\/fix-login at 0123456789abcdef0123456789abcdef01234567\n/u,
+  );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: { ...NODE_STATUS, checkout: { commit } },
+    }),
+    /\n {2}checkout: \(detached\) at 0123/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /checkout:/u,
+  );
+  assert.deepEqual(projectStatusResult(branched).checkout, branched.checkout);
+  assert.equal("checkout" in projectStatusResult(NODE_STATUS), false);
+});
+
 void test("status names missing cgroup delegation instead of hard limits, for humans and JSON", async () => {
   const undelegated = {
     ...NODE_STATUS,
@@ -572,4 +633,18 @@ void test("status shows whether the Node's owner enabled host-authority Sessions
     );
     assert.equal(projectStatusResult(node).hostAuthority, hostAuthority);
   });
+});
+
+void test("status names the Node's host, for humans and JSON, and no line for a Node that names none", () => {
+  const named = { ...NODE_STATUS, hostName: "build-box" };
+  assert.match(
+    formatHumanStatus({ command: "status", node: named }),
+    /\n {2}host: build-box\n/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /host:/u,
+  );
+  assert.equal(projectStatusResult(named).hostName, "build-box");
+  assert.equal("hostName" in projectStatusResult(NODE_STATUS), false);
 });

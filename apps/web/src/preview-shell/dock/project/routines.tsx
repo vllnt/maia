@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { ROUTINE_STATE_TONE } from "@maiaos/client-core/status-tone";
 import { Button, cn } from "@vllnt/ui";
 import {
   CalendarClock,
@@ -16,6 +17,7 @@ import {
 import { ShellLink } from "../../navigation";
 import { FlowDialog, FlowOutcome } from "../../node-flow";
 import { routineChange, ROUTINES_ANCHOR } from "../../routines";
+import { TONE_TEXT } from "../../settings";
 import {
   FOCUS_RING,
   HOVER,
@@ -38,12 +40,6 @@ const SCHEDULE_GLYPH = {
   interval: Repeat,
   once: Clock3,
 } as const;
-
-const STATE_TONE: Readonly<Record<RoutineView["state"], string>> = {
-  active: "text-[oklch(var(--status-done))]",
-  disabled: "text-[oklch(var(--shell-text-muted))]",
-  paused: "text-[oklch(var(--status-needs-you))]",
-};
 
 const ACTION_BUTTON =
   "h-11 w-11 shrink-0 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-bg))] hover:text-[oklch(var(--shell-text-primary))] md:h-7 md:w-7";
@@ -137,7 +133,10 @@ const RoutineLine = ({ agent, href, routine }: LineProps) => {
     >
       <Glyph
         aria-hidden="true"
-        className={cn("h-3.5 w-3.5 shrink-0", STATE_TONE[routine.state])}
+        className={cn(
+          "h-3.5 w-3.5 shrink-0",
+          TONE_TEXT[ROUTINE_STATE_TONE[routine.state]],
+        )}
         strokeWidth={1.5}
       />
       <span className="flex min-w-0 flex-1 flex-col">

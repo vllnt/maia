@@ -8,7 +8,51 @@ import ts from "typescript";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
 const maximumDeclarationBytes = 256 * 1024;
-const maximumGraphBytes = 2 * 1024 * 1024;
+/**
+ * Bytes of declarations one package export may reach: the package entry
+ * measured 2,170,544 B with the harness install, Project page and code host
+ * list scopes, the synced Skills of `session.show` and `session.pin`, plus
+ * 8 KiB. The Project page contract names its Page and block types instead of
+ * expanding them in every result (73 KB down to 15 KB), and the code host
+ * results name their access, item and freshness types the same way;
+ * `session.pin`'s result expands the Session as every Session result does.
+ * With `session.search`, linking and unlinking a Session's pull requests
+ * (T3 row 13) measures 2,184,011 B: the `pr.unlink` descriptor, the `pulls`
+ * Session tool projections and the address and summary contract types.
+ * `session.unarchive` on top of it measures 2,193,071 B: its result expands
+ * the Session as every Session result does. The goal's versions and history
+ * and the first goal of `session.create` bring it to 2,194,474 B.
+ * The browser scope (BROWSER-1) takes it to 2,222,985 B. The two secret use
+ * operations (a one-use reference and the request that spends it) add their
+ * schemas and registry descriptors: 2,237,233 B.
+ * `session.settings.set` (EFFORT-SWITCH) takes it to 2,245,412 B: its result
+ * expands the Session as every Session result does, and its event joins the
+ * Session event union.
+ * `migration.plan.check`, whose parameters name the create input of four
+ * classes and whose result names what a refused item needs, measures
+ * 2,257,944 B together with the must-read text (MUSTREAD-1).
+ * The source-control scope (SOURCE-CONTROL) on top of it measures 2,263,651 B.
+ * Finishing a Claude Code sign-in with a pasted code (`connection.login.complete`
+ * and its result) and the sign-in owner kind, which every Claude Code
+ * authorization result names, bring it to 2,273,854 B.
+ * Project Pages (KNOWLEDGE K1) and each harness's copy of the Maia skills
+ * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
+ * The MCP server registry scope and the per-Session tool and server
+ * selection on Agents and `session.create` (T3 row 24) bring it to
+ * 2,302,127 B.
+ * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
+ * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
+ * reads' results (KNOWLEDGE K2), on top of it, bring it to 2,327,281 B.
+ * Open in editor (WORKBENCH E1: `editor.list` and `editor.open`) brings it
+ * to 2,335,949 B.
+ * A routine's target `sessionId` on its template and `routine.update` bring
+ * it to 2,344,935 B.
+ * Session triggers (SESSION-TRIGGERS A: `trigger.create`, `list`, `show`
+ * and `cancel`, the `waiting` status and the `trigger.*` events) bring it to
+ * 2,370,912 B.
+ * Raise it with the measured value and the reason, as the file ceilings below.
+ */
+const maximumGraphBytes = 2_370_912 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -103,17 +147,47 @@ const maximumGraphBytes = 2 * 1024 * 1024;
  * The webhooks policy, the signing-variable rule that the schema, the Node
  * and the environment-variable lint share, adds one more to both, measured
  * (223 and 191).
+ * The Session defaults scope (entry and contract) adds two more to both,
+ * measured (225 and 193).
+ * The Session tool scope (entry, contract, groups and descriptor) adds four
+ * files to both, since every feature descriptor names a tool group, and the
+ * Session tool projection adds one more to the package entry, measured (230
+ * and 197). The harness install scope (entry, contract and descriptor) adds
+ * three more to both, measured (233 and 200). The Project page scope (entry,
+ * contract and descriptor) adds three more to both (236 and 203); its contract
+ * names a Page and a block in every result instead of expanding the six block
+ * types again. The Session search scope (contract, effect schema and policy)
+ * adds three more to both, measured (239 and 206). The Session unarchive
+ * scope (entry and contract) adds two more to both, measured (241 and 208).
+ * The Session mailbox scope (entry and policy) adds two more to both,
+ * measured (243 and 210): its schemas left the Session schema file at its
+ * size limit. The Node API observation schemas leave the local Node contract
+ * at its size limit for the turn attachment read, one more file on the
+ * package entry, measured (244 and 210). The browser scope (entry,
+ * contract, policy and descriptor) adds four more to both, measured
+ * (248 and 214). The migration scope (entry, contract, policy and
+ * descriptor of `migration.plan.check`) adds four more to both, and the
+ * source-control scope (entry, contract and descriptor) three more,
+ * measured (255 and 221). The Node API endpoint schemas leave the local
+ * Node contract at its size limit for the repository list, one more file
+ * on the package entry, measured (256 and 221).
+ * The MCP server registry scope (entry, contract and descriptor) adds
+ * three more to both, measured (259 and 224).
+ * The editor scope (entry, contract, policy and descriptor) adds four more
+ * to both, measured (263 and 228).
+ * The trigger scope (entry, contract, policy, sources and descriptor) adds
+ * five more to both, measured (268 and 233).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 223,
+      ["."]: 268,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 191,
+      ["./feature-registry"]: 233,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

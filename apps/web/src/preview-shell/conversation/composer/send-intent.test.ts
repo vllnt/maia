@@ -10,6 +10,7 @@ import {
   otherMode,
   placeholderOf,
   RUNNING_PLACEHOLDERS,
+  stopsTurn,
   textToSend,
 } from "./send-intent";
 
@@ -23,18 +24,24 @@ const press = (
 });
 
 describe("actionOf", () => {
-  it("sends when the field has text, whether or not a turn runs", () => {
-    expect(actionOf("hello")).toBe("send");
-    expect(actionOf("next")).toBe("send");
-  });
-
-  it("stays idle for an empty or blank field", () => {
-    expect(actionOf("")).toBe("idle");
-    expect(actionOf(" \n\t ")).toBe("idle");
-  });
-
-  it("stays idle for a command that still needs its text, or a message on its way", () => {
-    expect(actionOf("/goal", true)).toBe("idle");
+  it.each([
+    ["idle with text", ["hello", {}], "send"],
+    ["idle empty", [" \n\t ", {}], "idle"],
+    ["running with text", ["queue or steer", { onEmpty: "stop" }], "send"],
+    ["running empty", ["", { onEmpty: "stop" }], "stop"],
+    ["stopped with text", ["continue", { onEmpty: "resume" }], "send"],
+    ["stopped empty", ["", { onEmpty: "resume" }], "resume"],
+    [
+      "usage limited",
+      ["keep typing", { limited: true, onEmpty: "resume" }],
+      "limited",
+    ],
+    ["sending", ["hello", { busy: "sending" }], "sending"],
+    ["stopping", ["", { busy: "stopping", onEmpty: "stop" }], "stopping"],
+    ["resuming", ["", { busy: "resuming", onEmpty: "resume" }], "resuming"],
+    ["command blocked", ["/goal", { blocked: true }], "idle"],
+  ] as const)("%s", (_state, [draft, context], action) => {
+    expect(actionOf(draft, context)).toBe(action);
   });
 });
 
@@ -57,6 +64,17 @@ describe("enterIntent", () => {
     expect(enterIntent(press("Enter", { composing: true }), "send")).toBe(
       "default",
     );
+  });
+
+  it.each<ComposerAction>([
+    "stop",
+    "resume",
+    "limited",
+    "sending",
+    "stopping",
+    "resuming",
+  ])("never submits %s via Enter in the field", (action) => {
+    expect(enterIntent(press("Enter"), action)).toBe("swallow");
   });
 
   it("adds no newline on a plain Enter with nothing to send", () => {
@@ -127,5 +145,16 @@ describe("Esc in the composer", () => {
     expect(leavesComposer({ ...ESC, isComposing: true })).toBe(false);
     expect(leavesComposer({ ...ESC, shiftKey: true })).toBe(false);
     expect(leavesComposer({ ...ESC, key: "g" })).toBe(false);
+  });
+});
+
+describe("interrupt shortcuts", () => {
+  it("stops on Escape or Ctrl+C, leaving copying and composition alone", () => {
+    const copy = { ...ESC, ctrlKey: true, key: "c" };
+    expect(stopsTurn(ESC, false)).toBe(true);
+    expect(stopsTurn(copy, false)).toBe(true);
+    expect(stopsTurn(copy, true)).toBe(false);
+    expect(stopsTurn({ ...copy, isComposing: true }, false)).toBe(false);
+    expect(stopsTurn({ ...copy, metaKey: true }, false)).toBe(false);
   });
 });

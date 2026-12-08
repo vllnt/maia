@@ -10,17 +10,13 @@ import { listen, type Upstream } from "./testing/upstream.ts";
 /** The body of a GET through the front. */
 const get = (front: Front, path: string) =>
   new Promise<string>((resolve, reject) => {
-    request(
-      `${front.origin}${path}`,
-      { rejectUnauthorized: false },
-      (response) => {
-        const chunks: Buffer[] = [];
-        response.on("data", (chunk: Buffer) => chunks.push(chunk));
-        response.on("end", () => {
-          resolve(Buffer.concat(chunks).toString("utf8"));
-        });
-      },
-    )
+    request(`${front.origin}${path}`, { ca: front.certificate }, (response) => {
+      const chunks: Buffer[] = [];
+      response.on("data", (chunk: Buffer) => chunks.push(chunk));
+      response.on("end", () => {
+        resolve(Buffer.concat(chunks).toString("utf8"));
+      });
+    })
       .on("error", reject)
       .end();
   });
@@ -29,8 +25,8 @@ const get = (front: Front, path: string) =>
 const upgrade = (front: Front, path: string, text: string) =>
   new Promise<string>((resolve, reject) => {
     request(`${front.origin}${path}`, {
+      ca: front.certificate,
       headers: { connection: "Upgrade", upgrade: "websocket" },
-      rejectUnauthorized: false,
     })
       .on("upgrade", (_response, socket) => {
         socket.once("data", (chunk: Buffer) => {
@@ -48,7 +44,7 @@ const certificateOf = (front: Front) =>
   new Promise<undefined | X509Certificate>((resolve, reject) => {
     const { hostname, port } = new URL(front.origin);
     const socket = connect(
-      { host: hostname, port: Number(port), rejectUnauthorized: false },
+      { ca: front.certificate, host: hostname, port: Number(port) },
       () => {
         resolve(socket.getPeerX509Certificate());
         socket.destroy();
@@ -121,14 +117,10 @@ describe("the development front", () => {
   it("answers 502 when the upstream is down", async () => {
     const lonely = await startFront({ nextPort: 1, nodePort: 1, port: 0 });
     const request502 = await new Promise<number>((resolve, reject) => {
-      request(
-        `${lonely.origin}/`,
-        { rejectUnauthorized: false },
-        (response) => {
-          response.resume();
-          resolve(response.statusCode ?? 0);
-        },
-      )
+      request(`${lonely.origin}/`, { ca: lonely.certificate }, (response) => {
+        response.resume();
+        resolve(response.statusCode ?? 0);
+      })
         .on("error", reject)
         .end();
     });

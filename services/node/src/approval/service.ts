@@ -10,6 +10,8 @@ import {
   approvalRespondResultSchema,
   type ApprovalShowResult,
   type CommandReceipt,
+  MAX_APPROVAL_OPTION_LABEL_BYTES,
+  MAX_APPROVAL_QUESTION_BYTES,
   MAX_APPROVAL_SUMMARY_BYTES,
 } from "@maiaos/protocol";
 import {
@@ -66,19 +68,40 @@ export type ApprovalService = WorkerApprovals & {
    * at start. Fork it in the Node's scope after `reconcileAtStart`.
    */
   readonly expireKept: Effect.Effect<void>;
+  /**
+   * Answers a person gave to questions kept at start that no worker asked
+   * again: each waits until the Node hands it to its Session another way.
+   */
+  readonly heldAnswers: Effect.Effect<readonly Approval[]>;
   readonly list: (
     parameters: ApprovalListParameters,
   ) => Effect.Effect<ApprovalListResult, NodeRuntimeError>;
+  /**
+   * An effect that completes once the service holds a new answer after this
+   * call. Read it before `heldAnswers`, so the reader misses no answer.
+   */
+  readonly nextHeld: Effect.Effect<Effect.Effect<void>>;
+  /**
+   * Waits for, then takes, the Sessions whose kept request a person decided or
+   * the clock expired since the last take: their queue, held behind the cut
+   * turn while it waited, may run again.
+   */
+  readonly nextKeptSettled: Effect.Effect<readonly string[]>;
   /**
    * Settles what a previous Node run left open, once the start has chosen the
    * Sessions that go on. A request on a cut turn in `continuingTurnIds`, whose
    * Session the start resumed or left a message queued behind that turn, stays
    * pending for its worker's next ask, or closes `expired` if its expiry has
-   * passed. The others close `cancelled`, as nobody waits on them.
+   * passed. The others close `cancelled`, as nobody waits on them. A turn in
+   * `waitingTurnIds` the start left for the person: a decision on its request,
+   * or the request's expiry, resumes it through `afterKeptSettled`.
    */
   readonly reconcileAtStart: (
     continuingTurnIds: ReadonlySet<string>,
+    waitingTurnIds?: ReadonlySet<string>,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /** Forgets a held answer the Node handed over: no ask claims it after this. */
+  readonly releaseHeld: (approvalId: string) => Effect.Effect<void>;
   /**
    * `respond` for a decision whose receipt carries another operation's method,
    * as an inbox item's answer does: the same checks, commit and hand-off to the
@@ -109,6 +132,14 @@ export type ApprovalService = WorkerApprovals & {
 };
 
 export type ApprovalServiceInput = {
+  /**
+   * Runs once a person decides, or the clock expires, a request kept at start
+   * on a turn the start left waiting for the person, while no worker has
+   * claimed it: a stop cut that turn, so it resumes now.
+   */
+  readonly afterKeptSettled?: (
+    approval: Approval,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly database: DatabaseSync;
   readonly semaphore: Semaphore.Semaphore;
   /** Reads the Node's stop request; a wait that ends during a stop leaves its request pending. */
@@ -119,16 +150,27 @@ export type ApprovalServiceInput = {
 /** A request a previous Node left pending, with the wait that decisions reach. */
 type Kept = {
   readonly approval: Approval;
+  /** The start left its turn waiting for the person: settling the request resumes it. */
+  readonly resumes: boolean;
   readonly waiter: Deferred.Deferred<Approval>;
 };
 
 type Context = {
+  /** Answers to kept questions no worker claimed, by request id. */
+  readonly held: Map<string, Approval>;
+  /** Completes when the service holds the next answer; a new one then takes its place. */
+  readonly heldSignal: { current: Deferred.Deferred<true> };
   readonly input: ApprovalServiceInput;
   /**
    * Requests kept at start that no worker has claimed. An entry leaves when a
    * worker claims it or at expiry; a decision before the claim waits in `waiter`.
    */
   readonly kept: Map<string, Kept>;
+  /** Sessions whose kept request settled since the last take, and the signal that wakes the taker. */
+  readonly settled: {
+    readonly sessions: Set<string>;
+    signal: Deferred.Deferred<true>;
+  };
   readonly ttl: number;
   readonly waiters: Map<string, Deferred.Deferred<Approval>>;
 };
@@ -173,7 +215,13 @@ const outcomeOf = (approval: Approval): WorkerApprovalOutcome => {
   if (status === "approved")
     return { decision: "approve", forSession: resolution?.forSession === true };
   if (status === "answered" && resolution?.answer !== undefined)
-    return { answer: resolution.answer, decision: "answer" };
+    return {
+      answer: resolution.answer,
+      ...(resolution.answers === undefined
+        ? {}
+        : { answers: resolution.answers }),
+      decision: "answer",
+    };
   if (resolution?.reason !== undefined) return deny(resolution.reason);
   return deny(
     status === "denied"
@@ -267,7 +315,10 @@ const claimKept = (
         turnId: approval.turnId,
       }) === approval.requestDigest,
   );
-  if (claimed !== undefined) context.kept.delete(claimed.approval.approvalId);
+  if (claimed !== undefined) {
+    context.kept.delete(claimed.approval.approvalId);
+    context.held.delete(claimed.approval.approvalId);
+  }
   return claimed;
 };
 
@@ -348,13 +399,34 @@ const hold = Effect.fn("Approval.hold")(function* (
 
 const HOLD_FAILED = "Maia could not hold the request for a person.";
 
+const longerThan = (text: string | undefined, limit: number): boolean =>
+  text !== undefined && utf8.encode(text).byteLength > limit;
+
+/** Why a person could not read the request in full, so the worker can shorten it. */
+const tooLong = ({ questions, summary }: WorkerApprovalAsk) => {
+  if (longerThan(summary, MAX_APPROVAL_SUMMARY_BYTES))
+    return "The request is too long to show a person.";
+  const options = (questions ?? []).flatMap(({ options }) => options ?? []);
+  if (
+    options.some(({ label }) =>
+      longerThan(label, MAX_APPROVAL_OPTION_LABEL_BYTES),
+    )
+  )
+    return `An option label is too long to show a person; keep each to ${String(MAX_APPROVAL_OPTION_LABEL_BYTES)} bytes.`;
+  return options.some(({ description }) =>
+    longerThan(description, MAX_APPROVAL_QUESTION_BYTES),
+  )
+    ? `An option description is too long to show a person; keep each to ${String(MAX_APPROVAL_QUESTION_BYTES)} bytes.`
+    : undefined;
+};
+
 /** A request nobody can read in full, or any failure, denies. */
 const ask =
   (context: Context): WorkerApprovals["ask"] =>
-  (request, items) =>
-    utf8.encode(request.summary).byteLength > MAX_APPROVAL_SUMMARY_BYTES
-      ? Effect.succeed(deny("The request is too long to show a person."))
-      : Effect.scoped(hold(context, request, items)).pipe(
+  (request, items) => {
+    const unshown = tooLong(request);
+    return unshown === undefined
+      ? Effect.scoped(hold(context, request, items)).pipe(
           Effect.catch((error) =>
             Effect.logWarning(
               "maia.node.approval_hold_failed",
@@ -373,7 +445,9 @@ const ask =
             ),
           ),
           Effect.catchDefect(() => Effect.succeed(deny(HOLD_FAILED))),
-        );
+        )
+      : Effect.succeed(deny(unshown));
+  };
 
 const answerOf = (
   parameters: ApprovalRespondParameters,
@@ -414,12 +488,74 @@ type Resolving = {
   readonly parameters: ApprovalRespondParameters;
 };
 
-/** Hands the decision to the worker that waits on the request, if one runs. */
+/**
+ * Hands the decision to the worker that waits on the request, if one runs. An
+ * answer to a kept question no worker claimed yet is also held, so it reaches
+ * the Session even when no worker asks again.
+ */
 const wake = (context: Context, { approval }: ApprovalResolution) => {
+  if (context.kept.has(approval.approvalId) && approval.status === "answered") {
+    context.held.set(approval.approvalId, approval);
+    const signal = context.heldSignal.current;
+    context.heldSignal.current = Deferred.makeUnsafe<true>();
+    Deferred.doneUnsafe(signal, Effect.succeed(true));
+  }
   const waiter = context.waiters.get(approval.approvalId);
   return waiter === undefined
     ? Effect.void
     : Deferred.succeed(waiter, approval);
+};
+
+/** Names the Session whose kept request settled, and wakes the taker. */
+const markSettled = (context: Context, sessionId: string): void => {
+  context.settled.sessions.add(sessionId);
+  const { signal } = context.settled;
+  context.settled.signal = Deferred.makeUnsafe<true>();
+  Deferred.doneUnsafe(signal, Effect.succeed(true));
+};
+
+/**
+ * A person decided, or the clock expired, a kept request no worker claimed: the turn the start
+ * left waiting for the person resumes, and its Session's queue may run again.
+ * A failed resume leaves the Session cut for a person and fails nothing else.
+ */
+const settleKept = (
+  context: Context,
+  kept: Kept,
+  approval: Approval,
+): Effect.Effect<void> => {
+  const after = kept.resumes ? context.input.afterKeptSettled : undefined;
+  return (after === undefined ? Effect.void : after(approval)).pipe(
+    Effect.catch((error) =>
+      Effect.logWarning(
+        "maia.node.approval_resume_failed",
+        new Map<string, unknown>([
+          ["code", error.code],
+          ["sessionId", approval.sessionId],
+          ["turnId", approval.turnId],
+        ]),
+      ),
+    ),
+    Effect.ensuring(
+      Effect.sync(() => {
+        markSettled(context, approval.sessionId);
+      }),
+    ),
+  );
+};
+
+/**
+ * A new decision on a kept request no worker claimed settles it. The decision
+ * stays in the kept entry for the resumed worker's unchanged ask.
+ */
+const resumeKept = (
+  context: Context,
+  { approval, persisted }: ApprovalResolution,
+): Effect.Effect<void> => {
+  const kept = context.kept.get(approval.approvalId);
+  return persisted.duplicate || kept === undefined
+    ? Effect.void
+    : settleKept(context, kept, approval);
 };
 
 const resolve = (
@@ -445,6 +581,9 @@ const resolve = (
         ),
       ),
     ),
+    // Resume first: the kept-answer delivery then finds the resume queued and
+    // leaves the answer to the resumed worker's unchanged ask.
+    Effect.tap((resolution) => resumeKept(context, resolution)),
     Effect.tap((resolution) => wake(context, resolution)),
     Effect.flatMap((resolution) => answerOf(parameters, resolution)),
   );
@@ -473,9 +612,26 @@ const RESTARTED = {
   status: "cancelled",
 } as const;
 
+/** Keeps each request for its worker's next ask, with the wait that decisions reach. */
+const keepAll = (
+  context: Context,
+  kept: readonly Approval[],
+  waitingTurnIds: ReadonlySet<string>,
+): void => {
+  kept.forEach((approval) => {
+    const waiter = Deferred.makeUnsafe<Approval>();
+    context.kept.set(approval.approvalId, {
+      approval,
+      resumes: waitingTurnIds.has(approval.turnId),
+      waiter,
+    });
+    context.waiters.set(approval.approvalId, waiter);
+  });
+};
+
 const reconcileAtStart =
   (context: Context): ApprovalService["reconcileAtStart"] =>
-  (continuingTurnIds) =>
+  (continuingTurnIds, waitingTurnIds = new Set()) =>
     write(context, (now) =>
       pendingApprovalIds(context.input.database).flatMap((approvalId) => {
         const approval = readApproval(context.input.database, approvalId);
@@ -492,17 +648,16 @@ const reconcileAtStart =
     ).pipe(
       Effect.tap((kept) =>
         Effect.sync(() => {
-          kept.forEach((approval) => {
-            const waiter = Deferred.makeUnsafe<Approval>();
-            context.kept.set(approval.approvalId, { approval, waiter });
-            context.waiters.set(approval.approvalId, waiter);
-          });
+          keepAll(context, kept, waitingTurnIds);
         }),
       ),
       Effect.asVoid,
     );
 
-/** Closes a kept request nobody claimed by its expiry, and forgets it and any decision it holds. */
+/**
+ * Closes a kept request nobody claimed by its expiry, and forgets it and any
+ * decision it holds. A held answer stays until the Node hands it over.
+ */
 const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
   context: Context,
   approval: Approval,
@@ -511,9 +666,42 @@ const expireUnclaimed = Effect.fn("Approval.expireKept")(function* (
   yield* Effect.sleep(
     Duration.millis(Math.max(0, Date.parse(approval.expiresAt) - now)),
   );
-  if (!context.kept.delete(approval.approvalId)) return;
+  if (context.held.has(approval.approvalId)) return;
+  const kept = context.kept.get(approval.approvalId);
+  if (kept === undefined) return;
+  context.kept.delete(approval.approvalId);
   context.waiters.delete(approval.approvalId);
   yield* Effect.ignore(close(context, approval.approvalId, EXPIRED));
+  yield* settleKept(context, kept, approval);
+});
+
+/** Takes the Sessions named since the last take, once there is one. */
+const nextKeptSettled = (context: Context): Effect.Effect<readonly string[]> =>
+  Effect.suspend(() =>
+    context.settled.sessions.size > 0
+      ? Effect.void
+      : Deferred.await(context.settled.signal),
+  ).pipe(
+    Effect.map(() => {
+      const sessions = [...context.settled.sessions];
+      context.settled.sessions.clear();
+      return sessions;
+    }),
+  );
+
+/** The answers to kept questions no worker claimed, and their hand-over. */
+const heldOperations = (
+  context: Context,
+): Pick<ApprovalService, "heldAnswers" | "nextHeld" | "releaseHeld"> => ({
+  heldAnswers: Effect.sync(() => [...context.held.values()]),
+  nextHeld: Effect.sync(() =>
+    Effect.asVoid(Deferred.await(context.heldSignal.current)),
+  ),
+  releaseHeld: (approvalId) =>
+    Effect.sync(() => {
+      context.held.delete(approvalId);
+      if (context.kept.delete(approvalId)) context.waiters.delete(approvalId);
+    }),
 });
 
 const expireKept = (context: Context): Effect.Effect<void> =>
@@ -525,6 +713,16 @@ const expireKept = (context: Context): Effect.Effect<void> =>
     ),
   );
 
+const makeContext = (input: ApprovalServiceInput): Context => ({
+  held: new Map(),
+  heldSignal: { current: Deferred.makeUnsafe<true>() },
+  input,
+  kept: new Map(),
+  settled: { sessions: new Set(), signal: Deferred.makeUnsafe<true>() },
+  ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
+  waiters: new Map(),
+});
+
 /**
  * Durable approvals over the Node database plus the in-memory waits of
  * running workers. The database decides: a wait ends with whatever its row
@@ -534,20 +732,17 @@ const expireKept = (context: Context): Effect.Effect<void> =>
 export const makeApprovalService = (
   input: ApprovalServiceInput,
 ): ApprovalService => {
-  const context: Context = {
-    input,
-    kept: new Map(),
-    ttl: input.ttlMilliseconds ?? APPROVAL_TTL_MILLISECONDS,
-    waiters: new Map(),
-  };
+  const context = makeContext(input);
   return {
     ask: ask(context),
     expireKept: expireKept(context),
+    ...heldOperations(context),
     list: (parameters) =>
       wrapStoreRead(() => ({
         items: listApprovals(input.database, parameters),
         method: "approval.list" as const,
       })),
+    nextKeptSettled: nextKeptSettled(context),
     reconcileAtStart: reconcileAtStart(context),
     resolve: resolver(context),
     respond: respond(context),

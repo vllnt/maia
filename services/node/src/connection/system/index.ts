@@ -4,7 +4,14 @@ export {
   makeUpdateAvailability,
   type UpdateAvailability,
 } from "./availability.js";
+export { readCliConfigFile } from "./config-file.js";
 export {
+  type ClaudeEndpointLaunch,
+  parseClaudeStatus,
+  readClaudeEndpointLaunch,
+} from "./parse.js";
+export {
+  approve as approveExecutable,
   confirmSystemConnections,
   detectSystemConnections,
   previewSystemConnections,
@@ -29,6 +36,7 @@ export { commitUpkeep, readUpkeepState, replayUpkeep } from "./upkeep-store.js";
 export {
   locateVendorCli,
   makeVendorCliService,
+  inheritedEnvironment as vendorCliEnvironment,
   type VendorCliInput,
   type VendorCliService,
 } from "./vendor-cli.js";

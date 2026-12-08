@@ -16,6 +16,7 @@ import {
   markActivationFailed,
   markActivationReady,
   markActivationRecovering,
+  markActivationRestartQueued,
   markRecoveryReason,
 } from "./activation-mutations.js";
 import {
@@ -106,6 +107,52 @@ const appendActivationEvent = (input: ActivationEvent): void => {
   });
 };
 
+const appendRestartEvent = (
+  input: Pick<
+    ActivationEvent,
+    "activation" | "database" | "recordedAt" | "session"
+  >,
+): void => {
+  const { database, recordedAt, session } = input;
+  appendActivationEvent({
+    ...input,
+    eventPayload: sessionRuntimeProfile(session),
+    eventType: "session.start.requested",
+    mutate: () => {
+      markActivationRestartQueued({
+        database,
+        recordedAt,
+        revision: advanceSignedSqliteInteger(session.revision),
+        sessionId: session.id,
+      });
+    },
+  });
+};
+
+/** The same live recovery cycle may replace a definitively unavailable resume. */
+export const queueSessionRestart = (
+  database: DatabaseSync,
+  expected: Pick<
+    SessionRuntimeActivation,
+    "sessionId" | "stopRevision" | "updatedAt"
+  >,
+  recordedAt: string,
+): boolean =>
+  inTransaction(database, () => {
+    const activation = readSessionActivation(database, expected.sessionId);
+    const session = readSession(database, expected.sessionId);
+    if (
+      activation?.status !== "recovering" ||
+      session.state !== "recovering" ||
+      activation.updatedAt !== expected.updatedAt ||
+      activation.stopRevision !== expected.stopRevision ||
+      session.archivedAt !== undefined
+    )
+      return false;
+    appendRestartEvent({ activation, database, recordedAt, session });
+    return true;
+  });
+
 const requireActiveActivation = (
   database: DatabaseSync,
   sessionId: string,
@@ -143,8 +190,10 @@ const validateRecoveryIdentity = (
   activation: SessionRuntimeActivation,
   input: ActivationCompletion,
 ): void => {
+  // A runtime that held no conversation opened a new one, under a new identity.
   if (
     activation.status === "recovering" &&
+    activation.empty !== true &&
     (activation.runtimeThreadId !== input.runtimeThreadId ||
       activation.runtimeSessionId !== input.runtimeSessionId)
   ) {
@@ -408,4 +457,35 @@ export const failSessionActivationRejectingTurns = (
     failSessionActivation(database, input, recordedAt);
     rejectPendingSessionTurns(database, input.sessionId, recordedAt);
   });
+};
+
+/**
+ * Records, or with none clears, the synced Skills a Session's launch got and
+ * skipped. A launch fact, like the worker Skills of a worktree: the Session
+ * row and its revision stay.
+ */
+export const recordSyncedSkills = (
+  database: DatabaseSync,
+  input: {
+    readonly recordedAt: string;
+    readonly sessionId: string;
+    readonly syncedSkills?: Session["syncedSkills"];
+  },
+): void => {
+  if (input.syncedSkills === undefined)
+    database
+      .prepare("DELETE FROM session_synced_skills WHERE session_id = ?")
+      .run(input.sessionId);
+  else
+    database
+      .prepare(
+        `INSERT INTO session_synced_skills(session_id, skills_json, recorded_at)
+         VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE
+         SET skills_json = excluded.skills_json, recorded_at = excluded.recorded_at`,
+      )
+      .run(
+        input.sessionId,
+        JSON.stringify(input.syncedSkills),
+        input.recordedAt,
+      );
 };

@@ -126,10 +126,9 @@ const startNode = (root: string) =>
         detached: true,
         env: Object.fromEntries([
           ["HOME", root],
-          ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`)),
+          ...Object.entries(builtNodeHomeEnvironment(`${root}/.maia`, root)),
           ["MAIA_NODE_TEST_COOPERATIVE_PROCESS_FIXTURE", "1"],
           ["MAIA_TEST_MODE", "1"],
-          ["MAIA_NODE_TEST_RUNTIME_ROOT", root],
           ["PATH", `${dirname(EXACT_NODE)}:/usr/bin:/bin`],
           ["TMPDIR", root],
           ["USERPROFILE", root],
@@ -410,14 +409,17 @@ effectIt.live(
           lifecycle: "ready",
           profile: PROFILE,
         });
+        expect(connection.status.hostHealth).toBeUndefined();
         expect(
           yield* sdkCall("Node API status", (signal) =>
             connection.client.status({
+              hostHealth: true,
               messageId: "http_disconnect_proof_status",
               signal,
             }),
           ),
         ).toMatchObject({
+          hostHealth: { observedAt: expect.any(String) },
           instanceId: node.ready.instanceId,
           lifecycle: "ready",
           profile: PROFILE,

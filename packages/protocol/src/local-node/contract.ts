@@ -57,6 +57,15 @@ import type {
   BoardThreadShowResult,
 } from "../board/index.js";
 import type {
+  BrowserActParameters,
+  BrowserCloseParameters,
+  BrowserNavigateParameters,
+  BrowserOpenParameters,
+  BrowserResult,
+  BrowserScreenshotParameters,
+  BrowserSnapshotParameters,
+} from "../browser/index.js";
+import type {
   ReceiptGetParameters,
   ReceiptGetResult,
   ReceiptListResult,
@@ -82,6 +91,8 @@ import type {
   ConnectionGrantSetPreviewResult,
   ConnectionListParameters,
   ConnectionListResult,
+  ConnectionLoginCompleteParameters,
+  ConnectionLoginCompleteResult,
   ConnectionLoginStartParameters,
   ConnectionLoginStartResult,
   ConnectionModelsListParameters,
@@ -141,6 +152,12 @@ import type {
   SessionHistoryReadResult,
 } from "../discovery/index.js";
 import type {
+  EditorListParameters,
+  EditorListResult,
+  EditorOpenParameters,
+  EditorOpenResult,
+} from "../editor/index.js";
+import type {
   ProtocolEnvelope,
   ProtocolError,
   ProtocolRequestEnvelope,
@@ -184,12 +201,16 @@ import type {
   PrLinkResult,
   PrStatusParameters,
   PrStatusResult,
+  PrUnlinkParameters,
+  PrUnlinkResult,
   PrWatchParameters,
   PrWatchResult,
 } from "../github/index.js";
 import type {
   GoalClearParameters,
   GoalClearResult,
+  GoalListParameters,
+  GoalListResult,
   GoalMarkParameters,
   GoalMarkResult,
   GoalSetParameters,
@@ -205,6 +226,16 @@ import type {
   SessionPausePreviewParameters,
   SessionPausePreviewResult,
 } from "../goal/index.js";
+import type {
+  HarnessInstallConfirmParameters,
+  HarnessInstallConfirmResult,
+  HarnessInstallPreviewParameters,
+  HarnessInstallPreviewResult,
+  HarnessUpdateConfirmParameters,
+  HarnessUpdateConfirmResult,
+  HarnessUpdatePreviewParameters,
+  HarnessUpdatePreviewResult,
+} from "../harness/install/index.js";
 import type {
   InstalledHarnessListParameters,
   InstalledHarnessListResult,
@@ -224,6 +255,8 @@ import type {
 import type {
   InboxListParameters,
   InboxListResult,
+  InboxPostParameters,
+  InboxPostResult,
   InboxRespondParameters,
   InboxRespondResult,
   InboxSettleParameters,
@@ -280,6 +313,14 @@ import type {
   InvocationContextResult,
   InvocationContextShowParameters,
 } from "../invocation-context/index.js";
+import type {
+  McpServersRequestPayload,
+  McpServersResultPayload,
+} from "../mcp-servers/index.js";
+import type {
+  MigrationPlanCheckParameters,
+  MigrationPlanCheckResult,
+} from "../migration/index.js";
 import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
@@ -352,11 +393,23 @@ import type {
   PrincipalShowResult,
 } from "../principal/index.js";
 import type {
+  ProjectPageArchiveParameters,
+  ProjectPageCreateParameters,
+  ProjectPageHistoryParameters,
+  ProjectPageListParameters,
+  ProjectPageMoveParameters,
+  ProjectPageOperationResult,
+  ProjectPagePatchParameters,
+  ProjectPageRestoreParameters,
+  ProjectPageShowParameters,
+} from "../project-page/index.js";
+import type {
   ProjectContextListParameters,
   ProjectContextRecordParameters,
   ProjectContextShowParameters,
   ProjectCreateConfirmParameters,
   ProjectCreatePreviewParameters,
+  ProjectDiscoverParameters,
   ProjectInstructionsChangeConfirmParameters,
   ProjectInstructionsChangePreviewParameters,
   ProjectInstructionsShowParameters,
@@ -375,6 +428,9 @@ import type {
   ProjectShowParameters,
   ProjectWorkspaceResult,
   WorkspaceBranchesListParameters,
+  WorkspaceCodeHostAccessShowParameters,
+  WorkspaceCodeHostIssuesListParameters,
+  WorkspaceCodeHostPullRequestsListParameters,
   WorkspaceCodeHostShowParameters,
   WorkspaceContextShowParameters,
   WorkspaceListParameters,
@@ -476,6 +532,10 @@ import type {
   RuntimeSchema,
 } from "../runtime-schema/index.js";
 import type {
+  SecretHttpParameters,
+  SecretHttpResult,
+  SecretReferenceParameters,
+  SecretReferenceResult,
   SecretRequestParameters,
   SecretRequestResult,
   SecretSetConfirmParameters,
@@ -490,6 +550,7 @@ import type {
   AgentPermissionPreviewResult,
   SessionArchiveParameters,
   SessionCreateParameters,
+  SessionDefaultsShowParameters,
   SessionDiffParameters,
   SessionEventsListParameters,
   SessionForkConfirmParameters,
@@ -500,10 +561,13 @@ import type {
   SessionListParameters,
   SessionMessageSendParameters,
   SessionObserveParameters,
+  SessionPinParameters,
   SessionPlacementShowParameters,
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
+  SessionSearchParameters,
+  SessionSettingsSetParameters,
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
@@ -521,6 +585,8 @@ import type {
   SessionStopParameters,
   SessionSwitchConfirmParameters,
   SessionSwitchPreviewParameters,
+  SessionUnarchiveParameters,
+  SessionUsageLimitSetParameters,
   SessionWaitParameters,
 } from "../session/index.js";
 import type {
@@ -542,6 +608,10 @@ import type {
   ProjectGuardShowResult,
 } from "../session-guard/index.js";
 import type {
+  SessionToolsShowParameters,
+  SessionToolsShowResult,
+} from "../session-tool/index.js";
+import type {
   SkillsSyncConfirmParameters,
   SkillsSyncConfirmResult,
   SkillsSyncPreviewParameters,
@@ -549,6 +619,10 @@ import type {
   SkillsSyncShowParameters,
   SkillsSyncShowResult,
 } from "../skills-sync/index.js";
+import type {
+  SourceControlRepositoriesListParameters as RepositoriesList,
+  SourceControlResult,
+} from "../source-control/index.js";
 import type {
   TeamWorkspaceBootstrapApplyParameters,
   TeamWorkspaceBootstrapApplyResult,
@@ -580,10 +654,23 @@ import type {
   TerminalShowParameters,
 } from "../terminal/index.js";
 import type {
+  TriggerCancelParameters,
+  TriggerCancelResult,
+  TriggerCreateParameters,
+  TriggerCreateResult,
+  TriggerListParameters,
+  TriggerListResult,
+  TriggerShowParameters,
+  TriggerShowResult,
+} from "../trigger/index.js";
+import type {
   TurnAttachmentPolicyParameters,
+  TurnAttachmentReadParameters,
   TurnCancelParameters,
   TurnInterruptParameters,
+  TurnQueueEditParameters,
   TurnQueueListParameters,
+  TurnQueuePromoteParameters,
   TurnResult,
   TurnSendParameters,
   TurnShowParameters,
@@ -630,17 +717,6 @@ import {
   localNodeSuccessResultEffectSchema,
   localNodeTokenEffectSchema,
   monitorBootstrapCreateResultEffectSchema,
-  nodeApiAuthenticationEffectSchema,
-  nodeApiConnectionDescriptorEffectSchema,
-  nodeApiEndpointEffectSchema,
-  nodeApiLoopbackEndpointEffectSchema,
-  nodeApiObservationCheckpointEffectSchema,
-  nodeApiObservationFrameEffectSchema,
-  nodeApiObservationRecordEffectSchema,
-  nodeApiObservationScopeEffectSchema,
-  nodeApiObservationSubscribeEffectSchema,
-  nodeApiObservedAggregateEffectSchema,
-  nodeApiReadyRecordEffectSchema,
   receiptListParametersEffectSchema,
 } from "./effect-schema.js";
 import {
@@ -698,6 +774,12 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.task.reopen", BoardTaskReopenParameters>
   | LocalNodeRequest<"board.task.show", BoardTaskShowParameters>
   | LocalNodeRequest<"board.thread.show", BoardThreadShowParameters>
+  | LocalNodeRequest<"browser.act", BrowserActParameters>
+  | LocalNodeRequest<"browser.close", BrowserCloseParameters>
+  | LocalNodeRequest<"browser.navigate", BrowserNavigateParameters>
+  | LocalNodeRequest<"browser.open", BrowserOpenParameters>
+  | LocalNodeRequest<"browser.screenshot", BrowserScreenshotParameters>
+  | LocalNodeRequest<"browser.snapshot", BrowserSnapshotParameters>
   | LocalNodeRequest<"connection.capacity.set", ConnectionCapacitySetParameters>
   | LocalNodeRequest<"connection.create", ConnectionCreateParameters>
   | LocalNodeRequest<"connection.detect", ConnectionDetectParameters>
@@ -732,6 +814,10 @@ export type LocalNodeRequestPayload =
       ConnectionGrantSetPreviewParameters
     >
   | LocalNodeRequest<"connection.list", ConnectionListParameters>
+  | LocalNodeRequest<
+      "connection.login.complete",
+      ConnectionLoginCompleteParameters
+    >
   | LocalNodeRequest<"connection.login.start", ConnectionLoginStartParameters>
   | LocalNodeRequest<"connection.models.list", ConnectionModelsListParameters>
   | LocalNodeRequest<"connection.pool.list", ConnectionPoolListParameters>
@@ -787,6 +873,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"container.show", ContainerShowParameters>
   | LocalNodeRequest<"context.show", InvocationContextShowParameters>
   | LocalNodeRequest<"discovery.sessions.list", DiscoverySessionsListParameters>
+  | LocalNodeRequest<"editor.list", EditorListParameters>
+  | LocalNodeRequest<"editor.open", EditorOpenParameters>
   | LocalNodeRequest<"events.read", EventsReadParameters>
   | LocalNodeRequest<"execution.catalog.get", ExecutionCatalogGetParameters>
   | LocalNodeRequest<
@@ -848,18 +936,24 @@ export type LocalNodeRequestPayload =
       ExecutionWorktreeStatusParameters
     >
   | LocalNodeRequest<"goal.clear", GoalClearParameters>
+  | LocalNodeRequest<"goal.list", GoalListParameters>
   | LocalNodeRequest<"goal.mark", GoalMarkParameters>
   | LocalNodeRequest<"goal.set", GoalSetParameters>
   | LocalNodeRequest<"goal.show", GoalShowParameters>
   | LocalNodeRequest<"goal.transition", GoalTransitionParameters>
   | LocalNodeRequest<"goal.update", GoalUpdateParameters>
+  | LocalNodeRequest<"harness.install.confirm", HarnessInstallConfirmParameters>
+  | LocalNodeRequest<"harness.install.preview", HarnessInstallPreviewParameters>
   | LocalNodeRequest<"harness.installed.list", InstalledHarnessListParameters>
+  | LocalNodeRequest<"harness.update.confirm", HarnessUpdateConfirmParameters>
+  | LocalNodeRequest<"harness.update.preview", HarnessUpdatePreviewParameters>
   | LocalNodeRequest<"hold.list", HoldListParameters>
   | LocalNodeRequest<"hold.place.confirm", HoldPlaceConfirmParameters>
   | LocalNodeRequest<"hold.place.preview", HoldPlacePreviewParameters>
   | LocalNodeRequest<"hold.release.confirm", HoldReleaseConfirmParameters>
   | LocalNodeRequest<"hold.release.preview", HoldReleasePreviewParameters>
   | LocalNodeRequest<"inbox.list", InboxListParameters>
+  | LocalNodeRequest<"inbox.post", InboxPostParameters>
   | LocalNodeRequest<"inbox.respond", InboxRespondParameters>
   | LocalNodeRequest<"inbox.settle", InboxSettleParameters>
   | LocalNodeRequest<"inbox.show", InboxShowParameters>
@@ -960,6 +1054,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"interaction.list", InteractionListParameters>
   | LocalNodeRequest<"interaction.respond", InteractionRespondParameters>
   | LocalNodeRequest<"interaction.show", InteractionShowParameters>
+  | LocalNodeRequest<"migration.plan.check", MigrationPlanCheckParameters>
   | LocalNodeRequest<
       "monitor.bootstrap.create",
       Readonly<Record<string, never>>
@@ -1000,7 +1095,7 @@ export type LocalNodeRequestPayload =
       RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
-  | LocalNodeRequest<"node.status", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.status", { readonly hostHealth?: "pressure" | true }>
   | LocalNodeRequest<
       "node.update.apply.confirm",
       NodeUpdateApplyConfirmParameters
@@ -1030,6 +1125,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
   | LocalNodeRequest<"pr.link", PrLinkParameters>
   | LocalNodeRequest<"pr.status", PrStatusParameters>
+  | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
   | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
@@ -1049,6 +1145,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.context.show", ProjectContextShowParameters>
   | LocalNodeRequest<"project.create.confirm", ProjectCreateConfirmParameters>
   | LocalNodeRequest<"project.create.preview", ProjectCreatePreviewParameters>
+  | LocalNodeRequest<"project.discover", ProjectDiscoverParameters>
   | LocalNodeRequest<"project.guard.confirm", ProjectGuardConfirmParameters>
   | LocalNodeRequest<"project.guard.preview", ProjectGuardPreviewParameters>
   | LocalNodeRequest<"project.guard.show", ProjectGuardShowParameters>
@@ -1094,6 +1191,14 @@ export type LocalNodeRequestPayload =
       ProjectKnowledgeSearchParameters
     >
   | LocalNodeRequest<"project.list", ProjectListParameters>
+  | LocalNodeRequest<"project.page.archive", ProjectPageArchiveParameters>
+  | LocalNodeRequest<"project.page.create", ProjectPageCreateParameters>
+  | LocalNodeRequest<"project.page.history", ProjectPageHistoryParameters>
+  | LocalNodeRequest<"project.page.list", ProjectPageListParameters>
+  | LocalNodeRequest<"project.page.move", ProjectPageMoveParameters>
+  | LocalNodeRequest<"project.page.patch", ProjectPagePatchParameters>
+  | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
+  | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
   | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>
   | LocalNodeRequest<"project.rename.preview", ProjectRenamePreviewParameters>
@@ -1155,6 +1260,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"run.task.list", OrchestrationTaskListParameters>
   | LocalNodeRequest<"run.task.show", OrchestrationTaskShowParameters>
   | LocalNodeRequest<"runtime.probe", RuntimeProbeParameters>
+  | LocalNodeRequest<"secret.http", SecretHttpParameters>
+  | LocalNodeRequest<"secret.reference", SecretReferenceParameters>
   | LocalNodeRequest<"secret.request", SecretRequestParameters>
   | LocalNodeRequest<"secret.set.confirm", SecretSetConfirmParameters>
   | LocalNodeRequest<"secret.set.preview", SecretSetPreviewParameters>
@@ -1174,6 +1281,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.command.preview", SessionCommandPreviewParameters>
   | LocalNodeRequest<"session.command.send", SessionCommandSendParameters>
   | LocalNodeRequest<"session.create", SessionCreateParameters>
+  | LocalNodeRequest<"session.defaults.show", SessionDefaultsShowParameters>
   | LocalNodeRequest<"session.detach.confirm", SessionDetachConfirmParameters>
   | LocalNodeRequest<"session.detach.preview", SessionDetachPreviewParameters>
   | LocalNodeRequest<"session.diff", SessionDiffParameters>
@@ -1189,9 +1297,12 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.observe", SessionObserveParameters>
   | LocalNodeRequest<"session.pause.confirm", SessionPauseConfirmParameters>
   | LocalNodeRequest<"session.pause.preview", SessionPausePreviewParameters>
+  | LocalNodeRequest<"session.pin", SessionPinParameters>
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
+  | LocalNodeRequest<"session.search", SessionSearchParameters>
+  | LocalNodeRequest<"session.settings.set", SessionSettingsSetParameters>
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
@@ -1211,10 +1322,15 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.stop", SessionStopParameters>
   | LocalNodeRequest<"session.switch.confirm", SessionSwitchConfirmParameters>
   | LocalNodeRequest<"session.switch.preview", SessionSwitchPreviewParameters>
+  | LocalNodeRequest<"session.tools.show", SessionToolsShowParameters>
+  | LocalNodeRequest<"session.unarchive", SessionUnarchiveParameters>
+  | LocalNodeRequest<"session.usage-limit.set", SessionUsageLimitSetParameters>
   | LocalNodeRequest<"session.wait", SessionWaitParameters>
   | LocalNodeRequest<"skills.sync.confirm", SkillsSyncConfirmParameters>
   | LocalNodeRequest<"skills.sync.preview", SkillsSyncPreviewParameters>
   | LocalNodeRequest<"skills.sync.show", SkillsSyncShowParameters>
+  | LocalNodeRequest<"source-control.repositories.list", RepositoriesList>
+  | LocalNodeRequest<"source-control.status", Record<string, never>>
   | LocalNodeRequest<
       "team-workspace.bootstrap.apply",
       TeamWorkspaceBootstrapApplyParameters
@@ -1274,10 +1390,17 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.restart", LiveTerminalRestartParameters>
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
+  | LocalNodeRequest<"trigger.cancel", TriggerCancelParameters>
+  | LocalNodeRequest<"trigger.create", TriggerCreateParameters>
+  | LocalNodeRequest<"trigger.list", TriggerListParameters>
+  | LocalNodeRequest<"trigger.show", TriggerShowParameters>
   | LocalNodeRequest<"turn.attachment.policy", TurnAttachmentPolicyParameters>
+  | LocalNodeRequest<"turn.attachment.read", TurnAttachmentReadParameters>
   | LocalNodeRequest<"turn.cancel", TurnCancelParameters>
   | LocalNodeRequest<"turn.interrupt", TurnInterruptParameters>
+  | LocalNodeRequest<"turn.queue.edit", TurnQueueEditParameters>
   | LocalNodeRequest<"turn.queue.list", TurnQueueListParameters>
+  | LocalNodeRequest<"turn.queue.promote", TurnQueuePromoteParameters>
   | LocalNodeRequest<"turn.send", TurnSendParameters>
   | LocalNodeRequest<"turn.show", TurnShowParameters>
   | LocalNodeRequest<"turn.steer.confirm", TurnSteerConfirmParameters>
@@ -1311,6 +1434,18 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"webhooks.list", WebhooksListParameters>
   | LocalNodeRequest<"workspace.branches.list", WorkspaceBranchesListParameters>
   | LocalNodeRequest<
+      "workspace.code-host.access.show",
+      WorkspaceCodeHostAccessShowParameters
+    >
+  | LocalNodeRequest<
+      "workspace.code-host.issues.list",
+      WorkspaceCodeHostIssuesListParameters
+    >
+  | LocalNodeRequest<
+      "workspace.code-host.pull-requests.list",
+      WorkspaceCodeHostPullRequestsListParameters
+    >
+  | LocalNodeRequest<
       "workspace.code-host.show",
       WorkspaceCodeHostShowParameters
     >
@@ -1333,7 +1468,8 @@ export type LocalNodeRequestPayload =
       WorkspaceRepositoryAttachParameters
     >
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
-  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>;
+  | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
+  | McpServersRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1444,6 +1580,7 @@ export type LocalNodeSuccessResult =
   | BoardTaskReopenResult
   | BoardTaskShowResult
   | BoardThreadShowResult
+  | BrowserResult
   | ConnectionCapacitySetResult
   | ConnectionCreateResult
   | ConnectionDetectResult
@@ -1457,6 +1594,7 @@ export type LocalNodeSuccessResult =
   | ConnectionGrantSetConfirmResult
   | ConnectionGrantSetPreviewResult
   | ConnectionListResult
+  | ConnectionLoginCompleteResult
   | ConnectionLoginStartResult
   | ConnectionModelsListResult
   | ConnectionPoolListResult
@@ -1478,6 +1616,8 @@ export type LocalNodeSuccessResult =
   | ContainerRenamePreviewResult
   | ContainerShowResult
   | DiscoverySessionsListResult
+  | EditorListResult
+  | EditorOpenResult
   | EventsReadResult
   | ExecutionRelocationApplyResult
   | ExecutionRelocationPlanResult
@@ -1486,17 +1626,23 @@ export type LocalNodeSuccessResult =
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
   | GoalClearResult
+  | GoalListResult
   | GoalMarkResult
   | GoalSetResult
   | GoalShowResult
   | GoalTransitionResult
   | GoalUpdateResult
+  | HarnessInstallConfirmResult
+  | HarnessInstallPreviewResult
+  | HarnessUpdateConfirmResult
+  | HarnessUpdatePreviewResult
   | HoldListResult
   | HoldPlaceConfirmResult
   | HoldPlacePreviewResult
   | HoldReleaseConfirmResult
   | HoldReleasePreviewResult
   | InboxListResult
+  | InboxPostResult
   | InboxRespondResult
   | InboxSettleResult
   | InboxShowResult
@@ -1511,6 +1657,8 @@ export type LocalNodeSuccessResult =
   | InvocationContextResult
   | LocalNodeShutdownResult
   | LocalNodeStatusResult
+  | McpServersResultPayload
+  | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
@@ -1543,9 +1691,11 @@ export type LocalNodeSuccessResult =
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
+  | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
   | PrStatusResult
+  | PrUnlinkResult
   | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult
@@ -1586,6 +1736,8 @@ export type LocalNodeSuccessResult =
   | RunLedgerTaskSettleResult
   | RunLedgerTaskShowResult
   | RuntimeProbeResult
+  | SecretHttpResult
+  | SecretReferenceResult
   | SecretRequestResult
   | SecretSetConfirmResult
   | SecretSetPreviewResult
@@ -1606,12 +1758,18 @@ export type LocalNodeSuccessResult =
   | SessionSpawnCapsPreviewResult
   | SessionSpawnCapsShowResult
   | SessionSpawnRecordResult
+  | SessionToolsShowResult
   | SkillsSyncConfirmResult
   | SkillsSyncPreviewResult
   | SkillsSyncShowResult
+  | SourceControlResult
   | TeamWorkspaceBootstrapApplyResult
   | TeamWorkspaceBootstrapPreviewResult
   | TerminalResult
+  | TriggerCancelResult
+  | TriggerCreateResult
+  | TriggerListResult
+  | TriggerShowResult
   | TurnResult
   | VoiceManagedTurnPreviewResult
   | VoiceOrchestratorContextShowResult
@@ -1672,37 +1830,6 @@ const localNodeResponseEnvelopeSchemaExact: typeof localNodeResponseEnvelopeSche
 export const localNodeResponseEnvelopeSchema: RuntimeSchema<LocalNodeResponseEnvelope> =
   localNodeResponseEnvelopeSchemaExact;
 
-export const nodeApiAuthenticationSchema = makeEffectRuntimeSchema(
-  nodeApiAuthenticationEffectSchema,
-);
-export type NodeApiAuthentication = InferRuntimeSchema<
-  typeof nodeApiAuthenticationSchema
->;
-
-export const nodeApiEndpointSchema = makeEffectRuntimeSchema(
-  nodeApiEndpointEffectSchema,
-);
-export type NodeApiEndpoint = InferRuntimeSchema<typeof nodeApiEndpointSchema>;
-
-/** The endpoint of a Session, which reaches its Node on loopback alone. */
-export const nodeApiLoopbackEndpointSchema = makeEffectRuntimeSchema(
-  nodeApiLoopbackEndpointEffectSchema,
-);
-
-export const nodeApiReadyRecordSchema = makeEffectRuntimeSchema(
-  nodeApiReadyRecordEffectSchema,
-);
-export type NodeApiReadyRecord = InferRuntimeSchema<
-  typeof nodeApiReadyRecordSchema
->;
-
-export const nodeApiConnectionDescriptorSchema = makeEffectRuntimeSchema(
-  nodeApiConnectionDescriptorEffectSchema,
-);
-export type NodeApiConnectionDescriptor = InferRuntimeSchema<
-  typeof nodeApiConnectionDescriptorSchema
->;
-
 export type NodeApiHttpRequest = LocalNodeRequestEnvelope;
 export const nodeApiHttpRequestSchema: RuntimeSchema<NodeApiHttpRequest> =
   localNodeRequestEnvelopeSchema;
@@ -1714,62 +1841,6 @@ export const nodeApiHttpResponseSchema: RuntimeSchema<NodeApiHttpResponse> =
 export type NodeApiInvocationAuthentication = LocalNodeInvocationAuthentication;
 export const nodeApiInvocationAuthenticationSchema: RuntimeSchema<NodeApiInvocationAuthentication> =
   localNodeInvocationAuthenticationSchema;
-
-export const nodeApiObservationScopeSchema = makeEffectRuntimeSchema(
-  nodeApiObservationScopeEffectSchema,
-);
-export type NodeApiObservationScope = InferRuntimeSchema<
-  typeof nodeApiObservationScopeSchema
->;
-
-export const nodeApiObservationSubscribeSchema = makeEffectRuntimeSchema(
-  nodeApiObservationSubscribeEffectSchema,
-);
-export type NodeApiObservationSubscribe = InferRuntimeSchema<
-  typeof nodeApiObservationSubscribeSchema
->;
-
-export const nodeApiObservedAggregateSchema = makeEffectRuntimeSchema(
-  nodeApiObservedAggregateEffectSchema,
-);
-export type NodeApiObservedAggregate = InferRuntimeSchema<
-  typeof nodeApiObservedAggregateSchema
->;
-
-export const nodeApiObservationRecordSchema = makeEffectRuntimeSchema(
-  nodeApiObservationRecordEffectSchema,
-);
-export type NodeApiObservationRecord = InferRuntimeSchema<
-  typeof nodeApiObservationRecordSchema
->;
-
-export const nodeApiObservationCheckpointSchema = makeEffectRuntimeSchema(
-  nodeApiObservationCheckpointEffectSchema,
-);
-export type NodeApiObservationCheckpoint = InferRuntimeSchema<
-  typeof nodeApiObservationCheckpointSchema
->;
-
-export const nodeApiObservationFrameSchema = makeEffectRuntimeSchema(
-  nodeApiObservationFrameEffectSchema,
-);
-export type NodeApiObservationFrame = InferRuntimeSchema<
-  typeof nodeApiObservationFrameSchema
->;
-
-export {
-  MAX_NODE_API_OBSERVATION_BATCH_RECORDS,
-  MAX_NODE_API_OBSERVATION_SCOPES,
-  NODE_API_CONNECTION_DESCRIPTOR_VERSION,
-  NODE_API_HTTP_METHOD,
-  NODE_API_OBSERVATION_PATH,
-  NODE_API_OPERATION_PATH,
-  NODE_API_OPERATION_REGISTRY,
-  NODE_API_SCHEMA_VERSION,
-  NODE_API_SIGNED_CURSOR_BINDINGS,
-  NODE_API_STREAM_OPERATION_IDS,
-  nodeApiOperationExposure,
-} from "./node-api/index.js";
 
 export const receiptListParametersSchema = makeEffectRuntimeSchema(
   receiptListParametersEffectSchema,

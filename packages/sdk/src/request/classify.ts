@@ -40,8 +40,10 @@ export type MaiaError = {
   readonly code?: string;
   readonly kind: MaiaErrorKind;
   /**
-   * Why the Node refused, in its words. A `saturated` answer carries it (its
-   * text names a resource and numbers, never a path); no other answer does.
+   * Why the request failed, as text to show. A `saturated` or
+   * `protocol_incompatible` answer carries the Node's words (they name a
+   * resource, numbers or versions, never a path), and an `invalid_request`
+   * the SDK's own reason, naming the rule the input broke; nothing else does.
    */
   readonly message?: string;
   /** The operation that failed, when the caller named it. */
@@ -71,6 +73,7 @@ const DENIED_CODES = new Set([
   "authentication_failed",
   "authorization_failed",
   "role_denied",
+  "session_message_cross_project",
   "terminal_program_not_admitted",
 ]);
 const UNAVAILABLE_CODES = new Set([
@@ -104,7 +107,11 @@ const platformReason = (error: MaiaClientError): unknown => {
 const fromPlatform = (reason: unknown): Classified | undefined => {
   if (reason === "cancelled_before_dispatch")
     return classified("cancelled", true, reason);
-  if (reason === "deadline_before_dispatch")
+  if (
+    reason === "deadline_before_dispatch" ||
+    reason === "node_connecting" ||
+    reason === "node_unreachable"
+  )
     return classified("offline", true, reason);
   if (reason === "confirmation_declined")
     return classified("declined", false, "confirmation_declined");
@@ -118,7 +125,8 @@ const fromPlatform = (reason: unknown): Classified | undefined => {
 /**
  * Whether a platform reports that the request never reached the Node, so a
  * failed mutation cannot have committed: for example a person declined the
- * native confirmation. These are the Desktop bridge's reasons.
+ * native confirmation, or the remote Node it addresses is still connecting
+ * or unreachable. These are the native shell's reasons.
  */
 export const platformStoppedBeforeDispatch = (error: MaiaClientError) =>
   fromPlatform(platformReason(error)) !== undefined;
@@ -176,7 +184,10 @@ const fromClient = (error: MaiaClientError, mutation: boolean): Classified => {
     case "saturated":
       return classified("offline", true, error.code);
     case "invalid_request":
-      return classified("invalid", false, error.code);
+      return {
+        ...classified("invalid", false, error.code),
+        message: error.message,
+      };
     case "outcome_unknown":
       return classified("outcome_unknown", true, error.code);
     case "remote_error":

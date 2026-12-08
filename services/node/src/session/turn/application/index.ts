@@ -1,10 +1,16 @@
 export {
   admitGoalBudget,
   type CheckedSendRequest,
+  executeQueueRequest,
   executeTurnRequest,
+  findPersistedTurnSend,
+  queueCommandTurn,
+  queueGoalMirrorTurn,
   queueTurnRequest,
+  type ResumeForSend,
   selectSessionTurnRuntime,
   sendTurnRequest,
   type TurnRequestServices,
   wakeQueuedTurn,
+  wakeSessionQueue,
 } from "./requests.js";

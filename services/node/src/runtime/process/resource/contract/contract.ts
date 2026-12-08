@@ -10,6 +10,7 @@ import type {
 
 export type ProcessOwnerKind =
   | "antigravity-session"
+  | "claude-code-login"
   | "claude-code-session"
   | "codex-probe"
   | "codex-session"
@@ -488,9 +489,11 @@ export type ProcessResourceLaunchRequest = {
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
   /**
-   * A coding Claude Code tree runs Claude's own filesystem sandbox, which
-   * Landlock filesystem rules would break; the Linux helper honors it for
-   * the approved Claude binary alone. Codex trees always run theirs.
+   * A coding Claude Code tree runs Claude's own filesystem sandbox, and a
+   * Project command run by bubblewrap runs bubblewrap's; Landlock filesystem
+   * rules would break both. The Linux helper honors it for the approved
+   * Claude binary and the vouched bubblewrap alone. Codex trees always run
+   * theirs.
    */
   readonly filesystem?: "vendor-sandbox";
   readonly interactiveTerminal?: {

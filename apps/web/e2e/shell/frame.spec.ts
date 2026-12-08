@@ -3,9 +3,11 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { AGENTS, CONTAINERS, PROJECTS } from "../fixture.ts";
 import { sizeOf } from "../page.ts";
+import { idOf } from "../seed.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
 import {
+  composer,
   expectQuiet,
   inProject,
   isMobile,
@@ -53,6 +55,59 @@ const agentsOf = (page: Page) =>
   sidebar(page)
     .getByRole("group", { name: `${WEB} Agents` })
     .getByRole("treeitem");
+
+/**
+ * Every long border on a window edge, or within 12 px of one: a line that
+ * doubles the window's own edge.
+ */
+const scanEdgeLines = () =>
+  [...document.querySelectorAll("body *")].flatMap((element) => {
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    if (style.visibility === "hidden" || box.width === 0) return [];
+    const near = 12;
+    const tall = box.height > window.innerHeight / 2;
+    const wide = box.width > window.innerWidth / 2;
+    const name = element.id === "" ? element.tagName : `#${element.id}`;
+    const sides = [
+      tall &&
+        window.innerWidth - box.right < near &&
+        style.borderRightWidth !== "0px" &&
+        "right",
+      wide &&
+        window.innerHeight - box.bottom < near &&
+        style.borderBottomWidth !== "0px" &&
+        "bottom",
+      tall && box.left < near && style.borderLeftWidth !== "0px" && "left",
+    ];
+    return sides.flatMap((side) =>
+      side === false ? [] : [`${side} edge: ${name}`],
+    );
+  });
+
+/**
+ * The frame fills the window: `filler`, the region that ends the row, reaches
+ * the window's right and bottom edges, and no line runs along an edge. The
+ * centre's bottom gap may be 1 px: the shut bottom dock's resize handle, a
+ * transparent strip the pane library draws 1 px high. The read retries while
+ * a sheet slides in.
+ */
+const expectFrameFillsWindow = async (page: Page, filler: Locator) => {
+  await expect(async () => {
+    expect(await page.evaluate(scanEdgeLines)).toEqual([]);
+    const box = await filler.boundingBox();
+    const view = page.viewportSize();
+    const gaps =
+      box === null || view === null
+        ? undefined
+        : {
+            bottom: Math.round(view.height - box.y - box.height),
+            right: Math.round(view.width - box.x - box.width),
+          };
+    expect(gaps?.right).toBe(0);
+    expect(gaps?.bottom).toBeLessThanOrEqual(1);
+  }).toPass({ timeout: 10_000 });
+};
 
 test.describe(
   "the shell frame on the seeded Node",
@@ -290,6 +345,37 @@ test.describe(
       ).toBeHidden();
     });
 
+    test("the centre and the right panel reach the window's edges, with no line on them", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await openIn(page, await projectUrl("web"), { theme: "dark" });
+      const centre = page.locator("#preview-centre");
+      if ((page.viewportSize()?.width ?? 0) < 1100) {
+        await expectFrameFillsWindow(page, centre);
+        await page.getByRole("button", { name: "Show the panel" }).click();
+        await expectFrameFillsWindow(
+          page,
+          page.getByRole("dialog", { name: "Panel" }),
+        );
+        expectQuiet(watched);
+        return;
+      }
+      const panel = page.getByRole("region", { name: "Right panel" });
+      await expectFrameFillsWindow(page, panel);
+      await page.getByRole("button", { name: "Maximize panel" }).click();
+      await expect(centre).toHaveCount(0);
+      await expectFrameFillsWindow(page, panel);
+      await page.getByRole("button", { name: "Restore panel size" }).click();
+      await page.getByRole("button", { name: "Hide right panel" }).click();
+      await expect(panel).toBeHidden();
+      await expectFrameFillsWindow(page, centre);
+      await page.keyboard.press("[");
+      await expect(sidebar(page)).toBeHidden();
+      await expectFrameFillsWindow(page, centre);
+      expectQuiet(watched);
+    });
+
     test("the right panel's divider resizes with the arrow keys", async ({
       page,
     }) => {
@@ -352,5 +438,64 @@ test.describe(
       await page.keyboard.press("Escape");
       await expect(page.getByRole("dialog", { name: "Sidebar" })).toBeHidden();
     });
+
+    test("on a phone the frame holds the height an on-screen keyboard leaves, with the page at the top", async ({
+      page,
+    }) => {
+      test.skip(!isMobile(page), "A desktop window raises no keyboard.");
+      await page.addInitScript(fakeKeyboard);
+      await openIn(
+        page,
+        await projectUrl("web", `/s/${idOf(await seededOf(), "main")}`),
+      );
+      // Until the transcript loads, the page may push the composer below a short frame.
+      await expect(
+        page.getByRole("log", { name: "Conversation" }),
+      ).toBeVisible();
+      const message = composer(page);
+      // A page taller than the window, scrolled down as WebKit scrolls it to a field.
+      await page.evaluate(() => {
+        const tall = document.createElement("div");
+        tall.style.height = "2000px";
+        document.body.append(tall);
+      });
+      await message.focus();
+      const heightOf = () =>
+        message.evaluate(
+          (field) =>
+            field.closest<HTMLElement>(".h-dvh")?.style.height ?? "no frame",
+        );
+      const openKeyboard = (height: number) =>
+        page.evaluate((shown) => {
+          window.scrollTo(0, 300);
+          const fake = window.visualViewport as unknown as { height: number };
+          fake.height = shown;
+          window.visualViewport?.dispatchEvent(new Event("resize"));
+        }, height);
+      await openKeyboard(400);
+      expect(await heightOf()).toBe("400px");
+      expect(await page.evaluate(() => window.scrollY)).toBe(0);
+      // Without a focused field the frame keeps its CSS height.
+      await message.blur();
+      await openKeyboard(400);
+      expect(await heightOf()).toBe("");
+    });
   },
 );
+
+/**
+ * Stands a visual viewport the test sizes in for the browser's: Chromium
+ * raises no on-screen keyboard. It starts as tall as the window.
+ */
+const fakeKeyboard = () => {
+  const fake = Object.assign(new EventTarget(), {
+    height: window.innerHeight,
+    offsetLeft: 0,
+    offsetTop: 0,
+    pageLeft: 0,
+    pageTop: 0,
+    scale: 1,
+    width: window.innerWidth,
+  });
+  Object.defineProperty(window, "visualViewport", { value: fake });
+};

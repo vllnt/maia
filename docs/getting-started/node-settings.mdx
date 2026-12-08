@@ -14,25 +14,53 @@ min_disk_free_percent = 15
 port_range = "42000-42499"
 ```
 
-| Key                             | Allowed values                                                          | Default                                       | What it does                                                                                                                                                         |
-| ------------------------------- | ----------------------------------------------------------------------- | --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `auto_resume_limit`             | whole number, 0 to 100                                                  | `3`                                           | How many times the Node resumes one Session that a hard stop cut, in a rolling hour. `0` turns automatic resumes off.                                                |
-| `max_active_sessions`           | whole number, 1 to 64                                                   | `8`                                           | How many Sessions the Node runs at once.                                                                                                                             |
-| `default_account_sessions`      | whole number, 1 to 64                                                   | `2`                                           | How many Sessions one account may run at once by default.                                                                                                            |
-| `headroom_enabled`              | `true` or `false`                                                       | `true`                                        | Whether the Node refuses new work when the host is short of the five limits below.                                                                                   |
-| `max_load_per_cpu`              | number, 0 to 1000                                                       | `1`                                           | The Node refuses new work above this host load per CPU.                                                                                                              |
-| `min_disk_free_percent`         | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of free disk, when that is less than `min_disk_free_gib`; see [the free-disk floor](#the-free-disk-floor).           |
-| `min_disk_free_gib`             | whole number, 0 to 1024                                                 | `10`                                          | The Node refuses new work below this many GiB of free disk, when that is less than `min_disk_free_percent` of the disk. `0` turns the size floor off.                |
-| `min_memory_available_percent`  | number, 0 to 100                                                        | `10`                                          | The Node refuses new work below this percentage of available memory.                                                                                                 |
-| `warn_memory_available_percent` | number, 0 to 100                                                        | `20`                                          | The Node reports a warning, and keeps admitting, below this percentage of available memory.                                                                          |
-| `panel_origin`                  | `"https://<host>[:<port>]"`, no user, path, query or fragment           | unset                                         | One extra origin the panel admits from another machine; see [reach the panel](#reach-the-panel-from-another-machine).                                                |
-| `port_range`                    | `"<start>-<end>"`, 1024 to 65535, at most 4096 ports                    | `"41000-41999"`                               | The ports the Node leases to Sessions.                                                                                                                               |
-| `headless_approvals`            | `"on"` or `"off"`                                                       | `"on"`                                        | `"off"` turns every approval grant of a coordinator off for this Node. `"on"` lets a Project's grant admit its coordinator's answers.                                |
-| `host_authority`                | `"disabled"` or `"enabled"`                                             | `"disabled"`                                  | `"enabled"` allows Sessions that run outside the sandbox with the owner's authority. `"disabled"` refuses them.                                                      |
-| `secret_store`                  | `"local"` or `"managed"`                                                | unset                                         | `"managed"` asks for the platform's secret store for a profile that has no Connection; `"local"` keeps owner-private files. Unset: the profile keeps its own choice. |
-| `turn_attachment_max_bytes`     | whole number, 1 to 524288                                               | `524288`                                      | The most bytes of all the files of one turn together. A send over it is refused before any file uploads.                                                             |
-| `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png` and `image/webp` | `"image/gif,image/jpeg,image/png,image/webp"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                              |
-| `compile_cache`                 | `true` or `false`                                                       | `true`                                        | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                 |
+| Key                             | Allowed values                                                                                        | Default                                                               | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `auto_resume_limit`             | whole number, 0 to 100                                                                                | `3`                                                                   | How many times the Node resumes one Session that a hard stop cut, in a rolling hour. A Session whose cut turn waits for a person's approval or answer is not resumed at start: its request stays open, and the person's answer resumes it, within the same limit. Messages queued behind that turn wait for the answer, then run after the resume. A request that expires unanswered resumes the Session the same way. A Session already at the limit is left for a person, and its request closes. `0` turns automatic resumes off. |
+| `max_active_sessions`           | whole number, 1 to 64                                                                                 | `8`                                                                   | How many Sessions the Node runs at once.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `default_account_sessions`      | whole number, 1 to 64                                                                                 | `2`                                                                   | How many Sessions one account may run at once by default.                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `headroom_enabled`              | `true` or `false`                                                                                     | `true`                                                                | Whether the Node refuses new work when the host is short of the five limits below.                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `max_load_per_cpu`              | number, 0 to 1000                                                                                     | `1`                                                                   | The Node refuses new work above this host load per CPU.                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `min_disk_free_percent`         | number, 0 to 100                                                                                      | `10`                                                                  | The Node refuses new work below this percentage of free disk, when that is less than `min_disk_free_gib`; see [the free-disk floor](#the-free-disk-floor).                                                                                                                                                                                                                                                                                                                                                                           |
+| `min_disk_free_gib`             | whole number, 0 to 1024                                                                               | `10`                                                                  | The Node refuses new work below this many GiB of free disk, when that is less than `min_disk_free_percent` of the disk. `0` turns the size floor off.                                                                                                                                                                                                                                                                                                                                                                                |
+| `min_memory_available_percent`  | number, 0 to 100                                                                                      | `10`                                                                  | The Node refuses new work below this percentage of available memory.                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `warn_memory_available_percent` | number, 0 to 100                                                                                      | `20`                                                                  | The Node reports a warning, and keeps admitting, below this percentage of available memory.                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `panel_origin`                  | `"https://<host>[:<port>]"`, no user, path, query or fragment                                         | unset                                                                 | One extra origin the panel admits from another machine; see [reach the panel](#reach-the-panel-from-another-machine).                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `port_range`                    | `"<start>-<end>"`, 1024 to 65535, at most 4096 ports                                                  | `"41000-41999"`                                                       | The ports the Node leases to Sessions.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `headless_approvals`            | `"on"` or `"off"`                                                                                     | `"on"`                                                                | `"off"` turns every approval grant of a coordinator off for this Node. `"on"` lets a Project's grant admit its coordinator's answers.                                                                                                                                                                                                                                                                                                                                                                                                |
+| `host_authority`                | `"disabled"` or `"enabled"`                                                                           | `"disabled"`                                                          | `"enabled"` allows Sessions that run outside the sandbox with the owner's authority. `"disabled"` refuses them.                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `secret_store`                  | `"local"` or `"managed"`                                                                              | unset                                                                 | `"managed"` asks for the platform's secret store for a profile that has no Connection; `"local"` keeps owner-private files. Unset: the profile keeps its own choice. Secrets set by name use the platform store either way.                                                                                                                                                                                                                                                                                                          |
+| `turn_attachment_max_bytes`     | whole number, 1 to 524288                                                                             | `524288`                                                              | The most bytes of all the files of one turn together. A send over it is refused before any file uploads.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `turn_attachment_types`         | a comma list of `image/gif`, `image/jpeg`, `image/png`, `image/svg+xml`, `image/webp` and `text/html` | `"image/gif,image/jpeg,image/png,image/svg+xml,image/webp,text/html"` | The media types a turn may carry as attachments. A file whose own bytes show another type is refused before it uploads.                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `compile_cache`                 | `true` or `false`                                                                                     | `true`                                                                | Whether the Node keeps a compile cache in its state folder to start faster. A change takes effect at the next start.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `editor_command`                | a command on the Node's `PATH`, or an absolute path                                                   | unset                                                                 | The editor the Node opens a Session's worktree or a Project's folder in; see [open a Session in your editor](./open-in-editor.mdx).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `editor_arguments`              | words split on spaces, one holding `{path}`                                                           | `"{path}"`                                                            | The words passed to `editor_command`: `{path}` becomes the folder or file, `{line}` the line. No shell reads them.                                                                                                                                                                                                                                                                                                                                                                                                                   |
+
+## Check Node pressure
+
+Open **Settings → Machines** to see CPU load per core, RAM and state-disk
+use for each machine your client can reach. Open a machine to see its
+core count, available and total GiB, and when its Node took the reading.
+An unavailable measurement shows as **unknown**.
+
+The Node reports **busy** when available RAM crosses its warning threshold.
+It reports **warn** when disk space is less than 125% of the effective
+[free-disk floor](#the-free-disk-floor) and still meets it. CPU, RAM or disk
+crossing an admission threshold reports **overloaded**. The shell names
+the affected Nodes and resources. Its notification bell records warnings,
+overload and recovery while the window is open.
+
+Above a Session's composer, a disk warning names the machine that runs
+the Session and shows the free GiB when measured. Dismiss it for the current
+incident. A change from warning to overload brings the notice back.
+
+Run `maia node status --json` for the chosen Node's `hostHealth` reading,
+or `maia node list --json` for the readings across the CLI's known Nodes.
+Agents and coordinators can call `node.status` with
+`hostHealth: "pressure"` before starting heavy work. The response reports
+disk pressure separately so a warning still appears during CPU or RAM
+overload. Older clients can continue to request `hostHealth: true` for
+the original verdict and absolute readings.
 
 ## The free-disk floor
 
@@ -91,6 +119,15 @@ Each executor Session runs in one process tree: the executor and every command i
 
 On Linux the Node's process helper puts the tree in its own control group with that memory limit and no swap, and the kernel ends the whole tree when it reaches it. The [free-memory headroom](#what-a-headroom-refusal-says) still applies before a Session starts. When the tree starts, the Node's log records `maia.node.process_resource_session_tree_registered` with the Session, the tree and `maximumMemoryBytes`, the cap that applies, so a tree that ended at its cap can be traced to it.
 
+## A Session's credential
+
+Every Codex and Claude Code Session, sandboxed or with host authority, gets Maia's `maia_worker` tools ([D-478](https://maia-os.vllnt.com/en/docs/decisions#d-478)). They act with the Session's own credential, which reaches the operations of the Session's role on itself and its own children and nothing else. No setting turns this on or off.
+
+- **Where it lives.** When the Session's runtime starts, the Node mints the credential and writes it to `session-credentials/<session-id>/credential` under the Node's private state folder: the folder is readable by the Node's user alone (mode 0700) and so is the file (0600).
+- **Who reads it.** The executor starts the tools as `maia mcp --worker --credential-file <path> --origin <url>`. The command line names the file and the Node's loopback address, never the credential, and no executor's environment holds it, so the agent's own commands never inherit it. `maia mcp --worker` reads the file again for every request and refuses one that another user owns or can read.
+- **How long it lasts.** The Node writes a new credential every 12 hours, renaming it over the old file, and the old one stops working at once. A request that read the old one at that very moment fails `authentication_failed` once; the next one reads the new file. The credential stops working, and the Node removes its file, when the Session's runtime ends. A Node start revokes every credential and removes the folder.
+- **What a sandbox sees.** A sandboxed Session's commands cannot read the Node's private state folder, so they cannot read the file. A host-authority Session already runs as the Node's user and could read it; the credential gives it nothing it could not already do, only a narrower path that receipts name.
+
 ## Reach the panel from another machine
 
 The local web panel (`/panel/`) answers on the Node's loopback address alone. To use it from a browser on another machine of your private network, put an HTTPS reverse proxy in front of the loopback listener and name the address the browser uses in `panel_origin`:
@@ -110,6 +147,71 @@ panel_origin = "https://panel.example.internal"
 Run `maia panel open --origin https://panel.example.internal` on the Node's machine to pair the panel as an operator after a preview and confirmation. The command prints the one-time sign-in link, `https://panel.example.internal/panel/#code=<code>`, once and opens no local browser; open the link in the browser on the other machine. The CLI checks the value the way the Node does, but it cannot read the Node's setting: a Node that has another origin, or none, refuses the sign-in, and the code stays unspent until it expires after 10 minutes.
 
 For the whole set-up, the user service, the proxy's contract and troubleshooting, see [Serve the panel to another machine](./serve-the-panel.mdx).
+
+## Run a second Node: profiles and `runtime.root`
+
+A profile is the unit of isolation. Each profile keeps its own database, logs,
+socket, lock and token in folders named after a hash of your user ID and the
+profile name, so two profiles never share a file. `--profile` picks the
+profile (`MAIA_PROFILE` stands in for it), and `default` is the profile when
+neither is set. A second Node on the same machine needs nothing else set:
+
+```sh
+maia-node --profile dev2        # starts a Node for the profile dev2
+maia --profile dev2 status      # reaches that Node, and no other
+```
+
+With no `runtime.root`, the folders are the platform's own:
+
+| Files                              | Linux                                                                      | macOS                                    |
+| ---------------------------------- | -------------------------------------------------------------------------- | ---------------------------------------- |
+| Database and logs                  | `$XDG_STATE_HOME/maia/{state,observability}/<hash>`, else `~/.local/state` | `~/Library/Application Support/Maia/...` |
+| Socket, lock, token and descriptor | `$XDG_RUNTIME_DIR/maia/<hash>`, else `<tmp>/maia-<uid>/<hash>`             | `<tmp>/maia-<uid>/<hash>`                |
+
+On Linux, a Session launch that needs native read denials refuses to run if
+the profile runtime folder or Maia credentials are under a shared sticky
+directory such as `/tmp`. The Node log names the shared directory when the
+native helper reports it. Use a private `XDG_RUNTIME_DIR` outside it, or set
+`runtime.root` outside it if the profile uses an override. If the credential
+folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
+the corrected setting.
+
+`runtime.root` puts all of a profile's files in one folder you can remove:
+
+```toml
+[runtime]
+root = "/srv/maia-dev2"
+```
+
+| Key               | Allowed values                    | Default | What it does                                                                                                                                                                                                                                          |
+| ----------------- | --------------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `runtime.root`    | an absolute path, 1 to 4096 bytes | unset   | The Node keeps every file of the profile under `<root>/<hash>/`: database, observability, socket, lock, token and descriptor. The launcher keeps its compile cache in `<root>/compile-cache`. The `maia` command reads the same key to find the Node. |
+| `runtime.profile` | deprecated                        | unset   | Nothing reads it. A Node whose file sets it starts and warns once; remove the key. It goes in a later canary.                                                                                                                                         |
+
+A Unix socket path holds at most 100 bytes, so `<root>/<hash>/control.sock`
+must fit: about 70 bytes are left for the root itself. A root that is too
+long stops the Node at start with exit code 70, and the message names
+`runtime.root`. The Node and the CLI read the key at start, so a change takes
+a Node restart. The Desktop app does not read `runtime.root` yet and looks
+for its Node in the platform folders: leave the key unset for a profile that
+Desktop runs.
+
+For now every profile of a Maia home reads the same `config.toml`, so a
+`runtime.root` there holds the files of each profile, each under its own
+`<hash>`. Two Nodes on one machine also share `node.port_range` until each
+profile has its own file; give them distinct ranges in the meantime.
+
+One rule decides a setting: **a command-line flag, then the profile's
+`config.toml`, then the default**. No `MAIA_` variable stands in for a
+`config.toml` key; `MAIA_HOME`, `MAIA_PROFILE`, `MAIA_NODE` and
+`MAIA_NO_INPUT` only say which file, profile or Node a command uses. The one
+exception is the three standard network variables, which win over their keys
+([the proxy and certificate settings](./settings.mdx)).
+
+**Planned:** each profile other than `default` reads its own file,
+`<home>/profiles/<name>/config.toml`, whole and with no merging; `default`
+keeps `<home>/config.toml`. For one canary, a profile with no file of its own
+reads `<home>/config.toml` and warns once, naming the file to create.
 
 ## Move off the environment variables
 

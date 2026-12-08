@@ -33,9 +33,8 @@ explains each one.
 
 ```sh
 maia status                # the Node reports ready
-maia setup                 # uses your installed coding-agent CLI as a worker account
-maia project register .    # in your repository; prints the project ID
-maia connection grant set <account> --project <project-id>
+maia setup                 # in your repository: uses your installed coding-agent CLI as a worker account,
+                           # registers the repository as a Project, grants it the account; prints the project ID
 maia session create --project <project-id> --base HEAD --harness claude-code --text 'Describe this repository in five lines.'
 ```
 
@@ -47,7 +46,10 @@ first result instead of acting twice. `maia help` lists every command, `maia hel
 the accounts.
 
 `maia mcp` serves the same operations as MCP tools over stdio, and `maia agent`
-runs Maia's own coding agent.
+runs Maia's own coding agent. `maia mcp server add|list|remove` keeps the
+Node's registry of MCP servers, which `maia session create --mcp` and
+`maia agents create --mcp` give a Claude Code or Codex Session; `--tools`
+picks the Maia tool groups it starts with.
 
 ## Status
 

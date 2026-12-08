@@ -111,6 +111,38 @@ const loginStarted = {
   method: "connection.login.start",
   receipt: receipt(loginInput.commandId, "connection.login.start", "2"),
 };
+const claude = { ...connection, executor: "claude-code" } as const;
+const pastedInput = {
+  ...loginInput,
+  commandId: "command_05",
+  flow: "pasted-code",
+} as const;
+const pastedStarted = {
+  ...loginStarted,
+  commandId: pastedInput.commandId,
+  connection: { ...claude, revision: "2" },
+  login: {
+    authUrl: "https://claude.com/cai/oauth/authorize?code=true",
+    expiresAt: at,
+    loginId: "login_02",
+  },
+  receipt: receipt(pastedInput.commandId, "connection.login.start", "2"),
+};
+const completeInput = {
+  authorizationCode: "one-time-code",
+  commandId: "command_06",
+  connectionId: connection.connectionId,
+  expectedRevision: "2",
+  loginId: "login_02",
+} as const;
+const loginCompleted = {
+  commandId: completeInput.commandId,
+  connection: { ...claude, revision: "3" },
+  delivery: "new",
+  expectedRevision: "2",
+  method: "connection.login.complete",
+  receipt: receipt(completeInput.commandId, "connection.login.complete", "3"),
+};
 const clientFor = (result: unknown, seen: unknown[] = []) =>
   createLocalNodeClient({
     request: (envelope) => {
@@ -170,6 +202,45 @@ void test("connection SDK maps usage and sign-in operations", async () => {
     }).showConnectionUsage({ connectionId: connection.connectionId }, options),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+});
+
+void test("connection SDK starts a pasted-code sign-in and finishes it with the code", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(pastedStarted, seen).startConnectionLogin(
+      pastedInput,
+      options,
+    ),
+    pastedStarted,
+  );
+  assert.deepEqual(
+    await clientFor(loginCompleted, seen).completeConnectionLogin(
+      completeInput,
+      options,
+    ),
+    loginCompleted,
+  );
+  assert.deepEqual(seen, [
+    { method: "connection.login.start", parameters: pastedInput },
+    { method: "connection.login.complete", parameters: completeInput },
+  ]);
+  const { login: _login, ...withoutLink } = pastedStarted;
+  await assert.rejects(
+    clientFor({
+      ...withoutLink,
+      login: { ...loginStarted.login, loginId: "login_02" },
+    }).startConnectionLogin(pastedInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+  await assert.rejects(
+    clientFor({
+      ...loginCompleted,
+      expectedRevision: "1",
+    }).completeConnectionLogin(completeInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
   );
 });
 
@@ -542,6 +613,88 @@ void test("connection SDK maps upkeep refresh, preview and confirm and checks th
       confirmation,
       options,
     ),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "outcome_unknown",
+  );
+});
+
+const harnessInput = {
+  commandId: "command_install",
+  executor: "codex-cli",
+} as const;
+const harnessPreview = {
+  actorId: "actor_01",
+  ...harnessInput,
+  expiresAt: "2026-09-29T20:01:00.000Z",
+  inputDigest: digest,
+  issuedAt: at,
+  method: "harness.install.preview",
+  plan: {
+    command:
+      "npm install --global --prefix /Users/example/.local @openai/codex@0.160.0",
+    package: "@openai/codex",
+    prefix: "/Users/example/.local",
+    publishedAt: "2026-09-20T10:00:00.000Z",
+    version: "0.160.0",
+  },
+  proof: "a".repeat(43),
+  state: "ready",
+} as const;
+const harnessConfirmation = {
+  ...harnessInput,
+  inputDigest: digest,
+  proof: harnessPreview.proof,
+};
+const harnessInstalled = {
+  actorId: "actor_01",
+  approval: {
+    ...receipt("command_install-approve", "integration.apply.codex", "1"),
+    target: { id: "codex", type: "integration-authorization" },
+  },
+  ...harnessInput,
+  delivery: "new",
+  inputDigest: digest,
+  installed: { binary: "/Users/example/.local/bin/codex", version: "0.160.0" },
+  method: "harness.install.confirm",
+  receipt: {
+    ...receipt(harnessInput.commandId, "harness.install.confirm", "1"),
+    target: { id: "codex-cli", type: "harness" },
+  },
+} as const;
+
+void test("connection SDK maps CLI install preview and confirm and checks their echoes", async () => {
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(harnessPreview, seen).previewHarnessInstall(
+      harnessInput,
+      options,
+    ),
+    harnessPreview,
+  );
+  assert.deepEqual(
+    await clientFor(harnessInstalled, seen).confirmHarnessInstall(
+      harnessConfirmation,
+      options,
+    ),
+    harnessInstalled,
+  );
+  assert.deepEqual(seen, [
+    { method: "harness.install.preview", parameters: harnessInput },
+    { method: "harness.install.confirm", parameters: harnessConfirmation },
+  ]);
+  await assert.rejects(
+    clientFor({
+      ...harnessPreview,
+      executor: "claude-code",
+    }).previewHarnessInstall(harnessInput, options),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+  await assert.rejects(
+    clientFor({
+      ...harnessInstalled,
+      inputDigest: `sha256:${"c".repeat(64)}`,
+    }).confirmHarnessInstall(harnessConfirmation, options),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "outcome_unknown",
   );

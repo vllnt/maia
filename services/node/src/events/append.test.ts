@@ -61,6 +61,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     `{"change":"set","digest":"sha256:${"a".repeat(64)}","previousRevision":null,"revision":"1","sessionId":"session_1"}`,
   ],
   [
+    "inbox.must-read.posted",
+    `{"itemId":"inbox_${"b".repeat(32)}","sessionId":"session_1"}`,
+  ],
+  [
     "interaction.answered",
     '{"interactionId":"interaction_1","lifecycleStatus":"answered","projectId":"project_1","sessionId":"session_1"}',
   ],
@@ -87,10 +91,19 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     '{"fileCount":1,"previousRevision":"0","projectId":"project_1","revision":"1","totalBytes":12}',
   ],
   [
+    "project.page.changed",
+    '{"blockIds":["blk_about"],"pageId":"page_1","projectId":"project_1","revision":"2"}',
+  ],
+  ["project.page.moved", '{"pageId":"page_1","projectId":"project_1"}'],
+  [
     "secret.requested",
     `{"itemId":"inbox_${"a".repeat(32)}","name":"deploy_key","sessionId":"session_1"}`,
   ],
   ["secret.set", '{"actorId":"person_1","name":"deploy_key"}'],
+  [
+    "secret.used",
+    '{"method":"GET","name":"deploy_key","origin":"https://api.example.com","outcome":"responded","sessionId":"session_1","status":200}',
+  ],
   [
     "session.attached",
     '{"holder":"external","nativeId":"native_1","reason":"attach","runtime":"claude-code","sessionId":"session_1"}',
@@ -100,6 +113,22 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     '{"holder":"maia","nativeId":"native_1","reason":"detach","runtime":"codex-cli","sessionId":"session_1"}',
   ],
   ["session.status.changed", '{"from":null,"to":"idle"}'],
+  [
+    "trigger.cancelled",
+    `{"sessionId":"session_1","state":"cancelled","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
+    "trigger.created",
+    `{"sessionId":"session_1","state":"armed","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
+    "trigger.expired",
+    `{"sessionId":"session_1","state":"expired","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
+    "trigger.fired",
+    `{"sessionId":"session_1","state":"fired","topic":"due","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
   ["update.done", '{"to":"1.2.0","updateId":"update_1"}'],
   [
     "update.rolled_back",

@@ -895,3 +895,121 @@ describe("grok-cli integration authorization manager (H4)", () => {
     expect(refused).toEqual({ authorized: [], outcomes: ["Failure"] });
   });
 });
+
+const claudeExecutable = "/state/integrations/claude-code/abc/claude";
+const claudePolicy = {
+  adapterVersion: "claude-agent-sdk-v1",
+  sandboxPolicyRevision: "adr-009-claude-read-v1",
+  vouchPolicyRevision: "adr-009-claude-vouch-v1",
+} as const;
+const claudeLoginOwner = {
+  commandId: "connection.login.login_01",
+  kind: "claude-code-login",
+} as const;
+
+/** A new account's `claude auth login`: a command owner and no Session. */
+const claudeRequest = (
+  owner: ProcessResourceLaunchRequest["owner"],
+): ProcessResourceLaunchRequest => ({
+  arguments_: ["auth", "login", "--claudeai"],
+  environment: { ["LANG"]: "C" },
+  executable: claudeExecutable,
+  limits: {
+    maximumCpuTimeMilliseconds: 60_000,
+    maximumMemoryBytes: 512 * 1024 * 1024,
+    maximumProcessCount: 16,
+    maximumWallTimeMilliseconds: 120_000,
+  },
+  owner,
+  standardInput: "pipe",
+  streamLimits: {
+    maximumDataChunkBytes: 16 * 1024,
+    maximumPendingInputBytes: 64 * 1024,
+    maximumPendingOutputBytes: 256 * 1024,
+  },
+  workingDirectory: "/tmp",
+});
+
+const claudeSessionOwner = {
+  commandId: "command_claude_session",
+  kind: "claude-code-session",
+  sessionId: "session_claude",
+  workspaceId: "workspace_claude",
+} as const;
+
+/** A database whose Claude Code approval names these owners. */
+const approveClaudeFor = async (
+  ownerKinds: readonly ("claude-code-login" | "claude-code-session")[],
+): Promise<string> => {
+  const databasePath = await createDatabasePath();
+  const database = makeMigratedTestDatabaseFile(
+    databasePath,
+    "2024-08-16T10:00:00.000Z",
+  );
+  createIntegrationPlan(database, {
+    commandId: "command_plan_claude",
+    integration: "claude-code",
+    planId: "plan_claude",
+    recordedAt: "2024-08-16T10:00:04.000Z",
+    requestDigest: "digest_plan_claude",
+    target: {
+      ...claudePolicy,
+      executableIdentity: { device: "1", inode: "2", sizeBytes: "3" },
+      executablePath: claudeExecutable,
+      executableSha256: "c".repeat(64),
+      ownerKinds: [...ownerKinds],
+    },
+  });
+  applyIntegrationAuthorization(database, {
+    commandId: "command_apply_claude",
+    integration: "claude-code",
+    planId: "plan_claude",
+    policy: claudePolicy,
+    recordedAt: "2024-08-16T10:00:05.000Z",
+    requestDigest: "digest_apply_claude",
+  });
+  database.close();
+  return databasePath;
+};
+
+describe("a Claude Code sign-in at the integration authorization manager", () => {
+  it("is refused by an approval from before the sign-in owner, which keeps its Sessions", async () => {
+    const databasePath = await approveClaudeFor(["claude-code-session"]);
+    // The helper launches any request through the wrapped manager.
+    const observed = await maiaAgentLaunches(databasePath, [
+      claudeRequest(claudeLoginOwner),
+      claudeRequest(claudeSessionOwner),
+    ]);
+
+    expect(observed.outcomes).toEqual(["Failure", "Success"]);
+    expect(
+      observed.authorized.map(
+        ({ authorization }) =>
+          authorization?.claudeCode?.vouchTarget.ownerKinds,
+      ),
+    ).toEqual([["claude-code-session"]]);
+  });
+
+  it("is admitted by an approval that names the sign-in owner, with the approved binary's digest", async () => {
+    const databasePath = await approveClaudeFor([
+      "claude-code-login",
+      "claude-code-session",
+    ]);
+    const observed = await maiaAgentLaunches(databasePath, [
+      claudeRequest(claudeLoginOwner),
+      claudeRequest({ kind: "claude-code-login" }),
+    ]);
+
+    expect(observed.outcomes).toEqual(["Success", "Failure"]);
+    expect(observed.authorized).toHaveLength(1);
+    expect(observed.authorized[0]?.authorization?.claudeCode).toMatchObject({
+      policy: claudePolicy,
+      vouchTarget: {
+        adapter: "claude-code",
+        executablePath: claudeExecutable,
+        ownerKinds: ["claude-code-login", "claude-code-session"],
+        sha256: "c".repeat(64),
+      },
+    });
+  });
+});

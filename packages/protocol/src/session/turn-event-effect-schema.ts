@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   failureDetailEffectSchema,
@@ -14,6 +15,39 @@ const digestEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/u),
 );
 
+export const sessionUsageLimitEffectSchema = Schema.Struct({
+  replayable: Schema.Boolean,
+  resetAt: Schema.optional(recordedAtEffectSchema),
+  snoozed: Schema.Boolean,
+  turnId: protocolIdentifierEffectSchema,
+});
+
+export const sessionUsageLimitSetParametersEffectSchema = Schema.Struct({
+  action: Schema.Literals(["at-reset", "resume-now", "snooze"]),
+  commandId: protocolIdentifierEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+  sessionId: protocolIdentifierEffectSchema,
+});
+
+export const sessionUsageLimitSetResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.usage-limit.set"),
+  receipt: commandReceiptEffectSchema,
+  session: Schema.Struct({
+    id: protocolIdentifierEffectSchema,
+    revision: aggregateRevisionEffectSchema,
+    usageLimit: sessionUsageLimitEffectSchema,
+  }),
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id,
+    { expected: "a Session matching its usage-limit receipt" },
+  ),
+);
+
 const sessionTurnEventBaseFields = {
   commandId: protocolIdentifierEffectSchema,
   globalCursor: aggregateRevisionEffectSchema,
@@ -22,6 +56,20 @@ const sessionTurnEventBaseFields = {
   sessionCursor: aggregateRevisionEffectSchema,
   sessionId: protocolIdentifierEffectSchema,
 } as const;
+
+/** A Session event: its type, the shared cursors and one payload. */
+export const sessionEventWithPayloadEffectSchema = <
+  const TEventType extends string,
+  TPayload extends Schema.Top,
+>(
+  eventType: TEventType,
+  payload: TPayload,
+) =>
+  Schema.Struct({
+    ...sessionTurnEventBaseFields,
+    eventType: Schema.Literal(eventType),
+    payload,
+  });
 
 const turnEventPayload = (fields: Readonly<Record<string, Schema.Top>>) =>
   Schema.Struct({
@@ -80,6 +128,7 @@ const turnFailedEventEffectSchema = Schema.Struct({
       "turn_rejected",
     ]),
     state: Schema.Literals(["failed", "outcome-unknown"]),
+    usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   }),
 });
 

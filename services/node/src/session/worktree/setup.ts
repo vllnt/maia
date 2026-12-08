@@ -14,14 +14,21 @@ import { Effect, type FileSystem, Option, Stream } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
+  readUserNamespaces,
+  type UserNamespaceSources,
+} from "../../harness/sandbox-host/index.js";
+import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import type {
-  ManagedProcess,
-  ManagedProcessExit,
-  ProcessResourceLaunchRequest,
-  ProcessResourceManagerService,
+import {
+  BUBBLEWRAP_PATH,
+  BUBBLEWRAP_SANDBOX_FLAGS,
+  type ManagedProcess,
+  type ManagedProcessExit,
+  type ProcessResourceLaunchRequest,
+  type ProcessResourceManagerService,
+  processResourcePolicy,
 } from "../../runtime/process/resource/contract/index.js";
 
 import {
@@ -66,6 +73,8 @@ export type SessionWorktreeSetupInput = {
 export type SetupLaunch = {
   readonly arguments_: readonly string[];
   readonly executable: string;
+  /** Bubblewrap at its one path runs its own sandbox, which Landlock's write rules would break. */
+  readonly filesystem?: "vendor-sandbox";
 };
 
 /**
@@ -238,7 +247,7 @@ const setupLimits = (input: SessionWorktreeSetupInput) =>
 const setupStreamLimits = {
   maximumDataChunkBytes: 16 * 1024,
   maximumPendingInputBytes: 1024,
-  maximumPendingOutputBytes: 256 * 1024,
+  maximumPendingOutputBytes: processResourcePolicy.maximumPendingOutputBytes,
 } as const;
 
 /** The verified worktree identity the process manager checks before launch. */
@@ -259,6 +268,7 @@ const launchRequest = (
   arguments_: launch.arguments_,
   environment,
   executable: launch.executable,
+  ...(launch.filesystem === undefined ? {} : { filesystem: launch.filesystem }),
   limits: setupLimits(input),
   owner: {
     commandId: input.commandId,
@@ -358,40 +368,6 @@ const foldersToHide = (
     }),
   );
 
-/** Namespaces and lifetime: the command ends with the Node and shares no user, process, IPC or host name. */
-const ISOLATION_FLAGS = [
-  "--die-with-parent",
-  "--new-session",
-  "--unshare-user",
-  "--unshare-pid",
-  "--unshare-ipc",
-  "--unshare-uts",
-] as const;
-
-/**
- * What the command sees of the system: the whole file system, write-protected,
- * and over it `/run`, which is empty but for the resolver's folder, and `/tmp`,
- * which is empty. With no user or system bus, daemon socket or runtime folder
- * of the user in `/run`, the command cannot start a process outside the
- * sandbox through a bus, where that process could write anywhere the user can.
- */
-const VIEW_FLAGS = [
-  "--ro-bind",
-  "/",
-  "/",
-  "--dev",
-  "/dev",
-  "--proc",
-  "/proc",
-  "--tmpfs",
-  "/run",
-  "--ro-bind-try",
-  "/run/systemd/resolve",
-  "/run/systemd/resolve",
-  "--tmpfs",
-  "/tmp",
-] as const;
-
 /**
  * Bubblewrap flags, in mount order: the isolation and the view, then the
  * `hidden` folders and the scratch folder, empty and in memory, so the command
@@ -415,8 +391,7 @@ const bubblewrapFlags = (
   },
   hidden: readonly string[],
 ): readonly string[] => [
-  ...ISOLATION_FLAGS,
-  ...VIEW_FLAGS,
+  ...BUBBLEWRAP_SANDBOX_FLAGS,
   ...hidden.flatMap((folder) => ["--tmpfs", folder]),
   "--tmpfs",
   launch.temporaryDirectory,
@@ -436,19 +411,74 @@ const bubblewrapFlags = (
   "--",
 ];
 
-const bubblewrapMissing = () =>
+const bubblewrapMissing = (path: string) =>
   makeNodeRuntimeError(
     EXECUTOR_HOST_ERROR_CODES.bubblewrap,
-    "The Project setup command runs in a bubblewrap sandbox, and no bwrap is on the Node's PATH: install the bubblewrap package, then retry.",
+    `The Project setup command runs in a bubblewrap sandbox, and ${path} is not a regular executable file: install the bubblewrap package, then retry.`,
   );
 
-type BubblewrapInput = {
-  readonly environment: Readonly<NodeJS.ProcessEnv>;
+const bubblewrapUntrusted = (path: string) =>
+  makeNodeRuntimeError(
+    EXECUTOR_HOST_ERROR_CODES.bubblewrap,
+    `The Project setup command runs in a bubblewrap sandbox, and ${path} is not owned by root, or a group or another user can write it: install the bubblewrap package from the system's packages, then retry.`,
+  );
+
+const userNamespacesRestricted = () =>
+  makeNodeRuntimeError(
+    EXECUTOR_HOST_ERROR_CODES.userNamespaces,
+    "The Project setup command runs in a bubblewrap sandbox, which needs a user namespace, and kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded: set that sysctl to 0, or load the bwrap-userns-restrict profile, then retry. The owner applies the fix; Maia never changes the host.",
+  );
+
+/** What the host must give a contained script; tests point each part at a fixture. */
+export type BubblewrapHost = {
+  /** The user that must own bubblewrap: root on a Node, the test's own user for a stand-in. */
+  readonly bwrapOwner?: number;
+  /** Where bubblewrap is; a test names a stand-in, a Node never does. */
+  readonly bwrapPath?: string;
   readonly fileSystem: FileSystem.FileSystem;
+  readonly userNamespaces?: UserNamespaceSources;
+};
+
+/**
+ * Whether this host can run a contained script, read without running
+ * anything: a regular executable file at `/usr/bin/bwrap`, not a link, that
+ * root owns and nobody else can write, and user namespaces that kernel and
+ * AppArmor leave to bubblewrap. Answers that path, or the refusal that names
+ * what is missing; macOS has no bubblewrap, so it always refuses.
+ */
+export const bubblewrapReady = Effect.fn("SessionWorktree.bubblewrapReady")(
+  function* (host: BubblewrapHost) {
+    const path = host.bwrapPath ?? BUBBLEWRAP_PATH;
+    const real = yield* realExecutable(host.fileSystem, path);
+    if (Option.getOrUndefined(real) !== path)
+      return yield* Effect.fail(bubblewrapMissing(path));
+    const info = yield* host.fileSystem
+      .stat(path)
+      .pipe(Effect.mapError(() => bubblewrapMissing(path)));
+    if (
+      Option.getOrUndefined(info.uid) !== (host.bwrapOwner ?? 0) ||
+      (info.mode & 0o022) !== 0
+    )
+      return yield* Effect.fail(bubblewrapUntrusted(path));
+    const namespaces = yield* readUserNamespaces(
+      host.fileSystem,
+      host.userNamespaces,
+    );
+    if (namespaces === "restricted")
+      return yield* Effect.fail(userNamespacesRestricted());
+    return path;
+  },
+);
+
+type BubblewrapInput = BubblewrapHost & {
   readonly hidden: readonly string[];
 };
 
-/** The launch that runs the command under the `bwrap` executable. */
+/**
+ * The launch that runs the command under the `bwrap` executable. Bubblewrap
+ * at its one path asks for its own filesystem sandbox; a stand-in a test
+ * names keeps the process host's rules.
+ */
 const bubblewrapLaunch = (
   executable: string,
   launch: Parameters<SetupContainment>[0],
@@ -460,31 +490,26 @@ const bubblewrapLaunch = (
     ...launch.arguments_,
   ],
   executable,
+  ...(executable === BUBBLEWRAP_PATH
+    ? { filesystem: "vendor-sandbox" as const }
+    : {}),
 });
 
 /**
- * Runs the setup command inside bubblewrap. A Node without `bwrap` on its
- * PATH refuses to run the command, and so does a host whose user namespaces
- * bubblewrap cannot use, where the command never starts. `hidden` names the
- * folders the command cannot see.
+ * Runs the setup command inside the bubblewrap at `/usr/bin/bwrap` once
+ * `bubblewrapReady` admits this host; otherwise the command never starts and
+ * the refusal names the cause. `hidden` names the folders the command cannot
+ * see.
  */
 export const bubblewrapContainment =
-  (input: BubblewrapInput): SetupContainment =>
+  ({ hidden, ...host }: BubblewrapInput): SetupContainment =>
   (launch) =>
     Effect.all([
-      resolveSetupExecutable(input.fileSystem, {
-        name: "bwrap",
-        pathValue: input.environment.PATH ?? "",
-        worktreeRoot: launch.worktreeRoot,
-      }),
-      foldersToHide(input.fileSystem, input.hidden),
+      bubblewrapReady(host),
+      foldersToHide(host.fileSystem, hidden),
     ]).pipe(
-      Effect.flatMap(([bwrap, hidden]) =>
-        Option.match(bwrap, {
-          onNone: () => Effect.fail(bubblewrapMissing()),
-          onSome: (executable) =>
-            Effect.succeed(bubblewrapLaunch(executable, launch, hidden)),
-        }),
+      Effect.map(([executable, folders]) =>
+        bubblewrapLaunch(executable, launch, folders),
       ),
     );
 

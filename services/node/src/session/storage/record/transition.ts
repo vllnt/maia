@@ -79,6 +79,16 @@ export const markSessionStopped = (
     .run(BigInt(session.revision), session.id);
 };
 
+/** An explicit stop or archive cancels any automatic retry. */
+export const clearSessionUsageLimit = (
+  database: DatabaseSync,
+  sessionId: string,
+): void => {
+  database
+    .prepare("DELETE FROM session_usage_limits WHERE session_id = ?")
+    .run(sessionId);
+};
+
 /** Runs `body` in one immediate transaction, rolled back on any failure. */
 export const inTransaction = <TValue>(
   database: DatabaseSync,

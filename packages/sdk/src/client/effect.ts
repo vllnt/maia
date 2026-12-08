@@ -53,6 +53,7 @@ import {
   orchestrationRunShowResultSchema,
   orchestrationTaskListResultSchema,
   orchestrationTaskShowResultSchema,
+  protocolErrorEnvelopeSchema,
   receiptGetResultSchema,
   receiptListResultSchema,
   runtimeProbeResultSchema,
@@ -66,6 +67,7 @@ import {
   sessionShowResultSchema,
   sessionStartResultSchema,
   sessionStopResultSchema,
+  sessionUsageLimitSetResultSchema,
   sessionWaitResultSchema,
   terminalCreateResultSchema,
   terminalEventsListResultSchema,
@@ -73,9 +75,12 @@ import {
   terminalReadResultSchema,
   terminalShowResultSchema,
   turnAttachmentPolicyResultSchema,
+  turnAttachmentReadResultSchema,
   turnCancelResultSchema,
   turnInterruptResultSchema,
+  turnQueueEditResultSchema,
   turnQueueListResultSchema,
+  turnQueuePromoteResultSchema,
   turnSendResultSchema,
   turnShowResultSchema,
   turnWaitResultSchema,
@@ -123,6 +128,7 @@ import { makeGoalOperations } from "../goal/effect.js";
 import { makeHoldOperations } from "../hold/effect.js";
 import { makeInboxOperations } from "../inbox/effect.js";
 import { makeInteractionOperations } from "../interaction/effect.js";
+import { makeMcpServersOperations } from "../mcp-servers/effect.js";
 import { makeNodeUpdateOperations } from "../node-update/effect.js";
 import { makePairingOperations } from "../pairing/effect.js";
 import { makePortLeaseOperations } from "../port-lease/effect.js";
@@ -130,6 +136,7 @@ import { makePresentationOperations } from "../presentation/effect.js";
 import { makePrincipalOperations } from "../principal/effect.js";
 import { makeProjectGuardOperations } from "../project-guard/effect.js";
 import { makeProjectKnowledgeOperations } from "../project-knowledge/effect.js";
+import { makeProjectPageOperations } from "../project-page/effect.js";
 import { makeProjectWorkspaceOperations } from "../project-workspace/effect.js";
 import { makeProviderPoolOperations } from "../provider-pool/effect.js";
 import { makeReachOperations } from "../reach/effect.js";
@@ -151,6 +158,7 @@ import { makeSecretOperations } from "../secret/effect.js";
 import { makeSessionMailboxOperations } from "../session/effect.js";
 import { makeSkillsSyncOperations } from "../skills-sync/effect.js";
 import { makeTeamWorkspaceOperations } from "../team-workspace/effect.js";
+import { makeTriggerOperations } from "../trigger/effect.js";
 import {
   makeVoiceManagedTurnOperations,
   makeVoicePiRelayOperations,
@@ -177,6 +185,56 @@ const makeInvocationContextOperations = (
     ),
 });
 
+/** Older Nodes can refuse the optional status detail before they read the request ID. */
+const refusedHostHealth = (error: MaiaClientError): boolean => {
+  if (
+    error.remoteError?.code === "frame_invalid" ||
+    (error.synthetic && error.remoteError?.code === "protocol_incompatible")
+  )
+    return true;
+  const cause: unknown = error.cause;
+  if (error.code === "invalid_request")
+    return (
+      error.message === "The bridged request failed runtime validation." ||
+      (typeof cause === "object" &&
+        cause !== null &&
+        "reason" in cause &&
+        cause.reason === "request_denied")
+    );
+  if (error.code !== "outcome_unknown" && error.code !== "correlation_mismatch")
+    return false;
+  const response = protocolErrorEnvelopeSchema.safeParse(cause);
+  return (
+    response.success &&
+    response.data.correlationId === undefined &&
+    response.data.payload.error.code === "frame_invalid"
+  );
+};
+
+const makeStatus =
+  (request: LocalNodeEffectRequester): LocalNodeEffectClient["status"] =>
+  ({ hostHealth, ...options }) => {
+    const read = (parameters: { readonly hostHealth?: "pressure" | true }) =>
+      request(
+        { method: "node.status", parameters },
+        localNodeStatusResultSchema,
+        options,
+      );
+    if (hostHealth === undefined) return read({});
+    const legacy = read({ hostHealth: true }).pipe(
+      Effect.catch((error) =>
+        refusedHostHealth(error) ? read({}) : Effect.fail(error),
+      ),
+    );
+    return hostHealth === true
+      ? legacy
+      : read({ hostHealth }).pipe(
+          Effect.catch((error) =>
+            refusedHostHealth(error) ? legacy : Effect.fail(error),
+          ),
+        );
+  };
+
 const makeLifecycleOperations = (
   request: LocalNodeEffectRequester,
 ): Pick<
@@ -195,12 +253,7 @@ const makeLifecycleOperations = (
       localNodeShutdownResultSchema,
       options,
     ),
-  status: (options) =>
-    request(
-      { method: "node.status", parameters: {} },
-      localNodeStatusResultSchema,
-      options,
-    ),
+  status: makeStatus(request),
 });
 
 const makeExecutionCatalogOperations = (
@@ -842,7 +895,7 @@ const makeRuntimeOperations = (
 
 type SessionCommandOperations = Pick<
   LocalNodeEffectClient,
-  "createSession" | "startSession"
+  "createSession" | "setSessionUsageLimit" | "startSession"
 >;
 
 const makeSessionCommandOperations = (
@@ -852,6 +905,12 @@ const makeSessionCommandOperations = (
     request(
       { method: "session.create", parameters },
       sessionCreateResultSchema,
+      options,
+    ),
+  setSessionUsageLimit: (parameters, options) =>
+    request(
+      { method: "session.usage-limit.set", parameters },
+      sessionUsageLimitSetResultSchema,
       options,
     ),
   startSession: (parameters, options) =>
@@ -941,9 +1000,30 @@ const makeSessionWaitOperation = (
     ),
 });
 
+const makeQueuedTurnOperations = (
+  request: LocalNodeEffectRequester,
+): Pick<LocalNodeEffectClient, "editQueuedTurn" | "promoteQueuedTurn"> => ({
+  editQueuedTurn: (parameters, options) =>
+    request(
+      { method: "turn.queue.edit", parameters },
+      turnQueueEditResultSchema,
+      options,
+    ),
+  promoteQueuedTurn: (parameters, options) =>
+    request(
+      { method: "turn.queue.promote", parameters },
+      turnQueuePromoteResultSchema,
+      options,
+    ),
+});
+
 const makeTurnQueueOperations = (
   request: LocalNodeEffectRequester,
-): Pick<LocalNodeEffectClient, "cancelTurn" | "listTurnQueue"> => ({
+): Pick<
+  LocalNodeEffectClient,
+  "cancelTurn" | "editQueuedTurn" | "listTurnQueue" | "promoteQueuedTurn"
+> => ({
+  ...makeQueuedTurnOperations(request),
   cancelTurn: (parameters, options) =>
     request(
       { method: "turn.cancel", parameters },
@@ -960,7 +1040,16 @@ const makeTurnQueueOperations = (
 
 const makeTurnAttachmentPolicyOperation = (
   request: LocalNodeEffectRequester,
-): Pick<LocalNodeEffectClient, "showTurnAttachmentPolicy"> => ({
+): Pick<
+  LocalNodeEffectClient,
+  "readTurnAttachment" | "showTurnAttachmentPolicy"
+> => ({
+  readTurnAttachment: (parameters, options) =>
+    request(
+      { method: "turn.attachment.read", parameters },
+      turnAttachmentReadResultSchema,
+      options,
+    ),
   showTurnAttachmentPolicy: (parameters, options) =>
     request(
       { method: "turn.attachment.policy", parameters },
@@ -1273,6 +1362,7 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeApprovalOperations(request),
   ...makeProjectGuardOperations(request),
   ...makeProjectKnowledgeOperations(request),
+  ...makeProjectPageOperations(request),
   ...makeHoldOperations(request),
   ...makeInboxOperations(request),
   ...makeDiscoveryOperations(request),
@@ -1280,11 +1370,13 @@ const makeOperatorControlOperations = (request: LocalNodeEffectRequester) => ({
   ...makeAgentsOperations(request),
   ...makeRoutineOperations(request),
   ...makeWebhooksOperations(request),
+  ...makeMcpServersOperations(request),
   ...makePairingOperations(request),
   ...makePrincipalOperations(request),
   ...makeGithubOperations(request),
   ...makeBoardOperations(request),
   ...makeGoalOperations(request),
+  ...makeTriggerOperations(request),
   ...makeReachOperations(request),
   ...makeNodeUpdateOperations(request),
   ...makeSkillsSyncOperations(request),

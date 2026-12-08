@@ -1,4 +1,11 @@
 import {
+  detectedReadinessOf,
+  EXECUTOR_READINESS,
+  executorAccountOf,
+  type ExecutorReadiness,
+} from "@maiaos/client-core/status-tone";
+import {
+  sessionAcceptsModel,
   sessionEffortLevels,
   sessionPermissionModes,
   VENDOR_EXECUTOR_IDS,
@@ -6,9 +13,11 @@ import {
 import type {
   ConnectionDetectResult,
   ConnectionListResult,
+  ConnectionModelsListResult,
   RemoteNodeListResult,
 } from "@maiaos/sdk";
 
+import type { PickerModelFacts } from "../../preview-shell";
 import type {
   PickerExecutorOffer,
   PickerMachineOffer,
@@ -21,14 +30,16 @@ import { GATEWAY_EXECUTOR, glyphOf } from "..";
 type ConnectionRecord = ConnectionListResult["items"][number];
 type Detected = ConnectionDetectResult["executors"][number];
 type RemoteRecord = RemoteNodeListResult["nodes"][number];
+/** One model as a Connection lists it. */
+export type ListedModel = ConnectionModelsListResult["models"][number];
 
 /** Everything the Node says that the picker offers, read in one go. */
 export type PickerSources = {
   readonly connections: readonly ConnectionRecord[];
   /** `connection.detect`; absent when the Node refused or lacks it. */
   readonly detected?: ConnectionDetectResult;
-  /** The model ids each Connection listed (`connection.models.list`), by Connection id. */
-  readonly models: ReadonlyMap<string, readonly string[]>;
+  /** The models each Connection listed (`connection.models.list`), by Connection id. */
+  readonly models: ReadonlyMap<string, readonly ListedModel[]>;
   /** The clock at the read, in milliseconds. */
   readonly now: number;
   /** `node.remote.list`; absent when the Node refused or lacks it. */
@@ -62,25 +73,72 @@ const connectionBlock = (
   return until > now ? `Usage limit until ${clockTime(until)}` : undefined;
 };
 
-/** Why the vendor CLI cannot run here, from `connection.detect`; absent when it can. */
-const detectedBlock = (found: Detected | undefined): string | undefined => {
-  if (found === undefined) return undefined;
-  if (!found.binary.found) return "Not installed on this Node";
-  if (found.auth === "none") return "Signed out";
-  return found.executableApproved ? undefined : "Not approved on this Node";
+/** The statuses a new Session starts under: an update on offer does not stop one. */
+const STARTABLE: ReadonlySet<ExecutorReadiness> = new Set([
+  "ready",
+  "update-available",
+]);
+
+/**
+ * Where the executor's CLI stands, in the words and tone Settings and the
+ * CLI show, and why no new Session can start on it now. An account that is
+ * off says why: disabled, or until when its usage limit holds. Without
+ * `connection.detect`, the account alone decides.
+ */
+const standingOf = (
+  found: Detected | undefined,
+  connection: ConnectionRecord | undefined,
+  now: number,
+): Pick<PickerExecutorOffer, "status" | "unavailable"> => {
+  const blocked =
+    connection === undefined ? undefined : connectionBlock(connection, now);
+  if (found === undefined) {
+    const unavailable =
+      connection === undefined
+        ? EXECUTOR_READINESS["no-account"].label
+        : blocked;
+    return unavailable === undefined ? {} : { unavailable };
+  }
+  const readiness = detectedReadinessOf(found, connection, now);
+  const status = EXECUTOR_READINESS[readiness];
+  if (STARTABLE.has(readiness)) return { status };
+  return {
+    status,
+    unavailable:
+      (readiness === "account-off" ? blocked : undefined) ?? status.label,
+  };
 };
 
-/** The Connection a new Session of an executor uses: the system default when there is one, else the first enabled. */
-const connectionFor = (
-  id: string,
-  sources: PickerSources,
-  found: Detected | undefined,
-): ConnectionRecord | undefined => {
-  const own = sources.connections.filter(({ executor }) => executor === id);
-  const system = own.find(
-    ({ connectionId }) => connectionId === found?.connection?.connectionId,
-  );
-  return system ?? own.find(({ state }) => state === "enabled") ?? own[0];
+/** The Node's name for a model and the efforts it takes, when it says any. */
+const factsOf = ({
+  defaultEffort,
+  displayName,
+  efforts,
+}: ListedModel): PickerModelFacts | undefined =>
+  displayName === undefined && efforts === undefined
+    ? undefined
+    : {
+        ...(defaultEffort === undefined ? {} : { defaultEffort }),
+        ...(efforts === undefined ? {} : { efforts }),
+        ...(displayName === undefined ? {} : { name: displayName }),
+      };
+
+/**
+ * The listed models' ids, each once in the order listed, and what the Node
+ * says of them (the first list that names a model wins).
+ */
+const modelsOffer = (
+  listed: readonly ListedModel[],
+): Pick<PickerExecutorOffer, "modelFacts" | "models"> => {
+  const facts = new Map<string, PickerModelFacts>();
+  listed.forEach((model) => {
+    const known = factsOf(model);
+    if (known !== undefined && !facts.has(model.id)) facts.set(model.id, known);
+  });
+  return {
+    ...(facts.size === 0 ? {} : { modelFacts: facts }),
+    models: [...new Set(listed.map(({ id }) => id))],
+  };
 };
 
 const vendorOffer = (
@@ -90,26 +148,26 @@ const vendorOffer = (
   const found = sources.detected?.executors.find(
     ({ executor }) => executor === id,
   );
-  const connection = connectionFor(id, sources, found);
-  const unavailable =
-    detectedBlock(found) ??
-    (connection === undefined
-      ? "No account set up"
-      : connectionBlock(connection, sources.now));
+  const connection = executorAccountOf(
+    found ?? { executor: id },
+    sources.connections,
+  );
   return {
+    ...(sessionAcceptsModel(id) ? { anyModel: true as const } : {}),
     efforts: sessionEffortLevels(id),
     glyph: glyphOf(id),
     id,
     label: executorNameOf(id),
-    models:
+    ...modelsOffer(
       connection === undefined
         ? []
         : (sources.models.get(connection.connectionId) ?? []),
+    ),
     permissions: sessionPermissionModes(id),
     ...(connection === undefined
       ? {}
       : { connectionId: connection.connectionId }),
-    ...(unavailable === undefined ? {} : { unavailable }),
+    ...standingOf(found, connection, sources.now),
   };
 };
 
@@ -117,11 +175,10 @@ const vendorOffer = (
 const gatewayModels = (
   gateways: readonly ConnectionRecord[],
   models: PickerSources["models"],
-) => [
-  ...new Set(
+) =>
+  modelsOffer(
     gateways.flatMap(({ connectionId }) => models.get(connectionId) ?? []),
-  ),
-];
+  );
 
 /** The AI gateway accounts as one executor: their listed models, each once, run through the first usable account. */
 const gatewayOffer = (
@@ -144,7 +201,7 @@ const gatewayOffer = (
     glyph: glyphOf(GATEWAY_EXECUTOR),
     id: GATEWAY_EXECUTOR,
     label: "AI gateway",
-    models: gatewayModels(gateways, sources.models),
+    ...gatewayModels(gateways, sources.models),
     ...(blocked === undefined ? {} : { unavailable: blocked }),
   };
 };
@@ -240,6 +297,12 @@ export const pickerOfferOf = (sources: PickerSources): PickerOffer => {
   ];
   const machines = machinesOf(sources, executors);
   return {
+    accountModels: new Map(
+      sources.connections.map(({ connectionId }) => [
+        connectionId,
+        modelsOffer(sources.models.get(connectionId) ?? []),
+      ]),
+    ),
     executors,
     ...(machines === undefined ? {} : { machines }),
     worktrees: true,

@@ -2,12 +2,14 @@ import { Effect } from "effect";
 
 import {
   type Connection,
+  FAULT_MESSAGES,
   readNode,
   type WriteFailure,
   writeNode,
 } from "../connection";
 import { type Attempt, type RunEnd, startSession } from "../new-session";
 import type { SessionCreateFields } from "../preview-shell/conversation/picker";
+import type { InboxTarget, MustReadText } from "../preview-shell/frame";
 
 import { GOAL_LABEL, type GoalStart } from "./goals";
 import { OWNER_LABEL, WEB_OWNER } from "./project";
@@ -24,12 +26,13 @@ const sessionRevisionOf = (sessionId: string) =>
   );
 
 /**
- * Stops the running turn of a Session, not the Session (`turn.interrupt` on
+ * Stops the displayed turn of a Session (`turn.interrupt` on
  * the active turn `turn.queue.list` names, at the Session's revision). No
- * running turn: nothing to do.
+ * matching active turn: nothing to do.
  */
 export const stopTurn = (
   sessionId: string,
+  turnId: string,
 ): Effect.Effect<void, WriteFailure, Connection> =>
   readNode((client, options) =>
     client.listTurnQueue({ sessionId }, options),
@@ -38,23 +41,23 @@ export const stopTurn = (
       text: "The Node did not say which turn runs.",
     })),
     Effect.flatMap(({ activeTurn }) =>
-      activeTurn === undefined
-        ? Effect.void
-        : sessionRevisionOf(sessionId).pipe(
+      activeTurn?.id === turnId
+        ? sessionRevisionOf(sessionId).pipe(
             Effect.flatMap((revision) =>
               writeNode((client, { commandId, options }) =>
                 client.interruptTurn(
                   {
                     commandId,
                     expectedRevision: revision,
-                    turnId: activeTurn.id,
+                    turnId,
                   },
                   options,
                 ),
               ),
             ),
             Effect.asVoid,
-          ),
+          )
+        : Effect.void,
     ),
   );
 
@@ -205,3 +208,42 @@ export const startGoal = (goal: GoalStart) =>
     yield* releaseGoal(goal.taskId, claimed);
     return yield* Effect.fail<WriteFailure>({ text: started.failed });
   });
+
+/**
+ * The text a must-read Inbox item holds (`inbox.show`). It never fails: a
+ * read the Node refused is a text that says why.
+ */
+export const readMustRead = (
+  itemId: string,
+): Effect.Effect<MustReadText, never, Connection> =>
+  readNode((client, options) => client.showInboxItem({ itemId }, options)).pipe(
+    Effect.map(({ markdown }): MustReadText =>
+      markdown === undefined
+        ? { status: "failed", text: "This item holds no text to read." }
+        : { markdown, status: "ready" },
+    ),
+    Effect.catch((error) =>
+      Effect.succeed<MustReadText>({
+        status: "failed",
+        text: FAULT_MESSAGES[error],
+      }),
+    ),
+  );
+
+/** Marks an Inbox item done (`inbox.settle`). */
+export const settleInbox = ({ id, revision }: InboxTarget) =>
+  writeNode((client, { commandId, options }) =>
+    client.settleInboxItem(
+      { commandId, expectedRevision: revision, itemId: id },
+      options,
+    ),
+  );
+
+/** Snoozes an Inbox item until `until` (`inbox.snooze`); it reads open again then. */
+export const snoozeInbox = ({ id, revision }: InboxTarget, until: string) =>
+  writeNode((client, { commandId, options }) =>
+    client.snoozeInboxItem(
+      { commandId, expectedRevision: revision, itemId: id, until },
+      options,
+    ),
+  );

@@ -1,0 +1,45 @@
+name: Feature request
+description: A need Maia does not meet today
+body:
+  - type: markdown
+    attributes:
+      value: Search the open issues first; someone may already have asked for it.
+  - type: textarea
+    id: need
+    attributes:
+      label: The need
+      description: Who needs it, and what they cannot do today. A concrete example helps.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+      description: The smallest change that meets the need.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives
+      description: What you tried or considered, and why it falls short.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options:
+        - CLI
+        - Node
+        - SDK
+        - Agent
+        - Desktop
+        - Web
+        - Mobile
+        - Not sure
+    validations:
+      required: true
+  - type: input
+    id: related
+    attributes:
+      label: Related issue or pull request
+      description: An issue or pull request that covers it, if one does.

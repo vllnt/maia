@@ -1,6 +1,11 @@
+import { EXECUTOR_READINESS } from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
 
 import { asciiBar } from "../../ascii";
+import { type CliChange, cliChange } from "../../cli-change";
+import { type CliSignInHook, useCliSignInHook } from "../../cli-sign-in";
+import { GatewayItem } from "../../gateway-add";
+import { FlowButton } from "../../node-flow";
 
 import {
   connectionStatus,
@@ -9,13 +14,16 @@ import {
   unavailableText,
 } from "./usage";
 
+import { StatusChip, TONE_TEXT } from "..";
 import {
+  ActionButton,
   Block,
-  Chip,
   cliNameOf,
   type ConnectionRecord,
   countText,
+  type DetectedCli,
   ExecutorMark,
+  type ExistingCli,
   formatInstant,
   GapItem,
   Item,
@@ -26,10 +34,8 @@ import {
   PRIMARY,
   ROW_TEXT,
   SECONDARY,
-  TONE_TEXT,
   type WithParts,
 } from "..";
-
 /** One quota window: its length, a text bar, the Node's figure and when it resets. */
 const Meter = ({
   owner,
@@ -125,7 +131,7 @@ const ConnectionItem = ({
             {detail.join(" · ")}
           </p>
         </div>
-        <Chip tone={status.tone}>{status.label}</Chip>
+        <StatusChip tone={status.tone}>{status.label}</StatusChip>
       </div>
       <UsageLines connection={connection} now={now} />
     </Item>
@@ -147,8 +153,9 @@ export const ProvidersSection = ({
           now={data.now}
         />
       ))}
+      <GatewayItem taken={new Set(data.connections.map(({ name }) => name))} />
       <GapItem
-        reason="This page reads the accounts and their usage. Adding an account, disabling one or signing one out is not offered here yet."
+        reason="Disabling an account or signing one out is not offered here yet."
         title="Managing accounts"
       />
     </ItemList>
@@ -167,37 +174,244 @@ export const executorsOf = (connections: readonly ConnectionRecord[]) =>
     };
   });
 
+const CHANGE_LABEL: Readonly<Record<CliChange, string>> = {
+  install: "Install",
+  update: "Update",
+};
+
+/** Install or update one CLI: the Node previews the release, the person confirms, the receipt shows under it. */
+const CliChangeButton = ({
+  change,
+  executorId,
+}: {
+  readonly change: CliChange;
+  readonly executorId: string;
+}) => {
+  const flow = cliChange.useChange();
+  return (
+    <FlowButton
+      controls={flow}
+      label={CHANGE_LABEL[change]}
+      onAsk={() => {
+        flow.ask({ change, executorId });
+      }}
+    />
+  );
+};
+
+/** A device-code sign-in for a new account: the button, then the code and the address the person opens. */
+const DeviceCodeSignIn = ({
+  executorId,
+  hook,
+  name,
+}: {
+  readonly executorId: string;
+  readonly hook: CliSignInHook;
+  readonly name: string;
+}) => {
+  const { start, state } = hook();
+  if (state.status === "done") {
+    const login = state.value;
+    return (
+      <div className={cn("space-y-1", META_TEXT, SECONDARY)} role="status">
+        <p>
+          Open{" "}
+          <a
+            className={cn("underline", PRIMARY)}
+            href={login.verificationUrl}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {login.verificationUrl}
+          </a>{" "}
+          and enter{" "}
+          <code className={cn("font-mono", MEDIUM, PRIMARY)}>
+            {login.userCode}
+          </code>{" "}
+          before {login.expiresAt.slice(11, 16)} UTC.
+        </p>
+        <p className={MUTED}>
+          Account {login.account} takes the sign-in once you finish. Receipt{" "}
+          {login.receiptId}.
+        </p>
+      </div>
+    );
+  }
+  return (
+    <span className="inline-flex flex-col items-start gap-y-1">
+      <ActionButton
+        disabled={state.status === "running"}
+        onClick={() => {
+          start({ executorId, name });
+        }}
+      >
+        {state.status === "running" ? "Asking the Node…" : "Sign in"}
+      </ActionButton>
+      {state.status === "failed" ? (
+        <p className={cn(META_TEXT, TONE_TEXT.broken)} role="alert">
+          {state.text}
+        </p>
+      ) : null}
+    </span>
+  );
+};
+
+/** How a new account signs in on this row: here with a device code, or at a terminal on the Node's machine. */
+const SignInAction = ({
+  executorId,
+  signIn,
+}: {
+  readonly executorId: string;
+  readonly signIn: NonNullable<DetectedCli["signIn"]>;
+}) => {
+  const hook = useCliSignInHook();
+  if (signIn.kind === "device-code" && hook !== undefined)
+    return (
+      <DeviceCodeSignIn
+        executorId={executorId}
+        hook={hook}
+        name={signIn.name}
+      />
+    );
+  return (
+    <p className={cn(META_TEXT, SECONDARY)}>
+      {"Sign a new account in at a terminal on the Node's machine: "}
+      <code className="font-mono">{signIn.command}</code>
+    </p>
+  );
+};
+
+/** One CLI's line: its mark and name, a fact beside the name, its status when the Node detected it, and what it offers. */
+const KIND_WORDS: Readonly<Record<string, string>> = {
+  ["api-key"]: " with an API key",
+  chatgpt: " with ChatGPT",
+};
+
+/** What the Node found of a CLI and the person's own login, in words; Maia reads it and changes nothing. */
+export const existingWords = (name: string, existing: ExistingCli): string => {
+  const kind =
+    existing.kind === undefined
+      ? ""
+      : (KIND_WORDS[existing.kind] ?? ` (${existing.kind})`);
+  const login = {
+    ["custom-endpoint"]: `Your own ${name} settings send requests to ${existing.host ?? "a custom endpoint"}.`,
+    ["signed-in"]: `Your own ${name} login is signed in${kind}.`,
+    ["signed-out"]: `Your own ${name} login is signed out.`,
+    unknown: `The Node could not read your own ${name} login.`,
+  }[existing.login];
+  const usable =
+    existing.login === "signed-in" || existing.login === "custom-endpoint";
+  const setUp = usable
+    ? " Run 'maia setup' on the Node's machine to let Sessions use it."
+    : "";
+  const use =
+    existing.account === undefined
+      ? setUp
+      : ` Sessions can use it as account ${existing.account}.`;
+  return `Found at ${existing.path}. ${login}${use} Maia reads it and never changes it.`;
+};
+
+const CliItem = ({
+  cli,
+  kind,
+  meta,
+  name,
+}: {
+  /** The CLI as the Node detected it, with what its row offers. */
+  readonly cli?: Pick<
+    DetectedCli,
+    "change" | "executorId" | "existing" | "readiness" | "signIn"
+  >;
+  readonly kind: ConnectionRecord["executor"];
+  readonly meta: string;
+  readonly name: string;
+}) => (
+  <Item className="flex flex-wrap items-center gap-x-3 gap-y-2">
+    <ExecutorMark kind={kind} />
+    <p className={cn("min-w-28 flex-1 truncate", ROW_TEXT, MEDIUM, PRIMARY)}>
+      {name}
+    </p>
+    <span className={cn(META_TEXT, SECONDARY)}>{meta}</span>
+    {cli === undefined ? null : (
+      <StatusChip tone={EXECUTOR_READINESS[cli.readiness].tone}>
+        {EXECUTOR_READINESS[cli.readiness].label}
+      </StatusChip>
+    )}
+    {cli?.existing === undefined ? null : (
+      <p
+        className={cn(
+          "basis-full [overflow-wrap:anywhere]",
+          META_TEXT,
+          SECONDARY,
+        )}
+      >
+        {existingWords(name, cli.existing)}
+      </p>
+    )}
+    {cli?.change === undefined ? null : (
+      <div className="basis-full">
+        <CliChangeButton change={cli.change} executorId={cli.executorId} />
+      </div>
+    )}
+    {cli?.signIn === undefined ? null : (
+      <div className="basis-full">
+        <SignInAction executorId={cli.executorId} signIn={cli.signIn} />
+      </div>
+    )}
+  </Item>
+);
+
 /**
- * The CLIs Sessions can run on, read from the accounts: a CLI with no
- * account is not in that read, so the page names the CLI line that lists
- * every CLI the Node detected.
+ * The CLIs Sessions can run on: each one the Node detected with its status
+ * (green ready, yellow an update or something to settle, red missing or
+ * signed out), then the other CLIs and gateways that have an account.
  */
 export const ExecutorsSection = ({
   data,
 }: {
   readonly data: WithParts<"connections">;
 }) => {
-  const executors = executorsOf(data.connections);
+  const clis = data.clis ?? [];
+  const detected = new Set(clis.map(({ executorId }) => executorId));
+  const others = executorsOf(
+    data.connections.filter(
+      ({ executorId }) => executorId === undefined || !detected.has(executorId),
+    ),
+  );
+  const accountsOf = (id: string) =>
+    executorsOf(
+      data.connections.filter(({ executorId }) => executorId === id),
+    )[0];
   return (
-    <Block count={executors.length} title="CLIs with an account">
+    <Block count={clis.length + others.length} title="Coding CLIs">
       <ItemList>
-        {executors.map(({ accounts, enabled, executor, name }) => (
-          <Item className="flex items-center gap-x-3" key={executor}>
-            <ExecutorMark kind={executor} />
-            <p
-              className={cn(
-                "min-w-0 flex-1 truncate",
-                ROW_TEXT,
-                MEDIUM,
-                PRIMARY,
-              )}
-            >
-              {name}
-            </p>
-            <span className={cn(META_TEXT, SECONDARY)}>
-              {countText(accounts, "account", "accounts")}, {String(enabled)} on
-            </span>
-          </Item>
+        {clis.map((cli) => {
+          const { executorId, kind, name, version } = cli;
+          const own = accountsOf(executorId);
+          return (
+            <CliItem
+              cli={cli}
+              key={executorId}
+              kind={kind}
+              meta={[
+                version,
+                own === undefined
+                  ? "no account"
+                  : `${countText(own.accounts, "account", "accounts")}, ${String(own.enabled)} on`,
+              ]
+                .filter((part) => part !== undefined)
+                .join(" · ")}
+              name={name}
+            />
+          );
+        })}
+        {others.map(({ accounts, enabled, executor, name }) => (
+          <CliItem
+            key={executor}
+            kind={executor}
+            meta={`${countText(accounts, "account", "accounts")}, ${String(enabled)} on`}
+            name={name}
+          />
         ))}
       </ItemList>
     </Block>

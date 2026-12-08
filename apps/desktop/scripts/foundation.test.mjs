@@ -54,32 +54,40 @@ const tauriDependencies = (dependencies) =>
     name.startsWith("@tauri-apps/"),
   );
 
+/** The main window's permissions, one per command it may call. */
+const MAIN_PERMISSIONS = [
+  "allow-node-request",
+  "allow-node-cancel",
+  "allow-node-status",
+  "allow-node-lifecycle-status",
+  "allow-node-lifecycle-start",
+  "allow-shell-capabilities",
+  "allow-observation-subscribe",
+  "allow-observation-cancel",
+  "allow-session-attach",
+  "allow-session-detach",
+  "allow-voice-realtime-token",
+  "allow-microphone-permission",
+  "allow-dictation-start",
+  "allow-dictation-finish",
+  "allow-dictation-cancel",
+  "allow-folder-pick",
+  "allow-shell-update-status",
+  "allow-page-busy-set",
+  "allow-shell-update-apply",
+  "allow-shell-menu-bind",
+  "allow-shell-ready",
+];
+
 /** @param {Record<string, unknown>} capability */
 const assertMainCapability = (capability) => {
   assert.equal(
     capability.description,
-    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, and the one-time ready signal a self-update follower waits for.",
+    "The local Maia renderer may use only the bounded credential-bearing local-node transport, a read of which shell capabilities the installed Node reports, the native Node observation and Session attach relays, short-lived realtime voice token minting, OS microphone permission, on-device dictation into the composer, the native folder chooser for a new Project, the shell's update status, the page's busy report and an update apply the page asks for, the native menu bar's commands from the page's command table, and the one-time ready signal a self-update follower waits for.",
   );
   assert.deepEqual(stringArray(capability.windows), ["main"]);
   assert.deepEqual(stringArray(capability.platforms), ["linux", "macOS"]);
-  assert.deepEqual(capability.permissions, [
-    "allow-node-request",
-    "allow-node-cancel",
-    "allow-node-status",
-    "allow-node-lifecycle-status",
-    "allow-node-lifecycle-start",
-    "allow-shell-capabilities",
-    "allow-observation-subscribe",
-    "allow-observation-cancel",
-    "allow-session-attach",
-    "allow-session-detach",
-    "allow-voice-realtime-token",
-    "allow-microphone-permission",
-    "allow-dictation-start",
-    "allow-dictation-finish",
-    "allow-dictation-cancel",
-    "allow-desktop-ready",
-  ]);
+  assert.deepEqual(capability.permissions, MAIN_PERMISSIONS);
   assert.equal(Object.hasOwn(capability, "remote"), false);
 };
 
@@ -99,7 +107,12 @@ const DESKTOP_COMMANDS = [
   "dictation_start",
   "dictation_finish",
   "dictation_cancel",
-  "desktop_ready",
+  "folder_pick",
+  "shell_update_status",
+  "page_busy_set",
+  "shell_update_apply",
+  "shell_menu_bind",
+  "shell_ready",
 ];
 
 const desktopRustSources = () =>
@@ -111,11 +124,15 @@ const desktopRustSources = () =>
     "src/node_bridge.rs",
     "src/native_confirmation.rs",
     "src/node_lifecycle.rs",
+    "src/node_setup.rs",
     "src/observation_bridge.rs",
     "src/session_attach.rs",
     "src/voice_bridge.rs",
     "src/os_microphone.rs",
     "src/dictation_bridge.rs",
+    "src/folder_picker.rs",
+    "src/shell_update.rs",
+    "src/shell_menu.rs",
     "src/desktop_ready.rs",
   ]
     .map((path) => readFileSync(resolve(tauriRoot, path), "utf8"))
@@ -161,6 +178,30 @@ const sheetGatedMethods = () => {
     .map(({ method }) => method)
     .toSorted();
 };
+
+void test("every channel's icon is black and white alone", () => {
+  const { channels } = readJsonObject(resolve(tauriRoot, "channels.json"));
+  assert.ok(Array.isArray(channels));
+  const sources = channels.map((channel) =>
+    readTauriSource(`${String(objectValue(channel).icons)}/foundation.svg`),
+  );
+  assert.equal(sources.length, 3);
+  sources.forEach((source) => {
+    const colours = [
+      ...source.matchAll(
+        /(?:fill|stroke|stop-color|color)\s*[=:]\s*"?([^";\s/>]+)|(#[0-9a-f]+)/giu,
+      ),
+    ].map((match) => (match[1] ?? match[2] ?? "").toLowerCase());
+    assert.ok(colours.length > 0);
+    assert.deepEqual(
+      colours.filter(
+        (colour) =>
+          !["#000", "#000000", "#fff", "#ffffff", "none"].includes(colour),
+      ),
+      [],
+    );
+  });
+});
 
 void test("the README names every request the native sheet gates", () => {
   const readme = readFileSync(resolve(desktopRoot, "README.md"), "utf8");
@@ -307,7 +348,7 @@ void test("bundles only an unsigned local app through an explicit overlay", () =
   const desktopManifest = readJsonObject(resolve(desktopRoot, "package.json"));
   assert.equal(
     objectValue(desktopManifest.scripts)["build:app"],
-    "tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
+    "node scripts/node-bundle.mjs && tauri build --bundles app --config src-tauri/tauri.bundle.conf.json",
   );
   const bundle = objectValue(
     readJsonObject(resolve(tauriRoot, "tauri.bundle.conf.json")).bundle,
@@ -353,7 +394,7 @@ void test("registers only bounded transports and no plugin or bundled sidecar", 
   assert.deepEqual(
     [
       ...buildSource.matchAll(
-        /"((?:node|shell|observation|session|terminal|voice|microphone|dictation|desktop)_[a-z_]+)"/gu,
+        /"((?:node|shell|page|observation|session|terminal|voice|microphone|dictation|folder|desktop)_[a-z_]+)"/gu,
       ),
     ].map((match) => match[1]),
     DESKTOP_COMMANDS,
@@ -415,7 +456,7 @@ void test("a new page or a closed window releases what the page before it held",
   assert.equal(entry.match(/renderer_gone\((?:webview|window)\)/gu)?.length, 2);
 });
 
-void test("starts only the configured maia-node, reads only service show and never installs a service", () => {
+void test("starts only the configured or installed maia-node, and sets up only through the Node's own commands", () => {
   const lifecycle = readTauriSource("src/node_lifecycle.rs");
   // Exclude subprocess fixtures behind Rust's test configuration.
   const testBoundary = lifecycle.indexOf(
@@ -433,10 +474,36 @@ void test("starts only the configured maia-node, reads only service show and nev
   // The capability check reads the service state and changes nothing (D-395).
   assert.match(
     production,
-    /\.args\(\["service", "show", "--profile", profile, "--json"\]\)/u,
+    /\["service", "show", "--profile", profile, "--json"\]\.map\(OsString::from\)/u,
   );
-  assert.doesNotMatch(production, /"install"|"remove"|"start"|"uninstall"/u);
+  assert.doesNotMatch(production, /"start"|"uninstall"/u);
   assert.doesNotMatch(lifecycle, /launchctl|LaunchAgent|systemctl/u);
+});
+
+/** The lines of `src/node_setup.rs` before its tests. */
+const setupProduction = () => {
+  const setup = readTauriSource("src/node_setup.rs");
+  return setup.slice(0, setup.indexOf("#[cfg(test)]\nmod tests {"));
+};
+
+void test("sets up the bundled Node through the Node's own commands, with --yes (owner, 3 Dec)", () => {
+  const lifecycle = readTauriSource("src/node_lifecycle.rs");
+  const steps = [
+    ...lifecycle.matchAll(/service_step\([^,]+, "([a-z]+)"/gu),
+  ].map((match) => match[1]);
+  assert.deepEqual([...new Set(steps)], ["install", "remove"]);
+  const setup = setupProduction();
+  assert.doesNotMatch(setup, /Command::new|std::fs::(?:write|rename|remove)/u);
+  assert.match(setup, /"release", "install", &bundle\.version, "--from"/u);
+  assert.match(
+    setup,
+    /"release",\s*"use",\s*&bundle\.version,\s*"--profile",\s*profile,\s*"--yes"/u,
+  );
+  assert.match(
+    setup,
+    /"service", step, "--profile", profile, "--yes", "--json"/u,
+  );
+  assert.doesNotMatch(setup, /launchctl|LaunchAgent|systemctl/u);
 });
 
 void test("only tests and development builds read the descriptor-path override", () => {
@@ -488,6 +555,22 @@ void test("only development builds read the Node-executable override", () => {
     .forEach(([, command]) => {
       assert.doesNotMatch(stringValue(command), /dev-node-executable/u);
     });
+});
+
+void test("Desktop compiles the sync timing probe only into a dev-sync-probe build", () => {
+  const library = readTauriSource("src/lib.rs");
+  assert.match(
+    library,
+    /#\[cfg\(all\(feature = "dev-sync-probe", target_os = "macos"\)\)\]\s*mod sync_probe;/u,
+  );
+  const cargo = readFileSync(resolve(tauriRoot, "Cargo.toml"), "utf8");
+  assert.match(cargo, /^dev-sync-probe = \[\]$/mu);
+  const scripts = objectValue(
+    readJsonObject(resolve(desktopRoot, "package.json")).scripts,
+  );
+  Object.values(scripts).forEach((command) => {
+    assert.doesNotMatch(stringValue(command), /dev-sync-probe/u);
+  });
 });
 
 void test("Desktop reads the voice credential from the login store only", () => {
@@ -580,7 +663,7 @@ const sdkShellCommands = () =>
 void test("the web renderer touches the shell through one adapter", () => {
   assert.deepEqual(
     tauriDependencies(dependenciesFor("apps/web/package.json")),
-    [["@tauri-apps/api", "2.11.1"]],
+    [["@tauri-apps/api", "2.13.0"]],
   );
   const importers = [
     ...typeScriptSources("apps/web/src"),
@@ -591,10 +674,10 @@ void test("the web renderer touches the shell through one adapter", () => {
   assert.deepEqual(importers, ["apps/web/src/host/shell-bridge.ts"]);
 });
 
-void test("Desktop registers every shell command the SDK declares for the page, but the two update commands", () => {
+void test("Desktop registers every shell command the SDK declares for the page", () => {
   const called = sdkShellCommands();
   assert.deepEqual(called, [
-    "desktop_ready",
+    "folder_pick",
     "node_cancel",
     "node_lifecycle_start",
     "node_lifecycle_status",
@@ -605,13 +688,30 @@ void test("Desktop registers every shell command the SDK declares for the page, 
     "session_attach",
     "session_detach",
     "shell_capabilities",
+    "shell_menu_bind",
+    "shell_pair",
+    "shell_ready",
+    "shell_unpair",
+    "shell_update_apply",
     "shell_update_status",
   ]);
-  // The updater slices (D-416) add these two; until then the SDK reads the
-  // host's refusal of an unlisted command as `invalid_request`.
+  // `shell_pair` belongs to a shell that reaches its Node by pairing (the
+  // phone); Desktop holds its Node's credential and reports no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["page_busy_set", "shell_update_status"],
+    ["shell_pair", "shell_unpair"],
+  );
+});
+
+void test("the Help menu opens one fixed docs address through a native helper", () => {
+  const helper = readTauriSource("native/macos_docs.m");
+  assert.deepEqual(
+    [...helper.matchAll(/@"([^"]*)"/gu)].map((match) => match[1]),
+    ["https://maia-os.vllnt.com/en/docs"],
+  );
+  assert.match(
+    readTauriSource("native/macos_docs.h"),
+    /void maia_macos_open_docs\(void\);/u,
   );
 });
 

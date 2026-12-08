@@ -14,6 +14,7 @@ decision record is [External brain and vendor executors](https://maia-os.vllnt.c
 | `connection.capacity.set`   | mutation | human-only  | yes     |
 | `connection.usage.show`     | read     | unsupported | no      |
 | `connection.login.start`    | mutation | human-only  | yes     |
+| `connection.login.complete` | mutation | human-only  | yes     |
 | `connection.gateway.create` | mutation | human-only  | yes     |
 | `connection.models.list`    | read     | unsupported | no      |
 | `connection.detect`         | read     | unsupported | no      |
@@ -33,6 +34,11 @@ operator without an Invocation attachment may call these operations.
   vendor login is reused.
 - Custody stays with the vendor CLI. The record never carries a token, and Node
   never reads the vendor credential file or Keychain entry.
+- `endpoint` (optional, system-default vendor accounts only) is
+  `{ credential: "cli-config", host }`: the CLI's own config names a custom
+  endpoint and a credential helper, and the CLI runs that helper itself. Maia
+  keeps the host alone, never the helper command, its output or a key
+  (`connection.create` takes it as `endpointHost`; `maia setup` sets it).
 - `maxConcurrentSessions` is `1..64` (Node defaults to 2). `connection.capacity.set`
   changes it at an exact revision; a lower cap does not stop running Sessions,
   it only refuses new admissions until enough of them end.
@@ -54,17 +60,42 @@ operator without an Invocation attachment may call these operations.
   root and returns what the operator must open or type (`authUrl`, or
   `userCode` plus `verificationUrl`) with a `loginId` and `expiresAt`. The
   vendor completes the login inside its root; Maia never sees the credential.
-  Today only `codex-cli` supports it. A Claude Code account signs in with
-  `claude auth login` run for its own config root, which keeps one Keychain
-  login per root; Maia never stores or reads a vendor credential.
+  The `flow` follows the executor: a `codex-cli` account takes `browser` or
+  `device-code`, a `claude-code` account `pasted-code` alone.
+- A `pasted-code` sign-in runs `claude auth login` for the account's own
+  config root and returns its `authUrl`. The vendor page shows a one-time
+  code after sign-in; `connection.login.complete` takes it as
+  `authorizationCode`, a name Node telemetry redacts, with the `loginId` and
+  the revision the start returned, hands it to the waiting CLI
+  once, and records the sign-in (revision plus one, event
+  `connection.login.completed`) only when the CLI then reports the account
+  signed in. A clean exit whose status the Node cannot read fails and
+  records nothing: the person checks the account. The code is 1 to 4096
+  characters without whitespace, single use, and useless without the
+  verifier inside that CLI process; no record, result, event, receipt, log
+  or request digest carries it. A code without its `#` part is refused
+  before it reaches the CLI, and the sign-in keeps waiting. A sign-in
+  accepts one code: until it expires, a retry for the same `loginId` gets
+  the first code's result, and a code for another connection or after the
+  expiry fails, so the person starts again. A newer start for the account
+  replaces a waiting one. `authUrl` is always an `https://` link. At a
+  terminal, `maia login claude` runs the same vendor sign-in directly.
+- A paired client with the operator role, such as the web app, may call
+  `connection.create`, `connection.login.start` and
+  `connection.login.complete`. None of them returns a secret: the device-code
+  sign-in returns only the code and the address the person opens, and the
+  pasted code goes in once and never comes back.
 
 ## Installed CLIs and setup
 
-- `connection.detect` takes an optional `upkeep` flag and returns both
-  executors, Claude Code first. Without the flag the result is the
-  `v1alpha1` shape older strict readers decode; `upkeep: true` adds each
-  installed executor's `upkeep` facts (approved build launches, newest
-  version, update policy, proposal). Each executor carries: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
+- `connection.detect` takes optional `upkeep` and `sessionCli` flags and
+  returns both executors, Claude Code first. Without the flags the result
+  is the `v1alpha1` shape older strict readers decode; `upkeep: true` adds
+  each installed executor's `upkeep` facts (approved build launches, newest
+  version, update policy, proposal), and `sessionCli: true` adds the `maia`
+  a Session runs: `missing`, or its absolute `path` with `ok`, `broken`
+  when `maia --version` fails, or `mismatched` with the Node's own
+  `nodeVersion` and, when it prints one, the `version` it prints. Each executor carries: `binary` (`found`, absolute `path`, `onNodePath`, a dotted
   `version`), `auth` (`vendor-login`, `custom-endpoint`, `none` or
   `unknown`), an optional `accountKind` the vendor's status reports (such as
   `claude.ai` or `chatgpt`, never an email), an `endpoint` (`host` and
@@ -118,10 +149,36 @@ operator without an Invocation attachment may call these operations.
   Connection can name no other variable. The Node stores only the name
   (`gateway.keyEnv`, in the record and the request digest), reads the variable
   at each launch and keeps no copy; `keyCustody` is `referenced`.
+- `connection.gateway.create` is consequential: Desktop sends it to its own
+  machine's Node alone, after its native sheet shows the name and base URL
+  and hides `apiKey`.
+- A paired operator may create a gateway by its key's variable at a loopback
+  base URL alone; see [Use an AI gateway account](https://maia-os.vllnt.com/en/docs/providers/gateway-account#add-the-account-from-the-web-app).
 - `connection.models.list` reads the gateway's `/v1/models` now, in OpenAI or
   Anthropic form, and returns at most 512 model ids (`truncated` and `omitted`
-  report what it left out). A model id matches
-  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`.
+  report what it left out). Each model may carry a `displayName` and, where
+  its source says so, the `efforts` it takes (each once, each a
+  short lowercase word) with the `defaultEffort` among them that it runs
+  when a Session names none; Codex's own list fills both, with only the
+  levels Maia passes to Codex. A model
+  without `efforts` has unknown model-specific restrictions. An empty list
+  means Maia offers no explicit level for that model. Run the Node and
+  clients on the same release line, since older decoders refuse these fields.
+  A model id matches
+  `^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,255}$`. The list leaves out a model the
+  provider behind the account refused: one whose last turn on the account,
+  by end time, failed with `model_rejected`. A source can list a model the
+  provider does not serve (Codex adds its built-in models to the
+  provider's). A turn on that model that completes later brings it back; a
+  turn that fails another way changes nothing. Since the list no longer
+  offers the model, that turn names it by hand: `--model <id>` on
+  `maia session create`, or **Other model…** in the web picker. Limits:
+  only Codex Sessions report `model_rejected`, so other accounts' lists
+  never shrink; Codex reports some setting refusals, such as a model that
+  does not take an effort level, only in text that Maia also reads as
+  `model_rejected`, which hides the whole model; a Session on the default
+  model (no `--model`) hides nothing; and a model the provider does not
+  serve shows until one turn on it is refused.
 - A Session on a gateway names `connectionId`, the `executor` kind and
   optionally a `model`; `session.executor.model` records it. A vendor account
   refuses a `model` or another executor kind.

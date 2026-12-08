@@ -62,6 +62,18 @@ const services = Effect.gen(function* () {
   return { jobs, profile: "dev-test", store };
 });
 
+/**
+ * Asks again while the host probe runs, as a client does: one request waits
+ * 4 s at most, and a probe that hashes a large executor binary takes longer.
+ */
+const previewed = (
+  context: Parameters<typeof executeRemoteNodeRequest>[0],
+  release: string,
+) =>
+  Effect.repeat(executeRemoteNodeRequest(context, preview(release)), {
+    until: (reply) => !("state" in reply && reply.state === "probing"),
+  });
+
 const codeOf = (
   effect: Effect.Effect<unknown, { readonly code: string }>,
 ): Effect.Effect<string> =>
@@ -104,10 +116,7 @@ describe("remote Node requests", () => {
         const context = yield* services;
         expect(
           yield* codeOf(
-            executeRemoteNodeRequest(
-              context,
-              preview(`${home.home}/missing.release.json`),
-            ),
+            previewed(context, `${home.home}/missing.release.json`),
           ),
         ).toBe("configuration_invalid");
         const listed = yield* executeRemoteNodeRequest(context, {
@@ -197,7 +206,14 @@ const listWithUpdater = (state?: string) =>
       prefix: "maia-updater-",
     });
     if (state !== undefined) {
-      const directory = join(updaterHome, ".local", "state", "maia");
+      const directory = join(
+        updaterHome,
+        ".local",
+        "state",
+        "maia",
+        "profiles",
+        "default",
+      );
       yield* fileSystem.makeDirectory(directory, { recursive: true });
       yield* fileSystem.writeFileString(
         join(directory, "update-state.json"),
@@ -209,7 +225,7 @@ const listWithUpdater = (state?: string) =>
     return yield* executeRemoteNodeRequest(
       {
         ...context,
-        updates: readHostListing.pipe(
+        updates: readHostListing("default").pipe(
           Effect.provide(platformLayer),
           Effect.provide(
             ConfigProvider.layer(

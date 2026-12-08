@@ -5,7 +5,8 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/protocol";
 import { Deferred, Effect } from "effect";
 
 import { createLocalNodeClient } from "../client/index.js";
-import { MaiaClientError } from "../request/index.js";
+import { classifyClientError, MaiaClientError } from "../request/index.js";
+import { statusResponse } from "../testing/node-status.js";
 
 import {
   createShellTransport,
@@ -21,13 +22,13 @@ type Call = {
 /** A stand-in for the host's `invoke`: records each call and answers it with `answer`. */
 const standIn = (answer: (call: Call) => Promise<unknown>) => {
   const calls: Call[] = [];
-  const invoke: ShellInvoke = <T>(
+  const invoke: ShellInvoke = (
     command: Call["command"],
     parameters: Call["parameters"],
   ) => {
     const call = { command, parameters };
     calls.push(call);
-    return answer(call) as Promise<T>;
+    return answer(call);
   };
   return { calls, invoke };
 };
@@ -62,6 +63,54 @@ const answered = response(ENVELOPE.messageId, {
   result: { accepted: true },
 });
 
+const legacyStatusError = {
+  kind: "response",
+  messageId: "response_shell",
+  payload: {
+    error: {
+      code: "frame_invalid",
+      message: "The Node API request does not match the protocol schema.",
+      retryable: false,
+    },
+    ok: false,
+  },
+  protocolVersion: MAIA_PROTOCOL_VERSION,
+};
+
+void test("detailed status falls back after older native bridges refuse the option", async (t) => {
+  await t.test("native frame rejection", async () => {
+    await verifyLegacyStatus(() => refusal("request_denied"));
+  });
+  await t.test("forwarded uncorrelated frame rejection", async () => {
+    await verifyLegacyStatus(() => Promise.resolve(legacyStatusError));
+  });
+});
+
+const verifyLegacyStatus = async (rejectDetailed: () => Promise<unknown>) => {
+  let requests = 0;
+  const legacy = statusResponse(ENVELOPE.messageId);
+  const { calls, invoke } = standIn(() =>
+    requests++ === 0 ? rejectDetailed() : Promise.resolve(legacy),
+  );
+  const client = createLocalNodeClient(
+    createShellTransport(invoke, { newId: numbered() }),
+  );
+  assert.deepEqual(
+    await client.status({ hostHealth: true, messageId: ENVELOPE.messageId }),
+    legacy.payload.result,
+  );
+  assert.deepEqual(
+    calls.map(({ parameters }) => parameters.envelope),
+    [
+      {
+        ...ENVELOPE,
+        payload: { method: "node.status", parameters: { hostHealth: true } },
+      },
+      ENVELOPE,
+    ],
+  );
+};
+
 /** The error a request rejected with. */
 const failure = async (request: Promise<unknown>): Promise<MaiaClientError> => {
   const error: unknown = await request.then(
@@ -71,6 +120,20 @@ const failure = async (request: Promise<unknown>): Promise<MaiaClientError> => {
   assert.ok(error instanceof MaiaClientError, String(error));
   return error;
 };
+
+void test("detailed status never falls back after a mismatched response", async () => {
+  const { calls, invoke } = standIn(() =>
+    Promise.resolve(statusResponse("request_unrelated", true)),
+  );
+  const client = createLocalNodeClient(
+    createShellTransport(invoke, { newId: numbered() }),
+  );
+  const error = await failure(
+    client.status({ hostHealth: true, messageId: ENVELOPE.messageId }),
+  );
+  assert.equal(error.code, "outcome_unknown");
+  assert.equal(calls.length, 1);
+});
 
 void test("a request goes to node_request with the shell's deadline, the host's ID and no target, and its answer comes back", async () => {
   const { calls, invoke } = standIn(() => Promise.resolve(answered));
@@ -229,6 +292,47 @@ REFUSALS.forEach(([reason, code, message]) => {
     assert.equal(error.code, code);
     assert.equal(error.message, message);
     assert.equal(error.cause, native);
+  });
+});
+
+/** What a mutation the shell stopped before dispatch classifies as (D-449 for the remote Node reasons). */
+const MUTATION_STOPPED = [
+  ["cancelled_before_dispatch", "cancelled"],
+  ["deadline_before_dispatch", "offline"],
+  ["credential_invalid", "denied"],
+  ["node_connecting", "offline"],
+  ["node_unreachable", "offline"],
+] as const;
+
+MUTATION_STOPPED.forEach(([reason, kind]) => {
+  void test(`a mutation the shell refuses with ${reason} is ${kind}, never an unknown outcome`, async () => {
+    const { invoke } = standIn(() => refusal(reason));
+    const error = await failure(
+      createLocalNodeClient(
+        createShellTransport(invoke, { newId: numbered() }),
+      ).respondToInteraction(
+        {
+          answer: { kind: "text", value: "Target main." },
+          commandId: "command_answer",
+          expectedRevision: "1",
+          interactionId: "interaction_01",
+        },
+        { messageId: "request_shell_mutation" },
+      ),
+    );
+    assert.deepEqual(
+      classifyClientError(error, {
+        mutation: true,
+        operationId: "interaction.respond",
+      }),
+      {
+        _tag: "MaiaError",
+        code: reason,
+        kind,
+        operationId: "interaction.respond",
+        retryable: kind !== "denied",
+      },
+    );
   });
 });
 

@@ -84,6 +84,89 @@ void test("collect writes a report that check and gate accept, from a file or st
   assert.equal(piped.stdout.trim(), collected.output);
 });
 
+/**
+ * A `git log -z --format=%B` file of four squash commits, `lines` being the
+ * Loop-Time lines of the first, third and fourth.
+ * @param {string} name @param {ReadonlyArray<string>} lines
+ */
+const loopLog = (name, lines) => {
+  const path = join(directory, `${name}.log`);
+  writeFileSync(
+    path,
+    [
+      `feat: a (#1)\n\nBody.\n\n${lines[0] ?? "Signed-off: none"}\n`,
+      "fix: b (#2)\n\nNo gate time.\n",
+      `docs: c (#3)\n\nGrowth-Accepted: +1: a line\n${lines[1] ?? ""}\n`,
+      `chore: d (#4)\n\n${lines[2] ?? "Body."}\n`,
+    ].join("\0"),
+  );
+  return path;
+};
+
+/** @param {ReadonlyArray<string>} options */
+const collectWith = (options) =>
+  run(["collect", "--runs", runsFile, ...collectArguments, ...options]);
+
+void test("collect takes the local loop time from the median of the change sets' Loop-Time lines", () => {
+  const recorded = loopLog("three", [
+    "Loop-Time: 192 s",
+    "Loop-Time: 181 s",
+    "Loop-Time: 116 s",
+  ]);
+  const collected = collectWith([
+    "--change-set=main a1..b2",
+    "--loop-times",
+    recorded,
+  ]);
+  assert.equal(collected.exitCode, 0, collected.output);
+  const path = join(directory, "loop-times.json");
+  writeFileSync(path, collected.output);
+  const { localLoop } = readReport(path).metrics;
+  assert.ok(localLoop && "values" in localLoop);
+  assert.deepEqual(localLoop.values, { median: 181 });
+  assert.equal(localLoop.command, "pnpm check:changed");
+  assert.match(
+    localLoop.window,
+    /^main a1\.\.b2: the Loop-Time lines of 3 change sets; gate runs in seconds: 192, 181, 116$/u,
+  );
+});
+
+void test("a phase exit whose change sets recorded no Loop-Time is refused naming the fix", () => {
+  const none = collectWith([
+    "--phase-exit",
+    "--loop-times",
+    loopLog("none", []),
+  ]);
+  assert.equal(none.exitCode, 0, none.output);
+  const path = join(directory, "no-loop-time.json");
+  writeFileSync(path, none.output);
+  const refused = run(["gate", path, "--against", baseline]);
+  assert.equal(refused.exitCode, 1);
+  assert.match(
+    refused.output,
+    /- localLoop\.median is unmeasured in a phase-exit report: collect the report with --loop-times from git log/u,
+  );
+});
+
+void test("collect refuses a Loop-Time line that is not whole seconds, and both loop time options", () => {
+  const malformed = collectWith([
+    "--loop-times",
+    loopLog("malformed", ["Loop-Time: 3 minutes"]),
+  ]);
+  assert.equal(malformed.exitCode, 1);
+  assert.match(malformed.output, /^Loop-Time: 3 minutes is not whole seconds/u);
+  const both = collectWith([
+    "--gate-seconds=181",
+    "--loop-times",
+    loopLog("both", ["Loop-Time: 181 s"]),
+  ]);
+  assert.equal(both.exitCode, 1);
+  assert.match(
+    both.output,
+    /^Give --gate-seconds or --loop-times, not both\./u,
+  );
+});
+
 void test("the command exits 1 and names the metric when a report regressed", () => {
   const report = readReport(baseline);
   const slower = {
@@ -301,7 +384,7 @@ void test("metric 1's window says what the number is, each timed step, the load,
     /^Build start to packed canary installed on the test Nodes, each with a live Session, on one host; no merge, CI or registry time is in it; /u,
     /canary 0\.0\.0-canary\.2 built from 2026-11-18T11:55:00\.000Z in 99\.9 s/u,
     /1-minute load 1\.5 before and 2\.5 after/u,
-    /left out: .*Build the web app/u,
+    /left out: .*Pack the web app into a release file/u,
     /12\.3 s for the updater run/u,
     /the 0 s the suite took to build the process host are not in the number/u,
     /both builds hold the same code/u,

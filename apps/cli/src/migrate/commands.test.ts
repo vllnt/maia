@@ -1,538 +1,79 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { after, before } from "node:test";
+import test from "node:test";
 
 import * as Effect from "effect/Effect";
 
-import { type CliIo, makeCli } from "../index.js";
 import type { CliNodeConnector } from "../local-node/index.js";
-import { commandIdOf } from "../routine/portable/index.js";
 import { MIGRATION } from "../testing/migration-file.js";
 import { NODE_STATUS } from "../testing/node-status.js";
+
 import {
-  type ScriptedAnswer,
-  scriptedConnection,
-  scriptedConnector,
-  scriptedDependencies,
-  scriptedTransport,
-} from "../testing/scripted-node.js";
-
-const at = "2026-10-01T00:00:00.000Z";
-const actorId = "actor_local_user";
-const PROJECT_ID = "project_01";
-const AGENT_ID = `agent_${"a".repeat(32)}`;
-const ROUTINE_ID = `routine_${"b".repeat(32)}`;
-const SESSION_ID = "session_01";
-const [REVIEWER] = MIGRATION.agents;
-const [DIGEST] = MIGRATION.routines;
-const [SESSION] = MIGRATION.sessions;
-const [BUILD] = MIGRATION.hosts;
-
-/** The operations a plan may call: every one is a read in the protocol registry. */
-const READS = [
-  "agents.list",
-  "discovery.sessions.list",
-  "node.remote.list",
-  "project.list",
-  "receipt.get",
-  "routine.list",
-];
-
-/** The command ID an apply of one item of the synthetic file uses. */
-const commandOf = (kind: string, sourceId: string): string =>
-  commandIdOf({
-    class: kind,
-    origin: MIGRATION.origin,
-    schema: "maia.migration/v1",
-    sourceId,
-  });
-
-const ORCHARD_COMMAND = commandOf("projects", "project-orchard");
-
-const project = (id: string, name: string) => ({
-  createdAt: at,
-  id,
-  name,
-  revision: "1",
-  schemaVersion: 1,
-  updatedAt: at,
-});
-
-const agent = (
-  instruction: string,
-  {
-    harness = REVIEWER.executor,
-    state = "active",
-  }: Partial<Record<"harness" | "state", string>> = {},
-) => ({
-  contentDigest: `sha256:${"c".repeat(64)}`,
-  createdAt: at,
-  id: AGENT_ID,
-  projectId: PROJECT_ID,
-  revision: state === "active" ? "1" : "2",
-  schemaVersion: "maia.agent/v1",
-  spec: {
-    accountableActorId: actorId,
-    harness,
-    instruction,
-    name: REVIEWER.name,
-    placement: "local",
-  },
-  state,
-  updatedAt: at,
-});
-
-type Definition = {
-  readonly name: string;
-  readonly schedule: object;
-  readonly template: object;
-};
-
-/** A routine the Node holds; a time-scheduled one carries its next fire while active. */
-const liveRoutine = (
-  { name, schedule, template }: Definition,
-  { id = ROUTINE_ID, state = "active" } = {},
-) => ({
-  confirmedBy: actorId,
-  createdAt: at,
-  id,
-  name,
-  ...(state === "active" && !("event" in schedule)
-    ? { nextFireAt: "2026-10-02T05:30:00.000Z" }
-    : {}),
-  revision: "1",
-  schedule,
-  schemaVersion: "maia.routine/v1",
-  state,
-  template,
-  updatedAt: at,
-});
-
-const routine = (prompt: string) =>
-  liveRoutine({
-    name: DIGEST.name,
-    schedule: DIGEST.schedule,
-    template: { agentId: AGENT_ID, projectId: PROJECT_ID, prompt },
-  });
-
-const NATIVE_ID: string = SESSION.transcript.nativeId;
-
-/** A native session the Node lists and no Maia Session holds. */
-const native = {
-  cwd: "/srv/orchard",
-  executor: SESSION.transcript.executor,
-  lastActivityAt: at,
-  liveness: "ended",
-  livenessEvidence: "no-pid-record",
-  nativeId: NATIVE_ID,
-  observed: "not-running",
-  orphaned: false,
-  sources: ["codex"],
-};
-
-const adoption = { ...native, adoptedSessionId: SESSION_ID };
-
-const remoteNode = (name: string, host: string = BUILD.reach.address) => ({
-  createdAt: at,
-  executors: [],
-  host,
-  launcherPath: "/home/u/.maia/profiles/default/bridge",
-  maiaVersion: "0.1.0-nightly.20261023.1",
-  name,
-  profile: "default",
-  releaseId: "0.1.0-nightly.20261023.1-abcdefabcdef",
-  revision: "1",
-  root: "/home/u/.maia",
-  schemaVersion: "maia.remote-node/v1",
-  state: "ready",
-  unitName: "maia-node-default.service",
-  updatedAt: at,
-});
-
-/** What a scripted Node holds; `applied` maps a command ID to what its receipt made. */
-type Held = {
-  readonly agents?: readonly ReturnType<typeof agent>[];
-  readonly applied?: Readonly<Record<string, string>>;
-  /** The running instance of the Node; another one after a restart. */
-  readonly instanceId?: string;
-  readonly natives?: readonly Partial<typeof adoption>[];
-  readonly nodes?: readonly ReturnType<typeof remoteNode>[];
-  readonly projects?: readonly ReturnType<typeof project>[];
-  readonly refuses?: string;
-  readonly routines?: readonly ReturnType<typeof liveRoutine>[];
-  /** The session listing names a source that failed. */
-  readonly sourceFailed?: boolean;
-  /** The session listing names a source that left sessions out. */
-  readonly truncated?: boolean;
-};
-
-/** A Node that holds every item of the synthetic file a plan can meet: the Project by the receipt of an earlier apply. */
-const FULL: Held = {
-  agents: [agent(REVIEWER.instructions)],
-  applied: { [ORCHARD_COMMAND]: PROJECT_ID },
-  natives: [adoption],
-  nodes: [remoteNode(BUILD.name)],
-  projects: [project(PROJECT_ID, "Orchard")],
-  routines: [routine(DIGEST.prompt)],
-};
-
-const field = (value: unknown, name: string): unknown =>
-  typeof value === "object" && value !== null
-    ? Reflect.get(value, name)
-    : undefined;
-
-const keysOf = (value: unknown): readonly string[] =>
-  typeof value === "object" && value !== null
-    ? Object.keys(value).toSorted()
-    : [];
-
-const refusal = (code: string): ScriptedAnswer => ({
-  error: { code, message: "The Node refused.", retryable: false },
-  ok: false,
-});
-
-const receiptOf = (commandId: string, id: string) => ({
-  method: "receipt.get",
-  receipt: {
-    actorId,
-    aggregateRevision: "1",
-    commandId,
-    createdAt: at,
-    eventCursor: "4",
-    method: "project.register",
-    receiptId: "receipt_01",
-    schemaVersion: 1,
-    state: "succeeded",
-    target: { id, type: "project" },
-    updatedAt: at,
-  },
-  result: {},
-});
-
-/** The Node's native sessions one per page, so a listing of two takes two reads. */
-const discovered = (
-  { natives = [], sourceFailed = false, truncated = false }: Held,
-  parameters: unknown,
-) => {
-  const start = Number(field(parameters, "cursor") ?? 0);
-  const items = natives.slice(start, start + 1);
-  return {
-    groups: [],
-    groupsTruncated: false,
-    includesContentFields: false,
-    items,
-    method: "discovery.sessions.list",
-    ...(start + 1 < natives.length ? { nextCursor: String(start + 1) } : {}),
-    since: at,
-    sourceErrors: sourceFailed
-      ? [
-          {
-            code: "source_unavailable",
-            message: "The store did not answer.",
-            source: "claude",
-          },
-        ]
-      : [],
-    sources: ["claude", "codex"],
-    summary: {
-      bySource: { claude: 0, codex: items.length },
-      excluded: { maiaOwned: 0, outsideRoots: 0, subagent: 0 },
-      orphaned: 0,
-      total: items.length,
-    },
-    ...(truncated ? { truncatedSources: ["codex"] } : {}),
-  };
-};
-
-/** The Node's Projects one per page, so a list of two takes two reads. */
-const projectPage = ({ projects = [] }: Held, parameters: unknown) => {
-  const start = Number(field(parameters, "afterCursor"));
-  return {
-    items: projects.slice(start, start + 1),
-    method: "project.list",
-    ...(start + 1 < projects.length ? { nextCursor: String(start + 1) } : {}),
-  };
-};
-
-/** The result of each read a plan sends, from what the Node holds. */
-const resultsOf = (held: Held, parameters: unknown) =>
-  new Map<string, object>([
-    ["agents.list", { items: held.agents ?? [], method: "agents.list" }],
-    ["discovery.sessions.list", discovered(held, parameters)],
-    [
-      "node.remote.list",
-      { method: "node.remote.list", nodes: held.nodes ?? [] },
-    ],
-    ["project.list", projectPage(held, parameters)],
-    [
-      "routine.list",
-      {
-        items: (held.routines ?? []).filter(
-          ({ state }) => state === field(parameters, "state"),
-        ),
-        method: "routine.list",
-      },
-    ],
-  ]);
-
-/** A Node that answers the reads of a plan and refuses everything else. */
-const nodeHolding =
-  (held: Held) =>
-  (payload: unknown): ScriptedAnswer => {
-    const method = String(field(payload, "method"));
-    const parameters = field(payload, "parameters");
-    if (method === held.refuses) return refusal("node_unavailable");
-    if (method === "receipt.get") {
-      const commandId = String(field(parameters, "commandId"));
-      const id = held.applied?.[commandId];
-      return id === undefined
-        ? refusal("resource_not_found")
-        : { ok: true, result: receiptOf(commandId, id) };
-    }
-    const result = resultsOf(held, parameters).get(method);
-    return result === undefined
-      ? refusal("permission_denied")
-      : { ok: true, result };
-  };
-
-/** Every test file lives under one root that this file removes when it ends. */
-let root = "";
-
-before(async () => {
-  root = await mkdtemp(join(tmpdir(), "maia-migrate-plan-"));
-});
-
-after(async () => {
-  await rm(root, { force: true, recursive: true });
-});
-
-/** A migration file holding the document; a string goes in unchanged. */
-const fileOf = async (document: unknown): Promise<string> => {
-  const path = join(await mkdtemp(join(root, "case-")), "migration.json");
-  await writeFile(
-    path,
-    typeof document === "string" ? document : JSON.stringify(document),
-  );
-  return path;
-};
-
-type Options = {
-  /** How the command reaches its Node, in place of the scripted Node. */
-  readonly connector?: CliNodeConnector;
-  readonly flags?: readonly string[];
-  readonly held?: Held;
-  /** A person sits at the terminal and standard input holds text. */
-  readonly person?: boolean;
-  readonly text?: boolean;
-};
-
-type Run = {
-  readonly asked: readonly string[];
-  readonly code: number;
-  readonly methods: readonly string[];
-  readonly read: readonly string[];
-  readonly requests: readonly unknown[];
-  readonly stderr: string;
-  readonly stdout: string;
-};
-
-const say = (sink: string[]) => (line: string) => {
-  sink.push(line);
-};
-
-/** One `migrate plan` over a scripted Node; without `person`, no terminal and closed standard input. */
-const runPlan = async (
-  argv: readonly string[],
-  { connector, held = {}, person = false, text = false }: Options = {},
-): Promise<Run> => {
-  const asked: string[] = [];
-  const read: string[] = [];
-  const stderr: string[] = [];
-  const stdout: string[] = [];
-  const requests: unknown[] = [];
-  const io: CliIo = {
-    ...(person
-      ? {
-          interactive: true,
-          prompt: (question: string) =>
-            Effect.sync(() => {
-              asked.push(question);
-              return "yes";
-            }),
-          stdin: () =>
-            Effect.sync(() => {
-              read.push("stdin");
-              return "{}";
-            }),
-        }
-      : {}),
-    stderr: say(stderr),
-    stdout: say(stdout),
-  };
-  const local = scriptedDependencies(
-    connector ??
-      scriptedConnector(
-        scriptedConnection(scriptedTransport(nodeHolding(held), requests), {
-          ...NODE_STATUS,
-          instanceId: held.instanceId ?? NODE_STATUS.instanceId,
-        }),
-      ),
-  );
-  const cli = makeCli((profile) => local(profile));
-  const code = await Effect.runPromise(
-    cli([...(text ? [] : ["--json"]), "migrate", "plan", ...argv], "0.0.0", io),
-  );
-  return {
-    asked,
-    code,
-    methods: requests.map((payload) => String(field(payload, "method"))),
-    read,
-    requests,
-    stderr: stderr.join(""),
-    stdout: stdout.join(""),
-  };
-};
-
-const plan = async (document: unknown, options: Options = {}): Promise<Run> =>
-  runPlan(
-    ["--from", await fileOf(document), ...(options.flags ?? [])],
-    options,
-  );
-
-const HASH = /^sha256:[0-9a-f]{64}$/u;
-const COMMAND_ID = /^command_[0-9a-f]{32}$/u;
-const HASHES = new Set(["contentHash", "digest", "fileHash"]);
-
-/** The plan a run printed, as the command wrote it. */
-const written = (run: Run): unknown => {
-  const line: unknown = JSON.parse(run.stdout);
-  assert.equal(field(line, "ok"), true);
-  return field(field(line, "result"), "result");
-};
-
-/**
- * The printed plan with each hash and command ID of the right shape replaced
- * by its field's name, to compare a plan's shape; the tests of the hashes
- * read `written`.
- */
-const printed = (run: Run): unknown => {
-  const line: unknown = JSON.parse(
-    run.stdout,
-    (key: string, value: unknown): unknown => {
-      if (typeof value !== "string") return value;
-      if (key === "commandId" && COMMAND_ID.test(value)) return "<commandId>";
-      return HASHES.has(key) && HASH.test(value) ? `<${key}>` : value;
-    },
-  );
-  assert.equal(field(line, "ok"), true);
-  return field(line, "result");
-};
-
-type Decided = Readonly<Record<string, string>> & { readonly action: string };
-
-const item = (sourceId: string, decision: Decided): Decided => ({
-  ...decision,
-  commandId: "<commandId>",
-  contentHash: "<contentHash>",
-  sourceId,
-});
-
-/** A class as the plan prints it: its items and the count of each action. */
-const counted = (items: readonly Decided[], extra: object = {}) => {
-  const [create, exists, skip] = ["create", "exists", "skip"].map(
-    (kind) => items.filter(({ action }) => action === kind).length,
-  );
-  return { count: items.length, create, exists, items, skip, ...extra };
-};
-
-const CREATE = { action: "create" };
-const held = (id: string, matchedBy: string) => ({
-  action: "exists",
-  id,
-  matchedBy,
-});
-const skipped = (reason: string) => ({ action: "skip", reason });
-
-const LANTERN = item(
-  "project-lantern",
-  skipped(
-    "A Project registers from a folder on the Node's machine: give 'path'.",
-  ),
-);
-const SESSION_FILE = item(
-  "session-42",
-  skipped("No importer reads a transcript file yet."),
-);
-const DEPENDENCY = skipped("The plan skips an item it refers to.");
-const GONE = skipped(
-  "An earlier import made this item and the Node no longer lists it.",
-);
-const UNLISTED = skipped(
-  "The Node does not list this native session among those of the last 365 days.",
-);
-const INCOMPLETE = skipped(
-  "The Node did not list every native session, so the plan cannot place this one: plan again.",
-);
-const SAME_NAME = skipped(
-  "A Project of this name exists; the plan cannot tell whether it is the same repository.",
-);
-
-const MEMORY_REASON = "Maia has no Agent memory store yet.";
-const SKILLS_REASON =
-  "A Node takes its skills as one set pinned by digest; no operation adds one referenced skill yet.";
-
-/** The two classes no operation imports yet: their items and the reason, with no roadmap row. */
-const NOT_IMPORTABLE = {
-  memory: counted(
-    [
-      {
-        action: "skip",
-        contentHash: "<contentHash>",
-        reason: MEMORY_REASON,
-        sourceId: "agent-reviewer/note-1",
-      },
-    ],
-    { notImportable: { reason: MEMORY_REASON } },
-  ),
-  skills: counted(
-    [
-      {
-        action: "skip",
-        contentHash: "<contentHash>",
-        reason: SKILLS_REASON,
-        sourceId: "skill-release-notes",
-      },
-    ],
-    { notImportable: { reason: SKILLS_REASON } },
-  ),
-};
-
-/** One class of a printed plan. */
-const classOf = (run: Run, name: string): unknown =>
-  field(field(field(printed(run), "result"), "classes"), name);
-
-const LOCAL = {
-  instanceId: NODE_STATUS.instanceId,
-  name: "local",
-  profile: NODE_STATUS.profile,
-};
-
-const planOf = (classes: object, node: object = LOCAL) => ({
-  command: "migrate.plan",
-  result: {
-    classes: { ...NOT_IMPORTABLE, ...classes },
-    digest: "<digest>",
-    fileHash: "<fileHash>",
-    node,
-    schema: "maia.migration/v1",
-  },
-});
+  ACCOUNTABLE,
+  adoption,
+  agent,
+  AGENT_ID,
+  APPLY_OUTCOMES,
+  BUILD,
+  type Changing,
+  changing,
+  classOf,
+  commandOf,
+  counted,
+  CREATE,
+  DEPENDENCY,
+  DIGEST,
+  EMPTY,
+  field,
+  fileOf,
+  FULL,
+  GONE,
+  HASH,
+  type Held,
+  held,
+  INCOMPLETE,
+  item,
+  keysOf,
+  LANTERN,
+  liveRoutine,
+  MANAGED,
+  MEMORY_REASON,
+  migrate,
+  native,
+  NEW_AGENT,
+  NEW_ROUTINE,
+  ORCHARD_COMMAND,
+  outcomes,
+  plan,
+  planOf,
+  printed,
+  project,
+  PROJECT_ID,
+  READS,
+  remoteNode,
+  reported,
+  REVIEWER,
+  root,
+  routine,
+  ROUTINE_ID,
+  type Run,
+  runPlan,
+  SAME_NAME,
+  SESSION_FILE,
+  SESSION_ID,
+  SKILLS_REASON,
+  skipped,
+  text,
+  undone,
+  UNLISTED,
+  unmatchedSkip,
+  writesOf,
+  written,
+} from "./testing/node.js";
 
 void test("plans the synthetic set-up on a Node that holds nothing: counts, hashes, the Node and one digest", async () => {
-  const run = await plan(MIGRATION);
+  const run = await plan(MIGRATION, { flags: ACCOUNTABLE });
   assert.equal(run.code, 0);
   assert.equal(run.stderr, "");
   assert.equal(run.stdout.trimEnd().split("\n").length, 1);
@@ -634,7 +175,7 @@ void test("skips a Project of the same name, and binds nothing to it", async () 
   );
 });
 
-void test("meets an item an earlier apply made by its source id, whatever its name is now", async () => {
+void test("meets an item an earlier apply made by its source id, whatever its name is now, and marks the drift", async () => {
   const run = await plan(MIGRATION, {
     held: {
       applied: { [ORCHARD_COMMAND]: "project_07" },
@@ -648,7 +189,10 @@ void test("meets an item an earlier apply made by its source id, whatever its na
   assert.deepEqual(
     classOf(run, "projects"),
     counted([
-      item("project-orchard", held("project_07", "source-id")),
+      item("project-orchard", {
+        ...held("project_07", "source-id"),
+        drift: true,
+      }),
       LANTERN,
     ]),
   );
@@ -706,6 +250,7 @@ const APPLIED: Held = {
 };
 
 const CLASSES = ["agents", "routines", "sessions", "hosts"];
+
 const SOURCE_IDS = [
   "agent-reviewer",
   "routine-digest",
@@ -760,7 +305,10 @@ void test("a receipt counts while the Node lists its record: a disabled Agent, a
 });
 
 void test("skips a routine of an agent still to create when a live routine has its name", async () => {
-  const run = await plan(MIGRATION, { held: { ...FULL, agents: [] } });
+  const run = await plan(MIGRATION, {
+    flags: ACCOUNTABLE,
+    held: { ...FULL, agents: [] },
+  });
   assert.deepEqual(
     classOf(run, "agents"),
     counted([item("agent-reviewer", CREATE)]),
@@ -770,7 +318,7 @@ void test("skips a routine of an agent still to create when a live routine has i
     counted([
       item(
         "routine-digest",
-        skipped(
+        unmatchedSkip(
           "A live routine has this name, and its Agent is still to create.",
         ),
       ),
@@ -813,8 +361,8 @@ void test("skips an agent whose namesake is disabled or runs on another executor
       counted([
         item(
           "agent-reviewer",
-          skipped(
-            "An Agent of this name is disabled, or holds another instruction or executor.",
+          unmatchedSkip(
+            "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
           ),
         ),
       ]),
@@ -844,7 +392,7 @@ void test("skips a host over another transport, and one registered at another ad
       counted([
         item(
           "host-build",
-          skipped(
+          unmatchedSkip(
             "A remote Node of this name is registered at another address.",
           ),
         ),
@@ -873,7 +421,7 @@ void test("a host counts while the registry lists it as ready, by its name or by
       counted([
         item(
           "host-build",
-          skipped(
+          unmatchedSkip(
             "The registry holds a remote Node of this name that is not ready.",
           ),
         ),
@@ -911,8 +459,8 @@ void test("skips an agent of the same name and another instruction, and a routin
     counted([
       item(
         "agent-reviewer",
-        skipped(
-          "An Agent of this name is disabled, or holds another instruction or executor.",
+        unmatchedSkip(
+          "An Agent of this name is disabled, or holds another instruction, executor, effort, model, home Session or goal.",
         ),
       ),
     ]),
@@ -929,7 +477,9 @@ void test("skips an agent of the same name and another instruction, and a routin
       ),
       item(
         "routine-nobody",
-        skipped("A routine names who runs it: give 'agent' or 'executor'."),
+        skipped(
+          "A routine names who runs it: give 'agent', 'executor' or 'session'.",
+        ),
       ),
     ]),
   );
@@ -1012,16 +562,17 @@ void test("plans an interval, a one-time and an event routine, run by an executo
   assert.deepEqual(
     classOf(same, "routines"),
     counted(
-      sourceIds.map((sourceId, index) =>
-        item(sourceId, held(`routine_${String(index).repeat(32)}`, "name")),
-      ),
+      sourceIds.map((sourceId, index) => {
+        const found = held(`routine_${String(index).repeat(32)}`, "name");
+        return item(sourceId, index === 2 ? { ...found, paused: true } : found);
+      }),
     ),
   );
   assert.deepEqual(
     field(field(classOf(other, "routines"), "items"), "0"),
     item(
       "routine-interval",
-      skipped(
+      unmatchedSkip(
         "A live routine has this name and another definition: disable it, then import again.",
       ),
     ),
@@ -1051,11 +602,14 @@ void test("skips hosts under '--node': a host registers on this machine's Node",
   );
 });
 
+/** The reads of a plan whose agents name no model: it reads no Connection. */
+const UNMODELLED = READS.filter((method) => !method.startsWith("connection."));
+
 void test("sends the Node reads and nothing else, whatever it holds", async () => {
   const runs = await Promise.all([
     plan(MIGRATION),
-    plan(MIGRATION, { held: FULL }),
-    plan(MIGRATION, { flags: ["--node", BUILD.name], held: FULL }),
+    plan(MANAGED, { held: FULL }),
+    plan(MANAGED, { flags: ["--node", BUILD.name], held: FULL }),
     plan({ origin: MIGRATION.origin, schema: "maia.migration/v1" }),
   ]);
   assert.deepEqual(
@@ -1067,12 +621,13 @@ void test("sends the Node reads and nothing else, whatever it holds", async () =
     [
       [
         "discovery.sessions.list",
+        "migration.plan.check",
         "node.remote.list",
         "project.list",
         "receipt.get",
       ],
-      READS,
-      READS.filter((method) => method !== "node.remote.list"),
+      UNMODELLED,
+      UNMODELLED.filter((method) => method !== "node.remote.list"),
       [],
     ],
   );
@@ -1216,13 +771,13 @@ void test("prints a plan for a person: a line per class and item, then the diges
       .filter((line) => !line.startsWith("\t"))
       .map((line) => line.split("\t")),
     [
-      ["projects", "2", "create 0, exists 1, skip 1"],
-      ["agents", "1", "create 0, exists 1, skip 0"],
+      ["projects", "2", "create 0, refuse 0, exists 1, skip 1"],
+      ["sessions", "2", "create 0, refuse 0, exists 1, skip 1"],
+      ["agents", "1", "create 0, refuse 0, exists 1, skip 0"],
       ["memory", "1", `not importable yet: ${MEMORY_REASON}`],
-      ["routines", "1", "create 0, exists 1, skip 0"],
+      ["routines", "1", "create 0, refuse 0, exists 1, skip 0"],
       ["skills", "1", `not importable yet: ${SKILLS_REASON}`],
-      ["sessions", "2", "create 0, exists 1, skip 1"],
-      ["hosts", "1", "create 0, exists 1, skip 0"],
+      ["hosts", "1", "create 0, refuse 0, exists 1, skip 0"],
       [
         "digest",
         String(digestOf(await plan(MIGRATION, { held: FULL }))),
@@ -1357,6 +912,398 @@ void test("a file with nothing to read still ends with the Node's own answer to 
     [
       [77, "", "authentication_failed"],
       [69, "", "node_unavailable"],
+    ],
+  );
+});
+
+void test("applies each item through its class's own preview and confirmation, with its receipt", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stdout);
+  assert.deepEqual(outcomes(run), APPLY_OUTCOMES);
+  assert.deepEqual(writesOf(run), [
+    "project.register",
+    "session.adopt.preview",
+    "session.adopt.confirm",
+    "agents.change.preview",
+    "agents.change.confirm",
+    "routine.create.preview",
+    "routine.create.confirm",
+    "node.remote.register.preview",
+    "node.remote.register.confirm",
+  ]);
+  const items = field(written(run), "items");
+  assert.ok(Array.isArray(items));
+  const applied = items.filter(
+    (item: unknown) => field(item, "outcome") === "applied",
+  );
+  assert.deepEqual(
+    applied.map((item: unknown) => [
+      field(item, "commandId"),
+      field(item, "receiptId"),
+    ]),
+    [
+      [ORCHARD_COMMAND, "receipt_project_02"],
+      [commandOf("sessions", "session-41"), `receipt_${SESSION_ID}`],
+      [commandOf("agents", "agent-reviewer"), `receipt_${NEW_AGENT}`],
+      [commandOf("routines", "routine-digest"), `receipt_${NEW_ROUTINE}`],
+      [commandOf("hosts", "host-build"), "receipt_build-1"],
+    ],
+  );
+  assert.equal(field(written(run), "applied"), 5);
+});
+
+void test("a second apply creates nothing and reports each item as there", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const again = await migrate(["apply", path], box, [["--yes"]]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(writesOf(again), []);
+  assert.deepEqual(
+    outcomes(again),
+    APPLY_OUTCOMES.map((line) => line.replace(/applied$/u, "exists")),
+  );
+  assert.equal(field(written(again), "applied"), 0);
+});
+
+void test("applies by the digest of a reviewed plan, and refuses a stale one before any write", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const reviewed = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  const digest = text(written(reviewed), "digest");
+  const changed = await fileOf({
+    ...MIGRATION,
+    routines: [{ ...DIGEST, prompt: "Summarise last week instead." }],
+  });
+  const stale = await migrate(["apply", changed], box, [
+    ["--digest", digest, ...ACCOUNTABLE],
+  ]);
+  assert.equal(stale.code, 70);
+  assert.match(stale.stderr, /revision_conflict/u);
+  assert.equal(stale.stdout, "");
+  assert.deepEqual(writesOf(stale), []);
+  const moved = await migrate(
+    ["apply", path],
+    {
+      held: { ...EMPTY, projects: [project("project_09", "Orchard")] },
+    },
+    [["--digest", digest, ...ACCOUNTABLE]],
+  );
+  assert.equal(moved.code, 70);
+  assert.deepEqual(writesOf(moved), []);
+  const applied = await migrate(["apply", path], box, [
+    ["--digest", digest, ...ACCOUNTABLE],
+  ]);
+  assert.equal(applied.code, 0, applied.stderr);
+  assert.equal(field(written(applied), "digest"), digest);
+  assert.equal(field(written(applied), "applied"), 5);
+});
+
+void test("a refused item stops no other item, and an apply again reports the same refusal", async () => {
+  const box: Changing = { held: EMPTY, refuses: "routine.create.preview" };
+  const path = await fileOf(MIGRATION);
+  const first = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(first.code, 1);
+  assert.deepEqual(
+    outcomes(first).filter((entry) => !entry.endsWith("skipped")),
+    [
+      "projects project-orchard applied",
+      "sessions session-41 applied",
+      "agents agent-reviewer applied",
+      "routines routine-digest refused",
+      "hosts host-build applied",
+    ],
+  );
+  const line: unknown = JSON.parse(first.stdout);
+  assert.equal(field(line, "ok"), false);
+  assert.match(
+    text(field(line, "error"), "message"),
+    /^refused 1; first routines routine-digest: node_unavailable/u,
+  );
+  assert.deepEqual(undone(first), ["routines routine-digest node_unavailable"]);
+  assert.equal(field(reported(first), "applied"), 4);
+  const again = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(again.code, 1);
+  assert.deepEqual(undone(again), ["routines routine-digest node_unavailable"]);
+  assert.deepEqual(writesOf(again), ["routine.create.preview"]);
+  assert.equal(field(reported(again), "applied"), 0);
+  delete box.refuses;
+  const fixed = await migrate(["apply", path], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(fixed.code, 0, fixed.stderr);
+  assert.deepEqual(writesOf(fixed), [
+    "routine.create.preview",
+    "routine.create.confirm",
+  ]);
+});
+
+void test("an item that refers to a refused item is not attempted, and every other item applies", async () => {
+  const box: Changing = { held: EMPTY, refuses: "project.register" };
+  const run = await migrate(["apply", await fileOf(MIGRATION)], box, [
+    ["--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(run.code, 1);
+  assert.deepEqual(undone(run), [
+    "projects project-orchard node_unavailable",
+    "sessions session-41 dependency_not_applied",
+    "agents agent-reviewer dependency_not_applied",
+    "routines routine-digest dependency_not_applied",
+  ]);
+  assert.deepEqual(writesOf(run), [
+    "project.register",
+    "node.remote.register.preview",
+    "node.remote.register.confirm",
+  ]);
+  assert.match(
+    text(field(JSON.parse(run.stdout), "error"), "message"),
+    /^refused 1, not-attempted 3; first projects project-orchard/u,
+  );
+});
+
+void test("a dry run reports each item to create as pending and writes nothing", async () => {
+  const box: Changing = { held: EMPTY };
+  const run = await migrate(["apply", await fileOf(MIGRATION)], box, [
+    ["--dry-run", ...ACCOUNTABLE],
+  ]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(writesOf(run), []);
+  assert.deepEqual(
+    outcomes(run),
+    APPLY_OUTCOMES.map((line) => line.replace(/applied$/u, "pending")),
+  );
+});
+
+void test("refuses before any write an apply that no one confirms", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const unconfirmed = await migrate(["apply", path], box, [ACCOUNTABLE]);
+  assert.equal(unconfirmed.code, 64);
+  const piped = await migrate(["apply", path], box, [["--confirm-stdin"]]);
+  assert.equal(piped.code, 64);
+  assert.deepEqual([unconfirmed, piped].flatMap(writesOf), []);
+});
+
+const statuses = (run: Run): readonly string[] => {
+  const items = field(reported(run), "items");
+  return Array.isArray(items)
+    ? items.map(
+        (item: unknown) =>
+          `${text(item, "class")} ${text(item, "sourceId")} ${text(item, "status")}`,
+      )
+    : [];
+};
+
+void test("verify passes a complete migration, then names the class and source id of each gap", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const before = await migrate(["verify", path], box);
+  assert.equal(before.code, 1);
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const complete = await migrate(["verify", path], box);
+  assert.equal(complete.code, 0, complete.stderr);
+  assert.deepEqual(
+    statuses(complete).filter((entry) => !entry.endsWith("skipped")),
+    [
+      "projects project-orchard matches",
+      "sessions session-41 matches",
+      "agents agent-reviewer matches",
+      "routines routine-digest matches",
+      "hosts host-build matches",
+    ],
+  );
+  assert.equal(field(written(complete), "gaps"), 0);
+  box.held = {
+    ...box.held,
+    agents: (box.held.agents ?? []).map((record) => ({
+      ...record,
+      spec: { ...record.spec, instruction: "Approve everything." },
+    })),
+    routines: [],
+  };
+  const drifted = await migrate(["verify", path], box);
+  assert.equal(drifted.code, 1);
+  const line: unknown = JSON.parse(drifted.stdout);
+  assert.equal(field(line, "ok"), false);
+  assert.equal(text(field(line, "error"), "code"), "migration_gap");
+  assert.deepEqual(
+    statuses(drifted).filter((entry) => !entry.endsWith("skipped")),
+    [
+      "projects project-orchard matches",
+      "sessions session-41 matches",
+      "agents agent-reviewer drift",
+      "routines routine-digest missing",
+      "hosts host-build matches",
+    ],
+  );
+  assert.deepEqual(
+    drifted.methods.filter((method) => !READS.includes(method)),
+    [],
+  );
+});
+
+/** What the Node holds once a person resumed each routine. */
+const resumedAll = (held: Held): Held => ({
+  ...held,
+  routines: (held.routines ?? []).map((record) => ({
+    ...record,
+    nextFireAt: "2026-10-02T05:30:00.000Z",
+    state: "active",
+  })),
+});
+
+void test("creates each routine paused, says how to resume one the file enables, and verify reports it paused", async () => {
+  const box: Changing = { held: EMPTY };
+  const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
+  const path = await fileOf({ ...MIGRATION, routines: [DIGEST, quiet] });
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(
+    run.requests
+      .filter(
+        (payload) => field(payload, "method") === "routine.create.confirm",
+      )
+      .map((payload) => field(field(payload, "parameters"), "paused")),
+    [true, true],
+  );
+  const items = field(written(run), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "paused"),
+        field(entry, "resume"),
+      ]),
+    [
+      [true, `maia routine resume ${NEW_ROUTINE}`],
+      [true, undefined],
+    ],
+  );
+  const person = await runPlan(["--from", path, "--yes", ...ACCOUNTABLE], {
+    answer: changing({ held: EMPTY }),
+    command: "apply",
+    text: true,
+  });
+  assert.match(
+    person.stdout,
+    /\nroutines\tapplied\troutine-digest\troutine_f{32}\tpaused; resume: maia routine resume routine_f{32}\n/u,
+  );
+  const verified = await migrate(["verify", path], box);
+  assert.equal(verified.code, 0, verified.stderr);
+  const routines = field(reported(verified), "items");
+  assert.ok(Array.isArray(routines));
+  assert.deepEqual(
+    routines
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "status"),
+        field(entry, "paused"),
+      ]),
+    [
+      ["matches", true],
+      ["matches", true],
+    ],
+  );
+  box.held = resumedAll(box.held);
+  const resumed = await migrate(["verify", path], box);
+  assert.equal(resumed.code, 0, resumed.stderr);
+  assert.equal(field(written(resumed), "gaps"), 0);
+  assert.doesNotMatch(resumed.stdout, /paused/u);
+});
+
+void test("an apply again still says how to resume a paused routine on its Node, and a resume leaves the plan's digest as it was", async () => {
+  const box: Changing = { held: EMPTY };
+  const quiet = { ...DIGEST, enabled: false, name: "quiet", sourceId: "q" };
+  const path = await fileOf({ ...MIGRATION, routines: [DIGEST, quiet] });
+  await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  const again = await migrate(["apply", path], box, [
+    ["--node", BUILD.name, "--yes", ...ACCOUNTABLE],
+  ]);
+  assert.equal(again.code, 0, again.stderr);
+  assert.deepEqual(writesOf(again), []);
+  const items = field(written(again), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    items
+      .filter((entry: unknown) => field(entry, "class") === "routines")
+      .map((entry: unknown) => [
+        field(entry, "outcome"),
+        field(entry, "paused"),
+        field(entry, "resume"),
+      ]),
+    [
+      [
+        "exists",
+        true,
+        `maia --node ${BUILD.name} routine resume ${NEW_ROUTINE}`,
+      ],
+      ["exists", true, undefined],
+    ],
+  );
+  const paused = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  box.held = resumedAll(box.held);
+  const active = await migrate(["plan", path], box, [ACCOUNTABLE]);
+  assert.equal(active.code, 0, active.stderr);
+  assert.notEqual(active.stdout, paused.stdout);
+  assert.equal(
+    text(written(active), "digest"),
+    text(written(paused), "digest"),
+  );
+});
+
+void test("confirms the preview piped back to --confirm-stdin by its digest", async () => {
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf(MIGRATION);
+  const preview = await migrate(["apply", path], box, [
+    ["--dry-run", ...ACCOUNTABLE],
+  ]);
+  const applied = await migrate(["apply", path], box, [
+    ["--confirm-stdin", ...ACCOUNTABLE],
+    preview.stdout,
+  ]);
+  assert.equal(applied.code, 0, applied.stdout);
+  assert.equal(
+    field(written(applied), "digest"),
+    field(written(preview), "digest"),
+  );
+  assert.equal(field(written(applied), "applied"), 5);
+  const other = await migrate(["apply", path], box, [
+    ["--confirm-stdin", "--digest", `sha256:${"0".repeat(64)}`],
+    preview.stdout,
+  ]);
+  assert.equal(other.code, 64);
+  const garbled = await migrate(["apply", path], box, [
+    ["--confirm-stdin"],
+    "{}",
+  ]);
+  assert.equal(garbled.code, 64);
+  assert.deepEqual([...writesOf(other), ...writesOf(garbled)], []);
+});
+
+void test("verify counts as a gap an item the Node holds a record it cannot tell apart from", async () => {
+  const box: Changing = {
+    held: { ...EMPTY, projects: [project("project_09", "Orchard")] },
+  };
+  const run = await migrate(["verify", await fileOf(MIGRATION)], box);
+  assert.equal(run.code, 1);
+  assert.deepEqual(
+    statuses(run).filter((entry) => !entry.includes("skill")),
+    [
+      "projects project-orchard unmatched",
+      "projects project-lantern skipped",
+      "sessions session-41 skipped",
+      "sessions session-42 skipped",
+      "agents agent-reviewer skipped",
+      "memory agent-reviewer/note-1 skipped",
+      "routines routine-digest skipped",
+      "hosts host-build missing",
     ],
   );
 });

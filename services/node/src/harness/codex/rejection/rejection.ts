@@ -96,11 +96,18 @@ export const vendorExcerpt = (message: string): string => {
 const SANDBOX_HELPER_FAILURE =
   /bubblewrap|bwrap|sandbox.*execvp|execvp.*sandbox/isu;
 
+/** Codex could not start Maia's worker MCP server, which every Session requires. */
+const WORKER_MCP_FAILURE =
+  /required MCP servers? failed to initiali[sz]e:[^:]{0,80}\bmaia_worker\b/iu;
+
 /** A rejection's cause class, read from vendor text Maia never repeats. */
-const rejectionCause = (message: string) =>
-  SANDBOX_HELPER_FAILURE.test(message.slice(0, MAXIMUM_INPUT_CHARACTERS))
+const rejectionCause = (vendor: string) => {
+  const message = vendor.slice(0, MAXIMUM_INPUT_CHARACTERS);
+  if (WORKER_MCP_FAILURE.test(message)) return "worker_mcp";
+  return SANDBOX_HELPER_FAILURE.test(message)
     ? "sandbox_helper"
     : "unrecognised";
+};
 
 /** The byte cap of a stored failure message. */
 const FAILURE_MESSAGE_BYTES = 256;
@@ -136,15 +143,17 @@ const rejectionFailure = (
   if (excerpt === "")
     return {
       code,
-      message:
-        cause === "sandbox_helper"
-          ? `Codex rejected ${method}: its sandbox helper failed. 'maia status' shows whether this host gives it bubblewrap and user namespaces.`
-          : `Codex rejected ${method} for a reason Maia does not recognise: run 'maia doctor' to check Codex's account, executable and worker.`,
+      message: {
+        ["sandbox_helper"]: `Codex rejected ${method}: its sandbox helper failed. 'maia status' shows whether this host gives it bubblewrap and user namespaces.`,
+        ["unrecognised"]: `Codex rejected ${method} for a reason Maia does not recognise: run 'maia doctor' to check Codex's account, executable and worker.`,
+        ["worker_mcp"]: `Codex rejected ${method} because Maia's worker MCP server did not start: run 'maia doctor' to check this Maia install.`,
+      }[cause],
     };
-  const lead =
-    cause === "sandbox_helper"
-      ? `Codex rejected ${method}: its sandbox helper failed ('maia status' checks the host). It said: `
-      : `Codex rejected ${method} ('maia doctor' checks its account, executable and worker). It said: `;
+  const lead = {
+    ["sandbox_helper"]: `Codex rejected ${method}: its sandbox helper failed ('maia status' checks the host). It said: `,
+    ["unrecognised"]: `Codex rejected ${method} ('maia doctor' checks its account, executable and worker). It said: `,
+    ["worker_mcp"]: `Codex rejected ${method}: Maia's worker MCP server did not start ('maia doctor' checks this install). It said: `,
+  }[cause];
   return { code, message: `${lead}"${fitted(lead, excerpt)}"` };
 };
 

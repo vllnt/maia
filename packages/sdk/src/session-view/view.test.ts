@@ -66,6 +66,45 @@ const turn = [
   { ...fields(4), delta: "lo", itemId: "item_2", type: "item.delta" },
 ] as const satisfies readonly SessionStreamRecord[];
 
+const page = (digit: string, html: string) =>
+  ({
+    file: {
+      byteLength: html.length,
+      digest: `sha256:${digit.repeat(64)}`,
+      path: "reports/index.html",
+    },
+    html,
+    kind: "html",
+  }) as const;
+
+void test("keeps each version of an HTML page as its own item, whole and with no streamed text", () => {
+  const versions = [page("a", "<p>one</p>"), page("b", "<p>two</p>")];
+  const view = reduce([
+    attached("snapshot"),
+    records(
+      { ...fields(1), type: "turn.started" },
+      ...versions.map((item, index) => ({
+        ...fields(index + 2),
+        item,
+        itemId: `item_${String(index + 2)}`,
+        status: "completed" as const,
+        type: "item.completed" as const,
+      })),
+    ),
+  ]);
+  assert.deepEqual(
+    view.turns[0]?.items,
+    versions.map((item, index) => ({
+      item,
+      itemId: `item_${String(index + 2)}`,
+      sequence: index + 2,
+      status: "completed",
+      text: "",
+      truncated: false,
+    })),
+  );
+});
+
 void test("projects records once, in owner order, across a repeated replay", () => {
   const view = reduce([
     attached("snapshot"),

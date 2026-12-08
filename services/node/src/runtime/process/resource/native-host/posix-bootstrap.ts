@@ -19,6 +19,7 @@ import type {
 } from "../contract/index.js";
 import {
   consumeInvocationAttachmentNativeLease,
+  type DarwinVouchedAdapter,
   type DarwinVouchedTargetExpectation,
   type InvocationAttachmentNativeLease,
   openDarwinVouchedTarget,
@@ -115,6 +116,8 @@ type HelperLaunch = Pick<
   /** The launch's vendor authorization, when the approved binary runs. */
   readonly authorization?: ProcessLaunchAuthorization;
   readonly owner: Pick<ProcessResourceLaunchRequest["owner"], "kind">;
+  /** The adapter of the vouched target the helper launches. */
+  readonly target?: DarwinVouchedAdapter;
 };
 
 type SpawnHelperInput = {
@@ -135,18 +138,23 @@ export const PROCESS_HOST_FILESYSTEM_VARIABLE = "MAIA_PROCESS_HOST_FILESYSTEM";
  * Whether the tree runs its vendor's own filesystem sandbox, which Maia's
  * Landlock filesystem rules would break: bubblewrap must change the mount
  * topology, and Landlock forbids that in any domain that handles filesystem
- * access. That is a Codex Session running the approved Codex binary, and a
+ * access. That is a Codex Session running the approved Codex binary, a
  * coding Claude Code Session, which asks for the mode, running the approved
- * Claude binary. The Linux helper then keeps Landlock's signal and socket
- * scoping, the cgroup and seccomp, and the Node writes the read denials into
- * the vendor's own settings instead.
+ * Claude binary, and a Project command, which asks for it, running the
+ * bubblewrap the vouch policy admitted as root's. The Linux helper then keeps
+ * Landlock's signal and socket scoping, the cgroup and seccomp; the Node
+ * writes the read denials into the vendor's own settings, and bubblewrap's
+ * write-protected view stands in for Landlock's write rules.
  */
-const runsVendorSandbox = (launch: HelperLaunch): boolean =>
-  launch.owner.kind === "codex-session"
-    ? launch.authorization?.codex !== undefined
-    : launch.owner.kind === "claude-code-session" &&
-      launch.filesystem === "vendor-sandbox" &&
-      launch.authorization?.claudeCode !== undefined;
+const runsVendorSandbox = (launch: HelperLaunch): boolean => {
+  if (launch.owner.kind === "codex-session")
+    return launch.authorization?.codex !== undefined;
+  if (launch.filesystem !== "vendor-sandbox") return false;
+  return launch.owner.kind === "claude-code-session"
+    ? launch.authorization?.claudeCode !== undefined
+    : launch.owner.kind === "execution-command" &&
+        launch.target === "bubblewrap";
+};
 
 /**
  * Helpers start with an empty environment. A Linux helper launching a
@@ -334,13 +342,28 @@ const listenHelper = (
     });
   });
 
+/**
+ * The helper's cgroup membership: the subgroup it joined (`joinHelperCgroup`
+ * checked that), or else the Node's own, which it inherits. The Node reads its
+ * own membership, because a host that mounts `/proc` with `hidepid` hides the
+ * non-dumpable helper's entry from it.
+ */
+const helperMembership = (placement: string | undefined) =>
+  placement === undefined
+    ? FileSystem.FileSystem.use((fileSystem) =>
+        fileSystem.readFileString("/proc/self/cgroup"),
+      )
+    : Effect.succeed(`0::${placement}\n`);
+
 /** The Linux helper creates its trees beside its own cgroup. */
-const linuxContainment = (
-  processId: number,
-): Effect.Effect<ProcessTreeContainment | undefined> =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.readFileString(`/proc/${String(processId)}/cgroup`),
-  ).pipe(
+export const linuxHelperContainment = (
+  placement?: string,
+): Effect.Effect<
+  ProcessTreeContainment | undefined,
+  never,
+  FileSystem.FileSystem
+> =>
+  helperMembership(placement).pipe(
     Effect.map((membership) => {
       const path = linuxCgroupParentFromMembership(membership);
       return path === undefined
@@ -359,7 +382,6 @@ const linuxContainment = (
         "maia.node.process_host.containment_unrecorded: the cgroup membership is unreadable",
       ).pipe(Effect.as(void 0)),
     ),
-    Effect.provide(NodeFileSystem.layer),
   );
 
 /**
@@ -373,7 +395,9 @@ const helperContainment = (
   const processId = child.pid;
   if (processId === undefined) return Effect.succeed(void 0);
   if (input.artifact.targetTriple.startsWith("linux-"))
-    return linuxContainment(processId);
+    return linuxHelperContainment(input.placement).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    );
   return Effect.succeed(
     input.artifact.targetTriple === "darwin-arm64" &&
       input.request.owner.kind !== "interactive-terminal"
@@ -513,7 +537,7 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
           ? {}
           : { attachmentDescriptor: attachment.descriptor }),
         detached: input.request.owner.kind === "interactive-terminal",
-        launch: helperLaunch(input),
+        launch: { ...helperLaunch(input), target: target.adapter },
         targetDescriptor: target.descriptor,
       });
       return yield* attachment === undefined

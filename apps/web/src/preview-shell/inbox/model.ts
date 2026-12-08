@@ -1,10 +1,12 @@
 /**
  * The Inbox (owner decision 31): one queue of what waits for a principal.
- * Today it lists the Sessions that wait on the person (`waitingOf`): their
+ * It lists the Sessions that wait on the person (`waitingOf`): their
  * questions, approvals, plans and failures, so it counts what the rail and
- * the Sessions panel count. The Node's own Inbox (`inbox.*`) has no
- * browser-callable answer yet (G04), and mentions, assignments, proposals
- * and review requests have no item source yet (R-MP5).
+ * the Sessions panel count; then the Node's own open items (`inbox.list`)
+ * no waiting Session stands for, which the person marks Done or snoozes.
+ * A `read` item is a text a Session posted for the person (MUSTREAD-1): the
+ * detail pane shows it, and Mark read settles it.
+ * Mentions, assignments and review requests have no item source yet (R-MP5).
  */
 
 import type { SessionWait } from "..";
@@ -13,11 +15,15 @@ import type { SessionWait } from "..";
 export type InboxKind =
   | "approval"
   | "assignment"
+  | "drift"
   | "failure"
+  | "finished"
   | "mention"
   | "proposal"
   | "question"
-  | "review";
+  | "read"
+  | "review"
+  | "secret";
 
 /** The filter tabs: All, Mentions, Approvals and Assigned to me. */
 export type InboxFilter = "all" | "approvals" | "assigned" | "mentions";
@@ -41,6 +47,8 @@ export type InboxItem = {
   readonly detail?: string;
   readonly id: string;
   readonly kind: InboxKind;
+  /** The Node's Inbox item behind it: Done (`inbox.settle`) and Snooze (`inbox.snooze`) change it at this revision. */
+  readonly node?: { readonly id: string; readonly revision: string };
   /** The Node's own words for a failure, which can be a raw error: folded under the plain line, never the detail itself. */
   readonly nodeWords?: string;
   /** For an approval or a proposal: the exact operation the person confirms. */
@@ -57,6 +65,8 @@ export type InboxItem = {
   readonly place: InboxPlace;
   /** Why an Agent proposes it: one line. */
   readonly reason?: string;
+  /** For a secret: the name the Session asked for, which the person sets (`secret.set.*`). */
+  readonly secretName?: string;
   /** ISO time a snoozed item comes back. */
   readonly snoozedUntil?: string;
   readonly state: InboxState;
@@ -68,4 +78,11 @@ export type InboxItem = {
 };
 
 /** A key's triage action, or `undefined` for a key the list leaves alone. */
-export type InboxKeyAction = "next" | "open" | "previous" | "toggle-unread";
+export type InboxKeyAction =
+  | "archive"
+  | "done"
+  | "next"
+  | "open"
+  | "previous"
+  | "snooze"
+  | "toggle-unread";

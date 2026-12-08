@@ -460,6 +460,66 @@ void test("passes --port and --public to the server and records the proxy", asyn
   assert.equal(readWebRecord(root)?.publicUrl, "https://host.example:4177");
 });
 
+void test("parses --node, and refuses a non-loopback origin or --node with --port or --public", () => {
+  assert.deepEqual(
+    parseWebArguments(["start", "--node", "http://127.0.0.1:41234"]),
+    { command: "start", ...noOptions, node: "http://127.0.0.1:41234" },
+  );
+  assert.throws(
+    () => parseWebArguments(["start", "--node", "http://example.com:41234"]),
+    /--node takes a Node's loopback origin/u,
+  );
+  assert.throws(
+    () =>
+      parseWebArguments([
+        "start",
+        "--node=http://127.0.0.1:41234",
+        "--port=4390",
+      ]),
+    /leave out --port and --public/u,
+  );
+});
+
+void test("with --node, launches the app with its front for that Node and records both", async (context) => {
+  const { context: base, launches, root } = stage(context);
+  const webContext = { ...base, frontPort: () => blockPort + 3 };
+  const node = "http://127.0.0.1:41234";
+  const running = await startWeb(webContext, { ...startOptions, node });
+  assert.deepEqual(launches, [
+    { node, port: blockPort, publicOrigin: undefined, root },
+  ]);
+  assert.equal(running.front, `https://127.0.0.1:${String(blockPort + 3)}`);
+  assert.equal(running.node, node);
+  assert.equal(readWebRecord(root)?.node, node);
+  assert.deepEqual(await startWeb(webContext, startOptions), running);
+  await assert.rejects(
+    startWeb(webContext, { ...startOptions, node: "http://127.0.0.1:41235" }),
+    /already runs at .* on http:\/\/127\.0\.0\.1:41234 .*stop first/su,
+  );
+  assert.equal(launches.length, 1);
+});
+
+void test("with --node, refuses a front port another process owns", async (context) => {
+  const { context: base, launches } = stage(context);
+  const front = blockPort + 3;
+  const host = {
+    ...base.host,
+    /** @param {number} port */
+    ownerOfPort: (port) =>
+      Promise.resolve(
+        port === front ? { command: "other", pid: 777 } : undefined,
+      ),
+  };
+  await assert.rejects(
+    startWeb(
+      { ...base, frontPort: () => front, host },
+      { ...startOptions, node: "http://127.0.0.1:41234" },
+    ),
+    /Port 26005 is in use by pid 777/u,
+  );
+  assert.equal(launches.length, 0);
+});
+
 void test("refuses a port another process owns, and names that process", async (context) => {
   const {
     context: webContext,

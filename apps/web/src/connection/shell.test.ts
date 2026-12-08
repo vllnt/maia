@@ -1,3 +1,4 @@
+import { CONFIRMATION_DEADLINE_MILLISECONDS } from "@maiaos/client-core/cockpit";
 import {
   MAIA_PROTOCOL_VERSION,
   MaiaClientError,
@@ -251,6 +252,36 @@ describe("the Node's instance read over a shell", () => {
   });
 });
 
+describe("a write the shell holds behind its native confirmation (B7)", () => {
+  it("waits past the browser's 30 s for as long as the sheet may stay open, then reads as unanswered", async () => {
+    const shell = silentShell();
+    const connection = makeShellConnection(shell.bridge);
+    const outcome = await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          writeNode((client, { commandId, options }) =>
+            client.stopSession(
+              { commandId, expectedRevision: "1", sessionId: "session_one" },
+              options,
+            ),
+          ).pipe(
+            Effect.flip,
+            Effect.provide(Layer.succeed(Connection, connection)),
+          ),
+        );
+        yield* callsReach(shell.calls, 1);
+        yield* pass("31 seconds");
+        const pastBrowser = fiber.pollUnsafe();
+        yield* pass(CONFIRMATION_DEADLINE_MILLISECONDS);
+        return { failure: yield* Fiber.join(fiber), pastBrowser };
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(outcome.pastBrowser).toBeUndefined();
+    expect(outcome.failure.unanswered).toBe(true);
+    expect(connection.writeDeadlineMillis).toBeGreaterThan(120_000);
+  });
+});
+
 describe("the connection of a page a shell hosts", () => {
   it("names each request in the shell's form and addresses the local Node", async () => {
     const shell = fakeShell();
@@ -280,6 +311,21 @@ describe("the connection of a page a shell hosts", () => {
     const connection = makeShellConnection(shell.bridge);
     expect(await Effect.runPromise(connection.signOut)).toBe("unconfirmed");
     expect(connection.status.current()).toBe("starting");
+    expect(shell.calls).toEqual([]);
+  });
+
+  it("runs the shell's own sign-out once where it has one, and still says the Node confirmed nothing", async () => {
+    const shell = fakeShell();
+    let forgotten = 0;
+    const connection = makeShellConnection(
+      shell.bridge,
+      "local",
+      Effect.sync(() => {
+        forgotten += 1;
+      }),
+    );
+    expect(await Effect.runPromise(connection.signOut)).toBe("unconfirmed");
+    expect(forgotten).toBe(1);
     expect(shell.calls).toEqual([]);
   });
 

@@ -1,5 +1,7 @@
 import {
   type ApprovalGrants,
+  BROWSER_NETWORK_SCOPES,
+  type BrowserNetworkScope,
   COORDINATOR_APPROVAL_GRANTS,
   SESSION_GUARD_BOUNDS,
   type SessionGuardLimits,
@@ -65,6 +67,25 @@ const readGrants = (
   return { coordinator: value as ApprovalGrants["coordinator"] };
 };
 
+const BROWSER_NETWORK_OPTION = "--browser-network";
+
+const BROWSER_NETWORK_NAMES: readonly string[] = BROWSER_NETWORK_SCOPES;
+const isBrowserNetwork = (value: string): value is BrowserNetworkScope =>
+  BROWSER_NETWORK_NAMES.includes(value);
+
+/** Whether the Project's Session browsers may reach loopback and private addresses; unnamed keeps the current one. */
+const readBrowserNetwork = (
+  options: ReadonlyMap<string, string>,
+): { readonly browserNetwork?: BrowserNetworkScope } => {
+  const value = options.get(BROWSER_NETWORK_OPTION);
+  if (value === undefined) return {};
+  if (!isBrowserNetwork(value))
+    throw new CliArgumentError(
+      `Option '${BROWSER_NETWORK_OPTION}' must be ${BROWSER_NETWORK_SCOPES.join(" or ")}.`,
+    );
+  return { browserNetwork: value };
+};
+
 export const readGuardShow = (tokens: readonly string[]) => {
   const parsed = parseOptions(tokens, new Set());
   requirePositionals(parsed.positionals, 1);
@@ -73,6 +94,7 @@ export const readGuardShow = (tokens: readonly string[]) => {
 
 /** What `maia project guard set` takes besides its confirmation flags. */
 export const GUARD_OPTIONS: ReadonlySet<string> = new Set([
+  BROWSER_NETWORK_OPTION,
   "--command-id",
   "--expected-revision",
   ...Object.values(LIMIT_OPTIONS),
@@ -87,10 +109,12 @@ export const readGuardPreview = (parsed: ParsedOptions) => {
   );
   const limits = readLimits(parsed.options);
   const approvalGrants = readGrants(parsed.options);
+  const browserNetwork = readBrowserNetwork(parsed.options);
   return Effect.map(
     commandIdentifier(parsed.options.get("--command-id")),
     (commandId) => ({
       ...(approvalGrants === undefined ? {} : { approvalGrants }),
+      ...browserNetwork,
       commandId,
       expectedRevision,
       limits,

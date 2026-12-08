@@ -28,14 +28,16 @@ export const NODE_STATUS_FEATURE_OPERATIONS = [
       agent: { access: "eligible" },
       cli: true,
       coordinator: {
-        description:
-          "Report whether the local Maia Node is ready, with its storage and process health.",
+        description: "Read Node health.",
         destructive: false,
         readOnly: true,
       },
       desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
+      session: {
+        group: "runtime",
+      },
       voice: false,
     },
     sdk: { client: "local-node", operation: "status" },

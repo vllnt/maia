@@ -22,6 +22,13 @@ export const MANAGED_COMMENT = `<!-- Managed by Maia (${SERVICE_SCHEMA}) -->`;
 export const TEMPORARY_DIRECTORY_VARIABLE = "TMPDIR";
 
 /**
+ * The variable that names the Maia home. The service pins its own home, so
+ * the Node reads that home's settings and sign-ins: a Node of another home
+ * (the Nightly app's, beside Stable's `~/.maia`) never reads `~/.maia`.
+ */
+export const HOME_VARIABLE = "MAIA_HOME";
+
+/**
  * The service of one profile on a person's machine: the entry part of the
  * model the Linux unit renders from, and where the service's output goes.
  */
@@ -74,10 +81,11 @@ export type ServicePins = {
  * launcher reads the selected version at each start, so the definition names
  * no release and a switch rewrites nothing here. It spells the start
  * `--desktop`, the form every release accepts: `release use` may select a
- * version from before the bare start. Its environment is the two
+ * version from before the bare start. Its environment is the three
  * pinned values: a PATH on which the Node resolves each vendor CLI found at
- * install, and the temporary directory, so the Node publishes its connection
- * descriptor where a hand-started Node of this user and profile does. A
+ * install, the temporary directory, so the Node publishes its connection
+ * descriptor where a hand-started Node of this user and profile does, and
+ * the Maia home whose launcher it runs. A
  * service without pins has no environment and does not render; `show` and
  * `remove` need its paths alone.
  */
@@ -97,6 +105,7 @@ export const userService = (input: {
         : [
             ["PATH", pathOf(input.layout, input.pins.pathDirectories)],
             [TEMPORARY_DIRECTORY_VARIABLE, input.pins.temporaryDirectory],
+            [HOME_VARIABLE, input.layout.root],
           ],
     execStart: [entryPath, "--desktop", "--profile", input.profile],
     logPath: join(
@@ -110,20 +119,21 @@ export const userService = (input: {
   };
 };
 
-/** The environment a definition holds: a PATH of plain directories, then a plain temporary directory. */
+/** The environment a definition holds: a PATH of plain directories, then a plain temporary directory and a plain Maia home. */
 const isPinned = (environment: UserService["environment"]): boolean => {
   const path = environment[0]?.[1] ?? "";
   return (
     environment.map(([name]) => name).join(":") ===
-      `PATH:${TEMPORARY_DIRECTORY_VARIABLE}` &&
+      `PATH:${TEMPORARY_DIRECTORY_VARIABLE}:${HOME_VARIABLE}` &&
     path.split(":").every((directory) => isPlainAbsolutePath(directory)) &&
-    isPlainAbsolutePath(environment[1]?.[1] ?? "")
+    isPlainAbsolutePath(environment[1]?.[1] ?? "") &&
+    isPlainAbsolutePath(environment[2]?.[1] ?? "")
   );
 };
 
 /**
  * The definition holds values without escaping, so every path must be plain
- * and the profile a profile name, and it holds the two pinned values and no
+ * and the profile a profile name, and it holds the three pinned values and no
  * other. Rendering refuses anything else.
  */
 export const isRenderable = (service: UserService): boolean =>
@@ -170,6 +180,9 @@ const HEADER = [
 
 const NO_CORE_FILE = dictionary(entry("Core", "<integer>0</integer>", "    "));
 
+/** How long the manager gives the Node to stop before it kills it (`ExitTimeOut`). */
+export const EXIT_TIMEOUT_SECONDS = 30;
+
 /**
  * The run policy, as the Linux unit states it: start at login, start again
  * after a failed exit and never after a clean stop, at least 5 seconds
@@ -182,7 +195,7 @@ const POLICY = [
     dictionary(entry("SuccessfulExit", "<false/>", "    ")),
   ),
   ...entry("ThrottleInterval", "<integer>5</integer>"),
-  ...entry("ExitTimeOut", "<integer>30</integer>"),
+  ...entry("ExitTimeOut", `<integer>${String(EXIT_TIMEOUT_SECONDS)}</integer>`),
   ...entry("Umask", "<integer>63</integer>"),
   ...entry("SoftResourceLimits", NO_CORE_FILE),
   ...entry("HardResourceLimits", NO_CORE_FILE),
@@ -227,6 +240,128 @@ export const renderDefinition = (service: UserService): string => {
     ...POLICY,
     ...entry("StandardOutPath", text(service.logPath)),
     ...entry("StandardErrorPath", text(service.logPath)),
+    "</dict>",
+    "</plist>",
+    "",
+  ].join("\n");
+};
+
+/** The service manager's name for the updater of a profile, beside its Node's. */
+export const updaterLabelFor = (profile: string): string =>
+  `dev.maia.update.${profile}`;
+
+/** How often the updater ticks without a request, as the Linux timer does. */
+export const UPDATER_INTERVAL_SECONDS = 900;
+
+/**
+ * The agent that runs the updater of one profile (`maia-node remote update`)
+ * every 15 minutes and whenever a request rings its doorbell, the macOS form
+ * of `maia-update.timer` and `maia-update.path`. It reads the updater config
+ * from the Maia home and runs with the environment of the profile's Node.
+ */
+export type UpdaterAgent = {
+  readonly configPath: string;
+  readonly doorbellPath: string;
+  readonly execStart: readonly string[];
+  readonly label: string;
+  readonly logPath: string;
+  readonly profile: string;
+  readonly service: UserService;
+  readonly unitPath: string;
+};
+
+/** The name the updater config gives this machine's own Node: `maia node update apply local`. */
+export const LOCAL_NODE_NAME = "local";
+
+/**
+ * The updater config an install with `--updater` writes when the Maia home
+ * has none: this machine's Node of the profile, in the home the agent runs,
+ * on the canary channel with every other value at its default.
+ */
+export const renderUpdaterConfig = (agent: UpdaterAgent): string =>
+  `${JSON.stringify(
+    {
+      nodes: [
+        {
+          local: true,
+          name: LOCAL_NODE_NAME,
+          profile: agent.profile,
+          root: agent.service.workingDirectory,
+        },
+      ],
+    },
+    undefined,
+    2,
+  )}\n`;
+
+/** The updater agent of the profile whose Node `service` runs. */
+export const updaterAgent = (
+  service: UserService,
+  input: {
+    readonly doorbellPath: string;
+    readonly profile: string;
+    readonly userHome: string;
+  },
+): UpdaterAgent => {
+  const { doorbellPath, profile, userHome } = input;
+  const label = updaterLabelFor(profile);
+  const configPath = join(service.workingDirectory, "updater.json");
+  const update = ["update", "--config", configPath, "--profile", profile];
+  return {
+    configPath,
+    doorbellPath,
+    execStart: [service.entryPath, "remote", ...update],
+    label,
+    logPath: join(userHome, "Library/Logs/Maia", `update-${profile}.log`),
+    profile,
+    service,
+    unitPath: join(userHome, "Library/LaunchAgents", `${label}.plist`),
+  };
+};
+
+/** The paths an updater agent holds besides its Node's must be plain too. */
+const isAgentRenderable = (agent: UpdaterAgent): boolean =>
+  isRenderable(agent.service) &&
+  [agent.configPath, agent.doorbellPath, agent.logPath, agent.unitPath].every(
+    (path) => isPlainAbsolutePath(path),
+  );
+
+/** One tick at a time, at low priority, never kept alive: launchd starts no second run while one runs. */
+const UPDATER_POLICY = [
+  ...entry(
+    "StartInterval",
+    `<integer>${String(UPDATER_INTERVAL_SECONDS)}</integer>`,
+  ),
+  ...entry("Nice", "<integer>10</integer>"),
+  ...entry("ProcessType", text("Background")),
+  ...entry("Umask", "<integer>63</integer>"),
+] as const;
+
+/** The per-user agent definition of a profile's updater. */
+export const renderUpdaterDefinition = (agent: UpdaterAgent): string => {
+  if (!isAgentRenderable(agent)) {
+    throw new TypeError("The updater definition holds an unsafe value.");
+  }
+  return [
+    ...HEADER,
+    ...entry("Label", text(agent.label)),
+    ...programOf({ ...agent.service, execStart: agent.execStart }),
+    ...entry(
+      "EnvironmentVariables",
+      dictionary(
+        agent.service.environment.flatMap(([name, value]) =>
+          entry(name, text(value), "    "),
+        ),
+      ),
+    ),
+    ...entry("WorkingDirectory", text(agent.service.workingDirectory)),
+    ...entry(
+      "WatchPaths",
+      ["<array>", `    ${text(agent.doorbellPath)}`, "  </array>"].join("\n"),
+    ),
+    ...UPDATER_POLICY,
+    ...entry("StandardOutPath", text(agent.logPath)),
+    ...entry("StandardErrorPath", text(agent.logPath)),
     "</dict>",
     "</plist>",
     "",

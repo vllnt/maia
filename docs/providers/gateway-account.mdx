@@ -7,6 +7,37 @@ A gateway account is a Connection whose executor is `gateway`. It holds one base
 
 Status: **Source candidate**. The behavior is built and tested, but not release-qualified.
 
+## First: does your CLI already reach the endpoint?
+
+If Claude Code or Codex already reaches a custom endpoint through its own config, you need no gateway account and Maia needs no key. Run `maia setup`: it adopts that config as the CLI's system-default account.
+
+- Claude Code: `env.ANTHROPIC_BASE_URL` with an `apiKeyHelper` in `~/.claude/settings.json`.
+- Codex: a top-level `model_provider` in `~/.codex/config.toml` whose `[model_providers.<name>]` table has a `base_url` and an `auth` command.
+
+```sh
+maia connection detect   # custom endpoint proxy.example.test (credential helper)
+maia setup --dry-run     # create account claude ...; through proxy.example.test
+maia setup --yes
+```
+
+`maia setup` and every worker launch read the base URL by one rule: `https://`, or `http://` to a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`); no user name, password, query or fragment; at most 2048 printable characters. Unlike a gateway's base URL, it may end in `/v1`. Maia reads it as any HTTP client does, with a lower-case host, no default port and no trailing slash: `https://Proxy.example.test:443/v1/` reads as `https://proxy.example.test/v1`, and that form is what a worker receives. A base URL outside the rule leaves the sign-in unreadable, so setup reports that it could not read the sign-in and records no account.
+
+The account records the endpoint's host and `endpoint.credential: "cli-config"`. It never records or runs the helper, and it never stores a key: the CLI runs its own helper, as when you run the CLI yourself. A host-authority Session on the account starts the CLI with your own config.
+
+A Claude Code worker Session on the account still loads none of your settings sources, so your hooks, plugins, permissions and MCP servers stay out of it. At each launch Maia reads two values from `~/.claude/settings.json`, the base URL and the `apiKeyHelper` command, and writes them into a settings file only the Node can read (mode 0600, in the Node's private state, removed when the Session ends, and swept at the next Node start after a crash). Claude Code runs the helper itself. The command never appears on the worker's command line, and Maia never logs, stores or runs it. The worker's Bash sandbox does not see the base URL either.
+
+The launch fails with `configuration_invalid`, before Claude starts, when:
+
+- the settings file is missing or unreadable, or is not a regular file of at most 1 MiB (a link to such a file counts as one, as it does for `maia setup`; a FIFO or a device does not);
+- the file has no helper any more, or its base URL now falls outside the rule above;
+- the URL names another host than the one `maia setup` recorded. Switching the recorded host from `https://` to `http://` fails the rule above.
+
+Maia reads its own settings file back just before Claude starts and refuses the launch if it changed. When the Session ends, Maia removes the file and its Session folder when nothing else is in it.
+
+Run `maia setup` again after you change the endpoint. The error names neither the URL nor the helper. Other `env` entries in your settings, such as model mappings, do not reach the worker: name the model on the Session.
+
+A Codex `env_key` endpoint is still skipped: it names a variable that Sessions do not inherit.
+
 ## Add the account
 
 Only a person creates a gateway account; an agent cannot. The key reaches Maia in one of two ways. Give exactly one.
@@ -23,7 +54,26 @@ maia login gateway --name gw --base-url https://gateway.example.com --api-key-en
 - `--base-url` is https, or http to a loopback address. It has no credentials, query, fragment, trailing slash or `/v1`. Maia adds the path each executor needs.
 - `--max-sessions` limits how many Sessions the account runs at once.
 - A repeated command with the same `--command-id` finishes the first one instead of making a second account.
-- Run it on the Node's own loopback, on its host or over SSH. The private-network listener refuses a request that carries the key; `--api-key-env` carries only a variable's name.
+- Run it on the Node's own loopback, on its host or over SSH. The private-network listener refuses `connection.gateway.create`, whichever key source it names.
+
+### Add the account from the web app
+
+**Settings > CLIs and accounts > Add a gateway** asks for a name and the base URL, on the Node's loopback. Where the key comes from depends on the page.
+
+**In a browser**, the page asks for the key's variable, `MAIA_GATEWAY_API_KEY` by default, and never the key itself (D-356). It sends the variable's name, as `--api-key-env` does, and shows the `--api-key-stdin` command for the name and URL you typed, to run on the Node's machine if you would rather give the key there.
+
+A panel session or a paired operator credential may add a gateway this way, a panel session through `panel_origin` included. The Node holds it to two rules and refuses anything else with `role_denied` before any handler runs, in fixed words that never repeat what was sent:
+
+- **A key variable, never the key.** A request that carries `apiKey` is refused.
+- **A loopback base URL alone.** The base URL names the Node's own loopback: `localhost`, `127.0.0.0/8` or `[::1]`, over http or https. The Node sends the key to the base URL, so a paired client could otherwise point the Node's key at another host. Add a remote gateway with `maia login gateway` on the Node's machine.
+
+**In the Desktop app, on the page of the Node on its own machine**, the page asks for the key itself, in a masked field, as `--api-key-stdin` does. The Node keeps it in its own secret store. The page keeps the key in no state, storage or log: the field holds it while you type, and the submit reads it once and empties the field.
+
+Before the Desktop sends the request, its native confirmation sheet names the account, the base URL and, on a line of its own, that URL's host, in full or with its start cut so the end of the domain always shows. The Node will send the key and every model request there. The sheet shows `apiKey` as `(hidden)`: the key is in neither the parameters nor the digest the sheet shows. The Desktop holds the operator's credential, so the Node's paired rules do not apply to it, and it keeps the loopback rule itself: it refuses a base URL whose host is not `localhost`, `127.0.0.0/8` or `[::1]` before any sheet opens. It sends `connection.gateway.create` to the Node on its own machine alone: on another Node's page, which still shows the key-variable form, it refuses the add and says to run `maia login gateway` on that machine.
+
+A retry with the same name and base URL replays the first attempt. When that attempt already stored a key, the Node keeps it and stores nothing new, and the page says so: to use another key, disable the account with `maia connection disable <connection-id> --expected-revision <revision>`, which the page fills in from the Node's answer, and add the gateway again under a new name.
+
+Either way the Node answers with a receipt, which the page shows. The private-network listener refuses `connection.gateway.create` from anyone, and a reader credential never reaches it. A page that is not connected to a Node shows the CLI command alone, for any base URL.
 
 Run `maia connection list` to see the account. A key by reference shows as `key=env:MAIA_GATEWAY_API_KEY`; the key itself is never shown.
 

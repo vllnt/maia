@@ -18,15 +18,17 @@ import {
   checksToneOf,
   leadOf,
   type PrBadge,
+  stateOf,
 } from "./pull-request";
 
-const STATE_GLYPH = {
+/** The glyph and tone of a pull request state, as the badge draws them. */
+export const STATE_GLYPH = {
   closed: GitPullRequestClosed,
   merged: GitMerge,
   open: GitPullRequest,
 } as const;
 
-const STATE_TONE = {
+export const STATE_TONE = {
   closed: "text-[oklch(var(--status-failed))]",
   merged: "text-[oklch(var(--status-unread))]",
   open: "text-[oklch(var(--status-done))]",
@@ -52,7 +54,8 @@ export const PullRequestBadge = ({
 }) => {
   const pr = leadOf(prs);
   if (pr === undefined) return null;
-  const state = pr.observation?.state ?? "open";
+  const read = stateOf(pr);
+  const state = read ?? "open";
   const StateGlyph = STATE_GLYPH[state];
   const tone = checksToneOf(pr);
   const checks = checksLineOf(pr);
@@ -72,7 +75,7 @@ export const PullRequestBadge = ({
         aria-hidden="true"
         className={cn(
           "h-3 w-3",
-          pr.observation === undefined
+          read === undefined
             ? "text-[oklch(var(--shell-text-muted))]"
             : STATE_TONE[state],
         )}

@@ -1,4 +1,5 @@
 import type { PanelTools } from "./dock";
+import type { SessionGoalMark } from "./session-marks";
 
 /**
  * The view model of the preview shell: plain data the three regions render.
@@ -9,6 +10,17 @@ import type { PanelTools } from "./dock";
 /** Where a Session stands, as the shell groups and marks it. */
 export type SessionStatus =
   "done" | "failed" | "idle" | "needs-you" | "running" | "unread";
+
+/** A Node-reported item that the shell can count and show as a notification. */
+export type AttentionItem = {
+  readonly at: number;
+  readonly body: string;
+  readonly href: string;
+  readonly id: string;
+  readonly sessionId?: string;
+  readonly tag: string;
+  readonly title: string;
+};
 
 /** Which executor runs a Session: a neutral id a region maps to its icon. */
 export type ExecutorKind = "alpha" | "beta" | "gamma";
@@ -35,6 +47,8 @@ export type SessionRow = {
    * manager did. The Sessions panel's "by Agent" grouping reads it.
    */
   readonly agent?: Pick<AgentRow, "id" | "name">;
+  /** A person archived the Session: it leaves every list but the panel's ARCHIVED group, and waits on no one. */
+  readonly archived?: true;
   /** The branch of the Session's own worktree; absent for a Session without one. The panel's "by branch" grouping reads it. */
   readonly branch?: string;
   /** The Node's own words for why a failed Session stopped: a tooltip or a details view shows them, never the title or the line. */
@@ -42,11 +56,15 @@ export type SessionRow = {
   readonly executor: ExecutorKind;
   /** The protocol executor id (`EXECUTOR_IDS`), for `ExecutorIcon`; absent when the data names none. */
   readonly executorId?: string;
+  /** The Session's open goal: its state and the start of its text; the Session shows the whole goal. */
+  readonly goal?: SessionGoalMark;
   readonly id: string;
   /** The machine the Session runs on; absent when the data names none. */
   readonly machine?: Machine;
   /** The answers a `needs-you` Session offers to its question; absent asks for the person's own words. */
   readonly options?: readonly AnswerOption[];
+  /** A person pinned the Session (`session.pin`): its row lists under PINNED, after what needs you. */
+  readonly pinned?: true;
   /**
    * The full question a `needs-you` Session asks, when the data carries it;
    * the Sessions panel shows it under the title with an Answer action. Absent
@@ -57,12 +75,20 @@ export type SessionRow = {
   readonly recommended?: string;
   /** The first line of a done or idle Session's latest answer; empty until the page read one. */
   readonly result: string;
+  /** The count of its child Sessions (sub-agents) that work now; absent when none does. */
+  readonly runningChildren?: number;
   readonly status: SessionStatus;
   /** One line under the title: "Asked you a question", "Ready for your next message". */
   readonly statusLine: string;
   readonly title: string;
   /** When the Session last changed (ISO), for the Inbox's order and ages; absent when the data names none. */
   readonly updatedAt?: string;
+  readonly usageLimit?: {
+    readonly canResume: boolean;
+    readonly resetAt?: string;
+    readonly snoozed: boolean;
+    readonly turnId: string;
+  };
   /** What a `needs-you` Session waits on; absent for any other. */
   readonly waitsFor?: SessionWait;
   /** The age the Sessions panel shows: `19m ago`, `11/22/2026`. */
@@ -80,6 +106,8 @@ export type Project = {
   readonly id: string;
   /** The machine the Project's manager Session runs on; absent when the data names none. */
   readonly machine?: Machine;
+  /** The Project's manager Session, whose conversation is the Project chat; absent until its first message starts one. */
+  readonly managerSessionId?: string;
   /** The Project's manager Session has news the person has not read: a blue dot on the Project row. */
   readonly managerUnread?: boolean;
   readonly name: string;
@@ -110,6 +138,23 @@ export type ChildSessionRef = {
   readonly title: string;
 };
 
+/** A page or drawing a person's message carried, as the transcript names it. */
+export type AttachedFileRef = {
+  readonly mediaType: "image/svg+xml" | "text/html";
+  readonly name: string;
+  readonly sha256: string;
+};
+
+/**
+ * Where a fork starts: the turn it stops at and, for a rerun, that it stops
+ * before the turn and sends the turn's prompt again (a retry) or `text` in
+ * its place (an edit).
+ */
+export type ForkPoint = {
+  readonly rerun?: { readonly text?: string };
+  readonly turnId: string;
+};
+
 export type ConversationMessage =
   | {
       /** The Agent that wrote it, by principal id; its square avatar sits beside the reply. Absent shows no face. */
@@ -119,6 +164,8 @@ export type ConversationMessage =
       readonly text: string;
       /** The Node cut the text short. */
       readonly truncated?: boolean;
+      /** The Maia turn it belongs to, when the Node names it: Fork and Retry start there. */
+      readonly turnId?: string;
     }
   | {
       /** Who sent it, by principal id; absent reads as the person looking. Others' messages show their avatar and name. */
@@ -133,12 +180,18 @@ export type ConversationMessage =
             /** The Node never answered, so the message may have landed. */
             readonly unanswered?: true;
           }
-        | { readonly status: "sending" };
+        | { readonly status: "resuming" | "sending" };
+      /** The pages and drawings the message carried, each by the digest of its bytes; absent when none. */
+      readonly files?: readonly AttachedFileRef[];
       readonly id: string;
+      /** The images the message carried, such as files sent with it; absent when none. */
+      readonly images?: number;
       readonly kind: "person";
       readonly text: string;
       /** The Node cut the text short. */
       readonly truncated?: boolean;
+      /** The Maia turn it started, when the Node names it: Fork and Edit start there; a steer names none. */
+      readonly turnId?: string;
     }
   | {
       readonly id: string;
@@ -176,6 +229,16 @@ export type SwitchTarget =
   { readonly executor: string } | { readonly model: string };
 
 /**
+ * What a started Claude Code or Codex Session takes in place from its next
+ * turn (`session.settings.set`): a model, an effort level, or both.
+ */
+export type SettingsChange = {
+  readonly effort?: null | string;
+  readonly expectedRevision?: string;
+  readonly model?: string;
+};
+
+/**
  * What a Session runs on, as its picker shows it. `executor` and `effort` hold
  * protocol values (an executor id, an effort level); the picker writes the
  * friendly labels.
@@ -186,18 +249,43 @@ export type Picker = {
     readonly effort?: boolean;
     readonly model?: boolean;
   };
+  /** The running Session's bound account, whose models it can use. */
+  readonly connectionId?: string;
   /** `none` when the Node runs the Session with host authority, outside the Maia sandbox; absent keeps the sandbox. */
   readonly containment?: "none";
   readonly effort: string;
   /** The executor id; absent shows the first executor of the options. */
   readonly executor?: string;
+  /** The MCP servers the Session started with; absent when it chose none. */
+  readonly mcpServers?: readonly string[];
   readonly model: string;
   /** The vendor permission mode the Node fixed for a host-authority Session; absent is the vendor default. */
   readonly permission?: string;
+  /** The Session revision that supplied this model and effort. */
+  readonly revision?: string;
+  /** The tool groups the Session started with; absent when it took the Node's own. */
+  readonly tools?: readonly string[];
+};
+
+/**
+ * What the Node says of one listed model (`connection.models.list`): the
+ * name the picker shows in place of its id, and the effort levels it takes,
+ * with the one it runs when a Session names none.
+ */
+export type PickerModelFacts = {
+  readonly defaultEffort?: string;
+  readonly efforts?: readonly string[];
+  readonly name?: string;
 };
 
 /** One executor the picker offers, named by its protocol id. */
 export type PickerExecutor = {
+  /**
+   * A vendor CLI that runs its own default model when a Session names none
+   * and takes any model id of the right shape: the Model section starts with
+   * Default and offers Other model.
+   */
+  readonly anyModel?: true;
   /** The effort levels the protocol defines for this executor; empty hides the Effort section. */
   readonly efforts: readonly string[];
   /** The neutral glyph that stands for this executor. */
@@ -205,7 +293,9 @@ export type PickerExecutor = {
   readonly id: string;
   /** The friendly name: `Claude Code`. */
   readonly label: string;
-  /** The model names the executor offers; empty hides the Model section. */
+  /** What the Node says of each listed model, by id; a model it says nothing of shows its id. */
+  readonly modelFacts?: ReadonlyMap<string, PickerModelFacts>;
+  /** The model ids the executor offers; empty hides the Model section. */
   readonly models: readonly string[];
 };
 
@@ -213,6 +303,8 @@ export type PickerOptions = {
   readonly executors: readonly PickerExecutor[];
   /** The machines a new Session can run on; absent hides the machine segment. */
   readonly machines?: readonly Machine[];
+  /** The MCP servers the Node registered, by name; absent or empty hides the MCP servers section. */
+  readonly mcpServers?: readonly string[];
 };
 
 /** One answer a Session offers to its question. */
@@ -221,6 +313,8 @@ export type AnswerOption = {
   readonly hint?: string;
   readonly id: string;
   readonly label: string;
+  /** The answer the worker recommends; the Node puts it first. */
+  readonly recommended?: true;
 };
 
 /** What the turn of a conversation is doing now; it drives the notice and the Stop button. */
@@ -293,6 +387,16 @@ export type AgentScope =
 /** What an Agent is doing, read from its home Session: it reads like a person you talk to. */
 export type AgentState = "idle" | "needs-you" | "working";
 
+/**
+ * Why an Agent's home Session waits on the person, from the Node's Session
+ * state: its short reason ("Asked you a question", "Approval
+ * needed", "Failed") and its tone, `failed` for a Session that broke.
+ */
+export type AgentWaiting = {
+  readonly line: string;
+  readonly tone: "failed" | "needs-you";
+};
+
 /** An Agent: a bot a person chats with in its home Session. */
 export type AgentRow = {
   /** One line on what the Agent does; the empty chat greets with it. */
@@ -320,6 +424,8 @@ export type AgentRow = {
   readonly state?: AgentState;
   /** Two to four first messages the empty chat offers as chips; absent shows none. */
   readonly suggestions?: readonly string[];
+  /** Why its home Session waits on the person; absent when it does not. */
+  readonly waiting?: AgentWaiting;
 };
 
 /** How a Routine fires, as the protocol names its schedules. */
@@ -377,6 +483,8 @@ export type PreviewData = {
   readonly conversations: Readonly<
     Record<string, readonly ConversationMessage[]>
   >;
+  /** The Node's open Inbox items of the Workspace (`inbox.list`), newest first; absent when the Node gave none. */
+  readonly inbox?: readonly NodeInboxEntry[];
   /** The Inbox's unread items: the rail's Inbox badge; absent or 0 shows none. */
   readonly inboxUnread?: number;
   /**
@@ -412,8 +520,34 @@ export type PreviewData = {
   readonly workspaces?: readonly Workspace[];
 };
 
+/**
+ * One open item of the Node's Inbox (`inbox.list`): what it asks, the Session
+ * it names, and the revision `inbox.settle` and `inbox.snooze` compare against.
+ */
+export type NodeInboxEntry = {
+  /** When the item last changed (ISO). */
+  readonly at: string;
+  readonly id: string;
+  readonly kind:
+    | "approval"
+    | "confirmation"
+    | "failed_turn"
+    | "finished_session"
+    | "goal_drift"
+    | "must_read"
+    | "question"
+    | "secret_request";
+  readonly revision: string;
+  /** The secret a `secret_request` item asks for, by name. */
+  readonly secretName?: string;
+  readonly sessionId?: string;
+  /** A `must_read` item's one-line title; the page reads its text on demand (`inbox.show`). */
+  readonly title?: string;
+};
+
 /** The sections of the Sessions panel, in display order. */
-export type SessionGroupId = "done" | "idle" | "needs-you" | "working";
+export type SessionGroupId =
+  "archived" | "done" | "idle" | "needs-you" | "pinned" | "working";
 
 export type SessionGroup = {
   readonly id: SessionGroupId;

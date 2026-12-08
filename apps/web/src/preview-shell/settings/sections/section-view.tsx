@@ -5,9 +5,12 @@ import { cn } from "@vllnt/ui";
 import type { ComponentProps, ReactNode } from "react";
 
 import { InstructionsLive, SkillsLive } from "../../../shell-data/skills";
+import { SourceControlLive } from "../../../shell-data/source-control";
 import { WebhooksLive } from "../../../shell-data/webhooks";
 import { NotificationsSection } from "../../attention";
+import { useFrameReload } from "../../frame";
 import { NotOffered } from "../../frame-pages";
+import { FoundRepositories } from "../../new-project";
 import { UsageOf } from "../../usage-slot";
 import { AccountSection, SignInSection } from "../account";
 import { LoadingState } from "../states";
@@ -191,10 +194,6 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
     ),
   }),
   instructions: (data) => <InstructionsLive data={data} />,
-  integrations: cliOnly(
-    "Code host account",
-    "maia connection github create --name <name> --app-id <id> --installation-id <id> --private-key-stdin",
-  ),
   machines: notOffered({
     missing: "a list of its machines with their health, load and Sessions",
     ops: ["node.remote.list"],
@@ -209,12 +208,22 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
   secrets: cliOnly("Secrets", "maia secret set <name> [--value-stdin]"),
   shortcuts: () => <ShortcutsSection />,
   skills: (data) => <SkillsLive data={data} />,
+  ["source-control"]: () => (
+    <>
+      <SourceControlLive />
+      <CliOnly
+        command="maia connection github create --name <name> --app-id <id> --installation-id <id> --private-key-stdin"
+        line="Optional: a GitHub App reads pull requests in place of your gh sign-in. This page does not create one yet."
+        title="GitHub App connection"
+      />
+    </>
+  ),
   usage: (data) => (
     <UsageOf level={{ kind: "workspace", workspaceId: data.workspaceId }} />
   ),
   workspace: (data) => (
     <>
-      <WorkspaceSection data={data} />
+      <WorkspaceSection data={data} found={<FoundProjects />} />
       <NotYet
         ops={[]}
         proposed={[
@@ -247,6 +256,12 @@ const VIEWS: Readonly<Record<SectionId, View>> = {
       />
     </>
   ),
+};
+
+/** The repositories the Node found, under the Workspace's Projects; adding some reads the Node again. */
+const FoundProjects = () => {
+  const reload = useFrameReload();
+  return <FoundRepositories onAdded={() => reload?.()} />;
 };
 
 /** One section as its page: the heading, then the blocks of its view. */

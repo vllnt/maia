@@ -6,10 +6,16 @@
  */
 
 import { groupOf } from "./groups";
-import type { PreviewData, SessionRow } from "./model";
+import type { NodeInboxEntry, PreviewData, SessionRow } from "./model";
 
-/** Whether a Session waits on the person: its row sits in NEEDS YOU. */
-export const waitsOnYou = ({ status }: Pick<SessionRow, "status">): boolean =>
+/** Whether a Session waits on the person: its row sits in NEEDS YOU. An archived Session waits on no one. */
+export const waitsOnYou = ({
+  archived,
+  status,
+  usageLimit,
+}: Pick<SessionRow, "archived" | "status" | "usageLimit">): boolean =>
+  archived !== true &&
+  usageLimit?.snoozed !== true &&
   groupOf(status) === "needs-you";
 
 /** One Session that waits on the person, with the Project it sits in (none for a Session in no Project). */
@@ -32,14 +38,47 @@ export const waitingOf = (
     .map((session): Waiting => ({ session })),
 ];
 
+/**
+ * The Node's open Inbox items a waiting Session does not already stand for:
+ * a finished Session to look at, a failed turn, a goal that drifted, a
+ * secret to set, a bot's proposal. A waiting Session's own item leaves with
+ * the answer; an archived Session's items wait on no one. A must-read text
+ * waits until the person reads it, whatever its Session does.
+ */
+export const nodeOnlyOf = (
+  data: Pick<PreviewData, "inbox" | "looseSessions" | "projects">,
+): readonly NodeInboxEntry[] => {
+  const sessions = [
+    ...data.projects.flatMap(({ sessions: own }) => own),
+    ...(data.looseSessions ?? []),
+  ];
+  const covered = new Set(
+    sessions
+      .filter((session) => session.archived === true || waitsOnYou(session))
+      .map(({ id }) => id),
+  );
+  return (data.inbox ?? []).filter(
+    ({ kind, sessionId }) =>
+      kind === "must_read" ||
+      sessionId === undefined ||
+      !covered.has(sessionId),
+  );
+};
+
 type Counted = Pick<
   PreviewData,
-  "inboxUnread" | "looseSessions" | "projects" | "workspaceId" | "workspaces"
+  | "inbox"
+  | "inboxUnread"
+  | "looseSessions"
+  | "projects"
+  | "workspaceId"
+  | "workspaces"
 >;
 
 /**
  * The data with the counts it carries taken from its own Sessions: the
  * rail's Inbox badge (every waiting Session, as the Inbox lists them) and
+ * plus the Node's items no waiting Session stands for) and
  * the shown Workspace's NEEDS YOU (its Projects' waiting Sessions, the
  * rule every other Workspace's count follows). Apply it after any change to the Sessions,
  * so a Session that leaves a list leaves every count with it.
@@ -51,7 +90,7 @@ export const withWaitingCounts = <TData extends Counted>(
   const needsYou = waitingOf({ projects: data.projects }).length;
   return {
     ...data,
-    inboxUnread: waitingOf(data).length,
+    inboxUnread: waitingOf(data).length + nodeOnlyOf(data).length,
     ...(data.workspaces === undefined
       ? {}
       : {

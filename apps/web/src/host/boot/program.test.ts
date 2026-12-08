@@ -5,7 +5,7 @@ import { TestClock } from "effect/testing";
 import { describe, expect, it } from "vitest";
 
 import { NO_CAPABILITIES } from "./capabilities";
-import { PROFILE_NOTE, PROFILE_PLACEHOLDER } from "./commands";
+import { PROFILE_PLACEHOLDER } from "./details";
 import {
   BOOT_DEADLINE_MS,
   type BootLifecycle,
@@ -30,19 +30,37 @@ const MISSING: ShellNodeLifecycle = {
 
 const STARTING: ShellNodeLifecycle = { profile: "work", state: "starting" };
 
+const NOT_PAIRED: ShellNodeLifecycle = {
+  reason: "not_paired",
+  state: "unavailable",
+};
+
+const PAIR_INPUT = { code: "c".repeat(43), origin: "http://127.0.0.1:4448" };
+
 /** A shell whose status reads answer `reads` in order (the last one repeats) and whose start answers `started`. */
 const fakeShell = (
   reads: readonly (MaiaClientError | ShellNodeLifecycle)[],
   started: MaiaClientError | ShellNodeLifecycle = MISSING,
+  {
+    paired = Effect.void,
+    unpaired = Effect.void,
+  }: {
+    readonly paired?: Effect.Effect<void, MaiaClientError>;
+    readonly unpaired?: Effect.Effect<void, MaiaClientError>;
+  } = {},
 ) =>
   Effect.gen(function* () {
     const read = yield* Ref.make(0);
     const starts = yield* Ref.make(0);
+    const pairs = yield* Ref.make(0);
+    const unpairs = yield* Ref.make(0);
     const answer = (value: MaiaClientError | ShellNodeLifecycle) =>
       value instanceof MaiaClientError
         ? Effect.fail(value)
         : Effect.succeed(value);
     const lifecycle: BootLifecycle = {
+      pair: () =>
+        Ref.update(pairs, (count) => count + 1).pipe(Effect.andThen(paired)),
       read: Ref.getAndUpdate(read, (count) => count + 1).pipe(
         Effect.flatMap((count) =>
           answer(reads[Math.min(count, reads.length - 1)] ?? MISSING),
@@ -52,8 +70,11 @@ const fakeShell = (
       start: Ref.update(starts, (count) => count + 1).pipe(
         Effect.andThen(answer(started)),
       ),
+      unpair: Ref.update(unpairs, (count) => count + 1).pipe(
+        Effect.andThen(unpaired),
+      ),
     };
-    return { lifecycle, starts };
+    return { lifecycle, pairs, starts, unpairs };
   });
 
 const idle = TestClock.withLive(Effect.sleep("10 millis"));
@@ -189,7 +210,7 @@ describe("the boot screen's program", () => {
   });
 });
 
-/** The boot screen's action, and the profile the boot keeps, after the shell answers `record` to every read and start. */
+/** The boot screen's details, and the profile the boot keeps, after the shell answers `record` to every read and start. */
 const bootAfter = (record: ShellNodeLifecycle) =>
   run(
     Effect.gen(function* () {
@@ -201,22 +222,20 @@ const bootAfter = (record: ShellNodeLifecycle) =>
       const profile = yield* boot.profile;
       yield* Fiber.interrupt(fiber);
       return {
-        action: bootScreenOf(state, NO_CAPABILITIES, profile)?.action,
+        details: bootScreenOf(state, NO_CAPABILITIES, profile)?.details,
         profile,
       };
     }),
   );
 
-describe("the profile in the boot lines", () => {
+describe("the profile in the boot details", () => {
   it("prints the profile an unavailable record names", async () => {
-    const { action } = await bootAfter({ ...MISSING, profile: "work" });
-    expect(action?.steps[0]?.command).toBe(
-      "maia-node --desktop --profile work",
-    );
-    expect(action?.note).toBeUndefined();
+    const { details } = await bootAfter({ ...MISSING, profile: "work" });
+    expect(details).toContain("maia-node --desktop --profile work");
+    expect(details).toContain("Profile: work");
   });
 
-  it("keeps the profile a failed record names, for the lines a Retry shows", async () => {
+  it("keeps the profile a failed record names, for the details a Try again shows", async () => {
     const { profile } = await bootAfter({
       profile: "work",
       reason: "spawn_failed",
@@ -226,11 +245,123 @@ describe("the profile in the boot lines", () => {
   });
 
   it("keeps the placeholder when the record names none", async () => {
-    const { action } = await bootAfter(MISSING);
-    expect(action?.steps[0]?.command).toBe(
+    const { details } = await bootAfter(MISSING);
+    expect(details).toContain(
       `maia-node --desktop --profile ${PROFILE_PLACEHOLDER}`,
     );
-    expect(action?.note).toBe(PROFILE_NOTE);
+    expect(details).toContain("Profile: not named by the app");
+  });
+});
+
+describe("pairing a shell that reaches its Node by pairing", () => {
+  it("offers pairing while the shell holds no credential, and opens once a pairing took", async () => {
+    const [before, after, pairs] = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakeShell([NOT_PAIRED, READY], NOT_PAIRED);
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        const first = yield* SubscriptionRef.get(boot.state);
+        yield* boot.pair(PAIR_INPUT);
+        const then = yield* SubscriptionRef.get(boot.state);
+        yield* Fiber.interrupt(fiber);
+        return [first, then, yield* Ref.get(shell.pairs)] as const;
+      }),
+    );
+    expect(before).toEqual({ step: "pairing" });
+    expect(after).toEqual({ instanceId: "instance_one", step: "ready" });
+    expect(pairs).toBe(1);
+  });
+
+  it("shows why a pairing failed, and a recheck keeps the reason on the form", async () => {
+    const [failed, rechecked] = await run(
+      Effect.gen(function* () {
+        const refused = new MaiaClientError(
+          "invalid_request",
+          "The pairing code expired.",
+        );
+        const shell = yield* fakeShell([NOT_PAIRED], NOT_PAIRED, {
+          paired: Effect.fail(refused),
+        });
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        yield* boot.pair(PAIR_INPUT);
+        const first = yield* SubscriptionRef.get(boot.state);
+        yield* pass(READY_RECHECK);
+        const later = yield* SubscriptionRef.get(boot.state);
+        yield* Fiber.interrupt(fiber);
+        return [first, later] as const;
+      }),
+    );
+    expect(failed).toEqual({
+      failure: "The pairing code expired.",
+      step: "pairing",
+    });
+    expect(rechecked).toEqual(failed);
+  });
+
+  it("sends one pairing at a time: a second Pair while one runs does nothing", async () => {
+    const pairs = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakeShell([NOT_PAIRED], NOT_PAIRED, {
+          paired: Effect.never,
+        });
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        const first = yield* Effect.forkChild(boot.pair(PAIR_INPUT));
+        yield* idle;
+        expect(yield* SubscriptionRef.get(boot.state)).toEqual({
+          pending: true,
+          step: "pairing",
+        });
+        yield* boot.pair(PAIR_INPUT);
+        yield* Fiber.interrupt(first);
+        yield* Fiber.interrupt(fiber);
+        return yield* Ref.get(shell.pairs);
+      }),
+    );
+    expect(pairs).toBe(1);
+  });
+
+  it("forgets the pairing on a sign-out and shows the pairing form at once, with no recheck", async () => {
+    const [before, after, unpairs] = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakeShell([READY, NOT_PAIRED]);
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        const first = yield* SubscriptionRef.get(boot.state);
+        yield* boot.forget;
+        const then = yield* SubscriptionRef.get(boot.state);
+        yield* Fiber.interrupt(fiber);
+        return [first, then, yield* Ref.get(shell.unpairs)] as const;
+      }),
+    );
+    expect(before).toEqual({ instanceId: "instance_one", step: "ready" });
+    expect(after).toEqual({ step: "pairing" });
+    expect(unpairs).toBe(1);
+  });
+
+  it("stays on the Node when the shell could not forget the pairing", async () => {
+    const after = await run(
+      Effect.gen(function* () {
+        const shell = yield* fakeShell([READY], MISSING, {
+          unpaired: Effect.fail(
+            new MaiaClientError("outcome_unknown", "The shell did not answer."),
+          ),
+        });
+        const boot = yield* makeBoot(shell.lifecycle);
+        const fiber = yield* Effect.forkChild(boot.run);
+        yield* idle;
+        yield* boot.forget;
+        const then = yield* SubscriptionRef.get(boot.state);
+        yield* Fiber.interrupt(fiber);
+        return then;
+      }),
+    );
+    expect(after).toEqual({ instanceId: "instance_one", step: "ready" });
   });
 });
 
@@ -249,5 +380,15 @@ describe("the SDK's lifecycle calls", () => {
     const lifecycle = shellLifecycleOf(() => Promise.reject(new Error("no")));
     const error = await Effect.runPromise(Effect.flip(lifecycle.start));
     expect(error).toBeInstanceOf(MaiaClientError);
+  });
+
+  it("forget the pairing over shell_unpair", async () => {
+    const calls: string[] = [];
+    const lifecycle = shellLifecycleOf((command) => {
+      calls.push(command);
+      return Promise.resolve(JSON.parse("null"));
+    });
+    await Effect.runPromise(lifecycle.unpair);
+    expect(calls).toEqual(["shell_unpair"]);
   });
 });

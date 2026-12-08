@@ -40,11 +40,14 @@ import { retireUpdates } from "./update-record.js";
 const PLAN_SCHEMA = "maia.release-plan/v1";
 const STATE_CHECK_DEADLINE = "30 seconds";
 
+/** Why `release use` and `release update` refuse a target that would migrate the profile's data; the updater holds such a release. */
+export const MIGRATES_REFUSAL =
+  "the target would migrate it, and release use does not migrate or restore data yet";
+
 const NOT_SWITCHABLE = {
   diverged:
     "its migration history differs from the target's; run the build that wrote it",
-  migrates:
-    "the target would migrate it, and release use does not migrate or restore data yet",
+  migrates: MIGRATES_REFUSAL,
   newer: "it is newer than the target can read",
   unreadable: "the target cannot read it",
 } as const;
@@ -147,21 +150,19 @@ export const decodeStateCheckOutput = Schema.decodeUnknownEffect(
   Schema.fromJsonString(stateCheckSchema),
 );
 
-const childEnvironment = (runtimeRootOverride: string | undefined) =>
+/**
+ * The target's `state check` gets `HOME` and this Maia home alone, so it reads
+ * the same `config.toml`, and with it the same `runtime.root`, as this command.
+ */
+const childEnvironment = (home: string) =>
   Config.option(Config.String("HOME")).pipe(
     Effect.orDie,
     Effect.map((configured) => ({
       ...Option.match(configured, {
         onNone: () => ({}),
-        onSome: (home) => ({ ["HOME"]: home }),
+        onSome: (userHome) => ({ ["HOME"]: userHome }),
       }),
-      ...(typeof MAIA_RELEASE_BUILD === "undefined" &&
-      runtimeRootOverride !== undefined
-        ? {
-            ["MAIA_NODE_TEST_RUNTIME_ROOT"]: runtimeRootOverride,
-            ["MAIA_TEST_MODE"]: "1",
-          }
-        : {}),
+      ["MAIA_HOME"]: home,
     })),
   );
 
@@ -180,7 +181,7 @@ const runTargetStateCheck = (input: PlanInput, version: string) =>
           "--json",
         ],
         {
-          env: yield* childEnvironment(input.runtimeRootOverride),
+          env: yield* childEnvironment(input.layout.root),
           extendEnv: false,
           stderr: "pipe",
           stdin: "ignore",
