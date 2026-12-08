@@ -41,6 +41,7 @@ import {
   dropSessionExecutorSettingsSql,
   dropSessionPinnedAtSql,
   dropSessionUsageLimitSql,
+  dropTurnResumesSql,
   dropTurnUsageRecordSql,
 } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
@@ -956,6 +957,7 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
         database.exec(dropSessionPinnedAtSql);
         database.exec(dropSessionExecutorSettingsSql);
         database.exec(dropTurnUsageRecordSql);
+        database.exec(dropTurnResumesSql);
         database.exec(dropSessionUsageLimitSql);
         database.exec(`DROP TABLE triggers;
           DROP TABLE session_tool_selections;

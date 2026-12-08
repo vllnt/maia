@@ -44,6 +44,7 @@ import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139
 import {
   migrationOneHundredFortyFourSql,
   migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySixSql,
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
@@ -140,6 +141,10 @@ ALTER TABLE session_turns DROP COLUMN reported_cost_usd;
 ALTER TABLE session_turns DROP COLUMN model;
 ALTER TABLE session_turns DROP COLUMN connection_id;
 ALTER TABLE session_turns DROP COLUMN harness;`;
+
+/** Drops what migration 146 adds, for a test that wrote rows with today's turn code before it. */
+export const dropTurnResumesSql = `DROP TABLE session_turn_resumes;
+ALTER TABLE session_turns DROP COLUMN resume_text;`;
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -244,6 +249,7 @@ const writerRelationsSql =
   migrationOneHundredFortySql +
   migrationOneHundredFortyOneSql +
   migrationOneHundredFortyFourSql +
+  migrationOneHundredFortySixSql +
   seedTriggersTableSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
@@ -256,6 +262,7 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
 const restoreSessionTablesSql = `
+    ${dropTurnResumesSql}
     ${dropTurnUsageRecordSql}
     ${dropSessionUsageLimitSql}
     DROP TABLE triggers;

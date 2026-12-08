@@ -374,13 +374,6 @@ export const claimNextQueuedTurn = (
 };
 
 /**
- * Puts a turn a Node stop cut back at the head of its Session's queue as the
- * same turn, never settling it: its runtime gets `text` in place of the input,
- * which the row keeps. One `turn.queued` event, marked `resumed`, records the
- * continuation. A later stop may cut it again; each continuation writes its
- * own note.
- */
-/**
  * The Session holds a cut turn that continues as itself: its runtime
  * conversation holds that turn, so a resume reopens the conversation even
  * when no other turn reached the runtime.
@@ -440,6 +433,13 @@ const recordResume = (
     .run(row.id, row.sessionId, recordedAt);
 };
 
+/**
+ * Puts a turn a Node stop cut back at the head of its Session's queue as the
+ * same turn, never settling it: its runtime gets `text` in place of the input,
+ * which the row keeps. One `turn.queued` event, marked `resumed`, records the
+ * continuation. A later stop may cut it again; each continuation writes its
+ * own note.
+ */
 export const continueCutTurn = (
   database: DatabaseSync,
   input: { readonly text: string; readonly turnId: string },
