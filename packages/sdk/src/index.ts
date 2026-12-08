@@ -510,6 +510,17 @@ export {
   watchNodeChanges,
 } from "./node-changes/index.js";
 export {
+  NODE_SNAPSHOT_FORMAT,
+  type NodeSnapshotClient,
+  type NodeSnapshotCreateParameters,
+  nodeSnapshotCreateParametersSchema,
+  type NodeSnapshotCreateResult,
+  type NodeSnapshotManifest,
+  type NodeSnapshotRestorePreviewParameters,
+  nodeSnapshotRestorePreviewParametersSchema,
+  type NodeSnapshotRestorePreviewResult,
+} from "./node-snapshot/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,
@@ -1706,6 +1717,7 @@ export {
   sessionArchiveParametersSchema,
   sessionArchiveResultSchema,
   sessionAttachFrameSchema,
+  sessionBackgroundCancelConfirmParametersSchema,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
   sessionCommandConfirmParametersSchema,

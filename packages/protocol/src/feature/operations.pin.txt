@@ -165,6 +165,8 @@ node.remote.register.preview
 node.remote.remove.confirm
 node.remote.remove.preview
 node.shutdown
+node.snapshot.create
+node.snapshot.restore.preview
 node.status
 node.update.apply.confirm
 node.update.apply.preview
@@ -277,6 +279,10 @@ session.adopt.preview
 session.agent-permission.confirm
 session.agent-permission.preview
 session.archive
+session.background.cancel.confirm
+session.background.cancel.preview
+session.background.list
+session.background.mark
 session.command.confirm
 session.command.list
 session.command.preview

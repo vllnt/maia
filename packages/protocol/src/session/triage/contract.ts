@@ -54,3 +54,17 @@ export const sessionSnoozeClearResultSchema = makeEffectRuntimeSchema(
 export type SessionSnoozeClearResult = InferRuntimeSchema<
   typeof sessionSnoozeClearResultSchema
 >;
+/** The triage requests, as the Node API takes them. */
+export type SessionTriageRequestPayload =
+  | {
+      readonly method: "session.read.mark";
+      readonly parameters: SessionReadMarkParameters;
+    }
+  | {
+      readonly method: "session.snooze.clear";
+      readonly parameters: SessionSnoozeClearParameters;
+    }
+  | {
+      readonly method: "session.snooze.set";
+      readonly parameters: SessionSnoozeSetParameters;
+    };

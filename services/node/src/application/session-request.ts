@@ -75,6 +75,11 @@ import {
   type SessionCreator,
   type SessionListServices,
 } from "../session/application/index.js";
+import {
+  executeSessionBackgroundRequest,
+  type SessionBackgroundRequest,
+  type SessionBackgroundServices,
+} from "../session/background/index.js";
 import type {
   SessionMailboxDatabaseOperations,
   SessionToolSelection,
@@ -86,6 +91,12 @@ import {
   type SessionSubtree,
 } from "../session-guard/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
+
+import {
+  executeOwnTriggers,
+  isOwnTriggerRequest,
+  type SessionTriggerServices,
+} from "./session-triggers/index.js";
 
 type ChildCreateRequest = Extract<
   SessionControlRequest,
@@ -138,6 +149,8 @@ const isChildDriveRequest = (
 /** What a Session principal's operations reach; each one stays within the Session's scope. */
 export type SessionPrincipalServices = {
   readonly approvals: ApprovalService;
+  /** Background jobs of the Session itself or its children, through the runtime hosting each. */
+  readonly background: SessionBackgroundServices;
   readonly board: BoardStore;
   readonly browser?: BrowserService;
   /** The spawn depth cap admits a child of this Session (D-338). */
@@ -226,6 +239,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
   /** Hands a child's running turn the goal its parent changed. */
   readonly steerGoal: GoalSteer;
+  /** The Session's own triggers, as the Session; the request path checks whose they are. */
+  readonly triggers: SessionTriggerServices;
 };
 
 type SuccessorProposal = Extract<
@@ -1145,7 +1160,64 @@ const executeOwnBoard = (
     request,
   );
 
-/** The Session's own mailbox, leases, browser, board, pull requests and Project Pages; none for any other operation. */
+const isBackgroundRequest = (
+  request: SessionControlRequest,
+): request is SessionBackgroundRequest =>
+  request.method.startsWith("session.background.");
+
+/** A mark names the Session itself; a list, the Session or its own child; a stop, its own child. */
+const admitBackground = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionBackgroundRequest,
+) => {
+  const own = request.parameters.sessionId === principal.sessionId;
+  if (request.method === "session.background.mark")
+    return own
+      ? Effect.void
+      : roleDenied(principal, "marks its own background jobs only.");
+  if (request.method === "session.background.list" && own) return Effect.void;
+  return requireOwnChild(services, principal, request.parameters.sessionId);
+};
+
+/**
+ * A Session lists its own background jobs and its children's, marks its
+ * own, and stops one of a child's; receipts name the Session.
+ */
+const executeBackground = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: SessionBackgroundRequest,
+) => {
+  return admitBackground(services, principal, request).pipe(
+    Effect.andThen(
+      executeSessionBackgroundRequest(
+        services.background,
+        sessionActorId(principal),
+        request,
+      ),
+    ),
+  );
+};
+
+/** The triggers the Session arms on itself, as the Session. */
+const executeTriggers = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<typeof executeOwnTriggers>[2],
+) =>
+  executeOwnTriggers(
+    services.triggers,
+    {
+      actorId: sessionActorId(principal),
+      deny: (scope) => roleDenied(principal, scope),
+      projectId: principal.projectId,
+      sessionId: principal.sessionId,
+    },
+    request,
+  );
+
+/** The Session's own mailbox, leases, browser, board, pull requests, triggers, Project Pages and background jobs (with its children's); none for any other operation. */
 const executeOwnResource = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -1161,8 +1233,12 @@ const executeOwnResource = (
     return executeOwnBoard(services, principal, request);
   if (isOwnPullRequestRequest(request))
     return executeOwnPullRequests(services, principal, request);
+  if (isOwnTriggerRequest(request))
+    return executeTriggers(services, principal, request);
   if (isProjectPageRequest(request))
     return executeOwnPages(services, principal, request);
+  if (isBackgroundRequest(request))
+    return executeBackground(services, principal, request);
   return undefined;
 };
 

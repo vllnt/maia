@@ -108,6 +108,10 @@ import {
   migrationResultEffectSchema,
 } from "../migration/effect-schema.js";
 import {
+  nodeSnapshotRequestEffectSchema,
+  nodeSnapshotResultEffectSchema,
+} from "../node-snapshot/effect-schema.js";
+import {
   nodeUpdateRequestEffectSchema,
   nodeUpdateResultEffectSchema,
 } from "../node-update/effect-schema.js";
@@ -176,6 +180,10 @@ import {
   secretOperationRequestEffectSchema,
   secretOperationResultEffectSchema,
 } from "../secret/effect-schema.js";
+import {
+  sessionBackgroundRequestEffectSchema,
+  sessionBackgroundResultEffectSchema,
+} from "../session/background/effect-schema.js";
 import {
   sessionDefaultsShowRequestEffectSchema,
   sessionDefaultsShowResultEffectSchema,
@@ -341,6 +349,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
+  nodeSnapshotRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
   migrationRequestEffectSchema,
@@ -359,6 +368,7 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   sessionSearchRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
   sessionUnarchiveRequestEffectSchema,
+  sessionBackgroundRequestEffectSchema,
   sessionReadMarkRequestEffectSchema,
   sessionSnoozeSetRequestEffectSchema,
   sessionSnoozeClearRequestEffectSchema,
@@ -789,6 +799,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
+  typeof nodeSnapshotResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof migrationResultEffectSchema,
@@ -807,6 +818,7 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof sessionSearchResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
   typeof sessionUnarchiveResultEffectSchema,
+  typeof sessionBackgroundResultEffectSchema,
   typeof sessionReadMarkResultEffectSchema,
   typeof sessionSnoozeSetResultEffectSchema,
   typeof sessionSnoozeClearResultEffectSchema,
@@ -863,6 +875,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,
+    nodeSnapshotResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
     migrationResultEffectSchema,
@@ -881,6 +894,7 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     sessionSearchResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,
     sessionUnarchiveResultEffectSchema,
+    sessionBackgroundResultEffectSchema,
     sessionReadMarkResultEffectSchema,
     sessionSnoozeSetResultEffectSchema,
     sessionSnoozeClearResultEffectSchema,

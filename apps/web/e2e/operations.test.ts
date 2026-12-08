@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { type AnsweredOperation, failedOperationLog } from "./operations.ts";
+import {
+  type AnsweredOperation,
+  errorsBeyondRecovered,
+  failedOperationLog,
+} from "./operations.ts";
 
 const send = (status: number, commandId = "command_01") => ({
   body: {
@@ -11,6 +15,10 @@ const send = (status: number, commandId = "command_01") => ({
   },
   status,
 });
+
+/** The console line the browser logs for an operation the Node answered with this status. */
+const logged = (status: number) =>
+  `Failed to load resource: the server responded with a status of ${String(status)} (Conflict) (https://127.0.0.1:1/panel/api/operations)`;
 
 /** The failures a page leaves once it has these answers, in order. */
 const failuresAfter = (answers: readonly AnsweredOperation[]) => {
@@ -29,6 +37,18 @@ describe("the failed Node operations a page leaves", () => {
     expect(failuresAfter([send(409), send(200, "command_02")])).toEqual([
       "turn.send 409",
     ]);
+  });
+
+  it("forgives the browser's line for a recovered refusal, and only that one", () => {
+    const log = failedOperationLog();
+    [send(409), send(200), send(409, "command_02")].forEach(log.note);
+    expect(log.recovered).toEqual(["turn.send 409"]);
+    expect(
+      errorsBeyondRecovered(
+        [logged(409), logged(409), logged(500), "Uncaught boom"],
+        log.recovered,
+      ),
+    ).toEqual([logged(409), logged(500), "Uncaught boom"]);
   });
 
   it("keeps every other failure, a retried one included", () => {

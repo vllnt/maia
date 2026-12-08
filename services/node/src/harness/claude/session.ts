@@ -45,6 +45,7 @@ import type { SessionItemSink } from "../../session/stream/index.js";
 import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
+  type BackgroundJobSink,
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -135,6 +136,12 @@ export type ClaudeExecutorDependencies = {
    * refuses up front when it lacks a prerequisite. Absent elsewhere.
    */
   readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
+  /**
+   * The host files the sandbox's proc mitigation reads: the kernel banner
+   * and the administrator's Claude policy. The Node's own file system when
+   * absent.
+   */
+  readonly hostFiles?: FileSystem.FileSystem;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
@@ -183,6 +190,8 @@ export type ClaudeExecutorDependencies = {
 
 type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
+  /** Where the conversation reports the background jobs Claude runs past a turn. */
+  readonly background?: BackgroundJobSink;
   readonly dependencies: ClaudeExecutorDependencies;
   /** Where the conversation reports its items, when the Node streams them. */
   readonly items?: SessionItemSink;
@@ -708,7 +717,7 @@ const turnsFor = (input: OpenInput, raceNote?: SandboxRaceNote) =>
           raceNote,
         ),
     input.signals,
-    input.wakes,
+    { background: input.background, wakes: input.wakes },
   );
 
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
@@ -781,14 +790,15 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   input: OpenInput,
   gateway: GatewayLaunch | undefined,
 ) {
-  const { executableVersion, platform, resolveExecutable } = input.dependencies;
+  const { executableVersion, hostFiles, platform, resolveExecutable } =
+    input.dependencies;
   const { executable, executableSha256 } = yield* resolveExecutable();
   const files = yield* fileSystem;
   const decision: ProcEnvironDecision =
     input.activation.access === "write"
       ? yield* procEnvironMitigation({
           executable,
-          files,
+          files: hostFiles ?? files,
           platform: platform ?? process.platform,
           ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
           ...(executableSha256 === undefined ? {} : { executableSha256 }),
@@ -1338,18 +1348,27 @@ type PromptRequest = {
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
+  readonly resumed?: "node_restart";
   readonly settings?: ConversationTurnSettings;
   readonly turnId: string;
 };
 
 const startClaudeTurn = (
   started: Started,
-  { adopt, attachments, message: text, requestId, turnId }: PromptRequest,
+  {
+    adopt,
+    attachments,
+    message: text,
+    requestId,
+    resumed,
+    turnId,
+  }: PromptRequest,
 ) =>
   started.turns.start({
     ...(adopt === undefined ? {} : { adopt }),
     ...(attachments === undefined ? {} : { attachments }),
     requestId,
+    ...(resumed === undefined ? {} : { resumed }),
     text,
     turnId,
   });
@@ -1372,9 +1391,15 @@ const steerTurn = (
         ),
   );
 
-/** A sent turn's key in the transcript, its person message's UUID; an adopted loop sent none. */
-const nativeTurn = ({ adopt, turnId }: PromptRequest) =>
-  adopt === undefined ? { nativeTurnId: claudeTurnMessageId(turnId) } : {};
+/**
+ * A sent turn's key in the transcript, its person message's UUID. An adopted
+ * loop sent none, and a turn that continues after a Node stop keeps the key
+ * its first message gave it.
+ */
+const nativeTurn = ({ adopt, resumed, turnId }: PromptRequest) =>
+  adopt === undefined && resumed === undefined
+    ? { nativeTurnId: claudeTurnMessageId(turnId) }
+    : {};
 
 /**
  * Runs one turn. A loop Claude started itself runs to its end before another
@@ -1411,6 +1436,20 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     steer: (message) => steerTurn(context, requestId, message),
   };
 });
+
+/**
+ * Stops one background task through Claude's own per-task stop, which ends
+ * that task's process tree alone; its end arrives as a task notification.
+ */
+const stopTask = (started: Started, taskId: string) =>
+  Effect.tryPromise({
+    catch: () =>
+      makeNodeRuntimeError(
+        "outcome_unknown",
+        "Claude did not acknowledge the stop of the background job.",
+      ),
+    try: () => started.query.stopTask(taskId),
+  });
 
 const closeQuery = (started: Started) =>
   Effect.sync(() => {
@@ -1478,6 +1517,7 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
         })),
       ),
       prompt: (request) => prompt({ applied, input, started }, request),
+      stopBackgroundJob: (taskId) => stopTask(started, taskId),
     };
   },
 );

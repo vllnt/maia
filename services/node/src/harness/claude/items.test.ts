@@ -1081,18 +1081,20 @@ const failedToolUseId = (message: SDKMessage): string | undefined => {
 };
 
 /** The bash-failed recording with every failed result replaced by the sandbox's `/proc` race. */
-const racedRecording = async (): Promise<readonly SDKMessage[]> => {
+const racedRecording = async (
+  output: string,
+): Promise<readonly SDKMessage[]> => {
   const recording = await loadFixture("bash-failed");
   return recording.messages.map((message) => {
     const toolUseId = failedToolUseId(message);
     return toolUseId === undefined
       ? message
-      : failedToolResultFrame(toolUseId, RACE_OUTPUT);
+      : failedToolResultFrame(toolUseId, output);
   });
 };
 
-const raceErrors = async (note?: SandboxRaceNote) => {
-  const messages = await racedRecording();
+const raceErrors = async (note?: SandboxRaceNote, output = RACE_OUTPUT) => {
+  const messages = await racedRecording(output);
   const { viewed } = await streamTurn((items) =>
     Effect.sync(() => {
       const stream = new ClaudeItemStream(items, undefined, note);
@@ -1122,5 +1124,27 @@ describe("a coding Session's sandbox hitting the /proc race", () => {
       sandboxRaceMessage({ kind: "narrowed" }),
     ]);
     expect(await raceErrors()).toEqual([]);
+  });
+
+  it.each([
+    "Exit code 1\nbwrap: Can't mkdir parents for /proc/1177883/task/1177883/environ: No such file or directory",
+    "Exit code 1\nbwrap: Can't mkdir parents for /proc/1184084/environ: No such file or directory",
+    "Exit code 1\nbwrap: Can't create file at /proc/1177883/task/1177884/environ: No such file or directory",
+  ])(
+    "knows bwrap's other wording and the per-thread file: %j",
+    async (output) => {
+      expect(await raceErrors({ kind: "narrowed" }, output)).toEqual([
+        sandboxRaceMessage({ kind: "narrowed" }),
+      ]);
+    },
+  );
+
+  it("stays quiet for a bwrap failure outside the environment files", async () => {
+    expect(
+      await raceErrors(
+        { kind: "narrowed" },
+        "Exit code 1\nbwrap: Can't mkdir parents for /tmp/x/maia/cache: Read-only file system",
+      ),
+    ).toEqual([]);
   });
 });

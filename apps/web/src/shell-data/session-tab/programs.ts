@@ -17,6 +17,8 @@ import {
 import type { SessionTabReading } from "../../preview-shell/session-tab";
 import { readPlacement } from "../machines";
 
+import { readBackgroundJobs } from "./background";
+
 /**
  * A part the Node refused or does not offer stays absent, never a made-up
  * value. Any other fault (busy, offline, full) fails the read, so the tab
@@ -97,6 +99,7 @@ const attemptParts = ({ executor, id: sessionId, worktree }: Session) => {
   const hasWorktree = worktree !== undefined && worktree.state !== "removed";
   return Effect.all(
     {
+      background: unlessRefused(readBackgroundJobs(sessionId)),
       children: unlessRefused(readChildren(sessionId)),
       diff: hasWorktree
         ? readGitPart(
@@ -129,6 +132,7 @@ const readParts = (session: SessionShowResult["session"]) =>
     const git = Result.getOrUndefined(parts.git);
     const { mcpServers, tools, worktree } = session;
     const others = {
+      background: Result.getOrUndefined(parts.background),
       children: Result.getOrUndefined(parts.children),
       now,
       placement: Result.getOrUndefined(parts.placement),

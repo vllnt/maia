@@ -100,11 +100,14 @@ const toolResultText = (content: unknown): string => {
 };
 
 /**
- * The vendor sandbox fails a whole command when a process it would hide has
- * exited before the sandbox starts: `bwrap: Can't create file at
- * /proc/<pid>/environ`.
+ * The vendor sandbox fails a whole command when it cannot cover a host
+ * process's or thread's environment file as it starts, because the process
+ * exited or its `/proc` entry is out of the sandbox's reach. bwrap says
+ * `Can't create file at` or `Can't mkdir parents for`, then
+ * `/proc/<pid>/environ` or `/proc/<pid>/task/<tid>/environ`.
  */
-const PROC_ENVIRON_RACE = /bwrap: Can't create file at \/proc\/\d+\/environ/u;
+const PROC_ENVIRON_RACE =
+  /bwrap: Can't (?:create file at|mkdir parents for) \/proc\/\d+\/(?:task\/\d+\/)?environ/u;
 /** How much of a failed result the race check reads. */
 const RACE_SCAN_CHARACTERS = 4096;
 
@@ -118,7 +121,7 @@ export type SandboxRaceNote =
   | { readonly kind: "withheld"; readonly reason: string };
 
 const RACE_CAUSE =
-  "The vendor sandbox failed a command because a host process exited while the sandbox started (/proc/<pid>/environ).";
+  "The vendor sandbox failed a command because it could not cover a host process's environment file (/proc/<pid>/environ) as it started: the process exited or its /proc entry was out of reach.";
 
 /** The Session's error text for the race: Maia's words plus the recorded reason, and no vendor output. */
 export const sandboxRaceMessage = (note: SandboxRaceNote): string =>

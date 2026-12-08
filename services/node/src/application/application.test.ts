@@ -1049,6 +1049,7 @@ describe("a Session principal's Project list", () => {
         const result = yield* executeSessionPrincipalRequest(
           {
             approvals: {} as never,
+            background: {} as never,
             board: {} as never,
             capsAdmitChild: unused,
             createChild: unused,
@@ -1082,6 +1083,7 @@ describe("a Session principal's Project list", () => {
             showSession: unused,
             showTurn: unused,
             steerGoal: unused,
+            triggers: {} as never,
           },
           {
             credentialId: "credential_01",
@@ -1126,6 +1128,7 @@ const fakeServices = (
   overrides: Partial<SessionPrincipalServices>,
 ): SessionPrincipalServices => ({
   approvals: {} as never,
+  background: {} as never,
   board: {} as never,
   capsAdmitChild: unused,
   createChild: unused,
@@ -1148,6 +1151,7 @@ const fakeServices = (
   showSession: unused,
   showTurn: unused,
   steerGoal: unused,
+  triggers: {} as never,
   ...overrides,
 });
 

@@ -392,6 +392,28 @@ describe("the Page words", () => {
     );
   });
 
+  it("names the author by the name the Node gives, even for a Session the frame does not list", () => {
+    expect(
+      authorOf(
+        { ...AGENT, name: "Release notes via routine Nightly digest" },
+        "An older title the frame still lists",
+      ),
+    ).toBe("Release notes via routine Nightly digest");
+    const read: PageRead = {
+      ...READY,
+      view: {
+        ...READY.view,
+        page: {
+          ...HOME,
+          updatedBy: { ...AGENT, name: "Release notes keeper" },
+        },
+      },
+    };
+    expect(markupOf(read)).toMatch(
+      /last changed by <span class="inline-block" data-author="session_keeper" title="session_keeper">Release notes keeper<\/span>/u,
+    );
+  });
+
   it("names a known Session by its title, else its Agent, else the Node or a person, never by its id", () => {
     expect(authorOf(AGENT, "Rebuild the dashboard")).toBe(
       "Rebuild the dashboard",

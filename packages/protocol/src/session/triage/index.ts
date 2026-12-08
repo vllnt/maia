@@ -12,5 +12,6 @@ export {
   type SessionSnoozeSetResult,
   sessionSnoozeSetResultSchema,
   type SessionTriage,
+  type SessionTriageRequestPayload,
   sessionTriageSchema,
 } from "./contract.js";

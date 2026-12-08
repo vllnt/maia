@@ -47,7 +47,7 @@ export const SESSION_TOOL_GROUPS = {
   },
   queue: {
     summary:
-      "Your child Sessions' queued messages: list, edit, send now and cancel.",
+      "Your child Sessions' queued messages and background jobs: list, edit, send now and stop.",
   },
   routines: {
     summary:
@@ -61,6 +61,10 @@ export const SESSION_TOOL_GROUPS = {
   },
   spawn: {
     summary: "Create a child Session.",
+  },
+  triggers: {
+    summary:
+      "Triggers that wake this Session: on another Session's turn or question, or at a time; list, show and cancel them.",
   },
 } as const satisfies Readonly<
   Record<MaiaFeatureSessionToolGroup, { readonly summary: string }>
@@ -86,4 +90,5 @@ export const SESSION_TOOL_GROUP_IDS = [
   "runtime",
   "secrets",
   "spawn",
+  "triggers",
 ] as const satisfies readonly SessionToolGroup[];

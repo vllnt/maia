@@ -57,6 +57,7 @@ import {
   executeChildSessionDrive,
   executeLocalControlRequest,
   goalSteer,
+  sessionBackgroundServices,
 } from "../control-request.js";
 import {
   githubRequestServicesOf,
@@ -495,11 +496,10 @@ const lineageReads = (database: NodeDatabaseResource) => ({
   readToolSelection: database.readSessionWorkerToolSelection,
 });
 
-const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
-  ...optionalGithub(input.services),
-  approvals: input.database.approvals,
-  board: input.database.board,
-  capsAdmitChild: input.database.capsAdmitChildOf,
+/** Creating and driving a child Session, against the test repository inspector. */
+const childDrivers = (
+  input: ExecutorInput,
+): Pick<SessionPrincipalServices, "createChild" | "driveChild"> => ({
   createChild: (child, creator) =>
     executeChildSessionCreate(input.services, child, creator).pipe(
       Effect.provideService(RepositoryInspector, inspector),
@@ -508,6 +508,15 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
     executeChildSessionDrive(input.services, child, actorId).pipe(
       Effect.provideService(RepositoryInspector, inspector),
     ),
+});
+
+const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
+  ...optionalGithub(input.services),
+  approvals: input.database.approvals,
+  background: sessionBackgroundServices(input.services),
+  board: input.database.board,
+  capsAdmitChild: input.database.capsAdmitChildOf,
+  ...childDrivers(input),
   goals: input.database,
   mailbox: input.database,
   pages: input.database,
@@ -517,6 +526,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   readRoutines: input.database.executeRoutineRequest,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   searchSessions: input.database.searchSessions,
+  triggers: input.database,
   ...secretRequests(input),
   sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,

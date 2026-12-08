@@ -27,6 +27,7 @@ import {
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 import { insertSession } from "../../testing/port-lease-database.js";
+import { keepBackgroundMarks, markBackgroundJob } from "../background/index.js";
 import {
   claimQueuedSessionActivation,
   completeSessionActivation,
@@ -732,6 +733,28 @@ describe("session activity settling", () => {
           .prepare("SELECT status FROM sessions WHERE session_id = ?")
           .get(sessionId)?.status,
       ).toBe("done");
+    });
+
+    it("stays working, not done, while a background job the Session marked still runs", () => {
+      const turnId = running();
+      markBackgroundJob(
+        { actorId: `actor_${sessionId}`, database, now: at(7) },
+        { commandId: "command_mark", jobId: "job_01", sessionId },
+        true,
+      );
+      completeTurn(database, { responseText: "started it", turnId }, at(8));
+      expect(liveStatus()).toEqual({ status: "working" });
+      expect(trailFrom(4)).toEqual([]);
+      expect(
+        inboxItems().filter(({ kind }) => kind === "finished_session"),
+      ).toEqual([]);
+      keepBackgroundMarks({ database, now: at(9) }, sessionId, ["job_01"]);
+      expect(liveStatus()).toEqual({ status: "working" });
+      keepBackgroundMarks({ database, now: at(10) }, sessionId, []);
+      expect(trailFrom(4)).toEqual(["working>done"]);
+      expect(
+        inboxItems().filter(({ kind }) => kind === "finished_session"),
+      ).toHaveLength(1);
     });
 
     it("keeps a failed turn an error until accepted work supersedes it", () => {

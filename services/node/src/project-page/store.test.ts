@@ -161,7 +161,7 @@ describe("Project Pages store", () => {
         expect(conflict.conflicts).toEqual([
           {
             blockId: "blk_about",
-            changedBy: OPERATOR.actor,
+            changedBy: { ...OPERATOR.actor, name: "Operator" },
             current: blockOf(winner.page, "blk_about"),
             diff: ["body.text"],
             expectedRevision: "1",
@@ -361,6 +361,7 @@ describe("Project Pages store", () => {
         );
         expect(own.page.updatedBy).toEqual({
           agent: "builder",
+          name: "Agent builder",
           parentChain: ["session_parent"],
           principal: { id: "actor_local_user", kind: "person" },
           sessionId: "session_child",

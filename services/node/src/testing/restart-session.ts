@@ -348,23 +348,28 @@ export const setUpWorkspace = (root: string) =>
     return workspace?.id ?? "";
   });
 
-/** Starts a Session in the Workspace with its first message. */
-export const startSession = (root: string, workspaceId: string, text: string) =>
-  Effect.gen(function* () {
-    const [created] = Schema.decodeUnknownSync(createdSessions)(
-      yield* cliResultOf(root, [
-        "session",
-        "create",
-        "--workspace",
-        workspaceId,
-        "--harness",
-        "codex-cli",
-        "--text",
-        text,
-      ]),
-    ).items;
-    return created?.sessionId ?? "";
-  });
+/** Starts a Session on `harness` in the Workspace with its first message. */
+export const startSessionOn =
+  (harness: AskingExecutor) =>
+  (root: string, workspaceId: string, text: string) =>
+    Effect.gen(function* () {
+      const [created] = Schema.decodeUnknownSync(createdSessions)(
+        yield* cliResultOf(root, [
+          "session",
+          "create",
+          "--workspace",
+          workspaceId,
+          "--harness",
+          harness,
+          "--text",
+          text,
+        ]),
+      ).items;
+      return created?.sessionId ?? "";
+    });
+
+/** Starts a Session on Codex in the Workspace with its first message. */
+export const startSession = startSessionOn("codex-cli");
 
 /** What a person does first on a started Node: set up, start a Session whose worker asks, and wait for the request. */
 export const startAskingSession = (root: string) =>

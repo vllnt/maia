@@ -324,6 +324,11 @@ import type {
   MigrationPlanCheckResult,
 } from "../migration/index.js";
 import type {
+  NodeSnapshotCreateResult,
+  NodeSnapshotRequestPayload,
+  NodeSnapshotRestorePreviewResult,
+} from "../node-snapshot/index.js";
+import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
   NodeUpdateApplyPreviewParameters,
@@ -549,6 +554,7 @@ import type {
   SecretSetPreviewParameters,
   SecretSetPreviewResult,
 } from "../secret/index.js";
+import type { SessionBackgroundRequestPayload } from "../session/background/index.js";
 import type {
   AgentPermissionConfirmParameters,
   AgentPermissionConfirmResult,
@@ -569,7 +575,6 @@ import type {
   SessionObserveParameters,
   SessionPinParameters,
   SessionPlacementShowParameters,
-  SessionReadMarkParameters,
   SessionRenameParameters,
   SessionResult,
   SessionResumeParameters,
@@ -578,8 +583,6 @@ import type {
   SessionSetupConfirmParameters,
   SessionSetupPreviewParameters,
   SessionShowParameters,
-  SessionSnoozeClearParameters,
-  SessionSnoozeSetParameters,
   SessionSpawnCapsConfirmParameters,
   SessionSpawnCapsConfirmResult,
   SessionSpawnCapsPreviewParameters,
@@ -600,6 +603,7 @@ import type {
   SessionUsageLimitSetParameters,
   SessionWaitParameters,
 } from "../session/index.js";
+import type { SessionTriageRequestPayload } from "../session/triage/index.js";
 import type {
   SessionCommandConfirmParameters,
   SessionCommandConfirmResult,
@@ -1297,7 +1301,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.pause.preview", SessionPausePreviewParameters>
   | LocalNodeRequest<"session.pin", SessionPinParameters>
   | LocalNodeRequest<"session.placement.show", SessionPlacementShowParameters>
-  | LocalNodeRequest<"session.read.mark", SessionReadMarkParameters>
   | LocalNodeRequest<"session.rename", SessionRenameParameters>
   | LocalNodeRequest<"session.resume", SessionResumeParameters>
   | LocalNodeRequest<"session.search", SessionSearchParameters>
@@ -1305,8 +1308,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"session.setup.confirm", SessionSetupConfirmParameters>
   | LocalNodeRequest<"session.setup.preview", SessionSetupPreviewParameters>
   | LocalNodeRequest<"session.show", SessionShowParameters>
-  | LocalNodeRequest<"session.snooze.clear", SessionSnoozeClearParameters>
-  | LocalNodeRequest<"session.snooze.set", SessionSnoozeSetParameters>
   | LocalNodeRequest<
       "session.spawn-caps.confirm",
       SessionSpawnCapsConfirmParameters
@@ -1479,7 +1480,10 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
   | McpServersRequestPayload
-  | ProjectLinksRequestPayload;
+  | NodeSnapshotRequestPayload
+  | ProjectLinksRequestPayload
+  | SessionBackgroundRequestPayload
+  | SessionTriageRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,
@@ -1656,6 +1660,8 @@ export type LocalNodeSuccessResult =
   | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
+  | NodeSnapshotCreateResult
+  | NodeSnapshotRestorePreviewResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
   | NodeUpdateCheckResult

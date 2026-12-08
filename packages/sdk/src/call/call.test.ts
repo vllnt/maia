@@ -562,6 +562,57 @@ void test("the typed call previews and confirms a pause, and refuses a receipt f
   );
 });
 
+void test("the typed call verifies the receipt of a background stop and a mark for the Session it names", async () => {
+  const command = {
+    commandId: "command_bg",
+    jobId: "task_01",
+    sessionId: "session_01",
+  };
+  const confirmation = {
+    inputDigest: "a".repeat(64),
+    proof: "B".repeat(43),
+    validUntil: at,
+  };
+  const receiptFor = (method: string) => ({
+    ...renamed.receipt,
+    commandId: command.commandId,
+    method,
+    target: { id: "session_01", type: "session-background" },
+  });
+  const confirmed = {
+    ...command,
+    delivery: "new",
+    method: "session.background.cancel.confirm",
+    receipt: receiptFor("session.background.cancel.confirm"),
+  } as const;
+  assert.deepEqual(
+    await clientFor(confirmed).call(
+      "session.background.cancel.confirm",
+      { ...command, ...confirmation },
+      options,
+    ),
+    confirmed,
+  );
+  await assert.rejects(
+    clientFor(confirmed).call(
+      "session.background.cancel.confirm",
+      { ...command, ...confirmation, sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+  const marked = {
+    ...command,
+    delivery: "new",
+    method: "session.background.mark",
+    receipt: receiptFor("session.background.mark"),
+  } as const;
+  assert.deepEqual(
+    await clientFor(marked).call("session.background.mark", command, options),
+    marked,
+  );
+});
+
 void test("the typed call returns a detach preview and verifies the receipt of the release", async () => {
   const change = { commandId: "command_detach", sessionId: "session_01" };
   const attachment = {
@@ -978,6 +1029,10 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.snooze.set",
     "session.snooze.clear",
     "session.git.status",
+    "session.background.list",
+    "session.background.mark",
+    "session.background.cancel.preview",
+    "session.background.cancel.confirm",
     "turn.steer.preview",
     "turn.steer.confirm",
     "session.spawn.preview",

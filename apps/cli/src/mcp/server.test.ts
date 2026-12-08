@@ -549,8 +549,19 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
- * SESSION-TRIAGE's `snoozed` filter on `session_list` takes those two to
- * the measured 10,645 B and 17,199 B.
+ * SESSION-TRIGGERS B's four trigger tools sit in the on-demand `triggers`
+ * group; `session_tools_show` names it in fewer bytes than before, so no
+ * starting list grows. The tools list their IDs as plain text, which the
+ * Node checks, and take the lists-once budgets to the measured 45,708 B
+ * and 67,780 B (+2,415 B and +2,469 B).
+ * BACKGROUND-WORK puts its tools in the on-demand `runtime` and `queue`
+ * groups, so no starting list grows; beside the trigger tools it takes
+ * the lists-once budgets to the measured 46,984 B (a worker's two)
+ * and 70,883 B (an orchestrator's four), +1,276 B and +3,103 B.
+ * SESSION-TRIAGE's `snoozed` filter on `session_list` takes the main
+ * Session's two lists to the measured 10,645 B and 17,199 B, and the
+ * lists-once budgets to
+ * 47,027 B and 70,926 B (+43 B each, the filter's schema alone).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -588,13 +599,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    43_293,
+    47_027,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    65_311,
+    70_926,
   ],
 ];
 
@@ -646,6 +657,8 @@ void test("a Session loads a group: the server says the list changed before the 
       "port_lease_list",
       "port_lease_release",
       "port_lease_renew",
+      "session_background_list",
+      "session_background_mark",
     ].toSorted(),
   );
   assert.deepEqual(seen.quiet, []);
@@ -937,7 +950,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 68);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 69);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

@@ -148,6 +148,8 @@ node reach enable (<address:port> [--command-id <id>] [--dry-run | --yes] | --co
 node reach show
 node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
+node snapshot create [--out <path>]
+node snapshot restore --preview <path>
 node start
 node status
 node update apply (<node> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
@@ -250,6 +252,8 @@ session approval list [--session <session-id>] [--all] [--limit <1..50>]
 session approval show <approval-id>
 session archive <session-id> --expected-revision <revision> [--summary <text>] [--transcript <path>] [--command-id <id>]
 session attach (<session-id> [--after <epoch>:<sequence>] [--no-follow] | --runtime <executor-id> --external-id <id> [--cwd <dir>] [--workspace <workspace-id>] [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session background list --session <session-id>
+session background stop (<job-id> --session <session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session browser act <session-id> <click|type|press|select> <ref> [--text <text> [--submit]] [--key <key>] [--value <value>...] [--command-id <id>]
 session browser close <session-id> [--command-id <id>]
 session browser navigate <session-id> <url> [--command-id <id>]

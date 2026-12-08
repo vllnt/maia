@@ -1,0 +1,56 @@
+---
+title: See and stop a Session's background jobs
+description: The Node lists the jobs a Session's harness still runs after its turn, keeps a Session working while it waits on one, and stops exactly one job after a preview.
+---
+
+A Session's agent can start work that outlives its turn: a shell command left running, a monitor that watches something, a task its harness runs on its own. The **Node** sees these background jobs where the Session's harness reports them, lists them, and stops one of them on request. A Session that marked itself as waiting on one of its jobs reads as **working**, not **done**, until that job ends and its wake turn runs. This is a source candidate: built and tested, but not release-qualified.
+
+## What the Node sees
+
+The Node learns each job from the Session's harness while that harness runs on the Node:
+
+| Harness     | A job starts when                                             | A job ends when               | Stop one job                   |
+| ----------- | ------------------------------------------------------------- | ----------------------------- | ------------------------------ |
+| Claude Code | it registers a task in the background, or moves one there     | it reports the task's end     | Yes, through its own task stop |
+| Codex       | a command is still running when the turn that started it ends | it reports that command's end | No: stop the Session instead   |
+
+Each job has an ID, a kind (`shell`, `monitor` or `task`), a one-line label (the command or the description, cut to 200 characters), when it started, and a state: `running`, `completed`, `failed` or `stopped`. The list holds at most 32 jobs: running ones first, oldest first, then those that ended lately, newest first. Housekeeping tasks a harness marks as ambient are not the Session's work and never appear.
+
+The list is live, not stored. When no harness of the Session runs on this Node, the Node sees no job and says so (`observed: false`); that is never a claim that nothing runs. A Node restart starts with an empty list.
+
+## List a Session's jobs
+
+```sh
+maia session background list --session session_0123
+```
+
+```text
+Working · 1 background job
+task_01	shell	running	waits	stoppable	2026-12-07T23:00:00.000Z	npm run test -- --watch
+task_02	monitor	completed	-	-	2026-12-07T22:58:10.000Z	watch the deploy
+```
+
+`waits` marks a job the Session waits on; `stoppable` marks a running job its harness can stop alone. Add `--json` for the whole answer. The web app shows the same list in the Session's panel, and **Working · N background jobs** on the Session's row while N jobs run.
+
+An agent lists its own jobs, and its children's, with `session_background_list` (in the `runtime` group).
+
+## Keep a Session working while it waits
+
+A Session that starts a job and needs its result marks itself as waiting on that job with `session_background_mark` (in the `runtime` group), naming the job's ID and a new command ID. Only the Session itself marks its own jobs, and only a job that runs now; a mark answers with a receipt on the Session's background stream, so a retry with the same command ID returns the same receipt.
+
+While a marked job runs, the Session's status stays **working** after its turn ends, and the inbox gets no "finished" item. When the job ends, the harness's wake turn runs, as before ([Claude Code](../executors/claude-code.mdx), [Codex](../executors/codex-cli.mdx)); the Node drops the mark only once that wake turn is queued, so the Session never shows **done** in between. A mark on a job whose end no wake reports, such as one a running turn already read, drops at once. When the Session's harness stops, every mark drops with it.
+
+## Stop one job
+
+Stopping a job is destructive, so a person previews it, then confirms:
+
+```sh
+maia session background stop task_01 --session session_0123 --dry-run
+maia session background stop task_01 --session session_0123 --yes
+```
+
+The preview names the one running job the stop ends and seals it for 30 seconds; the confirmation repeats it and prints a receipt. The harness stops exactly that job, through its own stop of one task, never by a process pattern. A retry with the same `--command-id` returns the first receipt and stops nothing twice. The job's end reaches the list once the harness reports it.
+
+A harness that offers no stop of one job refuses with `command_not_implemented` and says so; stop the Session instead. A job that no longer runs is refused with `resource_not_found`.
+
+An orchestrator stops a job of its own child with `session_background_cancel_preview` and `session_background_cancel_confirm` (in the `queue` group, which a Session loads once it has a child). A worker cannot stop a job, and no Session stops another Session's job that is not its child.
