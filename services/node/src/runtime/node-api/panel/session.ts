@@ -41,10 +41,14 @@ export type NodeApiPanelSessions = {
     key: string,
   ) => ReturnType<LocalNodeRequestExecutor>;
   readonly key: (cookie: string, session: string) => string;
-  /** The live session's expiry; a revoked, expired or unknown one fails. */
-  readonly resolve: (
-    key: string,
-  ) => Effect.Effect<{ readonly expiresAt: string }, NodeRuntimeError>;
+  /** The live session's expiry and role; a revoked, expired or unknown one fails. */
+  readonly resolve: (key: string) => Effect.Effect<
+    {
+      readonly expiresAt: string;
+      readonly role: PanelSessionGrant["role"];
+    },
+    NodeRuntimeError
+  >;
   /** Redeems a one-time pairing code for a new session. */
   readonly start: (
     code: string,

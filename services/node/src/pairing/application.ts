@@ -148,7 +148,10 @@ export const makePanelSessions = (
   resolve: (key: string) =>
     Effect.flatMap(database.resolvePairingDigest(key), (principal) =>
       principal.kind === "credential"
-        ? Effect.succeed({ expiresAt: principal.expiresAt })
+        ? Effect.succeed({
+            expiresAt: principal.expiresAt,
+            role: principal.role,
+          })
         : Effect.fail(panelSessionInvalid()),
     ),
   start: database.startPanelSession,

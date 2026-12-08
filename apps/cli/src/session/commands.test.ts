@@ -1723,7 +1723,11 @@ void test("session list --label sends every label and refuses a malformed or com
   ]);
   assert.equal(labeled.code, 0);
   assert.deepEqual(labeled.calls, [
-    { afterCursor: "0", labels: { lane: "main", owner: "ana" }, limit: 20 },
+    {
+      afterCursor: "0",
+      labels: { lane: "main", owner: "ana" },
+      limit: 20,
+    },
   ]);
   const refusals = await Promise.all(
     [
@@ -1750,7 +1754,11 @@ void test("session list --parent sends the parent's ID, alone or with a Project,
   ]);
   assert.equal(children.code, 0);
   assert.deepEqual(children.calls, [
-    { afterCursor: "0", limit: 20, parentSessionId: "session_parent" },
+    {
+      afterCursor: "0",
+      limit: 20,
+      parentSessionId: "session_parent",
+    },
   ]);
   const scoped = await runList([
     "session",
@@ -1785,7 +1793,12 @@ void test("session list --settled sends the filter and the idle time, and refuse
   ]);
   assert.equal(settled.code, 0);
   assert.deepEqual(settled.calls, [
-    { afterCursor: "0", idleForSeconds: 7200, limit: 20, settled: true },
+    {
+      afterCursor: "0",
+      idleForSeconds: 7200,
+      limit: 20,
+      settled: true,
+    },
   ]);
   const plain = await runList(["session", "list", "--all", "--settled"]);
   assert.deepEqual(plain.calls, [
@@ -1834,7 +1847,11 @@ void test("session list --all filters the whole Node by state and attention and 
   );
   const project = await runList(["session", "list", "--project", "project_01"]);
   assert.deepEqual(project.calls, [
-    { afterCursor: "0", limit: 20, projectId: "project_01" },
+    {
+      afterCursor: "0",
+      limit: 20,
+      projectId: "project_01",
+    },
   ]);
   const ambiguous = await Promise.all(
     [

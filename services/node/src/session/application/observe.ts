@@ -22,6 +22,7 @@ import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import type { SessionListAttentionContext } from "../storage/index.js";
 
 import { type ReadHeldTasks, withHeldTasks } from "./held.js";
+import { PERSON_ACTOR_ID } from "./triage/index.js";
 
 const MAX_OBSERVED_SESSIONS = 64;
 
@@ -237,6 +238,8 @@ export type SessionListServices = SessionObserveServices & {
     parameters: SessionListParameters,
     attention: SessionListAttentionContext,
   ) => Effect.Effect<SessionListResult, NodeRuntimeError>;
+  /** The person who reads the list, for their unread marks and snoozes; absent for a Session's own list. */
+  readonly reader?: string;
 };
 
 /** The reads `session.list` takes from the Node database; every caller wires them here. */
@@ -253,6 +256,11 @@ export const sessionListReads = (database: {
   heldTasks: database.board.heldTasks,
   listSessions: database.listSessions,
 });
+
+/** A person's list reads: the list carries their unread marks and leaves out what they snoozed unless asked. */
+export const personListReads = (
+  database: Parameters<typeof sessionListReads>[0],
+) => ({ ...sessionListReads(database), reader: PERSON_ACTOR_ID });
 
 /** Each live Session's health over the default stall window. */
 const liveHealth = (services: SessionObserveServices, now: number) =>
@@ -317,6 +325,7 @@ export const listSessionsWithAttention = Effect.fn("Session.list")(function* (
   const page = yield* Effect.flatMap(
     services.listSessions(parameters, {
       now: iso(now),
+      ...(services.reader === undefined ? {} : { reader: services.reader }),
       stalledSessionIds: stalledIn(health),
     }),
     (stored) => withHeldTasks(services.heldTasks, stored),

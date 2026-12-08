@@ -7,6 +7,7 @@ import {
   type TriggerOrigin,
 } from "@maiaos/protocol";
 import { Effect, Ref, Semaphore } from "effect";
+import { constVoid } from "effect/Function";
 import { TestClock } from "effect/testing";
 import { afterEach, beforeEach, describe, expect } from "vitest";
 
@@ -22,6 +23,7 @@ import {
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 import { makeTriggerDatabaseOperations } from "../index.js";
+import { recordTargetTriggerFires } from "../storage/index.js";
 
 import {
   deliverTriggerWakes,
@@ -238,6 +240,47 @@ describe("trigger wakes", () => {
           },
         ]);
       }),
+  );
+
+  it.effect("names the pull request link in a pull request fire's line", () =>
+    Effect.gen(function* () {
+      const { pass, sent } = yield* setup;
+      const store = makeTriggerDatabaseOperations({
+        database,
+        requirePullRequestTarget: constVoid,
+        semaphore: Semaphore.makeUnsafe(1),
+      });
+      const created = yield* store.executeTriggerRequest(
+        operator,
+        {
+          method: "trigger.create",
+          parameters: {
+            commandId: "command_arm_pull",
+            sessionId: owner,
+            source: "pull_request",
+            target: { linkId: "prl_0001" },
+            topics: ["checks.failed"],
+          },
+        },
+        "agent",
+      );
+      const triggerId =
+        created.method === "trigger.create" ? created.trigger.triggerId : "";
+      inImmediateTransaction(database, () => {
+        recordTargetTriggerFires(database, {
+          detailJson: JSON.stringify({ linkId: "prl_0001" }),
+          eventKey: "check:11",
+          recordedAt: sessionTestRecordedAt,
+          source: "pull_request",
+          targetKey: "prl_0001",
+          topic: "checks.failed",
+        });
+      });
+      yield* pass;
+      expect(sent[0]?.text.split("\n")[1]).toBe(
+        `- ${triggerId}: pull_request checks.failed, pull request link prl_0001, at ${sessionTestRecordedAt}`,
+      );
+    }),
   );
 
   it.effect("sends a steering trigger's wake now, and a person's too", () =>

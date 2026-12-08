@@ -33,6 +33,13 @@ export const MAX_WATCHED_LINKS = 15;
  */
 export const MAX_HOST_WATCHED_LINKS = 4;
 
+/**
+ * After eight reads of a pull request in a row find nothing or meet a
+ * refusal, every armed `pull_request` trigger on it fails with
+ * `target_unreadable`: eight minutes at one poll a minute.
+ */
+export const MAX_UNREADABLE_READS = 8;
+
 /** One poll reads a pull request, its check runs, two comment lists, its reviews and at times its timeline, each up to this size. */
 export const READ_PAGE_SIZE = 100;
 

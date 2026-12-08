@@ -93,4 +93,24 @@ describe("groupSessions", () => {
       ["ARCHIVED", ["a", "e"]],
     ]);
   });
+
+  it("lists a snoozed Session under SNOOZED, whatever its status, before ARCHIVED", () => {
+    const until = "2026-12-09T09:00:00.000Z";
+    const groups = groupSessions([
+      { ...session("a", "needs-you"), snoozedUntil: until },
+      { ...session("b", "idle"), pinned: true, snoozedUntil: until },
+      { ...session("c", "done"), archived: true, snoozedUntil: until },
+      session("d", "idle"),
+    ]);
+    expect(
+      groups.map(({ label, sessions }) => [
+        label,
+        sessions.map(({ id }) => id),
+      ]),
+    ).toEqual([
+      ["READY", ["d"]],
+      ["SNOOZED", ["a", "b"]],
+      ["ARCHIVED", ["c"]],
+    ]);
+  });
 });

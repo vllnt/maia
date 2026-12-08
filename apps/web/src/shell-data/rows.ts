@@ -138,13 +138,20 @@ const executorOf = ({
   ...(executor === undefined ? {} : { executorId: executor.kind }),
 });
 
-/** A person's marks on the Session, as a spread: archived, pinned. */
+/** A person's marks on the Session, as a spread: archived, pinned, unread, snoozed. */
 const marksOf = ({
   archivedAt,
   pinnedAt,
-}: SessionEntry["session"]): Pick<SessionRow, "archived" | "pinned"> => ({
+  snoozedUntil,
+  unread,
+}: SessionEntry["session"]): Pick<
+  SessionRow,
+  "archived" | "pinned" | "snoozedUntil" | "unread"
+> => ({
   ...(archivedAt === undefined ? {} : { archived: true }),
   ...(pinnedAt === undefined ? {} : { pinned: true }),
+  ...(snoozedUntil === undefined ? {} : { snoozedUntil }),
+  ...(unread === true ? { unread: true } : {}),
 });
 
 const usageLimitOf = (
