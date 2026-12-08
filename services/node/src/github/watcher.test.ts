@@ -15,6 +15,7 @@ import { encodeAppKey } from "./key.js";
 import {
   checkRunPayload,
   commentPayload,
+  HEAD_SHA,
   LINKED_AT,
   NEXT_HEAD_SHA,
   PULL_WEB_URL,
@@ -186,13 +187,14 @@ describe("a failed check", () => {
       yield* TestClock.adjust("5 minutes");
       yield* watcher.tick;
       expect(wakes).toHaveLength(1);
+      // The one run finished, so every check finished at the head too.
       expect(wakes[0]).toMatchObject({
-        eventKeys: ["check:11"],
+        eventKeys: ["check:11", `checks_done:${HEAD_SHA}`],
         sessionId: "session_01",
       });
       expect(wakes[0]?.text).toContain('A check failed: "build"');
       expect((yield* statusOf(fixture))?.wakes).toEqual({
-        delivered: 1,
+        delivered: 2,
         skipped: 0,
       });
     }),
@@ -213,7 +215,7 @@ describe("a failed check", () => {
       ];
       yield* watcher.tick;
       expect(wakes.map(({ eventKeys }) => eventKeys)).toEqual([
-        ["check:11"],
+        ["check:11", `checks_done:${HEAD_SHA}`],
         ["check:12"],
       ]);
     }),
@@ -373,12 +375,12 @@ describe("a Session that cannot be woken", () => {
         yield* watcher.tick;
         yield* watcher.tick;
         expect(wakes.map(({ eventKeys }) => eventKeys)).toEqual([
-          ["check:11"],
-          ["check:11"],
+          ["check:11", `checks_done:${HEAD_SHA}`],
+          ["check:11", `checks_done:${HEAD_SHA}`],
         ]);
         expect(wakes[0]?.commandId).toBe(wakes[1]?.commandId);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
-          delivered: 1,
+          delivered: 2,
           skipped: 0,
         });
       }),
@@ -400,7 +402,7 @@ describe("a Session that cannot be woken", () => {
         expect(wakes).toHaveLength(1);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
           delivered: 0,
-          skipped: 1,
+          skipped: 2,
         });
       }),
   );
@@ -435,7 +437,7 @@ describe("a Session that cannot be woken", () => {
         yield* watcher.tick;
         expect(wakes).toHaveLength(1);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
-          delivered: 1,
+          delivered: 2,
           skipped: 0,
         });
       }),
@@ -468,7 +470,7 @@ describe("a Session that cannot be woken", () => {
         expect(wakes).toHaveLength(1);
         expect((yield* statusOf(fixture))?.wakes).toEqual({
           delivered: 0,
-          skipped: 1,
+          skipped: 2,
         });
       }),
   );
@@ -689,8 +691,8 @@ describe("a pull request read through the host's gh, with no GitHub App", () => 
         gh.state.host.pull = pullPayload({ headSha: NEXT_HEAD_SHA });
         yield* watcher.tick;
         expect(keysOf(wakes)).toEqual([
-          [`checks_passed:${pullPayload().head.sha}`],
-          [`checks_passed:${NEXT_HEAD_SHA}`],
+          [`checks_passed:${HEAD_SHA}`, `checks_done:${HEAD_SHA}`],
+          [`checks_passed:${NEXT_HEAD_SHA}`, `checks_done:${NEXT_HEAD_SHA}`],
         ]);
         expect(wakes[0]?.text).toContain(
           "Every check passed at the head commit.",
@@ -810,7 +812,8 @@ describe("a pull request read through the host's gh, with no GitHub App", () => 
         expect(status?.observation?.state).toBe("open");
         const afterReset = ghReads.at(-1) ?? 0;
         yield* minute();
-        expect(ghReads.at(-1)).toBe(afterReset + 5);
+        // The link's sixth poll, limited ones counted, is due a timeline read too.
+        expect(ghReads.at(-1)).toBe(afterReset + 6);
       }),
   );
 
@@ -902,6 +905,94 @@ describe("a pull request read through the host's gh, with no GitHub App", () => 
   );
 });
 
+/** The number of timeline reads the fake host saw. */
+const timelineReads = (fixture: Fixture) =>
+  fixture.host.seen.filter(({ path }) => path.endsWith("/timeline")).length;
+
+describe("the merge queue and the head's checks", () => {
+  it.effect(
+    "reads the timeline on polls 1, 6 and 11, again for a new head, and never once merged",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { host, watcher } = fixture;
+        yield* watchPull(fixture);
+        const read: number[] = [];
+        const poll = () =>
+          Effect.gen(function* () {
+            const before = timelineReads(fixture);
+            yield* watcher.tick;
+            if (timelineReads(fixture) > before) read.push(read.length + 1);
+            else read.push(0);
+          });
+        yield* Effect.forEach(Array.from({ length: 12 }), poll, {
+          discard: true,
+        });
+        expect(read.filter((poll) => poll > 0)).toEqual([1, 6, 11]);
+        host.state.pull = pullPayload({ headSha: NEXT_HEAD_SHA });
+        const beforeHead = timelineReads(fixture);
+        yield* watcher.tick;
+        expect(timelineReads(fixture)).toBe(beforeHead + 1);
+        host.state.pull = pullPayload({ headSha: NEXT_HEAD_SHA, merged: true });
+        const beforeMerge = timelineReads(fixture);
+        yield* Effect.forEach(Array.from({ length: 6 }), () => watcher.tick, {
+          discard: true,
+        });
+        expect(timelineReads(fixture)).toBe(beforeMerge);
+      }),
+  );
+
+  it.effect(
+    "wakes once when the merge queue removed the pull request last, and keeps the head's first sight out of `pr status`",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { host, wakes, watcher } = fixture;
+        yield* watchPull(fixture);
+        host.state.timeline = [
+          { ["created_at"]: "2026-11-20T10:01:00Z", event: "committed" },
+          {
+            ["created_at"]: "2026-11-20T10:02:00Z",
+            event: "added_to_merge_queue",
+            id: 9001,
+          },
+          {
+            ["created_at"]: "2026-11-20T10:03:00Z",
+            event: "removed_from_merge_queue",
+            id: 9002,
+          },
+        ];
+        yield* watcher.tick;
+        yield* watcher.tick;
+        expect(keysOf(wakes)).toEqual([["queue_removed:9002"]]);
+        expect(wakes[0]?.text).toContain(
+          "The merge queue removed the pull request.",
+        );
+        expect((yield* statusOf(fixture))?.observation).not.toHaveProperty(
+          "headSeenAt",
+        );
+      }),
+  );
+
+  it.effect(
+    "wakes once when no check reported a quarter hour after the head was first read",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { wakes, watcher } = fixture;
+        yield* watchPull(fixture);
+        yield* watcher.tick;
+        yield* TestClock.adjust("14 minutes");
+        yield* watcher.tick;
+        expect(wakes).toEqual([]);
+        yield* TestClock.adjust("2 minutes");
+        yield* watcher.tick;
+        yield* watcher.tick;
+        expect(keysOf(wakes)).toEqual([[`checks_none:${HEAD_SHA}`]]);
+      }),
+  );
+});
+
 describe("the poll schedule", () => {
   it.effect("polls at once and then every minute by the clock", () =>
     Effect.gen(function* () {
@@ -911,11 +1002,12 @@ describe("the poll schedule", () => {
       const poller = yield* Effect.forkChild(watcher.run);
       yield* TestClock.adjust("1 second");
       const afterFirst = host.seen.length;
-      expect(afterFirst).toBe(6);
+      // The token, the five reads and the first poll's timeline read.
+      expect(afterFirst).toBe(7);
       yield* TestClock.adjust("58 seconds");
       expect(host.seen).toHaveLength(afterFirst);
       yield* TestClock.adjust("2 seconds");
-      expect(host.seen).toHaveLength(afterFirst * 2 - 1);
+      expect(host.seen).toHaveLength(afterFirst + 5);
       yield* Fiber.interrupt(poller);
     }),
   );

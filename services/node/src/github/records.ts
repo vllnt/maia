@@ -75,10 +75,44 @@ export const toConnection = (stored: unknown): GithubConnection => {
 const allowedAuthorsFromJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
-/** The last reading as stored; the status result schema validates its shape. */
-export const observationFromJson = Schema.decodeUnknownSync(
+const decodeObservation = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Unknown),
 );
+
+/**
+ * The last reading as `pr status` shows it, which the status result schema
+ * validates: the Node's own note of when it first read the head stays out.
+ */
+export const observationFromJson = (json: string): unknown => {
+  const stored = decodeObservation(json);
+  if (typeof stored !== "object" || stored === null) return stored;
+  const { headSeenAt: _kept, ...shown } = stored as Record<string, unknown>;
+  return shown;
+};
+
+const decodeLastHead = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      headSeenAt: Schema.optional(Schema.String),
+      headSha: Schema.String,
+      observedAt: Schema.String,
+    }),
+  ),
+);
+
+/** The head the last reading saw and when the Node first read it; a reading stored before that note counts from its own time. */
+const lastHeadOf = (json: null | string): Pick<WatchedLink, "lastHead"> => {
+  if (json === null) return {};
+  const stored = decodeLastHead(json);
+  return stored._tag === "None"
+    ? {}
+    : {
+        lastHead: {
+          headSeenAt: stored.value.headSeenAt ?? stored.value.observedAt,
+          headSha: stored.value.headSha,
+        },
+      };
+};
 
 const storedLinkOf = (row: typeof linkRowSchema.Type): StoredLink => ({
   link: prLinkSchema.parse({
@@ -154,6 +188,8 @@ export type WatchedLink = {
     readonly connectionId: string;
     readonly installationId: number;
   };
+  /** The head the last reading saw, and when the Node first read it. */
+  readonly lastHead?: { readonly headSeenAt: string; readonly headSha: string };
   readonly link: PrLink;
 };
 
@@ -187,11 +223,12 @@ export const listWatchedLinks = (
     .all(limit)
     .map((stored) => {
       const row = decodeWatchedRow(stored);
-      const { appId, connectionId, installationId } = row;
+      const { appId, connectionId, installationId, observationJson } = row;
       return {
         ...(connectionId === null || appId === null || installationId === null
           ? {}
           : { app: { appId, connectionId, installationId } }),
+        ...lastHeadOf(observationJson),
         link: storedLinkOf(row).link,
       };
     });
