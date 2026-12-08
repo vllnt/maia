@@ -37,6 +37,7 @@ import { agentEntryOf, routineBoardOf } from "./entries";
 import type { ProjectBoard } from "./goals";
 import { type ModelLists, pickerOptionsOf } from "./models";
 import { managerOf, projectOf, type TurnWords } from "./project";
+import { type ApprovalRecord, withSettled } from "./requests";
 import { runningChildrenOf, sessionRowOf, withRunningChildren } from "./rows";
 
 /** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
@@ -90,6 +91,8 @@ export type LiveSnapshot = {
 export type LiveTranscript = {
   /** The turn that runs now, by id: a Stop holds for that turn alone. */
   readonly activeTurnId?: string;
+  /** The Session's latest approvals, settled ones too (`approval.list`): the transcript keeps the settled ones. */
+  readonly approvals?: readonly ApprovalRecord[];
   /** Why the Node gave no transcript (`busy`: the page keeps the one it shows and reads again). */
   readonly fault?: Fault;
   readonly messages: readonly SessionHistoryMessage[];
@@ -254,6 +257,21 @@ const sessionStates = (
 };
 
 /**
+ * A transcript as its conversation shows it (`conversationOf`), with each
+ * settled approval of the Session after the turn that asked (`withSettled`).
+ */
+const conversationIn =
+  (
+    entries: readonly SessionEntry[],
+    sourceTitle: (sessionId: string) => string | undefined,
+  ) =>
+  ({ approvals, messages, sessionId }: LiveTranscript) =>
+    withSettled(
+      conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
+      approvals,
+    );
+
+/**
  * The turn, picker and transcript of every Session the page read, by Session
  * id, and each Project's manager's under the Project id too: the Project's
  * chat is its manager's conversation.
@@ -269,9 +287,9 @@ const perSession = (
     entries.find(({ session }) => session.id === sessionId)?.session.title;
   const conversations: ById<readonly ConversationMessage[]> =
     Object.fromEntries(
-      transcripts.map(({ messages, sessionId }) => [
-        sessionId,
-        conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
+      transcripts.map((transcript) => [
+        transcript.sessionId,
+        conversationIn(entries, sourceTitle)(transcript),
       ]),
     );
   live.projects.forEach(({ id }) => {
@@ -338,6 +356,7 @@ const projectRowsOf = (
 
 /** One Node item as the page lists it: its IDs, title and revision, never its text. */
 const entryOf = ({
+  botName,
   itemId,
   kind,
   revision,
@@ -347,6 +366,7 @@ const entryOf = ({
   updatedAt,
 }: InboxItem): NonNullable<PreviewData["inbox"]>[number] => ({
   at: updatedAt,
+  ...(botName === undefined ? {} : { botName }),
   id: itemId,
   kind,
   revision,

@@ -136,6 +136,17 @@ describe("the Node's own Inbox items", () => {
     expect(inboxBadgeOf(items)).toBe(4);
   });
 
+  it("names the bot behind a proposal when the Node knows its name", () => {
+    const named = {
+      ...data,
+      inbox: [{ ...entry("inbox_c", "confirmation"), botName: "release-bot" }],
+    };
+    expect(inboxItemsOf(named, "node").map(({ actorId }) => actorId)).toEqual([
+      "Title s1",
+      "release-bot",
+    ]);
+  });
+
   it("counts the same items on the rail's Inbox badge", () => {
     expect(withWaitingCounts({ ...data, inboxUnread: 0 }).inboxUnread).toBe(4);
   });

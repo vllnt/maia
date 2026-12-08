@@ -115,9 +115,10 @@ describe("inbox items", () => {
     });
   });
 
-  it("holds exactly these fields: ids, kinds, a state, times, a secret's name and a must-read title, never a text", () => {
+  it("holds exactly these fields: ids, kinds, a state, times, a secret's name, a must-read title and a proposing bot's name, never a text", () => {
     expect(Object.keys(inboxItemEffectSchema.fields).toSorted()).toEqual([
       "approvalId",
+      "botName",
       "createdAt",
       "itemId",
       "kind",
@@ -285,10 +286,10 @@ describe("inbox operations", () => {
     ).toBe(false);
   });
 
-  it("lets a paired client read, settle and snooze the person's items and keeps the answer off its credential", () => {
+  it("lets a paired client read, answer, settle and snooze the person's items", () => {
     // A paired client acts for the person who paired it (WEB-R1a, #538): it
-    // reads that person's items, marks one done or snoozes it, and never
-    // answers one: the answer goes through the request it holds.
+    // reads that person's items, marks one done or snoozes it, and answers a
+    // bot's proposal through the same trusted confirmation as approval.respond.
     expect(
       INBOX_FEATURE.operations.map(({ method, projections }) => [
         method,
@@ -298,7 +299,7 @@ describe("inbox operations", () => {
       ["inbox.list", true],
       ["inbox.post", false],
       ["inbox.show", true],
-      ["inbox.respond", false],
+      ["inbox.respond", true],
       ["inbox.settle", true],
       ["inbox.snooze", true],
     ]);
@@ -634,7 +635,7 @@ describe("must-read items (MUSTREAD-1)", () => {
       ["inbox.list", "reviewed-renderer-local-node"],
       ["inbox.post", false],
       ["inbox.show", "reviewed-renderer-local-node"],
-      ["inbox.respond", false],
+      ["inbox.respond", "reviewed-renderer-local-node"],
       ["inbox.settle", "reviewed-renderer-local-node"],
       ["inbox.snooze", "reviewed-renderer-local-node"],
     ]);

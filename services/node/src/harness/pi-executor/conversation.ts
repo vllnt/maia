@@ -20,13 +20,14 @@ import type {
 } from "../../runtime/process/resource/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
-import type {
-  ConversationPromptRun,
-  ConversationSettlement,
-  ExecutorSessionActivationInput,
-  SessionConversation,
-  WorkerApprovalOutcome,
-  WorkerApprovals,
+import {
+  type ConversationPromptRun,
+  type ConversationSettlement,
+  declineFeedbackMessage,
+  type ExecutorSessionActivationInput,
+  type SessionConversation,
+  type WorkerApprovalOutcome,
+  type WorkerApprovals,
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import { StrictLfJsonlDecoder } from "../pi-rpc/index.js";
@@ -173,6 +174,17 @@ const uiResponse = (
   };
 };
 
+/**
+ * Pi's dialog reply carries no text, so a decline's feedback reaches the
+ * running turn as a steer. A steer Pi refuses leaves the decline unchanged.
+ */
+const steerFeedback = (channel: Channel, outcome: WorkerApprovalOutcome) => {
+  const message = declineFeedbackMessage(outcome);
+  return message === undefined
+    ? Effect.void
+    : request(channel, { message, type: "steer" }).pipe(Effect.ignore);
+};
+
 /** Holds one of Pi's dialogs for a person and answers it with their decision. */
 const answerDialog = (channel: Channel, ui: PiUiRequest) =>
   Effect.gen(function* () {
@@ -194,6 +206,7 @@ const answerDialog = (channel: Channel, ui: PiUiRequest) =>
             channel.items,
           );
     yield* channel.write(uiResponse(ui, outcome));
+    yield* steerFeedback(channel, outcome);
   });
 
 const settleTurn = (channel: Channel) => {

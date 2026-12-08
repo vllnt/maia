@@ -5,6 +5,7 @@ import { useEffect, useRef } from "react";
 import {
   crumbLabelsOf,
   isShortcutAction,
+  type NodeLink,
   pathOf,
   type PreviewStore,
   type ProjectView,
@@ -35,6 +36,7 @@ import {
   type CommandId,
   isCommandId,
   nativeMenusOf,
+  type NodeState,
   notificationsOf,
   type PanesShown,
   settingsHref,
@@ -210,12 +212,20 @@ export const bellRowsOf = (
     .map(({ row }) => row);
 };
 
-/** How the Node's link stands: whether the page checks its sign-in again, and whether the Node's last read failed after it answered. */
-type Link = { readonly reconnecting: boolean; readonly unreachable: boolean };
+/** How the Node's link stands: the connection's state, and whether the Node's last read failed after it answered. */
+type Link = {
+  readonly state: NodeLink["kind"];
+  readonly unreachable: boolean;
+};
 
-/** The dot of the Node's link: reconnecting while the page checks its sign-in again, else whether the Node answered its last read. */
-const nodeStateOf = (status: ShellStatus, link: Link) => {
-  if (link.reconnecting) return "reconnecting";
+/**
+ * The dot of the Node's link: reconnecting while the connection tries the
+ * Node again; offline while it calls the Node offline or the Node ended the
+ * session; else whether the Node answered its last read.
+ */
+export const nodeStateOf = (status: ShellStatus, link: Link): NodeState => {
+  if (link.state === "reconnecting") return "reconnecting";
+  if (link.state !== "connected") return "offline";
   return status === "ready" && !link.unreachable ? "connected" : "offline";
 };
 
@@ -290,7 +300,7 @@ export const TopRow = ({
   const status = useShellStatus();
   const source = useShellSource();
   const link = {
-    reconnecting: source?.reconnecting === true,
+    state: source?.link?.kind ?? "connected",
     unreachable: source?.unreachable === true,
   };
   const unconfirmed = useShellUnconfirmedSignOut();

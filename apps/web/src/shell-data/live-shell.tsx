@@ -20,6 +20,7 @@ import { Effect, Fiber, Option, Stream } from "effect";
 import { runInBrowser } from "../browser-store";
 import {
   type Connection,
+  type ConnectionState,
   type Fault,
   FAULT_MESSAGES,
   followChanges,
@@ -35,10 +36,11 @@ import {
   useBootScreen,
   useChannel,
   useCommand,
+  useConnectionState,
   useFollowed,
   useHost,
   useLiveSource,
-  useReconnecting,
+  useRetryNow,
   useSignInState,
   useUnconfirmedSignOut,
   whenShown,
@@ -125,6 +127,7 @@ import {
   startGoal,
   stopTurn,
 } from "./commands";
+import { readConfirmation, respondToConfirmation } from "./confirmations";
 import { controlPortOf, type Fork } from "./control";
 import { historyFindOf } from "./conversation";
 import { editorPortOf } from "./editor";
@@ -788,6 +791,31 @@ const sessionEditsOf = (
   },
 });
 
+/**
+ * The Node's Inbox item commands: a bot proposal's read and answer
+ * (`inbox.show`, `inbox.respond`), a must-read text, Done and Snooze.
+ */
+const inboxPortOf = (
+  fork: Fork,
+  run: ReturnType<typeof runTelling>,
+): NonNullable<ShellSource["inbox"]> => ({
+  confirm: (reply, onFailed, onDone) => {
+    run(respondToConfirmation(reply), onFailed, onDone);
+  },
+  confirmation: (itemId, onRead) => {
+    fork(readConfirmation(itemId), onRead);
+  },
+  read: (itemId, onText) => {
+    fork(readMustRead(itemId), onText);
+  },
+  settle: (item, onFailed) => {
+    run(settleInbox(item), onFailed);
+  },
+  snooze: (item, until, onFailed) => {
+    run(snoozeInbox(item, until), onFailed);
+  },
+});
+
 const sourceOf = ({
   command,
   fork,
@@ -822,17 +850,7 @@ const sourceOf = ({
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
     editor: editorPortOf(fork),
-    inbox: {
-      read: (itemId, onText) => {
-        fork(readMustRead(itemId), onText);
-      },
-      settle: (item, onFailed) => {
-        run(settleInbox(item), onFailed);
-      },
-      snooze: (item, until, onFailed) => {
-        run(snoozeInbox(item, until), onFailed);
-      },
-    },
+    inbox: inboxPortOf(fork, run),
     nodeKey,
     now: new Date(live.readAt).toISOString(),
     queue: queuePortOf({ command, refresh }),
@@ -927,22 +945,43 @@ const usageLevelsOf = (live: LiveSnapshot): UsageLevels => {
   return { of: (level) => levelUsageOf(snapshot, level), readAt: live.readAt };
 };
 
-/** The source with the page's reconnecting state on it, while it checks its sign-in again. */
-const withReconnecting = (
-  reconnecting: boolean,
-  source: ShellSource,
-): ShellSource => (reconnecting ? { ...source, reconnecting } : source);
+/** The page's link to its Node and its Retry now, as the connection gives them. */
+type LiveLink = {
+  readonly retryNow: () => void;
+  readonly state: ConnectionState;
+};
 
-/** Hands the shell whether the page checks its sign-in again after a 401: the bar shows "reconnecting" while it does. */
-const LiveReconnecting = ({
-  onReconnecting,
+/**
+ * The source with the page's link on it while the link is not connected:
+ * the bar and the banner over the composer show it, and Retry now ends the
+ * link's waits and reads the Node again.
+ */
+const withLink = (
+  link: LiveLink | undefined,
+  source: ShellSource,
+): ShellSource =>
+  link === undefined || link.state.kind === "connected"
+    ? source
+    : {
+        ...source,
+        link: link.state,
+        retryNow: () => {
+          link.retryNow();
+          source.refresh?.();
+        },
+      };
+
+/** Hands the shell how the page's link to its Node stands (`useConnectionState`), and its Retry now. */
+const LiveLinkState = ({
+  onLink,
 }: {
-  readonly onReconnecting: (reconnecting: boolean) => void;
+  readonly onLink: (link: LiveLink) => void;
 }) => {
-  const reconnecting = useReconnecting();
+  const state = useConnectionState();
+  const retryNow = useRetryNow();
   useEffect(() => {
-    onReconnecting(reconnecting);
-  }, [onReconnecting, reconnecting]);
+    onLink({ retryNow, state });
+  }, [onLink, retryNow, state]);
   return null;
 };
 
@@ -1168,7 +1207,7 @@ export const LiveShellProvider = ({
   readonly children: ReactNode;
 }) => {
   const [parts, setParts] = useState<LiveParts>(STARTING);
-  const [reconnecting, setReconnecting] = useState(false);
+  const [link, setLink] = useState<LiveLink>();
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
   const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
@@ -1185,7 +1224,7 @@ export const LiveShellProvider = ({
     >
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
-        <LiveReconnecting onReconnecting={setReconnecting} />
+        <LiveLinkState onLink={setLink} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
         <LiveChannel onChannel={setBuild} />
@@ -1198,7 +1237,7 @@ export const LiveShellProvider = ({
         {...build}
         {...(parts.source === undefined
           ? {}
-          : { source: withReconnecting(reconnecting, parts.source) })}
+          : { source: withLink(link, parts.source) })}
         {...(parts.failure === undefined ? {} : { failure: parts.failure })}
         status={parts.status}
         unconfirmedSignOut={unconfirmed}

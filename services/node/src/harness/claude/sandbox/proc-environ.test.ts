@@ -25,37 +25,42 @@ const failure = (tag: "NotFound" | "PermissionDenied", path: string) =>
   );
 
 type Host = {
-  /** Paths whose existence check, listing or read fails with a permission error. */
+  /** Paths whose listing or read fails with a permission error. */
   readonly denied?: readonly string[];
-  /** Entries of the drop-in folder; none when the folder is absent. */
-  readonly dropIns?: readonly string[];
+  /** Drop-in files by name with their text; no folder when absent. */
+  readonly dropIns?: Readonly<Record<string, string>>;
   readonly kernel?: string;
-  readonly main?: boolean;
+  /** The text of the administrator file; absent when undefined. */
+  readonly main?: string;
   readonly seen?: string[];
 };
 
 /** A Linux host as files: a kernel banner, an optional managed file and an optional drop-in folder. */
 const host = (input: Host) =>
   FileSystem.makeNoop({
-    exists: (path) => {
-      input.seen?.push(path);
-      return input.denied?.includes(path)
-        ? Effect.fail(failure("PermissionDenied", path))
-        : Effect.succeed(path === MANAGED && input.main === true);
-    },
     readDirectory: (path) => {
       input.seen?.push(path);
       if (input.denied?.includes(path))
         return Effect.fail(failure("PermissionDenied", path));
       return input.dropIns === undefined
         ? Effect.fail(failure("NotFound", path))
-        : Effect.succeed([...input.dropIns]);
+        : Effect.succeed(Object.keys(input.dropIns));
     },
     readFileString: (path) => {
       input.seen?.push(path);
-      return input.denied?.includes(path)
-        ? Effect.fail(failure("PermissionDenied", path))
-        : Effect.succeed(input.kernel ?? "Linux version 6.8.0 (builder)");
+      if (input.denied?.includes(path))
+        return Effect.fail(failure("PermissionDenied", path));
+      if (path === MANAGED)
+        return input.main === undefined
+          ? Effect.fail(failure("NotFound", path))
+          : Effect.succeed(input.main);
+      if (path.startsWith(`${FOLDER}/`)) {
+        const text = input.dropIns?.[path.slice(FOLDER.length + 1)];
+        return text === undefined
+          ? Effect.fail(failure("NotFound", path))
+          : Effect.succeed(text);
+      }
+      return Effect.succeed(input.kernel ?? "Linux version 6.8.0 (builder)");
     },
   });
 
@@ -69,14 +74,14 @@ const probe = (version: "absent" | Option.Option<string> | undefined) =>
           Effect.succeed(version ?? Option.some("2.1.302")),
       };
 
-const decide = (
-  input: Host & {
-    readonly gatewayBaseUrl?: string;
-    readonly noGateway?: boolean;
-    readonly platform?: NodeJS.Platform;
-    readonly version?: "absent" | Option.Option<string>;
-  } = {},
-) =>
+type Decision = Host & {
+  readonly gatewayBaseUrl?: string;
+  readonly noGateway?: boolean;
+  readonly platform?: NodeJS.Platform;
+  readonly version?: "absent" | Option.Option<string>;
+};
+
+const decision = (input: Decision = {}) =>
   Effect.runPromise(
     procEnvironMitigation({
       executable: "/opt/claude",
@@ -88,6 +93,21 @@ const decide = (
       ...probe(input.version),
     }),
   );
+
+const decide = (input: Decision = {}) =>
+  decision(input).then((result) => result.applies);
+
+/** Why the launch withheld the allow, or undefined when it applied. */
+const withheld = (input: Decision = {}) =>
+  decision(input).then((result) =>
+    result.applies ? undefined : result.withheld,
+  );
+
+/** The host's own drop-in: hooks and permission rules, a `/proc` read denial included. */
+const HOOKS_AND_PERMISSIONS = String.raw`{
+  "hooks": { "PreToolUse": [{ "hooks": [{ "command": "true", "type": "command" }] }] },
+  "permissions": { "deny": ["Read(//proc/*/environ)", "Read(**/.env)"] }
+}`;
 
 describe("proc environment mitigation", () => {
   it("names the per-process files and skips self and thread-self", () => {
@@ -105,7 +125,7 @@ describe("proc environment mitigation", () => {
 
   it("applies on Linux to a gateway Connection, an approved version and no administrator policy", async () => {
     await expect(decide()).resolves.toBe(true);
-    await expect(decide({ dropIns: [] })).resolves.toBe(true);
+    await expect(decide({ dropIns: {} })).resolves.toBe(true);
   });
 
   it("takes the approved range from 2.1.302 up to, not including, 2.2.0", async () => {
@@ -139,7 +159,7 @@ describe("proc environment mitigation", () => {
           gatewayBaseUrl: GATEWAY,
           platform: "linux",
         }),
-      ),
+      ).then((result) => result.applies),
     ).resolves.toBe(false);
   });
 
@@ -167,14 +187,80 @@ describe("proc environment mitigation", () => {
     await expect(decide({ denied: ["/proc/version"] })).resolves.toBe(false);
   });
 
-  it("withholds when any administrator file or drop-in exists, whatever it says", async () => {
-    await expect(decide({ main: true })).resolves.toBe(false);
-    await expect(decide({ dropIns: [".hidden.json"] })).resolves.toBe(false);
-    await expect(decide({ dropIns: ["50-anything"] })).resolves.toBe(false);
+  it("applies beside administrator files that set only hooks, permissions or a sandbox that keeps the weaker mode off", async () => {
+    await expect(
+      decide({ dropIns: { "50-host-hooks.json": HOOKS_AND_PERMISSIONS } }),
+    ).resolves.toBe(true);
+    await expect(decide({ main: HOOKS_AND_PERMISSIONS })).resolves.toBe(true);
+    await expect(
+      decide({
+        main: JSON.stringify({
+          $schema: "https://example.com/settings.json",
+          sandbox: { enabled: true, enableWeakerNestedSandbox: false },
+        }),
+      }),
+    ).resolves.toBe(true);
   });
 
-  it("withholds when it cannot tell whether administrator files exist", async () => {
-    await expect(decide({ denied: [MANAGED] })).resolves.toBe(false);
-    await expect(decide({ denied: [FOLDER] })).resolves.toBe(false);
+  it("withholds, naming the file and the setting, when an administrator file could turn the weaker mode on", async () => {
+    await expect(
+      withheld({
+        dropIns: {
+          "10-ok.json": HOOKS_AND_PERMISSIONS,
+          "90-weaker.json": JSON.stringify({
+            sandbox: { enableWeakerNestedSandbox: true },
+          }),
+        },
+      }),
+    ).resolves.toBe(
+      `${FOLDER}/90-weaker.json sets 'sandbox.enableWeakerNestedSandbox'`,
+    );
+    await expect(withheld({ main: '{ "env": { "A": "1" } }' })).resolves.toBe(
+      `${MANAGED} sets 'env', which Maia does not check`,
+    );
+    await expect(
+      withheld({ main: JSON.stringify({ sandbox: "on" }) }),
+    ).resolves.toBe(
+      `${MANAGED} sets 'sandbox' to a value that is not an object`,
+    );
+    await expect(
+      withheld({
+        main: JSON.stringify({ sandbox: { enableWeakerNestedSandbox: "yes" } }),
+      }),
+    ).resolves.toBe(`${MANAGED} sets 'sandbox.enableWeakerNestedSandbox'`);
+  });
+
+  it("withholds for an administrator file that is not a JSON object", async () => {
+    await expect(withheld({ dropIns: { "50-x": "{ not json" } })).resolves.toBe(
+      `${FOLDER}/50-x is not a JSON object Maia can check`,
+    );
+    await expect(withheld({ main: "[]" })).resolves.toBe(
+      `${MANAGED} is not a JSON object Maia can check`,
+    );
+  });
+
+  it("withholds when it cannot read an administrator file or list the folder", async () => {
+    await expect(withheld({ denied: [MANAGED] })).resolves.toBe(
+      `${MANAGED} could not be read`,
+    );
+    await expect(withheld({ denied: [FOLDER] })).resolves.toBe(
+      `${FOLDER} could not be read`,
+    );
+    await expect(
+      withheld({
+        denied: [`${FOLDER}/50-x.json`],
+        dropIns: { "50-x.json": HOOKS_AND_PERMISSIONS },
+      }),
+    ).resolves.toBe(`${FOLDER}/50-x.json could not be read`);
+  });
+
+  it("says why it withholds for a Connection or a version", async () => {
+    await expect(withheld({ noGateway: true })).resolves.toMatch(
+      /not a gateway with its own base URL/u,
+    );
+    await expect(withheld({ version: Option.some("2.1.285") })).resolves.toBe(
+      "the approved agent CLI's version (2.1.285) is outside 2.1.302 up to, not including, 2.2.0",
+    );
+    await expect(withheld({ platform: "darwin" })).resolves.toBeUndefined();
   });
 });

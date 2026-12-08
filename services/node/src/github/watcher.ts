@@ -16,11 +16,16 @@ import {
   type GithubAppClient,
   type GithubClient,
   GithubReadFailure,
+  type PrReading,
 } from "./client.js";
 import type { PrWatcherStore } from "./database-operations.js";
 import { eventsOf, mayWake, observationOf, type PrEvent } from "./events.js";
 import { loadAppKey } from "./key.js";
-import { MAX_BACKOFF_INTERVALS, POLL_INTERVAL_SECONDS } from "./policy.js";
+import {
+  MAX_BACKOFF_INTERVALS,
+  POLL_INTERVAL_SECONDS,
+  QUEUE_READ_EVERY_POLLS,
+} from "./policy.js";
 import type { WatchedLink } from "./records.js";
 import { type PendingPrWake, prWakeCommandId } from "./wake/index.js";
 
@@ -162,12 +167,15 @@ const readerOf = (
   );
 };
 
-const readLink = (input: PrWatcherInput, watched: WatchedLink) =>
+/** Reads the link; `due` asks for the merge queue's timeline too, which a new head also asks for. */
+const readLink = (input: PrWatcherInput, watched: WatchedLink, due: boolean) =>
   Effect.gen(function* () {
     const { createdAt, number, repository } = watched.link;
     const reader = yield* readerOf(input, watched);
+    const lastHeadSha = watched.lastHead?.headSha;
     return yield* reader.readPullRequest({
       number,
+      queue: { due, ...(lastHeadSha === undefined ? {} : { lastHeadSha }) },
       repository,
       since: createdAt,
     });
@@ -191,20 +199,44 @@ const recordRefusal = (
     );
 
 /**
+ * Stores what a reading shows and returns its events the link never raised.
+ * The head keeps the time the Node first read it; a new head starts it anew.
+ */
+const recordReading = (
+  input: PrWatcherInput,
+  { lastHead, link }: WatchedLink,
+  reading: PrReading,
+) =>
+  Effect.gen(function* () {
+    const now = yield* nowIso;
+    const headSeenAt =
+      lastHead?.headSha === reading.headSha ? lastHead.headSeenAt : now;
+    const observation = observationOf(reading, {
+      headSeenAt,
+      observedAt: now,
+    });
+    yield* input.store.recordPrObservation(link.linkId, { observation });
+    const known = yield* input.store.knownPrEvents(link.linkId);
+    return eventsOf(reading, {
+      createdAt: link.createdAt,
+      headSeenAt,
+      now,
+    }).filter(({ key }) => !known.has(key));
+  });
+
+/**
  * One link's poll. A refused read becomes the link's state; a custody or
  * storage failure goes to the log. Either way the other links poll on.
  */
 const pollLink = (
   input: PrWatcherInput,
   watched: WatchedLink,
+  due: boolean,
 ): Effect.Effect<PollOutcome> => {
   const { link } = watched;
   return Effect.gen(function* () {
-    const reading = yield* readLink(input, watched);
-    const observation = observationOf(reading, yield* nowIso);
-    yield* input.store.recordPrObservation(link.linkId, { observation });
-    const known = yield* input.store.knownPrEvents(link.linkId);
-    const fresh = eventsOf(reading, link).filter(({ key }) => !known.has(key));
+    const reading = yield* readLink(input, watched, due);
+    const fresh = yield* recordReading(input, watched, reading);
     yield* actOnEvents(input, link, fresh);
     return "read" as const;
   }).pipe(
@@ -223,6 +255,22 @@ const pollLink = (
   );
 };
 
+/** Each link's polls since the watcher started, which time its timeline reads. */
+type PollCounts = Ref.Ref<ReadonlyMap<string, number>>;
+
+/** Whether this poll of the link is due a timeline read: its first, then every fifth; it counts the poll. */
+const queueDue = (counts: PollCounts, linkId: string) =>
+  Ref.modify(
+    counts,
+    (known): readonly [boolean, ReadonlyMap<string, number>] => {
+      const polls = known.get(linkId) ?? 0;
+      return [
+        polls % QUEUE_READ_EVERY_POLLS === 0,
+        new Map(known).set(linkId, polls + 1),
+      ];
+    },
+  );
+
 /** How long a limited reader rests: its strikes, and the time it may read again. */
 type Backoff = { readonly strikes: number; readonly untilMilliseconds: number };
 type Backoffs = Ref.Ref<ReadonlyMap<string, Backoff>>;
@@ -240,15 +288,17 @@ const restIntervals = (strikes: number): number =>
  */
 const pollUnlessResting = (
   input: PrWatcherInput,
-  backoffs: Backoffs,
+  state: { readonly backoffs: Backoffs; readonly counts: PollCounts },
   watched: WatchedLink,
 ) =>
   Effect.gen(function* () {
+    const { backoffs, counts } = state;
     const key = readerKey(watched);
     const now = yield* Clock.currentTimeMillis;
     const resting = (yield* Ref.get(backoffs)).get(key);
     if (resting !== undefined && now < resting.untilMilliseconds) return;
-    const outcome = yield* pollLink(input, watched);
+    const due = yield* queueDue(counts, watched.link.linkId);
+    const outcome = yield* pollLink(input, watched, due);
     if (outcome === "failed") return;
     yield* Ref.update(backoffs, (known) => {
       const next = new Map(known);
@@ -265,15 +315,21 @@ const pollUnlessResting = (
     });
   });
 
+/** What the watcher keeps between polls: each reader's rest and each link's poll count. */
+const makePollState = Effect.all({
+  backoffs: Ref.make<ReadonlyMap<string, Backoff>>(new Map()),
+  counts: Ref.make<ReadonlyMap<string, number>>(new Map()),
+});
+
 export const makePrWatcher = (
   input: PrWatcherInput,
 ): Effect.Effect<PrWatcher> =>
-  Effect.map(Ref.make<ReadonlyMap<string, Backoff>>(new Map()), (backoffs) => {
+  Effect.map(makePollState, (state) => {
     const tick = input.store.listWatchedPrLinks.pipe(
       Effect.flatMap((links) =>
         Effect.forEach(
           links,
-          (watched) => pollUnlessResting(input, backoffs, watched),
+          (watched) => pollUnlessResting(input, state, watched),
           { discard: true },
         ),
       ),
