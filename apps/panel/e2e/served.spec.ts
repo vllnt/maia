@@ -1,3 +1,4 @@
+import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -34,7 +35,22 @@ const SCREENS = [
   { name: "Agents", shows: SEEDED.agent },
   { name: "Routines", shows: SEEDED.routine },
   { name: "Interactions", shows: "No Sessions in this Project yet." },
+  { name: "Sessions", shows: "No Sessions in this Project yet." },
 ];
+
+/** Before the change feed, the Sessions list read the Node again every 10 seconds. */
+const OLD_POLL_MS = 10_000;
+
+/** The most a rename may take to show on the Sessions list: the feed's settle (0.5 s) and one read, with room for a loaded host. */
+const RENAME_SHOWS_WITHIN_MS = 5000;
+
+/**
+ * The wait before each rename, one per rename. The waits differ, so the
+ * renames land at different points of the old 10 second poll instead of
+ * the same one; the test times each from the Node's receipt to its new title
+ * on the page.
+ */
+const RENAME_WAITS_MS = [500, 2500, 4500, 6500, 8500];
 
 /**
  * Chromium logs each 4xx response as a console error. A spec that makes the
@@ -444,5 +460,78 @@ test.describe("the panel served by the Node itself", () => {
       "console errors besides the Node's refusals",
     ).toEqual([]);
     expect(run.watched.errors.length, "the Node's refusals").toBe(1);
+  });
+
+  test("shows a Session rename the Node commits, without a reload, well inside the old poll", async ({
+    page,
+  }, testInfo) => {
+    const { client } = servedOf().node;
+    const stamp = `${testInfo.project.name}_${String(Date.now())}`;
+    const ids = (name: string) => ({ messageId: `request_${name}_${stamp}` });
+    const { items: projects } = await client.listProjects(
+      { limit: 100 },
+      ids("projects"),
+    );
+    const project = projects.find(({ name }) => name === SEEDED.project);
+    if (project === undefined)
+      throw new Error("The seeded Project is missing.");
+    const { items: workspaces } = await client.listWorkspaces(
+      { limit: 100, projectId: project.id },
+      ids("workspaces"),
+    );
+    const workspace = workspaces[0];
+    if (workspace === undefined)
+      throw new Error("The seeded Workspace is missing.");
+    const created = await client.createSession(
+      {
+        commandId: `command_live_${stamp}`,
+        expectedRevision: "0",
+        title: `Live ${stamp} 0`,
+        workspaceId: workspace.id,
+      },
+      ids("create"),
+    );
+    await signIn(page);
+    await goTo(page, "Sessions");
+    const rows = page.getByRole("list", { name: "Sessions" });
+    await expect(rows).toContainText(`Live ${stamp} 0`);
+
+    const { latencies } = await RENAME_WAITS_MS.reduce(
+      async (previous, wait, index) => {
+        const { latencies: before, revision } = await previous;
+        const trial = index + 1;
+        await page.waitForTimeout(wait);
+        const title = `Live ${stamp} ${String(trial)}`;
+        const renamed = await client.call(
+          "session.rename",
+          {
+            commandId: `command_live_${stamp}_${String(trial)}`,
+            expectedRevision: revision,
+            sessionId: created.session.id,
+            title,
+          },
+          ids(`rename_${String(trial)}`),
+        );
+        const committed = Date.now();
+        await expect(rows).toContainText(title, {
+          timeout: RENAME_SHOWS_WITHIN_MS,
+        });
+        return {
+          latencies: [...before, Date.now() - committed],
+          revision: renamed.session.revision,
+        };
+      },
+      Promise.resolve({
+        latencies: [] as readonly number[],
+        revision: created.session.revision,
+      }),
+    );
+    await mkdir(SHOTS, { recursive: true });
+    await writeFile(
+      join(SHOTS, `live-rename-${testInfo.project.name}.json`),
+      `${JSON.stringify({ latencies }, undefined, 2)}\n`,
+    );
+    expect(Math.max(...latencies)).toBeLessThan(OLD_POLL_MS);
+    expect(run.watched.errors, "console errors").toEqual([]);
   });
 });

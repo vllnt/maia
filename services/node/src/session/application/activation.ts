@@ -566,7 +566,8 @@ const workerSkillOnly: ActivationPreparation = {
  * with the synced Skills of a Codex worktree; a Node without the worktree
  * service fails it closed rather than launching a writer on an unprepared
  * tree. A reading Session of either role gets the worker Skill alone
- * (D-480); a host-authority launch ignores it.
+ * (D-480); a host-authority launch gets the worker Skill whatever its
+ * preparation says.
  */
 const basePreparation = (
   services: SessionActivationServices,

@@ -11,8 +11,11 @@ import {
   type HeldTasks,
   leaseExpired,
   readHeldTasks,
+  TASKS_PAGE_SIZE,
 } from "./held-tasks.js";
 import {
+  boardTask,
+  heldReply,
   heldTask,
   heldTasksReply,
   LEASE_ENDED,
@@ -20,13 +23,13 @@ import {
   tasksRead,
 } from "./testing/held-task-fixtures.js";
 
-const read = async (reply: Reply, at = READ_AT) => {
-  const { request, requests } = scriptedReads(
-    answerWith({ "board.tasks.list": reply }),
-  );
+const METHOD = "board.task.list";
+
+const read = async (reply: readonly Reply[] | Reply, at = READ_AT) => {
+  const { client, requests } = scriptedReads(answerWith({ [METHOD]: reply }));
   const tasks = await Effect.runPromise(
     TestClock.setTime(at).pipe(
-      Effect.andThen(readHeldTasks(request, PROJECT)),
+      Effect.andThen(readHeldTasks(client, PROJECT)),
       Effect.provide(TestClock.layer()),
     ),
   );
@@ -39,19 +42,33 @@ const readyOf = (tasks: HeldTasks) => {
 };
 
 describe("the held tasks read", () => {
-  it("asks for the tasks Sessions hold in the Project, once, and stamps the host's time", async () => {
-    const { requests, tasks } = await read(heldTasksReply([]));
+  it("sends the request the SDK's typed board read sends, which the protocol registry accepts", async () => {
+    const { requests } = await read(heldReply([]));
+    const typed = scriptedReads(answerWith({ [METHOD]: heldReply([]) }));
+    await typed.client.listBoardTasks(
+      { limit: TASKS_PAGE_SIZE, projectId: PROJECT },
+      { messageId: "request_typed" },
+    );
     expect(requests).toHaveLength(1);
+    expect(
+      requests.map(({ method, parameters }) => ({ method, parameters })),
+    ).toEqual(
+      typed.requests.map(({ method, parameters }) => ({ method, parameters })),
+    );
     expect(requests[0]).toMatchObject({
-      method: "board.tasks.list",
-      parameters: { held: true, projectId: PROJECT },
+      method: METHOD,
+      parameters: { limit: TASKS_PAGE_SIZE, projectId: PROJECT },
     });
+  });
+
+  it("stamps the host's time of the read", async () => {
+    const { tasks } = await read(heldReply([]));
     expect(readyOf(tasks).asOf).toBe(READ_AT);
   });
 
-  it("groups the tasks by the Session that holds them, in the Node's order", async () => {
+  it("groups the tasks by the Session whose claim holds them, in the Node's order", async () => {
     const { tasks } = await read(
-      heldTasksReply([
+      heldReply([
         heldTask("task_a", SESSION),
         heldTask("task_b", "session_02"),
         heldTask("task_c", SESSION),
@@ -66,19 +83,34 @@ describe("the held tasks read", () => {
     expect(byHolder.get("session_02")?.map(({ id }) => id)).toEqual(["task_b"]);
   });
 
-  it("decodes the id, title, state and lease of each task and ignores any other field", async () => {
-    const task = { ...heldTask("task_a", SESSION), labels: ["extra"] };
-    const { tasks } = await read(heldTasksReply([task]));
+  it("keeps the id, title, state, holder and lease of each task", async () => {
+    const { tasks } = await read(heldReply([heldTask("task_a", SESSION)]));
     expect(readyOf(tasks).byHolder.get(SESSION)).toEqual([
       heldTask("task_a", SESSION),
     ]);
+  });
+
+  it("reads every page the Node holds, from the cursor of the page before", async () => {
+    const { requests, tasks } = await read([
+      heldReply([heldTask("task_a", SESSION)], "7"),
+      heldReply([heldTask("task_b", SESSION)]),
+    ]);
+    expect(requests.map(({ parameters }) => parameters)).toEqual([
+      { limit: TASKS_PAGE_SIZE, projectId: PROJECT },
+      { afterCursor: "7", limit: TASKS_PAGE_SIZE, projectId: PROJECT },
+    ]);
+    expect(
+      readyOf(tasks)
+        .byHolder.get(SESSION)
+        ?.map(({ id }) => id),
+    ).toEqual(["task_a", "task_b"]);
   });
 });
 
 describe("the held tasks read that fails", () => {
   it.each([
     ["unsupported_method", "unavailable"],
-    ["frame_invalid", "unavailable"],
+    ["frame_invalid", "offline"],
     ["role_denied", "denied"],
     ["internal_error", "offline"],
   ] as const)(
@@ -94,28 +126,38 @@ describe("the held tasks read that fails", () => {
     expect(tasks).toEqual({ status: "offline" });
   });
 
+  const task = boardTask(heldTask("task_a", SESSION));
   it.each([
-    ["a state the board does not have", { state: "paused" }],
-    ["a lease that is not an ISO time", { claim: { leaseExpiresAt: "soon" } }],
+    ["a state the board does not have", { ...task, state: "paused" }],
     [
       "a lease that is not a real time",
-      { claim: { leaseExpiresAt: "2026-13-45T99:00:00Z" } },
+      {
+        ...task,
+        claim: { ...task.claim, leaseExpiresAt: "2026-13-45T99:00:00Z" },
+      },
     ],
-    ["no lease", { claim: undefined }],
-    ["no holder", { holderSessionId: undefined }],
+    ["a claimed task with no claim", { ...task, claim: undefined }],
+    [
+      "a claim no Session made",
+      {
+        ...task,
+        claim: {
+          ...task.claim,
+          claimant: { id: "person_owner", kind: "person" },
+        },
+      },
+    ],
   ])(
     "reports an answer with %s as a fault, never as a task",
-    async (_name, change) => {
-      const { tasks } = await read(
-        heldTasksReply([{ ...heldTask("task_a", SESSION), ...change }]),
-      );
+    async (_name, item) => {
+      const { tasks } = await read(heldTasksReply([item]));
       expect(tasks).toEqual({ status: "offline" });
     },
   );
 
   it("reports an answer that names another method as a fault", async () => {
     const { tasks } = await read({
-      result: { items: [], method: "board.tasks.show" },
+      result: { items: [], method: "board.task.show" },
     });
     expect(tasks).toEqual({ status: "offline" });
   });

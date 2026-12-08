@@ -1,6 +1,12 @@
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import type { Connection, McpServerSpec } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import { treeBytes } from "../../testing/tree-bytes.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
@@ -133,9 +139,17 @@ describe("Codex worker instructions", () => {
     });
   });
 
-  it("gives a host-authority app-server the Project's instructions ahead of the Agent's as developer instructions", () => {
+  it("gives a host-authority app-server the worker Skill, then the Project's instructions, then the Agent's, as developer instructions", async () => {
     const project =
       '<maia-project-instructions project="project_01" revision="2">\nRun the tests.\n</maia-project-instructions>';
+    const skill = `# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}`;
+    const home = await mkdtemp(join(tmpdir(), "maia-codex-home-"));
+    await mkdir(join(home, ".codex"));
+    await writeFile(
+      join(home, ".codex", "config.toml"),
+      'developer_instructions = "Mine."\n',
+    );
+    const before = await treeBytes(home);
     const base = {
       access: "read",
       commandId: "command_codex_host",
@@ -151,12 +165,19 @@ describe("Codex worker instructions", () => {
       developerInstructions(
         codexHostLaunch({
           activation,
-          base: {},
+          base: { ["HOME"]: home },
           executable: "/usr/bin/codex",
           prefixArguments: [],
           workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
         }).arguments_,
       );
+    const [only, ...more] = host({ ...base, projectInstructions: project });
+    expect(more).toEqual([]);
+    const text = JSON.parse(
+      only?.slice("developer_instructions=".length) ?? "",
+    ) as string;
+    expect(text.startsWith("# Skill: maia-worker\n\n")).toBe(true);
+    expect(text.endsWith(project)).toBe(true);
     expect(
       host({
         ...base,
@@ -164,12 +185,12 @@ describe("Codex worker instructions", () => {
         projectInstructions: project,
       }),
     ).toEqual([
-      `developer_instructions=${JSON.stringify(`${project}\n\nReport only defects.`)}`,
+      `developer_instructions=${JSON.stringify(`${skill}\n\n${project}\n\nReport only defects.`)}`,
     ]);
-    expect(host({ ...base, projectInstructions: project })).toEqual([
-      `developer_instructions=${JSON.stringify(project)}`,
+    expect(host(base)).toEqual([
+      `developer_instructions=${JSON.stringify(skill)}`,
     ]);
-    expect(host(base)).toEqual([]);
+    expect(await treeBytes(home)).toEqual(before);
   });
 });
 
