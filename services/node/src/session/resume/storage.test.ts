@@ -417,6 +417,20 @@ describe("automatic resume after a hard stop", () => {
     expect(turnRow(cutId)).toMatchObject({ state: "dispatching" });
   });
 
+  it("marks the claim of the continued turn as resumed, so its runtime sends the note as a new message", () => {
+    const firstId = queueFollowUp(1);
+    const first = claimNextQueuedTurn(database, sessionId, at(1));
+    expect(first?.id).toBe(firstId);
+    expect(first).not.toHaveProperty("resumed");
+
+    restart(5);
+    expect(claimNextQueuedTurn(database, sessionId, at(6))).toMatchObject({
+      id: firstId,
+      input: { text: NOTE() },
+      resumed: "node_restart",
+    });
+  });
+
   it("says in the note that an update restarted the busy Node when its hold went ahead with the turn running", () => {
     startWork(1);
     seedReleasedHold({ placed: 2, released: 3 });

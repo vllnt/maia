@@ -41,6 +41,7 @@ import type {
 } from "../../session/stream/index.js";
 import type { SessionSkill } from "../../skills-sync/index.js";
 import type {
+  ClaimedTurn,
   PiManagedRuntimeService,
   PiManagedSessionActivationInput,
 } from "../pi-managed/index.js";
@@ -184,6 +185,11 @@ export type SessionConversation = {
     readonly attachments?: readonly ConversationAttachment[];
     readonly message: string;
     readonly requestId: string;
+    /**
+     * Set when a turn a Node stop cut continues as itself: `message` is its
+     * resume note, and the runtime already holds the turn's first message.
+     */
+    readonly resumed?: "node_restart";
     /** What the Session holds now, read as the turn dispatches. */
     readonly settings?: ConversationTurnSettings;
     /** The Maia turn, which a worker's approval requests name. */
@@ -624,17 +630,19 @@ const dispatchedWith = (
   );
 
 /** Sends `message` as the turn, with the files and settings its dispatch holds. */
-const sendTurnOf = (context: TurnContext, turn: Turn) => (message: string) =>
-  dispatchedWith(context.activation.turns, turn.id).pipe(
-    Effect.flatMap((extras) =>
-      context.conversation.prompt({
-        ...extras,
-        message,
-        requestId: context.requestIdFor(turn.id),
-        turnId: turn.id,
-      }),
-    ),
-  );
+const sendTurnOf =
+  (context: TurnContext, turn: ClaimedTurn) => (message: string) =>
+    dispatchedWith(context.activation.turns, turn.id).pipe(
+      Effect.flatMap((extras) =>
+        context.conversation.prompt({
+          ...extras,
+          message,
+          requestId: context.requestIdFor(turn.id),
+          ...(turn.resumed === undefined ? {} : { resumed: turn.resumed }),
+          turnId: turn.id,
+        }),
+      ),
+    );
 
 /**
  * Sends the turn to the runtime with the files it carries, led by the block of
@@ -647,7 +655,7 @@ const sendTurnOf = (context: TurnContext, turn: Turn) => (message: string) =>
  * confirmation; other text that starts with `/` stays text and gets them.
  */
 const promptWithContext = Effect.fn("Conversation.promptWithContext")(
-  function* (context: TurnContext, turn: Turn) {
+  function* (context: TurnContext, turn: ClaimedTurn) {
     const { turnContext } = context.activation;
     const adopt = context.wakes.adopted.get(turn.id);
     if (adopt !== undefined) {
@@ -696,7 +704,7 @@ const steerContextChangedWhileOpening = (context: TurnContext, turn: Turn) =>
 
 const executeTurn = Effect.fn("Conversation.executeTurn")(function* (
   context: TurnContext,
-  turn: Turn,
+  turn: ClaimedTurn,
 ) {
   yield* streamTurn(context, (ingest) => {
     ingest.turnStarted(turn.id);

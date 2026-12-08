@@ -1,3 +1,5 @@
+import type { UUID } from "node:crypto";
+
 import type {
   CanUseTool,
   HookCallback,
@@ -233,6 +235,27 @@ type ActiveTurn = {
 const MAX_UNADOPTED_LOOPS = 8;
 /** The most task notifications one wake names. */
 const MAX_WAKE_TASKS = 4;
+
+/**
+ * What a turn's first message carries: its files, and the UUID its Maia
+ * turn ID derives, except for a turn that continues after a Node stop,
+ * whose first message Claude's transcript already holds under that UUID.
+ */
+const firstMessage = (input: {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly resumed?: "node_restart";
+  readonly turnId: string;
+}): {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly uuid?: UUID;
+} => ({
+  ...(input.attachments === undefined
+    ? {}
+    : { attachments: input.attachments }),
+  ...(input.resumed === undefined
+    ? { uuid: claudeTurnMessageId(input.turnId) }
+    : {}),
+});
 
 /** The task a non-ambient task notification names, with how it ended. */
 const endedTask = (message: SDKMessage): string | undefined =>
@@ -603,20 +626,16 @@ export class ClaudeTurns {
     return true;
   }
 
-  /** Sends one user message, named by its turn when it starts one, and returns the conversation's count of sent messages. */
+  /** Sends one user message, with its UUID when it starts a turn, and returns the conversation's count of sent messages. */
   private push(
     text: string,
-    turn?: {
+    message?: {
       readonly attachments?: readonly ConversationAttachment[];
-      readonly turnId: string;
+      readonly uuid?: UUID;
     },
   ): number {
     this.#sent += 1;
-    this.prompts.push(
-      text,
-      turn?.attachments,
-      turn === undefined ? undefined : claudeTurnMessageId(turn.turnId),
-    );
+    this.prompts.push(text, message?.attachments, message?.uuid);
     this.items?.prompted(text);
     return this.#sent;
   }
@@ -730,11 +749,15 @@ export class ClaudeTurns {
    * that names a loop Claude started itself takes that loop, running or
    * ended, and sends nothing. A prompt that starts before such a loop takes
    * Claude's notice of the ended tasks itself, so no loop answers them later.
+   * A turn that continues after a Node stop sends its note without the
+   * turn's UUID, as a steer does: Claude's transcript already holds the
+   * turn's first message under that UUID.
    */
   start(input: {
     readonly adopt?: string;
     readonly attachments?: readonly ConversationAttachment[];
     readonly requestId: string;
+    readonly resumed?: "node_restart";
     readonly text: string;
     readonly turnId: string;
   }): Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
@@ -747,7 +770,7 @@ export class ClaudeTurns {
       ConversationSettlement,
       NodeRuntimeError
     >();
-    const { attachments, requestId, text, turnId } = input;
+    const { requestId, text, turnId } = input;
     this.#active = {
       awaitedEchoes: this.#sent + 1,
       deferred,
@@ -757,15 +780,8 @@ export class ClaudeTurns {
       requestId,
       turnId,
     };
-    this.push(text, this.promptOptions(turnId, attachments));
+    this.push(text, firstMessage(input));
     return deferred;
-  }
-
-  private promptOptions(
-    turnId: string,
-    attachments?: readonly ConversationAttachment[],
-  ) {
-    return { ...(attachments === undefined ? {} : { attachments }), turnId };
   }
 
   /** Gives a wake turn the loop Claude started itself that it names, running or ended. */
