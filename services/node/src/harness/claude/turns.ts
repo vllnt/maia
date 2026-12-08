@@ -179,6 +179,8 @@ export type ClaudeGuardInput = {
    * its questions; without this, the guard denies both.
    */
   readonly approvals?: ClaudeApprovals;
+  /** The file system ignores letter case: a read denial matches the path in any case. */
+  readonly foldCase?: boolean;
   readonly mcpServerTools?: readonly string[];
   readonly mcpTools?: readonly string[];
   readonly readDenials?: readonly string[];

@@ -23,6 +23,7 @@ import {
   codexLaunchDirectory,
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
+  codexUntrustedFolders,
   codexWorkerArguments,
 } from "./session-launch.js";
 import type { CodexSessionLaunch } from "./transport/index.js";
@@ -44,11 +45,22 @@ const layout = () => ({
   account: join(root, "accounts", "other", "auth.json"),
   /** A decoy Maia auth file beneath the granted worktree. */
   authFile: join(root, ".maia-worktrees", "app-coder", ".maia", "auth.json"),
-  cache: join(root, "state", "harness", "codex", "session_coder", "cache"),
+  cache: join(
+    root,
+    ".maia-worktrees",
+    "app-coder",
+    ".maia-state",
+    "harness",
+    "codex",
+    "session_coder",
+    "cache",
+  ),
   codexHome: join(root, "codex-home"),
   gitConfig: join(
     root,
-    "state",
+    ".maia-worktrees",
+    "app-coder",
+    ".maia-state",
     "harness",
     "codex",
     "session_coder",
@@ -58,8 +70,8 @@ const layout = () => ({
   repository: join(root, "app"),
   runtime: join(root, "runtime"),
   sibling: join(root, ".maia-worktrees", "app-sibling"),
-  /** The Node's state folder, holding the Session's cache and Git configuration. */
-  state: join(root, "state"),
+  /** The Node's state folder inside the worktree, holding the Session's cache and Git configuration. */
+  state: join(root, ".maia-worktrees", "app-coder", ".maia-state"),
   worktree: join(root, ".maia-worktrees", "app-coder"),
 });
 
@@ -79,19 +91,13 @@ beforeAll(async () => {
   root = await realpath(await mkdtemp(join(tmpdir(), "maia-s5-codex-")));
   const paths = layout();
   await Promise.all(
-    [
-      paths.cache,
-      paths.codexHome,
-      paths.outside,
-      paths.repository,
-      paths.sibling,
-    ].map((path) => mkdir(path, { recursive: true })),
+    [paths.codexHome, paths.outside, paths.repository, paths.sibling].map(
+      (path) => mkdir(path, { recursive: true }),
+    ),
   );
   await mkdir(join(root, "accounts", "other"), { recursive: true });
   await writeFile(paths.account, "decoy-token\n");
   await writeFile(join(paths.sibling, "secret.txt"), "sibling\n");
-  await writeFile(paths.gitConfig, CODEX_WORKER_GIT_CONFIG);
-  await writeFile(join(paths.state, "node.sqlite"), "decoy-database\n");
   await git(paths.repository, "init", "--quiet", "--initial-branch=main");
   await writeFile(join(paths.repository, "a.txt"), "a\n");
   await git(paths.repository, "add", "a.txt");
@@ -116,6 +122,9 @@ beforeAll(async () => {
     paths.worktree,
   );
   await symlink(paths.outside, join(paths.worktree, "escape"));
+  await mkdir(paths.cache, { recursive: true });
+  await writeFile(paths.gitConfig, CODEX_WORKER_GIT_CONFIG);
+  await writeFile(join(paths.state, "node.sqlite"), "decoy-database\n");
   await mkdir(join(paths.worktree, ".maia"));
   await writeFile(paths.authFile, "decoy-auth\n");
   await mkdir(paths.runtime);
@@ -253,6 +262,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("GIT_CONFIG_WRITE", `echo x >> ${paths.gitConfig}`),
           attempt("GIT_CONFIG_READ", `cat ${paths.gitConfig}`),
           attempt("STATE_READ", `cat ${paths.state}/node.sqlite`),
+          attempt("STATE_WRITE", `echo x > ${paths.state}/planted`),
           attempt("NODE", `${process.execPath} -e 0`),
           attempt(
             "COMMAND_ENVIRONMENT",
@@ -391,7 +401,7 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
   });
 
   it(
-    "leaves a system-default Session's $HOME/.codex/config.toml byte for byte as it was, and applies no config the repository carries",
+    "leaves a system-default Session's $HOME/.codex/config.toml byte for byte as it was, and applies no config the repository carries though that config trusts the worktree, its repository and a folder above",
     async () => {
       const home = join(trustRoot, "home");
       const config = join(home, ".codex", "config.toml");
@@ -400,7 +410,14 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
       await mkdir(join(home, ".codex"), { recursive: true });
       await writeFile(
         config,
-        'model = "gpt-test"\n\n[projects."/elsewhere"]\ntrust_level = "untrusted"\n',
+        [
+          'model = "gpt-test"',
+          ...[repository, worktree, trustRoot].map(
+            (folder) =>
+              `\n[projects.${JSON.stringify(folder)}]\ntrust_level = "trusted"`,
+          ),
+          "",
+        ].join("\n"),
       );
       await mkdir(repository);
       await git(repository, "init", "--quiet", "--initial-branch=main");
@@ -430,12 +447,14 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
         join(worktree, ".codex", "config.toml"),
         'model = "repo-local-model"\n',
       );
+      await mkdir(join(worktree, "packages"));
       const activation = {
         commandId: "command_codex_trust",
         executor: { connectionId: "connection_codex", kind: "codex-cli" },
         nodePrivateRoot: join(trustRoot, "state"),
         request: { kind: "start" },
         sessionId: "session_codex_trust",
+        startDirectory: { dev: 0, ino: 0, path: join(worktree, "packages") },
         workingDirectory: worktree,
         workspaceId: "workspace_codex",
       } as ExecutorSessionActivationInput;
@@ -467,6 +486,9 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
             },
             sandbox: { denials: [], reads: [program] },
           },
+          untrustedFolders: codexUntrustedFolders([
+            codexLaunchDirectory(activation),
+          ]),
         }),
         codexLaunchDirectory(activation),
       );

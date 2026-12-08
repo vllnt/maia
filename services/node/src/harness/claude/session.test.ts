@@ -720,6 +720,7 @@ describe("Claude Code Session conversation", () => {
           dirname(directory),
           dirname(dirname(directory)),
         ],
+        denyWrite: [join(context.root, "state")],
       },
       network: { allowedDomains: [] },
     });

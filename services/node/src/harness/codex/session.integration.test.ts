@@ -1,7 +1,15 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+} from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Turn } from "@maiaos/protocol";
@@ -9,7 +17,10 @@ import { Effect, FileSystem } from "effect";
 import { constVoid } from "effect/Function";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { failureDetailOf } from "../../runtime/errors/index.js";
+import {
+  failureDetailOf,
+  NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
@@ -867,10 +878,13 @@ const developerInstructionsOf = (argv: readonly string[]) =>
  */
 const launchAtRoot = async (
   access: ExecutorSessionActivationInput["access"],
-  prepare: (root: string) => Promise<void> = () => Promise.resolve(),
+  prepare: (
+    root: string,
+  ) => Promise<Partial<ExecutorSessionActivationInput> | undefined> = () =>
+    Promise.resolve(undefined),
 ): Promise<{ readonly argv: string[]; readonly root: string }> => {
   const { dependencies, harness } = await setup("mcp");
-  await prepare(harness.root);
+  const overrides = await prepare(harness.root);
   await Effect.runPromise(
     Effect.scoped(
       openCodexConversation({
@@ -878,6 +892,7 @@ const launchAtRoot = async (
           ...activation(harness.root),
           access,
           workingDirectory: harness.root,
+          ...overrides,
         },
         dependencies,
       }),
@@ -889,14 +904,113 @@ const launchAtRoot = async (
   return { argv, root: harness.root };
 };
 
+/** The folders a launch's `projects` override marks untrusted, sorted. */
+const untrustedOf = (argv: readonly string[]) =>
+  [
+    ...trustOf(argv)
+      .join("")
+      .matchAll(/("(?:[^"\\]|\\.)*")=\{trust_level="untrusted"\}/gu),
+  ]
+    .map((match) => JSON.parse(match[1] ?? '""') as string)
+    .toSorted();
+
+/** A folder and each folder above it, sorted. */
+const ancestorsOf = (...paths: readonly string[]) =>
+  [
+    ...new Set(
+      paths.flatMap((path) =>
+        path
+          .split(sep)
+          .map((_, index, parts) => parts.slice(0, index + 1).join(sep) || sep),
+      ),
+    ),
+  ].toSorted();
+
 describe("Codex worker folder trust and the Node's state folder", () => {
-  it("opens a worker's folder untrusted and passes the repository's AGENTS.md as developer instructions itself", async () => {
-    const { argv, root } = await launchAtRoot("write", (root) =>
-      writeFile(join(root, "AGENTS.md"), "Run the linter.\n"),
+  it("untrusts the start folder where it lies and every folder above it, so trust a person gave an ancestor or a link never applies", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await mkdir(join(root, "packages"));
+      await symlink(root, join(root, "link"));
+      const { dev, ino } = await stat(join(root, "packages"));
+      return {
+        startDirectory: {
+          dev,
+          ino,
+          path: join(root, "link", "packages"),
+        },
+      };
+    });
+    expect(untrustedOf(argv)).toEqual(
+      ancestorsOf(join(root, "link", "packages"), join(root, "packages")),
     );
-    expect(trustOf(argv)).toEqual([
-      `projects={${JSON.stringify(root)}={trust_level="untrusted"}}`,
-    ]);
+  });
+
+  it("untrusts the folders in the letter case they have on disk where the file system ignores case", async () => {
+    const { dependencies, harness } = await setup("mcp");
+    const disk = basename(harness.root).toUpperCase();
+    const files = dependencies.fileSystem;
+    await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: {
+            ...activation(harness.root),
+            access: "write",
+            workingDirectory: harness.root,
+          },
+          dependencies: {
+            ...dependencies,
+            fileSystem: {
+              ...files,
+              readDirectory: (path, options) =>
+                path === dirname(harness.root)
+                  ? Effect.succeed([disk])
+                  : files.readDirectory(path, options),
+            },
+            platform: "darwin",
+          },
+        }),
+      ),
+    );
+    const { argv } = JSON.parse(
+      await readFile(`${harness.log}.launch`, "utf8"),
+    ) as { argv: string[] };
+    expect(untrustedOf(argv)).toContain(join(dirname(harness.root), disk));
+    expect(untrustedOf(argv)).toContain(harness.root);
+  });
+
+  it("takes the state folder where it lies for its denial, cache and Git configuration, and refuses a relative one", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await mkdir(join(root, "real-state"));
+      await symlink(join(root, "real-state"), join(root, "state-link"));
+      return { nodePrivateRoot: join(root, "state-link") };
+    });
+    const real = {
+      ...activation(root),
+      access: "write" as const,
+      nodePrivateRoot: join(root, "real-state"),
+    };
+    expect(filesystemOf(argv)).toContain(
+      `${JSON.stringify(codexSessionCacheDirectory(real))}="write"`,
+    );
+    expect(filesystemOf(argv)).toContain(
+      `${JSON.stringify(codexSessionGitConfigFile(real))}="read"`,
+    );
+    const relative = await launchAtRoot("write", () =>
+      Promise.resolve({ nodePrivateRoot: "state" }),
+    ).then(
+      () => "launched",
+      (error: unknown) =>
+        error instanceof NodeRuntimeError ? error.code : String(error),
+    );
+    expect(relative).toBe("configuration_invalid");
+  });
+
+  it("opens a worker's folder untrusted and passes the repository's AGENTS.md as developer instructions itself", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await writeFile(join(root, "AGENTS.md"), "Run the linter.\n");
+      return;
+    });
+    expect(untrustedOf(argv)).toEqual(ancestorsOf(root));
     expect(developerInstructionsOf(argv)).toEqual([
       `developer_instructions=${JSON.stringify("Instructions from the repository's AGENTS.md:\n\nRun the linter.")}`,
     ]);

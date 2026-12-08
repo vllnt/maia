@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
 import { Effect } from "effect";
@@ -198,6 +198,45 @@ describe("Claude Code worker and the Node's state folder", () => {
     ).toEqual([
       [true, true, false],
       [true, true, false],
+    ]);
+  });
+
+  it("refuses a coding worker whose worktree is the Node's state folder or lies in it, named through a link too", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const state = join(context.root, "state");
+    const link = join(context.root, "state-link");
+    await mkdir(join(state, "inner"), { recursive: true });
+    await symlink(state, link);
+    const codeFor = (workingDirectory: string, nodePrivateRoot: string) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              nodePrivateRoot,
+              workingDirectory,
+            },
+            dependencies: context.dependencies,
+          }).pipe(
+            Effect.flatMap((conversation) => settle(conversation, "hi")),
+            Effect.flip,
+            Effect.map((error) => error.code),
+          ),
+        ),
+      );
+    expect(
+      await Promise.all([
+        codeFor(state, state),
+        codeFor(join(state, "inner"), state),
+        codeFor(state, link),
+        codeFor(link, state),
+      ]),
+    ).toEqual([
+      "configuration_invalid",
+      "configuration_invalid",
+      "configuration_invalid",
+      "configuration_invalid",
     ]);
   });
 });

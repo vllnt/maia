@@ -801,6 +801,7 @@ describe("Codex app-server Session conversation", () => {
         access: "read",
         sandbox: { denials: readDenials, reads: ["/usr/bin/codex"] },
       },
+      untrustedFolders: ["/untrusted"],
     });
     expect(launch).not.toHaveProperty("readDenials");
     expect(launch.arguments_).toContain(
@@ -818,6 +819,7 @@ describe("Codex app-server Session conversation", () => {
       executable: "/usr/bin/codex",
       prefixArguments: [],
       profile: { access: "read", sandbox: { denials: [], reads: [] } },
+      untrustedFolders: ["/untrusted"],
     }).maximumMemoryBytes;
     const host = codexHostLaunch({
       activation: { ...activation(harness.root), hostAuthority: {} },
@@ -847,6 +849,7 @@ describe("Codex app-server Session conversation", () => {
         connection: connection(harness.root),
         disabledMcpServers: [],
         executable: "/usr/bin/codex",
+        untrustedFolders: ["/untrusted"],
         ...(gateway === undefined ? {} : { gateway }),
         prefixArguments: [],
         profile: { access: "read", sandbox: { denials: [], reads: [] } },

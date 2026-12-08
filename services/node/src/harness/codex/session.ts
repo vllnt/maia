@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, isAbsolute, join, sep } from "node:path";
 
 import {
   type Connection,
@@ -94,6 +94,7 @@ import {
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
   codexSyncedSkillsInstructions,
+  codexUntrustedFolders,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -1477,6 +1478,82 @@ const profileDenials = (input: OpenInput) =>
       ),
   ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
 
+/**
+ * The activation with the Node's state folder where it lies, so its denial
+ * and every Session folder under it (cache, Git configuration, temporary
+ * folder, home) name one real path. The Node refuses a relative one.
+ */
+const withRealState = (
+  input: OpenInput,
+): Effect.Effect<OpenInput, NodeRuntimeError> =>
+  isAbsolute(input.activation.nodePrivateRoot)
+    ? realLocation(
+        input.dependencies.fileSystem,
+        input.activation.nodePrivateRoot,
+      ).pipe(
+        Effect.map((nodePrivateRoot) => ({
+          ...input,
+          activation: { ...input.activation, nodePrivateRoot },
+        })),
+      )
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "The Node's state folder is not an absolute path.",
+        ),
+      );
+
+/** Platforms whose usual file systems ignore letter case. */
+const CASE_FOLDING_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set([
+  "darwin",
+  "win32",
+]);
+
+/** A folder's entry under the name it has on disk: its own, else the one equal to it in any letter case. */
+const diskName = (
+  fileSystem: FileSystem.FileSystem,
+  parent: string,
+  name: string,
+): Effect.Effect<string> =>
+  fileSystem.readDirectory(parent).pipe(
+    Effect.map(
+      (names) =>
+        (names.includes(name)
+          ? name
+          : names.find(
+              (entry) => entry.toLowerCase() === name.toLowerCase(),
+            )) ?? name,
+    ),
+    Effect.orElseSucceed(() => name),
+  );
+
+/**
+ * An absolute path in the letter case its folders have on disk, as Codex's
+ * own canonical path has it on a file system that ignores case.
+ */
+const diskSpelling = (fileSystem: FileSystem.FileSystem, path: string) =>
+  Effect.reduce(
+    path.split(sep).filter((name) => name !== ""),
+    (): string => sep,
+    (parent, name) =>
+      Effect.map(diskName(fileSystem, parent, name), (entry) =>
+        join(parent, entry),
+      ),
+  );
+
+/** The folders a worker launch marks untrusted: its start folder as named, where it lies, in its disk spelling, and each folder above. */
+const untrustedFoldersFor = Effect.fn("CodexSession.untrustedFolders")(
+  function* (input: OpenInput) {
+    const { fileSystem, platform } = input.dependencies;
+    const directory = codexLaunchDirectory(input.activation);
+    const real = yield* realLocation(fileSystem, directory);
+    const spelled = CASE_FOLDING_PLATFORMS.has(platform ?? process.platform)
+      ? [yield* diskSpelling(fileSystem, real)]
+      : [];
+    return codexUntrustedFolders([directory, real, ...spelled]);
+  },
+);
+
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
 ) {
@@ -1498,6 +1575,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
       ...workerProfile(input, resolved.executable, denials),
       ...workerInstructions(input, repositoryInstructions),
     },
+    untrustedFolders: yield* untrustedFoldersFor(input),
   };
 });
 
@@ -1657,8 +1735,9 @@ const observeProcess = (
 
 /** Opens one Codex app-server thread for a durable Maia Session. */
 export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
-  input: OpenInput,
+  opened: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+  const input = yield* withRealState(opened);
   const { activation, dependencies } = input;
   const { channel, gateway, owned } = yield* launchCodexProcess(input);
   const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
