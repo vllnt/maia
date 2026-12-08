@@ -86,61 +86,53 @@ const atOrUnder = (path: string, folder: string): boolean =>
   path === folder || path.startsWith(`${folder}/`);
 
 /**
- * The denials a profile names. Codex's Linux sandbox seals `/tmp` as an
- * empty folder nothing may write before it masks a denied path, so a denied
- * path inside `/tmp` (a Node whose `XDG_RUNTIME_DIR` is there) has no mount
- * point and bwrap fails the whole sandbox (`Can't mkdir parents for /tmp/…`).
- * On Linux the `/tmp` mask already hides such a path, so the profile leaves
- * it out, unless a granted folder above it shows it again: there the mount
- * point exists and the denial still hides it. The Session then needs a build
- * `codexTemporaryMaskQualified` names. Elsewhere every denial stays.
- * @param input.denials The paths the worker must not read.
- * @param input.exposed The worktree and every path the profile grants.
- * @param input.platform The host the sandbox runs on.
- * @returns The denials the profile names.
+ * The Codex releases, character for character as their handshake names them, whose Linux
+ * `/tmp` mask hid a decoy bearer in a runtime folder there. Add one after the
+ * Linux decoy check in `session-launch.integration.test.ts` passes on it.
  */
-export const codexProfileDenials = (input: {
-  readonly denials: readonly string[];
-  readonly exposed: readonly string[];
-  readonly platform: NodeJS.Platform;
-}): readonly string[] =>
-  input.platform === "linux"
-    ? input.denials.filter(
-        (path) =>
-          !atOrUnder(path, SLASH_TMP) ||
-          input.exposed.some((folder) => atOrUnder(path, folder)),
-      )
-    : input.denials;
-
-/** The Codex builds whose Linux `/tmp` mask hid a decoy bearer in a runtime folder there. */
-const MASK_QUALIFIED_FROM = [0, 172, 0] as const;
-const MASK_QUALIFIED_BEFORE = [0, 173, 0] as const;
-
-/** The qualified builds, as a person reads them. */
-export const CODEX_TEMPORARY_MASK_QUALIFIED =
-  "0.172.0 up to, not including, 0.173.0";
-
-const comparedTo = (parts: readonly number[], bound: readonly number[]) =>
-  bound.reduce(
-    (result, part, index) =>
-      result === 0 ? Math.sign((parts[index] ?? 0) - part) : result,
-    0,
-  );
+export const CODEX_TEMPORARY_MASK_QUALIFIED: readonly string[] = ["0.172.0"];
 
 /**
- * Whether a Codex build may run a profile that left a denial to the `/tmp`
- * mask. Widen the range after the Linux decoy check in
- * `session-launch.integration.test.ts` passes on the new build, and not before.
- * @param version Codex's `major.minor.patch` from its handshake.
- * @returns True for a build in the qualified range.
+ * Whether a Codex release may leave a denial to its `/tmp` mask.
+ * @param release Codex's exact release, when known.
+ * @returns True for a release the list names.
  */
-export const codexTemporaryMaskQualified = (version: string): boolean => {
-  const parts = version.split(".").map(Number);
-  return (
-    comparedTo(parts, MASK_QUALIFIED_FROM) >= 0 &&
-    comparedTo(parts, MASK_QUALIFIED_BEFORE) < 0
-  );
-};
+export const codexTemporaryMaskQualified = (
+  release: string | undefined,
+): boolean =>
+  release !== undefined && CODEX_TEMPORARY_MASK_QUALIFIED.includes(release);
+
+const overlap = (path: string, other: string): boolean =>
+  atOrUnder(path, other) || atOrUnder(other, path);
+
+/**
+ * The denials a worker profile leaves to Codex's `/tmp` mask. Codex's Linux
+ * sandbox seals `/tmp` as an empty folder nothing may write before it masks a
+ * denied path, so a denied path inside `/tmp` (a Node whose `XDG_RUNTIME_DIR`
+ * is there) has no mount point and bwrap fails the thread
+ * (`Can't mkdir parents for /tmp/…`). The mask already hides such a path, so
+ * on Linux, for a qualified release, the profile leaves out each denial
+ * inside `/tmp` that overlaps no path it names, either way round. Any other
+ * case, an unknown release included, keeps every denial.
+ * @param input.denials The paths the worker must not read.
+ * @param input.named The worktree and every exact path the profile reads or grants.
+ * @param input.platform The host the sandbox runs on.
+ * @param input.release Codex's exact release, when known.
+ * @returns The denials the profile leaves out.
+ */
+export const codexMaskedDenials = (input: {
+  readonly denials: readonly string[];
+  readonly named: readonly string[];
+  readonly platform: NodeJS.Platform;
+  readonly release?: string;
+}): readonly string[] =>
+  input.platform === "linux" && codexTemporaryMaskQualified(input.release)
+    ? input.denials.filter(
+        (path) =>
+          atOrUnder(path, SLASH_TMP) &&
+          !input.named.some((named) => overlap(path, named)),
+      )
+    : [];
 
 const sandboxEntries = (sandbox: CodexSandboxPaths): readonly string[] => [
   ...BASE_ENTRIES,
@@ -210,6 +202,15 @@ export const GIT_COMMON_READ_ENTRIES = [
 const gitReadPaths = (grant: GitReadGrant): readonly string[] => [
   grant.gitDirectory,
   ...GIT_COMMON_READ_ENTRIES.map((entry) => join(grant.commonDirectory, entry)),
+];
+
+/** Every exact path a coding worker's grants name, as its profile lists them. */
+export const codexGrantedPaths = (
+  grants: CodexWriteGrants,
+): readonly string[] => [
+  grants.gitConfigFile,
+  ...(grants.gitRead === undefined ? [] : gitReadPaths(grants.gitRead)),
+  grants.cacheDirectory,
 ];
 
 const writeFilesystem = (

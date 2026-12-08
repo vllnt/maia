@@ -19,9 +19,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
+  CODEX_TEMPORARY_MASK_QUALIFIED,
   CODEX_WORKER_GIT_CONFIG,
+  codexGrantedPaths,
   codexLaunchDirectory,
-  codexProfileDenials,
+  codexMaskedDenials,
   codexProgramReads,
   type CodexSandboxPaths,
   codexSessionLaunch,
@@ -350,15 +352,28 @@ describe.runIf(qualifyLinux)(
       "hides a decoy bearer in a runtime folder that the profile left to the /tmp mask",
       async () => {
         const paths = layout();
+        const reads = codexProgramReads(await realpath(codex ?? ""), "linux");
+        const denials = [paths.runtime, paths.authFile];
+        /** The profile a checked release gets, whatever the binary reports: this run is the check. */
+        const masked = codexMaskedDenials({
+          denials,
+          named: [
+            paths.worktree,
+            ...reads,
+            ...codexGrantedPaths({
+              cacheDirectory: paths.cache,
+              gitConfigFile: paths.gitConfig,
+              platform: "linux",
+            }),
+          ],
+          platform: "linux",
+          release: CODEX_TEMPORARY_MASK_QUALIFIED[0],
+        });
+        expect(masked).toEqual([paths.runtime]);
         const sandboxPaths = {
-          denials: codexProfileDenials({
-            denials: [paths.runtime, paths.authFile],
-            exposed: [paths.worktree, paths.cache, paths.gitConfig],
-            platform: "linux",
-          }),
-          reads: codexProgramReads(await realpath(codex ?? ""), "linux"),
+          denials: denials.filter((path) => !masked.includes(path)),
+          reads,
         };
-        expect(sandboxPaths.denials).toEqual([paths.authFile]);
         const output = await probe(
           "write",
           [

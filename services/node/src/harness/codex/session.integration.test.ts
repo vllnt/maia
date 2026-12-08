@@ -810,80 +810,105 @@ describe("Codex's own turn ID", () => {
   });
 });
 
-/** The coding profile's filesystem entries from the last launch. */
-const launchedFilesystem = async (log: string) => {
+/** The coding profile's filesystem entries, launch by launch: discovery first, then the worker. */
+const launchedFilesystems = async (log: string) => {
   const launches = await readFile(`${log}.launches`, "utf8");
   return launches
     .trim()
     .split("\n")
-    .map((line) => JSON.parse(line) as { argv: string[] })
-    .at(-1)
-    ?.argv.find((argument) =>
-      argument.startsWith("permissions.maia-write.filesystem="),
+    .map((line) =>
+      (JSON.parse(line) as { argv: string[] }).argv.find((argument) =>
+        argument.startsWith("permissions.maia-write.filesystem="),
+      ),
     );
 };
 
+/** The Node's runtime folder inside /tmp, as for an `XDG_RUNTIME_DIR` there. */
+const RUNTIME_DENIAL = "/tmp/maia-run/maia/abc";
+const RUNTIME_DENIED = `${JSON.stringify(RUNTIME_DENIAL)}="deny"`;
+
+/** Opens a coding Session whose fake Codex reports the mode's releases. */
+const openWithRuntimeInTemporary = async (
+  mode: string,
+  platform: NodeJS.Platform = "linux",
+) => {
+  const { dependencies, harness } = await setup(mode);
+  const coding = { ...activation(harness.root), access: "write" as const };
+  const underWorktree = join(coding.workingDirectory, ".maia", "auth.json");
+  const opened = await Effect.runPromise(
+    Effect.scoped(
+      openCodexConversation({
+        activation: coding,
+        dependencies: {
+          ...dependencies,
+          platform,
+          readDenials: [RUNTIME_DENIAL, underWorktree],
+        },
+      }),
+    ).pipe(Effect.result),
+  );
+  return { harness, opened, underWorktree };
+};
+
 describe("Codex worker denials inside /tmp", () => {
-  it("leaves out a denial inside /tmp, which the /tmp mask already hides, and keeps one a granted folder shows again", async () => {
-    const { dependencies, harness } = await setup("tmp-qualified");
-    const coding = { ...activation(harness.root), access: "write" as const };
-    const underWorktree = join(coding.workingDirectory, ".maia", "auth.json");
-    const readDenials = ["/tmp/maia-run/maia/abc", underWorktree];
-    await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: coding,
-          dependencies: { ...dependencies, platform: "linux", readDenials },
-        }),
-      ),
-    );
-    const filesystem = await launchedFilesystem(harness.log);
-    expect(filesystem).toContain('":slash_tmp"="deny"');
-    expect(filesystem).not.toContain("/tmp/maia-run");
-    expect(filesystem).toContain(`${JSON.stringify(underWorktree)}="deny"`);
+  it("keeps the runtime folder's denial for a release Maia has not checked, as before, and opens the Session", async () => {
+    const { harness, opened } = await openWithRuntimeInTemporary("happy");
+    expect(opened._tag).toBe("Success");
+    const [discovery, worker] = await launchedFilesystems(harness.log);
+    expect(discovery).toContain(RUNTIME_DENIED);
+    expect(worker).toContain(RUNTIME_DENIED);
   });
 
-  it("refuses a Codex build whose /tmp mask Maia has not qualified when that mask alone would hide a denial", async () => {
-    const { dependencies, harness } = await setup("happy");
-    const coding = { ...activation(harness.root), access: "write" as const };
-    await expect(
-      Effect.runPromise(
-        Effect.scoped(
-          openCodexConversation({
-            activation: coding,
-            dependencies: {
-              ...dependencies,
-              platform: "linux",
-              readDenials: ["/tmp/maia-run/maia/abc"],
-            },
-          }),
-        ),
-      ),
-    ).rejects.toMatchObject({
-      code: "configuration_invalid",
-      message: expect.stringMatching(/0\.153\.4.*not qualified/u),
+  it("leaves the denial to the /tmp mask for a checked release, after discovery ran under every denial", async () => {
+    const { harness, opened, underWorktree } =
+      await openWithRuntimeInTemporary("release:0.172.0");
+    expect(opened._tag).toBe("Success");
+    const [discovery, worker] = await launchedFilesystems(harness.log);
+    expect(discovery).toContain(RUNTIME_DENIED);
+    expect(worker).toContain('":slash_tmp"="deny"');
+    expect(worker).not.toContain(RUNTIME_DENIAL);
+    expect(worker).toContain(`${JSON.stringify(underWorktree)}="deny"`);
+  });
+
+  it.each([
+    "release:0.172.0-rc.1",
+    "release:0.172.0.1",
+    "release:0.153.4:0.172.0",
+  ])(
+    "keeps the denial when discovery reads no checked release (%s)",
+    async (mode) => {
+      const { harness, opened } = await openWithRuntimeInTemporary(mode);
+      expect(opened._tag).toBe("Success");
+      const [, worker] = await launchedFilesystems(harness.log);
+      expect(worker).toContain(RUNTIME_DENIED);
+    },
+  );
+
+  it("stops the worker before its thread when Codex changes to an unchecked release after discovery", async () => {
+    const { harness, opened } = await openWithRuntimeInTemporary(
+      "release:0.172.0:0.153.4",
+    );
+    expect(opened).toMatchObject({
+      _tag: "Failure",
+      failure: {
+        code: "configuration_invalid",
+        message: expect.stringMatching(/changed.*0\.153\.4/u),
+      },
     });
+    const [, worker] = await launchedFilesystems(harness.log);
+    expect(worker).not.toContain(RUNTIME_DENIAL);
     expect(await received(harness.log)).not.toContainEqual(
       expect.objectContaining({ method: "thread/start" }),
     );
   });
 
-  it("keeps a denial inside /tmp on macOS, whose sandbox has no qualified /tmp mask", async () => {
-    const { dependencies, harness } = await setup("happy");
-    const coding = { ...activation(harness.root), access: "write" as const };
-    await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: coding,
-          dependencies: {
-            ...dependencies,
-            platform: "darwin",
-            readDenials: ["/tmp/maia-run/maia/abc"],
-          },
-        }),
-      ),
+  it("keeps the denial on macOS, whose sandbox has no checked /tmp mask", async () => {
+    const { harness, opened } = await openWithRuntimeInTemporary(
+      "release:0.172.0",
+      "darwin",
     );
-    const filesystem = await launchedFilesystem(harness.log);
-    expect(filesystem).toContain('"/tmp/maia-run/maia/abc"="deny"');
+    expect(opened._tag).toBe("Success");
+    const [, worker] = await launchedFilesystems(harness.log);
+    expect(worker).toContain(RUNTIME_DENIED);
   });
 });
