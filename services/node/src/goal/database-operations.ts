@@ -14,6 +14,7 @@ import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
 import { type GoalListReader, listGoals } from "./list.js";
 import { pendingPauseInterrupts } from "./pause.js";
+import { requirePersonWhilePaused } from "./paused.js";
 import {
   type GoalRecord,
   type ListedGoal,
@@ -49,6 +50,10 @@ export type GoalDatabaseOperations = {
   readonly readSessionGoal: (
     sessionId: string,
   ) => Effect.Effect<GoalRecord | undefined, NodeRuntimeError>;
+  /** Refuses an agent's new work while a person's pause holds the Session or one above it; see `requirePersonWhilePaused`. */
+  readonly requirePersonWhilePaused: (
+    input: Parameters<typeof requirePersonWhilePaused>[1],
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Counts one new turn against the Session's goal budget; see `spendGoalBudget`. */
   readonly spendGoalBudget: (
     sessionId: string,
@@ -94,6 +99,10 @@ export const makeGoalDatabaseOperations = ({
   readOpenGoals: (sessionIds) =>
     wrapStoreRead(() => readOpenGoals(database, sessionIds)),
   readSessionGoal: readSessionGoalOf(database),
+  requirePersonWhilePaused: (input) =>
+    wrapStoreRead(() => {
+      requirePersonWhilePaused(database, input);
+    }),
   spendGoalBudget: (sessionId) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       spendGoalBudget(database, sessionId, now),

@@ -7,6 +7,7 @@ export type NodeAutomationPurpose =
   | "pr-watcher"
   | "routine-scheduler"
   | "self-wake"
+  | "trigger"
   | "usage-limit";
 
 /**
