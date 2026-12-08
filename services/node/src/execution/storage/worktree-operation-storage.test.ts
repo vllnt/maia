@@ -122,7 +122,7 @@ describe("execution worktree storage", () => {
     const database = makeDatabase();
     const prepared = prepareCreate(database, "command_worktree_prepare");
     expect(prepared).toMatchObject({
-      checkout: { mode: "git-worktree", state: "provisioning" },
+      checkoutFolder: { mode: "git-worktree", state: "provisioning" },
       delivery: "new",
       operation: {
         cleanup: "pending",

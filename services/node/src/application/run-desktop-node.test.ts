@@ -37,10 +37,10 @@ import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { DatabaseHealth } from "../storage/database/index.js";
 
 import {
-  checkoutOf,
   createStatus,
   hostNameOf,
-  readDevelopmentCheckout,
+  readSourceCheckout,
+  sourceCheckoutOf,
 } from "./node-status.js";
 import { runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
@@ -648,18 +648,18 @@ it("reports the release version and the build's source commit, and neither when 
   expect("commit" in unbuilt || "version" in unbuilt).toBe(false);
 });
 
-const readCheckout = (environment: Record<string, string>) =>
+const readSourceCheckoutFrom = (environment: Record<string, string>) =>
   Effect.runPromise(
-    readDevelopmentCheckout.pipe(
+    readSourceCheckout.pipe(
       Effect.provide(
         ConfigProvider.layer(ConfigProvider.fromEnvRecord(environment)),
       ),
     ),
   );
 
-it("reports the checkout a dev launcher names, and none for a short commit", async () => {
+it("reports the source checkout a dev launcher names, and none for a short commit", async () => {
   const commit = "0123456789abcdef0123456789abcdef01234567";
-  const status = (checkout?: ReturnType<typeof checkoutOf>) =>
+  const status = (sourceCheckout?: ReturnType<typeof sourceCheckoutOf>) =>
     Effect.runPromise(
       createStatus(
         {
@@ -667,7 +667,9 @@ it("reports the checkout a dev launcher names, and none for a short commit", asy
             actor: { getSnapshot: () => ({ value: "ready" }) },
             instanceId: "instance_status_test",
           },
-          ...(checkout === undefined ? {} : { options: { checkout } }),
+          ...(sourceCheckout === undefined
+            ? {}
+            : { options: { sourceCheckout } }),
           paths: { profile: "dev-fix-login-0a1b2c" },
           startedAt: "2026-10-31T00:00:00.000Z",
         },
@@ -682,25 +684,27 @@ it("reports the checkout a dev launcher names, and none for a short commit", asy
     );
 
   expect(
-    await readCheckout({
+    await readSourceCheckoutFrom({
       ["MAIA_DEV_CHECKOUT_BRANCH"]: "wt/fix-login",
       ["MAIA_DEV_CHECKOUT_COMMIT"]: commit,
     }),
   ).toEqual({ branch: "wt/fix-login", commit });
-  expect(await readCheckout({ ["MAIA_DEV_CHECKOUT_COMMIT"]: commit })).toEqual({
+  expect(
+    await readSourceCheckoutFrom({ ["MAIA_DEV_CHECKOUT_COMMIT"]: commit }),
+  ).toEqual({
     commit,
   });
   expect(
-    await readCheckout({ ["MAIA_DEV_CHECKOUT_COMMIT"]: "0123456" }),
+    await readSourceCheckoutFrom({ ["MAIA_DEV_CHECKOUT_COMMIT"]: "0123456" }),
   ).toBeUndefined();
-  expect(await readCheckout({})).toBeUndefined();
-  expect(checkoutOf(commit, "a b")).toEqual({ commit });
-  const reported = await status(checkoutOf(commit, "wt/fix-login"));
-  expect(localNodeStatusResultSchema.parse(reported).checkout).toEqual({
+  expect(await readSourceCheckoutFrom({})).toBeUndefined();
+  expect(sourceCheckoutOf(commit, "a b")).toEqual({ commit });
+  const reported = await status(sourceCheckoutOf(commit, "wt/fix-login"));
+  expect(localNodeStatusResultSchema.parse(reported).sourceCheckout).toEqual({
     branch: "wt/fix-login",
     commit,
   });
-  expect("checkout" in (await status())).toBe(false);
+  expect("sourceCheckout" in (await status())).toBe(false);
   // The status names the host the way the operating system does.
   expect(reported.hostName).toBe(hostNameOf(hostname()));
 });

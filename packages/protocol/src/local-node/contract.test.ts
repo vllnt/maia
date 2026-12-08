@@ -560,17 +560,21 @@ describe("local-node process-resource status", () => {
     ]);
   });
 
-  it("carries the checkout of a development Node, with or without a branch, and refuses a short commit or an unsafe branch", () => {
+  it("carries the source checkout of a development Node, with or without a branch, and refuses a short commit or an unsafe branch", () => {
     const commit = "0123456789abcdef0123456789abcdef01234567";
-    const accepts = (checkout: unknown) =>
-      localNodeStatusResultSchema.safeParse({ ...status, checkout }).success;
+    const accepts = (sourceCheckout: unknown) =>
+      localNodeStatusResultSchema.safeParse({ ...status, sourceCheckout })
+        .success;
 
     expect(
       localNodeStatusResultSchema.parse({
         ...status,
-        checkout: { branch: "wt/fix-login", commit },
+        sourceCheckout: { branch: "wt/fix-login", commit },
       }),
-    ).toEqual({ ...status, checkout: { branch: "wt/fix-login", commit } });
+    ).toEqual({
+      ...status,
+      sourceCheckout: { branch: "wt/fix-login", commit },
+    });
     expect(accepts({ commit })).toBe(true);
     expect(
       [

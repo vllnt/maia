@@ -25,8 +25,8 @@ test(
   async ({ page }, testInfo) => {
     const errors = collectErrors(page);
     await layNodeStatus(page, {
-      checkout: { branch: "wt/fix-login", commit: COMMIT },
       profile: "dev-fix-login-0a1b2c",
+      sourceCheckout: { branch: "wt/fix-login", commit: COMMIT },
     });
     await openIn(page, await urlOf());
     const checkout = page.getByTestId("dev-checkout");
@@ -46,7 +46,9 @@ test(
   { tag: "@flow:frame" },
   async ({ page }) => {
     const errors = collectErrors(page);
-    await layNodeStatus(page, { checkout: { branch: "main", commit: COMMIT } });
+    await layNodeStatus(page, {
+      sourceCheckout: { branch: "main", commit: COMMIT },
+    });
     const status = page.waitForResponse(
       (response) =>
         response.url().endsWith("/panel/api/operations") &&

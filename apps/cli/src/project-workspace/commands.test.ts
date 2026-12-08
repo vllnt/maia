@@ -1211,7 +1211,7 @@ void test("rejects ambiguous set input before dependency I/O", async () => {
 
 const attachedAt = "2026-09-14T12:00:00.000Z";
 const attachment = {
-  checkout: {
+  checkoutFolder: {
     baseRevision: "a".repeat(40),
     branch: "main",
     createdAt: attachedAt,

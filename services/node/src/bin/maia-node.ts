@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { Effect } from "effect";
 
-import { readDevelopmentCheckout } from "../application/index.js";
+import { readSourceCheckout } from "../application/index.js";
 import { readHeadlessApprovals } from "../approval/index.js";
 import {
   runDesktopNode,
@@ -43,11 +43,11 @@ const readEmbeddedRuntime = () => {
 
 const runtime = readEmbeddedRuntime();
 
-/** The checkout a dev launcher names, read by a build with no release commit. */
-const developmentCheckout =
+/** The source checkout a dev launcher names, read by a build with no release commit. */
+const sourceCheckout =
   runtime.commit === undefined
-    ? Effect.map(readDevelopmentCheckout, (checkout) =>
-        checkout === undefined ? {} : { checkout },
+    ? Effect.map(readSourceCheckout, (checkout) =>
+        checkout === undefined ? {} : { sourceCheckout: checkout },
       )
     : Effect.succeed({});
 
@@ -106,7 +106,7 @@ if (process.versions.node === runtime.nodeVersion) {
     return yield* runNodeCli(process.argv.slice(2), {
       dependencies: {
         startDesktop: (options) =>
-          developmentCheckout.pipe(
+          sourceCheckout.pipe(
             Effect.flatMap((build) =>
               startDesktopWithProcessHost({ ...options, ...build }),
             ),

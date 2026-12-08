@@ -45,7 +45,7 @@ const workspaceReceipt = (
 });
 
 const graph = {
-  checkout: {
+  checkoutFolder: {
     baseRevision: revision,
     branch: "main",
     createdAt: recordedAt,
@@ -761,14 +761,16 @@ describe("project and workspace protocol", () => {
     ).toBe(false);
     expect(
       workspaceShowResultSchema.safeParse({
-        checkouts: [graph.checkout],
+        checkoutFolders: [graph.checkoutFolder],
         method: "workspace.show",
         workspace: { ...graph.workspace, revision: "0" },
       }).success,
     ).toBe(false);
     expect(
       workspaceShowResultSchema.safeParse({
-        checkouts: [{ ...graph.checkout, headRevision: "a".repeat(41) }],
+        checkoutFolders: [
+          { ...graph.checkoutFolder, headRevision: "a".repeat(41) },
+        ],
         method: "workspace.show",
         workspace: graph.workspace,
       }).success,

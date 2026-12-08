@@ -252,7 +252,7 @@ const ancestorKeys = (path: string): readonly string[] => {
 };
 
 const pathRowSchema = Schema.Struct({
-  checkout: Schema.Number,
+  checkoutFolder: Schema.Number,
   depth: Schema.Number,
   name: Schema.String,
   projectId: Schema.String,
@@ -272,7 +272,7 @@ const containingFolder = (database: DatabaseSync, path: string) => {
       `WITH keys(key, depth) AS (
          SELECT value, CAST(key AS INTEGER) FROM json_each(?1)
        )
-       SELECT keys.depth AS depth, 1 AS checkout, workspaces.name AS name,
+       SELECT keys.depth AS depth, 1 AS checkoutFolder, workspaces.name AS name,
          workspaces.project_id AS projectId, projects.name AS projectName,
          workspaces.workspace_id AS workspaceId
        FROM keys
@@ -288,7 +288,7 @@ const containingFolder = (database: DatabaseSync, path: string) => {
        FROM keys
        JOIN repositories ON repositories.root_path_key = keys.key
        JOIN projects ON projects.project_id = repositories.project_id
-       ORDER BY depth, checkout DESC LIMIT 1`,
+       ORDER BY depth, checkoutFolder DESC LIMIT 1`,
     )
     .get(JSON.stringify(ancestorKeys(path)));
   return row === undefined ? undefined : decodePathRow(row);

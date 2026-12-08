@@ -161,7 +161,7 @@ void test("the codemod rewrites tracked files, skips excluded ones, and a rerun 
   }
 });
 
-void test("no step is enforced before its slice lands, and today's tree passes", () => {
-  assert.deepEqual(LANDED_STEPS, []);
+void test("only the landed steps are enforced, and today's tree passes", () => {
+  assert.deepEqual(LANDED_STEPS, [1]);
   assert.deepEqual(checkVocabulary({ root: repositoryRoot }), []);
 });

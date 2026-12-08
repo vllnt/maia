@@ -422,7 +422,7 @@ it("proves owned create identity, hook denial, dirty/active refusal, checkpoint 
     { messageId: "request_w2_status" },
   );
   expect(status).toMatchObject({
-    checkout: { branch: `maia/${workspaceId}`, dirty: false },
+    checkoutFolder: { branch: `maia/${workspaceId}`, dirty: false },
     latestOperation: { state: "succeeded" },
     trust: "trusted_worktree",
     workspace: { id: workspaceId, state: "ready" },

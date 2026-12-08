@@ -3,13 +3,13 @@ import { basename, dirname, join } from "node:path";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
+  type CheckoutFolder,
+  checkoutFolderSchema,
   EXECUTION_SCHEMA_VERSION,
   LOCAL_HOST_PROVIDER_ID,
   type Workspace,
-  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
-  type CheckoutFolder,
-  checkoutFolderSchema,
   workspaceSchema,
 } from "@maiaos/protocol";
 import {
@@ -251,8 +251,10 @@ const readWorktreeInstance = (
 
 const primaryCheckout = (database: DatabaseSync, workspaceId: string) => {
   const result = showWorkspace(database, workspaceId);
-  const checkout = result.checkouts.find((item) => item.role === "primary");
-  if (checkout?.mode === "git-worktree") return checkout;
+  const checkoutFolder = result.checkoutFolders.find(
+    (item) => item.role === "primary",
+  );
+  if (checkoutFolder?.mode === "git-worktree") return checkoutFolder;
   throw makeNodeRuntimeError(
     "storage_corrupt",
     "The worktree Workspace has no primary Git worktree checkout.",
@@ -265,7 +267,7 @@ export const showExecutionWorktreeStatus = (
 ): ExecutionWorktreeStatusResult => {
   const workspace = showWorkspace(database, workspaceId).workspace;
   return executionWorktreeStatusResultSchema.parse({
-    checkout: primaryCheckout(database, workspaceId),
+    checkoutFolder: primaryCheckout(database, workspaceId),
     ...(readWorktreeInstance(database, workspaceId) === undefined
       ? {}
       : { instance: readWorktreeInstance(database, workspaceId) }),
@@ -299,7 +301,7 @@ const worktreeMutationResult = (
   );
   const workspace = showWorkspace(database, operation.workspaceId).workspace;
   const value = {
-    checkout: primaryCheckout(database, operation.workspaceId),
+    checkoutFolder: primaryCheckout(database, operation.workspaceId),
     delivery: result.duplicate ? ("duplicate" as const) : ("new" as const),
     method:
       operation.kind === "create"
@@ -420,9 +422,7 @@ const checkoutOwnership = (input: WorktreeCheckoutInput) =>
       } as const)
     : ({ cleanup: "unregister-only", kind: "imported" } as const);
 
-const makeWorktreeCheckout = (
-  input: WorktreeCheckoutInput,
-): CheckoutFolder =>
+const makeWorktreeCheckout = (input: WorktreeCheckoutInput): CheckoutFolder =>
   checkoutFolderSchema.parse({
     baseRevision: input.baseRevision,
     branch: input.branch,
@@ -463,31 +463,31 @@ const insertWorkspace = (
 };
 
 const checkoutInsertValues = (input: {
-  readonly checkout: CheckoutFolder;
+  readonly checkoutFolder: CheckoutFolder;
   readonly path: string;
 }) => {
-  const ownership = input.checkout.ownership;
+  const ownership = input.checkoutFolder.ownership;
   return [
-    input.checkout.id,
-    input.checkout.workspaceId,
-    input.checkout.repositoryId,
-    input.checkout.locationId,
+    input.checkoutFolder.id,
+    input.checkoutFolder.workspaceId,
+    input.checkoutFolder.repositoryId,
+    input.checkoutFolder.locationId,
     input.path,
     repositoryPathKey(input.path),
-    input.checkout.branch,
-    input.checkout.baseRevision,
-    input.checkout.headRevision,
-    input.checkout.dirty ? 1 : 0,
+    input.checkoutFolder.branch,
+    input.checkoutFolder.baseRevision,
+    input.checkoutFolder.headRevision,
+    input.checkoutFolder.dirty ? 1 : 0,
     ownership.kind,
     ownership.cleanup,
     ownership.kind === "maia-created" ? ownership.creationReceiptId : nullValue,
-    input.checkout.createdAt,
-    input.checkout.updatedAt,
+    input.checkoutFolder.createdAt,
+    input.checkoutFolder.updatedAt,
   ] as const;
 };
 
 const insertCheckout = (input: {
-  readonly checkout: CheckoutFolder;
+  readonly checkoutFolder: CheckoutFolder;
   readonly database: DatabaseSync;
   readonly path: string;
 }): void => {
@@ -582,12 +582,16 @@ const insertPreparedOperation = (input: PreparedWorktreeWrite): void => {
 
 const insertPreparedWorktree = (input: PreparedWorktreeWrite): void => {
   const workspace = makeWorktreeWorkspace(input);
-  const checkout = makeWorktreeCheckout({
+  const checkoutFolder = makeWorktreeCheckout({
     ...input,
     creationReceiptId: input.receiptId,
   });
   insertWorkspace(input.database, workspace);
-  insertCheckout({ checkout, database: input.database, path: input.path });
+  insertCheckout({
+    checkoutFolder,
+    database: input.database,
+    path: input.path,
+  });
   insertInitialWorkspaceContext(input.database, {
     projectId: input.projectId,
     recordedAt: input.recordedAt,
@@ -1522,13 +1526,13 @@ const removalPlanValue = (
 ): ExecutionWorktreeRemovePlanResult["plan"] => {
   const identity = readIdentity(database, workspaceId);
   const workspace = showWorkspace(database, workspaceId).workspace;
-  const checkout = primaryCheckout(database, workspaceId);
+  const checkoutFolder = primaryCheckout(database, workspaceId);
   const instance = requireWorktreeInstance(database, workspaceId);
   const blockers = removeBlockers(database, identity);
   const material = {
     blockers,
-    checkoutFolderId: checkout.id,
-    checkoutRevision: checkout.revision,
+    checkoutFolderId: checkoutFolder.id,
+    checkoutFolderRevision: checkoutFolder.revision,
     instanceId: instance.id,
     instanceRevision: instance.revision,
     workspaceId,
@@ -1718,7 +1722,10 @@ const prepareRemovalMutation = (input: {
   readonly receiptRevision: string;
   readonly recordedAt: string;
 }): void => {
-  markRemovalRows({ ...input, checkoutFolderId: input.identity.checkoutFolderId });
+  markRemovalRows({
+    ...input,
+    checkoutFolderId: input.identity.checkoutFolderId,
+  });
   markRemovalIdentity({
     database: input.database,
     recordedAt: input.recordedAt,

@@ -32,10 +32,10 @@ import {
   PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
 } from "./policy.js";
 import {
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
-  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
@@ -537,7 +537,7 @@ export const workspaceRepositoryAttachParametersEffectSchema = Schema.Struct({
 });
 
 export const projectRegisterResultEffectSchema = Schema.Struct({
-  checkout: checkoutFolderEffectSchema,
+  checkoutFolder: checkoutFolderEffectSchema,
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("project.register"),
   project: projectEffectSchema,
@@ -605,7 +605,7 @@ export const workspaceListResultEffectSchema = Schema.Struct({
 });
 
 export const workspaceShowResultEffectSchema = Schema.Struct({
-  checkouts: Schema.Array(checkoutFolderEffectSchema).check(
+  checkoutFolders: Schema.Array(checkoutFolderEffectSchema).check(
     Schema.isMaxLength(MAX_PAGE_SIZE),
   ),
   method: Schema.Literal("workspace.show"),
@@ -703,7 +703,7 @@ export const workspaceContextShowResultEffectSchema =
   );
 
 export const workspaceRepositoryAttachResultEffectSchema = Schema.Struct({
-  checkout: checkoutFolderEffectSchema,
+  checkoutFolder: checkoutFolderEffectSchema,
   delivery: Schema.Literals(["new", "duplicate"]),
   method: Schema.Literal("workspace.repository.attach"),
   receipt: commandReceiptEffectSchema,

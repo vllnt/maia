@@ -144,9 +144,7 @@ describe("W2.5 local safe-point relocation storage", () => {
   it("refuses a dirty source and reconciles a prepared crash as outcome_unknown", () => {
     const { session } = seedPlacedIdleSession(database);
     database
-      .prepare(
-        "UPDATE checkout_folders SET dirty = 1 WHERE workspace_id = ?",
-      )
+      .prepare("UPDATE checkout_folders SET dirty = 1 WHERE workspace_id = ?")
       .run("workspace_01");
     expect(
       planExecutionRelocation(database, {
@@ -161,9 +159,7 @@ describe("W2.5 local safe-point relocation storage", () => {
       eligible: false,
     });
     database
-      .prepare(
-        "UPDATE checkout_folders SET dirty = 0 WHERE workspace_id = ?",
-      )
+      .prepare("UPDATE checkout_folders SET dirty = 0 WHERE workspace_id = ?")
       .run("workspace_01");
     const plan = planExecutionRelocation(database, {
       expectedFencingEpoch: "1",

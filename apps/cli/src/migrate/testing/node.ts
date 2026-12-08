@@ -838,7 +838,7 @@ const REPOSITORY = {
   updatedAt: at,
   vcs: "git",
 };
-const CHECKOUT = {
+const CHECKOUT_FOLDER = {
   baseRevision: "a".repeat(40),
   branch: "main",
   createdAt: at,
@@ -871,7 +871,7 @@ const registered = (box: Changing, parameters: unknown) => {
     workspaces: [...(box.held.workspaces ?? []), workspace],
   };
   return {
-    checkout: CHECKOUT,
+    checkoutFolder: CHECKOUT_FOLDER,
     delivery: "new",
     method: "project.register",
     project: record,

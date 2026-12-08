@@ -333,7 +333,7 @@ void test("routes typed project and workspace queries through the neutral client
         payload.method === "project.list"
           ? { items: [], method: "project.list" }
           : {
-              checkouts: [],
+              checkoutFolders: [],
               method: "workspace.show",
               workspace: {
                 createdAt: "2026-08-09T20:00:00.000Z",

@@ -50,7 +50,7 @@ const indexEntry = (containerId: string, projectId: string) => ({
 
 /** The Node's answer to `project.register` for `project_new`, receipted under the command the page sent. */
 const registeredNew = (commandId: string) => ({
-  checkout: {
+  checkoutFolder: {
     baseRevision: SHA,
     branch: "main",
     createdAt: at,

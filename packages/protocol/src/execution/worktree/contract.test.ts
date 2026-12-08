@@ -29,7 +29,7 @@ const workspace = {
   state: "provisioning",
   updatedAt: recordedAt,
 } as const;
-const checkout = {
+const checkoutFolder = {
   baseRevision: "a".repeat(40),
   branch: "maia/workspace-worktree-01",
   createdAt: recordedAt,
@@ -52,12 +52,12 @@ const checkout = {
   workspaceId: workspace.id,
 } as const;
 const operation = {
-  checkoutFolderId: checkout.id,
+  checkoutFolderId: checkoutFolder.id,
   cleanup: "pending",
   commandId: "command_worktree_create_01",
   id: "operation_worktree_create_01",
   kind: "create",
-  repositoryId: checkout.repositoryId,
+  repositoryId: checkoutFolder.repositoryId,
   revision: "1",
   schemaVersion: EXECUTION_WORKTREE_SCHEMA_VERSION,
   state: "prepared",
@@ -79,7 +79,7 @@ const receipt = {
 } as const;
 
 const createResult = {
-  checkout,
+  checkoutFolder,
   delivery: "new",
   method: "execution.worktree.create",
   operation,
@@ -107,7 +107,7 @@ describe("execution worktree candidate contract", () => {
         expectedProjectRevision: "1",
         kind: "git-worktree",
         projectId: workspace.projectId,
-        repositoryId: checkout.repositoryId,
+        repositoryId: checkoutFolder.repositoryId,
       }).success,
     ).toBe(true);
     expect(
@@ -117,7 +117,7 @@ describe("execution worktree candidate contract", () => {
         expectedProjectRevision: "1",
         kind: "git-worktree",
         projectId: workspace.projectId,
-        repositoryId: checkout.repositoryId,
+        repositoryId: checkoutFolder.repositoryId,
       }).success,
     ).toBe(false);
     expect(
@@ -126,7 +126,7 @@ describe("execution worktree candidate contract", () => {
         expectedProjectRevision: "1",
         kind: "git-worktree",
         projectId: workspace.projectId,
-        repositoryId: checkout.repositoryId,
+        repositoryId: checkoutFolder.repositoryId,
         rootPath: "/tmp/worktree",
       }).success,
     ).toBe(true);
@@ -136,7 +136,7 @@ describe("execution worktree candidate contract", () => {
         expectedProjectRevision: "1",
         kind: "git-worktree",
         projectId: workspace.projectId,
-        repositoryId: checkout.repositoryId,
+        repositoryId: checkoutFolder.repositoryId,
         rootPath: "../worktree",
       }).success,
     ).toBe(false);
@@ -147,7 +147,7 @@ describe("execution worktree candidate contract", () => {
         extra: true,
         kind: "git-worktree",
         projectId: workspace.projectId,
-        repositoryId: checkout.repositoryId,
+        repositoryId: checkoutFolder.repositoryId,
         rootPath: "/tmp/worktree",
       }).success,
     ).toBe(false);
@@ -165,7 +165,7 @@ describe("execution worktree candidate contract", () => {
       },
       {
         ...createResult,
-        checkout: { ...checkout, repositoryId: "repository_other" },
+        checkoutFolder: { ...checkoutFolder, repositoryId: "repository_other" },
       },
       {
         ...createResult,
@@ -207,7 +207,7 @@ describe("execution worktree candidate contract", () => {
 
   it("requires profile-correlated trusted-worktree status", () => {
     const status = {
-      checkout: { ...checkout, state: "ready" },
+      checkoutFolder: { ...checkoutFolder, state: "ready" },
       instance,
       latestOperation: {
         ...operation,
@@ -242,8 +242,8 @@ describe("execution worktree candidate contract", () => {
       method: "execution.worktree.remove.plan",
       plan: {
         blockers: [],
-        checkoutFolderId: checkout.id,
-        checkoutRevision: "1",
+        checkoutFolderId: checkoutFolder.id,
+        checkoutFolderRevision: "1",
         digest: `sha256:${"b".repeat(64)}`,
         eligible: true,
         id: "plan_worktree_remove_01",
@@ -271,7 +271,7 @@ describe("execution worktree candidate contract", () => {
       id: "operation_checkpoint_01",
       instanceId: instance.id,
       instanceRevision: "2",
-      repositoryId: checkout.repositoryId,
+      repositoryId: checkoutFolder.repositoryId,
       revision: "2",
       schemaVersion: EXECUTION_WORKTREE_SCHEMA_VERSION,
       state: "succeeded",
@@ -284,7 +284,7 @@ describe("execution worktree candidate contract", () => {
       id: checkpointOperation.checkpointId,
       instanceId: instance.id,
       kind: "clean-git",
-      repositoryId: checkout.repositoryId,
+      repositoryId: checkoutFolder.repositoryId,
       revision: "1",
       schemaVersion: EXECUTION_WORKTREE_SCHEMA_VERSION,
       sourceRevision: "a".repeat(40),

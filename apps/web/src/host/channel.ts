@@ -33,15 +33,17 @@ export const channelOf = (
 /** The profile `pnpm dev:worktree` gives a worktree's Node. */
 const WORKTREE_PROFILE = /^dev-[a-z0-9][a-z0-9-]*-[0-9a-f]{6}$/u;
 
-type Checkout = LocalNodeStatusResult["checkout"];
+type SourceCheckout = LocalNodeStatusResult["sourceCheckout"];
 
 /**
- * What the bar shows of a dev Node's checkout: `branch@0123456`, or the
- * short commit alone on a detached HEAD.
- * @param checkout - the Node's `node.status` checkout, when it sent one
- * @returns the label; none without a checkout
+ * What the bar shows of a dev Node's source checkout: `branch@0123456`, or
+ * the short commit alone on a detached HEAD.
+ * @param checkout - the Node's `node.status` source checkout, when it sent one
+ * @returns the label; none without a source checkout
  */
-export const checkoutLabel = (checkout?: Checkout): string | undefined => {
+export const checkoutLabel = (
+  checkout?: SourceCheckout,
+): string | undefined => {
   if (checkout === undefined) return undefined;
   const commit = checkout.commit.slice(0, 7);
   return checkout.branch === undefined
@@ -68,16 +70,16 @@ export type PageBuild = {
 
 type NodeBuild = Pick<
   LocalNodeStatusResult,
-  "checkout" | "commit" | "profile" | "version"
+  "commit" | "profile" | "sourceCheckout" | "version"
 >;
 
 const readNodeBuild: Effect.Effect<NodeBuild, Fault, Connection> = readNode(
   (client, options) => client.status(options),
 ).pipe(
-  Effect.map(({ checkout, commit, profile, version }) => ({
-    ...(checkout === undefined ? {} : { checkout }),
+  Effect.map(({ commit, profile, sourceCheckout, version }) => ({
     ...(commit === undefined ? {} : { commit }),
     profile,
+    ...(sourceCheckout === undefined ? {} : { sourceCheckout }),
     ...(version === undefined ? {} : { version }),
   })),
 );
@@ -99,14 +101,13 @@ export const useChannel = (): PageBuild => {
   const capabilities = shell?.capabilities;
   const read = useResource(readNodeBuild, "offline");
   const node = read.status === "ready" ? read.value : undefined;
-  const checkout =
-    capabilities === undefined ? checkoutLabel(node?.checkout) : undefined;
   const inShell = capabilities !== undefined;
+  const checkout = inShell ? undefined : checkoutLabel(node?.sourceCheckout);
   const answered = node !== undefined;
   const appVersion = capabilities?.version;
   const appCommit = capabilities?.buildCommit;
   const nodeVersion = node?.version;
-  const nodeCommit = node?.commit ?? node?.checkout?.commit;
+  const nodeCommit = node?.commit ?? node?.sourceCheckout?.commit;
   const about = useMemo<BuildFacts>(
     () => ({
       ...(inShell

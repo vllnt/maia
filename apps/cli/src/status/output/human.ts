@@ -172,10 +172,10 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
     `instance: ${node.instanceId}`,
     ...(node.version === undefined ? [] : [`version: ${node.version}`]),
     ...(node.commit === undefined ? [] : [`commit: ${node.commit}`]),
-    ...(node.checkout === undefined
+    ...(node.sourceCheckout === undefined
       ? []
       : [
-          `checkout: ${node.checkout.branch ?? "(detached)"} at ${node.checkout.commit}`,
+          `source checkout: ${node.sourceCheckout.branch ?? "(detached)"} at ${node.sourceCheckout.commit}`,
         ]),
     `storage: ${node.storage.integrity} (${node.storage.journalMode})`,
     ...(node.hostAuthority === undefined

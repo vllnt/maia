@@ -20,6 +20,7 @@ import {
   projectDiscoverResultEffectSchema,
 } from "./discover-effect-schema.js";
 import {
+  checkoutFolderEffectSchema,
   projectContextListParametersEffectSchema,
   projectContextListResultEffectSchema,
   projectContextNoteEffectSchema,
@@ -51,7 +52,6 @@ import {
   projectShowParametersEffectSchema,
   projectShowResultEffectSchema,
   repositoryEffectSchema,
-  checkoutFolderEffectSchema,
   workspaceContextEffectSchema,
   workspaceContextShowParametersEffectSchema,
   workspaceContextShowResultEffectSchema,
@@ -158,9 +158,7 @@ export type Workspace = InferRuntimeSchema<typeof workspaceSchema>;
 export const checkoutFolderSchema = makeEffectRuntimeSchema(
   checkoutFolderEffectSchema,
 );
-export type CheckoutFolder = InferRuntimeSchema<
-  typeof checkoutFolderSchema
->;
+export type CheckoutFolder = InferRuntimeSchema<typeof checkoutFolderSchema>;
 
 export const workspaceMembershipSchema = makeEffectRuntimeSchema(
   workspaceMembershipEffectSchema,
@@ -684,10 +682,10 @@ export {
   PROJECT_KNOWLEDGE_CONTEXT_BYTES,
 } from "./policy.js";
 export {
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
-  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,

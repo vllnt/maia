@@ -23,7 +23,7 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
  */
 
 /** Steps whose rename is on main; each slice adds its own, and the guard enforces these. @type {ReadonlyArray<Step>} */
-export const LANDED_STEPS = [];
+export const LANDED_STEPS = [1];
 
 /** @param {string} from @param {string} to @returns {readonly [string, string]} */
 const pair = (from, to) => [from, to];
@@ -50,6 +50,7 @@ export const steps = {
     segments: [
       ["workspaceCheckout", "checkoutFolder"],
       ["checkoutId", "checkoutFolderId"],
+      ["checkoutRevision", "checkoutFolderRevision"],
       ["checkoutMode", "folderMode"],
     ],
   },

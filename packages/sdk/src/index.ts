@@ -1137,6 +1137,7 @@ export {
 } from "./webhooks/index.js";
 export type {
   CapabilityDescriptor,
+  CheckoutFolder,
   ExecutionCatalogGetParameters,
   ExecutionCatalogGetResult,
   ExecutionProfile,
@@ -1427,7 +1428,6 @@ export type {
   VoicePiRelayReconcileResult,
   VoicePiRelayResult,
   Workspace,
-  CheckoutFolder,
   WorkspaceContext,
   WorkspaceContextShowParameters,
   WorkspaceContextShowResult,
@@ -1475,6 +1475,7 @@ export {
   capabilityDescriptorSchema,
   capabilityListSchema,
   capabilityNameSchema,
+  checkoutFolderSchema,
   COORDINATOR_TOOL_OPERATIONS,
   coordinatorToolDefinitions,
   coordinatorToolName,
@@ -1813,7 +1814,6 @@ export {
   voicePiRelayReconcileResultSchema,
   voicePiRelayResultSchema,
   workerToolDefinitions,
-  checkoutFolderSchema,
   workspaceContextSchema,
   workspaceContextShowParametersSchema,
   workspaceContextShowResultSchema,

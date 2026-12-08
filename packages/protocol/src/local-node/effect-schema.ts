@@ -686,21 +686,6 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
       ),
     }),
   ),
-  /**
-   * The source checkout a development Node runs from, as `pnpm dev:node` or
-   * `pnpm dev:self` named it at start: the full commit and, on a branch, its
-   * name. A build that embeds a release commit sends none.
-   */
-  checkout: Schema.optional(
-    Schema.Struct({
-      branch: Schema.optional(
-        Schema.String.check(Schema.isPattern(/^[\w./+-]{1,255}$/u)),
-      ),
-      commit: Schema.String.check(
-        Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
-      ),
-    }),
-  ),
   /** The full source commit a release build embeds; other builds send none. */
   commit: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)),
@@ -722,6 +707,21 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   ),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
+  /**
+   * The source checkout a development Node runs from, as `pnpm dev:node` or
+   * `pnpm dev:self` named it at start: the full commit and, on a branch, its
+   * name. A build that embeds a release commit sends none.
+   */
+  sourceCheckout: Schema.optional(
+    Schema.Struct({
+      branch: Schema.optional(
+        Schema.String.check(Schema.isPattern(/^[\w./+-]{1,255}$/u)),
+      ),
+      commit: Schema.String.check(
+        Schema.isPattern(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u),
+      ),
+    }),
+  ),
   storage: Schema.Struct({
     events: Schema.optional(localNodeEventRetentionEffectSchema),
     integrity: Schema.Literals(["ok", "unavailable"]),

@@ -143,7 +143,7 @@ const receipt = (
 });
 
 const registered = (request: ScriptedRequest) => ({
-  checkout: {
+  checkoutFolder: {
     baseRevision: "a".repeat(40),
     branch: "main",
     createdAt: at,

@@ -847,7 +847,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       receipt: recovered.receipt,
     });
     expect(registered.receipt).toMatchObject({ commandId });
-    expect(registered.checkout.ownership).toEqual({
+    expect(registered.checkoutFolder.ownership).toEqual({
       cleanup: "never",
       kind: "canonical",
     });
@@ -884,7 +884,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
       method: "receipt.get",
       receipt: registered.receipt,
       result: {
-        checkout: registered.checkout,
+        checkoutFolder: registered.checkoutFolder,
         project: registered.project,
         repository: registered.repository,
         workspace: registered.workspace,
@@ -946,7 +946,7 @@ describe("maia-node desktop HTTP/WebSocket process boundary", () => {
         { messageId: "request_integration_workspace_show" },
       ),
     ).resolves.toMatchObject({
-      checkouts: [
+      checkoutFolders: [
         { role: "primary" },
         {
           ownership: { cleanup: "unregister-only", kind: "imported" },

@@ -1526,6 +1526,9 @@ export {
   projectPageSummarySchema,
 } from "./project-page/index.js";
 export {
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
+  type CheckoutFolder,
+  checkoutFolderSchema,
   type CodeHostAccess,
   codeHostAccessSchema,
   type CodeHostIssue,
@@ -1657,7 +1660,6 @@ export {
   REPOSITORY_SCHEMA_VERSION,
   repositorySchema,
   type Workspace,
-  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,
@@ -1665,8 +1667,6 @@ export {
   workspaceBranchesListParametersSchema,
   type WorkspaceBranchesListResult,
   workspaceBranchesListResultSchema,
-  type CheckoutFolder,
-  checkoutFolderSchema,
   type WorkspaceCodeHostAccessShowParameters,
   workspaceCodeHostAccessShowParametersSchema,
   type WorkspaceCodeHostAccessShowResult,

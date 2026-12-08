@@ -1,4 +1,6 @@
 export {
+  type CheckoutFolder,
+  checkoutFolderSchema,
   type CodeHostAccess,
   codeHostAccessSchema,
   type CodeHostIssue,
@@ -113,8 +115,6 @@ export {
   workspaceBranchesListParametersSchema,
   type WorkspaceBranchesListResult,
   workspaceBranchesListResultSchema,
-  type CheckoutFolder,
-  checkoutFolderSchema,
   type WorkspaceCodeHostAccessShowParameters,
   workspaceCodeHostAccessShowParametersSchema,
   type WorkspaceCodeHostAccessShowResult,
@@ -188,10 +188,10 @@ export {
   PROJECT_KNOWLEDGE_CONTEXT_BYTES,
 } from "./policy.js";
 export {
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
   PROJECT_CONTEXT_NOTE_SCHEMA_VERSION,
   PROJECT_SCHEMA_VERSION,
   REPOSITORY_SCHEMA_VERSION,
-  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_CONTEXT_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
   WORKSPACE_SYSTEM_PROMPT_INPUT_SCHEMA_VERSION,

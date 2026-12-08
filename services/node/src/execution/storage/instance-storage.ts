@@ -286,7 +286,10 @@ const requireCanonicalPrimaryCheckout = (
       "The workspace primary checkout is not a registered canonical folder.",
     );
   }
-  return { checkoutFolderId: checkout.checkoutFolderId, rootPath: checkout.rootPath };
+  return {
+    checkoutFolderId: checkout.checkoutFolderId,
+    rootPath: checkout.rootPath,
+  };
 };
 
 const folderBoundInstance = (workspaceId: string): ExecutionInstance =>

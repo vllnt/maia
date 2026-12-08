@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  CHECKOUT_FOLDER_SCHEMA_VERSION,
+  type CheckoutFolder,
+  checkoutFolderSchema,
   type Project,
   PROJECT_SCHEMA_VERSION,
   type ProjectListParameters,
@@ -19,10 +22,7 @@ import {
   REPOSITORY_SCHEMA_VERSION,
   repositorySchema,
   type Workspace,
-  CHECKOUT_FOLDER_SCHEMA_VERSION,
   WORKSPACE_SCHEMA_VERSION,
-  type CheckoutFolder,
-  checkoutFolderSchema,
   type WorkspaceListParameters,
   workspaceListParametersSchema,
   type WorkspaceListResult,
@@ -141,7 +141,7 @@ const checkoutRowSchema = Schema.Struct({
 const decodeCheckoutRow = Schema.decodeUnknownSync(checkoutRowSchema);
 
 const registerPayloadSchema = Schema.Struct({
-  checkout: Schema.Unknown,
+  checkoutFolder: Schema.Unknown,
   project: Schema.Unknown,
   repository: Schema.Unknown,
   workspace: Schema.Unknown,
@@ -149,7 +149,7 @@ const registerPayloadSchema = Schema.Struct({
 const decodeRegisterPayload = Schema.decodeUnknownSync(registerPayloadSchema);
 
 const attachPayloadSchema = Schema.Struct({
-  checkout: Schema.Unknown,
+  checkoutFolder: Schema.Unknown,
   repository: Schema.Unknown,
   workspace: Schema.Unknown,
 });
@@ -306,7 +306,7 @@ export const projectRegisterResultFromCommand = (
     () => {
       const payload = decodeRegisterPayload(JSON.parse(result.resultJson));
       return projectRegisterResultSchema.parse({
-        checkout: checkoutFolderSchema.parse(payload.checkout),
+        checkoutFolder: checkoutFolderSchema.parse(payload.checkoutFolder),
         delivery: result.duplicate ? "duplicate" : "new",
         method: "project.register",
         project: projectSchema.parse(payload.project),
@@ -326,7 +326,7 @@ export const workspaceAttachResultFromCommand = (
     () => {
       const payload = decodeAttachPayload(JSON.parse(result.resultJson));
       return workspaceRepositoryAttachResultSchema.parse({
-        checkout: checkoutFolderSchema.parse(payload.checkout),
+        checkoutFolder: checkoutFolderSchema.parse(payload.checkoutFolder),
         delivery: result.duplicate ? "duplicate" : "new",
         method: "workspace.repository.attach",
         receipt: commandReceiptFromPersisted(commandId, result),
@@ -337,7 +337,7 @@ export const workspaceAttachResultFromCommand = (
   );
 
 type ProjectGraph = {
-  readonly checkout: CheckoutFolder;
+  readonly checkoutFolder: CheckoutFolder;
   readonly project: Project;
   readonly repository: Repository;
   readonly workspace: Workspace;
@@ -448,30 +448,30 @@ const insertWorkspaceRow = (
 };
 
 const insertCanonicalCheckoutRow = (input: {
-  readonly checkout: CheckoutFolder;
+  readonly checkoutFolder: CheckoutFolder;
   readonly database: DatabaseSync;
   readonly inspected: InspectedRepository;
 }): void => {
-  const { checkout, database, inspected } = input;
+  const { checkoutFolder, database, inspected } = input;
   database
     .prepare(insertCanonicalCheckoutSql)
     .run(
-      checkout.id,
-      checkout.workspaceId,
-      checkout.repositoryId,
-      checkout.role,
-      checkout.locationId,
+      checkoutFolder.id,
+      checkoutFolder.workspaceId,
+      checkoutFolder.repositoryId,
+      checkoutFolder.role,
+      checkoutFolder.locationId,
       inspected.rootPath,
       repositoryPathKey(inspected.rootPath),
-      checkout.mode,
-      checkout.branch,
-      checkout.baseRevision,
-      checkout.headRevision,
-      checkout.dirty ? 1 : 0,
-      checkout.state,
-      BigInt(checkout.revision),
-      checkout.createdAt,
-      checkout.updatedAt,
+      checkoutFolder.mode,
+      checkoutFolder.branch,
+      checkoutFolder.baseRevision,
+      checkoutFolder.headRevision,
+      checkoutFolder.dirty ? 1 : 0,
+      checkoutFolder.state,
+      BigInt(checkoutFolder.revision),
+      checkoutFolder.createdAt,
+      checkoutFolder.updatedAt,
     );
 };
 
@@ -501,7 +501,7 @@ const insertProjectGraph = (input: {
   });
   insertWorkspaceRow(input.database, input.graph.workspace);
   insertCanonicalCheckoutRow({
-    checkout: input.graph.checkout,
+    checkoutFolder: input.graph.checkoutFolder,
     database: input.database,
     inspected: input.inspected,
   });
@@ -592,13 +592,13 @@ const makeProjectGraph = (
   const project = makeProject(parameters, recordedAt);
   const repository = makePrimaryRepository(project, recordedAt);
   const workspace = makeLocalMainWorkspace(project, recordedAt);
-  const checkout = makeCanonicalCheckout({
+  const checkoutFolder = makeCanonicalCheckout({
     inspected: input.inspected,
     recordedAt,
     repository,
     workspace,
   });
-  return { checkout, project, repository, workspace };
+  return { checkoutFolder, project, repository, workspace };
 };
 
 const makeProjectRegistrationCommand = (input: {
@@ -671,7 +671,7 @@ const workspaceSelect = `SELECT sequence, workspace_id AS id,
   project_id AS projectId, name, kind, state, revision,
   created_at AS createdAt, updated_at AS updatedAt FROM workspaces`;
 
-const checkoutSelect = `SELECT checkout_folder_id AS id, workspace_id AS workspaceId,
+const checkoutFolderSelect = `SELECT checkout_folder_id AS id, workspace_id AS workspaceId,
   repository_id AS repositoryId, role, location_id AS locationId, path,
   folder_mode AS mode,
   branch, base_revision AS baseRevision, head_revision AS headRevision,
@@ -786,23 +786,23 @@ export const showWorkspace = (
   }
   const checkouts = statementWithBigInts(
     database,
-    `${checkoutSelect} WHERE workspace_id = ? ORDER BY sequence LIMIT ?`,
+    `${checkoutFolderSelect} WHERE workspace_id = ? ORDER BY sequence LIMIT ?`,
   ).all(workspaceId, MAX_CHECKOUT_FOLDERS + 1);
   if (checkouts.length > MAX_CHECKOUT_FOLDERS) {
     throw makeNodeRuntimeError(
       "storage_corrupt",
-      "The workspace checkout set exceeds its resource limit.",
+      "The checkout folder set exceeds its resource limit.",
     );
   }
   return workspaceShowResultSchema.parse({
-    checkouts: checkouts.map(toCheckout),
+    checkoutFolders: checkouts.map(toCheckout),
     method: "workspace.show",
     workspace: toWorkspace(row),
   });
 };
 
 type AttachedRepositoryWrite = {
-  readonly checkout: CheckoutFolder;
+  readonly checkoutFolder: CheckoutFolder;
   readonly database: DatabaseSync;
   readonly inspected: InspectedRepository;
   readonly repository: Repository;
@@ -858,7 +858,7 @@ const requireCurrentWorkspace = (
 };
 
 const insertImportedCheckoutRow = (input: AttachedRepositoryWrite): void => {
-  const { checkout, database, inspected } = input;
+  const { checkoutFolder, database, inspected } = input;
   database
     .prepare(
       `INSERT INTO checkout_folders(
@@ -870,18 +870,18 @@ const insertImportedCheckoutRow = (input: AttachedRepositoryWrite): void => {
         'imported', 'unregister-only', NULL, 'ready', 1, ?, ?)`,
     )
     .run(
-      checkout.id,
-      checkout.workspaceId,
-      checkout.repositoryId,
-      checkout.locationId,
+      checkoutFolder.id,
+      checkoutFolder.workspaceId,
+      checkoutFolder.repositoryId,
+      checkoutFolder.locationId,
       inspected.rootPath,
       repositoryPathKey(inspected.rootPath),
-      checkout.branch,
-      checkout.baseRevision,
-      checkout.headRevision,
-      checkout.dirty ? 1 : 0,
-      checkout.createdAt,
-      checkout.updatedAt,
+      checkoutFolder.branch,
+      checkoutFolder.baseRevision,
+      checkoutFolder.headRevision,
+      checkoutFolder.dirty ? 1 : 0,
+      checkoutFolder.createdAt,
+      checkoutFolder.updatedAt,
     );
 };
 
@@ -972,7 +972,7 @@ const makeImportedCheckout = (input: {
   });
 
 type AttachmentGraph = {
-  readonly checkout: CheckoutFolder;
+  readonly checkoutFolder: CheckoutFolder;
   readonly repository: Repository;
   readonly workspace: Workspace;
 };
@@ -995,13 +995,13 @@ const makeAttachmentGraph = (input: {
     input.command.parameters,
     input.recordedAt,
   );
-  const checkout = makeImportedCheckout({
+  const checkoutFolder = makeImportedCheckout({
     inspected: input.command.inspected,
     recordedAt: input.recordedAt,
     repository,
     workspace,
   });
-  return { checkout, repository, workspace };
+  return { checkoutFolder, repository, workspace };
 };
 
 const makeAttachmentCommand = (input: {
@@ -1013,7 +1013,7 @@ const makeAttachmentCommand = (input: {
   aggregateType: "workspace",
   commandId: input.command.parameters.commandId,
   eventPayloadJson: JSON.stringify({
-    checkoutFolderId: input.graph.checkout.id,
+    checkoutFolderId: input.graph.checkoutFolder.id,
     repositoryId: input.graph.repository.id,
     workspaceId: input.graph.workspace.id,
   }),

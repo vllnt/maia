@@ -277,7 +277,7 @@ const workspace = {
   state: "ready",
   updatedAt: recordedAt,
 } as const;
-const checkout = {
+const checkoutFolder = {
   baseRevision: head,
   branch: "maia/workspace_worktree",
   createdAt: recordedAt,
@@ -300,13 +300,13 @@ const checkout = {
   workspaceId: workspace.id,
 } as const;
 const operation = {
-  checkoutFolderId: checkout.id,
+  checkoutFolderId: checkoutFolder.id,
   cleanup: "clean",
   commandId: "command_worktree_create",
   id: "operation_worktree",
   instanceId: "exec_worktree",
   kind: "create",
-  repositoryId: checkout.repositoryId,
+  repositoryId: checkoutFolder.repositoryId,
   revision: "3",
   schemaVersion: "maia.execution-worktree/v1alpha1",
   state: "succeeded",
@@ -337,7 +337,7 @@ const checkpoint = {
   id: "checkpoint_worktree",
   instanceId: "exec_worktree",
   kind: "clean-git",
-  repositoryId: checkout.repositoryId,
+  repositoryId: checkoutFolder.repositoryId,
   revision: "1",
   schemaVersion: "maia.execution-worktree/v1alpha1",
   sourceRevision: head,
@@ -348,7 +348,7 @@ const resultFor = (method: string): unknown => {
   switch (method) {
     case "execution.worktree.create":
       return {
-        checkout,
+        checkoutFolder,
         delivery: "new",
         method,
         operation,
@@ -358,8 +358,8 @@ const resultFor = (method: string): unknown => {
     case "execution.worktree.import": {
       const commandId = "command_worktree_import";
       return {
-        checkout: {
-          ...checkout,
+        checkoutFolder: {
+          ...checkoutFolder,
           ownership: { cleanup: "unregister-only", kind: "imported" },
         },
         delivery: "new",
@@ -371,7 +371,7 @@ const resultFor = (method: string): unknown => {
     }
     case "execution.worktree.status":
       return {
-        checkout,
+        checkoutFolder,
         instance: {
           id: checkpoint.instanceId,
           profileId: "execution_profile_local_worktree",
@@ -402,8 +402,8 @@ const resultFor = (method: string): unknown => {
         method,
         plan: {
           blockers: [],
-          checkoutFolderId: checkout.id,
-          checkoutRevision: checkout.revision,
+          checkoutFolderId: checkoutFolder.id,
+          checkoutFolderRevision: checkoutFolder.revision,
           digest: `sha256:${"c".repeat(64)}`,
           eligible: true,
           id: "plan_worktree",
@@ -479,7 +479,7 @@ void test("routes all typed W2 worktree operations and validates request identit
       expectedProjectRevision: "1",
       kind: "git-worktree",
       projectId: workspace.projectId,
-      repositoryId: checkout.repositoryId,
+      repositoryId: checkoutFolder.repositoryId,
     },
     { messageId: "request_create" },
   );
@@ -489,7 +489,7 @@ void test("routes all typed W2 worktree operations and validates request identit
       expectedProjectRevision: "1",
       kind: "git-worktree",
       projectId: workspace.projectId,
-      repositoryId: checkout.repositoryId,
+      repositoryId: checkoutFolder.repositoryId,
       rootPath: "/tmp/worktree",
     },
     { messageId: "request_import" },

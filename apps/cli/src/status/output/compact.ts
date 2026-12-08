@@ -28,7 +28,6 @@ export const sumObservationWarningTrees = (
 
 export type CliCompactStatusResult = {
   readonly admissionCaps?: LocalNodeStatusResult["admissionCaps"];
-  readonly checkout?: LocalNodeStatusResult["checkout"];
   readonly command: "status";
   readonly commit?: LocalNodeStatusResult["commit"];
   readonly executorHost?: LocalNodeStatusResult["executorHost"];
@@ -55,6 +54,7 @@ export type CliCompactStatusResult = {
     readonly warningTrees: number;
   };
   readonly profile: LocalNodeStatusResult["profile"];
+  readonly sourceCheckout?: LocalNodeStatusResult["sourceCheckout"];
   readonly storage: {
     readonly events?: LocalNodeStatusResult["storage"]["events"];
     readonly integrity: LocalNodeStatusResult["storage"]["integrity"];
@@ -110,8 +110,10 @@ export const projectStatusResult = (
   node: LocalNodeStatusResult,
 ): CliCompactStatusResult => ({
   command: "status",
-  ...(node.checkout === undefined ? {} : { checkout: node.checkout }),
   ...(node.commit === undefined ? {} : { commit: node.commit }),
+  ...(node.sourceCheckout === undefined
+    ? {}
+    : { sourceCheckout: node.sourceCheckout }),
   ...(node.admissionCaps === undefined
     ? {}
     : { admissionCaps: node.admissionCaps }),

@@ -123,7 +123,7 @@ const record = {
   updatedAt: at,
 } as const;
 const registered = {
-  checkout: {
+  checkoutFolder: {
     ...record,
     baseRevision: "a".repeat(40),
     branch: "main",

@@ -40,7 +40,7 @@ import {
 } from "./output/index.js";
 
 const summarizeProjectRegistration = (result: ProjectRegisterResult) => ({
-  checkoutFolderId: result.checkout.id,
+  checkoutFolderId: result.checkoutFolder.id,
   delivery: result.delivery,
   projectId: result.project.id,
   receipt: result.receipt,
@@ -51,7 +51,7 @@ const summarizeProjectRegistration = (result: ProjectRegisterResult) => ({
 const summarizeRepositoryAttachment = (
   result: WorkspaceRepositoryAttachResult,
 ) => ({
-  checkoutFolderId: result.checkout.id,
+  checkoutFolderId: result.checkoutFolder.id,
   delivery: result.delivery,
   receipt: result.receipt,
   repositoryId: result.repository.id,

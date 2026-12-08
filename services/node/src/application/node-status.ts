@@ -75,12 +75,14 @@ const readHostName = Effect.sync(() => hostNameOf(hostname())).pipe(
 );
 
 /** The source checkout a development Node runs from. */
-export type NodeCheckout = NonNullable<LocalNodeStatusResult["checkout"]>;
+export type NodeSourceCheckout = NonNullable<
+  LocalNodeStatusResult["sourceCheckout"]
+>;
 
 /** Which build runs: its release version and the source commit it embeds. */
 export type NodeBuild = {
-  readonly checkout?: NodeCheckout;
   readonly commit?: string;
+  readonly sourceCheckout?: NodeSourceCheckout;
   readonly version?: string;
 };
 
@@ -88,17 +90,17 @@ const FULL_COMMIT = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u;
 const BRANCH_NAME = /^[\w./+-]{1,255}$/u;
 
 /**
- * The checkout a launcher names: a full commit, and the branch when its name
- * fits the protocol's pattern (a detached HEAD names none). Anything else is
- * no checkout.
+ * The source checkout a launcher names: a full commit, and the branch when
+ * its name fits the protocol's pattern (a detached HEAD names none). Anything
+ * else is no source checkout.
  * @param commit - the full commit, or empty
  * @param branch - the branch name, or empty
- * @returns the checkout, or none
+ * @returns the source checkout, or none
  */
-export const checkoutOf = (
+export const sourceCheckoutOf = (
   commit: string,
   branch: string,
-): NodeCheckout | undefined =>
+): NodeSourceCheckout | undefined =>
   FULL_COMMIT.test(commit)
     ? { ...(BRANCH_NAME.test(branch) ? { branch } : {}), commit }
     : undefined;
@@ -110,18 +112,18 @@ const variable = (name: string) =>
   );
 
 /**
- * The checkout `pnpm dev:node` and `pnpm dev:self` name in
+ * The source checkout `pnpm dev:node` and `pnpm dev:self` name in
  * `MAIA_DEV_CHECKOUT_COMMIT` and `MAIA_DEV_CHECKOUT_BRANCH`. A build that
  * embeds a release commit never reads it. The badge it feeds is a label, not
  * a proof of what runs.
  */
-export const readDevelopmentCheckout: Effect.Effect<NodeCheckout | undefined> =
+export const readSourceCheckout: Effect.Effect<NodeSourceCheckout | undefined> =
   Effect.map(
     Effect.all([
       variable("MAIA_DEV_CHECKOUT_COMMIT"),
       variable("MAIA_DEV_CHECKOUT_BRANCH"),
     ]),
-    ([commit, branch]) => checkoutOf(commit, branch),
+    ([commit, branch]) => sourceCheckoutOf(commit, branch),
   );
 
 export type StatusInput = {
@@ -143,8 +145,8 @@ export type StatusInput = {
 };
 
 /** What `node.status` says of the build: each of its facts the build has. */
-const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
-  ...(checkout === undefined ? {} : { checkout }),
+const buildFacts = ({ commit, sourceCheckout, version }: NodeBuild = {}) => ({
+  ...(sourceCheckout === undefined ? {} : { sourceCheckout }),
   ...(commit === undefined ? {} : { commit }),
   ...(version === undefined ? {} : { version }),
 });

@@ -1501,7 +1501,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       ...first,
       delivery: "duplicate",
     });
-    expect(first.checkout.ownership).toEqual({
+    expect(first.checkoutFolder.ownership).toEqual({
       cleanup: "never",
       kind: "canonical",
     });
@@ -1513,7 +1513,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       method: "receipt.get",
       receipt: first.receipt,
       result: {
-        checkout: first.checkout,
+        checkoutFolder: first.checkoutFolder,
         project: first.project,
         repository: first.repository,
         workspace: first.workspace,
@@ -1533,7 +1533,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     expect(
       await Effect.runPromise(resource.showWorkspace(first.workspace.id)),
     ).toMatchObject({
-      checkouts: [{ id: first.checkout.id }],
+      checkoutFolders: [{ id: first.checkoutFolder.id }],
       workspace: { id: first.workspace.id },
     });
     await release(resource);
@@ -1597,7 +1597,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
       resource.attachWorkspaceRepository(attachInput),
     );
     expect(attached.workspace.revision).toBe("2");
-    expect(attached.checkout.ownership).toEqual({
+    expect(attached.checkoutFolder.ownership).toEqual({
       cleanup: "unregister-only",
       kind: "imported",
     });
@@ -1609,7 +1609,7 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
     expect(
       await Effect.runPromise(resource.showWorkspace(registered.workspace.id)),
     ).toMatchObject({
-      checkouts: [
+      checkoutFolders: [
         { role: "primary" },
         { repositoryId: attached.repository.id, role: "attached" },
       ],

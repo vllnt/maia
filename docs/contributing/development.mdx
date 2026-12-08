@@ -179,7 +179,10 @@ to Workspace, made in three ordered steps: the folder of one repository
 becomes `CheckoutFolder`, the project workspace becomes a checkout, and the
 Container becomes a Workspace. A step is enforced once it is listed in
 `LANDED_STEPS`; the check then prints one line per old name, with the new name
-and the fix. `node scripts/dev/vocabulary-codemod.mjs --step N` applies a
+and the fix. Step 1 has landed: the folder is a `CheckoutFolder` with
+`checkoutFolderId`, `checkoutFolderRevision` and `folderMode`, results name it
+`checkoutFolder` (`checkoutFolders` in `workspace.show`), and `node.status`
+names the source a development Node runs from `sourceCheckout`. `node scripts/dev/vocabulary-codemod.mjs --step N` applies a
 step to the tracked files, and a second run changes nothing. Team Workspace,
 names that already mean the organizational Workspace, stored ID prefixes and
 third-party names are on its allow-list.
@@ -922,33 +925,33 @@ requires; skipping one is still not allowed. A tooling test
 (`scripts/quality/guardrails.test.mjs`) fails when a hook or the local gate
 gains a check that no CI job runs, or when this table lacks one.
 
-| Check                                                                                                          | pre-commit   | pre-push              | CI job                                                                             |
-| -------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
-| Token-shaped strings in added lines, files over 1 MiB                                                          | staged files | -                     | growth; static checks on main (every commit since the last passing run)            |
-| Secrets in the commits a change adds ([secret scan](#secret-scan))                                             | if installed | -                     | secret scan (ci.yml)                                                               |
-| Conventional commit subject                                                                                    | `commit-msg` | -                     | growth (pull request title)                                                        |
-| Commit signatures                                                                                              | -            | yes                   | repository ruleset                                                                 |
-| Commit addresses: author, committer, trailers noreply, none in messages ([commit identity](#commit-identity))  | -            | -                     | growth                                                                             |
-| Deployment-specific identifiers ([genericity](#genericity-check))                                              | -            | yes                   | genericity workflow                                                                |
-| Format                                                                                                         | staged files | changed files         | static checks (whole repository)                                                   |
-| Lint policy                                                                                                    | staged files | yes                   | static checks                                                                      |
-| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness | -            | yes                   | static checks                                                                      |
-| CLI qualification                                                                                              | -            | yes                   | static checks                                                                      |
-| Headless surface ([check](#headless-surface-check))                                                            | -            | yes                   | static checks                                                                      |
-| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                     | -            | yes                   | static checks                                                                      |
-| Known test failures ([known host failures](#git-hooks))                                                        | -            | yes                   | static checks                                                                      |
-| Tooling lint (ESLint on `scripts/`)                                                                            | staged files | changed scripts       | static checks (every script)                                                       |
-| Tooling typecheck                                                                                              | -            | when a script changed | static checks                                                                      |
-| Growth budget                                                                                                  | -            | yes                   | growth                                                                             |
-| Acceptance trailers of the commits repeated in the last paragraph of the pull request description              | -            | -                     | growth (pull requests)                                                             |
-| Lean-development check, changelog, benchmark stories                                                           | -            | -                     | static checks                                                                      |
-| Tooling tests                                                                                                  | -            | -                     | test                                                                               |
-| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                 | -            | nearest 40 and 30     | test jobs (every test)                                                             |
-| Package lint, typecheck and build                                                                              | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
-| Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                          | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
-| Package tests, client E2E, process hosts                                                                       | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
-| Size, health and startup metrics; the CLI size always needs a verdict                                          | -            | -                     | metrics (pull requests, merge groups, main)                                        |
-| Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                       | -            | -                     | every install; test                                                                |
+| Check                                                                                                                      | pre-commit   | pre-push              | CI job                                                                             |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------ | --------------------- | ---------------------------------------------------------------------------------- |
+| Token-shaped strings in added lines, files over 1 MiB                                                                      | staged files | -                     | growth; static checks on main (every commit since the last passing run)            |
+| Secrets in the commits a change adds ([secret scan](#secret-scan))                                                         | if installed | -                     | secret scan (ci.yml)                                                               |
+| Conventional commit subject                                                                                                | `commit-msg` | -                     | growth (pull request title)                                                        |
+| Commit signatures                                                                                                          | -            | yes                   | repository ruleset                                                                 |
+| Commit addresses: author, committer, trailers noreply, none in messages ([commit identity](#commit-identity))              | -            | -                     | growth                                                                             |
+| Deployment-specific identifiers ([genericity](#genericity-check))                                                          | -            | yes                   | genericity workflow                                                                |
+| Format                                                                                                                     | staged files | changed files         | static checks (whole repository)                                                   |
+| Lint policy                                                                                                                | staged files | yes                   | static checks                                                                      |
+| Documentation policy, documentation contract, registry parity, CLI grammar, environment variables, add harness, vocabulary | -            | yes                   | static checks                                                                      |
+| CLI qualification                                                                                                          | -            | yes                   | static checks                                                                      |
+| Headless surface ([check](#headless-surface-check))                                                                        | -            | yes                   | static checks                                                                      |
+| Test quarantine ([flaky tests](./testing.mdx#flaky-tests))                                                                 | -            | yes                   | static checks                                                                      |
+| Known test failures ([known host failures](#git-hooks))                                                                    | -            | yes                   | static checks                                                                      |
+| Tooling lint (ESLint on `scripts/`)                                                                                        | staged files | changed scripts       | static checks (every script)                                                       |
+| Tooling typecheck                                                                                                          | -            | when a script changed | static checks                                                                      |
+| Growth budget                                                                                                              | -            | yes                   | growth                                                                             |
+| Acceptance trailers of the commits repeated in the last paragraph of the pull request description                          | -            | -                     | growth (pull requests)                                                             |
+| Lean-development check, changelog, benchmark stories                                                                       | -            | -                     | static checks                                                                      |
+| Tooling tests                                                                                                              | -            | -                     | test                                                                               |
+| Related tests: the tooling and Vitest unit tests a change relates to ([git hooks](#git-hooks))                             | -            | nearest 40 and 30     | test jobs (every test)                                                             |
+| Package lint, typecheck and build                                                                                          | staged files | -                     | lint (Node; other packages); typecheck and build                                   |
+| Test switches in the packed release tarballs ([test hooks](./testing.mdx#test-hooks))                                      | -            | -                     | release tarballs (Node or a package it carries changed); publish                   |
+| Package tests, client E2E, process hosts                                                                                   | -            | -                     | test jobs, E2E, host jobs; main skips commits that earlier runs passed ([CI](#ci)) |
+| Size, health and startup metrics; the CLI size always needs a verdict                                                      | -            | -                     | metrics (pull requests, merge groups, main)                                        |
+| Dependency age: 7 days, with a dated approval for each exception (`pnpm-workspace.yaml`)                                   | -            | -                     | every install; test                                                                |
 
 `pnpm check:changed` runs the pre-push column, with every tooling test in
 place of the related tests, plus the affected packages' lint, typecheck,
@@ -1260,10 +1263,10 @@ is still the process `start` launched (same start time), and waits up to 60 s fo
 its Sessions. The worktree's block keeps any number of worktrees apart: each runs its own
 `dev:self` at once.
 
-The Node reports the worktree's branch and full commit at start in `node.status` as `checkout`,
+The Node reports the worktree's branch and full commit at start in `node.status` as `sourceCheckout`,
 which `pnpm dev:node` and `dev:self` pass as `MAIA_DEV_CHECKOUT_BRANCH` and
 `MAIA_DEV_CHECKOUT_COMMIT`; a build that embeds a release commit ignores them. `pnpm maia status`
-prints it as `checkout: <branch> at <commit>`, and `--json` as `checkout`. In a browser, the
+prints it as `source checkout: <branch> at <commit>`, and `--json` as `sourceCheckout`. In a browser, the
 web app shows the Dev badge for a Node whose profile is `dev` or a worktree's `dev-<name>-<hex>`,
 and beside it `branch@0123456`. That is the commit the Node started from: a later commit shows
 after `dev:self stop` and `start`. Next's dev server shows a change to `apps/web` without a

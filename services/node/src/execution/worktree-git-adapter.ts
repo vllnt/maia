@@ -738,7 +738,7 @@ const refreshMutationProjection = Effect.fn(
   );
   return {
     ...prepared,
-    checkout: status.checkout,
+    checkoutFolder: status.checkoutFolder,
     operation,
     workspace: status.workspace,
   };
