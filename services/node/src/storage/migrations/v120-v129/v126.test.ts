@@ -17,6 +17,7 @@ import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import {
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
@@ -44,6 +45,7 @@ const openBelow = (): DatabaseSync => {
   database.exec(migrationOneHundredFortyOneSql);
   database.exec(migrationOneHundredFortyFourSql);
   database.exec(migrationOneHundredFortySevenSql);
+  database.exec(migrationOneHundredFortyNineSql);
   database.exec(seedTriggersTableSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",

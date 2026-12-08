@@ -12,6 +12,8 @@ const PLUMBING =
   "Plumbing under another operation the screens call (Session create, relocation or the observation stream).";
 const RELEASE_DISABLED =
   "Release-disabled, protocol-only or lifecycle-only in the CLI inventory.";
+const SESSION_MARK =
+  "A Session marks a job of its own as one it waits on, with its own credential; a person sees the mark in the Session tab's Background jobs.";
 const SESSION_CREDENTIAL =
   "A Session's own credential leases its ports; a person never does.";
 const SESSION_POST =
@@ -64,6 +66,7 @@ export const SURFACE_EXEMPT: Partial<
   ["secret.http"]: RELEASE_DISABLED,
   ["secret.reference"]: RELEASE_DISABLED,
   ["secret.request"]: RELEASE_DISABLED,
+  ["session.background.mark"]: SESSION_MARK,
   ["session.command.send"]: RELEASE_DISABLED,
   ["session.inbox.ack"]: OWN_INBOX,
   ["session.inbox.check"]: OWN_INBOX,

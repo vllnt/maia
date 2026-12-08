@@ -38,6 +38,8 @@ export type StatusPrompt = {
 export type StatusFacts = {
   /** Whether a person or an agent armed a trigger the Session waits on. */
   readonly armedTriggers?: boolean;
+  /** Whether the Session marked itself as waiting on a background job that still holds its wait. */
+  readonly backgroundWait?: boolean;
   readonly hasActiveTurn: boolean;
   /** How the newest turn that ran ended; absent until one ran. */
   readonly latestTurnState?: string;
@@ -88,7 +90,7 @@ const signalStatus = (signal: string): SessionStatus =>
 
 const settledStatus = (facts: StatusFacts): SessionStatus => {
   if (facts.signal !== undefined) return signalStatus(facts.signal);
-  if (facts.hasActiveTurn) return "working";
+  if (facts.hasActiveTurn || facts.backgroundWait === true) return "working";
   if (facts.latestTurnState === "completed") return "done";
   return facts.latestTurnState === "failed" ? "error" : "idle";
 };
@@ -100,20 +102,22 @@ const WAITING_STATES: ReadonlySet<ActivityState> = new Set([
   "stopped",
 ]);
 
-/** A Session with an armed trigger and no turn to run waits for the trigger to fire. */
+/** A Session with an armed trigger, no turn to run and no marked job still running waits for the trigger to fire. */
 const isWaiting = (facts: StatusFacts): boolean =>
   facts.armedTriggers === true &&
   !facts.hasActiveTurn &&
+  facts.backgroundWait !== true &&
   WAITING_STATES.has(facts.state);
 
 /**
  * What a Session is doing, first match wins: its lifecycle (ended, failed or
  * starting, which hide every runtime fact), a prompt that waits for an
- * answer, an armed trigger it waits on with no turn to run (a stopped
- * Session too, which a fire wakes), a harness signal on the running turn, a
- * turn that runs, then how the newest turn ended. `done` is an idle Session
- * whose latest turn completed; a failed, interrupted or outcome-unknown turn
- * is never `done`.
+ * answer, an armed trigger it waits on with no turn to run and no marked
+ * background job (a stopped Session too, which a fire wakes), a harness
+ * signal on the running turn, a turn that runs or a background job the
+ * Session waits on, then how the newest turn ended. `done` is an idle
+ * Session whose latest turn completed; a failed, interrupted or
+ * outcome-unknown turn is never `done`.
  */
 export const statusOf = (facts: StatusFacts): StatusValue => {
   const lifecycle = lifecycleStatus(facts.state);

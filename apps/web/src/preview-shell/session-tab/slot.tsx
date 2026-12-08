@@ -2,6 +2,7 @@
 
 import { createContext, type ReactNode, use } from "react";
 
+import type { ChangeFlow } from "../node-flow";
 import type { ReviewRead } from "../review";
 
 import type { SessionTabReading } from "./model";
@@ -14,6 +15,8 @@ export type SessionTabRead = ReviewRead<SessionTabReading> & {
     readonly running: boolean;
   };
   readonly openEditor?: true;
+  /** Stops one running background job by its id: preview, confirmation, receipt. */
+  readonly stopJob?: ChangeFlow<string>;
 };
 
 type Reader = (sessionId: string) => SessionTabRead;

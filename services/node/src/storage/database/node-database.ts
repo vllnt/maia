@@ -260,6 +260,10 @@ import type {
 import { makeSecretRecords, type SecretRecords } from "../../secret/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import {
+  makeSessionBackgroundDatabaseOperations,
+  type SessionBackgroundDatabaseOperations,
+} from "../../session/background/index.js";
+import {
   type ChildWakeDatabaseOperations,
   makeChildWakeDatabaseOperations,
 } from "../../session/parent-wake/storage/index.js";
@@ -564,6 +568,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   PlacementDatabaseOperations &
   ProjectInstructionsDatabaseOperations &
   SpawnCapsDatabaseOperations &
+  SessionBackgroundDatabaseOperations &
   SupervisionDatabaseOperations &
   ChildWakeDatabaseOperations &
   TriggerDatabaseOperations &
@@ -2932,26 +2937,20 @@ const makeSessionContextOperations = (
   settings: SessionSettings,
 ) => {
   const session = makeSessionStorageOperations(database, semaphore, settings);
+  const withProofs = {
+    database,
+    previewProofs: session.previewProofs,
+    semaphore,
+  };
   return {
     ...session,
-    ...makeProjectInstructionsDatabaseOperations({
-      database,
-      previewProofs: session.previewProofs,
-      semaphore,
-    }),
-    ...makeSpawnCapsDatabaseOperations({
-      database,
-      previewProofs: session.previewProofs,
-      semaphore,
-    }),
+    ...makeProjectInstructionsDatabaseOperations(withProofs),
+    ...makeSpawnCapsDatabaseOperations(withProofs),
+    ...makeSessionBackgroundDatabaseOperations(withProofs),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
     ...makeChildWakeDatabaseOperations({ database, semaphore }),
     ...makeTriggerDatabaseOperations({ database, semaphore }),
-    ...makeGoalDatabaseOperations({
-      database,
-      previewProofs: session.previewProofs,
-      semaphore,
-    }),
+    ...makeGoalDatabaseOperations(withProofs),
   };
 };
 

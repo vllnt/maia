@@ -14,9 +14,11 @@ Tools below load by group.
 
 - `session_tools_show`: names the groups; `load: [group]` adds one.
 - `context_show`: your ids and actions.
-- `goal_list`: your goal.
+- `goal_list`
 - `session_list`
 - `session_search`
+- `session_background_list`
+- `session_background_mark`: stay working until it ends.
 - `node_status`
 - `port_lease_acquire`: `commandId`, `purpose`, `count: 1`. Bind only
   leased ports.
@@ -31,11 +33,11 @@ Tools below load by group.
 - `board_task_show`
 - `board_task_claim`: hold `taskId`, or the oldest ready task under
   `path`. Keep the `claimToken` private; a retry cannot return it.
-- `board_task_renew`: extend the lease.
+- `board_task_renew`
 - `board_task_release`
 - `board_task_complete`
 - `board_task_fail`
-- `board_message_post`: start a thread: `workspaceId`, `path`, `text`.
+- `board_message_post`: new thread: `workspaceId`, `path`, `text`.
 - `board_message_reply`: answer in `threadId`.
 - `board_path_read`
 - `board_thread_show`
@@ -48,13 +50,13 @@ Tools below load by group.
 - `routine_list`
 - `routine_show`
 - `routine_runs`
-- `secret_request`: ask your user for a secret: `name`, `commandId`.
+- `secret_request`: ask your user: `name`, `commandId`.
 - `secret_reference`: one-use handle, by `name`.
 - `secret_http`: one HTTPS call with it: `reference`, `method`, `url`,
   `commandId`. Never write a secret value.
 - `inbox_post`: show your user a text: `title`, `markdown`.
 - `pr_link`: link your pull request by `url`.
-- `pr_status`: your pull requests' state.
+- `pr_status`
 - `pr_unlink`: `linkId`, `expectedRevision` from `pr_status`.
 - `trigger_create`: wake on a Session's turn or question, or a time.
 - `trigger_list`

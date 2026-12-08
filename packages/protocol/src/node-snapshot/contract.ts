@@ -45,3 +45,13 @@ export const nodeSnapshotRestorePreviewResultSchema = make(
 export type NodeSnapshotRestorePreviewResult = InferRuntimeSchema<
   typeof nodeSnapshotRestorePreviewResultSchema
 >;
+/** The Node snapshot requests, as the Node API takes them. */
+export type NodeSnapshotRequestPayload =
+  | {
+      readonly method: "node.snapshot.create";
+      readonly parameters: NodeSnapshotCreateParameters;
+    }
+  | {
+      readonly method: "node.snapshot.restore.preview";
+      readonly parameters: NodeSnapshotRestorePreviewParameters;
+    };

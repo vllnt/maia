@@ -19,6 +19,7 @@ import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import {
   migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
@@ -253,6 +254,7 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     database.exec(migrationOneHundredFortyFourSql);
     database.exec(migrationOneHundredFortySixSql);
     database.exec(migrationOneHundredFortySevenSql);
+    database.exec(migrationOneHundredFortyNineSql);
     database.exec(seedTriggersTableSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",
