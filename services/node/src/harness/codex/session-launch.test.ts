@@ -215,15 +215,15 @@ describe("Codex project trust", () => {
       profile: { access: "write", asks: false, grants, sandbox },
     });
 
-  it("trusts a system-default Session's folder at launch, so Codex never records it in the person's config", () => {
+  it("sets a system-default worker's folder untrusted at launch, so Codex applies no repository config and never records trust in the person's config", () => {
     const launch = sessionLaunch(activation);
     expect(launch.environment.CODEX_HOME).toBeUndefined();
     expect(trust(launch.arguments_)).toEqual([
-      'projects={"/work/app"={trust_level="trusted"}}',
+      'projects={"/work/app"={trust_level="untrusted"}}',
     ]);
   });
 
-  it("trusts the start directory a thread opens in, and a host-authority Session's folder", () => {
+  it("sets the start directory a worker's thread opens in untrusted, and trusts a host-authority Session's folder", () => {
     expect(
       trust(
         sessionLaunch({
@@ -231,7 +231,7 @@ describe("Codex project trust", () => {
           startDirectory: { path: "/work/app/packages" },
         } as ExecutorSessionActivationInput).arguments_,
       ),
-    ).toEqual(['projects={"/work/app/packages"={trust_level="trusted"}}']);
+    ).toEqual(['projects={"/work/app/packages"={trust_level="untrusted"}}']);
     expect(
       trust(
         codexHostLaunch({

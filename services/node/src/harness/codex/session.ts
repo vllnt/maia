@@ -13,10 +13,12 @@ import {
   Effect,
   FiberSet,
   type FileSystem,
+  Option,
   Ref,
   type Scope,
 } from "effect";
 
+import { readRepositoryInstructions } from "../../repository-files/index.js";
 import {
   makeNodeRuntimeError,
   makeProviderUsageLimitError,
@@ -1314,10 +1316,12 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
 /**
  * The injected worker Skill's instructions for a coding worker or an
  * orchestrator, under a line naming the Skill since Codex's own Skills list
- * stays off (D-234), its synced Skills, then its Project's, then its Agent's.
+ * stays off (D-234), its synced Skills, then its Project's, then the
+ * repository's `AGENTS.md`, then its Agent's.
  */
 const workerInstructions = (
   input: OpenInput,
+  repositoryInstructions: string | undefined,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
     workerSkillInjected(input.preparation?.skills ?? [])
@@ -1325,8 +1329,23 @@ const workerInstructions = (
       : undefined,
     codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,
+    repositoryInstructions,
     input.activation.executor.instruction,
   ]);
+
+/** The instruction file Codex reads itself in a folder it trusts. */
+const CODEX_INSTRUCTION_FILES = ["AGENTS.md"] as const;
+
+/**
+ * The repository's `AGENTS.md` files, as Codex reads them: Codex trusts no
+ * worker's folder, so it skips them and the Node reads them instead.
+ */
+const repositoryInstructionsFor = (input: OpenInput) =>
+  readRepositoryInstructions(input.dependencies.fileSystem, {
+    names: CODEX_INSTRUCTION_FILES,
+    root: input.activation.workingDirectory,
+    start: codexLaunchDirectory(input.activation),
+  }).pipe(Effect.map(Option.getOrUndefined));
 
 /**
  * A coding worker's profile grants its Session's cache folder and, when the
@@ -1352,10 +1371,9 @@ const workerProfile = (
             : { gitRead: input.preparation.gitRead }),
           platform,
         },
-        ...workerInstructions(input),
         sandbox,
       }
-    : { access: "read", ...workerInstructions(input), sandbox };
+    : { access: "read", sandbox };
 };
 
 const workerFilesFailed = () =>
@@ -1438,15 +1456,25 @@ const realLocation = (
     );
 
 /**
- * The read denials as named and where they lie, so a link in either
- * path (macOS's `/var`, a linked home folder or auth file) cannot route a
- * read around Codex's `deny` entry.
+ * The read denials and the Node's private state, as named and where they
+ * lie, so a link in either path (macOS's `/var`, a linked home folder or
+ * auth file) cannot route a read around Codex's `deny` entry. The state
+ * folder holds the database, accounts and secret stores, even when the
+ * worktree holds it. The Session's own cache folder inside it stays
+ * writable. Its Git configuration stays readable on macOS; Codex 0.172's
+ * Linux sandbox lifts no read grant under a deny, so there Git finds no
+ * global file and reads none, as the profile's masked home leaves it.
  */
 const profileDenials = (input: OpenInput) =>
-  Effect.forEach(input.dependencies.readDenials ?? [], (path) =>
-    realLocation(input.dependencies.fileSystem, path).pipe(
-      Effect.map((real) => (real === path ? [path] : [path, real])),
-    ),
+  Effect.forEach(
+    [
+      ...(input.dependencies.readDenials ?? []),
+      input.activation.nodePrivateRoot,
+    ],
+    (path) =>
+      realLocation(input.dependencies.fileSystem, path).pipe(
+        Effect.map((real) => (real === path ? [path] : [path, real])),
+      ),
   ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
 
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
@@ -1455,6 +1483,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
   const denials = yield* profileDenials(input);
+  const repositoryInstructions = yield* repositoryInstructionsFor(input);
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
   ) ?? Effect.succeed([]);
@@ -1465,7 +1494,10 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
     connection,
     ...(gateway === undefined ? {} : { gateway }),
     leasedPorts,
-    profile: workerProfile(input, resolved.executable, denials),
+    profile: {
+      ...workerProfile(input, resolved.executable, denials),
+      ...workerInstructions(input, repositoryInstructions),
+    },
   };
 });
 

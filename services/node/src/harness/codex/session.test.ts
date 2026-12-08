@@ -515,7 +515,7 @@ describe("Codex app-server Session conversation", () => {
     expect(launches.at(-1)?.argv).toEqual(
       expect.arrayContaining([
         ...codexWriteProfileArguments(grants, {
-          denials: [],
+          denials: [join(harness.root, "state")],
           reads: codexProgramReads(process.execPath, process.platform),
         }),
       ]),

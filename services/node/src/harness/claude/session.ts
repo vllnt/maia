@@ -42,7 +42,6 @@ import { sessionTemporaryFolders } from "../../runtime/session-temporary/index.j
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
-import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
   type BackgroundJobSink,
@@ -828,11 +827,12 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         account.gateway,
       ),
       ...(yield* executableLaunch(input, account.gateway)),
-      // Each Session's credential file too: the guard refuses a Read of
-      // another Session's file outright and asks no person (G1).
+      // The Node's whole private state too, every Session's credential file
+      // included: the guard refuses a Read there outright and asks no person
+      // (G1), even when the worktree holds the state folder.
       readDenials: deniedLocations([
         ...(input.dependencies.readDenials ?? []),
-        sessionCredentialRoot(input.activation.nodePrivateRoot),
+        input.activation.nodePrivateRoot,
       ]),
       sessionUuid: sessionUuidFor(input.activation),
     };

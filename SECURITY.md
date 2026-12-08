@@ -154,8 +154,10 @@ expose a Node outside `127.0.0.1` except through that reach.
   `/tmp`; Claude Code with Edit, Write, NotebookEdit and Bash. Claude's Bash
   runs only inside Claude's sandbox (unsandboxed commands refused, home and
   Node private root unreadable); a guard checks the paths of Claude's file
-  tools, and a path outside the worktree needs a person's yes (Git metadata
-  never). Worker commands get no network. Neither harness loads user MCP
+  tools, refuses the Node private root even inside the worktree, and a path
+  outside the worktree needs a person's yes (Git metadata never). Both Codex
+  profiles deny the Node private root too, and a sandboxed Codex worker's
+  folder is untrusted, so a repository's own Codex config never applies. Worker commands get no network. Neither harness loads user MCP
   servers or, for Claude Code, settings and hooks; a coding worker gets only
   Maia's worker MCP, which runs outside the tool sandbox with the Session
   credential. Reading workers never ask for approval. A coding Claude worker

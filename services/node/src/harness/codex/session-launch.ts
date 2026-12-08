@@ -557,24 +557,28 @@ export const codexLaunchDirectory = (
 ): string => activation.startDirectory?.path ?? activation.workingDirectory;
 
 /**
- * Trusts the thread's folder for this launch alone. Codex 0.170 otherwise
- * records trust in its home's `config.toml` when it opens a Git folder with
- * a writable sandbox: for a system-default Connection, the person's own
- * `~/.codex`. With the trust already set by an override, Codex writes
- * nothing; the person's other `projects` entries stay as they are.
+ * Sets the thread's folder's trust for this launch alone. Codex 0.170
+ * otherwise records trust in its home's `config.toml` when it opens a Git
+ * folder with a writable sandbox: for a system-default Connection, the
+ * person's own `~/.codex`. With the trust already set by an override, Codex
+ * writes nothing; the person's other `projects` entries stay as they are.
+ * A sandboxed worker's folder is `untrusted`, so Codex applies no
+ * `.codex/config.toml` the repository carries; a host-authority Session's is
+ * `trusted`, as the person's own Codex would treat it.
  */
 const projectTrustArguments = (
   activation: ExecutorSessionActivationInput,
+  level: "trusted" | "untrusted",
 ): readonly string[] => [
   "-c",
-  `projects={${tomlPath(codexLaunchDirectory(activation))}={trust_level="trusted"}}`,
+  `projects={${tomlPath(codexLaunchDirectory(activation))}={trust_level="${level}"}}`,
 ];
 
 const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
-  ...projectTrustArguments(input.activation),
+  ...projectTrustArguments(input.activation, "untrusted"),
   ...codexWorkerArguments(input.disabledMcpServers, input.profile),
   ...(input.gateway === undefined
     ? codexModelArguments(input.activation.executor.model)
@@ -630,7 +634,7 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
-  ...projectTrustArguments(input.activation),
+  ...projectTrustArguments(input.activation, "trusted"),
   ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature]),
   ...codexModelArguments(input.activation.executor.model),
   ...instructionArguments(

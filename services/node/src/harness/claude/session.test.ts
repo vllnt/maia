@@ -346,7 +346,7 @@ describe("Claude Code Session conversation", () => {
       await realpath(runtime),
       auth,
       join(await realpath(home), "auth.json"),
-      join(context.root, "state", "session-credentials"),
+      join(context.root, "state"),
     ];
     expect(coding?.sandbox?.filesystem?.denyRead).toEqual(
       expect.arrayContaining(located),
@@ -717,7 +717,6 @@ describe("Claude Code Session conversation", () => {
           "/media",
           join(context.root, "state"),
           join(context.root, "ct"),
-          join(context.root, "state", "session-credentials"),
           dirname(directory),
           dirname(dirname(directory)),
         ],

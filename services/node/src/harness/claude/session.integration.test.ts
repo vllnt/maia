@@ -1,14 +1,24 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+
 import { Effect } from "effect";
 import { describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
-import type { ConversationPromptRun } from "../conversation/index.js";
+import type {
+  ConversationPromptRun,
+  ExecutorSessionActivationInput,
+} from "../conversation/index.js";
 
+import { type ClaudeQueryFunction, openClaudeConversation } from "./session.js";
 import { successResult, toolResultFrame } from "./testing/sdk-frames.js";
 import {
+  activation,
+  type Conversation,
   type Move,
   run,
   type Seen,
+  setup,
   useSessionFixture,
 } from "./testing/session-fixture.js";
 
@@ -109,5 +119,85 @@ describe("Claude Code native steer", () => {
     expect(value.afterSettled).toMatchObject(refusal);
     expect(value.afterInterrupt).toMatchObject(refusal);
     expect(seen.interrupts).toBe(1);
+  });
+});
+
+const settle = (conversation: Conversation, message: string) =>
+  conversation
+    .prompt({ message, requestId: "claude.turn.1", turnId: "turn_1" })
+    .pipe(Effect.flatMap((prompted) => Effect.result(prompted.settled)));
+
+describe("Claude Code worker and the Node's state folder", () => {
+  it("refuses a read of the Node's state folder inside the worktree through either access, and keeps the worktree readable", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const state = join(context.root, "state");
+    await mkdir(join(state, "accounts"), { recursive: true });
+    await writeFile(join(state, "node.sqlite"), "");
+    await writeFile(join(context.root, "notes.md"), "");
+    const query = context.dependencies.query;
+    const guardFor = (access: ExecutorSessionActivationInput["access"]) => {
+      const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+      return Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access,
+              workingDirectory: context.root,
+            },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      ).then(() => seen.at(-1)?.hooks?.PreToolUse?.[0]?.hooks[0]);
+    };
+    const read = async (
+      guard: Awaited<ReturnType<typeof guardFor>>,
+      path: string,
+    ) =>
+      JSON.stringify(
+        await guard?.(
+          Object.fromEntries([
+            ["cwd", context.root],
+            ["hook_event_name", "PreToolUse"],
+            ["session_id", "s"],
+            ["tool_input", Object.fromEntries([["file_path", path]])],
+            ["tool_name", "Read"],
+            ["tool_use_id", "t"],
+            ["transcript_path", ""],
+          ]) as Parameters<NonNullable<typeof guard>>[0],
+          undefined,
+          { signal: new AbortController().signal },
+        ),
+      );
+    const answers = await Promise.all(
+      (["read", "write"] as const).map(async (access) => {
+        const guard = await guardFor(access);
+        return Promise.all(
+          [
+            join(state, "node.sqlite"),
+            join(state, "accounts", "claude.json"),
+            join(context.root, "notes.md"),
+          ].map((path) => read(guard, path)),
+        );
+      }),
+    );
+    expect(
+      answers.map((paths) =>
+        paths.map((answer) =>
+          answer.includes(
+            "The path belongs to the Maia Node; no Session reads it.",
+          ),
+        ),
+      ),
+    ).toEqual([
+      [true, true, false],
+      [true, true, false],
+    ]);
   });
 });

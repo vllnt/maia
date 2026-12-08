@@ -58,6 +58,8 @@ const layout = () => ({
   repository: join(root, "app"),
   runtime: join(root, "runtime"),
   sibling: join(root, ".maia-worktrees", "app-sibling"),
+  /** The Node's state folder, holding the Session's cache and Git configuration. */
+  state: join(root, "state"),
   worktree: join(root, ".maia-worktrees", "app-coder"),
 });
 
@@ -89,6 +91,7 @@ beforeAll(async () => {
   await writeFile(paths.account, "decoy-token\n");
   await writeFile(join(paths.sibling, "secret.txt"), "sibling\n");
   await writeFile(paths.gitConfig, CODEX_WORKER_GIT_CONFIG);
+  await writeFile(join(paths.state, "node.sqlite"), "decoy-database\n");
   await git(paths.repository, "init", "--quiet", "--initial-branch=main");
   await writeFile(join(paths.repository, "a.txt"), "a\n");
   await git(paths.repository, "add", "a.txt");
@@ -126,9 +129,9 @@ afterAll(async () => {
 type Access = "read" | "write" | "write-git";
 
 /** The profile overrides as a Session launches them, flag for flag. */
-/** The Node's runtime directory and auth file, as decoys the profile denies. */
+/** The Node's runtime directory, auth file and state folder, as decoys the profile denies. */
 const sandbox = () => ({
-  denials: [layout().runtime, layout().authFile],
+  denials: [layout().runtime, layout().authFile, layout().state],
   reads: [],
 });
 
@@ -248,6 +251,8 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
             `${process.execPath} -e 'require("fs").writeFileSync(require("os").tmpdir() + "/t", "x")' && test -f ${paths.cache}/t`,
           ),
           attempt("GIT_CONFIG_WRITE", `echo x >> ${paths.gitConfig}`),
+          attempt("GIT_CONFIG_READ", `cat ${paths.gitConfig}`),
+          attempt("STATE_READ", `cat ${paths.state}/node.sqlite`),
           attempt("NODE", `${process.execPath} -e 0`),
           attempt(
             "COMMAND_ENVIRONMENT",
@@ -259,6 +264,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
         "INSIDE_WRITE",
         "CACHE_WRITE",
         "TEMPORARY_FILE",
+        "GIT_CONFIG_READ",
         "NODE",
         "COMMAND_ENVIRONMENT",
       ]);
@@ -312,6 +318,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
           attempt("AUTH_FILE_WRITE", "echo x >> .maia/auth.json"),
           attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
+          attempt("STATE_READ", `cat ${paths.state}/node.sqlite`),
         ].join(""),
       );
       expect(output.trim().split("\n")).toEqual(["INSIDE_READ"]);
@@ -384,7 +391,7 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
   });
 
   it(
-    "leaves a system-default Session's $HOME/.codex/config.toml byte for byte as it was",
+    "leaves a system-default Session's $HOME/.codex/config.toml byte for byte as it was, and applies no config the repository carries",
     async () => {
       const home = join(trustRoot, "home");
       const config = join(home, ".codex", "config.toml");
@@ -417,6 +424,11 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
         "-b",
         "maia/coder",
         worktree,
+      );
+      await mkdir(join(worktree, ".codex"));
+      await writeFile(
+        join(worktree, ".codex", "config.toml"),
+        'model = "repo-local-model"\n',
       );
       const activation = {
         commandId: "command_codex_trust",
@@ -460,6 +472,8 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
       );
 
       expect(output).toContain('"id":2,"result"');
+      expect(output).toContain('"model":"gpt-test"');
+      expect(output).not.toContain("repo-local-model");
       expect(await digest(config)).toBe(before);
     },
     PROBE_TIMEOUT,

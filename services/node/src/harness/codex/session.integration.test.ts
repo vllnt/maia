@@ -25,6 +25,10 @@ import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
+  codexSessionCacheDirectory,
+  codexSessionGitConfigFile,
+} from "./session-launch.js";
+import {
   askedTurn,
   askingConversation,
   declinedRequest,
@@ -840,5 +844,81 @@ describe("Codex's own turn ID", () => {
       ),
     );
     expect(nativeTurnId).toBe("turn_native");
+  });
+});
+
+/** The filesystem table of a launch's worker profile. */
+const filesystemOf = (argv: readonly string[]) =>
+  argv.find((argument) =>
+    /^permissions\.maia-(?:read|write)\.filesystem=/u.test(argument),
+  );
+
+/** The project trust a launch's arguments set. */
+const trustOf = (argv: readonly string[]) =>
+  argv.filter((value) => value.startsWith("projects="));
+
+/** The developer instructions a launch's arguments set, one `-c` value for each. */
+const developerInstructionsOf = (argv: readonly string[]) =>
+  argv.filter((value) => value.startsWith("developer_instructions="));
+
+/**
+ * The app-server arguments of a launch whose worktree is the fixture's root,
+ * which holds the Node's state folder; `prepare` writes into it first.
+ */
+const launchAtRoot = async (
+  access: ExecutorSessionActivationInput["access"],
+  prepare: (root: string) => Promise<void> = () => Promise.resolve(),
+): Promise<{ readonly argv: string[]; readonly root: string }> => {
+  const { dependencies, harness } = await setup("mcp");
+  await prepare(harness.root);
+  await Effect.runPromise(
+    Effect.scoped(
+      openCodexConversation({
+        activation: {
+          ...activation(harness.root),
+          access,
+          workingDirectory: harness.root,
+        },
+        dependencies,
+      }),
+    ),
+  );
+  const { argv } = JSON.parse(
+    await readFile(`${harness.log}.launch`, "utf8"),
+  ) as { argv: string[] };
+  return { argv, root: harness.root };
+};
+
+describe("Codex worker folder trust and the Node's state folder", () => {
+  it("opens a worker's folder untrusted and passes the repository's AGENTS.md as developer instructions itself", async () => {
+    const { argv, root } = await launchAtRoot("write", (root) =>
+      writeFile(join(root, "AGENTS.md"), "Run the linter.\n"),
+    );
+    expect(trustOf(argv)).toEqual([
+      `projects={${JSON.stringify(root)}={trust_level="untrusted"}}`,
+    ]);
+    expect(developerInstructionsOf(argv)).toEqual([
+      `developer_instructions=${JSON.stringify("Instructions from the repository's AGENTS.md:\n\nRun the linter.")}`,
+    ]);
+  });
+
+  it("denies the Node's state folder a worktree holds, keeping the Session's cache and Git configuration granted", async () => {
+    const writing = await launchAtRoot("write");
+    const coding = { ...activation(writing.root), access: "write" as const };
+    const state = JSON.stringify(join(writing.root, "state"));
+    expect(filesystemOf(writing.argv)).toContain(`${state}="deny"`);
+    expect(filesystemOf(writing.argv)).toContain(
+      `${JSON.stringify(codexSessionCacheDirectory(coding))}="write"`,
+    );
+    expect(filesystemOf(writing.argv)).toContain(
+      `${JSON.stringify(codexSessionGitConfigFile(coding))}="read"`,
+    );
+    expect(filesystemOf(writing.argv)).toContain(
+      '":workspace_roots"={"."="write"}',
+    );
+    const reading = await launchAtRoot("read");
+    expect(filesystemOf(reading.argv)).toContain(
+      `${JSON.stringify(join(reading.root, "state"))}="deny"`,
+    );
   });
 });
