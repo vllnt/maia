@@ -225,9 +225,11 @@ Tools below load by group.
 
 - \`session_tools_show\`: names the groups; \`load: [group]\` adds one.
 - \`context_show\`: your ids and actions.
-- \`goal_list\`: your goal.
+- \`goal_list\`
 - \`session_list\`
 - \`session_search\`
+- \`session_background_list\`
+- \`session_background_mark\`: stay working until that job ends.
 - \`node_status\`
 - \`port_lease_acquire\`: \`commandId\`, \`purpose\`, \`count: 1\`. Bind only
   leased ports.
@@ -238,28 +240,28 @@ Tools below load by group.
 - \`session_inbox_check\`: unread messages.
 - \`session_inbox_ack\`: after handling one.
 - \`board_task_create\`: \`commandId\`, \`workspaceId\`, \`path\`, \`text\`.
-- \`board_task_list\`: tasks by \`path\`, \`state\` or \`labels\`.
+- \`board_task_list\`: by \`path\`, \`state\` or \`labels\`.
 - \`board_task_show\`
 - \`board_task_claim\`: hold \`taskId\`, or the oldest ready task under
   \`path\`. Keep the \`claimToken\` private; a retry cannot return it.
-- \`board_task_renew\`: extend the lease.
+- \`board_task_renew\`
 - \`board_task_release\`
 - \`board_task_complete\`
 - \`board_task_fail\`
-- \`board_message_post\`: start a thread: \`workspaceId\`, \`path\`, \`text\`.
+- \`board_message_post\`: new thread: \`workspaceId\`, \`path\`, \`text\`.
 - \`board_message_reply\`: answer in \`threadId\`.
 - \`board_path_read\`
 - \`board_thread_show\`
 - \`project_knowledge_search\`: your Project's files.
 - \`project_page_list\`
-- \`project_page_show\`: blocks with revisions.
+- \`project_page_show\`
 - \`project_page_history\`
 - \`project_page_patch\`: blocks you keep or edit.
 - \`project_page_restore\`
-- \`routine_list\`: your Project's routines.
+- \`routine_list\`
 - \`routine_show\`
 - \`routine_runs\`
-- \`secret_request\`: ask your user for a secret: \`name\`, \`commandId\`.
+- \`secret_request\`: ask your user: \`name\`, \`commandId\`.
 - \`secret_reference\`: one-use handle, by \`name\`.
 - \`secret_http\`: one HTTPS call with it: \`reference\`, \`method\`, \`url\`,
   \`commandId\`. Never write a secret value.
@@ -337,6 +339,7 @@ and continue without Maia. Never widen the sandbox.
       "sha256:e4590c27967040b830da599fe8b64dc404e0c93fe8f511dd0dfee78f5530919f",
       "sha256:3abdb444bfdd4a6b20acb0ec3c127533851a34af54a992968ec7166232bf17c7",
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
+      "sha256:0d6512788382477a5f25da88cbb50a9e4fa076e1c3c46811f71af770ec5cba57",
     ],
   },
 } satisfies Record<
