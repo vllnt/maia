@@ -25,6 +25,15 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 /** Steps whose rename is on main; each slice adds its own, and the guard enforces these. @type {ReadonlyArray<Step>} */
 export const LANDED_STEPS = [];
 
+/** @param {string} from @param {string} to @returns {readonly [string, string]} */
+const pair = (from, to) => [from, to];
+
+/** The same space-separated endings after an old and a new prefix. @param {string} from @param {string} to @param {string} endings */
+const renamed = (from, to, endings) =>
+  endings
+    .split(" ")
+    .map((ending) => pair(`${from}${ending}`, `${to}${ending}`));
+
 /**
  * Each step's rules. `segments` are camelCase names, matched inside an
  * identifier in its camel, Pascal, SCREAMING_SNAKE and snake forms, at a word
@@ -46,27 +55,13 @@ export const steps = {
   },
   2: {
     exact: [
-      ...[
-        "list",
-        "show",
-        "select",
-        "context.show",
-        "membership.attach",
-        "repository.attach",
-        "execution.show",
-        "execution.configure",
-        "branches.list",
-        "code-host.show",
-        "code-host.access.show",
-        "code-host.issues.list",
-        "code-host.pull-requests.list",
-        "selected",
-        "execution.configured",
-        "membership.attached",
-        "repository.attached",
-      ].map(
-        (name) =>
-          /** @type {const} */ ([`workspace.${name}`, `checkout.${name}`]),
+      ...renamed(
+        "workspace.",
+        "checkout.",
+        "list show select context.show membership.attach repository.attach execution.show " +
+          "execution.configure branches.list code-host.show code-host.access.show " +
+          "code-host.issues.list code-host.pull-requests.list selected execution.configured " +
+          "membership.attached repository.attached",
       ),
       ["--workspace", "--checkout"],
       ["maia workspace", "maia checkout"],
@@ -77,50 +72,24 @@ export const steps = {
       ["expected-active-workspace-id", "expected-active-checkout-id"],
     ],
     segments: [
-      ...[
-        "Id",
-        "Revision",
-        "Unavailable",
-        "List",
-        "Show",
-        "Select",
-        "Context",
-        "Membership",
-        "Repository",
-        "Execution",
-        "Branches",
-        "CodeHost",
-        "SystemPrompt",
-        "Schema",
-        "EffectSchema",
-        "Reference",
-        "Snapshot",
-        "Row",
-      ].map(
-        (word) =>
-          /** @type {const} */ ([`workspace${word}`, `checkout${word}`]),
+      ...renamed(
+        "workspace",
+        "checkout",
+        "Id Revision Unavailable List Show Select Context Membership Repository Execution " +
+          "Branches CodeHost SystemPrompt Schema EffectSchema Reference Snapshot Row",
       ),
       ...["list", "show", "select", "attach", "configure", "project"].map(
-        (verb) =>
-          /** @type {const} */ ([`${verb}Workspace`, `${verb}Checkout`]),
+        (verb) => pair(`${verb}Workspace`, `${verb}Checkout`),
       ),
     ],
   },
   3: {
     exact: [
-      ...[
-        "list",
-        "show",
-        "index.list",
-        "create.preview",
-        "create.confirm",
-        "rename.preview",
-        "rename.confirm",
-        "created",
-        "renamed",
-      ].map(
-        (name) =>
-          /** @type {const} */ ([`container.${name}`, `workspace.${name}`]),
+      ...renamed(
+        "container.",
+        "workspace.",
+        "list show index.list create.preview create.confirm rename.preview rename.confirm " +
+          "created renamed",
       ),
       ["maia.container/v1", "maia.workspace/v1"],
       ["--container", "--workspace"],
