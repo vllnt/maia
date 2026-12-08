@@ -160,8 +160,8 @@ Bytes of the `tools` array a `tools/list` returns, measured by the tests of `app
 | An orchestrator with no Project                | 7     | 7,500  | 7,500  |
 | A Project's main Session                       | 11    | 10,602 | 10,602 |
 | A main Session with a live child               | 19    | 17,156 | 17,156 |
-| A worker whose executor lists tools once       | 52    | 44,510 | 44,510 |
-| A main Session whose executor lists tools once | 76    | 68,398 | 68,398 |
+| A worker whose executor lists tools once       | 56    | 46,984 | 46,984 |
+| A main Session whose executor lists tools once | 80    | 70,883 | 70,883 |
 
 A test per row pins the exact tools and fails above the budget. `session_search` (SEARCH-ALL-NODES) raised the main Session's budget and both lists-once budgets by its measured 541 bytes; no group a Session loads on demand fits a Project read. The `pages` group (KNOWLEDGE K1) is loaded on demand, so no starting list grows; it raised the lists-once budgets to their measured bytes. `session_create`'s optional `tools` and `mcpServers` raised every row that lists it to its measured size. The background-job tools (BACKGROUND-WORK) sit in the on-demand `runtime` and `queue` groups, so no starting list grows; they raised the lists-once budgets to their measured bytes. One tool with its schema stays within 3,072 bytes and its description within 768.
 

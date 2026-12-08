@@ -77,6 +77,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "pulls",
       "routines",
       "runtime",
+      "triggers",
     ]);
   });
 
@@ -113,6 +114,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "mailbox",
       "pulls",
       "runtime",
+      "triggers",
     ]);
     expect(
       showSessionTools(facts, ["pages", "project", "routines"]).unavailable,
@@ -133,6 +135,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "pulls",
       "routines",
       "runtime",
+      "triggers",
     ]);
   });
 
@@ -184,6 +187,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "queue",
       "routines",
       "runtime",
+      "triggers",
     ]);
   });
 
@@ -201,6 +205,7 @@ describe("the tools the Node shows each kind of Session", () => {
       "pulls",
       "routines",
       "runtime",
+      "triggers",
     ]);
     const asked = showSessionTools(facts, ["spawn", "children"]);
     expect(asked.unavailable).toEqual(["children", "spawn"]);
@@ -229,6 +234,7 @@ describe("loading a group", () => {
       "pulls",
       "routines",
       "runtime",
+      "triggers",
     ]);
     expect(loaded.tools).toHaveLength(DEFAULT.length + 12);
     expect(loaded.tools).toEqual(
@@ -269,6 +275,12 @@ describe("loading a group", () => {
       "pr_link",
       "pr_status",
       "pr_unlink",
+    ]);
+    expect(groups.find(({ group }) => group === "triggers")?.tools).toEqual([
+      "trigger_cancel",
+      "trigger_create",
+      "trigger_list",
+      "trigger_show",
     ]);
   });
 

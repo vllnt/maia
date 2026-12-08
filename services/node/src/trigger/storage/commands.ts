@@ -101,7 +101,11 @@ const requireOwner = (database: DatabaseSync, sessionId: string) => {
   return owner;
 };
 
-/** A `session` trigger watches another live Session of the owner's own Project on this Node. */
+/**
+ * A `session` trigger watches another live Session of the owner's own
+ * Project on this Node. An unknown Session and another Project's are
+ * refused alike, so a refusal reveals no Session outside the Project.
+ */
 const requireSessionTarget = (
   database: DatabaseSync,
   owner: ReturnType<typeof requireOwner>,
@@ -110,12 +114,11 @@ const requireSessionTarget = (
   if (input.targetId === input.ownerId)
     throw refuseTarget("A Session cannot wait on its own events.");
   const target = readSession(database, input.targetId);
-  if (target === undefined)
-    throw makeNodeRuntimeError(
-      "resource_not_found",
-      `No Session ${input.targetId} exists on this Node.`,
-    );
-  if (owner.projectId === null || target.projectId !== owner.projectId)
+  if (
+    target === undefined ||
+    owner.projectId === null ||
+    target.projectId !== owner.projectId
+  )
     throw refuseTarget(
       "A trigger watches a Session of its own Session's Project.",
     );
@@ -425,16 +428,31 @@ export const createTrigger = (
 };
 
 const cancelResult = (
-  context: TriggerCommandContext,
+  database: DatabaseSync,
   parameters: TriggerCancelParameters,
   persisted: PersistedCommandResult,
 ): TriggerCancelResult => ({
   ...receiptFields(parameters.commandId, persisted),
   method: "trigger.cancel",
   triggers: parameters.triggerIds.map((triggerId) =>
-    requireTrigger(context.database, triggerId),
+    requireTrigger(database, triggerId),
   ),
 });
+
+/** The first result of a cancel this actor already ran under its command ID; none for a new one. */
+export const replayCancel = (
+  database: DatabaseSync,
+  actorId: string,
+  parameters: TriggerCancelParameters,
+): TriggerCancelResult | undefined => {
+  const existing = findPersistedCommand(
+    database,
+    identityOf(actorId, "trigger.cancel", parameters),
+  );
+  return existing === undefined
+    ? undefined
+    : cancelResult(database, parameters, existing);
+};
 
 /** The one Session every named trigger wakes. */
 const ownerOf = (
@@ -452,7 +470,16 @@ const ownerOf = (
   return sessionId;
 };
 
-/** Cancels the named triggers that are still armed and settles their Session's status. */
+/** What a cancel records on a fire it stops before its wake reaches the Session. */
+export const TRIGGER_CANCELLED_CODE = "trigger_cancelled";
+
+/**
+ * Cancels the named triggers that are still armed, refuses every fire of
+ * theirs that waits for a wake no claim holds, so a cancelled trigger wakes
+ * the Session no more, and settles their Session's status. A fire the
+ * sender already claimed goes out with its batch: the claim came first. A
+ * trigger that already ended keeps its state and its waiting wake.
+ */
 const cancelArmed = (
   database: DatabaseSync,
   input: {
@@ -466,8 +493,14 @@ const cancelArmed = (
       updated_at = ?
     WHERE trigger_id = ? AND state = 'armed' AND origin <> 'default'`,
   );
+  const refuse = database.prepare(
+    `UPDATE trigger_fires SET outcome = 'refused', refusal_code = ?,
+      updated_at = ?
+    WHERE trigger_id = ? AND outcome = 'pending' AND batch_key IS NULL`,
+  );
   input.triggerIds.forEach((triggerId) => {
-    cancel.run(input.now, triggerId);
+    if (cancel.run(input.now, triggerId).changes > 0)
+      refuse.run(TRIGGER_CANCELLED_CODE, input.now, triggerId);
   });
   markSessionActivity(database, input.sessionId, input.now);
 };
@@ -487,7 +520,7 @@ export const cancelTriggers = (
   const identity = identityOf(actorId, "trigger.cancel", parameters);
   const existing = findPersistedCommand(database, identity);
   if (existing !== undefined)
-    return cancelResult(context, parameters, existing);
+    return cancelResult(database, parameters, existing);
   const { triggerIds } = parameters;
   const sessionId = ownerOf(database, triggerIds);
   const persisted = commitCommandWithMutation({
@@ -507,5 +540,5 @@ export const cancelTriggers = (
     },
     recordedAt: now,
   });
-  return cancelResult(context, parameters, persisted);
+  return cancelResult(database, parameters, persisted);
 };

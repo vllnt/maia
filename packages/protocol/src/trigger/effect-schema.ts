@@ -142,6 +142,51 @@ export const triggerCreateParametersEffectSchema = Schema.Union([
   timeCreateEffectSchema,
 ]);
 
+/** An ID a tool lists as plain text: the Node checks its shape on each call. */
+const toolIdEffectSchema = Schema.String;
+
+/**
+ * The input a Session's create tool lists: both sources' fields by name in
+ * one object, since a tool's input is one object, with IDs as plain text and
+ * the instant's one pattern. The Node checks each call against
+ * `triggerCreateParametersEffectSchema`.
+ */
+export const triggerCreateToolInputEffectSchema = Schema.Struct({
+  ...createFields,
+  at: Schema.optional(
+    Schema.String.check(
+      Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u),
+    ),
+  ),
+  commandId: toolIdEffectSchema,
+  everyMinutes: Schema.optional(everyMinutesEffectSchema),
+  maxFires: Schema.optional(firesEffectSchema),
+  repeat: Schema.optional(Schema.Boolean),
+  sessionId: toolIdEffectSchema,
+  source: sourceEffectSchema,
+  target: Schema.optional(Schema.Struct({ sessionId: toolIdEffectSchema })),
+  topics: Schema.optional(Schema.Array(sessionTopicEffectSchema)),
+});
+
+/** The input a Session's cancel tool lists, its IDs as plain text. */
+export const triggerCancelToolInputEffectSchema = Schema.Struct({
+  commandId: toolIdEffectSchema,
+  triggerIds: Schema.Array(toolIdEffectSchema).check(
+    Schema.isBetweenLength(1, MAX_TRIGGER_CANCEL),
+  ),
+});
+
+/** The input a Session's list tool lists: its own Session's triggers by default, so it names no Session. */
+export const triggerListToolInputEffectSchema = Schema.Struct({
+  limit: Schema.optional(
+    Schema.Int.check(
+      Schema.isBetween({ maximum: MAX_TRIGGER_LIST, minimum: 1 }),
+    ),
+  ),
+  projectId: Schema.optional(toolIdEffectSchema),
+  state: Schema.optional(stateEffectSchema),
+});
+
 /** One trigger as a read returns it. */
 export const triggerEffectSchema = Schema.Struct({
   createdAt: recordedAtEffectSchema,

@@ -61,7 +61,7 @@
   },
   {
     "id": "operations",
-    "pages": ["operations/coexistence"],
+    "pages": ["operations/coexistence", "operations/backup-and-restore"],
     "title": "Operations"
   },
   {

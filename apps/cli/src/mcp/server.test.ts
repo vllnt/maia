@@ -549,11 +549,15 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Default Sessions now start with inbox and secrets. The wire measures
  * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
  * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * SESSION-TRIGGERS B's four trigger tools sit in the on-demand `triggers`
+ * group; `session_tools_show` names it in fewer bytes than before, so no
+ * starting list grows. The tools list their IDs as plain text, which the
+ * Node checks, and take the lists-once budgets to the measured 45,708 B
+ * and 67,780 B (+2,415 B and +2,469 B).
  * BACKGROUND-WORK puts its tools in the on-demand `runtime` and `queue`
- * groups, so no starting list grows; the lists-once budgets rise to the
- * measured 44,483 B (a worker's two) and 68,328 B (an orchestrator's four).
- * #342's keeper rule in the Page tools' text adds 27 B to a worker's list
- * and 70 B to an orchestrator's: 44,510 B and 68,398 B.
+ * groups, so no starting list grows; beside the trigger tools it takes
+ * the lists-once budgets to the measured 46,984 B (a worker's two)
+ * and 70,883 B (an orchestrator's four), +1,276 B and +3,103 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -591,13 +595,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    44_510,
+    46_984,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    68_398,
+    70_883,
   ],
 ];
 

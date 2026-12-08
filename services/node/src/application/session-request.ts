@@ -92,6 +92,12 @@ import {
 } from "../session-guard/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
+import {
+  executeOwnTriggers,
+  isOwnTriggerRequest,
+  type SessionTriggerServices,
+} from "./session-triggers/index.js";
+
 type ChildCreateRequest = Extract<
   SessionControlRequest,
   { readonly method: "session.create" }
@@ -233,6 +239,8 @@ export type SessionPrincipalServices = {
   ) => Effect.Effect<TurnShowResult, NodeRuntimeError>;
   /** Hands a child's running turn the goal its parent changed. */
   readonly steerGoal: GoalSteer;
+  /** The Session's own triggers, as the Session; the request path checks whose they are. */
+  readonly triggers: SessionTriggerServices;
 };
 
 type SuccessorProposal = Extract<
@@ -1192,7 +1200,24 @@ const executeBackground = (
   );
 };
 
-/** The Session's own mailbox, leases, browser, board, pull requests, Project Pages and background jobs (with its children's); none for any other operation. */
+/** The triggers the Session arms on itself, as the Session. */
+const executeTriggers = (
+  services: SessionPrincipalServices,
+  principal: SessionPrincipal,
+  request: Parameters<typeof executeOwnTriggers>[2],
+) =>
+  executeOwnTriggers(
+    services.triggers,
+    {
+      actorId: sessionActorId(principal),
+      deny: (scope) => roleDenied(principal, scope),
+      projectId: principal.projectId,
+      sessionId: principal.sessionId,
+    },
+    request,
+  );
+
+/** The Session's own mailbox, leases, browser, board, pull requests, triggers, Project Pages and background jobs (with its children's); none for any other operation. */
 const executeOwnResource = (
   services: SessionPrincipalServices,
   principal: SessionPrincipal,
@@ -1208,6 +1233,8 @@ const executeOwnResource = (
     return executeOwnBoard(services, principal, request);
   if (isOwnPullRequestRequest(request))
     return executeOwnPullRequests(services, principal, request);
+  if (isOwnTriggerRequest(request))
+    return executeTriggers(services, principal, request);
   if (isProjectPageRequest(request))
     return executeOwnPages(services, principal, request);
   if (isBackgroundRequest(request))

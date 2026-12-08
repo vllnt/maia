@@ -18,7 +18,7 @@ Tools below load by group.
 - `session_list`
 - `session_search`
 - `session_background_list`
-- `session_background_mark`: stay working until that job ends.
+- `session_background_mark`: stay working until it ends.
 - `node_status`
 - `port_lease_acquire`: `commandId`, `purpose`, `count: 1`. Bind only
   leased ports.
@@ -26,10 +26,10 @@ Tools below load by group.
 - `port_lease_renew`: `leaseId`, `expectedRevision`.
 - `port_lease_release`
 - `session_message_send`: `recipientSessionId`, `subject`, `body`.
-- `session_inbox_check`: unread messages.
-- `session_inbox_ack`: after handling one.
+- `session_inbox_check`
+- `session_inbox_ack`
 - `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
-- `board_task_list`: by `path`, `state` or `labels`.
+- `board_task_list`
 - `board_task_show`
 - `board_task_claim`: hold `taskId`, or the oldest ready task under
   `path`. Keep the `claimToken` private; a retry cannot return it.
@@ -56,8 +56,12 @@ Tools below load by group.
   `commandId`. Never write a secret value.
 - `inbox_post`: show your user a text: `title`, `markdown`.
 - `pr_link`: link your pull request by `url`.
-- `pr_status`: your pull requests' state.
+- `pr_status`
 - `pr_unlink`: `linkId`, `expectedRevision` from `pr_status`.
+- `trigger_create`: wake on a Session's turn or question, or a time.
+- `trigger_list`
+- `trigger_show`
+- `trigger_cancel`
 - `session_fork_preview`: propose a fork; your user confirms.
 - `session_switch_preview`
 - `browser_open`

@@ -1083,6 +1083,7 @@ describe("a Session principal's Project list", () => {
             showSession: unused,
             showTurn: unused,
             steerGoal: unused,
+            triggers: {} as never,
           },
           {
             credentialId: "credential_01",
@@ -1150,6 +1151,7 @@ const fakeServices = (
   showSession: unused,
   showTurn: unused,
   steerGoal: unused,
+  triggers: {} as never,
   ...overrides,
 });
 

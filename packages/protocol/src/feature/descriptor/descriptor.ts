@@ -97,7 +97,8 @@ export type MaiaFeatureSessionToolGroup =
   | "routines"
   | "runtime"
   | "secrets"
-  | "spawn";
+  | "spawn"
+  | "triggers";
 
 /**
  * One MCP tool of a Session's own credential: the whole entry a tool needs

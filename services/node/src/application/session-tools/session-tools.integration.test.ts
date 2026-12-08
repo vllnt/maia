@@ -852,6 +852,7 @@ describe("the tools the Node shows a Session", () => {
           "pulls",
           "routines",
           "runtime",
+          "triggers",
         ]);
         const loaded = yield* tools(fixture, worker, ["board", "spawn"]);
         expect(loaded.loaded).toEqual(["board", "inbox", "secrets"]);

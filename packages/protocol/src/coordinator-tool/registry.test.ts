@@ -483,6 +483,39 @@ describe("worker MCP projection", () => {
     });
   });
 
+  it("gives a Session its own trigger tools, reads read-only and create as one flat object, and no coordinator any of them", () => {
+    const triggers = workerToolDefinitions().filter(({ operation }) =>
+      operation.startsWith("trigger."),
+    );
+    expect(
+      triggers.map(({ destructive, name, readOnly }) => [
+        name,
+        readOnly,
+        destructive,
+      ]),
+    ).toEqual([
+      ["trigger_cancel", false, false],
+      ["trigger_create", false, false],
+      ["trigger_list", true, false],
+      ["trigger_show", true, false],
+    ]);
+    const create = triggers.find(({ name }) => name === "trigger_create");
+    expect(create?.inputSchema.type).toBe("object");
+    expect(create?.inputSchema.required).toEqual([
+      "commandId",
+      "sessionId",
+      "source",
+    ]);
+    expect(Object.keys(create?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["at", "everyMinutes", "target", "topics"]),
+    );
+    triggers.forEach(({ operation }) => {
+      expect(SESSION_ROLE_OPERATIONS.worker).toContain(operation);
+      expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain(operation);
+      expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(operation);
+    });
+  });
+
   it("publishes the parameters of every registered operation as sorted JSON Schemas", () => {
     const schemas = operationParametersJsonSchemas();
     const documented = Object.keys(schemas);

@@ -114,6 +114,7 @@ test("registers the reviewed feature slices as static compile-time metadata", as
       "github",
       "goal",
       "inbox",
+      "node-snapshot",
       "node-update",
       "board",
       "skills-sync",

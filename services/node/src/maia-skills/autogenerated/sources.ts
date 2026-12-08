@@ -229,7 +229,7 @@ Tools below load by group.
 - \`session_list\`
 - \`session_search\`
 - \`session_background_list\`
-- \`session_background_mark\`: stay working until that job ends.
+- \`session_background_mark\`: stay working until it ends.
 - \`node_status\`
 - \`port_lease_acquire\`: \`commandId\`, \`purpose\`, \`count: 1\`. Bind only
   leased ports.
@@ -237,10 +237,10 @@ Tools below load by group.
 - \`port_lease_renew\`: \`leaseId\`, \`expectedRevision\`.
 - \`port_lease_release\`
 - \`session_message_send\`: \`recipientSessionId\`, \`subject\`, \`body\`.
-- \`session_inbox_check\`: unread messages.
-- \`session_inbox_ack\`: after handling one.
+- \`session_inbox_check\`
+- \`session_inbox_ack\`
 - \`board_task_create\`: \`commandId\`, \`workspaceId\`, \`path\`, \`text\`.
-- \`board_task_list\`: by \`path\`, \`state\` or \`labels\`.
+- \`board_task_list\`
 - \`board_task_show\`
 - \`board_task_claim\`: hold \`taskId\`, or the oldest ready task under
   \`path\`. Keep the \`claimToken\` private; a retry cannot return it.
@@ -267,8 +267,12 @@ Tools below load by group.
   \`commandId\`. Never write a secret value.
 - \`inbox_post\`: show your user a text: \`title\`, \`markdown\`.
 - \`pr_link\`: link your pull request by \`url\`.
-- \`pr_status\`: your pull requests' state.
+- \`pr_status\`
 - \`pr_unlink\`: \`linkId\`, \`expectedRevision\` from \`pr_status\`.
+- \`trigger_create\`: wake on a Session's turn or question, or a time.
+- \`trigger_list\`
+- \`trigger_show\`
+- \`trigger_cancel\`
 - \`session_fork_preview\`: propose a fork; your user confirms.
 - \`session_switch_preview\`
 - \`browser_open\`
@@ -339,7 +343,8 @@ and continue without Maia. Never widen the sandbox.
       "sha256:e4590c27967040b830da599fe8b64dc404e0c93fe8f511dd0dfee78f5530919f",
       "sha256:3abdb444bfdd4a6b20acb0ec3c127533851a34af54a992968ec7166232bf17c7",
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
-      "sha256:0d6512788382477a5f25da88cbb50a9e4fa076e1c3c46811f71af770ec5cba57",
+      "sha256:66a0bec5c4e79cf05922a6e8331b75ff37047228ff79f0b909af72509a4762a5",
+      "sha256:7dae45f4a8368c3300a1e332bc2f7af8cd5fe6afea14f03a4161c4343fab5690",
     ],
   },
 } satisfies Record<

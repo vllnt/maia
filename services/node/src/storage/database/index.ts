@@ -10,3 +10,10 @@ export {
   type NodeDatabaseResource,
   type PersistedCommand,
 } from "./node-database.js";
+export {
+  countTableRows,
+  finishSnapshotCopy,
+  type SnapshotCopy,
+  type SnapshotDatabaseOperations,
+  type TableRowCounts,
+} from "./snapshot.js";

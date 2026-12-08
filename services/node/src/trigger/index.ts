@@ -1,5 +1,6 @@
 export {
   executeTriggerRequest,
+  executeTriggerRequestAs,
   type TriggerRequestServices,
 } from "./application.js";
 export {
@@ -13,3 +14,8 @@ export {
   type TriggerClockPass,
   type TriggerDatabaseOperations,
 } from "./database-operations.js";
+export {
+  startTriggerWakes,
+  type TriggerWakeSend,
+  type TriggerWakeStore,
+} from "./sender/index.js";

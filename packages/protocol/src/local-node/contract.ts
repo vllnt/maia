@@ -324,6 +324,11 @@ import type {
   MigrationPlanCheckResult,
 } from "../migration/index.js";
 import type {
+  NodeSnapshotCreateResult,
+  NodeSnapshotRequestPayload,
+  NodeSnapshotRestorePreviewResult,
+} from "../node-snapshot/index.js";
+import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
   NodeUpdateApplyPreviewParameters,
@@ -1474,6 +1479,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
   | McpServersRequestPayload
+  | NodeSnapshotRequestPayload
   | ProjectLinksRequestPayload
   | SessionBackgroundRequestPayload;
 
@@ -1652,6 +1658,8 @@ export type LocalNodeSuccessResult =
   | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
+  | NodeSnapshotCreateResult
+  | NodeSnapshotRestorePreviewResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
   | NodeUpdateCheckResult
