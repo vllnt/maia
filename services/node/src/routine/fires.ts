@@ -294,7 +294,9 @@ const sessionOfFire = (
   if (template.mode !== "continue") return undefined;
   if (template.sessionId !== undefined)
     return targetSessionOf(database, template).sessionId;
-  return agent === undefined ? undefined : homeSessionOf(database, agent);
+  return agent === undefined
+    ? undefined
+    : homeSessionOf(database, agent).sessionId;
 };
 
 /**

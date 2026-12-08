@@ -3,9 +3,12 @@ import {
   nodeApiHttpRequestSchema,
   servedProtocolVersion,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Schema, SchemaIssue } from "effect";
 
-import { asNodeRuntimeError } from "../../errors/index.js";
+import {
+  asNodeRuntimeError,
+  makeNodeRuntimeError,
+} from "../../errors/index.js";
 
 import { asCurrentProtocol } from "./executor.js";
 
@@ -18,11 +21,35 @@ export const invalidFrame = (error: unknown) =>
     "The Node API request does not match the protocol schema.",
   );
 
+/** Reads the schema-authored explanation for the template check without request values. */
+const formatTemplateIssue = SchemaIssue.makeFormatterStandardSchemaV1({
+  checkHook: ({ filter }) =>
+    typeof filter.annotations?.expected === "string"
+      ? filter.annotations.expected
+      : "",
+  leafHook: () => "",
+});
+
+const invalidRequest = (error: unknown) => {
+  const issue = Schema.isSchemaError(error)
+    ? formatTemplateIssue(error.issue).issues.find(
+        ({ message, path }) =>
+          message !== "" && path?.join(".") === "payload.parameters.template",
+      )
+    : undefined;
+  return issue === undefined
+    ? invalidFrame(error)
+    : makeNodeRuntimeError(
+        "frame_invalid",
+        `Expected the routine template to name ${issue.message}.`,
+      );
+};
+
 const parseRequest = Effect.fn("NodeApiServer.parseRequest")(function* (
   body: unknown,
 ) {
   return yield* Effect.try({
-    catch: invalidFrame,
+    catch: invalidRequest,
     try: () => nodeApiHttpRequestSchema.parse(body),
   });
 });
