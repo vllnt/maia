@@ -32,9 +32,10 @@ export const overallOf = (summary: CheckSummary): CheckStatus => {
 };
 
 /**
- * Whether the pull request could merge, and the first reason it cannot. Maia
- * has no merge operation yet (it reads GitHub and never writes to it), so the
- * button stays off and says so once nothing else blocks it.
+ * Whether the pull request could merge, and the first reason it cannot. The
+ * Node merges after a person confirms it (`pr.merge.*`), but this pane has no
+ * merge placement yet, so the button stays off and names the CLI command once
+ * nothing else blocks it.
  */
 export const mergeBlockerOf = (view: PullRequestView): string => {
   if (view.state !== "open") return `The pull request is ${view.state}.`;
@@ -47,7 +48,7 @@ export const mergeBlockerOf = (view: PullRequestView): string => {
     return `${String(unfinished)} check${unfinished === 1 ? "" : "s"} not finished.`;
   if (view.reviews.some(({ state }) => state === "changes-requested"))
     return "A reviewer asked for changes.";
-  return "Merging from Maia needs a Node operation that does not exist yet.";
+  return "Merge it with maia pr merge; this pane does not merge yet.";
 };
 
 /**

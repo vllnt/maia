@@ -7,6 +7,7 @@ import {
   localNodeSuccessResultSchema,
   RECEIPT_LIST_FILTER_METHODS,
 } from "../../local-node/index.js";
+import { SESSION_ROLE_OPERATIONS } from "../../session-guard/index.js";
 
 import {
   PR_MERGE_METHODS,
@@ -136,5 +137,20 @@ describe("pr.merge", () => {
     });
     expect(of("pr.merge.confirm")?.projections).not.toHaveProperty("session");
     expect(of("pr.merge.confirm")?.policy.risk).toBe("consequential");
+  });
+
+  it("lets only a person confirm a merge: no Session role, agent or bot reader reaches it", () => {
+    expect(of("pr.merge.confirm")).toMatchObject({
+      policy: {
+        confirmation: "trusted-client-required",
+        risk: "consequential",
+      },
+      projections: { agent: { access: "human-only" } },
+    });
+    expect(
+      Object.entries(SESSION_ROLE_OPERATIONS)
+        .filter(([, operations]) => operations.includes("pr.merge.confirm"))
+        .map(([role]) => role),
+    ).toEqual([]);
   });
 });

@@ -3,8 +3,9 @@
 Source candidate for the pull requests a Session watches (`P1-33 PR1`) and
 the optional GitHub App Connections that can read them. By default the Node
 reads through the host's own signed-in `gh` CLI under host authority, with
-no GitHub App (D-461). Maia reads GitHub; it never writes to it. The harness
-and the Node's existing git login commit, push and open pull requests.
+no GitHub App (D-461). Maia reads GitHub, and writes only after a person
+confirms: a Session's ship (`session.git.ship.*`) commits, pushes and opens or
+updates its pull request, and `pr.merge.*` merges one.
 
 ## Operations
 
@@ -14,11 +15,15 @@ and the Node's existing git login commit, push and open pull requests.
 | `connection.github.show`   | read     | CLI, web                       | no      |
 | `connection.github.revoke` | mutation | CLI only                       | yes     |
 | `pr.link`                  | mutation | CLI, web, Session tool `pulls` | yes     |
+| `pr.merge.preview`         | preview  | CLI, Session tool `pulls`      | no      |
+| `pr.merge.confirm`         | mutation | CLI, a person only             | yes     |
 | `pr.status`                | read     | CLI, web, Session tool `pulls` | no      |
 | `pr.unlink`                | mutation | CLI, web, Session tool `pulls` | yes     |
 | `pr.watch`                 | mutation | CLI, web                       | yes     |
 
-No operation opens, pushes, merges or comments. An authenticated operator
+No operation opens, pushes, reviews or comments. `pr.merge.confirm` merges at
+the head the preview read; only a person confirms it, and a Session's
+`pr_merge_preview` becomes an Inbox confirmation. An authenticated operator
 without an Invocation attachment may call every operation. A Session may call
 `pr.link`, `pr.status` and `pr.unlink` for its own links alone, through its
 Maia tools (`pulls` group); the Node refuses any other Session's with
