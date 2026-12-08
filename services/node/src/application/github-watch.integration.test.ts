@@ -333,56 +333,103 @@ describe("a watched pull request wakes its idle Session (PR-WATCH-WAKE)", () => 
   );
 });
 
-describe("a fired trigger wakes the Session that armed it (SESSION-TRIGGERS-B)", () => {
-  it.effect("resumes the stopped Session and queues one wake turn, once", () =>
-    Effect.gen(function* () {
-      const node = yield* sessionPrincipalFixture;
-      const sessionId = yield* idleSession(node);
-      const now = yield* Clock.currentTimeMillis;
-      const armed = yield* node.database.executeTriggerRequest(
-        OPERATOR,
-        {
-          method: "trigger.create",
-          parameters: {
-            at: new Date(now + 60_000).toISOString(),
-            commandId: "command_arm",
-            sessionId,
-            source: "time",
-          },
+/** The fires of one trigger, as its owner reads them. */
+const firesOf = (node: Fixture, triggerId: string) =>
+  node.database
+    .executeTriggerRequest(
+      OPERATOR,
+      { method: "trigger.show", parameters: { triggerId } },
+      "person",
+    )
+    .pipe(
+      Effect.map((shown) =>
+        shown.method === "trigger.show"
+          ? shown.fires.map(({ outcome }) => outcome)
+          : [],
+      ),
+    );
+
+/**
+ * An idle Session's time trigger, armed by a person or by the Session
+ * itself, that fires after the operator stopped the Session, with the
+ * Node's trigger wakes running through the real turn path.
+ */
+const firedOnStopped = (origin: "agent" | "person") =>
+  Effect.gen(function* () {
+    const node = yield* sessionPrincipalFixture;
+    const sessionId = yield* idleSession(node);
+    const now = yield* Clock.currentTimeMillis;
+    const armed = yield* node.database.executeTriggerRequest(
+      origin === "person" ? OPERATOR : `actor_${sessionId}`,
+      {
+        method: "trigger.create",
+        parameters: {
+          at: new Date(now + 60_000).toISOString(),
+          commandId: "command_arm",
+          sessionId,
+          source: "time",
         },
-        "person",
-      );
-      if (armed.method !== "trigger.create")
-        return yield* Effect.die("Expected a trigger.");
-      yield* stopSession(node, sessionId, "command_stop");
-      expect((yield* node.database.showSession(sessionId)).session.state).toBe(
-        "stopped",
-      );
-      const turns = yield* node.turnsOn(node.database);
-      yield* startTriggerWakes({
-        send: makeTriggerWake(turns),
-        store: node.database,
-      });
-      yield* TestClock.adjust("2 minutes");
-      yield* node.database.runTriggerClock();
-      yield* TestClock.adjust("5 seconds");
-      yield* TestClock.adjust("5 seconds");
-      const texts = turnTexts(node.raw, sessionId);
-      expect(texts).toHaveLength(1);
-      expect(texts[0]).toContain(`- ${armed.trigger.triggerId}: time due`);
-      expect((yield* node.database.showSession(sessionId)).session.state).toBe(
-        "running",
-      );
-      expect(
-        yield* node.database.executeTriggerRequest(
-          OPERATOR,
-          {
-            method: "trigger.show",
-            parameters: { triggerId: armed.trigger.triggerId },
+      },
+      origin,
+    );
+    if (armed.method !== "trigger.create")
+      return yield* Effect.die("Expected a trigger.");
+    yield* stopSession(node, sessionId, "command_stop");
+    const turns = yield* node.turnsOn(node.database);
+    yield* startTriggerWakes({
+      send: makeTriggerWake(turns),
+      store: node.database,
+    });
+    yield* TestClock.adjust("2 minutes");
+    yield* node.database.runTriggerClock();
+    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("5 seconds");
+    return { node, sessionId, triggerId: armed.trigger.triggerId };
+  });
+
+const stateOf = (node: Fixture, sessionId: string) =>
+  Effect.map(
+    node.database.showSession(sessionId),
+    ({ session }) => session.state,
+  );
+
+describe("a fired trigger wakes its Session (SESSION-TRIGGERS-B)", () => {
+  it.effect(
+    "a person's trigger resumes the stopped Session and queues one wake turn, once",
+    () =>
+      Effect.gen(function* () {
+        const { node, sessionId, triggerId } = yield* firedOnStopped("person");
+        const texts = turnTexts(node.raw, sessionId);
+        expect(texts).toHaveLength(1);
+        expect(texts[0]).toContain(`- ${triggerId}: time due`);
+        expect(yield* stateOf(node, sessionId)).toBe("running");
+        expect(yield* firesOf(node, triggerId)).toEqual(["delivered"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a Session's own trigger waits while a person's stop holds, then wakes it once after the person resumes it",
+    () =>
+      Effect.gen(function* () {
+        const { node, sessionId, triggerId } = yield* firedOnStopped("agent");
+        expect(yield* stateOf(node, sessionId)).toBe("stopped");
+        expect(turnTexts(node.raw, sessionId)).toEqual([]);
+        expect(yield* firesOf(node, triggerId)).toEqual(["pending"]);
+        const { session } = yield* node.database.showSession(sessionId);
+        yield* node.operator({
+          method: "session.resume",
+          parameters: {
+            commandId: "command_resume",
+            expectedRevision: session.revision,
+            sessionId,
           },
-          "person",
-        ),
-      ).toMatchObject({ fires: [{ outcome: "delivered" }] });
-    }).pipe(Effect.scoped),
+        });
+        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust("5 seconds");
+        const texts = turnTexts(node.raw, sessionId);
+        expect(texts).toHaveLength(1);
+        expect(texts[0]).toContain(`- ${triggerId}: time due`);
+        expect(yield* firesOf(node, triggerId)).toEqual(["delivered"]);
+      }).pipe(Effect.scoped),
   );
 });

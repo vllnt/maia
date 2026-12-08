@@ -13,7 +13,9 @@ import { WITHDRAWN_TURN } from "../../session/activity/index.js";
  * batch never changes once named, so its turn's commands stay the same.
  * Before each send the sender looks for a turn under any command of the
  * batch, so a send a stopped Node cut short finds its turn and never sends a
- * second one.
+ * second one. A person's stop wins over a Session's own triggers: while
+ * the Session stays stopped, the fires of the triggers it armed (origin
+ * `agent`) wait, and a person's trigger alone resumes it.
  */
 
 /** The most one wake turn's text holds, in bytes. */
@@ -31,6 +33,7 @@ const fireRowSchema = Schema.Struct({
   delivery: Schema.String,
   note: nullableText,
   occurredAt: Schema.String,
+  origin: Schema.String,
   round: Schema.Number,
   rowId: Schema.Number,
   sessionId: Schema.String,
@@ -44,6 +47,7 @@ const fireRowSchema = Schema.Struct({
 const decodeFireRow = Schema.decodeUnknownSync(fireRowSchema);
 type FireRow = typeof fireRowSchema.Type;
 
+/** The pending fires a wake may carry now: a person's always, a Session's own while the Session is not stopped. */
 const PENDING_SQL = `SELECT f.rowid AS rowId, f.trigger_id AS triggerId,
     f.session_id AS sessionId, f.topic, f.occurred_at AS occurredAt,
     f.batch_key AS batchKey,
@@ -52,9 +56,11 @@ const PENDING_SQL = `SELECT f.rowid AS rowId, f.trigger_id AS triggerId,
     json_extract(f.detail_json, '$.childTurnId') AS turnId,
     json_extract(f.detail_json, '$.turnState') AS turnState,
     json_extract(f.detail_json, '$.approvalId') AS approvalId,
-    t.source, t.delivery, t.note
+    t.source, t.delivery, t.note, t.origin
   FROM trigger_fires f JOIN triggers t ON t.trigger_id = f.trigger_id
+    JOIN sessions s ON s.session_id = f.session_id
   WHERE f.outcome = 'pending' AND ${ownFireSql("f")}
+    AND (t.origin = 'person' OR s.state NOT IN ('stopped', 'stopping'))
   ORDER BY f.rowid`;
 
 const readPending = (database: DatabaseSync): readonly FireRow[] =>
@@ -165,10 +171,37 @@ export type PendingTriggerWake = {
   readonly batchKey: string;
   /** `now` when any fire's trigger asks to steer, else the queue. */
   readonly delivery: "now" | "queue";
+  /** Whether the send may resume a stopped Session: a person's trigger may, the Session's own may not. */
+  readonly resume: boolean;
+  /** The fires the turn carries, which its settle settles. */
+  readonly rowIds: readonly number[];
   readonly sessionId: string;
   readonly text: string;
   /** The trigger of the batch's first fire, which the send's actor names. */
   readonly triggerId: string;
+};
+
+/** One batch's wake: its turn's text and how the turn goes. */
+const wakeOf = (
+  batchKey: string,
+  rows: readonly FireRow[],
+): readonly PendingTriggerWake[] => {
+  const [first] = rows;
+  return first === undefined
+    ? []
+    : [
+        {
+          batchKey,
+          delivery: rows.some(({ delivery }) => delivery === "steer")
+            ? "now"
+            : "queue",
+          resume: rows.some(({ origin }) => origin === "person"),
+          rowIds: rows.map(({ rowId }) => rowId),
+          sessionId: first.sessionId,
+          text: [HEADER, ...rows.map(fireLine)].join("\n"),
+          triggerId: first.triggerId,
+        },
+      ];
 };
 
 /** Each batch in flight with its turn's text, oldest first; with `batchKey`, that batch alone, if any of its fires still waits. */
@@ -185,22 +218,7 @@ export const listPendingTriggerWakes = (
       ),
       (row) => row.batchKey ?? "",
     ),
-  ].flatMap(([batchKey, rows]) => {
-    const [first] = rows;
-    return first === undefined
-      ? []
-      : [
-          {
-            batchKey,
-            delivery: rows.some(({ delivery }) => delivery === "steer")
-              ? ("now" as const)
-              : ("queue" as const),
-            sessionId: first.sessionId,
-            text: [HEADER, ...rows.map(fireLine)].join("\n"),
-            triggerId: first.triggerId,
-          },
-        ];
-  });
+  ].flatMap(([batchKey, rows]) => wakeOf(batchKey, rows));
 
 /** What every command of a batch's turn starts with. */
 const commandPrefix = (batchKey: string): string =>
@@ -283,7 +301,9 @@ export type TriggerWakeOutcome =
 /**
  * Settles a batch in the caller's open transaction: `delivered` with the
  * turn that carries it, or `refused` with the code of a refusal no retry
- * can change. A fire a cancel already refused stays refused.
+ * can change. A fire a cancel already refused stays refused. A fire of the
+ * batch the turn did not carry, one a stop held back, leaves the batch and
+ * waits for a new one.
  */
 export const settleTriggerWake = (
   database: DatabaseSync,
@@ -291,9 +311,10 @@ export const settleTriggerWake = (
     readonly batchKey: string;
     readonly outcome: TriggerWakeOutcome;
     readonly recordedAt: string;
+    readonly rowIds: readonly number[];
   },
 ): void => {
-  const { batchKey, outcome, recordedAt } = input;
+  const { batchKey, outcome, recordedAt, rowIds } = input;
   const columns =
     "wakeTurnId" in outcome
       ? ["delivered", outcome.wakeTurnId, ""]
@@ -302,7 +323,13 @@ export const settleTriggerWake = (
     .prepare(
       `UPDATE trigger_fires SET outcome = ?, wake_turn_id = NULLIF(?, ''),
         refusal_code = NULLIF(?, ''), updated_at = ?
-      WHERE batch_key = ? AND outcome = 'pending'`,
+      WHERE batch_key = ? AND outcome = 'pending'
+        AND rowid IN (SELECT value FROM json_each(?))`,
     )
-    .run(...columns, recordedAt, batchKey);
+    .run(...columns, recordedAt, batchKey, JSON.stringify(rowIds));
+  database
+    .prepare(
+      "UPDATE trigger_fires SET batch_key = NULL WHERE batch_key = ? AND outcome = 'pending'",
+    )
+    .run(batchKey);
 };

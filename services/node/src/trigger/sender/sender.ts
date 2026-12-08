@@ -22,6 +22,8 @@ export const TRIGGER_WAKES_PER_PASS = 16;
 export type TriggerWakeSend = (wake: {
   readonly commandIdAt: (revision: string) => string;
   readonly delivery: "now" | "queue";
+  /** Whether the send may resume a stopped Session: a person's trigger may, a Session's own may not. */
+  readonly resume: boolean;
   readonly sessionId: string;
   readonly text: string;
   readonly triggerId: string;
@@ -83,6 +85,7 @@ const sendCurrent = (input: TriggerSenderInput, wake: PendingTriggerWake) =>
       commandIdAt: (revision) =>
         triggerWakeCommandId(current.batchKey, revision),
       delivery: current.delivery,
+      resume: current.resume,
       sessionId: current.sessionId,
       text: current.text,
       triggerId: current.triggerId,

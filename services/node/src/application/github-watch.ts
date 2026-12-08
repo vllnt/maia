@@ -62,16 +62,21 @@ export const makePrWake =
     });
 
 /**
- * Sends a fired trigger's wake as a turn on the Session that armed it, as
- * the Node for that trigger: holds, guards, the queue bound and the
- * Session's revision apply as for any client. A trigger that asks to steer
- * goes into the running turn; any other waits in the queue. With a person's
- * send services, a stopped Session resumes to hear its own trigger.
+ * Sends a fired trigger's wake as a turn on its Session, as the Node for
+ * that trigger: holds, guards, the queue bound and the Session's revision
+ * apply as for any client. A trigger that asks to steer goes into the
+ * running turn; any other waits in the queue. With a person's send
+ * services, a batch with a person's trigger resumes a stopped Session; a
+ * batch of the Session's own triggers never does, so a person's stop wins.
  */
 export const makeTriggerWake =
-  (services: TurnRequestServices): TriggerWakeSend =>
-  ({ commandIdAt, delivery, sessionId, text, triggerId }) =>
+  ({ resumeForSend, ...held }: TurnRequestServices): TriggerWakeSend =>
+  ({ commandIdAt, delivery, resume, sessionId, text, triggerId }) =>
     Effect.gen(function* () {
+      const services: TurnRequestServices =
+        resume && resumeForSend !== undefined
+          ? { ...held, resumeForSend }
+          : held;
       const { session } = yield* services.database.showSession(sessionId);
       const sent = yield* sendTurnRequest(
         services,

@@ -82,12 +82,16 @@ The trigger's `delivery` decides where the turn goes:
   running turn where its executor steers. Otherwise the wake goes first in
   the queue and the Node interrupts the running turn.
 
-A stopped Session resumes to hear its own trigger, as it does for a
-person's message. A Session that can never run the turn refuses the fire
+A person's stop wins over the Session's own triggers. While a Session is
+stopped, the fires of the triggers it armed itself wait, and it stays
+stopped; once a person resumes it, they arrive in one wake turn. A
+trigger a person armed resumes a stopped Session to hear it, as a
+person's message does. A Session that can never run the turn refuses the fire
 for good: an archived Session, one whose goal spent its budget, or one
 that takes a person's prompts alone. Any other failure waits for the next
-pass. If a stop withdraws the wake turn before it runs, the Node sends
-the fires again in a new turn; a turn whose runtime failed to start stays
+pass. If a stop withdraws the wake turn before it runs, its fires wait
+again: a person's trigger sends them again, the Session's own wait until
+it runs; a turn whose runtime failed to start stays
 delivered. One pass sends at most 16 wake turns and
 serves the Sessions it skipped first on the next pass.
 

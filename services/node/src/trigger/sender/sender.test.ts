@@ -425,6 +425,39 @@ describe("trigger wakes", () => {
   );
 
   it.effect(
+    "while a stop holds the Session, sends a person's fire alone with a resume, and the Session's own fire after it runs again",
+    () =>
+      Effect.gen(function* () {
+        const { arm, pass, sent, store } = yield* setup;
+        const own = yield* arm("command_arm_01");
+        const persons = yield* arm("command_arm_02", {}, "person");
+        settleTurn(database, watched, "turn_watched_01");
+        yield* store.nextTriggerWakes();
+        const stateTo = (state: string) =>
+          database
+            .prepare("UPDATE sessions SET state = ? WHERE session_id = ?")
+            .run(state, owner);
+        stateTo("stopped");
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.resume).toBe(true);
+        expect(sent[0]?.text).toContain(persons);
+        expect(sent[0]?.text).not.toContain(own);
+        expect(firesOf(database, own)).toMatchObject([{ outcome: "pending" }]);
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        stateTo("running");
+        yield* pass;
+        expect(sent).toHaveLength(2);
+        expect(sent[1]?.resume).toBe(false);
+        expect(sent[1]?.text).toContain(own);
+        expect(firesOf(database, own)).toMatchObject([
+          { outcome: "delivered" },
+        ]);
+      }),
+  );
+
+  it.effect(
     "carries a Session's fires in one batch at a time, and a later fire in the next",
     () =>
       Effect.gen(function* () {

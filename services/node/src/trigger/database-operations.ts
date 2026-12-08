@@ -128,9 +128,9 @@ const wakeOperations = (store: TriggerStore): TriggerWakeStore => {
         assignTriggerWakeBatches(database, nonce);
         return listPendingTriggerWakes(database);
       }),
-    settleTriggerWake: ({ batchKey }, outcome) =>
+    settleTriggerWake: ({ batchKey, rowIds }, outcome) =>
       write((recordedAt) => {
-        settleTriggerWake(database, { batchKey, outcome, recordedAt });
+        settleTriggerWake(database, { batchKey, outcome, recordedAt, rowIds });
       }),
   };
 };
