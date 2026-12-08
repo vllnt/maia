@@ -483,6 +483,10 @@ export {
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
   sessionHistoryReadResultSchema,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchParametersSchema,
+  type SessionHistorySearchResult,
+  sessionHistorySearchResultSchema,
   type SessionWriter,
   sessionWriterSchema,
 } from "./discovery/index.js";
@@ -1143,6 +1147,8 @@ export {
 } from "./mcp-servers/index.js";
 export {
   MAX_MIGRATION_CHECK_ITEMS,
+  MAX_MIGRATION_CHECK_TEXT,
+  MIGRATION_EXECUTOR_UNAVAILABLE_CODE,
   type MigrationPlanCheckItem,
   type MigrationPlanCheckParameters,
   migrationPlanCheckParametersSchema,

@@ -78,7 +78,7 @@ text works and microphone startup fails closed.
   `node_status`, `voice_realtime_token`, `microphone_permission` and
   dictation, which it does not use yet. The SDK also names `shell_pair` and `shell_unpair`,
   which only a shell that pairs with its Node (the phone) offers.
-  `node_request` admits only the 179 operations whose protocol feature
+  `node_request` admits only the 180 operations whose protocol feature
   descriptor has `desktop: "reviewed-renderer-local-node"`; Rust keeps that
   allowlist with each risk class in `src-tauri/src/node_methods.rs`, and
   the registry parity check in `pnpm test:tooling` fails when it drifts from the
@@ -477,6 +477,10 @@ event loop; it is not a guarantee against a frozen Node or operating system.
   build does. Such a build launches on macOS without taking focus. It then
   hides its window, or shows and at once minimizes it, and answers the harness on the Unix socket
   that `MAIA_DESKTOP_SYNC_PROBE` names (`src-tauri/src/sync_probe.rs`).
+  Such a build also reads `MAIA_DESKTOP_SYNC_SSH`, an absolute path that
+  replaces `/usr/bin/ssh` for remote Nodes: the harness's `--remote` case
+  points it at a stand-in that runs a second test Node's bridge on this Mac.
+  Every other build runs `/usr/bin/ssh` alone.
 
 ## Release channels
 

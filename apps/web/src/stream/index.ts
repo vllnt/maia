@@ -4,7 +4,8 @@ export {
   makeHeldHistories,
   readEarlier,
   readNewest,
+  readPage,
   TAIL,
 } from "./history";
 export type { ActiveTurn, Stream } from "./read";
-export { hasHistory, readStream } from "./read";
+export { canFindHistory, hasHistory, readStream } from "./read";

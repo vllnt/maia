@@ -10,6 +10,7 @@ const DISCOVERY_METHODS = new Set<string>([
   "session.detach.confirm",
   "session.detach.preview",
   "session.history.read",
+  "session.history.search",
 ]);
 
 export type DiscoveryRequest = Extract<
@@ -21,7 +22,8 @@ export type DiscoveryRequest = Extract<
       | "session.adopt.preview"
       | "session.detach.confirm"
       | "session.detach.preview"
-      | "session.history.read";
+      | "session.history.read"
+      | "session.history.search";
   }
 >;
 

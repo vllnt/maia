@@ -316,6 +316,9 @@ export {
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchParametersSchema,
+  type SessionHistorySearchResult,
   type SessionWriter,
 } from "./discovery/index.js";
 export {

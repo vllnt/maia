@@ -28,6 +28,7 @@ import {
 } from "./fires.js";
 import {
   executeRoutineStoreRequest,
+  fireExecutor,
   requireRoutineCreate,
   templateExecutor,
 } from "./store.js";
@@ -63,6 +64,10 @@ export type RoutineDatabaseOperations = {
   readonly finishedRoutineSessions: (
     limit: number,
   ) => Effect.Effect<readonly FinishedFireSession[], NodeRuntimeError>;
+  /** The executor a fire of the template would launch: its Agent's harness, else as `templateExecutor` reads it. */
+  readonly fireExecutor: (
+    template: RoutineTemplate,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
   /** Judges a claimed fire again now, before each launch attempt. */
   readonly judgeRoutineFire: (
     fire: ClaimedFire,
@@ -108,6 +113,7 @@ const readOperations = (
   RoutineDatabaseOperations,
   | "checkRoutineCreate"
   | "finishedRoutineSessions"
+  | "fireExecutor"
   | "judgeRoutineFire"
   | "readPrecheckWorkspace"
   | "readRoutineTrigger"
@@ -116,6 +122,8 @@ const readOperations = (
   checkRoutineCreate: checkCreate(database),
   finishedRoutineSessions: (limit) =>
     wrapStoreRead(() => finishedFireSessions(database, limit)),
+  fireExecutor: (template) =>
+    wrapStoreRead(() => fireExecutor(database, template)),
   judgeRoutineFire: (fire) =>
     wrapStoreRead(() => judgeClaimedFire(database, fire)),
   readPrecheckWorkspace: (projectId) =>

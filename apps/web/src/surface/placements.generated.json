@@ -162,6 +162,7 @@
       "shell-data/usage-stats/read.ts",
       "stream/history.ts"
     ],
+    "session.history.search": ["shell-data/conversation.ts"],
     "session.list": [
       "sessions/sessions.ts",
       "shell-data/session-tab/programs.ts"

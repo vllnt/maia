@@ -27,6 +27,8 @@ import {
   sessionDetachPreviewResultSchema,
   sessionHistoryReadParametersSchema,
   sessionHistoryReadResultSchema,
+  sessionHistorySearchParametersSchema,
+  sessionHistorySearchResultSchema,
   sessionWriterSchema,
 } from "./contract.js";
 
@@ -243,6 +245,59 @@ describe("discovery contracts", () => {
         method: "session.history.read",
         nativeId,
         offset: 0,
+      }),
+    ).toThrow();
+  });
+
+  it("validates a bounded literal search and its occurrence page", () => {
+    const parameters = {
+      limit: 2,
+      offset: 10,
+      query: "a+b",
+      sessionId: "session_01",
+    };
+    const method = "session.history.search";
+    expect(
+      localNodeRequestPayloadSchema.parse({ method, parameters }),
+    ).toMatchObject({ method, parameters });
+    [
+      { limit: 51 },
+      { offset: -1 },
+      { query: "" },
+      { query: " x" },
+      { query: "a\nb" },
+      { query: "x".repeat(257) },
+    ].forEach((invalid) => {
+      expect(() =>
+        sessionHistorySearchParametersSchema.parse({
+          ...parameters,
+          ...invalid,
+        }),
+      ).toThrow();
+    });
+
+    const occurrence = {
+      after: ".",
+      before: "",
+      match: "a+b",
+      messageIndex: 92,
+      start: 0,
+    };
+    const page = {
+      matches: [occurrence],
+      method,
+      offset: 10,
+      sessionId: "session_01",
+      total: 11,
+    };
+    expect(sessionHistorySearchResultSchema.parse(page)).toEqual(page);
+    expect(() =>
+      sessionHistorySearchResultSchema.parse({ ...page, total: 10 }),
+    ).toThrow();
+    expect(() =>
+      sessionHistorySearchResultSchema.parse({
+        ...page,
+        matches: [{ ...occurrence, start: 4000 }],
       }),
     ).toThrow();
   });

@@ -337,8 +337,9 @@ connection layer (`src/connection/nodes`):
   `src/shell-data/nodes` fills it with the list and, while New Session is
   open, `session.placement.show` on the current Node.
 - **Remote Nodes poll.** The shell relays the local Node's changes alone, so
-  a remote Node's change stream fails at once and each read ticks at its old
-  interval (`changes.ts`); the field says so. A remote Node the shell cannot
+  a remote Node's feed opens no stream: one poll wakes every read 3 s apart,
+  shown or hidden, after the Node answers its instance read, which backs off
+  while it does not (`changes.ts`, `UNSTREAMED_EVERY`); the field says so. A remote Node the shell cannot
   reach fails its reads as `offline`, and the frame shows that state.
 - **Not yet.** The pick does not survive a reload, the browser host offers
   no switch, and nothing lists Sessions of every Node at once.

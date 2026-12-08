@@ -298,6 +298,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "session.fork.preview",
   "session.git.status",
   "session.history.read",
+  "session.history.search",
   "session.inbox.ack",
   "session.inbox.check",
   "session.list",

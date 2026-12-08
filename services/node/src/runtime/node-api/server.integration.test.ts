@@ -1,4 +1,4 @@
-import { createConnection } from "node:net";
+import { createConnection, createServer, type Socket } from "node:net";
 
 import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
@@ -39,7 +39,7 @@ const instanceId = "instance_write_pressure";
 const BATCH_SIZE = 64;
 const MAX_PAGES = 1024;
 const MAX_CUMULATIVE_BYTES = 32 * 1024 * 1024;
-/** Longer than the 200 ms wait that decides a stream has stalled. */
+/** Longer than the 200 ms wait after which a pending write may mean a stall. */
 const LATE_READ_DELAY = "450 millis";
 type Page = {
   readonly afterCursor: string;
@@ -105,7 +105,97 @@ const makeJournal = (lateRead?: number) =>
   });
 type Journal = Effect.Success<ReturnType<typeof makeJournal>>;
 
-const acquirePeer = (origin: string, name: string, pause = false) =>
+const dropRelayBytes = (): void => {
+  /* The peer stays paused, so it never reads the dropped bytes. */
+};
+
+/**
+ * A loopback relay in front of one peer. `drainUntil` reads and drops the
+ * server's bytes until a condition holds, then stops reading again: a late
+ * TCP window update that completes a write the test already saw as stalled.
+ */
+const acquireRelay = (origin: string) =>
+  Effect.gen(function* () {
+    const target = new URL(origin);
+    const upstreams: Socket[] = [];
+    const relay = yield* Effect.acquireRelease(
+      Effect.callback<ReturnType<typeof createServer>>((resume) => {
+        const server = createServer((client) => {
+          const upstream = createConnection({
+            host: target.hostname,
+            port: Number(target.port),
+          });
+          upstreams.push(upstream);
+          client.pipe(upstream);
+          upstream.pipe(client);
+          (
+            [
+              [client, upstream],
+              [upstream, client],
+            ] as const
+          ).forEach(([from, to]) => {
+            from.on("error", () => to.destroy());
+            from.on("close", () => to.destroy());
+          });
+        });
+        server.once("error", (error) => {
+          resume(Effect.die(error));
+        });
+        server.listen(0, "127.0.0.1", () => {
+          resume(Effect.succeed(server));
+        });
+      }),
+      (server) =>
+        Effect.callback<true>((resume) => {
+          upstreams.forEach((upstream) => upstream.destroy());
+          server.close(() => {
+            resume(Effect.succeed(true));
+          });
+        }),
+    );
+    const address = relay.address();
+    if (address === null || typeof address === "string")
+      throw new Error("Missing relay address.");
+    const drains = yield* Ref.make(0);
+    const drainUntil = (done: Effect.Effect<boolean>) =>
+      Effect.gen(function* () {
+        const [upstream] = upstreams;
+        if (upstream === undefined) throw new Error("Missing relay upstream.");
+        yield* Ref.update(drains, (count) => count + 1);
+        yield* Effect.sync(() => {
+          upstream.unpipe();
+          upstream.on("data", dropRelayBytes);
+          upstream.resume();
+        });
+        yield* done.pipe(
+          Effect.delay("1 millis"),
+          TestClock.withLive,
+          Effect.repeat({ until: (value) => value }),
+        );
+        yield* Effect.sync(() => {
+          upstream.pause();
+          upstream.off("data", dropRelayBytes);
+        });
+      });
+    return {
+      connect: () =>
+        createConnection({ host: "127.0.0.1", port: address.port }),
+      drains,
+      drainUntil,
+    };
+  });
+
+const acquirePeer = (
+  origin: string,
+  name: string,
+  {
+    connect,
+    pause = false,
+  }: {
+    readonly connect?: (() => Socket) | undefined;
+    readonly pause?: boolean;
+  } = {},
+) =>
   Effect.gen(function* () {
     const first = yield* Deferred.make<NodeApiObservationFrame, Error>();
     const closed = yield* Deferred.make<{
@@ -124,6 +214,7 @@ const acquirePeer = (origin: string, name: string, pause = false) =>
         const peer = new NodeWS.WebSocket(
           `${origin.replace(/^http:/u, "ws:")}/api/v1/observations`,
           NODE_API_WEBSOCKET_PROTOCOL,
+          connect === undefined ? {} : { createConnection: connect },
         );
         peer.on("error", (error) => {
           Deferred.doneUnsafe(first, Effect.fail(error));
@@ -262,34 +353,56 @@ const expectLifecycle = (origin: string, messageId: string) =>
 const completedWrites = (): Effect.Effect<number> =>
   writeOutcomes.pipe(Effect.map((outcomes) => outcomes.get("completed") ?? 0));
 
+/** Silence after a release that may mean a stalled peer. */
+const STALL_WAIT = "200 millis";
 /**
- * The next page, or none once the last released page's write has not
- * completed: the server records a completed write before it reads ahead, so a
- * finished write with no page yet is a late read, not a stalled peer.
+ * A further wait that confirms a stall before the test asserts on it. A
+ * zero-window probe can complete a pending write well after the first wait
+ * on a loaded runner, so the settle lasts twice that wait.
+ */
+const STALL_SETTLE = "400 millis";
+
+/**
+ * The next page, or none once the stream has stalled. The server records a
+ * completed write before it reads ahead, so a finished write with no page yet
+ * is a late read. A pending write is a stall once no write completes and no
+ * page arrives during the settle: a loaded host can complete a boundary
+ * write after the wait, and the server then reads ahead once.
  */
 const nextPageOrStall = (
   journal: Journal,
-  completedBefore: number,
-  released: number,
+  releasedWrites: number,
+  onStall: Effect.Effect<void>,
 ): Effect.Effect<Option.Option<Page>> =>
   Queue.take(journal.pages).pipe(
-    Effect.timeoutOption("200 millis"),
+    Effect.timeoutOption(STALL_WAIT),
     TestClock.withLive,
     Effect.flatMap((next) =>
       Option.isSome(next)
         ? Effect.succeed(next)
-        : completedWrites().pipe(
-            Effect.flatMap((completed) =>
-              completed >= completedBefore + released
-                ? nextPageOrStall(journal, completedBefore, released)
-                : Effect.succeed(next),
-            ),
-          ),
+        : Effect.gen(function* () {
+            const completed = yield* completedWrites();
+            if (completed < releasedWrites) {
+              yield* onStall;
+              yield* TestClock.withLive(Effect.sleep(STALL_SETTLE));
+              if (
+                (yield* completedWrites()) === completed &&
+                (yield* Queue.size(journal.pages)) === 0
+              )
+                return next;
+            }
+            return yield* nextPageOrStall(journal, releasedWrites, onStall);
+          }),
     ),
   );
 
-const fillUntilBlocked = (journal: Journal) =>
+const fillUntilBlocked = (
+  journal: Journal,
+  // Runs at most once, after the first stall decision.
+  afterStall: Effect.Effect<void> = Effect.void,
+) =>
   Effect.gen(function* () {
+    const onStall = yield* Effect.cached(afterStall);
     let page = yield* Queue.take(journal.pages);
     // Every snapshot write finished before the first read, so later writes count from here.
     const completedBefore = yield* completedWrites();
@@ -308,7 +421,11 @@ const fillUntilBlocked = (journal: Journal) =>
           ),
         );
       yield* Deferred.succeed(current.release, true);
-      const next = yield* nextPageOrStall(journal, completedBefore, released);
+      const next = yield* nextPageOrStall(
+        journal,
+        completedBefore + released,
+        onStall,
+      );
       if (Option.isSome(next)) {
         expect(next.value.afterCursor).toBe(current.rows.at(-1)?.eventCursor);
         page = next.value;
@@ -368,13 +485,10 @@ const runPressureTest = (mode: "deadline" | "resume") =>
       (index) =>
         acquirePeer(server.origin, `observation_healthy_${String(index)}`),
     );
-    const peer = yield* acquirePeer(
-      server.origin,
-      "observation_pressure",
-      true,
-    );
+    const peer = yield* acquirePeer(server.origin, "observation_pressure", {
+      pause: true,
+    });
     const { current, released } = yield* fillUntilBlocked(journal);
-    yield* TestClock.withLive(Effect.sleep("100 millis"));
     expect(yield* Ref.get(journal.reads)).toBe(released);
     expect(yield* Queue.size(journal.pages)).toBe(0);
     expect(peer.received.events).toBe(0);
@@ -444,10 +558,10 @@ const runPressureTest = (mode: "deadline" | "resume") =>
 
 const runShutdownTest = (
   mode: "deadline" | "held_request" | "resume",
-  lateRead?: number,
+  late: { readonly completion?: true; readonly read?: number } = {},
 ) =>
   Effect.gen(function* () {
-    const journal = yield* makeJournal(lateRead);
+    const journal = yield* makeJournal(late.read);
     const forced = yield* Ref.make(0);
     const interrupted = yield* Ref.make(0);
     const started = yield* Deferred.make<true>();
@@ -485,14 +599,22 @@ const runShutdownTest = (
       })
       .pipe(Effect.provideService(Scope.Scope, scope));
     yield* Scope.addFinalizer(scope, Deferred.succeed(closing, true));
+    const relay =
+      late.completion === true ? yield* acquireRelay(server.origin) : undefined;
     const peer = yield* acquirePeer(
       server.origin,
       "observation_shutdown_pressure",
-      true,
+      { connect: relay?.connect, pause: true },
     );
     yield* Effect.gen(function* () {
-      const { current, released } = yield* fillUntilBlocked(journal);
-      yield* TestClock.withLive(Effect.sleep("100 millis"));
+      const { current, released } = yield* fillUntilBlocked(
+        journal,
+        relay?.drainUntil(
+          Queue.size(journal.pages).pipe(Effect.map((size) => size > 0)),
+        ),
+      );
+      // One drain means the relay case took the late-completion path.
+      if (relay !== undefined) expect(yield* Ref.get(relay.drains)).toBe(1);
       expect(yield* Ref.get(journal.reads)).toBe(released);
       expect((yield* writeOutcomes).get("completed")).toBe(released);
       expect((yield* writeOutcomes).get("saturated")).toBe(0);
@@ -613,7 +735,12 @@ describe("full Node API listener write pressure", () => {
   );
   it(
     "keeps filling when a read-ahead arrives after the stall wait",
-    () => runTest(runShutdownTest("deadline", 3)),
+    () => runTest(runShutdownTest("deadline", { read: 3 })),
+    12_000,
+  );
+  it(
+    "keeps filling when a stalled write completes after the stall wait",
+    () => runTest(runShutdownTest("held_request", { completion: true })),
     12_000,
   );
 });

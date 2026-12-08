@@ -6,6 +6,7 @@ import {
   type SessionAdoptConfirmResult,
   type SessionAdoptPreviewResult,
   type SessionHistoryReadResult,
+  type SessionHistorySearchResult,
 } from "@maiaos/sdk";
 
 import { cell } from "../command-line/index.js";
@@ -209,3 +210,22 @@ export const formatImportPreview = (plan: ImportPlan): string =>
 
 export const formatImportResult = (result: ImportResult): string =>
   result.entries.map(importLine).join("");
+
+export const formatHistorySearch = ({
+  matches,
+  offset,
+  total,
+}: SessionHistorySearchResult): string => {
+  if (total === 0) return "No matches.\n";
+  const lines = matches
+    .map(({ after, before, match, messageIndex, start }, index) =>
+      line(
+        `${String(offset + index + 1)} of ${String(total)}`,
+        `${String(messageIndex)}:${String(start)}`,
+        before + match + after,
+      ),
+    )
+    .join("");
+  const next = offset + matches.length;
+  return next < total ? lines + `More: --offset ${String(next)}\n` : lines;
+};

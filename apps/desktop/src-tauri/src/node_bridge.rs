@@ -4168,6 +4168,7 @@ mod tests {
     #[cfg(unix)]
     fn registered_vps(host: &crate::node_remote::testing::FakeHost) -> Value {
         json!([{
+            "createdAt": "2026-12-01T09:00:00.000Z",
             "host": "deploy@vps.example", "launcherPath": host.launcher_path(),
             "name": "vps", "profile": "default", "revision": "3",
             "root": "/home/deploy/.maia", "state": "ready"

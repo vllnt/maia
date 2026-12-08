@@ -94,7 +94,11 @@ const showControl = (setHeld: SetHeld, control?: SessionControl) => {
   );
 };
 
-/** Drops a late read from an earlier Session revision. */
+/**
+ * Reads the bar again when the Session, its revision or its listed goal
+ * moves, and drops a late read from before that move. A goal set from the
+ * CLI or another window moves no Session revision, so the goal is a key too.
+ */
 const useReadControl = (
   port: ConversationControl | undefined,
   reads: number,
@@ -107,13 +111,14 @@ const useReadControl = (
   });
   const revision = port?.snapshot?.revision;
   const sessionId = port?.snapshot?.sessionId;
+  const goal = port?.snapshot?.goal;
   useEffect(() => {
     let current = true;
     read(() => current);
     return () => {
       current = false;
     };
-  }, [reads, revision, sessionId]);
+  }, [reads, revision, sessionId, goal]);
 };
 
 const useResume = (

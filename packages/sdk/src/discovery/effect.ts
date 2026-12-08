@@ -13,6 +13,8 @@ import {
   type SessionHistoryReadParameters,
   type SessionHistoryReadResult,
   sessionHistoryReadResultSchema,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchResultSchema,
 } from "@maiaos/protocol";
 
 import {
@@ -80,6 +82,20 @@ const parseHistory = (
       (target.kind === "session" ||
         (result.executor === target.executor &&
           result.nativeId === target.nativeId)),
+  );
+  return result;
+};
+
+const parseHistorySearch = (
+  value: unknown,
+  parameters: SessionHistorySearchParameters,
+) => {
+  const result = sessionHistorySearchResultSchema.parse(value);
+  requireMatch(
+    result.sessionId === parameters.sessionId &&
+      result.offset === (parameters.offset ?? 0) &&
+      result.matches.length ===
+        Math.min(parameters.limit, Math.max(0, result.total - result.offset)),
   );
   return result;
 };
@@ -175,6 +191,12 @@ export const makeDiscoveryOperations = <TError>(
     request(
       { method: "session.history.read", parameters },
       { parse: (value) => parseHistory(value, parameters) },
+      options,
+    ),
+  searchSessionHistory: (parameters, options) =>
+    request(
+      { method: "session.history.search", parameters },
+      { parse: (value) => parseHistorySearch(value, parameters) },
       options,
     ),
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { ArrowDown } from "lucide-react";
 
@@ -13,6 +13,12 @@ import type {
 } from "../..";
 import { RequestPeekCard } from "../../requests";
 import { type Answer, AnswerCard } from "../answer";
+import {
+  FindRow,
+  type HistoryMatch,
+  historyTextOf,
+  messageKeyOf,
+} from "../find";
 import {
   type LinkContext,
   MessageFrame,
@@ -43,6 +49,8 @@ export type TranscriptProps = Pick<
     readonly cards?: boolean;
     /** The commands the Session runs: a person's message that starts with one shows it as a chip. */
     readonly commandNames?: ReadonlySet<string> | undefined;
+    readonly findHit?: HistoryMatch;
+    readonly findQuery?: string;
     /** What mentions can name and who is who: chips in the text, the authors' faces. Absent shows plain text. */
     readonly mentions?: MentionSource;
     readonly messages: readonly ConversationMessage[];
@@ -50,6 +58,8 @@ export type TranscriptProps = Pick<
     readonly onAnswer?: (answer: Answer) => void;
     /** Starts a new Session at a message's turn: Fork, Retry or Edit from its actions; absent leaves them disabled. */
     readonly onFork?: (point: ForkPoint) => void;
+    /** Back to the live transcript from a find window. */
+    readonly onJumpLatest?: () => void;
     /** Called with the child Session's id when the person opens its row. */
     readonly onOpenSession?: (sessionId: string) => void;
     /** Sends a message the Node refused again, by its id; absent shows no Retry. */
@@ -212,11 +222,14 @@ const JumpToLatest = ({ onJump }: { readonly onJump: () => void }) => (
 );
 
 /** Gives the scroller a tab stop while its turns overflow. */
-const useTabStop = (scroller: RefObject<HTMLDivElement | null>) => {
+const useScroll = () => {
+  const scroller = useRef<HTMLDivElement>(null);
+  const [away, setAway] = useState(false);
   useEffect(() => {
     const element = scroller.current;
     return element === null ? undefined : keepScrollTabStop(element);
-  }, [scroller]);
+  }, []);
+  return { away, scroller, setAway };
 };
 
 /** A message's height before it renders, in px: the list measures each one once it shows. */
@@ -224,43 +237,70 @@ const MESSAGE_ESTIMATE = 120;
 
 const keyOfItem = ({ message }: FlowItem) => message.id;
 
+const SearchableEntry = ({
+  entry,
+  hit,
+  query,
+}: {
+  readonly entry: Parameters<typeof Entry>[0];
+  readonly hit?: HistoryMatch;
+  readonly query?: string;
+}) => {
+  const { message } = entry.item;
+  const text = historyTextOf(message);
+  return text === undefined || query === undefined || query === "" ? (
+    <Entry {...entry} />
+  ) : (
+    <FindRow hit={hit} query={query} text={text}>
+      <Entry {...entry} />
+    </FindRow>
+  );
+};
+
 /**
  * The scroller and its messages, inside the message runtime: the messages
  * near the viewport render (`WindowedList`), and the one a link names stays
  * rendered so the link can reach it.
  */
-const Conversation = ({
+const entryPropsOf = ({
   cards = false,
+  commandNames,
   files,
   hrefOf,
   mentions,
   messages,
-  onAnswer,
+  onArchive,
+  onFork,
   onOpenFile,
   onOpenSession,
+  onRetry,
+  onStop,
+  readFile,
   running = NO_RUNNING,
-  turn,
-  ...actions
-}: TranscriptProps) => {
-  const scroller = useRef<HTMLDivElement>(null);
-  const [away, setAway] = useState(false);
+}: TranscriptProps) => ({
+  cards,
+  commandNames,
+  hrefOf,
+  links: { files, onOpenFile },
+  mentions,
+  messages,
+  onArchive,
+  onFork,
+  onOpen: onOpenSession,
+  onRetry,
+  onStop,
+  readFile,
+  running,
+});
+
+const Conversation = (props: TranscriptProps) => {
+  const { findHit, findQuery, messages, onAnswer, onJumpLatest, turn } = props;
+  const { away, scroller, setAway } = useScroll();
   const anchored = useAnchoredMessage();
+  const found = findHit === undefined ? undefined : messageKeyOf(findHit);
+  const kept = found ?? anchored;
   const flow = useMemo(() => flowOf(messages), [messages]);
-  useTabStop(scroller);
-  const links = {
-    ...(files === undefined ? {} : { files }),
-    ...(onOpenFile === undefined ? {} : { onOpenFile }),
-  };
-  const shared = {
-    ...actions,
-    cards,
-    hrefOf,
-    links,
-    mentions,
-    messages,
-    onOpen: onOpenSession,
-    running,
-  };
+  const shared = entryPropsOf(props);
   return (
     <div className="relative min-h-0 flex-1">
       <div
@@ -277,11 +317,15 @@ const Conversation = ({
             estimate={MESSAGE_ESTIMATE}
             fromEnd
             items={flow}
-            {...(anchored === undefined ? {} : { keep: anchored })}
+            {...(kept === undefined ? {} : { keep: kept })}
             keyOf={keyOfItem}
             renderItem={(item, index) => (
-              <div className={gapClassOf(item.gap, cards)}>
-                <Entry {...shared} index={index} item={item} />
+              <div className={gapClassOf(item.gap, shared.cards)}>
+                <SearchableEntry
+                  entry={{ ...shared, index, item }}
+                  hit={found === item.message.id ? findHit : undefined}
+                  query={findQuery}
+                />
               </div>
             )}
             scroller={scroller}
@@ -289,11 +333,14 @@ const Conversation = ({
           <TurnFooter onAnswer={onAnswer} turn={turn} />
         </div>
       </div>
-      {away ? (
+      {away || onJumpLatest !== undefined ? (
         <JumpToLatest
-          onJump={() => {
-            scroller.current?.scrollTo({ top: 0 });
-          }}
+          onJump={
+            onJumpLatest ??
+            (() => {
+              scroller.current?.scrollTo({ top: 0 });
+            })
+          }
         />
       ) : null}
     </div>

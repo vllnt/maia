@@ -266,6 +266,7 @@ session events list --session <session-id> [--limit <1..32>] [--after <session-c
 session fork (<session-id> [--turn <turn-id> [--rerun [--text <text>]]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session git status <session-id>
 session history read <session-id|claude:<id>|codex:<id>> [--offset <n>] [--limit <1..50>]
+session history search <session-id> <text> [--offset <n>] [--limit <1..50>]
 session import (--from <file> [--dry-run | --yes] | --confirm-stdin)
 session inbox ack <delivery-id> --attached --expected-mailbox-revision <revision> [--command-id <id>]
 session inbox check --attached [--limit <1..16>]

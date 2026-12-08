@@ -1,4 +1,5 @@
 import {
+  ADOPTION_REFUSED_ERROR_CODE,
   MAX_AGENT_PAGE_SIZE,
   MAX_DISCOVERY_PAGE_SIZE,
   MAX_DISCOVERY_WINDOW_DAYS,
@@ -553,6 +554,8 @@ export const planRoutines = (
 type Native = {
   readonly adoptedSessionId?: string;
   readonly executor: string;
+  readonly liveness: string;
+  readonly livenessEvidence: string;
   readonly nativeId: string;
 };
 
@@ -566,9 +569,17 @@ const INCOMPLETE = unmatched(
   "The Node did not list every native session, so the plan cannot place this one: plan again.",
 );
 
-/** A native session against the Node's own listing: adopted, there to adopt, or not there. */
+/** A native session still running elsewhere, which an adoption refuses. */
+const running = ({ livenessEvidence }: Native): Decision => ({
+  action: "refuse",
+  code: ADOPTION_REFUSED_ERROR_CODE,
+  fix: "End it in the app that runs it, then plan again.",
+  reason: `The session is running (${livenessEvidence}).`,
+});
+
+/** A native session against the Node's own listing: adopted, running, there to adopt, or not there. */
 const nativeDecision = (
-  pointer: Omit<Native, "adoptedSessionId">,
+  pointer: Pick<Native, "executor" | "nativeId">,
   { complete, listed }: Listing,
 ): Decision => {
   const match = listed.find(
@@ -577,6 +588,7 @@ const nativeDecision = (
   );
   if (match?.adoptedSessionId !== undefined)
     return held(match.adoptedSessionId, "native-id");
+  if (match?.liveness === "live") return running(match);
   if (match !== undefined) return CREATE;
   return complete
     ? unmatched(
