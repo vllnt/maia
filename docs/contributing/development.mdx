@@ -171,6 +171,19 @@ The check fails a row with no reason, and a row that no longer excuses a
 finding, so the list never goes stale. The colocated test proves each rule on
 temporary repositories.
 
+### Vocabulary check
+
+`pnpm check:static` and the pre-push hook run
+`node scripts/quality/vocabulary.mjs`. It guards the rename of the Container
+to Workspace, made in three ordered steps: the folder of one repository
+becomes `CheckoutFolder`, the project workspace becomes a checkout, and the
+Container becomes a Workspace. A step is enforced once it is listed in
+`LANDED_STEPS`; the check then prints one line per old name, with the new name
+and the fix. `node scripts/dev/vocabulary-codemod.mjs --step N` applies a
+step to the tracked files, and a second run changes nothing. Team Workspace,
+names that already mean the organizational Workspace, stored ID prefixes and
+third-party names are on its allow-list.
+
 ### Documentation contract
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run

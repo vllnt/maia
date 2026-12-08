@@ -63,6 +63,7 @@ void test("documentation changes run the format and policy checks", () => {
       "add harness",
       "test quarantine",
       "known test failures",
+      "vocabulary",
       "growth budget",
     ],
   );
@@ -101,7 +102,7 @@ void test("package changes add tooling tests and scoped Turborepo tasks", () => 
     reason: "cli",
   });
   const packages = steps.at(-2);
-  assert.deepEqual(steps.map(({ name }) => name).slice(12), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(13), [
     "tooling tests",
     "packages: lint, typecheck, build, test",
     "growth budget",
@@ -221,6 +222,7 @@ void test("a change to scripts no package reaches runs the tooling checks and no
       "add harness",
       "test quarantine",
       "known test failures",
+      "vocabulary",
       "tooling lint",
       "tooling typecheck",
       "tooling tests",
@@ -236,7 +238,7 @@ void test("a script a package reaches adds the tooling checks to its packages", 
     reason: "scripts",
     tooling: true,
   });
-  assert.deepEqual(steps.map(({ name }) => name).slice(12), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(13), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
@@ -375,7 +377,7 @@ void test("the tooling tests step refuses a test:tooling script without the conc
 void test("root changes run every check without package filters", () => {
   const steps = plan({ kind: "all", reason: "turbo.json" });
   assert.deepEqual(steps[0]?.arguments, ["format:check"]);
-  assert.deepEqual(steps.map(({ name }) => name).slice(12), [
+  assert.deepEqual(steps.map(({ name }) => name).slice(13), [
     "tooling lint",
     "tooling typecheck",
     "tooling tests",
