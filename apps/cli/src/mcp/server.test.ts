@@ -552,6 +552,8 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * BACKGROUND-WORK puts its tools in the on-demand `runtime` and `queue`
  * groups, so no starting list grows; the lists-once budgets rise to the
  * measured 44,483 B (a worker's two) and 68,328 B (an orchestrator's four).
+ * #342's keeper rule in the Page tools' text adds 27 B to a worker's list
+ * and 70 B to an orchestrator's: 44,510 B and 68,398 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -589,13 +591,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    44_483,
+    44_510,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    68_328,
+    68_398,
   ],
 ];
 
