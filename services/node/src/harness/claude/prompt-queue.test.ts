@@ -93,6 +93,29 @@ describe("Claude streaming prompt", () => {
     );
   });
 
+  it("sends a turn that continues after a Node stop as a new message, never under a UUID the thread already holds", async () => {
+    const before = new ClaudeTurns();
+    before.start({ requestId: "claude.turn.1", text: "go", turnId: "turn_1" });
+    const first = await before.prompts[Symbol.asyncIterator]().next();
+    const held = first.done === true ? undefined : first.value.uuid;
+
+    const after = new ClaudeTurns();
+    after.start({
+      requestId: "claude.turn.1",
+      resumed: "node_restart",
+      text: "Maia Node restarted, turn resumed",
+      turnId: "turn_1",
+    });
+    const note = await after.prompts[Symbol.asyncIterator]().next();
+
+    expect(held).toBe(claudeTurnMessageId("turn_1"));
+    expect(note.done === true ? undefined : note.value.message.content).toBe(
+      "Maia Node restarted, turn resumed",
+    );
+    expect(note.done === true ? "done" : note.value.uuid).not.toBe(held);
+    expect(note.done === true ? "done" : note.value.uuid).toBeUndefined();
+  });
+
   it("carries the files a turn starts with into the stream the query reads", async () => {
     const turns = new ClaudeTurns();
     turns.start({

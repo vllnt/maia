@@ -667,7 +667,10 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       /** Claims nothing when this reads true, read inside the database lock. */
       refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
       adoptedTurnId?: string,
-    ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+    ) => Effect.Effect<
+      ReturnType<typeof claimNextQueuedTurn>,
+      NodeRuntimeError
+    >;
     readonly claimPreparedTurnInterrupt: (
       commandId: string,
     ) => Effect.Effect<TurnInterruptClaim, NodeRuntimeError>;
@@ -1677,7 +1680,7 @@ type SessionTurnLifecycleOperations = Pick<
   | "setTurnSignal"
 >;
 
-const noTurn: Turn | undefined = undefined;
+const noTurn: ReturnType<typeof claimNextQueuedTurn> = undefined;
 
 /** Reads the refusal after taking the lock, so a claim that waited for the lock obeys it. */
 const makeClaimNextTurn =
