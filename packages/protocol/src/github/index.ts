@@ -34,6 +34,7 @@ export {
   prWatchResultSchema,
   prWebUrlSchema,
   pullRequestOfUrl,
+  type PullRequestRequestPayload,
   SESSION_PR_AGGREGATE_TYPE,
 } from "./contract.js";
 export { GITHUB_FEATURE } from "./feature.js";

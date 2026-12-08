@@ -21,6 +21,7 @@ import {
 } from "../stored/index.js";
 import {
   insertRevisionRow,
+  namedActor,
   pageOf,
   type PageRow,
   type PageSnapshot,
@@ -60,7 +61,7 @@ export const priorCommand = (
 ): PersistedCommandResult | undefined =>
   findPersistedCommand(context.database, identity);
 
-/** The Page as a committed command left it, for a new write and a replay alike. */
+/** The Page as a committed command left it, for a new write and a replay alike, its author named as a read names it. */
 export const writtenPage = (
   context: ProjectPageStoreContext,
   persisted: PersistedCommandResult,
@@ -76,7 +77,11 @@ export const writtenPage = (
       "storage_corrupt",
       "The Page a receipt names is missing.",
     );
-  return { entry: revision, page: pageOf(row, revision) };
+  const actor = namedActor(context.database, revision.actor);
+  return {
+    entry: { ...revision, actor },
+    page: { ...pageOf(row, revision), updatedBy: actor },
+  };
 };
 
 export const receiptFields = (

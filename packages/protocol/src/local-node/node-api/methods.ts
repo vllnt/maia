@@ -172,6 +172,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "node.remote.remove.confirm",
   "node.remote.remove.preview",
   "node.shutdown",
+  "node.snapshot.create",
+  "node.snapshot.restore.preview",
   "node.status",
   "node.update.apply.confirm",
   "node.update.apply.preview",

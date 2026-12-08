@@ -526,6 +526,7 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
   readRoutines: input.database.executeRoutineRequest,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   searchSessions: input.database.searchSessions,
+  triggers: input.database,
   ...secretRequests(input),
   sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,

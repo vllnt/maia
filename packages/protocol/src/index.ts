@@ -1168,6 +1168,19 @@ export {
   type MigrationPlanForecast,
 } from "./migration/index.js";
 export {
+  NODE_SNAPSHOT_FORMAT,
+  type NodeSnapshotCreateParameters,
+  nodeSnapshotCreateParametersSchema,
+  type NodeSnapshotCreateResult,
+  nodeSnapshotCreateResultSchema,
+  type NodeSnapshotManifest,
+  nodeSnapshotManifestSchema,
+  type NodeSnapshotRestorePreviewParameters,
+  nodeSnapshotRestorePreviewParametersSchema,
+  type NodeSnapshotRestorePreviewResult,
+  nodeSnapshotRestorePreviewResultSchema,
+} from "./node-snapshot/index.js";
+export {
   type NodeUpdateApplyConfirmParameters,
   nodeUpdateApplyConfirmParametersSchema,
   type NodeUpdateApplyConfirmResult,
@@ -1434,6 +1447,7 @@ export {
   projectLinkTargetSchema,
 } from "./project-links/index.js";
 export {
+  MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH,
   MAX_PROJECT_PAGE_BINDING_ROWS,
   MAX_PROJECT_PAGE_BLOCKS,
   MAX_PROJECT_PAGE_EDITORS,

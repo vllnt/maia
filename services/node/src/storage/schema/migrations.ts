@@ -181,7 +181,6 @@ import {
   migrationOneHundredFortyEightSql,
   migrationOneHundredFortyFiveSql,
   migrationOneHundredFortyFourSql,
-  migrationOneHundredFortyNineSql,
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySixSql,
@@ -1099,12 +1098,6 @@ const migrations: readonly Migration[] = [
     name: "project-links",
     sql: migrationOneHundredFortyEightSql,
     version: 148,
-  },
-  {
-    checksum: migrationChecksum(migrationOneHundredFortyNineSql),
-    name: "ship-claims",
-    sql: migrationOneHundredFortyNineSql,
-    version: 149,
   },
 ];
 

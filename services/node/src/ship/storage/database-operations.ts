@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, type Scope, type Semaphore } from "effect";
@@ -8,7 +9,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type { PreviewProofs } from "../../session/preview-proof/index.js";
 import {
-  commitCommandWithMutation,
+  commitCommand,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
@@ -34,23 +35,32 @@ export type ShipRecord = ShipIdentity &
     | "targetType"
   >;
 
-/** A confirmation's claim on its command: the target it holds and whether an earlier attempt wrote it. */
+/** What a confirmation claims before the code host sees a write: its command, the target it lands on, and the receipt's target. */
+export type ShipClaimRecord = Pick<
+  PersistedCommand,
+  "targetId" | "targetType"
+> & {
+  readonly identity: ShipIdentity;
+  readonly targetJson: string;
+};
+
+/** A confirmation's claim on its command: the target it holds and whether an earlier attempt journaled it. */
 export type ShipClaim = {
   readonly retry: boolean;
   readonly targetJson: string;
 };
 
-/** What a ship and a merge keep in the Node's store: their receipts, and a claim while one runs. */
+/** What a ship and a merge keep in the Node's store: their claims and receipts, both in the command journal. */
 export type ShipStore = {
   /**
    * Claims the command for this confirmation before the code host sees a
-   * write: the first claim stores `targetJson`, a later one reads the stored
-   * target back. Refused while another confirmation of the command runs or
-   * when its claim holds other input; released with the scope.
+   * write: the first claim journals the target, a later one reads it back.
+   * Refused while another confirmation of the command runs here or when its
+   * claim holds other input. The running mark ends with the scope: on
+   * success, failure and interruption alike.
    */
   readonly claim: (
-    identity: ShipIdentity,
-    targetJson: string,
+    claim: ShipClaimRecord,
   ) => Effect.Effect<ShipClaim, NodeRuntimeError, Scope.Scope>;
   /** The target an earlier attempt of the command claimed, or none. */
   readonly findClaim: (
@@ -62,7 +72,6 @@ export type ShipStore = {
   ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
   /** The Node's one set of preview proofs. */
   readonly previewProofs: PreviewProofs;
-  /** Journals the receipt and drops the command's claim in one transaction. */
   readonly record: (
     record: ShipRecord,
   ) => Effect.Effect<PersistedCommandResult, NodeRuntimeError>;
@@ -74,12 +83,10 @@ export type ShipStore = {
 
 export type ShipDatabaseOperations = { readonly ship: ShipStore };
 
+/** Each claim journals under a stream of its own, named by its command. */
+const CLAIM_AGGREGATE = "ship-claim";
+
 const TITLE = "SELECT title FROM sessions WHERE session_id = ?";
-const CLAIM = `SELECT actor_id AS actorId, method, request_digest AS requestDigest,
-  target_json AS targetJson FROM ship_claims WHERE command_id = ?`;
-const INSERT_CLAIM = `INSERT INTO ship_claims(command_id, actor_id, method,
-  request_digest, target_json, claimed_at) VALUES (?, ?, ?, ?, ?, ?)`;
-const DROP_CLAIM = "DELETE FROM ship_claims WHERE command_id = ?";
 
 const titleOf = (row: unknown): string | undefined =>
   typeof row === "object" &&
@@ -90,12 +97,6 @@ const titleOf = (row: unknown): string | undefined =>
     ? row.title
     : undefined;
 
-const otherInput = () =>
-  makeNodeRuntimeError(
-    "storage_conflict",
-    "The command identifier was already used for different input.",
-  );
-
 const running = () =>
   makeNodeRuntimeError(
     "storage_conflict",
@@ -103,42 +104,46 @@ const running = () =>
     true,
   );
 
-/** The target stored for the command; refused when its claim holds other input. */
-const storedClaim = (
-  database: DatabaseSync,
-  identity: ShipIdentity,
-): string | undefined => {
-  const { actorId, commandId, method, requestDigest } = identity;
-  const row = database.prepare(CLAIM).get(commandId);
-  if (row === undefined) return undefined;
-  const same =
-    row.actorId === actorId &&
-    row.method === method &&
-    row.requestDigest === requestDigest;
-  if (!same || typeof row.targetJson !== "string") throw otherInput();
-  return row.targetJson;
-};
+/** A claim's own command ID: a fixed length, so every command ID has one. */
+const claimCommandId = (commandId: string): string =>
+  `claim_${createHash("sha256").update(commandId).digest("hex")}`;
 
-/** Claims the command unless a confirmation of it runs: inserts the first claim, reads back a later one. */
+const claimIdentity = (identity: ShipIdentity): ShipIdentity => ({
+  ...identity,
+  commandId: claimCommandId(identity.commandId),
+});
+
+/**
+ * Journals the claim unless a confirmation of the command runs here. The
+ * receipt table's one row per command ID makes it atomic: a later claim
+ * with the same input reads the first back, one with other input fails.
+ */
 const claimRow = (
   database: DatabaseSync,
   active: Set<string>,
-  claim: {
-    readonly claimedAt: string;
-    readonly identity: ShipIdentity;
-    readonly targetJson: string;
-  },
+  claim: ShipClaimRecord & { readonly claimedAt: string },
 ): ShipClaim => {
-  const { claimedAt, identity, targetJson } = claim;
-  const { actorId, commandId, method, requestDigest } = identity;
+  const { claimedAt, identity, targetId, targetJson, targetType } = claim;
+  const { commandId, method } = identity;
   if (active.has(commandId)) throw running();
-  const stored = storedClaim(database, identity);
-  if (stored === undefined)
-    database
-      .prepare(INSERT_CLAIM)
-      .run(commandId, actorId, method, requestDigest, targetJson, claimedAt);
+  const ownIdentity = claimIdentity(identity);
+  const persisted = commitCommand(
+    database,
+    {
+      ...ownIdentity,
+      aggregateId: ownIdentity.commandId,
+      aggregateType: CLAIM_AGGREGATE,
+      eventPayloadJson: JSON.stringify({ commandId, method }),
+      eventType: "pr.claimed",
+      expectedRevision: 0n,
+      resultJson: targetJson,
+      targetId,
+      targetType,
+    },
+    claimedAt,
+  );
   active.add(commandId);
-  return { retry: stored !== undefined, targetJson: stored ?? targetJson };
+  return { retry: persisted.duplicate, targetJson: persisted.resultJson };
 };
 
 /** A store's `claim`: the row under the store's lock, the running mark until the scope closes. */
@@ -148,34 +153,34 @@ const claimWith =
     semaphore: Semaphore.Semaphore,
     active: Set<string>,
   ): ShipStore["claim"] =>
-  (identity, targetJson) =>
+  (claim) =>
     Effect.acquireRelease(
       wrapStoreWrite(semaphore, Effect.void, (claimedAt) =>
-        claimRow(database, active, { claimedAt, identity, targetJson }),
+        claimRow(database, active, { ...claim, claimedAt }),
       ),
-      () => Effect.sync(() => active.delete(identity.commandId)),
+      () => Effect.sync(() => active.delete(claim.identity.commandId)),
     );
 
-/** Journals the receipt and drops the claim in the same transaction. */
-const recordReceipt = (
-  database: DatabaseSync,
-  record: ShipRecord,
-  recordedAt: string,
-): PersistedCommandResult =>
-  commitCommandWithMutation({
-    database,
-    input: { ...record, aggregateId: record.commandId, expectedRevision: 0n },
-    mutate: () => {
-      database.prepare(DROP_CLAIM).run(record.commandId);
-    },
-    recordedAt,
-  });
+/** A store's `record`: the receipt at revision 0 of the command's own stream. */
+const recordWith =
+  (
+    database: DatabaseSync,
+    semaphore: Semaphore.Semaphore,
+  ): ShipStore["record"] =>
+  (record) =>
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      commitCommand(
+        database,
+        { ...record, aggregateId: record.commandId, expectedRevision: 0n },
+        recordedAt,
+      ),
+    );
 
 /**
- * Ship and merge receipts and claims over the Node's one connection. Each
+ * Ship and merge claims and receipts over the Node's one connection. Each
  * command is a stream of its own, so its receipt commits at revision 0 and
  * a retry finds it. The commands running now live in this Node's memory: a
- * claim row outlives a stop, a running confirmation does not.
+ * claim outlives a stop, a running confirmation does not.
  */
 export const makeShipDatabaseOperations = ({
   database,
@@ -185,22 +190,19 @@ export const makeShipDatabaseOperations = ({
   readonly database: DatabaseSync;
   readonly previewProofs: PreviewProofs;
   readonly semaphore: Semaphore.Semaphore;
-}): ShipDatabaseOperations => {
-  const active = new Set<string>();
-  return {
-    ship: {
-      claim: claimWith(database, semaphore, active),
-      findClaim: (identity) =>
-        wrapStoreRead(() => storedClaim(database, identity)),
-      findReceipt: (identity) =>
-        wrapStoreRead(() => findPersistedCommand(database, identity)),
-      previewProofs,
-      record: (record) =>
-        wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
-          recordReceipt(database, record, recordedAt),
-        ),
-      sessionTitle: (sessionId) =>
-        wrapStoreRead(() => titleOf(database.prepare(TITLE).get(sessionId))),
-    },
-  };
-};
+}): ShipDatabaseOperations => ({
+  ship: {
+    claim: claimWith(database, semaphore, new Set<string>()),
+    findClaim: (identity) =>
+      wrapStoreRead(
+        () =>
+          findPersistedCommand(database, claimIdentity(identity))?.resultJson,
+      ),
+    findReceipt: (identity) =>
+      wrapStoreRead(() => findPersistedCommand(database, identity)),
+    previewProofs,
+    record: recordWith(database, semaphore),
+    sessionTitle: (sessionId) =>
+      wrapStoreRead(() => titleOf(database.prepare(TITLE).get(sessionId))),
+  },
+});

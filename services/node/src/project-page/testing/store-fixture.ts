@@ -1,6 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import type { ProjectPagePatchOp } from "@maiaos/protocol";
+import type {
+  ProjectPageBlockDefinition,
+  ProjectPagePatchOp,
+} from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
 import {
@@ -9,7 +12,10 @@ import {
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 import { sessionPageCaller } from "../caller.js";
-import { makeProjectPageDatabaseOperations } from "../database-operations.js";
+import {
+  makeProjectPageDatabaseOperations,
+  type ProjectPageSessionPrincipal,
+} from "../database-operations.js";
 import { homePageId, insertHomePage } from "../home.js";
 import type {
   ProjectPageCaller,
@@ -61,6 +67,11 @@ export type PageTestStore = {
     request: ProjectPageRequest,
     caller?: ProjectPageCaller,
   ) => Effect.Effect<ProjectPageResult, unknown>;
+  /** One request as a Session's own credential: the Node reads its Agent, parents and routine. */
+  readonly runAsSession: (
+    session: ProjectPageSessionPrincipal,
+    request: ProjectPageRequest,
+  ) => Effect.Effect<ProjectPageResult, unknown>;
 };
 
 /**
@@ -86,6 +97,7 @@ export const makePageTestStore = Effect.gen(function* () {
     database,
     run: (request, caller = OPERATOR) =>
       operations.executeProjectPageRequest(caller, request),
+    runAsSession: operations.executeSessionPageRequest,
   } satisfies PageTestStore;
 });
 
@@ -180,3 +192,71 @@ export const pageEvents = (database: DatabaseSync) =>
       const payload: unknown = JSON.parse(String(row.payload));
       return { kind: String(row.kind), payload };
     });
+
+/** An orchestrator Session of `project_01` whose own credential the Node checks. */
+export const NOTES_SESSION = {
+  actorId: "actor_local_user",
+  projectId: "project_01",
+  role: "orchestrator",
+  sessionId: "session_worktree",
+} as const;
+
+/** A markdown block; `keeper` stays out unless given. */
+export const noteBlock = (
+  id: string,
+  keeper?: string,
+): ProjectPageBlockDefinition => ({
+  body: { text: "Draft." },
+  id,
+  purpose: "What the release says.",
+  type: "markdown",
+  ...(keeper === undefined ? {} : { keeper }),
+});
+
+/** The Page `notes` with `blocks`. */
+export const createNotes = (
+  blocks: readonly ProjectPageBlockDefinition[],
+): ProjectPageRequest => ({
+  method: "project.page.create",
+  parameters: {
+    blocks,
+    commandId: `command_create_${blocks.map(({ id }) => id).join("_")}`,
+    projectId: "project_01",
+    purpose: "The release notes an agent keeps.",
+    slug: "notes",
+    title: "Notes",
+  },
+});
+
+export const createdPageId = (result: ProjectPageResult): string => {
+  if (result.method !== "project.page.create") throw new Error(result.method);
+  return result.receipt.target.id;
+};
+
+/** The Page as show, list and history read it: the shown Page, its listed author and each revision's author. */
+export const readsOf = (store: PageTestStore, pageId: string) =>
+  Effect.gen(function* () {
+    const shown = yield* store.run({
+      method: "project.page.show",
+      parameters: { pageId, projectId: "project_01" },
+    });
+    const listed = yield* store.run({
+      method: "project.page.list",
+      parameters: { projectId: "project_01" },
+    });
+    const history = yield* store.run({
+      method: "project.page.history",
+      parameters: { pageId, projectId: "project_01" },
+    });
+    if (
+      shown.method !== "project.page.show" ||
+      listed.method !== "project.page.list" ||
+      history.method !== "project.page.history"
+    )
+      throw new Error("reads");
+    return {
+      history: history.entries.map(({ actor }) => actor),
+      listed: listed.pages.find(({ id }) => id === pageId)?.updatedBy,
+      shown: shown.page,
+    };
+  });

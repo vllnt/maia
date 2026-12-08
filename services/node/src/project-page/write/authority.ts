@@ -1,5 +1,6 @@
 import {
   type ProjectPageBlock,
+  type ProjectPageBlockDefinition,
   type ProjectPagePatchOp,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
@@ -8,6 +9,7 @@ import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type {
   PageRow,
   PageSnapshot,
+  ProjectPageCaller,
   ProjectPageSession,
   ProjectPageStoreContext,
 } from "../stored/index.js";
@@ -160,9 +162,63 @@ const byId = (snapshot: PageSnapshot) =>
   new Map(snapshot.blocks.map((block) => [block.id, block]));
 
 /**
+ * The keeper of a new block that names none: the writer's own grant, the
+ * Session itself or the person, so the writer can change what it added.
+ */
+export const newBlockKeeper = ({
+  actor,
+  session,
+}: ProjectPageCaller): string =>
+  session === undefined
+    ? `person:${actor.principal.id}`
+    : `session:${session.sessionId}`;
+
+/**
+ * A Session never hands a block to `node`: no Session keeps or edits a block
+ * the Node keeps, so the writer would lock itself out of its own block.
+ */
+const refuseNodeKeeper = (
+  context: ProjectPageStoreContext,
+  blockId: string,
+  keeper: string | undefined,
+): void => {
+  if (context.caller.session !== undefined && keeper === "node")
+    throw denied(
+      `A Session never names node as the keeper of the block ${blockId}: no Session could change it after. Leave keeper out to keep it yourself, or name an Agent or a person.`,
+    );
+};
+
+/** Refuses the blocks of a Session's new Page that name `node` as keeper. */
+export const authorizeNewBlocks = (
+  context: ProjectPageStoreContext,
+  blocks: readonly ProjectPageBlockDefinition[],
+): void => {
+  blocks.forEach(({ id, keeper }) => {
+    refuseNodeKeeper(context, id, keeper);
+  });
+};
+
+/** The block a change names and the keeper it gives that block, if any. */
+const keeperOf = (
+  op: ProjectPagePatchOp,
+): undefined | { readonly blockId: string; readonly keeper?: string } => {
+  if (op.op === "block.add")
+    return {
+      blockId: op.block.id,
+      ...(op.block.keeper === undefined ? {} : { keeper: op.block.keeper }),
+    };
+  if (op.op !== "block.set") return undefined;
+  return {
+    blockId: op.blockId,
+    ...(op.keeper === undefined ? {} : { keeper: op.keeper }),
+  };
+};
+
+/**
  * Refuses a Session's patch that names a change its role or grants do not
- * reach, before the conflict check and before the Node writes anything. A
- * block that is not on the Page fails later, as it does for a person.
+ * reach, or that hands a block to `node`, before the conflict check and
+ * before the Node writes anything. A block that is not on the Page fails
+ * later, as it does for a person.
  */
 export const authorizePatch = (
   context: ProjectPageStoreContext,
@@ -170,6 +226,11 @@ export const authorizePatch = (
   ops: readonly ProjectPagePatchOp[],
 ): void => {
   if (context.caller.session === undefined) return;
+  ops.forEach((op) => {
+    const named = keeperOf(op);
+    if (named !== undefined)
+      refuseNodeKeeper(context, named.blockId, named.keeper);
+  });
   const blocks = byId(page.snapshot);
   ops.forEach((op) => {
     const change = changeOf(blocks, op);

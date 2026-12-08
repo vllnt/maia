@@ -105,6 +105,7 @@ const standings = (
   runtime: "offered",
   secrets: "offered",
   spawn: facts.canCreateChild ? "shown" : "none",
+  triggers: "offered",
 });
 
 /** Each group's standing for one Session; a group its role holds no tool of has none. */

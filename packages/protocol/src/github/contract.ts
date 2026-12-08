@@ -22,6 +22,7 @@ import {
   prWebUrlEffectSchema,
   pullRequestOfUrl as partsOfUrl,
 } from "./effect-schema.js";
+import type { PrMergeRequest } from "./merge/index.js";
 
 /**
  * The repository (`owner/name`) and number a pull request's address on
@@ -138,3 +139,11 @@ export const prWatchResultSchema = makeEffectRuntimeSchema(
   prWatchResultEffectSchema,
 );
 export type PrWatchResult = InferRuntimeSchema<typeof prWatchResultSchema>;
+
+/** Every pull request call the Node takes, either merge step included. */
+export type PullRequestRequestPayload =
+  | PrMergeRequest
+  | { readonly method: "pr.link"; readonly parameters: PrLinkParameters }
+  | { readonly method: "pr.status"; readonly parameters: PrStatusParameters }
+  | { readonly method: "pr.unlink"; readonly parameters: PrUnlinkParameters }
+  | { readonly method: "pr.watch"; readonly parameters: PrWatchParameters };

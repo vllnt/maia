@@ -1,6 +1,5 @@
-import { createHash } from "node:crypto";
-
 import {
+  PR_MERGE_METHODS,
   PULL_REQUEST_TARGET_TYPE,
   pullRequestTargetId,
 } from "@maiaos/protocol";
@@ -11,7 +10,12 @@ import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
-import { mergePull, readPull, readRepository } from "./code-host.js";
+import {
+  type CodeHostPull,
+  mergePull,
+  readPull,
+  readRepository,
+} from "./code-host.js";
 import {
   PR_MERGE_AGGREGATE,
   type ShipInput,
@@ -53,14 +57,30 @@ const noMatch = () =>
     "The merge confirmation no longer matches its preview or has expired.",
   );
 
+const retargeted = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The pull request's base or head branch changed since it was proposed; propose the merge again.",
+  );
+
+/** The branches a merge binds: the base it lands in and the head it takes. */
+type Branches = Pick<CodeHostPull, "base" | "head">;
+
+const branchesJson = ({ base, head }: Branches): string =>
+  canonicalJson({ base, head });
+
+/** What a preview seals and its confirmation repeats, with the branches the Node read. */
 const mergeDigest = (
   actorId: string,
   input: Omit<Confirm, "inputDigest" | "proof" | "validUntil">,
+  { base, head }: Branches,
 ): string =>
   hash(
     canonicalJson({
       actorId,
+      base,
       commandId: input.commandId,
+      head,
       headRevision: input.headRevision,
       mergeMethod: input.mergeMethod,
       method: CONFIRM_METHOD,
@@ -69,7 +89,7 @@ const mergeDigest = (
     }),
   );
 
-/** The open pull request at the head a Session's proposal pinned, when it pinned one, and the methods its repository allows. */
+/** The open pull request at the head and on the branches a Session's proposal pinned, and the methods its repository allows. */
 const readOpen = Effect.fn("Merge.readOpen")(function* (
   services: ShipServices,
   input: Preview,
@@ -82,6 +102,11 @@ const readOpen = Effect.fn("Merge.readOpen")(function* (
   if (pull.state !== "open") return yield* Effect.fail(notOpen());
   if ((input.expectedHeadRevision ?? pull.headRevision) !== pull.headRevision)
     return yield* Effect.fail(headMoved());
+  if (
+    (input.expectedBase ?? pull.base) !== pull.base ||
+    (input.expectedHead ?? pull.head) !== pull.head
+  )
+    return yield* Effect.fail(retargeted());
   const { allowedMethods } = yield* readRepository(
     services.host.rest,
     input.repository,
@@ -121,7 +146,7 @@ export const previewMerge = Effect.fn("Merge.preview")(function* (
     ...sealed,
     ...(yield* sealPreview(
       services.store.previewProofs,
-      mergeDigest(actorId, sealed),
+      mergeDigest(actorId, sealed, pull),
     )),
     allowedMethods,
     base: pull.base,
@@ -133,98 +158,140 @@ export const previewMerge = Effect.fn("Merge.preview")(function* (
   } satisfies ShipResult;
 });
 
+/** The command's identity: the whole confirmation, so a replay with any field edited is other input. */
 const identityOf = (actorId: string, input: Confirm): ShipIdentity => ({
   actorId,
   commandId: input.commandId,
   method: CONFIRM_METHOD,
-  requestDigest: createHash("sha256")
-    .update(
-      JSON.stringify([
-        "maia.pr-merge/command/v1",
-        actorId,
-        input.commandId,
-        input.inputDigest,
-      ]),
-    )
-    .digest("hex"),
+  requestDigest: hash(
+    canonicalJson(["maia.pr-merge/command/v2", actorId, input]),
+  ),
 });
 
 const storedSchema = Schema.fromJsonString(
-  Schema.Struct({ mergeRevision: Schema.String, url: Schema.String }),
+  Schema.Struct({
+    headRevision: Schema.String,
+    mergeMethod: Schema.Literals(PR_MERGE_METHODS),
+    mergeRevision: Schema.String,
+    number: Schema.Int,
+    outcome: Schema.Literals(["merged", "observed"]),
+    repository: Schema.String,
+    url: Schema.String,
+  }),
 );
 type Stored = typeof storedSchema.Type;
 
+/** The answer from the receipt alone, the first or a replay. */
 const resultOf = (
-  input: Confirm,
-  stored: Stored,
+  commandId: string,
   persisted: PersistedCommandResult,
 ): Merged => ({
-  commandId: input.commandId,
+  ...Schema.decodeUnknownSync(storedSchema)(persisted.resultJson),
+  commandId,
   delivery: persisted.duplicate ? "duplicate" : "new",
-  headRevision: input.headRevision,
-  mergeMethod: input.mergeMethod,
-  mergeRevision: stored.mergeRevision,
   method: CONFIRM_METHOD,
-  number: input.number,
-  receipt: commandReceiptFromPersisted(input.commandId, persisted),
-  repository: input.repository,
-  url: stored.url,
+  receipt: commandReceiptFromPersisted(commandId, persisted),
 });
 
 /**
- * The merge commit: the one the code host already made at the confirmed
- * head, which a retry after a lost answer records instead of merging again,
- * or a new merge at that head and no other.
+ * The merge commit: a new merge at the confirmed head and no other, or the
+ * one the code host already holds at that head. An earlier attempt of this
+ * command may have made that one before a dropped connection hid its
+ * answer; on the first
+ * attempt someone else made it, and the receipt says observed.
  */
 const mergeAtHead = Effect.fn("Merge.atHead")(function* (
   services: ShipServices,
   input: Confirm,
+  read: { readonly pull: CodeHostPull; readonly retry: boolean },
 ) {
-  const pull = yield* readPull(
-    services.host.rest,
-    input.repository,
-    input.number,
-  );
+  const { pull, retry } = read;
   if (pull.headRevision !== input.headRevision)
     return yield* Effect.fail(headMoved());
+  const merged = (mergeRevision: string, outcome: Stored["outcome"]) =>
+    ({
+      headRevision: input.headRevision,
+      mergeMethod: input.mergeMethod,
+      mergeRevision,
+      number: input.number,
+      outcome,
+      repository: input.repository,
+      url: pull.url,
+    }) satisfies Stored;
   if (pull.mergeRevision !== undefined)
-    return { mergeRevision: pull.mergeRevision, url: pull.url };
+    return merged(pull.mergeRevision, retry ? "merged" : "observed");
   if (pull.state !== "open") return yield* Effect.fail(notOpen());
   const mergeRevision = yield* mergePull(services.host.rest, input.repository, {
     headRevision: input.headRevision,
     mergeMethod: input.mergeMethod,
     number: input.number,
   });
-  return { mergeRevision, url: pull.url };
+  return merged(mergeRevision, "merged");
 });
 
-/** The receipt and a `pr.merged` event, once the code host merged it. */
+/** The receipt and a `pr.merged` event, once the code host holds the merge. */
 const recordMerge = (
   services: ShipServices,
   identity: ShipIdentity,
-  merged: { readonly input: Confirm; readonly stored: Stored },
-) => {
-  const { input, stored } = merged;
-  return services.store.record({
+  stored: Stored,
+) =>
+  services.store.record({
     ...identity,
     aggregateType: PR_MERGE_AGGREGATE,
     eventPayloadJson: JSON.stringify({
-      headRevision: input.headRevision,
-      mergeMethod: input.mergeMethod,
+      headRevision: stored.headRevision,
+      mergeMethod: stored.mergeMethod,
       mergeRevision: stored.mergeRevision,
-      number: input.number,
-      repository: input.repository,
+      number: stored.number,
+      outcome: stored.outcome,
+      repository: stored.repository,
     }),
     eventType: "pr.merged",
     resultJson: JSON.stringify(stored),
-    targetId: pullRequestTargetId(input.repository, input.number),
+    targetId: pullRequestTargetId(stored.repository, stored.number),
     targetType: PULL_REQUEST_TARGET_TYPE,
   });
-};
+
+/**
+ * Claims the command for this confirmation: the first attempt needs the
+ * sealed preview and its digest over the branches read now; a retry needs
+ * the branches its claim holds.
+ */
+const claimMerge = Effect.fn("Merge.claim")(function* (
+  services: ShipServices,
+  actorId: string,
+  command: { readonly identity: ShipIdentity; readonly input: Confirm },
+) {
+  const { identity, input } = command;
+  const earlier = yield* services.store.findClaim(identity);
+  if (earlier === undefined)
+    yield* requireSealed(services.store.previewProofs, input, noMatch);
+  const pull = yield* readPull(
+    services.host.rest,
+    input.repository,
+    input.number,
+  );
+  if (
+    earlier === undefined &&
+    input.inputDigest !== mergeDigest(actorId, input, pull)
+  )
+    return yield* Effect.fail(noMatch());
+  const claim = yield* services.store.claim({
+    identity,
+    targetId: pullRequestTargetId(input.repository, input.number),
+    targetJson: branchesJson(pull),
+    targetType: PULL_REQUEST_TARGET_TYPE,
+  });
+  if (claim.targetJson !== branchesJson(pull))
+    return yield* Effect.fail(retargeted());
+  return { pull, retry: claim.retry };
+});
 
 /**
  * Merges once a person confirmed the preview this Node minted, within its
- * expiry, at the head it showed, which the code host holds the merge to. A
+ * expiry, at the head and on the branches it showed. The confirmation
+ * claims its command before the code host sees a write, so a second one
+ * waits its turn and a retry finishes against the claimed branches. A
  * command ID already used answers its first receipt.
  */
 export const confirmMerge = Effect.fn("Merge.confirm")(function* (
@@ -234,16 +301,11 @@ export const confirmMerge = Effect.fn("Merge.confirm")(function* (
 ) {
   const identity = identityOf(actorId, input);
   const existing = yield* services.store.findReceipt(identity);
-  if (existing !== undefined)
-    return resultOf(
-      input,
-      Schema.decodeUnknownSync(storedSchema)(existing.resultJson),
-      existing,
-    );
-  yield* requireSealed(services.store.previewProofs, input, noMatch);
-  if (input.inputDigest !== mergeDigest(actorId, input))
-    return yield* Effect.fail(noMatch());
-  const stored = yield* mergeAtHead(services, input);
-  const persisted = yield* recordMerge(services, identity, { input, stored });
-  return resultOf(input, stored, persisted);
-});
+  if (existing !== undefined) return resultOf(input.commandId, existing);
+  const claimed = yield* claimMerge(services, actorId, { identity, input });
+  const stored = yield* mergeAtHead(services, input, claimed);
+  return resultOf(
+    input.commandId,
+    yield* recordMerge(services, identity, stored),
+  );
+}, Effect.scoped);

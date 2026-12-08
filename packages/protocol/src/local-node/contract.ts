@@ -199,16 +199,12 @@ import type {
   ConnectionGithubRevokeResult,
   ConnectionGithubShowParameters,
   ConnectionGithubShowResult,
-  PrLinkParameters,
   PrLinkResult,
-  PrMergeRequest,
   PrMergeResult,
-  PrStatusParameters,
   PrStatusResult,
-  PrUnlinkParameters,
   PrUnlinkResult,
-  PrWatchParameters,
   PrWatchResult,
+  PullRequestRequestPayload,
 } from "../github/index.js";
 import type {
   GoalClearParameters,
@@ -325,6 +321,12 @@ import type {
   MigrationPlanCheckParameters,
   MigrationPlanCheckResult,
 } from "../migration/index.js";
+import type {
+  NodeSnapshotCreateParameters,
+  NodeSnapshotCreateResult,
+  NodeSnapshotRestorePreviewParameters,
+  NodeSnapshotRestorePreviewResult,
+} from "../node-snapshot/index.js";
 import type {
   NodeUpdateApplyConfirmParameters,
   NodeUpdateApplyConfirmResult,
@@ -1093,6 +1095,11 @@ export type LocalNodeRequestPayload =
       RemoteNodeRemovePreviewParameters
     >
   | LocalNodeRequest<"node.shutdown", Readonly<Record<string, never>>>
+  | LocalNodeRequest<"node.snapshot.create", NodeSnapshotCreateParameters>
+  | LocalNodeRequest<
+      "node.snapshot.restore.preview",
+      NodeSnapshotRestorePreviewParameters
+    >
   | LocalNodeRequest<"node.status", { readonly hostHealth?: "pressure" | true }>
   | LocalNodeRequest<
       "node.update.apply.confirm",
@@ -1121,10 +1128,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"port.lease.list", PortLeaseListParameters>
   | LocalNodeRequest<"port.lease.release", PortLeaseReleaseParameters>
   | LocalNodeRequest<"port.lease.renew", PortLeaseRenewParameters>
-  | LocalNodeRequest<"pr.link", PrLinkParameters>
-  | LocalNodeRequest<"pr.status", PrStatusParameters>
-  | LocalNodeRequest<"pr.unlink", PrUnlinkParameters>
-  | LocalNodeRequest<"pr.watch", PrWatchParameters>
   | LocalNodeRequest<"presentation.catalog.show", PresentationCatalogParameters>
   | LocalNodeRequest<
       "presentation.project-list.show",
@@ -1477,8 +1480,8 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"workspace.select", WorkspaceSelectParameters>
   | LocalNodeRequest<"workspace.show", WorkspaceShowParameters>
   | McpServersRequestPayload
-  | PrMergeRequest
   | ProjectLinksRequestPayload
+  | PullRequestRequestPayload
   | SessionGitShipRequest;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
@@ -1656,6 +1659,8 @@ export type LocalNodeSuccessResult =
   | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
+  | NodeSnapshotCreateResult
+  | NodeSnapshotRestorePreviewResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
   | NodeUpdateCheckResult

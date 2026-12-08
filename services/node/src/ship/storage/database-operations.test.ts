@@ -45,4 +45,48 @@ describe("ship and merge receipts in the Node's store", () => {
         expect(yield* ship.sessionTitle("session_missing")).toBeUndefined();
       }),
   );
+
+  it.effect(
+    "claims a command once, refuses it while it runs, reads it back after and refuses other input",
+    () =>
+      Effect.gen(function* () {
+        const { ship } = makeShipDatabaseOperations({
+          database: makeSessionTestDatabase(),
+          previewProofs: makePreviewProofs(),
+          semaphore: yield* Semaphore.make(1),
+        });
+        const claim = {
+          identity: IDENTITY,
+          targetId: "session_01",
+          targetJson: '{"base":"main"}',
+          targetType: "session",
+        };
+        expect(yield* ship.findClaim(IDENTITY)).toBeUndefined();
+        const first = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const held = yield* ship.claim(claim);
+            const busy = yield* Effect.flip(Effect.scoped(ship.claim(claim)));
+            expect(busy.message).toContain("running");
+            return held;
+          }),
+        );
+        expect(first).toEqual({ retry: false, targetJson: '{"base":"main"}' });
+        expect(
+          yield* Effect.scoped(
+            ship.claim({ ...claim, targetJson: '{"base":"release"}' }),
+          ),
+        ).toEqual({ retry: true, targetJson: '{"base":"main"}' });
+        expect(yield* ship.findClaim(IDENTITY)).toBe('{"base":"main"}');
+        const other = yield* Effect.flip(
+          Effect.scoped(
+            ship.claim({
+              ...claim,
+              identity: { ...IDENTITY, requestDigest: "b".repeat(64) },
+            }),
+          ),
+        );
+        expect(other.code).toBe("storage_conflict");
+        expect(yield* ship.findReceipt(IDENTITY)).toBeUndefined();
+      }),
+  );
 });

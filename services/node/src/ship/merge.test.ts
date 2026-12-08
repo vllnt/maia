@@ -272,6 +272,43 @@ describe("confirming a merge", () => {
   );
 
   it.effect(
+    "lets the command run again after a confirmation is interrupted mid-flight or fails",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* withPull();
+        const confirmation = confirmationOf(yield* preview(fixture));
+        const entered = yield* Deferred.make<boolean>();
+        fixture.codeHost.state.holds.push({
+          match: /^PUT /u,
+          until: Deferred.succeed(entered, true).pipe(
+            Effect.andThen(Effect.never),
+          ),
+        });
+        const first = yield* Effect.forkChild(
+          confirmMerge(fixture.services, OPERATOR, confirmation),
+        );
+        yield* Deferred.await(entered);
+        yield* Fiber.interrupt(first);
+        fixture.codeHost.state.refusals.push({
+          match: /^PUT /u,
+          reason: "conflict",
+        });
+        const failed = yield* Effect.flip(
+          confirmMerge(fixture.services, OPERATOR, confirmation),
+        );
+        expect(failed.message).toContain("head moved");
+        yield* TestClock.adjust("1 hour");
+        expect(
+          yield* confirmMerge(fixture.services, OPERATOR, confirmation),
+        ).toMatchObject({ delivery: "new", outcome: "merged" });
+        expect(merges(fixture)).toHaveLength(3);
+        expect(fixture.codeHost.state.pulls.get(7)).toMatchObject({
+          mergeRevision: MERGED,
+        });
+      }),
+  );
+
+  it.effect(
     "refuses a pull request retargeted to another base since the preview, and merges nothing",
     () =>
       Effect.gen(function* () {

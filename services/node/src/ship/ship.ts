@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { MAX_SESSION_DIFF_FILES } from "@maiaos/protocol";
 import { Effect, Option, Schema } from "effect";
 
@@ -48,6 +46,25 @@ type Plan = {
 /** The edits a ship carries, each filled from the Session and the repository when the person left it out. */
 type Edits = Pick<Confirm, "body" | "draft" | "message" | "title">;
 
+/** Where a ship lands: the repository, the branch, the base and the open pull request, absent when the ship opens one. */
+type Target = NonNullable<Preview["expectedTarget"]>;
+
+const targetSchema = Schema.fromJsonString(
+  Schema.Struct({
+    base: Schema.String,
+    branch: Schema.String,
+    pullRequest: Schema.optional(Schema.Int),
+    repository: Schema.String,
+  }),
+);
+
+const targetOf = ({ base, open, repository, snapshot }: Plan): Target => ({
+  base: open?.base ?? base,
+  branch: snapshot.branch,
+  ...(open === undefined ? {} : { pullRequest: open.number }),
+  repository,
+});
+
 const noRepository = () =>
   makeNodeRuntimeError(
     "configuration_invalid",
@@ -79,6 +96,12 @@ const noMatch = () =>
     "The ship confirmation no longer matches its preview or has expired.",
   );
 
+const retargeted = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The ship's target changed since it was proposed: its repository, branch, base or pull request; propose it again.",
+  );
+
 const nothingToShip = () =>
   makeNodeRuntimeError(
     "storage_conflict",
@@ -105,7 +128,7 @@ const readPlan = Effect.fn("Ship.plan")(function* (
   } satisfies Plan;
 });
 
-/** What a preview seals and its confirmation repeats, with what the Node read: the branch, the repository and the open pull request. */
+/** What a preview seals and its confirmation repeats, with the target the Node read. */
 const shipDigest = (
   actorId: string,
   input: Omit<Confirm, "inputDigest" | "proof" | "validUntil">,
@@ -113,16 +136,14 @@ const shipDigest = (
 ): string =>
   hash(
     canonicalJson({
+      ...targetOf(plan),
       actorId,
       body: input.body,
-      branch: plan.snapshot.branch,
       commandId: input.commandId,
       draft: input.draft,
       headRevision: input.headRevision,
       message: input.message,
       method: CONFIRM_METHOD,
-      pullRequest: plan.open?.number,
-      repository: plan.repository,
       sessionId: input.sessionId,
       title: input.title,
       tree: input.tree,
@@ -191,13 +212,36 @@ const previewFacts = ({ base, open, repository, snapshot }: Plan) => ({
   totalFiles: snapshot.files.length,
 });
 
-/** A Session's proposal pins the head and tree it saw; the person confirms that work or nothing. */
-const requireExpected = ({ snapshot }: Plan, input: Preview) =>
-  (input.expectedHeadRevision ?? snapshot.headRevision) ===
-    snapshot.headRevision &&
-  (input.expectedTree ?? snapshot.tree) === snapshot.tree
+/** A Session's proposal pins the head, the tree and the target it saw; the person confirms that or nothing. */
+const requireExpected = (plan: Plan, input: Preview) => {
+  const { snapshot } = plan;
+  if (
+    (input.expectedHeadRevision ?? snapshot.headRevision) !==
+      snapshot.headRevision ||
+    (input.expectedTree ?? snapshot.tree) !== snapshot.tree
+  )
+    return Effect.fail(stale());
+  return input.expectedTarget === undefined ||
+    canonicalJson(input.expectedTarget) === canonicalJson(targetOf(plan))
     ? Effect.void
-    : Effect.fail(stale());
+    : Effect.fail(retargeted());
+};
+
+/**
+ * The plan still lands where the claim does. A pull request open on the
+ * branch when the claim opens one is the one an earlier attempt opened
+ * before a dropped connection hid its answer.
+ */
+const requireTarget = (plan: Plan, claimed: Target, retry: boolean) => {
+  const live = targetOf(plan);
+  const same =
+    live.repository === claimed.repository &&
+    live.branch === claimed.branch &&
+    live.base === claimed.base &&
+    (live.pullRequest === claimed.pullRequest ||
+      (retry && claimed.pullRequest === undefined));
+  return same ? Effect.void : Effect.fail(retargeted());
+};
 
 /** The commit a preview shows when the worktree has changes: its message and the signed-in account as author. */
 const commitOf = (services: ShipServices, { message }: Edits) =>
@@ -238,21 +282,14 @@ export const previewShip = Effect.fn("Ship.preview")(function* (
   } satisfies Previewed;
 });
 
+/** The command's identity: the whole confirmation, so a replay with any field edited is other input. */
 const identityOf = (actorId: string, input: Confirm): ShipIdentity => ({
   actorId,
   commandId: input.commandId,
   method: CONFIRM_METHOD,
-  requestDigest: createHash("sha256")
-    .update(
-      JSON.stringify([
-        "maia.session-ship/command/v1",
-        actorId,
-        input.commandId,
-        input.sessionId,
-        input.inputDigest,
-      ]),
-    )
-    .digest("hex"),
+  requestDigest: hash(
+    canonicalJson(["maia.session-ship/command/v2", actorId, input]),
+  ),
 });
 
 const storedSchema = Schema.fromJsonString(
@@ -270,12 +307,12 @@ const storedSchema = Schema.fromJsonString(
 );
 type Stored = typeof storedSchema.Type;
 
+/** The answer from the receipt alone, the first or a replay. */
 const resultOf = (
   input: Confirm,
-  stored: Stored,
   persisted: PersistedCommandResult,
 ): Shipped => ({
-  ...stored,
+  ...Schema.decodeUnknownSync(storedSchema)(persisted.resultJson),
   commandId: input.commandId,
   delivery: persisted.duplicate ? "duplicate" : "new",
   method: CONFIRM_METHOD,
@@ -371,20 +408,29 @@ const pushIfOwed = (
         ),
       );
 
-/** Opens the pull request, or updates the open one when its title or body differs. */
+/**
+ * Opens the pull request onto the claimed base, or updates the open one when
+ * its title or body differs. One an earlier attempt opened still reads as
+ * created.
+ */
 const publishPull = (
   services: ShipServices,
-  { base, open, repository, snapshot }: Plan,
-  input: Confirm,
+  { open, repository, snapshot }: Plan,
+  ship: { readonly input: Confirm; readonly target: Target },
 ) => {
+  const { input, target } = ship;
+  const action =
+    target.pullRequest === undefined
+      ? ("created" as const)
+      : ("updated" as const);
   if (open === undefined)
     return createPull(services.host.rest, repository, {
-      base,
+      base: target.base,
       body: input.body,
       branch: snapshot.branch,
       draft: input.draft,
       title: input.title,
-    }).pipe(Effect.map((pull) => ({ action: "created" as const, pull })));
+    }).pipe(Effect.map((pull) => ({ action, pull })));
   const same = open.title === input.title && open.body === input.body;
   return (
     same
@@ -394,7 +440,7 @@ const publishPull = (
           number: open.number,
           title: input.title,
         })
-  ).pipe(Effect.map((pull) => ({ action: "updated" as const, pull })));
+  ).pipe(Effect.map((pull) => ({ action, pull })));
 };
 
 /** The receipt and a `pr.shipped` event, once the code host holds the ship. */
@@ -425,12 +471,13 @@ const recordShip = (
 /** Commits, pushes and publishes the pull request; a retry skips each step it finds done. */
 const publish = Effect.fn("Ship.publish")(function* (
   services: ShipServices,
-  input: Confirm,
   plan: Plan,
+  ship: { readonly input: Confirm; readonly target: Target },
 ) {
+  const { input } = ship;
   const { committed, revision } = yield* commitIfOwed(services, input, plan);
   yield* pushIfOwed(services, plan, revision);
-  const { action, pull } = yield* publishPull(services, plan, input);
+  const { action, pull } = yield* publishPull(services, plan, ship);
   return {
     branch: plan.snapshot.branch,
     committed,
@@ -441,12 +488,45 @@ const publish = Effect.fn("Ship.publish")(function* (
 });
 
 /**
+ * Claims the command for this confirmation: the first attempt needs the
+ * sealed preview and its digest over the plan read now; a retry needs the
+ * target its claim holds.
+ */
+const claimShip = Effect.fn("Ship.claim")(function* (
+  services: ShipServices,
+  actorId: string,
+  command: { readonly identity: ShipIdentity; readonly input: Confirm },
+) {
+  const { identity, input } = command;
+  const earlier = yield* services.store.findClaim(identity);
+  if (earlier === undefined)
+    yield* requireSealed(services.store.previewProofs, input, noMatch);
+  const plan = yield* readPlan(services, input.sessionId);
+  if (
+    earlier === undefined &&
+    input.inputDigest !== shipDigest(actorId, input, plan)
+  )
+    return yield* Effect.fail(noMatch());
+  const claim = yield* services.store.claim({
+    identity,
+    targetId: input.sessionId,
+    targetJson: canonicalJson(targetOf(plan)),
+    targetType: "session",
+  });
+  const target = Schema.decodeUnknownSync(targetSchema)(claim.targetJson);
+  yield* requireTarget(plan, target, claim.retry);
+  return { plan, target };
+});
+
+/**
  * Ships once a person confirmed the preview this Node minted, within its
- * expiry, for the same worktree, branch and pull request: commits the
- * previewed tree (compare-and-set on the branch), pushes the branch, opens
- * or updates the pull request, journals the receipt and links the pull
- * request to the Session. A command ID already used answers its first
- * receipt; a retry after a partial attempt finishes the steps still owed.
+ * expiry, for the same worktree and target: commits the previewed tree
+ * (compare-and-set on the branch), pushes the branch, opens or updates the
+ * pull request, journals the receipt and links the pull request to the
+ * Session. The confirmation claims its command before the code host sees a
+ * write, so a second one waits its turn and a retry after a partial attempt
+ * finishes the steps still owed against the claimed target. A command ID
+ * already used answers its first receipt.
  */
 export const confirmShip = Effect.fn("Ship.confirm")(function* (
   services: ShipServices,
@@ -455,18 +535,16 @@ export const confirmShip = Effect.fn("Ship.confirm")(function* (
 ) {
   const identity = identityOf(actorId, input);
   const existing = yield* services.store.findReceipt(identity);
-  if (existing !== undefined) {
-    const stored = Schema.decodeUnknownSync(storedSchema)(existing.resultJson);
-    return yield* linked(services, actorId, resultOf(input, stored, existing));
-  }
-  yield* requireSealed(services.store.previewProofs, input, noMatch);
-  const plan = yield* readPlan(services, input.sessionId);
-  if (input.inputDigest !== shipDigest(actorId, input, plan))
-    return yield* Effect.fail(noMatch());
-  const stored = yield* publish(services, input, plan);
+  if (existing !== undefined)
+    return yield* linked(services, actorId, resultOf(input, existing));
+  const { plan, target } = yield* claimShip(services, actorId, {
+    identity,
+    input,
+  });
+  const stored = yield* publish(services, plan, { input, target });
   const persisted = yield* recordShip(services, identity, {
     sessionId: input.sessionId,
     stored,
   });
-  return yield* linked(services, actorId, resultOf(input, stored, persisted));
-});
+  return yield* linked(services, actorId, resultOf(input, persisted));
+}, Effect.scoped);

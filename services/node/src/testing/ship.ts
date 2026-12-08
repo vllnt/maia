@@ -218,7 +218,9 @@ const answer = (state: FakeCodeHostState, request: GhRestRequest) =>
     state.calls.push(request);
     const key = `${request.method} ${request.path}`;
     const hold = takeMatch(state.holds, key);
-    const answered = refusedOr(state, request, takeMatch(state.refusals, key));
+    const answered = Effect.suspend(() =>
+      refusedOr(state, request, takeMatch(state.refusals, key)),
+    );
     return hold === undefined
       ? answered
       : hold.until.pipe(Effect.andThen(answered));

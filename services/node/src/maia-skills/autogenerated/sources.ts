@@ -235,10 +235,10 @@ Tools below load by group.
 - \`port_lease_renew\`: \`leaseId\`, \`expectedRevision\`.
 - \`port_lease_release\`
 - \`session_message_send\`: \`recipientSessionId\`, \`subject\`, \`body\`.
-- \`session_inbox_check\`: unread messages.
-- \`session_inbox_ack\`: after handling one.
+- \`session_inbox_check\`
+- \`session_inbox_ack\`
 - \`board_task_create\`: \`commandId\`, \`workspaceId\`, \`path\`, \`text\`.
-- \`board_task_list\`: tasks by \`path\`, \`state\` or \`labels\`.
+- \`board_task_list\`
 - \`board_task_show\`
 - \`board_task_claim\`: hold \`taskId\`, or the oldest ready task under
   \`path\`. Keep the \`claimToken\` private; a retry cannot return it.
@@ -252,11 +252,11 @@ Tools below load by group.
 - \`board_thread_show\`
 - \`project_knowledge_search\`: your Project's files.
 - \`project_page_list\`
-- \`project_page_show\`: blocks with revisions.
+- \`project_page_show\`
 - \`project_page_history\`
 - \`project_page_patch\`: blocks you keep or edit.
 - \`project_page_restore\`
-- \`routine_list\`: your Project's routines.
+- \`routine_list\`
 - \`routine_show\`
 - \`routine_runs\`
 - \`secret_request\`: ask your user for a secret: \`name\`, \`commandId\`.
@@ -267,6 +267,10 @@ Tools below load by group.
 - \`pr_link\`: link your pull request by \`url\`.
 - \`pr_status\`: your pull requests' state.
 - \`pr_unlink\`: \`linkId\`, \`expectedRevision\` from \`pr_status\`.
+- \`trigger_create\`: wake on a Session's turn or question, or a time.
+- \`trigger_list\`
+- \`trigger_show\`
+- \`trigger_cancel\`
 - \`session_fork_preview\`: a fork for your user to confirm.
 - \`session_switch_preview\`
 - \`session_git_ship_preview\`
@@ -339,8 +343,8 @@ and continue without Maia. Never widen the sandbox.
       "sha256:e4590c27967040b830da599fe8b64dc404e0c93fe8f511dd0dfee78f5530919f",
       "sha256:3abdb444bfdd4a6b20acb0ec3c127533851a34af54a992968ec7166232bf17c7",
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
-      "sha256:d54d791329f6ccfee198e7ac3683c63bec418fe5fdc125f5fc764be17f3d46f2",
-      "sha256:7223799cd09eb47ec360ca6d43570fddf47a23904b34c87a460bbc29fb5357c0",
+      "sha256:66a0bec5c4e79cf05922a6e8331b75ff37047228ff79f0b909af72509a4762a5",
+      "sha256:e36572fda774e30965c8a501de13f8738e746c5154e088e9b2fe965dea260bbe",
     ],
   },
 } satisfies Record<

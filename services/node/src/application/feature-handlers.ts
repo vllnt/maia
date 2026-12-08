@@ -67,6 +67,7 @@ import {
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import { executeMcpServersRequest } from "../mcp-servers/index.js";
 import { executeMigrationRequest } from "../migration/index.js";
+import { executeNodeSnapshotRequest } from "../node-snapshot/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -1203,6 +1204,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
     ),
   monitor: (services) => services.monitor.createBootstrap,
+  nodeSnapshot: (services, request, context) =>
+    executeNodeSnapshotRequest(services, request, context.invocationCredential),
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>
     executeNodeUpdateRequest(services, request, context.invocationCredential),
