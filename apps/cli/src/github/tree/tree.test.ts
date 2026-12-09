@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { treeNodes } from "../../command-tree/index.js";
 
-/** Verbs that would write to a pull request, which Maia reads and never changes. */
+/** Verbs that would write to a pull request, which Maia reads and never changes; a rerun reruns its checks alone. */
 const WRITE_VERBS = new Set(["close", "comment", "merge", "open", "push"]);
 
 void test("offers no command that opens, pushes, merges or comments on a pull request", () => {
@@ -25,6 +25,14 @@ void test("offers no command that opens, pushes, merges or comments on a pull re
       .flatMap(({ operations }) => operations)
       .filter((operation) => operation.startsWith("pr."))
       .toSorted(),
-    ["pr.link", "pr.status", "pr.unlink", "pr.watch"],
+    [
+      "pr.checks.log.read",
+      "pr.checks.rerun.confirm",
+      "pr.checks.rerun.preview",
+      "pr.link",
+      "pr.status",
+      "pr.unlink",
+      "pr.watch",
+    ],
   );
 });

@@ -5,6 +5,7 @@ import {
   Data,
   Duration,
   Effect,
+  Fiber,
   Layer,
   Option,
   type PlatformError,
@@ -13,13 +14,23 @@ import {
   Stream,
 } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
-import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
+import {
+  type ChildProcessHandle,
+  ChildProcessSpawner,
+} from "effect/process/ChildProcessSpawner";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { HostAuthoritySetting } from "../../session/host-authority/index.js";
+import {
+  type CodeHostChecks,
+  jobPath,
+  type LogTail,
+  logTailOf,
+  readHeadChecksWith,
+} from "../checks/index.js";
 import {
   type GithubClient,
   GithubReadFailure,
@@ -57,6 +68,12 @@ export type GhVariables = Readonly<Record<string, number | string>>;
 
 /** Reads pull requests through the host's own signed-in `gh` CLI (D-461). */
 export type GithubHostReader = GithubClient & {
+  /**
+   * A pull request's check runs, an Actions job's log and a rerun of one
+   * job through `gh`: the Node's one write through it, a POST to a job's
+   * rerun path and to no other.
+   */
+  readonly checks: CodeHostChecks;
   /**
    * One GraphQL query through `gh api graphql`, bounded like every read: the
    * response body, or why `gh` refused it.
@@ -124,6 +141,7 @@ const API_ARGUMENTS = [
   "Accept: application/vnd.github+json",
   "-H",
   "X-GitHub-Api-Version: 2022-11-28",
+  "--",
 ] as const;
 const STATUS_ARGUMENTS = ["auth", "status", "--hostname", "github.com"];
 
@@ -302,6 +320,97 @@ const bodyOf = ([stdout, stderr, exitCode]: ApiOutput) =>
           Option.getOrElse(stderr, () => ""),
         ),
       );
+
+/** The one path the Node POSTs to through `gh`: a job's rerun in a repository. */
+const RERUN_PATH =
+  /^\/repos\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}\/)[A-Za-z0-9._-]{1,100}\/actions\/jobs\/[1-9]\d{0,15}\/rerun$/u;
+
+/**
+ * `gh api --method POST` to a job's rerun path and nowhere else: any other
+ * path fails before `gh` runs. It sends no fields and reads no file.
+ */
+export const rerunArguments = (path: string): readonly string[] | undefined =>
+  RERUN_PATH.test(path)
+    ? [...API_ARGUMENTS.map((part) => (part === "GET" ? "POST" : part)), path]
+    : undefined;
+
+const rerunText = (
+  runner: Runner,
+  path: string,
+): Effect.Effect<string, GithubReadFailure> => {
+  const arguments_ = rerunArguments(path);
+  if (arguments_ === undefined) return Effect.fail(unavailable());
+  return withinDeadline(
+    runner,
+    runner.spawner
+      .spawn(ghCommand(runner.environment, arguments_, "pipe"))
+      .pipe(
+        Effect.flatMap((handle) =>
+          Effect.all(
+            [
+              collect(handle.stdout, MAX_RESPONSE_BYTES),
+              collect(handle.stderr, MAX_ERROR_BYTES),
+              Effect.map(handle.exitCode, Number),
+            ],
+            { concurrency: "unbounded" },
+          ),
+        ),
+        Effect.scoped,
+        Effect.mapError(unavailable),
+      ),
+    unavailable,
+  ).pipe(Effect.flatMap(bodyOf));
+};
+
+/**
+ * The kept end of `gh`'s output, its standard error read alongside so a full
+ * error pipe never stalls the log; a truncated log ends the run before `gh`
+ * exits.
+ */
+const logRunOf = (handle: ChildProcessHandle) =>
+  Effect.gen(function* () {
+    const stderr = yield* Effect.forkScoped(
+      collect(handle.stderr, MAX_ERROR_BYTES),
+    );
+    const tail = yield* logTailOf(handle.stdout);
+    if (tail.truncated) return { tail };
+    const [error, exitCode] = yield* Effect.all(
+      [Fiber.join(stderr), Effect.map(handle.exitCode, Number)],
+      { concurrency: "unbounded" },
+    );
+    return { exitCode, stderr: error, tail };
+  });
+
+const logOutcome = (run: Effect.Success<ReturnType<typeof logRunOf>>) =>
+  run.exitCode === undefined || run.exitCode === 0
+    ? Effect.succeed(run.tail)
+    : Effect.fail(
+        failureOfGhExit(
+          run.exitCode,
+          Option.getOrElse(run.stderr, () => ""),
+        ),
+      );
+
+/**
+ * A job's log through `gh`, which follows the code host's redirect itself.
+ * Standard output streams into the kept end; at 8 MiB the run's scope closes,
+ * which ends `gh`, so a long log costs no more than its bound.
+ */
+const logText = (
+  runner: Runner,
+  path: string,
+): Effect.Effect<LogTail, GithubReadFailure> =>
+  withinDeadline(
+    runner,
+    runner.spawner
+      .spawn(ghCommand(runner.environment, [...API_ARGUMENTS, path], "pipe"))
+      .pipe(
+        Effect.flatMap(logRunOf),
+        Effect.scoped,
+        Effect.mapError(unavailable),
+      ),
+    unavailable,
+  ).pipe(Effect.flatMap(logOutcome));
 
 /** `gh api <path>`: the body when it succeeds within the bounds, else why not. */
 const apiText = (
@@ -582,6 +691,43 @@ const makeRateGate = Effect.gen(function* () {
  * command bounded in bytes and time, and refuses while host authority is
  * off. The Node never asks `gh` for its token.
  */
+/** One `gh` run behind the reader's shared rate gate. */
+type Gated = <TValue>(
+  run: Effect.Effect<TValue, GithubReadFailure>,
+) => Effect.Effect<TValue, GithubReadFailure>;
+
+/** Reads behind the gate: a refused rate starts its rest, and a resting gate refuses as rate limited. */
+const gatedReads =
+  (gated: Effect.Success<typeof makeRateGate>): Gated =>
+  (run) =>
+    gated(
+      run,
+      () => new GithubReadFailure({ reason: "rate_limited" }),
+      ({ reason }) => reason === "rate_limited",
+    );
+
+/** A pull request's checks through `gh`: its head's runs, a job's log and a job's rerun. */
+const hostChecks = (runner: Runner, gatedWith: Gated): CodeHostChecks => ({
+  headChecks: (target) =>
+    readHeadChecksWith((path) => gatedWith(apiText(runner, path)), target),
+  readLog: (repository, jobId) =>
+    gatedWith(logText(runner, jobPath(repository, jobId, "logs"))),
+  rerun: (repository, jobId) =>
+    gatedWith(rerunText(runner, jobPath(repository, jobId, "rerun"))).pipe(
+      Effect.asVoid,
+    ),
+});
+
+const refusedRead = () =>
+  Effect.fail(new GithubReadFailure({ reason: "unauthorized" }));
+
+/** Host authority is off: `gh` runs for no pull request's checks. */
+const REFUSED_CHECKS: CodeHostChecks = {
+  headChecks: refusedRead,
+  readLog: refusedRead,
+  rerun: refusedRead,
+};
+
 export const makeGithubHostClient = Effect.fn("Github.makeHostClient")(
   function* (input: GithubHostInput) {
     const runner: Runner = {
@@ -591,13 +737,11 @@ export const makeGithubHostClient = Effect.fn("Github.makeHostClient")(
     };
     const enabled = input.hostAuthority === "enabled";
     const gated = yield* makeRateGate;
-    const gatedApi = (path: string) =>
-      gated(
-        apiText(runner, path),
-        () => new GithubReadFailure({ reason: "rate_limited" }),
-        ({ reason }) => reason === "rate_limited",
-      );
+    const gatedWith = gatedReads(gated);
+    const gatedApi = (path: string) => gatedWith(apiText(runner, path));
+    const checks = enabled ? hostChecks(runner, gatedWith) : REFUSED_CHECKS;
     return GithubHostClient.of({
+      checks,
       graphql: (query, variables) =>
         enabled
           ? gated(

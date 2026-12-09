@@ -5,6 +5,12 @@ import {
   connectionGithubRevokeParametersSchema,
   type ConnectionGithubShowParameters,
   connectionGithubShowParametersSchema,
+  type PrChecksLogReadParameters,
+  prChecksLogReadParametersSchema,
+  type PrChecksRerunConfirmParameters,
+  prChecksRerunConfirmParametersSchema,
+  type PrChecksRerunPreviewParameters,
+  prChecksRerunPreviewParametersSchema,
   type PrLinkParameters,
   prLinkParametersSchema,
   type PrStatusParameters,
@@ -88,6 +94,33 @@ const linkChangeClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** A linked pull request's failed checks: read their logs, and rerun them after a preview. */
+const checksClient = (node: CliNodeOperations) => ({
+  confirmPullRequestChecksRerun: (input: PrChecksRerunConfirmParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      prChecksRerunConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmPullRequestChecksRerun(parameters, options),
+      { commandId: input.commandId },
+    ),
+  previewPullRequestChecksRerun: (input: PrChecksRerunPreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      prChecksRerunPreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewPullRequestChecksRerun(parameters, options),
+      { commandId: input.commandId },
+    ),
+  readPullRequestCheckLogs: (input: PrChecksLogReadParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      prChecksLogReadParametersSchema,
+      (client, parameters, options) =>
+        client.readPullRequestCheckLogs(parameters, options),
+    ),
+});
+
 /**
  * GitHub through the public SDK: a Connection the operator creates, shows and
  * revokes, and a Session's pull request linked, read, watched and unlinked. A change
@@ -97,6 +130,7 @@ export const makeGithubCliClient = (node: CliNodeOperations) => ({
   ...connectionClient(node),
   ...pullRequestClient(node),
   ...linkChangeClient(node),
+  ...checksClient(node),
 });
 
 export type GithubCliDependencies = ReturnType<typeof makeGithubCliClient>;

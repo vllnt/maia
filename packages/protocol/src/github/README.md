@@ -3,7 +3,8 @@
 Source candidate for the pull requests a Session watches (`P1-33 PR1`) and
 the optional GitHub App Connections that can read them. By default the Node
 reads through the host's own signed-in `gh` CLI under host authority, with
-no GitHub App (D-461). Maia reads GitHub; it never writes to it. The harness
+no GitHub App (D-461). Maia reads GitHub; its one write reruns a pull
+request's failed Actions jobs, which a person confirms. The harness
 and the Node's existing git login commit, push and open pull requests.
 
 ## Operations
@@ -17,12 +18,52 @@ and the Node's existing git login commit, push and open pull requests.
 | `pr.status`                | read     | CLI, web, Session tool `pulls` | no      |
 | `pr.unlink`                | mutation | CLI, web, Session tool `pulls` | yes     |
 | `pr.watch`                 | mutation | CLI, web                       | yes     |
+| `pr.checks.log.read`       | read     | CLI, Session tool `pulls`      | no      |
+| `pr.checks.rerun.preview`  | read     | CLI, Session tool `pulls`      | no      |
+| `pr.checks.rerun.confirm`  | mutation | CLI, a person only             | yes     |
 
-No operation opens, pushes, merges or comments. An authenticated operator
+No operation opens, pushes, merges or comments; the one write reruns
+checks. An authenticated operator
 without an Invocation attachment may call every operation. A Session may call
-`pr.link`, `pr.status` and `pr.unlink` for its own links alone, through its
-Maia tools (`pulls` group); the Node refuses any other Session's with
-`role_denied`. Watching stays a person's grant, since it queues turns.
+`pr.link`, `pr.status`, `pr.unlink`, `pr.checks.log.read` and
+`pr.checks.rerun.preview` for its own links alone, through its Maia tools
+(`pulls` group); the Node refuses any other Session's with `role_denied`.
+Watching and confirming a rerun stay a person's grant.
+
+## Check logs and reruns
+
+- `pr.checks.log.read` returns the end of the head commit's failed check
+  runs' logs (5 at most), or of one run by `checkRunId`: an Actions job's
+  log, or the run's own output when no Actions job ran it (`source`). Each
+  `untrustedLogTail` holds 16 KiB at most and 64 KiB across the answer; the
+  Node reads 8 MiB of a log at most, strips control characters, masks
+  credential shapes as `***` and stores none of it: a Session's history
+  keeps a marker in place of the tool's output. An App link follows the
+  log's redirect by hand, 3 hops at most, to GitHub's Actions log hosts
+  over https alone. It is operator-only: a
+  log is the code host's text beyond the Node's own records, so a paired
+  reader credential, a bot's included, gets `role_denied`. A pull request
+  takes 10 reads an hour and an actor 30, counted by repository and number,
+  so a new link does not reset them; the next read is `saturated`.
+- `pr.checks.rerun.preview` lists the head's failed runs, each `supported`
+  when Actions reruns it, and returns an `inputDigest` and a `proof` valid
+  until `validUntil` (2 minutes). The proof is an HMAC under a key the Node
+  keeps in memory, so a restart voids it. It binds the actor, the link, the
+  command ID, the head commit and the failed runs, so it confirms only under
+  the command ID that previewed it. A Session's preview carries no proof:
+  a person confirms. `scope` is `job-and-dependents`: Actions reruns each
+  job with the jobs that depend on it, and the digest binds that scope.
+- `pr.checks.rerun.confirm` takes the preview's digest and proof, reads the
+  head again and refuses with `storage_conflict` when the head moved or the
+  failed runs changed. The Node confirms one rerun at a time. It claims the
+  rerun first, in one transaction: a slot of the head commit's 3, counted
+  by repository, number and head commit, and the command's jobs. Then it
+  asks the code host to rerun each supported job, journals a receipt
+  (target `pr-check-rerun`, one per actor and command) and emits
+  `pr.checks.rerun`. A retried command ID returns its first receipt
+  without a second rerun; one whose claim has no receipt is
+  `storage_conflict` and never asks the code host again. A refused rerun
+  keeps its slot.
 
 ## Connection
 

@@ -385,6 +385,24 @@ void test("--yes applies the plan, and a second run finds every step done", asyn
   assert.match(human.out.join(""), /Already set up\.\n$/u);
 });
 
+void test("a plan with nothing to confirm names no confirmation, and a piped one sends none", async () => {
+  const text = fixture({ [PREVIEW]: allDone });
+  assert.equal(
+    await text.run(["setup", "--config", codexOnly, "--dry-run", ...id]),
+    0,
+  );
+  assert.match(text.out.join(""), /Nothing to confirm\.\n$/u);
+  assert.doesNotMatch(text.out.join(""), /Confirm with/u);
+  const { text: preview } = await dryRun(codexOnly, allDone);
+  const piped = fixture({ [CONFIRM]: confirmed }, { stdin: preview });
+  assert.equal(
+    await piped.run(["setup", "--config", codexOnly, "--confirm-stdin"]),
+    66,
+  );
+  assert.deepEqual(piped.methods(), []);
+  assert.match(piped.errors.join(""), /nothing to confirm/u);
+});
+
 void test("a setup from a file never asks without a person", async () => {
   const flags =
     /No person can confirm here: preview with '--dry-run', then pipe that preview to '--confirm-stdin', or confirm at once with '--yes'/u;

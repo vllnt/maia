@@ -68,6 +68,7 @@ import {
   makeExecutionWorktreeGitAdapter,
   withExecutionCommandSourceCandidateTestAuthority,
 } from "../execution/index.js";
+import { makePrChecksResource } from "../github/index.js";
 import { makeCodeHostListing } from "../github/listing/index.js";
 import {
   authorizedAcpExecutable,
@@ -268,6 +269,7 @@ import {
 } from "./node-api.js";
 import {
   configuredStatus,
+  hostCheckDenials,
   type NodeBuild,
   nodeExecutorHost,
   workerReadDenials,
@@ -1243,9 +1245,7 @@ const executorBase = (input: RuntimeInput, base: LocalPrerequisites) => {
   return {
     approvals: base.storage.database.approvals,
     environment,
-    executorHost: nodeExecutorHost(
-      workerReadDenials(input.paths.runtimeDirectory, environment),
-    ),
+    executorHost: nodeExecutorHost(hostCheckDenials(input.paths, environment)),
     leasedPorts: base.portLeases.leasedPorts,
     maiaVersion: input.options.version ?? "0.0.0",
     manager: base.processResources.manager,
@@ -1505,11 +1505,19 @@ const acquireSkillsList = (input: RuntimeInput, base: LocalPrerequisites) =>
     Effect.provide(NodeCrypto.layer),
   );
 
+/** A linked pull request's checks, read through the gateway's HTTP client. */
+const acquirePrChecks = makePrChecksResource.pipe(
+  Effect.provide(gatewayHttpClientLayer),
+);
+
+/** The release channel's update availability, read through the release HTTP client. */
+const acquireAvailability = makeUpdateAvailability().pipe(
+  Effect.provide(releaseHttpClientLayer),
+);
+
 const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
   Effect.all({
-    availability: makeUpdateAvailability().pipe(
-      Effect.provide(releaseHttpClientLayer),
-    ),
+    availability: acquireAvailability,
     connectionUsage: acquireConnectionUsage({
       database: base.storage.database,
       nodePrivateRoot: input.paths.stateDirectory,
@@ -1522,6 +1530,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     ),
     githubHost: acquireGithubHost(hostToolsOf(input)),
     harnessInstaller: acquireHarnessInstaller(hostToolsOf(input)),
+    prChecks: acquirePrChecks,
     remoteNodes: acquireRemoteNodes(
       base.storage.database.remoteNodes,
       installedReleaseManifest({ version: input.options.version ?? "0.0.0" }),

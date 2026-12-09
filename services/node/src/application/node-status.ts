@@ -48,9 +48,25 @@ export const workerReadDenials = (
 ];
 
 /**
+ * What the host check locates, for admission and status alike: the worker
+ * read denials and the Node's state folder, which the Codex profile denies
+ * too. Codex's Linux sandbox cannot mount a denial inside `/tmp`.
+ */
+export const hostCheckDenials = (
+  paths: {
+    readonly runtimeDirectory: string;
+    readonly stateDirectory?: string;
+  },
+  environment: NodeJS.ProcessEnv,
+): readonly string[] => [
+  ...workerReadDenials(paths.runtimeDirectory, environment),
+  ...(paths.stateDirectory === undefined ? [] : [paths.stateDirectory]),
+];
+
+/**
  * What this Linux host gives the vendor executors' own sandboxes, read on
- * each use from the Node's PATH, the kernel and where the worker read
- * denials lie; nothing on other platforms.
+ * each use from the Node's PATH, the kernel and where the host check's
+ * denials lie (`hostCheckDenials`); nothing on other platforms.
  */
 export const nodeExecutorHost = (
   readDenials: readonly string[],
@@ -150,7 +166,7 @@ export type StatusInput = {
     readonly actor: { getSnapshot: () => { readonly value: StateValue } };
     readonly instanceId: string;
   };
-  /** The environment worker launches inherit; with a `runtimeDirectory`, status reads where the worker read denials lie. */
+  /** The environment worker launches inherit; with a `runtimeDirectory`, status reads where the host check's denials lie. */
   readonly executorEnvironment?: Readonly<NodeJS.ProcessEnv>;
   readonly options?: NodeBuild & {
     readonly headlessApprovals?: "off" | "on";
@@ -165,14 +181,22 @@ export type StatusInput = {
   readonly startedAt: string;
 };
 
-/** The worker read denials status reads, when it knows the Node's runtime folder and environment. */
+/** The denials status locates (`hostCheckDenials`), when it knows the Node's runtime folder and environment. */
 export const statusReadDenials = ({
   executorEnvironment,
   paths,
 }: StatusInput): readonly string[] =>
   paths.runtimeDirectory === undefined || executorEnvironment === undefined
     ? []
-    : workerReadDenials(paths.runtimeDirectory, executorEnvironment);
+    : hostCheckDenials(
+        {
+          runtimeDirectory: paths.runtimeDirectory,
+          ...(paths.stateDirectory === undefined
+            ? {}
+            : { stateDirectory: paths.stateDirectory }),
+        },
+        executorEnvironment,
+      );
 
 /** What `node.status` says of the build: each of its facts the build has. */
 const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({

@@ -16,6 +16,12 @@ export type MaiaClientErrorCode =
 const brand = Symbol.for("@maiaos/sdk/MaiaClientError");
 
 export class MaiaClientError extends Error {
+  /**
+   * Lets an Effect program catch it with `Effect.catchTag("MaiaClientError", …)`.
+   * An error from another copy of the SDK matches `instanceof` (by its brand)
+   * but carries `_tag` from a copy that has it, and no other.
+   */
+  public readonly _tag = "MaiaClientError" as const;
   public readonly code: MaiaClientErrorCode;
   public readonly remoteError?: ProtocolError;
   /** True when the SDK or its bridge built `remoteError`: the Node did not say it. */
@@ -77,6 +83,5 @@ export const invalidRequestError = (
   return new MaiaClientError(
     "invalid_request",
     `${subject} failed runtime validation${bounded === "" ? "" : `: ${bounded}`}.`,
-    { cause },
   );
 };

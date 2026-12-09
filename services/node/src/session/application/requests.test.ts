@@ -715,7 +715,7 @@ it.effect(
       expect(failure).toMatchObject({
         code: "host_read_denial_in_tmp",
         message: expect.stringContaining(
-          "Set XDG_RUNTIME_DIR or runtime.root",
+          "Set XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime.root",
         ) as string,
       });
       expect(coding.code).toBe("host_read_denial_in_tmp");

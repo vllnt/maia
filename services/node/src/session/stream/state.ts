@@ -14,6 +14,7 @@ import {
   boundExtension,
   boundSessionItem,
   boundStreamText,
+  isCheckLogTool,
   splitOpenSequence,
   streamedText,
   streamedTextBound,
@@ -275,7 +276,8 @@ export class SessionStreamState {
 
   itemDelta(input: Parameters<SessionItemSink["itemDelta"]>[0]): void {
     const open = this.#open.get(input.key);
-    if (open === undefined || open.truncated) return;
+    if (open === undefined || open.truncated || isCheckLogTool(open.item))
+      return;
     const split = splitOpenSequence(`${open.carry}${input.text}`);
     open.carry = split.carry;
     const room = streamedTextBound(open.item.kind) - open.textBytes;

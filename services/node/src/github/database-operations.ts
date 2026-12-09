@@ -8,6 +8,15 @@ import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
+import {
+  claimRerun,
+  type PrChecksStore,
+  recordRerun,
+  refuseRerun,
+  replayRerun,
+  rerunClaim,
+  rerunCount,
+} from "./checks/index.js";
 import type {
   GithubRequest,
   GithubResult,
@@ -27,6 +36,7 @@ import {
   listEventKeys,
   listWatchedLinks,
   type RecordedEvent,
+  requireReadableLink,
   signalPrStatus,
   type WatchedLink,
   withinHostCap,
@@ -51,7 +61,7 @@ import {
   settlePrWake,
 } from "./wake/index.js";
 
-export type GithubDatabaseOperations = {
+export type GithubDatabaseOperations = PrChecksStore<WatchedLink> & {
   /** Operator requests; each runs at the Node's single writer lock. */
   readonly executeGithubRequest: (
     actorId: string,
@@ -275,6 +285,33 @@ const watcherOperations = ({
     }),
 });
 
+/** The rerun records: a claim before the code host, then its receipt. */
+const rerunOperations = ({
+  database,
+  semaphore,
+}: Omit<GithubDatabaseInput, "makeId">): Omit<
+  PrChecksStore,
+  "readableLink"
+> => ({
+  claimRerun: (actorId, parameters, { head, jobs }) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      claimRerun(database, { actorId, head, jobs, now, parameters });
+    }),
+  recordRerun: (actorId, parameters, done) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) =>
+      recordRerun(database, { actorId, done, now, parameters }),
+    ),
+  refuseRerun: (actorId, commandId) =>
+    wrapStoreWrite(semaphore, Effect.void, (now) => {
+      refuseRerun(database, { actorId, commandId, now });
+    }),
+  replayRerun: (actorId, parameters) =>
+    wrapStoreRead(() => replayRerun(database, actorId, parameters)),
+  rerunClaim: (actorId, commandId) =>
+    wrapStoreRead(() => rerunClaim(database, actorId, commandId)),
+  rerunCount: (head) => wrapStoreRead(() => rerunCount(database, head)),
+});
+
 /**
  * GitHub storage over the Node's one connection. Operator changes journal a
  * receipt; the watcher's readings and event marks are the Node's own state
@@ -287,6 +324,7 @@ export const makeGithubDatabaseOperations = ({
   semaphore,
 }: GithubDatabaseInput): GithubDatabaseOperations => ({
   ...watcherOperations({ database, semaphore }),
+  ...rerunOperations({ database, semaphore }),
   executeGithubRequest: (actorId, request) =>
     Effect.flatMap(makeId, (suffix) =>
       writeRequest(
@@ -297,6 +335,8 @@ export const makeGithubDatabaseOperations = ({
     ),
   linkedPrSessions: (query) =>
     wrapStoreRead(() => linkedSessionsOf(database, query)),
+  readableLink: (linkId) =>
+    wrapStoreRead(() => requireReadableLink(database, linkId)),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
       replayGithubStoreRequest({ actorId, database }, request),

@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import type * as Stream from "effect/Stream";
 
 import {
+  CliLocalNodeError,
   type CliNodeConnection,
   type CliNodeEffect,
   type CliNodeOperations,
@@ -22,13 +23,22 @@ export type SessionAttachStream = Stream.Stream<
   SecureRandom.SecureRandom
 >;
 
-/** The remote Node's attach stream over its SSH bridge. */
+/** The remote Node's attach stream over its SSH bridge; a paired Node's connection carries none. */
 const attachOverBridge = (
   { attachSession }: CliNodeConnection,
   input: AttachSessionInput,
 ) =>
   attachSession === undefined
-    ? Effect.fail(new Error("This Node connection carries no Session stream."))
+    ? Effect.fail(
+        new CliLocalNodeError({
+          error: {
+            code: "command_not_implemented",
+            message:
+              "Session attach is unavailable over Node pairing: run it on the Node's host, or reach the Node over SSH.",
+            retryable: false,
+          },
+        }),
+      )
     : Effect.map(
         newCliIdentifier("request"),
         (messageId): SessionAttachStream =>

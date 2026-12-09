@@ -4,10 +4,12 @@ import {
   CliArgumentError,
   missingArgument,
   type OptionSpec,
+  type ParsedOptions,
   parseOptionsWith,
   readExpectedRevision,
   requirePositionals,
 } from "../command-line/input/index.js";
+import { TWO_PHASE_FLAGS } from "../command-line/two-phase/index.js";
 import { commandIdentifier } from "../local-node/index.js";
 
 const NONE: OptionSpec = {
@@ -37,6 +39,12 @@ export const GITHUB_OPTIONS = {
       "--number",
       "--repository",
     ]),
+  },
+  logs: { ...NONE, allowed: new Set(["--check-run"]) },
+  rerun: {
+    ...NONE,
+    allowed: new Set(["--command-id"]),
+    allowedFlags: new Set(TWO_PHASE_FLAGS),
   },
   revoke: { ...NONE, allowed: new Set(CHANGE_OPTIONS) },
   show: NONE,
@@ -197,5 +205,29 @@ export const readPrWatch = (tokens: readonly string[]) => {
       linkId: positionals[0] ?? "",
       watching,
     }),
+  );
+};
+
+/** `pr checks log read <link-id> [--check-run <check-run-id>]`: without `--check-run`, the head commit's failed runs. */
+export const readPrChecksLogs = (tokens: readonly string[]) => {
+  const { options, positionals } = parseOptionsWith(
+    tokens,
+    GITHUB_OPTIONS.logs,
+  );
+  requirePositionals(positionals, 1);
+  return {
+    ...(options.has("--check-run")
+      ? { checkRunId: readPositiveInteger(options, "--check-run") }
+      : {}),
+    linkId: positionals[0] ?? "",
+  };
+};
+
+/** `pr checks rerun <link-id>`: what its preview names. */
+export const readPrChecksRerun = ({ options, positionals }: ParsedOptions) => {
+  requirePositionals(positionals, 1);
+  return Effect.map(
+    commandIdentifier(options.get("--command-id")),
+    (commandId) => ({ commandId, linkId: positionals[0] ?? "" }),
   );
 };

@@ -20,9 +20,11 @@ import { connectNodeApi } from "@maiaos/sdk/node";
 import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { Deferred, Effect, Fiber, FileSystem, Metric, Option } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as HttpClient from "effect/http/HttpClient";
 import { describe, expect, vi } from "vitest";
 
 import { type GithubHostReader, githubProvider } from "../github/host/index.js";
+import { GithubReadFailure, makePrChecksResource } from "../github/index.js";
 import { makeCodeHostListing } from "../github/listing/index.js";
 import { goalDeliveryFor } from "../goal/index.js";
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
@@ -1428,6 +1430,26 @@ const repositoriesBody = JSON.stringify({
 });
 
 const githubHost: GithubHostReader = {
+  checks: {
+    headChecks: ({ number }) =>
+      number === 13
+        ? Effect.succeed({
+            headSha: "0123456789abcdef0123456789abcdef01234567",
+            runs: [
+              {
+                conclusion: "failure",
+                fromActions: true,
+                id: 31,
+                name: "build",
+                output: "",
+                status: "completed",
+              },
+            ],
+          })
+        : Effect.fail(new GithubReadFailure({ reason: "not_found" })),
+    readLog: () => Effect.die("This test reads no check log."),
+    rerun: () => Effect.die("This test reruns no check."),
+  },
   graphql: (_query, variables) =>
     Effect.succeed(
       variables.own === undefined
@@ -1455,9 +1477,15 @@ const serveWithGithub = Effect.gen(function* () {
       codeHost: () => Effect.die("A pull request summary reads no checkout."),
     },
   });
+  const prChecks = yield* makePrChecksResource.pipe(
+    Effect.provideService(
+      HttpClient.HttpClient,
+      HttpClient.make(() => Effect.die("A host link reads no App.")),
+    ),
+  );
   return yield* serveFixture(
     sessionPrincipalFixtureWithHeadroom(Effect.void, {
-      github: { codeHostListing, githubHost },
+      github: { codeHostListing, githubHost, prChecks },
     }),
   );
 });
@@ -1524,6 +1552,33 @@ describe("a Session's pull requests", () => {
               commandId: "command_unlink_foreign",
               expectedRevision: "1",
               linkId: first?.linkId,
+            },
+          }),
+        ).toBe(403);
+        const readLogs = (authorization: typeof agent.authorization) =>
+          post(served.origin, [authorization], {
+            method: "pr.checks.log.read",
+            parameters: { linkId: first?.linkId },
+          });
+        expect(yield* readLogs(agent.authorization)).toBe(404);
+        expect(yield* readLogs(other.authorization)).toBe(403);
+        const proposed = yield* connection.client.previewPullRequestChecksRerun(
+          { commandId: "command_rerun_preview", linkId: second?.linkId ?? "" },
+          requestOptions("rerun_preview"),
+        );
+        expect(proposed.runs).toEqual([
+          { checkRunId: 31, name: "build", rerun: "supported" },
+        ]);
+        expect(proposed).not.toHaveProperty("proof");
+        expect(
+          yield* post(served.origin, [agent.authorization], {
+            method: "pr.checks.rerun.confirm",
+            parameters: {
+              commandId: "command_rerun_agent",
+              inputDigest: `sha256:${"0".repeat(64)}`,
+              linkId: first?.linkId,
+              proof: "A".repeat(43),
+              validUntil: "2026-11-20T10:02:00.000Z",
             },
           }),
         ).toBe(403);

@@ -3,6 +3,9 @@ import type {
   ConnectionGithubRevokeResult,
   ConnectionGithubShowResult,
   GithubConnection,
+  PrChecksLogReadResult,
+  PrChecksRerunConfirmResult,
+  PrChecksRerunPreviewResult,
   PrLink,
   PrLinkResult,
   PrStatusResult,
@@ -10,12 +13,15 @@ import type {
   PrWatchResult,
 } from "@maiaos/sdk";
 
-import { formatRows, tab } from "../../command-line/emit/index.js";
+import { block, cell, formatRows, tab } from "../../command-line/emit/index.js";
 
 export type GithubResult =
   | ConnectionGithubCreateResult
   | ConnectionGithubRevokeResult
   | ConnectionGithubShowResult
+  | PrChecksLogReadResult
+  | PrChecksRerunConfirmResult
+  | PrChecksRerunPreviewResult
   | PrLinkResult
   | PrStatusResult
   | PrUnlinkResult
@@ -100,6 +106,55 @@ const statusLine = (status: PrStatus): string => {
 };
 
 /**
+ * Each log under a header line naming its run. The tail is the code host's
+ * text; the Node strips its control characters and masks it, and the CLI
+ * shows each cell on one line and the tail with its own line breaks alone.
+ * It stays data, never an instruction.
+ */
+const logsText = ({ logs }: PrChecksLogReadResult): string =>
+  logs.length === 0
+    ? "No failed checks at the head commit.\n"
+    : logs
+        .map((log) => {
+          const tail = block(log.untrustedLogTail);
+          return `${tab(
+            [
+              `check-run=${String(log.checkRunId)}`,
+              log.name,
+              log.conclusion ?? "-",
+              log.source,
+              log.truncated ? "truncated" : "whole",
+            ].map(cell),
+          )}\n${tail}${tail.endsWith("\n") || tail === "" ? "" : "\n"}`;
+        })
+        .join("\n");
+
+/**
+ * The runs a person reads above the prompt, each code host name one cell,
+ * under the scope the code host reruns: each job with the jobs that depend
+ * on it.
+ */
+const rerunPreviewText = (preview: PrChecksRerunPreviewResult): string =>
+  `${tab([preview.linkId, `head=${preview.headSha}`, `scope=${preview.scope}`, `valid-until=${preview.validUntil}`].map(cell))}\n${formatRows(
+    preview.runs,
+    (run) => tab([String(run.checkRunId), run.name, run.rerun].map(cell)),
+    { empty: "No failed checks.", headers: ["CHECK RUN", "NAME", "RERUN"] },
+  )}`;
+
+const CONNECTION_HEADERS = [
+  "CONNECTION",
+  "STATE",
+  "REVISION",
+  "NAME",
+  "APP",
+  "INSTALLATION",
+];
+
+/** A confirmed rerun: its link, head, the runs the code host took and its receipt. */
+const rerunDoneText = (result: PrChecksRerunConfirmResult): string =>
+  `${tab([result.linkId, `head=${result.headSha}`, `rerun=${result.rerun.join(",")}`, `scope=${result.scope}`, result.receipt.receiptId, result.delivery])}\n`;
+
+/**
  * Human text never carries a key: the Node returns none, and `keyCustody`
  * says what became of the one sent. Every value shown matches a protocol
  * pattern, so none holds a control character.
@@ -113,14 +168,7 @@ export const formatGithubResult = ({ result }: CliGithubResult): string => {
     case "connection.github.show":
       return formatRows(result.connections, connectionLine, {
         empty: "No GitHub Connections.",
-        headers: [
-          "CONNECTION",
-          "STATE",
-          "REVISION",
-          "NAME",
-          "APP",
-          "INSTALLATION",
-        ],
+        headers: CONNECTION_HEADERS,
       });
     case "pr.link":
     case "pr.unlink":
@@ -131,5 +179,11 @@ export const formatGithubResult = ({ result }: CliGithubResult): string => {
         empty: "No pull requests linked.",
         headers: STATUS_HEADERS,
       });
+    case "pr.checks.log.read":
+      return logsText(result);
+    case "pr.checks.rerun.confirm":
+      return rerunDoneText(result);
+    case "pr.checks.rerun.preview":
+      return rerunPreviewText(result);
   }
 };

@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 
 import { LOCAL_NODE_MAX_UNIX_SOCKET_PATH_BYTES } from "@maiaos/protocol";
 import {
+  currentLocalNodeStateRoot,
   type LocalNodeProfileLocation,
   resolveCurrentLocalNodeProfileLocation,
 } from "@maiaos/protocol/node-profile";
@@ -79,20 +80,8 @@ const defaultObservabilityRoot = (): string => {
   return join(stateRoot, "maia", "observability");
 };
 
-const defaultStateRoot = (): string => {
-  if (process.platform === "win32") {
-    return join(currentRuntimeRoot(), "..", "state");
-  }
-  if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "Maia", "state");
-  }
-  const xdgStateDirectory = process.env.XDG_STATE_HOME;
-  const stateRoot =
-    xdgStateDirectory !== undefined && isAbsolute(xdgStateDirectory)
-      ? xdgStateDirectory
-      : join(homedir(), ".local", "state");
-  return join(stateRoot, "maia", "state");
-};
+const defaultStateRoot = (): string =>
+  currentLocalNodeStateRoot(process.env.XDG_STATE_HOME);
 
 const databaseFileName = "maia.sqlite";
 

@@ -1,5 +1,6 @@
 export {
   type CurrentLocalNodeProfileLocationInput,
+  currentLocalNodeStateRoot,
   LOCAL_NODE_MAX_PROFILE_LENGTH,
   type LocalNodeControlEndpointInput,
   type LocalNodeProfileLocation,

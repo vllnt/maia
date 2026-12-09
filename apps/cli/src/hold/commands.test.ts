@@ -137,6 +137,28 @@ const cases = [
     operation: "confirmHoldRelease",
     result: released,
   },
+  {
+    action: [
+      "place",
+      "--project",
+      "project_01",
+      "--reason",
+      hold.reason,
+      "--stop",
+      "--command-id",
+      placeInput.commandId,
+      "--dry-run",
+    ],
+    input: placeInput,
+    operation: "previewHoldPlace",
+    result: {
+      ...placeInput,
+      ...issued,
+      holdId,
+      method: "hold.place.preview",
+      sessions: [],
+    },
+  },
 ] as const;
 
 const capture = (input: unknown) => {
@@ -443,5 +465,41 @@ void test("hold place without a flag or a person previews nothing and names the 
       );
       assert.deepEqual(calls, []);
       assert.match(output.stderr.join(""), /--dry-run.*--confirm-stdin/u);
+    }),
+  ));
+
+void test("hold place from options needs a target, a reason and a confirmation flag, and previews nothing without them", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const calls: unknown[] = [];
+      const output = capture(placeInput);
+      const cli = makeCli(
+        dependencies("previewHoldPlace", (input) =>
+          Effect.sync(() => {
+            calls.push(input);
+            return { ok: true, value: cases[5].result };
+          }),
+        ),
+      );
+      const place = ["--json", "hold", "place", "--project", "project_01"];
+      assert.equal(yield* cli([...place, "--dry-run"], "0.0.0", output.io), 64);
+      assert.equal(
+        yield* cli(
+          ["hold", "place", "--reason", "Leak", "--dry-run"],
+          "0.0.0",
+          output.io,
+        ),
+        64,
+      );
+      assert.equal(
+        yield* cli([...place, "--reason", "Leak"], "0.0.0", output.io),
+        64,
+      );
+      assert.deepEqual(calls, []);
+      assert.match(
+        output.stderr.join(""),
+        /Name '--project' or '--connection', and '--reason'/u,
+      );
+      assert.match(output.stderr.join(""), /'--dry-run'.*'--yes'/u);
     }),
   ));

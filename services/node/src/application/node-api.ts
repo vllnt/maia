@@ -36,6 +36,7 @@ import type {
   ExecutionWorktreeGitAdapter,
 } from "../execution/index.js";
 import type { GithubHostReader } from "../github/host/index.js";
+import type { PrChecksResource } from "../github/index.js";
 import type { CodeHostListing } from "../github/listing/index.js";
 import type { CodexRuntimeProbeService } from "../harness/codex/index.js";
 import type { ExecutorRegistry } from "../harness/conversation/index.js";
@@ -108,6 +109,8 @@ export type NodeApiResources = {
   readonly monitor: AdminMonitorService;
   readonly pi: PiManagedRuntimeService;
   readonly portLeases: PortLeaseService;
+  /** What reads linked pull requests' checks for the Node's life. */
+  readonly prChecks?: PrChecksResource;
   readonly providerPools: ProviderPoolService;
   readonly reach: ReachService;
   readonly remoteNodes: RemoteNodeJobs;
@@ -133,8 +136,13 @@ const vendorTools = (resources: NodeApiResources) => ({
 });
 
 /** The host's `gh` reader and the code host lists over it, where the Node composes them. */
-const githubTools = ({ codeHostListing, githubHost }: NodeApiResources) => ({
+const githubTools = ({
+  codeHostListing,
+  githubHost,
+  prChecks,
+}: NodeApiResources) => ({
   ...(githubHost === undefined ? {} : { githubHost }),
+  ...(prChecks === undefined ? {} : { prChecks }),
   ...(codeHostListing === undefined ? {} : { codeHostListing }),
 });
 

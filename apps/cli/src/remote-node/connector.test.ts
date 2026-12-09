@@ -524,6 +524,28 @@ void test("a coordinator's attach carries the coordinator mark, so the bridge en
   );
 });
 
+void test("session attach over a connection without a Session stream, as a paired Node's is, refuses as unavailable over pairing, not as a stopped Node", async () => {
+  const requests: unknown[] = [];
+  const node = makeCliNodeOperations({
+    connector: scriptedConnector(
+      scriptedConnection(
+        scriptedTransport(() => ({ ok: true, result: {} }), requests),
+      ),
+    ),
+    remote: true,
+  });
+  const opened = await Effect.runPromise(
+    makeAttachClient(node)
+      .attachSession({ sessionId: "session_cli" })
+      .pipe(Effect.provide(NodeCrypto.layer)),
+  );
+  assert.ok(!opened.ok);
+  assert.equal(opened.error.code, "command_not_implemented");
+  assert.equal(opened.error.retryable, false);
+  assert.match(opened.error.message, /unavailable over Node pairing/u);
+  assert.deepEqual(requests, []);
+});
+
 void test("session attach ends at once with the code of a final refusal, never as an unreachable Node after six attempts", async () => {
   const refusals: readonly (readonly [string, number])[] = [
     ["role_denied", 77],

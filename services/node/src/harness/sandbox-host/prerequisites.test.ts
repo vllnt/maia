@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem } from "effect";
+import { ByteSize, Effect, FileSystem, Option } from "effect";
 import { describe, expect } from "vitest";
 
 import { type FakeEntry, fakeFileSystem } from "../testing/fake-file-system.js";
@@ -148,17 +148,40 @@ const filesOf = (
   };
 };
 
+/** What `stat` says lies at a path: a folder, unless the test names it a file. */
+const infoOf = (type: FileSystem.File.Type): FileSystem.File.Info => ({
+  atime: Option.none(),
+  birthtime: Option.none(),
+  blksize: Option.none(),
+  blocks: Option.none(),
+  dev: 1n,
+  gid: Option.none(),
+  ino: Option.none(),
+  mode: 0o755,
+  mtime: Option.none(),
+  nlink: Option.none(),
+  rdev: Option.none(),
+  size: ByteSize.bytes(0),
+  type,
+  uid: Option.none(),
+});
+
 const readDenialsOn = (
   entries: Readonly<Record<string, FakeEntry>>,
   readDenials: readonly string[],
-  forbidden?: string,
+  host: { readonly file?: string; readonly forbidden?: string } = {},
 ) =>
   readExecutorHost({
     path: "",
     readDenials,
-    resolver: { files: filesOf(entries, forbidden), platform: "linux" },
+    resolver: { files: filesOf(entries, host.forbidden), platform: "linux" },
   }).pipe(
-    Effect.provide(FileSystem.layerNoop({})),
+    Effect.provide(
+      FileSystem.layerNoop({
+        stat: (path) =>
+          Effect.succeed(infoOf(path === host.file ? "File" : "Directory")),
+      }),
+    ),
     Effect.map((reading) => reading.readDenials),
   );
 
@@ -180,6 +203,24 @@ describe("worker read denials", () => {
           yield* readDenialsOn(
             { ...HOST, "/home/user/.cache": { link: "/tmp/cache" } },
             [RUNTIME, AUTH],
+          ),
+        ).toBe("inside_tmp");
+        // An existing link into /tmp, apart from a link to a missing target.
+        expect(
+          yield* readDenialsOn(
+            {
+              ...HOST,
+              "/home/user/.cache": { link: "/tmp/cache" },
+              "/tmp/cache": { identity: [1, 10] },
+            },
+            [RUNTIME, AUTH],
+          ),
+        ).toBe("inside_tmp");
+        // Named inside /tmp, it refuses even where its link leads out of it.
+        expect(
+          yield* readDenialsOn(
+            { ...HOST, "/tmp/run": { link: "/home/user/run" } },
+            ["/tmp/run/maia", AUTH],
           ),
         ).toBe("inside_tmp");
         expect(yield* readDenialsOn(HOST, [])).toBeUndefined();
@@ -258,7 +299,9 @@ describe("worker read denials", () => {
       Effect.gen(function* () {
         // A folder on the path the Node may not search.
         expect(
-          yield* readDenialsOn(HOST, [RUNTIME, AUTH], "/home/user/.cache"),
+          yield* readDenialsOn(HOST, [RUNTIME, AUTH], {
+            forbidden: "/home/user/.cache",
+          }),
         ).toBe("unreadable");
         // Links that lead to each other.
         expect(
@@ -286,6 +329,10 @@ describe("worker read denials", () => {
             },
             [RUNTIME],
           ),
+        ).toBe("unreadable");
+        // A file where /tmp should be a folder.
+        expect(
+          yield* readDenialsOn(HOST, [RUNTIME, AUTH], { file: "/tmp" }),
         ).toBe("unreadable");
       }),
   );
@@ -378,7 +425,7 @@ describe("executor host refusal", () => {
       ).toEqual({
         code: "host_read_denial_in_tmp",
         message:
-          "Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. Set XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp, then restart the Node. The owner applies the fix; Maia never changes the host. 'maia status' lists every prerequisite.",
+          "Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder, its state folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. Set XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime.root (and MAIA_HOME, if the auth file is there), to private folders outside /tmp, then restart the Node. The owner applies the fix; Maia never changes the host. 'maia status' lists every prerequisite.",
       });
       expect(
         refusalOf(
@@ -393,7 +440,7 @@ describe("executor host refusal", () => {
     ).toMatchObject({
       code: "host_read_denial_in_tmp",
       message: expect.stringContaining(
-        "cannot tell where the Node's runtime folder or Maia's auth file lies",
+        "cannot tell where the Node's runtime folder, its state folder, Maia's auth file or /tmp lies",
       ) as string,
     });
     // Claude Code's sandbox mounts its own denials, so this never refuses it.

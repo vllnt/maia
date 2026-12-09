@@ -177,11 +177,15 @@ folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
 the corrected setting.
 
 A sandboxed Codex Session is refused the same way, before it launches, with
-`host_read_denial_in_tmp` when the runtime folder or Maia's auth file lies
-inside `/tmp`; `maia status` shows it as `read denials: inside /tmp`. See
-[Codex CLI](../executors/codex-cli.mdx).
+`host_read_denial_in_tmp` when the runtime folder, the state folder or Maia's
+auth file lies inside `/tmp`; `maia status` shows it as `read denials: inside
+/tmp`. See [Codex CLI](../executors/codex-cli.mdx).
 
-`runtime.root` puts all of a profile's files in one folder you can remove:
+`MAIA_HOME` holds `config.toml` and the CLI's own credentials; it moves none
+of the Node's files. `maia doctor` and `maia status` print the runtime folder
+(socket and token) and the state folder (database) of this machine's Node.
+To isolate a Node, set `runtime.root`: it puts all of a
+profile's files in one folder you can remove:
 
 ```toml
 [runtime]

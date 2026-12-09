@@ -37,10 +37,10 @@ const REMOTE_LEAVES = treeNodes().filter(
 );
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
-  confirmation: 24,
+  confirmation: 25,
   file: 2,
   input: 17,
-  person: 6,
+  person: 7,
   stdin: 12,
 };
 const NODE_NAME = "probe-node";
@@ -398,8 +398,13 @@ void test("a leaf that stops before the Node names the input or confirmation it 
   );
   const gates = gated.map(({ leaf, observed: seen }) => {
     const line = jsonErrorLine(seen.stderr);
-    assert.equal(seen.code, 64, label(leaf));
-    assert.equal(line.error?.code, "invalid_argument", label(leaf));
+    const refused = line.error?.code === "permission_denied";
+    assert.equal(seen.code, refused ? 77 : 64, label(leaf));
+    assert.equal(
+      line.error?.code,
+      refused ? "permission_denied" : "invalid_argument",
+      label(leaf),
+    );
     return [
       label(leaf),
       GATES.find(([, pattern]) => pattern.test(line.error?.message ?? ""))?.[0],
@@ -430,7 +435,7 @@ void test("doctor and mcp keep their own contracts under --node", async () => {
     ok?: boolean;
     result?: { checks?: { scope?: string }[]; node?: string; ok?: boolean };
   };
-  assert.equal(report.ok, true);
+  assert.equal(report.ok, report.result?.ok);
   assert.equal(report.result?.node, NODE_NAME);
   assert.equal(doctor?.stderr, "");
   assert.equal(

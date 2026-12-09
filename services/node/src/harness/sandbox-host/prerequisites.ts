@@ -15,6 +15,7 @@ import type { VendorExecutorKind } from "../registry/index.js";
 import {
   locatePath,
   locationWithin,
+  type PathLocation,
   type ResolverPlatform,
 } from "../worker-folders/index.js";
 
@@ -125,15 +126,13 @@ export const readUserNamespaces = (
 const readDenialsOnHost = (
   denials: readonly string[],
   resolver: ResolverPlatform,
+  temporaryRoot: PathLocation | undefined,
 ): NonNullable<ExecutorHost["readDenials"]> => {
-  const temporaryRoot = locatePath("/tmp", resolver);
   const located = denials.map((denial) => ({
     denial,
     location: locatePath(denial, resolver),
   }));
-  // As `temporaryRootLocation` does: `/tmp` must be an existing folder.
-  if (temporaryRoot === undefined || temporaryRoot.tail.length > 0)
-    return "unreadable";
+  if (temporaryRoot === undefined) return "unreadable";
   if (located.some(({ location }) => location === undefined))
     return "unreadable";
   return located.some(
@@ -144,6 +143,26 @@ const readDenialsOnHost = (
   )
     ? "inside_tmp"
     : "outside_tmp";
+};
+
+/**
+ * Where `/tmp` lies, when an existing folder lies there, as
+ * `temporaryRootLocation` requires; undefined otherwise, which fails
+ * closed.
+ */
+const temporaryFolder = (
+  fileSystem: FileSystemService,
+  resolver: ResolverPlatform,
+): Effect.Effect<PathLocation | undefined> => {
+  const location = locatePath("/tmp", resolver);
+  return location === undefined || location.tail.length > 0
+    ? Effect.undefined
+    : fileSystem.stat(location.existing).pipe(
+        Effect.map((info) =>
+          info.type === "Directory" ? location : undefined,
+        ),
+        Effect.catch(() => Effect.undefined),
+      );
 };
 
 /**
@@ -161,8 +180,10 @@ export const readExecutorHost = Effect.fn("ExecutorHost.read")(function* (
     ...(denials.length === 0
       ? {}
       : {
-          readDenials: yield* Effect.sync(() =>
-            readDenialsOnHost(denials, sources.resolver ?? {}),
+          readDenials: readDenialsOnHost(
+            denials,
+            sources.resolver ?? {},
+            yield* temporaryFolder(fileSystem, sources.resolver ?? {}),
           ),
         }),
     socat: yield* onPath(fileSystem, directories, "socat"),
@@ -188,7 +209,7 @@ const missingProgram = (who: string, program: "bwrap" | "socat") =>
   );
 
 const READ_DENIAL_FIX =
-  "Set XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp, then restart the Node.";
+  "Set XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime.root (and MAIA_HOME, if the auth file is there), to private folders outside /tmp, then restart the Node.";
 
 /** Codex confines every command with bubblewrap, at any access, and mounts Maia's read denials. */
 const codexHostRefusal = (host: ExecutorHost): NodeRuntimeError | undefined => {
@@ -202,12 +223,12 @@ const codexHostRefusal = (host: ExecutorHost): NodeRuntimeError | undefined => {
   if (host.readDenials === "unreadable")
     return refusal(
       EXECUTOR_HOST_ERROR_CODES.readDenials,
-      `Codex Sessions on this Linux Node cannot start their sandbox: the Node cannot tell where the Node's runtime folder or Maia's auth file lies, because a link in one of their paths cannot be resolved. ${READ_DENIAL_FIX}`,
+      `Codex Sessions on this Linux Node cannot start their sandbox: the Node cannot tell where the Node's runtime folder, its state folder, Maia's auth file or /tmp lies, because a link or a folder on one of their paths cannot be resolved. ${READ_DENIAL_FIX}`,
     );
   return host.readDenials === "inside_tmp"
     ? refusal(
         EXECUTOR_HOST_ERROR_CODES.readDenials,
-        `Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. ${READ_DENIAL_FIX}`,
+        `Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder, its state folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. ${READ_DENIAL_FIX}`,
       )
     : undefined;
 };

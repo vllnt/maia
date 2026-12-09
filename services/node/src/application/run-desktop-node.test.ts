@@ -26,6 +26,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 vi.setConfig({ testTimeout: 15_000 });
 
+import { executorHostRefusal } from "../harness/sandbox-host/index.js";
 import { maiaSkillOf } from "../maia-skills/index.js";
 import {
   makeNodeRuntimeError,
@@ -39,7 +40,9 @@ import type { DatabaseHealth } from "../storage/database/index.js";
 import {
   checkoutOf,
   createStatus,
+  hostCheckDenials,
   hostNameOf,
+  nodeExecutorHost,
   readDevelopmentCheckout,
   statusReadDenials,
 } from "./node-status.js";
@@ -743,6 +746,53 @@ it("reads the worker read denials only when it knows the runtime folder and the 
     }),
   ).toEqual([]);
 });
+
+it("locates the state folder with the worker read denials, at admission and in status", () => {
+  const environment = { ["MAIA_HOME"]: "/run/maia-test/home" };
+  const paths = {
+    runtimeDirectory: "/run/maia-test/run/abc",
+    stateDirectory: "/tmp/maia-test-state/abc",
+  };
+  expect(hostCheckDenials(paths, environment)).toEqual([
+    "/run/maia-test/run/abc",
+    "/run/maia-test/home/auth.json",
+    "/tmp/maia-test-state/abc",
+  ]);
+  expect(
+    statusReadDenials({
+      context: {
+        actor: { getSnapshot: () => ({ value: "ready" }) },
+        instanceId: "i",
+      },
+      executorEnvironment: environment,
+      paths: { profile: "default", ...paths },
+      startedAt: "2026-12-09T00:00:00.000Z",
+    }),
+  ).toEqual(hostCheckDenials(paths, environment));
+});
+
+it.runIf(process.platform === "linux")(
+  "refuses Codex on a Linux host whose state folder alone lies inside /tmp",
+  async () => {
+    const environment = { ["MAIA_HOME"]: "/run/maia-test/home" };
+    const reading = (stateDirectory: string) =>
+      Effect.runPromise(
+        nodeExecutorHost(
+          hostCheckDenials(
+            { runtimeDirectory: "/run/maia-test/run/abc", stateDirectory },
+            environment,
+          ),
+        ),
+      );
+    const inside = await reading("/tmp/maia-test-state/abc");
+    expect(inside?.readDenials).toBe("inside_tmp");
+    expect(executorHostRefusal(inside, "codex-cli", "read")?.message).toContain(
+      "XDG_STATE_HOME",
+    );
+    const outside = await reading("/run/maia-test/state/abc");
+    expect(outside?.readDenials).toBe("outside_tmp");
+  },
+);
 
 it("reports the event retention block only when the database gives one", async () => {
   const events = { checkpointBlocked: true, excessBytes: 9, oldestAgeMs: 5 };

@@ -470,8 +470,13 @@ void test("approve refuses a script and answers nothing when the person declines
     "approve",
     approvalItemId,
   ]);
-  assert.equal(script.code, 64);
-  assert.match(script.stderr, /Only a person can approve/u);
+  assert.equal(script.code, 77);
+  assert.match(
+    script.stderr,
+    /"permission_denied".*Only a person can approve/u,
+  );
+  assert.doesNotMatch(script.stderr, /"usage"/u);
+  assert.equal(ledger.calls.length, 0, "the refusal reads no Node");
   const declined = await invoke(
     resolver,
     ["--json", "inbox", "approve", approvalItemId],

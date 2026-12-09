@@ -6,12 +6,13 @@ import * as Predicate from "effect/Predicate";
 import {
   type CommandContext,
   type CommandEffect,
+  LOCAL_NODE,
   reportError,
   requireNoArguments,
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
-import { discoveryError } from "../local-node/index.js";
+import { discoveryError, localNodeFoldersText } from "../local-node/index.js";
 
 import { formatHumanStatus, projectStatusResult } from "./output/index.js";
 
@@ -53,12 +54,20 @@ export const runNodeStatus = (
     return context.dependencies.readStatus(true);
   }).pipe(
     Effect.flatMap((node) =>
-      Effect.sync(() => {
-        writeSuccess(projectStatusResult(node), context, () =>
-          formatHumanStatus({ command: "status", node }),
-        );
-        return 0;
-      }),
+      Effect.map(
+        context.json ||
+          (context.node !== undefined && context.node !== LOCAL_NODE)
+          ? Effect.succeed("")
+          : localNodeFoldersText(context.profile),
+        (folders) => {
+          writeSuccess(
+            projectStatusResult(node),
+            context,
+            () => `${formatHumanStatus({ command: "status", node })}${folders}`,
+          );
+          return 0;
+        },
+      ),
     ),
     Effect.catchCause((cause) =>
       Cause.hasInterruptsOnly(cause)

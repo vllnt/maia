@@ -23,12 +23,13 @@ export const SAFETY_TREE: TreeFragment = {
       { run: [hold, "runHoldList"] },
     ],
     [
-      "hold place (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
+      "hold place (--input-stdin (--dry-run | --yes) | --confirm-stdin | [--project <project-id>] [--connection <connection-id>] --reason <text> [--stop] [--command-id <id>] (--dry-run | --yes))",
       1,
       ["hold.place.preview", "hold.place.confirm"],
-      "Place an emergency hold after a preview.",
+      "Hold a Project or account, with a reason, after a preview.",
       {
-        example: "maia --json hold place --input-stdin --dry-run",
+        example:
+          "maia --json hold place --project project_01 --reason 'Credential leak' --dry-run",
         kind: "two-phase",
         run: [hold, "runHoldPlace"],
       },

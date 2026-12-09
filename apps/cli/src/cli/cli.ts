@@ -9,6 +9,7 @@ import {
   CliArgumentError,
   type CliDependencies,
   type CliIo,
+  CliRefusalError,
   type CliServices,
   colorOn,
   type CommandContext,
@@ -28,6 +29,7 @@ import {
   formatNodeHelp,
   formatRootHelp,
   isNodeBacked,
+  type LeafGate,
   type LeafRunner,
   REFERENCE_USAGE,
   type TreeNode,
@@ -287,14 +289,17 @@ type ErrorContext = { readonly io: CliIo; readonly json: boolean };
 
 /**
  * A usage error reports invalid_argument (exit 64) with the nearest
- * command's usage; anything else, internal_error (70).
+ * command's usage; a refusal, its own error without usage; anything else,
+ * internal_error (70).
  */
 const reportFailure = (
   error: unknown,
   context: ErrorContext,
   tokens: readonly string[],
-): number =>
-  error instanceof CliArgumentError
+): number => {
+  if (error instanceof CliRefusalError)
+    return reportError(error.error, context);
+  return error instanceof CliArgumentError
     ? reportError(createArgumentError(error.message), {
         ...context,
         usage: usageHint(tokens),
@@ -307,8 +312,9 @@ const reportFailure = (
         },
         context,
       );
+};
 
-/** Reports a failed invocation; a thrown CliArgumentError is a usage error. */
+/** Reports a failed invocation; a thrown CliArgumentError is a usage error, a CliRefusalError a refusal. */
 const reportFailures = (
   effect: Effect.Effect<number, CliArgumentError>,
   context: ErrorContext,
@@ -316,7 +322,7 @@ const reportFailures = (
 ): Effect.Effect<number> =>
   effect.pipe(
     Effect.catchDefect((defect) =>
-      defect instanceof CliArgumentError
+      defect instanceof CliArgumentError || defect instanceof CliRefusalError
         ? Effect.fail(defect)
         : Effect.die(defect),
     ),
@@ -473,6 +479,23 @@ const runResolved = (
   );
 };
 
+/** Runs the leaf's gate, when it declares one, before the leaf asks any Node. */
+const runGated = (
+  leaf: TreeNode,
+  rest: readonly string[],
+  context: CommandContext,
+): Effect.Effect<number, CliArgumentError> => {
+  const program = runResolved(leaf, rest, context);
+  if (leaf.gate === undefined) return program;
+  const [load, name] = leaf.gate;
+  return Effect.flatMap(Effect.promise(load), (module) => {
+    const gate: unknown = Reflect.get(module, name);
+    return typeof gate === "function"
+      ? Effect.andThen((gate as LeafGate)(rest, context, leaf.path), program)
+      : Effect.die(new Error(`No gate ${name}.`));
+  });
+};
+
 /**
  * Status words take colour on a terminal. A local command reads no
  * environment, so it cannot honour `NO_COLOR` and stays plain.
@@ -514,7 +537,7 @@ const runParsed = (
     const invocation = withColor(input, { environment, leaf, parsed });
     const run = (scope: Scope.Scope) =>
       Effect.suspend(() =>
-        runResolved(leaf, rest, commandContext(invocation, resolved, scope)),
+        runGated(leaf, rest, commandContext(invocation, resolved, scope)),
       );
     return yield* atConfiguredLogLevel(
       isNodeBacked(leaf) ? input.logLevel : undefined,
@@ -1171,8 +1194,11 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: [
+        "confirmPullRequestChecksRerun",
         "createGithubConnection",
         "linkPullRequest",
+        "previewPullRequestChecksRerun",
+        "readPullRequestCheckLogs",
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",

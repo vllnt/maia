@@ -3,7 +3,8 @@ import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { type GithubReadFailure, makeGithubClient } from "./client.js";
+import type { GithubReadFailure } from "./checks/index.js";
+import { makeGithubClient } from "./client.js";
 import { encodeAppKey, loadAppKey } from "./key.js";
 import {
   APP_ID,

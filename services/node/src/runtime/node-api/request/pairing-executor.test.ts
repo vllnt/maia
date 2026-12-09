@@ -420,6 +420,32 @@ describe("pairing credential request executor", () => {
     expect(operatorRun.calls.delegate).toEqual(["project.discover"]);
   });
 
+  it("keeps a pull request's check logs and a rerun from a reader, a bot's included, and lets an operator read the logs", async () => {
+    const logs = envelope({
+      method: "pr.checks.log.read",
+      parameters: { linkId: "prlink_01" },
+    });
+    const rerun = envelope({
+      method: "pr.checks.rerun.confirm",
+      parameters: {
+        commandId: "command_01",
+        inputDigest: `sha256:${"0".repeat(64)}`,
+        linkId: "prlink_01",
+        proof: "A".repeat(43),
+        validUntil: "2027-02-17T10:02:00.000Z",
+      },
+    });
+    const readerRun = fixture(reader);
+    const denied = await Promise.all([logs, rerun].map(readerRun.refused));
+    denied.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([]);
+    const operatorRun = fixture(operator);
+    await operatorRun.run(logs);
+    expect(operatorRun.calls.delegate).toEqual(["pr.checks.log.read"]);
+  });
+
   it.each([
     ["reader", reader],
     ["operator", operator],

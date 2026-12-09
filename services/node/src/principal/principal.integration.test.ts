@@ -538,7 +538,7 @@ const EXPECTED: readonly Cell[] = [
   ["bot confirm", "MCP", "operator bot", "confirmation_required"],
   ["bot confirm", "MCP", "operator bot", "no such tool"],
   ["bot confirm", "MCP", "operator bot", "confirmation_required"],
-  ["bot confirm", "CLI", "shell with no person", "invalid_argument"],
+  ["bot confirm", "CLI", "shell with no person", "permission_denied"],
   ["bot confirm", "CLI", "person's approval after the bot's answer", "pending"],
   ["bot confirm", "CLI", "receipts the attempts wrote", "0"],
   [

@@ -39,7 +39,7 @@ maia inbox deny inbox_0123456789abcdef0123456789abcdef --reason "Not on this mac
 maia inbox answer inbox_0123456789abcdef0123456789abcdef --option option_2
 ```
 
-The command finds the Node that holds the item, shows you the exact request, asks you to confirm an approval at the terminal and answers with the digest of what you read. If the request changed since you read it, the Node refuses the answer. A script, a pipe or an agent's shell cannot answer: only a person at an interactive terminal can.
+The command finds the Node that holds the item, shows you the exact request, asks you to confirm an approval at the terminal and answers with the digest of what you read. If the request changed since you read it, the Node refuses the answer. A script, a pipe or an agent's shell cannot answer: only a person at an interactive terminal can. Without one, `maia inbox`, `maia session approval` and `maia session answer` refuse with `permission_denied` (exit 77) before they send anything to the Node.
 
 Every answer has a command ID. Pass `--command-id` to choose it. Retrying with the same command ID returns the first receipt and does nothing twice. Answering a request that is already answered, with a new command ID, is refused and writes no second receipt. The one receipt lives on the Node that holds the item, and no other Node gets one.
 

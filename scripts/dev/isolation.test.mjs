@@ -453,15 +453,26 @@ void test("keeps a profile's runtime under the TMPDIR it is given, and ignores a
 });
 
 void test("derives the state directories like the Node", () => {
+  const stateRoot = readFileSync(
+    join(
+      repositoryRoot,
+      "packages/protocol/src/local-node/profile-location.ts",
+    ),
+    "utf8",
+  );
+  assert.match(
+    stateRoot,
+    /join\(\s*homedir\(\),\s*"Library",\s*"Application Support",\s*"Maia",\s*"state",?\s*\)/u,
+  );
+  assert.match(stateRoot, /join\(stateRoot, "maia", "state"\)/u);
   const nodePaths = readFileSync(
     join(repositoryRoot, "services/node/src/runtime/profile-paths.ts"),
     "utf8",
   );
   assert.match(
     nodePaths,
-    /join\(homedir\(\), "Library", "Application Support", "Maia", "state"\)/u,
+    /currentLocalNodeStateRoot\(process\.env\.XDG_STATE_HOME\)/u,
   );
-  assert.match(nodePaths, /join\(stateRoot, "maia", "state"\)/u);
   assert.match(nodePaths, /join\(persistent\.state, location\.profileHash\)/u);
 });
 

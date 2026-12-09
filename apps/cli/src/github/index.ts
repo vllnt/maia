@@ -3,6 +3,8 @@ export {
   runGithubConnectionCreate,
   runGithubConnectionRevoke,
   runGithubConnectionShow,
+  runPrChecksLogs,
+  runPrChecksRerun,
   runPrLink,
   runPrStatus,
   runPrUnlink,

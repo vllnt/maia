@@ -114,7 +114,7 @@ const readDenialLines = (
 ): string[] => {
   if (readDenials === undefined) return [];
   const fix =
-    "next step: the owner sets XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp and restarts the Node";
+    "next step: the owner sets XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime.root (and MAIA_HOME, if the auth file is there), to private folders outside /tmp and restarts the Node";
   return {
     ["inside_tmp"]: [
       `read denials: inside /tmp (refuses Codex Sessions); ${fix}`,

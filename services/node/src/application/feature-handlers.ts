@@ -988,6 +988,14 @@ export const githubRequestServicesOf = (
     ? undefined
     : {
         accountsDirectory: connectionAccountsDirectory(services.stateDirectory),
+        ...(services.prChecks === undefined
+          ? {}
+          : {
+              checks: {
+                ...services.prChecks,
+                previewProofs: services.database.previewProofs,
+              },
+            }),
         ...(services.codeHostListing === undefined
           ? {}
           : { codeHost: services.codeHostListing }),
