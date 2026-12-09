@@ -1,6 +1,13 @@
 "use client";
 
-import { createContext, type ReactNode, use, useEffect, useState } from "react";
+import {
+  createContext,
+  type ReactNode,
+  use,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { cn, HoverCard, HoverCardContent, HoverCardTrigger } from "@vllnt/ui";
 import { GitPullRequestDraft } from "lucide-react";
@@ -17,6 +24,7 @@ import {
   type SessionCard,
   sessionCardOf,
 } from "./card";
+import { type Point, usePointAnchor } from "./point-anchor";
 
 import type { SessionRow } from "..";
 
@@ -191,9 +199,12 @@ const LiveCard = ({ session }: { readonly session: SessionRow }) => {
 };
 
 /**
- * Shows a Session's card over the row it wraps: after a short hover, on
- * focus from the keyboard, or on a long press on a touch screen. Every
- * Session list wraps its rows in it, so each shows the same card.
+ * Shows a Session's card by the row it wraps: after a short hover, next to
+ * where the pointer rests; on focus from the keyboard or a long press on a
+ * touch screen, under the row. A right-click or a press on the row closes
+ * it and keeps it closed until the pointer leaves the row, so it never
+ * covers the row's menu. Every Session list wraps its rows in it, so each
+ * shows the same card.
  */
 export const SessionHoverCard = ({
   children,
@@ -203,10 +214,24 @@ export const SessionHoverCard = ({
   readonly session: SessionRow;
 }) => {
   const [open, setOpen] = useState(false);
+  const [point, setPoint] = useState<Point>();
+  // Where the pointer is over the row: read when the card opens, so moving never re-renders the row.
+  const pointer = useRef<Point>(undefined);
+  // The person acted on the row (its menu, a click): the hover gives way until the pointer leaves.
+  const quiet = useRef(false);
+  const at = usePointAnchor(point);
+  const giveWay = () => {
+    quiet.current = true;
+    setOpen(false);
+  };
   return (
     <HoverCard
       closeDelay={150}
-      onOpenChange={setOpen}
+      onOpenChange={(next) => {
+        if (next && quiet.current) return;
+        if (next) setPoint(pointer.current);
+        setOpen(next);
+      }}
       open={open}
       openDelay={500}
     >
@@ -215,9 +240,24 @@ export const SessionHoverCard = ({
           className="[-webkit-touch-callout:none]"
           data-session-card-trigger={session.id}
           onContextMenu={(event) => {
-            if (!isLongPress(event.nativeEvent)) return;
+            if (!isLongPress(event.nativeEvent)) {
+              giveWay();
+              return;
+            }
             event.preventDefault();
+            setPoint(undefined);
             setOpen(true);
+          }}
+          onPointerDown={(event) => {
+            if (event.pointerType !== "touch") giveWay();
+          }}
+          onPointerLeave={() => {
+            pointer.current = undefined;
+            quiet.current = false;
+          }}
+          onPointerMove={(event) => {
+            if (event.pointerType === "touch") return;
+            pointer.current = { x: event.clientX, y: event.clientY };
           }}
         >
           {children}
@@ -228,9 +268,14 @@ export const SessionHoverCard = ({
         aria-label={`About ${session.title}`}
         className="w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-surface)] border-[oklch(var(--shell-frame-border))] bg-[oklch(var(--shell-canvas))] p-3"
         collisionPadding={8}
+        // Below and right of the pointer, clear of it; the placement flips the card above near the bottom.
+        {...(at.anchor === undefined
+          ? {}
+          : { alignOffset: 12, anchor: at.anchor, sideOffset: 12 })}
       >
         <LiveCard session={session} />
       </HoverCardContent>
+      {at.mark}
     </HoverCard>
   );
 };
