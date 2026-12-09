@@ -1,4 +1,8 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
 import test from "node:test";
 
 import type { ConnectionDetectResult, ConnectionListResult } from "@maiaos/sdk";
@@ -105,6 +109,28 @@ void test("doctor passes when the Node runs and a worker has an account and an a
   ]);
 });
 
+void test("doctor tells a person the folder runtime.root holds the Node's files in, and JSON names no path", async () => {
+  const config = join(process.env.MAIA_HOME ?? "", "config.toml");
+  const root = await mkdtemp(join(tmpdir(), "maia-doctor-"));
+  await writeFile(config, `[runtime]\nroot = "${root}"\n`);
+  try {
+    const node = { readStatus: () => Effect.fail(new Error("refused")) };
+    const text = await run(node, ["doctor"]);
+    assert.match(
+      text.stdout,
+      new RegExp(
+        `folders \\(this machine\\): every file of the profile in ${root}/`,
+        "u",
+      ),
+    );
+    const json = await run(node);
+    assert.doesNotMatch(json.stdout, /folders|maia-doctor-/u);
+  } finally {
+    await rm(config, { force: true });
+    await rm(root, { force: true, recursive: true });
+  }
+});
+
 void test("doctor names the next command for each failure, and stops at an unreachable Node", async () => {
   const missing = await run(
     {
@@ -136,6 +162,7 @@ void test("doctor names the next command for each failure, and stops at an unrea
     readStatus: () => Effect.fail(new Error("refused")),
   });
   assert.equal(offline.code, 70);
+  assert.equal((JSON.parse(offline.stdout) as { ok: boolean }).ok, false);
   assert.deepEqual(checksOf(offline.stdout), [
     ["cli", true],
     ["node", false],

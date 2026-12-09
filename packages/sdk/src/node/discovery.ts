@@ -644,6 +644,19 @@ const resolveDiscoveryLocation = Effect.fn(
   });
 });
 
+/**
+ * The folder discovery reads the profile's descriptor and token from, so a
+ * person sees where the CLI looks for its Node; none when the profile or
+ * root is invalid.
+ */
+export const localNodeRuntimeDirectory = (
+  options: NodeApiEffectDiscoveryOptions,
+): Effect.Effect<string | undefined> =>
+  resolveDiscoveryLocation(options).pipe(
+    Effect.map((location): string | undefined => location.runtimeDirectory),
+    Effect.orElseSucceed(() => void 0),
+  );
+
 /** A refusal at the connection limit, correlated or not: the Node never ran the request. */
 const isAdmissionSaturation = (error: MaiaClientError): boolean =>
   error.code === "saturated" ||
@@ -908,12 +921,18 @@ export const connectDiscoveredNodeApi = <TClient>(
     }),
   );
 
-/** The public error of a failed discovery; deadline, unknown outcome and saturation keep their codes. */
+/**
+ * The public error of a failed discovery, naming the step that failed (its
+ * sentence carries no path); deadline, unknown outcome and saturation keep
+ * their codes.
+ */
 export const discoveryFailure = (error: unknown): MaiaClientError =>
   classifiedDiscoveryError(error) ??
   new MaiaClientError(
     "transport_failure",
-    "The Maia Node API could not be discovered.",
+    error instanceof LocalNodeTransportError
+      ? `The Maia Node API could not be discovered: ${error.message}`
+      : "The Maia Node API could not be discovered.",
     { cause: error },
   );
 

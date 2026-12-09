@@ -213,12 +213,12 @@ void test("approve, deny and answer refuse anyone who is not a person at a termi
         ],
         (argv) => output.run(["--json", ...argv]),
       );
-      assert.deepEqual(codes, [64, 64, 64]);
+      assert.deepEqual(codes, [77, 77, 77]);
       assert.deepEqual(yield* Ref.get(output.requests), []);
-      assert.match(
-        (yield* Ref.get(output.stderr)).join(""),
-        /Only a person can approve/u,
-      );
+      const stderr = (yield* Ref.get(output.stderr)).join("");
+      assert.match(stderr, /Only a person can approve/u);
+      assert.match(stderr, /"code":"permission_denied"/u);
+      assert.doesNotMatch(stderr, /"usage"/u);
     }),
   ));
 
@@ -487,7 +487,7 @@ void test("a Session credential answers without a terminal and still cannot appr
           yield* refused.run(["session", "approval", "approve", "approval_01"]),
           yield* refused.run(["session", "approval", "deny", "approval_01"]),
         ],
-        [64, 64],
+        [77, 77],
       );
       assert.deepEqual(yield* Ref.get(refused.requests), []);
     }),
@@ -737,12 +737,18 @@ void test("session answer to a command request takes approve or deny, and a pers
           "approve",
           "--prompt",
           "approval_01",
+          "--json",
         ]),
-        64,
+        77,
       );
-      assert.match(
-        (yield* Ref.get(noPerson.stderr)).join(""),
-        /Only a person can approve/u,
+      const stderr = (yield* Ref.get(noPerson.stderr)).join("");
+      assert.match(stderr, /"code":"permission_denied"/u);
+      assert.match(stderr, /Only a person can approve/u);
+      assert.doesNotMatch(stderr, /"usage"/u);
+      assert.ok(
+        !(yield* Ref.get(noPerson.requests)).some(
+          (payload) => methodOf(payload) === "approval.respond",
+        ),
       );
     }),
   ));

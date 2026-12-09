@@ -145,7 +145,7 @@ export const connectLocalNode: CliNodeConnector = (options) =>
  * A local failure that is already the protocol error the command reports; a
  * failed discovery keeps the SDK's reason beside it.
  */
-class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
+export class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
   readonly error: ProtocolError;
   readonly reason?: NodeDiscoveryFailure["reason"];
 }> {}

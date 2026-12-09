@@ -20,7 +20,10 @@ import {
   readDuration,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeEffect } from "../local-node/index.js";
+import {
+  type CliNodeEffect,
+  discoveryOptionsFor,
+} from "../local-node/index.js";
 
 /** One check that changes nothing; a failed one names the next command to run. */
 export type DoctorCheck = {
@@ -202,6 +205,36 @@ const formatDoctor = (result: CliDoctorResult): string =>
         `  ${check.code}${check.scope === "machine" ? " (this machine)" : ""}: ${check.ok ? "ok" : "failed"}${check.detail === undefined ? "" : ` (${check.detail})`}${check.ok || check.next === undefined ? "" : `; next: ${check.next}`}\n`,
     )
     .join("")}`;
+
+const foldersLine = (folder: string, rooted: boolean): string =>
+  rooted
+    ? `  folders (this machine): every file of the profile in ${folder} (runtime.root)\n`
+    : `  folders (this machine): socket and token in ${folder}; database and logs in the platform state folder\n`;
+
+/**
+ * Where this CLI looks for this machine's Node, for a person: JSON carries
+ * no paths. `MAIA_HOME` moves none of the Node's files; `runtime.root` in
+ * `config.toml` keeps them all in one folder.
+ */
+const readFolders = (context: CommandContext): Effect.Effect<string> =>
+  context.json || (context.node !== undefined && context.node !== LOCAL_NODE)
+    ? Effect.succeed("")
+    : discoveryOptionsFor(context.profile).pipe(
+        Effect.flatMap((options) =>
+          Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+            Effect.flatMap((sdk) => sdk.localNodeRuntimeDirectory(options)),
+            Effect.map((folder) =>
+              folder === undefined
+                ? ""
+                : foldersLine(
+                    folder,
+                    options.runtimeRootOverride !== undefined,
+                  ),
+            ),
+          ),
+        ),
+        Effect.orElseSucceed(() => ""),
+      );
 
 /** The Node's lifecycle, or nothing when it does not answer. */
 const readLifecycle = (
@@ -455,6 +488,11 @@ export const runDoctor = (
       ok,
       version: context.version,
     };
-    writeSuccess(result, context, formatDoctor);
+    const folders = yield* readFolders(context);
+    writeSuccess(
+      result,
+      { ...context, ok },
+      (value) => `${formatDoctor(value)}${folders}`,
+    );
     return ok ? 0 : EXIT_FAILED;
   });

@@ -9,6 +9,7 @@ import {
   CliArgumentError,
   type CliDependencies,
   type CliIo,
+  CliRefusalError,
   type CliServices,
   colorOn,
   type CommandContext,
@@ -287,14 +288,17 @@ type ErrorContext = { readonly io: CliIo; readonly json: boolean };
 
 /**
  * A usage error reports invalid_argument (exit 64) with the nearest
- * command's usage; anything else, internal_error (70).
+ * command's usage; a refusal, its own error without usage; anything else,
+ * internal_error (70).
  */
 const reportFailure = (
   error: unknown,
   context: ErrorContext,
   tokens: readonly string[],
-): number =>
-  error instanceof CliArgumentError
+): number => {
+  if (error instanceof CliRefusalError)
+    return reportError(error.error, context);
+  return error instanceof CliArgumentError
     ? reportError(createArgumentError(error.message), {
         ...context,
         usage: usageHint(tokens),
@@ -307,8 +311,9 @@ const reportFailure = (
         },
         context,
       );
+};
 
-/** Reports a failed invocation; a thrown CliArgumentError is a usage error. */
+/** Reports a failed invocation; a thrown CliArgumentError is a usage error, a CliRefusalError a refusal. */
 const reportFailures = (
   effect: Effect.Effect<number, CliArgumentError>,
   context: ErrorContext,
@@ -316,7 +321,7 @@ const reportFailures = (
 ): Effect.Effect<number> =>
   effect.pipe(
     Effect.catchDefect((defect) =>
-      defect instanceof CliArgumentError
+      defect instanceof CliArgumentError || defect instanceof CliRefusalError
         ? Effect.fail(defect)
         : Effect.die(defect),
     ),

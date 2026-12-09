@@ -182,13 +182,18 @@ const describeArgument = (argument: TreeArgument): string => {
     argument.min === undefined
       ? ""
       : ` ${String(argument.min)}..${String(argument.max)}`;
+  const flag = argument.name.startsWith("-") && argument.value === undefined;
   return [
-    `${argument.type ?? (argument.value === undefined ? "flag" : "text")}${bounds}`,
-    ...(argument.required === undefined ? [] : ["required"]),
+    `${argument.type ?? (flag ? "flag" : "text")}${bounds}`,
+    ...(argument.required === undefined || argument.oneOf !== undefined
+      ? []
+      : ["required"]),
     ...(argument.repeated === undefined ? [] : ["repeatable"]),
     ...(argument.oneOf === undefined
       ? []
-      : [`one of group ${String(argument.oneOf)}`]),
+      : [
+          `one of ${argument.required === undefined ? "" : "required "}group ${String(argument.oneOf)}`,
+        ]),
   ].join(", ");
 };
 

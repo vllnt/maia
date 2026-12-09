@@ -59,7 +59,10 @@ const assertDiscoveryFailure = (request: Promise<unknown>): Promise<void> =>
   assert.rejects(request, (error: unknown) => {
     assert.ok(error instanceof MaiaClientError);
     assert.equal(error.code, "transport_failure");
-    assert.equal(error.message, "The Maia Node API could not be discovered.");
+    assert.match(
+      error.message,
+      /^The Maia Node API could not be discovered: The .+\.$/u,
+    );
     return true;
   });
 
@@ -434,7 +437,7 @@ void test("refuses an origin outside the endpoint schema before any request", as
             assert.equal(error.code, "transport_failure");
             assert.equal(
               error.message,
-              "The Maia Node API could not be discovered.",
+              "The Maia Node API could not be discovered: The requested Maia Node origin is invalid.",
             );
             assert.equal(
               Reflect.get(error.cause as object, "reason"),

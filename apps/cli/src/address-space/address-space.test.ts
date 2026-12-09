@@ -1604,7 +1604,7 @@ void test("an agent caller is still refused on a remote approval, and nothing an
     local: {},
   });
   const output = await run(resolver, approve);
-  assert.equal(output.code, 64);
+  assert.equal(output.code, 77);
   assert.match(
     refusal(output.stderr).error.message,
     /^Only a person can approve/u,

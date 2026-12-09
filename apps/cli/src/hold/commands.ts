@@ -10,16 +10,22 @@ import { Effect } from "effect";
 
 import {
   CliArgumentError,
+  type CliServices,
   type CommandContext,
   type CommandEffect,
   parseOptions,
   readPageSize,
   reportError,
+  requestedTwoPhaseMode,
   requirePositionals,
   runInputTwoPhase,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeEffect, CliNodeResult } from "../local-node/index.js";
+import {
+  type CliNodeEffect,
+  type CliNodeResult,
+  newCliIdentifier,
+} from "../local-node/index.js";
 
 import { formatHoldResult, type HoldResult } from "./output/index.js";
 
@@ -142,8 +148,7 @@ export const runHoldList = (
     ),
   ).pipe(Effect.catch(reportFailure(context)));
 
-/** `maia hold place`: a person confirms the previewed hold; it offers no `--yes`. */
-export const runHoldPlace = (
+const placeHold = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
@@ -157,7 +162,78 @@ export const runHoldPlace = (
     previewSchema: holdPlacePreviewParametersSchema,
     tokens,
     write: (result) => writeResponse(result, undefined, context),
-  }).pipe(Effect.catch(reportFailure(context)));
+  });
+
+/** The hold the options name, and the confirmation flag they carry. */
+const readPlace = (tokens: readonly string[]) => {
+  const parsed = parseOptions(
+    tokens,
+    new Set(["--command-id", "--connection", "--project", "--reason"]),
+    new Set(["--dry-run", "--stop", "--yes"]),
+  );
+  requirePositionals(parsed.positionals, 0);
+  const reason = parsed.options.get("--reason");
+  const targets = (["project", "connection"] as const).flatMap((kind) => {
+    const id = parsed.options.get(`--${kind}`);
+    return id === undefined ? [] : [{ id, kind }];
+  });
+  if (reason === undefined || targets.length === 0)
+    throw new CliArgumentError(
+      "Name '--project' or '--connection', and '--reason'.",
+    );
+  const mode = requestedTwoPhaseMode(parsed.flags);
+  if (mode === undefined)
+    throw new CliArgumentError(
+      "Preview with '--dry-run', or place the hold at once with '--yes'.",
+    );
+  const hold = {
+    reason,
+    running: parsed.flags.has("--stop") ? "stop" : "keep",
+    targets,
+  };
+  return { commandId: parsed.options.get("--command-id"), hold, mode };
+};
+
+/**
+ * `--project`, `--connection` and `--reason` write the document
+ * `--input-stdin` reads, so both forms send the same request. More targets
+ * than one Project and one account take `--input-stdin`.
+ */
+const placeFromOptions = (
+  tokens: readonly string[],
+  context: CommandContext,
+): Effect.Effect<
+  { readonly context: CommandContext; readonly tokens: readonly string[] },
+  CliArgumentError,
+  CliServices
+> =>
+  Effect.gen(function* () {
+    const { commandId, hold, mode } = readPlace(tokens);
+    const document = JSON.stringify({
+      ...hold,
+      commandId: commandId ?? (yield* newCliIdentifier("command")),
+    });
+    return {
+      context: {
+        ...context,
+        io: { ...context.io, stdin: () => Effect.succeed(document) },
+      },
+      tokens: ["--input-stdin", `--${mode}`],
+    };
+  });
+
+/** `maia hold place`: from `--input-stdin` or from its options, a preview, then its confirmation. */
+export const runHoldPlace = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  (tokens.includes("--input-stdin") || tokens.includes("--confirm-stdin")
+    ? Effect.succeed({ context, tokens })
+    : placeFromOptions(tokens, context)
+  ).pipe(
+    Effect.flatMap((place) => placeHold(place.tokens, place.context)),
+    Effect.catch(reportFailure(context)),
+  );
 
 /** `maia hold release`: a person confirms the previewed release. */
 export const runHoldRelease = (

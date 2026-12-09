@@ -208,6 +208,7 @@ const TEMPORARY_ERROR_CODES: ReadonlySet<string> = new Set([
 const PERMISSION_ERROR_CODES: ReadonlySet<string> = new Set([
   "authentication_failed",
   "context_override_forbidden",
+  "permission_denied",
   "role_denied",
   "session_command_refused",
   "session_message_cross_project",

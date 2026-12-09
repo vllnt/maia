@@ -50,6 +50,12 @@ const lowHeadroom = [
     ">= 10 % available",
   ],
   ["disk", { ...threshold, diskFreePercent: 0 }, "0", ">= 10 % free"],
+  [
+    "memory",
+    { ...threshold, memoryAvailablePercent: 9.8765 },
+    "9.88 %",
+    ">= 10 % available",
+  ],
 ] as const;
 
 describe("host headroom admission", () => {

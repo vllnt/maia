@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import { listEach, writeMerged } from "../../address-space/index.js";
 import {
   CliArgumentError,
+  CliRefusalError,
   type CommandContext,
   type CommandEffect,
   parseOptions,
@@ -151,9 +152,13 @@ const requirePerson = (
   command = "session approval",
 ): void => {
   if (context.io.interactive !== true || context.io.prompt === undefined)
-    throw new CliArgumentError(
-      `Only a person can ${verb}: run 'maia ${command} ${verb}' at an interactive terminal, or answer from Desktop.`,
-    );
+    throw new CliRefusalError({
+      error: {
+        code: "permission_denied",
+        message: `Only a person can ${verb}: run 'maia ${command} ${verb}' at an interactive terminal, or answer from Desktop.`,
+        retryable: false,
+      },
+    });
 };
 
 type Decision = Pick<

@@ -1,6 +1,7 @@
 export { type CliNodeCall, makeCallClient } from "./call.js";
 export {
   changeAtRevision,
+  CliLocalNodeError,
   type CliMutationRecovery,
   type CliNodeBinding,
   type CliNodeConnection,
