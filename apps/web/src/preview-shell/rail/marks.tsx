@@ -1,10 +1,10 @@
-import { cn } from "@vllnt/ui";
+import { cn, StatusIndicator } from "@vllnt/ui";
 
 import { STATE_WORDS } from "../../words";
 
-import { type ProjectMark, railMarkOf } from "./state";
+import type { ProjectMark, RailMark } from "./state";
 
-import type { AgentState, AvatarTone, SessionRow } from "..";
+import type { AgentState, AvatarTone } from "..";
 
 const DOT =
   "h-[var(--shell-rail-mark-dot)] w-[var(--shell-rail-mark-dot)] shrink-0 rounded-full";
@@ -82,26 +82,27 @@ export const ProjectMarkView = ({ mark }: { readonly mark: ProjectMark }) => {
 };
 
 /** A Session's attention mark takes priority over its unread dot. */
-export const SessionMark = ({ session }: { readonly session: SessionRow }) => {
-  const mark = railMarkOf(session.status);
+export const SessionMark = ({
+  mark,
+  unread,
+}: {
+  readonly mark: RailMark;
+  readonly unread: boolean;
+}) => {
   if (mark === "question" || mark === "alert") {
     const failed = mark === "alert";
     return (
-      <span
+      <StatusIndicator
         aria-label={failed ? "Failed" : "Needs you"}
-        className={cn(
-          "shrink-0 font-[var(--shell-fw-semibold)]",
-          failed
-            ? "text-[oklch(var(--status-failed))]"
-            : "text-[oklch(var(--status-needs-you))]",
-        )}
+        className="min-h-0 shrink-0 border-0 bg-transparent p-0 font-[var(--shell-fw-semibold)] leading-none"
+        icon={failed ? "!" : "?"}
         role="img"
-      >
-        {failed ? "!" : "?"}
-      </span>
+        size="sm"
+        tone={failed ? "danger" : "warning"}
+      />
     );
   }
-  return mark === "unread" || session.unread === true ? (
+  return mark === "unread" || unread ? (
     <ProjectMarkView mark={{ kind: "unread" }} />
   ) : null;
 };

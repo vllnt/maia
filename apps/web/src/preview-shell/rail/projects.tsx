@@ -24,6 +24,7 @@ import {
   type ProjectAgentRow,
   projectAgentRowsOf,
   projectMarkOf,
+  railMarkOf,
   type RailTarget,
   SESSIONS_SHOWN,
   shownAgentRowsOf,
@@ -266,7 +267,10 @@ const ProjectSessions = ({
             title={session.title}
           >
             <span className={LABEL}>{session.title}</span>
-            <SessionMark session={session} />
+            <SessionMark
+              mark={railMarkOf(session.status)}
+              unread={session.unread === true}
+            />
           </RailItem>
         </li>
       ))}
