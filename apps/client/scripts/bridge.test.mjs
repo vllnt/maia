@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -233,7 +233,7 @@ const stageScriptOf = () => {
   return match[1].replaceAll(/^ {10}/gmu, "");
 };
 
-void test("seeded Maestro confines relay acks to loopback tap and gates uploads on stage_artifacts", () => {
+void test("seeded Maestro confines relay acks to a generation-bound loopback tap and gates uploads", () => {
   const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
   const harness = readFileSync(
     join(CLIENT, "scripts", "maestro-node.mjs"),
@@ -246,11 +246,6 @@ void test("seeded Maestro confines relay acks to loopback tap and gates uploads 
   assert.match(harness, /startSeededMobileNode/u);
   assert.match(harness, /verifySeededRelay/u);
   assert.match(
-    bridge,
-    /origin\.host == "127\.0\.0\.1", relayAckOrigins\.contains\(origin\.absoluteString\)[\s\S]*?forHTTPHeaderField: "x-maia-relay-ack"/u,
-  );
-  assert.match(bridge, /forHTTPHeaderField: "x-maia-relay-tap"\) == "1"/u);
-  assert.match(
     workflow,
     /if: \$\{\{ !cancelled\(\) && steps\.stage_artifacts\.outcome == 'success' \}\}/u,
   );
@@ -259,6 +254,25 @@ void test("seeded Maestro confines relay acks to loopback tap and gates uploads 
     /path: \.artifacts\/maestro-upload\/\*\*\/takeScreenshot\/\*\.png/u,
   );
   assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
+});
+
+void test("ShellBridge binds loopback relay-tap admission to relayAckGeneration across navigation and unpair", () => {
+  assert.match(
+    bridge,
+    /origin\.host == "127\.0\.0\.1", relayAckOrigins\.contains\(origin\.absoluteString\)[\s\S]*?forHTTPHeaderField: "x-maia-relay-ack"/u,
+  );
+  assert.match(
+    bridge,
+    /let ackGeneration = relayAckGeneration[\s\S]*?if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "advanceDocument"),
+    /relayAckGeneration &\+= 1\s+relayAckOrigins\.removeAll\(\)/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "resetStreams"),
+    /if notify \{\s+relayAckGeneration &\+= 1\s+relayAckOrigins\.removeAll\(\)/u,
+  );
 });
 
 /** @param {string} root */
@@ -279,12 +293,11 @@ const writeStageFixture = (root) => {
   return flowDirectory;
 };
 
-void test("stage_artifacts copies only named takeScreenshot PNGs and fails closed on MAIA_PAIR_CODE", () => {
-  const script = stageScriptOf();
+void test("stage_artifacts copies only named takeScreenshot PNGs", () => {
   const root = mkdtempSync(join(tmpdir(), "maia-stage-"));
   try {
-    const flowDirectory = writeStageFixture(root);
-    execFileSync("bash", ["-e", "-c", script], { cwd: root });
+    writeStageFixture(root);
+    execFileSync("bash", ["-e", "-c", stageScriptOf()], { cwd: root });
     const staged = join(
       root,
       ".artifacts/maestro-upload/iphone/pair-and-list-1/f",
@@ -298,13 +311,28 @@ void test("stage_artifacts copies only named takeScreenshot PNGs and fails close
       false,
     );
     assert.equal(existsSync(join(staged, "logs/maestro.log")), false);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("stage_artifacts fails closed on MAIA_PAIR_CODE without printing matched secret bytes", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-stage-"));
+  try {
+    const flowDirectory = writeStageFixture(root);
     writeFileSync(
       join(flowDirectory, "takeScreenshot/pair-and-list.png"),
-      "MAIA_PAIR_CODE=leaked",
+      "MAIA_PAIR_CODE=poison_secret_value",
     );
-    assert.throws(() => {
-      execFileSync("bash", ["-e", "-c", script], { cwd: root, stdio: "pipe" });
+    const failed = spawnSync("bash", ["-e", "-c", stageScriptOf()], {
+      cwd: root,
+      encoding: "utf8",
     });
+    assert.notEqual(failed.status, 0);
+    assert.doesNotMatch(
+      `${failed.stdout}${failed.stderr}`,
+      /poison_secret_value/u,
+    );
   } finally {
     rmSync(root, { force: true, recursive: true });
   }

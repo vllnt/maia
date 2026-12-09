@@ -71,6 +71,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   private var provisionalTargets: [ObjectIdentifier?: [StreamRelay.ChannelTarget]] = [:]
   /// Loopback origins whose relay tap explicitly advertised `x-maia-relay-tap: 1`.
   private var relayAckOrigins: Set<String> = []
+  private var relayAckGeneration: UInt64 = 0
   var deliver: StreamRelay.DeliverFrame = { _, _ in false }
   private lazy var observations = StreamRelay(kind: .observation, session: session) {
     [weak self] target, event in
@@ -116,6 +117,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     document &+= 1
     navigationEpoch &+= 1
     provisionalTargets.removeAll()
+    relayAckGeneration &+= 1
     relayAckOrigins.removeAll()
     _ = resetStreams(notify: false)
   }
@@ -125,6 +127,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   func resetStreams(notify: Bool) -> [StreamRelay.ChannelTarget] {
     let cancelled = observations.cancelAll(notify: false) + attachments.cancelAll(notify: false)
     if notify {
+      relayAckGeneration &+= 1
       relayAckOrigins.removeAll()
       let pending = provisionalTargets.values.flatMap { $0 }
       provisionalTargets.removeAll()
@@ -366,12 +369,14 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       request.setValue(relayAcks, forHTTPHeaderField: "x-maia-relay-ack")
     }
     request.httpBody = body
+    let ackGeneration = relayAckGeneration
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else {
         return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was not HTTP."))
       }
-      if origin.host == "127.0.0.1",
+      if ackGeneration == relayAckGeneration,
+        origin.host == "127.0.0.1",
         http.value(forHTTPHeaderField: "x-maia-relay-tap") == "1"
       {
         relayAckOrigins.insert(origin.absoluteString)

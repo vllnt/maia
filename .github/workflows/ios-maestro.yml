@@ -124,7 +124,7 @@ jobs:
             exit 1
           fi
           set +e
-          grep -r -a -F "MAIA_PAIR_CODE" .artifacts/maestro-upload
+          grep -r -a -F "MAIA_PAIR_CODE" .artifacts/maestro-upload > /dev/null
           scan_status=$?
           set -e
           if [ "$scan_status" -eq 0 ]; then
