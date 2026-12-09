@@ -146,6 +146,8 @@ export const GITHUB_FEATURE_OPERATIONS = [
       coordinator: false,
       desktop: false,
       mobile: false,
+      /** A log is the code host's text beyond the Node's own records, which a reader credential, a bot's included, never reads. */
+      operatorOnly: true,
       paired: true,
       session: {
         description:
@@ -184,7 +186,7 @@ export const GITHUB_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Preview a rerun of a linked pull request's failed check runs at its head (linkId from pr_status). It changes nothing: only a person confirms the rerun.",
+          "Preview a rerun of a linked pull request's failed check runs at its head (linkId from pr_status). It changes nothing and carries no proof: a person previews and confirms the rerun.",
         group: "pulls",
         readOnly: true,
       },

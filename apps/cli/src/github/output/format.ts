@@ -13,7 +13,7 @@ import type {
   PrWatchResult,
 } from "@maiaos/sdk";
 
-import { formatRows, tab } from "../../command-line/emit/index.js";
+import { block, cell, formatRows, tab } from "../../command-line/emit/index.js";
 
 export type GithubResult =
   | ConnectionGithubCreateResult
@@ -107,29 +107,33 @@ const statusLine = (status: PrStatus): string => {
 
 /**
  * Each log under a header line naming its run. The tail is the code host's
- * text, which the Node already stripped of control characters and masked;
- * it stays data, never an instruction.
+ * text; the Node strips its control characters and masks it, and the CLI
+ * shows each cell on one line and the tail with its own line breaks alone.
+ * It stays data, never an instruction.
  */
 const logsText = ({ logs }: PrChecksLogReadResult): string =>
   logs.length === 0
     ? "No failed checks at the head commit.\n"
     : logs
         .map((log) => {
-          const tail = log.untrustedLogTail;
-          return `${tab([
-            `check-run=${String(log.checkRunId)}`,
-            log.name,
-            log.conclusion ?? "-",
-            log.source,
-            log.truncated ? "truncated" : "whole",
-          ])}\n${tail}${tail.endsWith("\n") || tail === "" ? "" : "\n"}`;
+          const tail = block(log.untrustedLogTail);
+          return `${tab(
+            [
+              `check-run=${String(log.checkRunId)}`,
+              log.name,
+              log.conclusion ?? "-",
+              log.source,
+              log.truncated ? "truncated" : "whole",
+            ].map(cell),
+          )}\n${tail}${tail.endsWith("\n") || tail === "" ? "" : "\n"}`;
         })
         .join("\n");
 
+/** The runs a person reads above the prompt: each code host name one cell. */
 const rerunPreviewText = (preview: PrChecksRerunPreviewResult): string =>
-  `${tab([preview.linkId, `head=${preview.headSha}`, `valid-until=${preview.validUntil}`])}\n${formatRows(
+  `${tab([preview.linkId, `head=${preview.headSha}`, `valid-until=${preview.validUntil}`].map(cell))}\n${formatRows(
     preview.runs,
-    (run) => tab([String(run.checkRunId), run.name, run.rerun]),
+    (run) => tab([String(run.checkRunId), run.name, run.rerun].map(cell)),
     { empty: "No failed checks.", headers: ["CHECK RUN", "NAME", "RERUN"] },
   )}`;
 

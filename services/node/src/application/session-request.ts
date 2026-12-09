@@ -35,6 +35,7 @@ import {
 import {
   executeGithubRequestAs,
   type GithubRequestServices,
+  type GithubResult,
 } from "../github/index.js";
 import {
   type GoalDatabaseOperations,
@@ -925,7 +926,18 @@ const unlinkOwnPullRequest = (
     );
 };
 
-/** A check log read or a rerun preview of one of the Session's own links; another link is `role_denied`. */
+/** What a Session sees of a result: a rerun preview without the proof it could never confirm with. */
+const withoutProof = (result: GithubResult): GithubResult => {
+  if (result.method !== "pr.checks.rerun.preview") return result;
+  const { proof: _unconfirmable, ...preview } = result;
+  return preview;
+};
+
+/**
+ * A check log read or a rerun preview of one of the Session's own links;
+ * another link is `role_denied`. The preview binds the Session's actor, and
+ * a person confirms, never a Session, so the Session gets no proof.
+ */
 const ownLinkChecks = (
   github: GithubRequestServices,
   principal: SessionPrincipal,
@@ -938,6 +950,7 @@ const ownLinkChecks = (
     Effect.andThen(
       executeGithubRequestAs(github, sessionActorId(principal), request),
     ),
+    Effect.map(withoutProof),
   );
 
 /**

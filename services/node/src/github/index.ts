@@ -11,7 +11,11 @@ export {
   makeGithubClient,
   readPullRequestWith,
 } from "./client.js";
-export { type GithubRequest, isGithubRequest } from "./contract.js";
+export {
+  type GithubRequest,
+  type GithubResult,
+  isGithubRequest,
+} from "./contract.js";
 export {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,

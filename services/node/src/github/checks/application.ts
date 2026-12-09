@@ -13,7 +13,7 @@ import {
   type PrChecksRerunPreviewResult,
   prChecksRerunPreviewResultSchema,
 } from "@maiaos/protocol";
-import { Clock, Effect, Ref } from "effect";
+import { Clock, Effect, Ref, type Semaphore } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -37,12 +37,16 @@ import {
 } from "./code-host.js";
 import type { GithubReadFailure } from "./read-failure.js";
 import { cleanLogTail } from "./redact.js";
-import type { RerunDone } from "./storage.js";
+import {
+  CHECK_RERUNS_PER_HEAD,
+  type RerunDone,
+  type RerunHead,
+} from "./storage.js";
 
-/** Check log reads one link may make in an hour, whoever asks. */
-const CHECK_LOG_READS_PER_LINK_HOUR = 10;
-/** Reruns one head commit of a link may take. */
-const CHECK_RERUNS_PER_HEAD = 3;
+/** Check log reads one pull request takes in an hour, through any link and whoever asks. */
+const CHECK_LOG_READS_PER_PULL_HOUR = 10;
+/** Check log reads one actor makes in an hour, across pull requests. */
+const CHECK_LOG_READS_PER_ACTOR_HOUR = 30;
 /** How long a rerun preview stays confirmable. */
 const CHECK_RERUN_PREVIEW_TTL_MS = 120_000;
 
@@ -56,28 +60,41 @@ export type PrChecksStore<TLink extends CheckedLink = CheckedLink> = {
   readonly readableLink: (
     linkId: string,
   ) => Effect.Effect<TLink, NodeRuntimeError>;
+  /** Journals a rerun, or refuses one past the head's bound, at the writer lock. */
   readonly recordRerun: (
     actorId: string,
     parameters: PrChecksRerunConfirmParameters,
-    done: RerunDone,
+    rerun: { readonly done: RerunDone; readonly head: RerunHead },
   ) => Effect.Effect<PrChecksRerunConfirmResult, NodeRuntimeError>;
   readonly replayRerun: (
     actorId: string,
     parameters: PrChecksRerunConfirmParameters,
   ) => Effect.Effect<PrChecksRerunConfirmResult | undefined, NodeRuntimeError>;
-  readonly rerunCount: (head: {
-    readonly headSha: string;
-    readonly linkId: string;
-  }) => Effect.Effect<number, NodeRuntimeError>;
+  readonly rerunCount: (
+    head: RerunHead,
+  ) => Effect.Effect<number, NodeRuntimeError>;
 };
 
-/** Each link's log reads in the last hour, by the time they started; a Node restart forgets them. */
+/**
+ * The last hour's log reads by the time they started, under `pull:` for each
+ * pull request and `actor:` for each actor; a bucket with no read in the hour
+ * leaves the map, and a Node restart forgets them all.
+ */
 export type CheckLogReads = Ref.Ref<ReadonlyMap<string, readonly number[]>>;
 
-/** The link counts of the last hour's log reads, empty at the Node's start. */
+/** The last hour's log reads, empty at the Node's start. */
 export const makeCheckLogReads: Effect.Effect<CheckLogReads> = Ref.make<
   ReadonlyMap<string, readonly number[]>
 >(new Map());
+
+/** A pull request whatever link names it: the repository in lower case, and its number. */
+export const pullKeyOf = ({
+  number,
+  repository,
+}: {
+  readonly number: number;
+  readonly repository: string;
+}): string => `${repository.toLowerCase()}#${String(number)}`;
 
 export type PrChecksServices<TLink extends CheckedLink = CheckedLink> = {
   /** The code host reader of a link: its App installation's, or the host's `gh`'s. */
@@ -87,6 +104,12 @@ export type PrChecksServices<TLink extends CheckedLink = CheckedLink> = {
   readonly logReads: CheckLogReads;
   /** The Node's one set of preview proofs, which a rerun preview seals with. */
   readonly previewProofs: PreviewProofs;
+  /**
+   * One confirmation at a time across the Node: its count, the code host's
+   * rerun and the receipt run together, so concurrent confirmations cannot
+   * pass the head's bound and a concurrent retry finds the first receipt.
+   */
+  readonly rerunLock: Semaphore.Semaphore;
   readonly store: PrChecksStore<TLink>;
 };
 
@@ -137,34 +160,67 @@ const headChecksOf = <TLink extends CheckedLink>(
     return { checks, head, repository };
   });
 
-/** Counts a read of the link's logs, or refuses past ten in the last hour. */
-const takeLogRead = (reads: CheckLogReads, linkId: string) =>
+type LogReadBuckets = ReadonlyMap<string, readonly number[]>;
+
+/** The buckets with the reads of the last hour alone; a bucket left empty goes. */
+const recentReads = (known: LogReadBuckets, now: number): LogReadBuckets =>
+  new Map(
+    [...known].flatMap(([key, times]) => {
+      const recent = times.filter((at) => now - at < HOUR_MS);
+      return recent.length === 0 ? [] : [[key, recent] as const];
+    }),
+  );
+
+/** Takes one read from every bucket at `now`, or none when any is full. */
+const takeFromBuckets = (
+  recent: LogReadBuckets,
+  buckets: readonly (readonly [key: string, bound: number])[],
+  now: number,
+): readonly [boolean, LogReadBuckets] => {
+  const room = buckets.every(
+    ([key, bound]) => (recent.get(key)?.length ?? 0) < bound,
+  );
+  if (!room) return [false, recent];
+  const taken = new Map(recent);
+  buckets.forEach(([key]) => {
+    taken.set(key, [...(recent.get(key) ?? []), now]);
+  });
+  return [true, taken];
+};
+
+/**
+ * Counts a log read for the pull request and the actor, or refuses one past
+ * either bound for the last hour; a refused read counts for neither.
+ */
+export const takeLogRead = (
+  reads: CheckLogReads,
+  { actorId, pull }: { readonly actorId: string; readonly pull: string },
+): Effect.Effect<void, NodeRuntimeError> =>
   Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const allowed = yield* Ref.modify(
-      reads,
-      (known): readonly [boolean, ReadonlyMap<string, readonly number[]>] => {
-        const recent = (known.get(linkId) ?? []).filter(
-          (at) => now - at < HOUR_MS,
-        );
-        const room = recent.length < CHECK_LOG_READS_PER_LINK_HOUR;
-        return [
-          room,
-          new Map(known).set(linkId, room ? [...recent, now] : recent),
-        ];
-      },
+    const buckets = [
+      [`pull:${pull}`, CHECK_LOG_READS_PER_PULL_HOUR],
+      [`actor:${actorId}`, CHECK_LOG_READS_PER_ACTOR_HOUR],
+    ] as const;
+    const allowed = yield* Ref.modify(reads, (known) =>
+      takeFromBuckets(recentReads(known, now), buckets, now),
     );
     if (!allowed)
       return yield* Effect.fail(
         saturated(
-          `A pull request's check logs are read ${String(CHECK_LOG_READS_PER_LINK_HOUR)} times an hour at most; try again later.`,
+          `Check logs are read ${String(CHECK_LOG_READS_PER_PULL_HOUR)} times an hour for a pull request and ${String(CHECK_LOG_READS_PER_ACTOR_HOUR)} for a reader at most; try again later.`,
         ),
       );
   });
 
-/** Code host text a client shows as a label: no control characters, 256 characters at most. */
+/** Breaks a line or a cell could start at: tabs, line ends and the Unicode line and paragraph separators. */
+const BREAKS = /[\t\n\v\f\r\u0085\u2028\u2029]+/gu;
+
+/** Code host text a client shows as a label: one line with no control character, 256 characters at most. */
 const label = (text: string): string =>
-  sanitizeStreamText(text).slice(0, MAX_CHECK_NAME_CHARS);
+  sanitizeStreamText(text.replaceAll(BREAKS, " "))
+    .trim()
+    .slice(0, MAX_CHECK_NAME_CHARS);
 
 const nameOf = (run: HeadCheckRun): string => label(run.name) || "check";
 
@@ -241,12 +297,16 @@ const boundedLogs = (raw: readonly RawLog[]): PrChecksLogReadResult["logs"] => {
  */
 export const readCheckLogs = <TLink extends CheckedLink>(
   services: PrChecksServices<TLink>,
+  actorId: string,
   parameters: PrChecksLogReadParameters,
 ): Effect.Effect<PrChecksLogReadResult, NodeRuntimeError> =>
   Effect.gen(function* () {
     const { checkRunId, linkId } = parameters;
     const watched = yield* services.store.readableLink(linkId);
-    yield* takeLogRead(services.logReads, linkId);
+    yield* takeLogRead(services.logReads, {
+      actorId,
+      pull: pullKeyOf(watched.link),
+    });
     const { checks, head, repository } = yield* headChecksOf(services, watched);
     const runs = yield* logRunsOf(head, checkRunId);
     const raw = yield* Effect.forEach(runs, (run) =>
@@ -273,10 +333,10 @@ const failedRunsOf = (head: HeadChecks) =>
     rerun: run.fromActions ? ("supported" as const) : ("unsupported" as const),
   }));
 
-/** What a confirmation must still find: the actor, the link, its head and the failed runs a rerun takes. */
+/** What a confirmation must still find: the actor, its command, the link, its head and the failed runs a rerun takes. */
 const rerunDigest = (
   actorId: string,
-  linkId: string,
+  request: { readonly commandId: string; readonly linkId: string },
   head: HeadChecks,
 ): { readonly digest: string; readonly jobs: readonly number[] } => {
   const jobs = failedRunsOf(head)
@@ -286,9 +346,10 @@ const rerunDigest = (
   const digest = createHash("sha256")
     .update(
       JSON.stringify([
-        "maia.github/checks-rerun-preview/v1",
+        "maia.github/checks-rerun-preview/v2",
         actorId,
-        linkId,
+        request.commandId,
+        request.linkId,
         head.headSha,
         jobs,
       ]),
@@ -299,7 +360,7 @@ const rerunDigest = (
 
 const requireRoom = <TLink extends CheckedLink>(
   services: PrChecksServices<TLink>,
-  head: { readonly headSha: string; readonly linkId: string },
+  head: RerunHead,
 ) =>
   services.store
     .rerunCount(head)
@@ -321,6 +382,20 @@ const nothingToRerun = () =>
     "The pull request has no failed check run at its head that the code host reruns.",
   );
 
+/** The link's head, its failed jobs and their digest for this actor and command. */
+const rerunPlan = <TLink extends CheckedLink>(
+  services: PrChecksServices<TLink>,
+  actorId: string,
+  parameters: PrChecksRerunPreviewParameters,
+) =>
+  Effect.gen(function* () {
+    const watched = yield* services.store.readableLink(parameters.linkId);
+    const { checks, head, repository } = yield* headChecksOf(services, watched);
+    const { digest, jobs } = rerunDigest(actorId, parameters, head);
+    const rerunHead = { headSha: head.headSha, pull: pullKeyOf(watched.link) };
+    return { checks, digest, head, jobs, repository, rerunHead };
+  });
+
 /**
  * Previews a rerun of the head's failed check runs; a run no Actions job ran
  * shows as unsupported. It changes nothing and spends no code host write:
@@ -332,22 +407,21 @@ export const previewRerun = <TLink extends CheckedLink>(
   parameters: PrChecksRerunPreviewParameters,
 ): Effect.Effect<PrChecksRerunPreviewResult, NodeRuntimeError> =>
   Effect.gen(function* () {
-    const { commandId, linkId } = parameters;
-    const { head } = yield* headChecksOf(
+    const { digest, head, jobs, rerunHead } = yield* rerunPlan(
       services,
-      yield* services.store.readableLink(linkId),
+      actorId,
+      parameters,
     );
-    const { digest, jobs } = rerunDigest(actorId, linkId, head);
     if (jobs.length === 0) return yield* Effect.fail(nothingToRerun());
-    yield* requireRoom(services, { headSha: head.headSha, linkId });
+    yield* requireRoom(services, rerunHead);
     const now = yield* Clock.currentTimeMillis;
     const validUntil = new Date(now + CHECK_RERUN_PREVIEW_TTL_MS).toISOString();
     return prChecksRerunPreviewResultSchema.parse({
       actorId,
-      commandId,
+      commandId: parameters.commandId,
       headSha: head.headSha,
       inputDigest: digest,
-      linkId,
+      linkId: parameters.linkId,
       method: "pr.checks.rerun.preview",
       proof: services.previewProofs.seal(
         previewProofBinding(digest, validUntil),
@@ -417,40 +491,38 @@ const rerunJobs = (
   );
 
 /**
- * Reruns what a preview showed, once. A retried command id returns its
- * first receipt before anything else runs. A new one needs this Node's
- * unexpired proof, then reads the head again: a new head or a run that is no
- * longer failed voids the preview. Within the head's rerun bound, the Node
- * asks the code host to rerun each job and journals a receipt of the ones
- * it accepted.
+ * Reruns what a preview showed, once, one confirmation at a time across the
+ * Node. A retried command id returns its first receipt before anything else
+ * runs, a concurrent retry included. A new one needs this Node's unexpired
+ * proof of its own command, link and actor, then reads the head again: a new
+ * head or a run that is no longer failed voids the preview. Within the
+ * head's rerun bound, which the commit checks again, the Node asks the code
+ * host to rerun each job and journals a receipt of the ones it accepted.
  */
 export const confirmRerun = <TLink extends CheckedLink>(
   services: PrChecksServices<TLink>,
   actorId: string,
   parameters: PrChecksRerunConfirmParameters,
 ): Effect.Effect<PrChecksRerunConfirmResult, NodeRuntimeError> =>
-  Effect.gen(function* () {
-    const replayed = yield* services.store.replayRerun(actorId, parameters);
-    if (replayed !== undefined) return replayed;
-    yield* requireMinted(services, parameters);
-    const { inputDigest, linkId } = parameters;
-    const { checks, head, repository } = yield* headChecksOf(
-      services,
-      yield* services.store.readableLink(linkId),
-    );
-    const { digest, jobs } = rerunDigest(actorId, linkId, head);
-    if (digest !== inputDigest)
-      return yield* Effect.fail(
-        stale(
-          "The pull request's head or failed checks changed since the preview; preview the rerun again.",
-        ),
-      );
-    if (jobs.length === 0) return yield* Effect.fail(nothingToRerun());
-    yield* requireRoom(services, { headSha: head.headSha, linkId });
-    const rerun = yield* rerunJobs(checks, repository, jobs);
-    return yield* services.store.recordRerun(actorId, parameters, {
-      headSha: head.headSha,
-      linkId,
-      rerun,
-    });
-  });
+  services.rerunLock.withPermits(1)(
+    Effect.gen(function* () {
+      const replayed = yield* services.store.replayRerun(actorId, parameters);
+      if (replayed !== undefined) return replayed;
+      yield* requireMinted(services, parameters);
+      const { checks, digest, head, jobs, repository, rerunHead } =
+        yield* rerunPlan(services, actorId, parameters);
+      if (digest !== parameters.inputDigest)
+        return yield* Effect.fail(
+          stale(
+            "The pull request's head or failed checks changed since the preview, or the confirmation is not the preview's; preview the rerun again.",
+          ),
+        );
+      if (jobs.length === 0) return yield* Effect.fail(nothingToRerun());
+      yield* requireRoom(services, rerunHead);
+      const rerun = yield* rerunJobs(checks, repository, jobs);
+      return yield* services.store.recordRerun(actorId, parameters, {
+        done: { headSha: head.headSha, linkId: parameters.linkId, rerun },
+        head: rerunHead,
+      });
+    }),
+  );

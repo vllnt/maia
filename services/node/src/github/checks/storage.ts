@@ -20,6 +20,9 @@ import {
 
 const METHOD = "pr.checks.rerun.confirm";
 
+/** Reruns one head commit of a pull request takes, through any link. */
+export const CHECK_RERUNS_PER_HEAD = 3;
+
 /** What a confirmed rerun did: the head it read and the runs the code host accepted. */
 export type RerunDone = {
   readonly headSha: string;
@@ -27,18 +30,18 @@ export type RerunDone = {
   readonly rerun: readonly number[];
 };
 
-/** One stream per link and head commit; its revision counts that head's reruns. */
-export const rerunStreamId = (linkId: string, headSha: string): string =>
-  `prrerun_${createHash("sha256").update(`${linkId}\n${headSha}`).digest("hex").slice(0, 40)}`;
+/** A pull request's head commit, whatever link names the pull request: `pull` is its repository in lower case and its number. */
+export type RerunHead = { readonly headSha: string; readonly pull: string };
 
-/** The reruns a head of a link has taken. */
-export const rerunCount = (
-  database: DatabaseSync,
-  head: { readonly headSha: string; readonly linkId: string },
-): number =>
+/** One stream per pull request and head commit; its revision counts that head's reruns. */
+export const rerunStreamId = ({ headSha, pull }: RerunHead): string =>
+  `prrerun_${createHash("sha256").update(`${pull}\n${headSha}`).digest("hex").slice(0, 40)}`;
+
+/** The reruns a pull request's head has taken. */
+export const rerunCount = (database: DatabaseSync, head: RerunHead): number =>
   Number(
     getAggregateRevision(database, {
-      aggregateId: rerunStreamId(head.linkId, head.headSha),
+      aggregateId: rerunStreamId(head),
       aggregateType: PR_CHECK_RERUN_AGGREGATE_TYPE,
     }) ?? "0",
   );
@@ -106,19 +109,36 @@ export const replayRerun = (
 type RerunRecord = {
   readonly actorId: string;
   readonly done: RerunDone;
+  readonly head: RerunHead;
   readonly now: string;
   readonly parameters: PrChecksRerunConfirmParameters;
 };
 
+/** The head's rerun count, when it has room for one more; at its bound, `saturated`. */
+const roomForRerun = (database: DatabaseSync, head: RerunHead): number => {
+  const count = rerunCount(database, head);
+  if (count < CHECK_RERUNS_PER_HEAD) return count;
+  throw makeNodeRuntimeError(
+    "saturated",
+    `A head commit takes ${String(CHECK_RERUNS_PER_HEAD)} reruns at most; push a new commit to rerun again.`,
+    true,
+  );
+};
+
 /**
  * Journals a rerun the code host accepted, with its receipt and a
- * `pr.checks.rerun` event on the head's stream: ids alone, never a log.
+ * `pr.checks.rerun` event on the head's stream: ids alone, never a log. A
+ * command id that ran already returns its first result; a head at its bound
+ * refuses a new one.
  */
 export const recordRerun = (
   database: DatabaseSync,
-  { actorId, done, now, parameters }: RerunRecord,
+  { actorId, done, head, now, parameters }: RerunRecord,
 ): PrChecksRerunConfirmResult => {
-  const aggregateId = rerunStreamId(done.linkId, done.headSha);
+  const replayed = replayRerun(database, actorId, parameters);
+  if (replayed !== undefined) return replayed;
+  const count = roomForRerun(database, head);
+  const aggregateId = rerunStreamId(head);
   const json = JSON.stringify(done);
   return resultOf(
     parameters,
@@ -130,7 +150,7 @@ export const recordRerun = (
         aggregateType: PR_CHECK_RERUN_AGGREGATE_TYPE,
         eventPayloadJson: json,
         eventType: "pr.checks.rerun",
-        expectedRevision: BigInt(rerunCount(database, done)),
+        expectedRevision: BigInt(count),
         resultJson: json,
         targetId: aggregateId,
         targetType: PR_CHECK_RERUN_AGGREGATE_TYPE,

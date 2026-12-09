@@ -1431,8 +1431,22 @@ const repositoriesBody = JSON.stringify({
 
 const githubHost: GithubHostReader = {
   checks: {
-    headChecks: () =>
-      Effect.fail(new GithubReadFailure({ reason: "not_found" })),
+    headChecks: ({ number }) =>
+      number === 13
+        ? Effect.succeed({
+            headSha: "0123456789abcdef0123456789abcdef01234567",
+            runs: [
+              {
+                conclusion: "failure",
+                fromActions: true,
+                id: 31,
+                name: "build",
+                output: "",
+                status: "completed",
+              },
+            ],
+          })
+        : Effect.fail(new GithubReadFailure({ reason: "not_found" })),
     readLog: () => Effect.die("This test reads no check log."),
     rerun: () => Effect.die("This test reruns no check."),
   },
@@ -1548,6 +1562,14 @@ describe("a Session's pull requests", () => {
           });
         expect(yield* readLogs(agent.authorization)).toBe(404);
         expect(yield* readLogs(other.authorization)).toBe(403);
+        const proposed = yield* connection.client.previewPullRequestChecksRerun(
+          { commandId: "command_rerun_preview", linkId: second?.linkId ?? "" },
+          requestOptions("rerun_preview"),
+        );
+        expect(proposed.runs).toEqual([
+          { checkRunId: 31, name: "build", rerun: "supported" },
+        ]);
+        expect(proposed).not.toHaveProperty("proof");
         expect(
           yield* post(served.origin, [agent.authorization], {
             method: "pr.checks.rerun.confirm",

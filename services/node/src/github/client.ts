@@ -498,22 +498,38 @@ const succeeded = (response: HttpClientResponse.HttpClientResponse) =>
     ? Effect.succeed(response)
     : Effect.fail(failureOfStatus(response));
 
-/** The log a redirect points to, fetched with no token; an address that is not https fails. */
+/** Redirects a log read follows past the API's own, as a blob store's signed address may hand on once more. */
+const MAX_LOG_REDIRECTS = 3;
+
+/** Each request of a log read redirects by hand, so the Node sees and checks every hop. */
+const manualRedirects = Effect.provideService(FetchHttpClient.RequestInit, {
+  redirect: "manual",
+});
+
+/**
+ * The log a redirect points to, fetched with no token and by hand at every
+ * hop: an address that is not https, or a chain past three hops, fails.
+ */
 const followLog = (
   http: HttpClient.HttpClient,
   response: HttpClientResponse.HttpClientResponse,
-) => {
+  hops = 0,
+): Effect.Effect<HttpClientResponse.HttpClientResponse, GithubReadFailure> => {
   if (!REDIRECTS.has(response.status)) return succeeded(response);
   const location = response.headers.location;
-  return location?.startsWith("https://") === true
-    ? http
-        .execute(
-          HttpClientRequest.get(location, {
-            headers: { ["user-agent"]: "maia-node" },
-          }),
-        )
-        .pipe(Effect.mapError(unavailable), Effect.flatMap(succeeded))
-    : Effect.fail(unavailable());
+  if (location?.startsWith("https://") !== true || hops >= MAX_LOG_REDIRECTS)
+    return Effect.fail(unavailable());
+  return http
+    .execute(
+      HttpClientRequest.get(location, {
+        headers: { ["user-agent"]: "maia-node" },
+      }),
+    )
+    .pipe(
+      manualRedirects,
+      Effect.mapError(unavailable),
+      Effect.flatMap((next) => followLog(http, next, hops + 1)),
+    );
 };
 
 /**
@@ -533,9 +549,7 @@ const readLogWith = (
       }),
     )
     .pipe(
-      Effect.provideService(FetchHttpClient.RequestInit, {
-        redirect: "manual",
-      }),
+      manualRedirects,
       Effect.mapError(unavailable),
       Effect.flatMap((response) => followLog(http, response)),
       Effect.flatMap((response) =>

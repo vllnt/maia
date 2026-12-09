@@ -5,6 +5,7 @@ import {
   Data,
   Duration,
   Effect,
+  Fiber,
   Layer,
   Option,
   type PlatformError,
@@ -140,6 +141,7 @@ const API_ARGUMENTS = [
   "Accept: application/vnd.github+json",
   "-H",
   "X-GitHub-Api-Version: 2022-11-28",
+  "--",
 ] as const;
 const STATUS_ARGUMENTS = ["auth", "status", "--hostname", "github.com"];
 
@@ -360,19 +362,23 @@ const rerunText = (
   ).pipe(Effect.flatMap(bodyOf));
 };
 
-/** The kept end of `gh`'s output; a truncated log ends the run before `gh` exits. */
+/**
+ * The kept end of `gh`'s output, its standard error read alongside so a full
+ * error pipe never stalls the log; a truncated log ends the run before `gh`
+ * exits.
+ */
 const logRunOf = (handle: ChildProcessHandle) =>
   Effect.gen(function* () {
+    const stderr = yield* Effect.forkScoped(
+      collect(handle.stderr, MAX_ERROR_BYTES),
+    );
     const tail = yield* logTailOf(handle.stdout);
     if (tail.truncated) return { tail };
-    const [stderr, exitCode] = yield* Effect.all(
-      [
-        collect(handle.stderr, MAX_ERROR_BYTES),
-        Effect.map(handle.exitCode, Number),
-      ],
+    const [error, exitCode] = yield* Effect.all(
+      [Fiber.join(stderr), Effect.map(handle.exitCode, Number)],
       { concurrency: "unbounded" },
     );
-    return { exitCode, stderr, tail };
+    return { exitCode, stderr: error, tail };
   });
 
 const logOutcome = (run: Effect.Success<ReturnType<typeof logRunOf>>) =>

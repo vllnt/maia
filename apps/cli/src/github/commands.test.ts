@@ -88,11 +88,19 @@ const createFlags = [
   "command_gh1",
 ] as const;
 
-const fixture = (answer: (payload: unknown) => ScriptedAnswer, input = KEY) => {
+/** A scripted Node; `prompt` puts a person at a terminal who gives that answer. */
+const fixture = (
+  answer: (payload: unknown) => ScriptedAnswer,
+  input = KEY,
+  prompt?: string,
+) => {
   const requests: unknown[] = [];
   const stdout: string[] = [];
   const stderr: string[] = [];
   const io: CliIo = {
+    ...(prompt === undefined
+      ? {}
+      : { interactive: true, prompt: () => Effect.succeed(prompt) }),
     stderr: (text) => {
       stderr.push(text);
     },
@@ -838,4 +846,110 @@ void test("pr checks rerun --confirm-stdin confirms a piped preview and takes no
     0,
   );
   assert.deepEqual(extra.requests, []);
+});
+
+const previewThenConfirm = (prompt?: string, preview: object = rerunPreview) =>
+  fixture(
+    (payload) => ({
+      ok: true,
+      result:
+        Reflect.get(new Object(payload), "method") === "pr.checks.rerun.preview"
+          ? preview
+          : rerunDone,
+    }),
+    "",
+    prompt,
+  );
+
+void test("pr checks rerun asks the person at the terminal, and a decline reruns nothing", async () => {
+  const declined = previewThenConfirm("n");
+  assert.equal(
+    await declined.run([
+      "pr",
+      "checks",
+      "rerun",
+      linkId,
+      "--command-id",
+      "command_gh1",
+    ]),
+    1,
+  );
+  assert.deepEqual(
+    declined.requests.map((request) =>
+      String(Reflect.get(new Object(request), "method")),
+    ),
+    ["pr.checks.rerun.preview"],
+  );
+  assert.match(declined.stderr.join(""), /11 +build +supported/u);
+  assert.match(declined.stderr.join(""), /nothing changed/u);
+  const accepted = previewThenConfirm("y");
+  assert.equal(
+    await accepted.run([
+      "pr",
+      "checks",
+      "rerun",
+      linkId,
+      "--command-id",
+      "command_gh1",
+    ]),
+    0,
+  );
+  assert.equal(accepted.requests.length, 2);
+});
+
+void test("pr checks rerun refuses to run with no person to confirm and no flag", async () => {
+  const output = previewThenConfirm();
+  assert.notEqual(await output.run(["pr", "checks", "rerun", linkId]), 0);
+  assert.deepEqual(output.requests, []);
+  assert.match(output.stderr.join(""), /--dry-run/u);
+});
+
+void test("pr checks rerun --confirm-stdin takes its command ID from the preview alone", async () => {
+  const output = answering(
+    rerunDone,
+    JSON.stringify({ command: rerunPreview.method, result: rerunPreview }),
+  );
+  assert.notEqual(
+    await output.run([
+      "pr",
+      "checks",
+      "rerun",
+      "--confirm-stdin",
+      "--command-id",
+      "command_other",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, []);
+});
+
+void test("pr checks shows a code host's check name as one cell, above the prompt and in a log header", async () => {
+  const spoofed = "build\tsupported\n99\u2028fake\u2029row";
+  const asked = previewThenConfirm("n", {
+    ...rerunPreview,
+    runs: [{ checkRunId: 11, name: spoofed, rerun: "supported" }],
+  });
+  await asked.run([
+    "pr",
+    "checks",
+    "rerun",
+    linkId,
+    "--command-id",
+    "command_gh1",
+  ]);
+  const shown = asked.stderr.join("");
+  assert.doesNotMatch(shown, /[\u2028\u2029]/u);
+  assert.equal(
+    shown.split("\n").filter((line) => line.includes("fake")).length,
+    1,
+  );
+  assert.doesNotMatch(shown, /^99/mu);
+  const logs = answering({
+    ...logsRead,
+    logs: [{ ...logsRead.logs[0], name: spoofed }],
+  });
+  assert.equal(await logs.run(["pr", "checks", "log", "read", linkId]), 0);
+  const [header] = logs.stdout.join("").split("\n");
+  assert.equal(header?.split("\t").length, 5);
+  assert.doesNotMatch(logs.stdout.join(""), /[\u2028\u2029]/u);
 });

@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { type PrStatusResult, prStatusResultSchema } from "@maiaos/protocol";
-import { Effect, FileSystem, Redacted } from "effect";
+import { Effect, FileSystem, Redacted, Semaphore } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -36,16 +36,18 @@ import type { GithubDatabaseOperations } from "./database-operations.js";
 import { encodeAppKey, loadInstallation } from "./key.js";
 import type { WatchedLink } from "./records.js";
 
-/** What reads linked pull requests' checks for the Node's life: an App client with its token cache, and the log read counts. */
+/** What reads linked pull requests' checks for the Node's life: an App client with its token cache, the log read counts and the one rerun lock. */
 export type PrChecksResource = {
   readonly appClient: GithubAppClient;
   readonly logReads: CheckLogReads;
+  readonly rerunLock: Semaphore.Semaphore;
 };
 
 /** One per Node, over the HTTP client the caller provides. */
 export const makePrChecksResource = Effect.all({
   appClient: makeGithubClient(),
   logReads: makeCheckLogReads,
+  rerunLock: Semaphore.make(1),
 });
 
 type PrStatus = PrStatusResult["statuses"][number];
@@ -270,7 +272,7 @@ const checksServicesOf = (
     if (app === undefined)
       return host?.checks === undefined
         ? noReader()
-        : Effect.succeed(host.checks);
+        : Effect.as(host.ready, host.checks);
     return secrets === undefined
       ? noReader()
       : Effect.map(loadInstallation(secrets, app), checks.appClient.checksFor);
@@ -279,6 +281,7 @@ const checksServicesOf = (
     checksFor,
     logReads: checks.logReads,
     previewProofs: checks.previewProofs,
+    rerunLock: checks.rerunLock,
     store: database,
   });
 };
@@ -294,7 +297,7 @@ const executeChecksRequest = (
     (checks): Effect.Effect<GithubResult, NodeRuntimeError> => {
       switch (request.method) {
         case "pr.checks.log.read":
-          return readCheckLogs(checks, request.parameters);
+          return readCheckLogs(checks, actorId, request.parameters);
         case "pr.checks.rerun.confirm":
           return confirmRerun(checks, actorId, request.parameters);
         case "pr.checks.rerun.preview":

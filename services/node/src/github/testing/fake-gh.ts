@@ -1,4 +1,12 @@
-import { Effect, Layer, PlatformError, Redacted, Sink, Stream } from "effect";
+import {
+  Deferred,
+  Effect,
+  Layer,
+  PlatformError,
+  Redacted,
+  Sink,
+  Stream,
+} from "effect";
 import * as Spawner from "effect/process/ChildProcessSpawner";
 
 import {
@@ -41,6 +49,11 @@ export type FakeGhState = {
   hold?: Effect.Effect<void>;
   /** The pull request, checks, comments and reviews `gh api` reads. */
   readonly host: FakeHostState;
+  /**
+   * A log run whose standard error fills its pipe: `gh` ends its standard
+   * output after a reader drains its standard error.
+   */
+  logStderrFirst?: boolean;
   /** No `gh` on the PATH: every spawn fails as a missing file does. */
   missing: boolean;
   /** An older `gh` refuses `auth status --json` as an unknown flag. */
@@ -113,6 +126,29 @@ const finished = (exitCode: number, stdout: string, stderr: string) =>
     unref: Effect.succeed(Effect.void),
   });
 
+/** A run whose standard output waits until a reader drains its standard error. */
+const stderrFirst = (stdout: string, stderr: string) =>
+  Effect.map(Deferred.make<boolean>(), (drained) =>
+    Spawner.makeHandle({
+      all: Stream.empty,
+      exitCode: Effect.succeed(Spawner.ExitCode(0)),
+      getInputFd: () => Sink.drain,
+      getOutputFd: () => Stream.empty,
+      isRunning: Effect.succeed(false),
+      kill: () => Effect.void,
+      pid: Spawner.ProcessId(1),
+      stderr: bytes(stderr).pipe(
+        Stream.ensuring(Deferred.succeed(drained, true)),
+      ),
+      stdin: Sink.drain,
+      stdout: Stream.concat(
+        Stream.fromEffectDrain(Deferred.await(drained)),
+        bytes(stdout),
+      ),
+      unref: Effect.succeed(Effect.void),
+    }),
+  );
+
 /** A job's log, which `gh` follows the redirect of itself, or its rerun. */
 const jobRun = (
   state: FakeGhState,
@@ -122,17 +158,23 @@ const jobRun = (
   const answer = answerJob(state.host, route, path);
   if (answer.status === 302) {
     const text = state.host.logs[Number(/jobs\/(\d+)\//u.exec(path)?.[1])];
-    return finished(0, text ?? "", "");
+    return state.logStderrFirst === true
+      ? stderrFirst(text ?? "", "progress\n")
+      : Effect.succeed(finished(0, text ?? "", ""));
   }
-  return answer.status === 404
-    ? finished(1, "", "gh: Not Found (HTTP 404)\n")
-    : finished(0, "", "");
+  return Effect.succeed(
+    answer.status === 404
+      ? finished(1, "", "gh: Not Found (HTTP 404)\n")
+      : finished(0, "", ""),
+  );
 };
 
 /** How `gh api` reports a refused request: the body on stdout, the status on stderr. */
 const apiRun = (state: FakeGhState, arguments_: readonly string[]) => {
   if (state.apiFailure !== undefined)
-    return finished(state.apiFailure.exitCode, "", state.apiFailure.stderr);
+    return Effect.succeed(
+      finished(state.apiFailure.exitCode, "", state.apiFailure.stderr),
+    );
   const path = arguments_.at(-1) ?? "";
   const method = arguments_[arguments_.indexOf("--method") + 1] ?? "GET";
   const url = new URL(`https://api.github.com${path}`);
@@ -144,9 +186,11 @@ const apiRun = (state: FakeGhState, arguments_: readonly string[]) => {
       ? { body: { message: "Not Found" }, status: 404 }
       : answerRead(state.host, route, url);
   const body = JSON.stringify(answer.body);
-  return answer.status < 300
-    ? finished(0, body, "")
-    : finished(1, body, `gh: Not Found (HTTP ${String(answer.status)})\n`);
+  return Effect.succeed(
+    answer.status < 300
+      ? finished(0, body, "")
+      : finished(1, body, `gh: Not Found (HTTP ${String(answer.status)})\n`),
+  );
 };
 
 /** The query and the variables of a `gh api graphql` run, from its `-f` and `-F` pairs. */
@@ -194,8 +238,7 @@ const answerOf = (state: FakeGhState, arguments_: readonly string[]) => {
     );
   if (arguments_[0] === "auth")
     return Effect.succeed(authRun(state, arguments_));
-  if (arguments_[1] !== "graphql")
-    return Effect.succeed(apiRun(state, arguments_));
+  if (arguments_[1] !== "graphql") return apiRun(state, arguments_);
   return Effect.map(state.hold ?? Effect.void, () =>
     graphqlRun(state, arguments_),
   );

@@ -306,9 +306,9 @@ export const makeGithubDatabaseOperations = ({
     wrapStoreRead(() => linkedSessionsOf(database, query)),
   readableLink: (linkId) =>
     wrapStoreRead(() => requireReadableLink(database, linkId)),
-  recordRerun: (actorId, parameters, done) =>
+  recordRerun: (actorId, parameters, { done, head }) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
-      recordRerun(database, { actorId, done, now, parameters }),
+      recordRerun(database, { actorId, done, head, now, parameters }),
     ),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>

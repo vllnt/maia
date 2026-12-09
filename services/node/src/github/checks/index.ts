@@ -32,4 +32,5 @@ export {
   replayRerun,
   rerunCount,
   type RerunDone,
+  type RerunHead,
 } from "./storage.js";

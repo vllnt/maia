@@ -770,6 +770,7 @@ test("pins the exact set of paired reads a reader credential may not call", () =
   assert.deepEqual(operatorOnly.map(({ method }) => method).toSorted(), [
     "editor.list",
     "migration.plan.check",
+    "pr.checks.log.read",
     "project.discover",
     "project.links.list",
   ]);

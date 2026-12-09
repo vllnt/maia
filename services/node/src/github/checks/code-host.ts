@@ -80,7 +80,9 @@ const runsSchema = Schema.Struct({
     Schema.Struct({
       app: Schema.optional(Schema.NullOr(Schema.Struct({ slug: text }))),
       conclusion: Schema.NullOr(Schema.String),
-      id: Schema.Number,
+      id: Schema.Int.check(
+        Schema.isBetween({ maximum: Number.MAX_SAFE_INTEGER, minimum: 1 }),
+      ),
       name: Schema.String,
       output: Schema.optional(
         Schema.NullOr(Schema.Struct({ summary: text, text, title: text })),

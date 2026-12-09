@@ -531,8 +531,10 @@ export const prChecksRerunConfirmParametersEffectSchema = Schema.Struct({
   ...rerunConfirmation,
 });
 /**
- * The head's failed check runs a confirmation reruns, bound to the link, the
- * head commit and the actor: a new head or a run that passed since voids it.
+ * The head's failed check runs a confirmation reruns, bound to the command,
+ * the link, the head commit and the actor: a new head or a run that passed
+ * since voids it. A Session's preview carries no `proof`: a person
+ * confirms, with a preview of their own, and a Session never does.
  */
 export const prChecksRerunPreviewResultEffectSchema = Schema.Struct({
   ...rerunRequest,
@@ -540,6 +542,7 @@ export const prChecksRerunPreviewResultEffectSchema = Schema.Struct({
   actorId: id,
   headSha,
   method: Schema.Literal("pr.checks.rerun.preview"),
+  proof: Schema.optional(proof),
   runs: Schema.Array(prCheckRerunEffectSchema).check(
     Schema.isBetweenLength(1, MAX_PR_CHECK_RERUNS),
     Schema.makeFilter(uniqueRunIds, { expected: "distinct check runs" }),

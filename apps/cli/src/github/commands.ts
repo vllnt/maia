@@ -254,6 +254,17 @@ const confirmRerunOf = (previewed: object) =>
 const describeRerun = (preview: PrChecksRerunPreviewResult): string =>
   formatGithubResult({ command: preview.method, result: preview });
 
+/** `--confirm-stdin` takes the link and the command ID from the piped preview alone. */
+const requirePipedConfirmation = (
+  parsed: ReturnType<typeof parseOptionsWith>,
+): void => {
+  requirePositionals(parsed.positionals, 0);
+  if (parsed.options.has("--command-id"))
+    throw new CliArgumentError(
+      "'--confirm-stdin' confirms the piped preview's own command ID; leave out '--command-id'.",
+    );
+};
+
 /**
  * `maia pr checks rerun <link-id>`: the preview names the failed runs and
  * which of them Actions reruns; a person confirms within two minutes, and the
@@ -266,7 +277,7 @@ export const runPrChecksRerun = (
   Effect.gen(function* () {
     const parsed = parseOptionsWith(tokens, GITHUB_OPTIONS.rerun);
     const mode = readTwoPhaseMode(parsed.flags, context);
-    if (mode === "confirm-stdin") requirePositionals(parsed.positionals, 0);
+    if (mode === "confirm-stdin") requirePipedConfirmation(parsed);
     const {
       confirmPullRequestChecksRerun: confirm,
       previewPullRequestChecksRerun: preview,

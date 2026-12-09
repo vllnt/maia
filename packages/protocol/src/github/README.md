@@ -37,18 +37,26 @@ Watching and confirming a rerun stay a person's grant.
   log, or the run's own output when no Actions job ran it (`source`). Each
   `untrustedLogTail` holds 16 KiB at most and 64 KiB across the answer; the
   Node reads 8 MiB of a log at most, strips control characters, masks
-  credential shapes as `***` and stores none of it. A link takes 10 reads an
-  hour; the eleventh is `saturated`.
+  credential shapes as `***` and stores none of it. It is operator-only: a
+  log is the code host's text beyond the Node's own records, so a paired
+  reader credential, a bot's included, gets `role_denied`. A pull request
+  takes 10 reads an hour and an actor 30, counted by repository and number,
+  so a new link does not reset them; the next read is `saturated`.
 - `pr.checks.rerun.preview` lists the head's failed runs, each `supported`
   when Actions reruns it, and returns an `inputDigest` and a `proof` valid
   until `validUntil` (2 minutes). The proof is an HMAC under a key the Node
-  keeps in memory, so a restart voids it.
+  keeps in memory, so a restart voids it. It binds the actor, the link, the
+  command ID, the head commit and the failed runs, so it confirms only under
+  the command ID that previewed it. A Session's preview carries no proof:
+  only a person confirms.
 - `pr.checks.rerun.confirm` takes the preview's digest and proof, reads the
   head again and refuses with `storage_conflict` when the head moved or the
   failed runs changed. It reruns each supported job, journals a receipt
   (target `pr-check-rerun`, one per link and head commit) and emits
-  `pr.checks.rerun`. A head takes 3 reruns; a retried command ID returns its
-  first receipt without a second rerun.
+  `pr.checks.rerun`. The Node confirms one rerun at a time. A head commit
+  takes 3 reruns, counted by repository, number and head commit and checked
+  again when the receipt is written; a retried command ID returns its first
+  receipt without a second rerun.
 
 ## Connection
 

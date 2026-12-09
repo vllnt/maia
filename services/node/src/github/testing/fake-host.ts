@@ -53,7 +53,8 @@ export type FakeHostState = {
   /** Fails the transport, as a network outage does. */
   offline: boolean;
   /** Answers a route with this instead of its fixture. */
-  override: Partial<Record<Route, () => Response>>;
+  /** A route's forced answer; it may read the address it answers, as a redirect chain does. */
+  override: Partial<Record<Route, (url: URL) => Response>>;
   pull: ReturnType<typeof pullPayload>;
   /** The job IDs the host accepted a rerun of, in order. */
   reruns: number[];
@@ -261,7 +262,7 @@ type Call = {
 
 const answer = (host: Host, { now, route, url }: Call) => {
   const forced = host.state.override[route];
-  if (forced !== undefined) return forced();
+  if (forced !== undefined) return forced(url);
   if (route === "token") return issueToken(host, now);
   return isJobRoute(route)
     ? jobResponse(answerJob(host.state, route, url.pathname))
