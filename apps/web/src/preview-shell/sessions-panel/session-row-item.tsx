@@ -23,7 +23,12 @@ import { ExecutorIcon } from "../executor-icon";
 import { useFrameData, useShellNow } from "../frame";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
-import { isLongPress, SessionHoverCard } from "../session-card";
+import {
+  contextPointOf,
+  isLongPress,
+  type Point,
+  SessionHoverCard,
+} from "../session-card";
 import { SessionMarks } from "../session-marks";
 import { snoozeChoicesOf, useCustomSnooze, useSessionSnooze } from "../snooze";
 
@@ -241,8 +246,8 @@ type RowLinkProps = Pick<
 > & {
   /** The "…" menu is open: the age gives its place to the button. */
   readonly menuOpen: boolean;
-  /** Right-click or the menu key on the row opens the row menu. */
-  readonly onMenu: () => void;
+  /** Right-click (at the pointer) or the menu key (at the row) on the row opens the row menu. */
+  readonly onMenu: (point?: Point) => void;
   /** The question a needs-you Session asks, shown under the title in place of its status. */
   readonly question?: string;
 };
@@ -277,7 +282,7 @@ const RowTarget = ({
       // A long press on a touch screen shows the Session's card; the "…" button keeps the menu.
       if (isLongPress(event.nativeEvent)) return;
       event.preventDefault();
-      onMenu();
+      onMenu(contextPointOf(event));
     },
     onFocus: () => {
       onFocus(session.id);
@@ -510,6 +515,9 @@ const usePeek = (session: SessionRowData, compact: boolean) => {
   };
 };
 
+/** The row menu's state: open, and the pointer's place when a right-click opened it. */
+type MenuState = { readonly open: boolean; readonly point?: Point };
+
 /** The row and its actions, the "…" menu's open state with them. */
 const RowBody = ({
   actions,
@@ -519,27 +527,31 @@ const RowBody = ({
 }: Omit<RowLinkProps, "menuOpen" | "onMenu"> & {
   readonly actions: readonly RowAction[];
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuState>({ open: false });
   return (
     <SessionHoverCard session={row.session}>
       <RowLink
         {...row}
-        menuOpen={menuOpen}
-        onMenu={() => {
-          setMenuOpen(true);
+        menuOpen={menu.open}
+        onMenu={(point) => {
+          setMenu(point === undefined ? { open: true } : { open: true, point });
         }}
         {...(href === undefined ? {} : { href })}
         {...(question === undefined ? {} : { question })}
       />
-      <MenuSlot menuOpen={menuOpen} selected={row.selected}>
+      <MenuSlot menuOpen={menu.open} selected={row.selected}>
         <RowMenu
           actions={actions}
           onOpen={() => {
             row.onSelect(row.session.id);
           }}
-          onOpenChange={setMenuOpen}
-          open={menuOpen}
+          // The "…" button opens it under itself; closing keeps the point, so the menu fades out in place.
+          onOpenChange={(open) => {
+            setMenu((was) => (open ? { open } : { ...was, open }));
+          }}
+          open={menu.open}
           title={row.session.title}
+          {...(menu.point === undefined ? {} : { point: menu.point })}
           {...(href === undefined ? {} : { href })}
         />
       </MenuSlot>

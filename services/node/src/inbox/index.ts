@@ -3,6 +3,7 @@ export {
   type InboxRequest,
   isInboxRequest,
 } from "./application.js";
+export { deniedProposalDecision } from "./confirmation.js";
 export {
   type InboxApprovals,
   type InboxProposalRunner,
