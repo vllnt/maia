@@ -52,7 +52,6 @@ import {
   AutomationPane,
   GithubPane,
   HomePane,
-  PagePane,
   SettingsPane,
   UsagePane,
 } from "./project";
@@ -293,14 +292,12 @@ export type DockAreaProps = {
   readonly dock: DockId;
   /** What the GitHub tab shows: the Project's pull requests and issues; absent shows a note. */
   readonly github?: ReactNode;
-  /** Home's goals line: the goals view's `ProjectGoalsLine` for the Project; absent hides it. */
-  readonly goals?: ReactNode;
+  /** What the Home tab shows on a Project's page: the Project's Home with its page tabs; absent shows the Sessions and the goals line. */
+  readonly home?: ReactNode;
   /** "+" showed a pane that lives in the other dock: a drawer covering that dock closes. */
   readonly onOpenElsewhere?: () => void;
   /** On a phone with both docks open: show the other dock's sheet instead (one sheet at a time). */
   readonly onSwitch?: () => void;
-  /** What the Page pane shows: the Project's page component. */
-  readonly page?: ReactNode;
   /** Home's Routines: every Routine of the Project on a Project's page, and where they lead. */
   readonly routines?: HomeRoutines;
   /** What the Session tab shows: the focused Session's Node, branch, changes, pull requests and lineage. */
@@ -321,7 +318,7 @@ export type DockAreaProps = {
 
 type ToolPane = Exclude<
   PaneKind,
-  "automation" | "github" | "home" | "page" | "session" | "settings" | "usage"
+  "automation" | "github" | "home" | "session" | "settings" | "usage"
 >;
 type OfferedPane = Exclude<ToolPane, "terminal">;
 
@@ -391,8 +388,7 @@ const PaneBody = ({
   agents,
   dock,
   github,
-  goals,
-  page,
+  home,
   pane,
   routines,
   session,
@@ -402,7 +398,7 @@ const PaneBody = ({
   tools,
   usage,
 }: BodyProps) => {
-  if (pane === "home") return <HomePane goals={goals} sessions={sessions} />;
+  if (pane === "home") return <HomePane content={home} sessions={sessions} />;
   if (pane === "automation")
     return (
       <AutomationPane
@@ -412,7 +408,6 @@ const PaneBody = ({
       />
     );
   if (pane === "github") return <GithubPane content={github} />;
-  if (pane === "page") return <PagePane content={page} />;
   if (pane === "settings") return <SettingsPane content={settings} />;
   if (pane === "usage") return <UsagePane content={usage} />;
   if (pane === "session") return session;

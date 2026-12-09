@@ -10,6 +10,8 @@ import {
 export const PROJECT_PAGE_SCHEMA_VERSION = "maia.page/v1";
 /** Receipts and journal events of a Page name this target type and the Page's id. */
 export const PROJECT_PAGE_AGGREGATE_TYPE = "project_page";
+/** A Project's Page order keeps its own revision: a move's journal event names this type and the Project's id. */
+export const PROJECT_PAGE_ORDER_AGGREGATE_TYPE = "project_page_order";
 /** The slug of the Page the Node creates with every Project; nobody archives it. */
 export const PROJECT_PAGE_HOME_SLUG = "home";
 

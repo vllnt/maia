@@ -15,7 +15,7 @@ const STORED: DockLayout = {
   right: {
     active: "files",
     collapsed: false,
-    panes: ["home", "page", "automation", "github", "settings", "files"],
+    panes: ["home", "automation", "github", "settings", "files"],
   },
 };
 
@@ -54,7 +54,7 @@ describe("layoutFrom", () => {
     expect(layout.right).toEqual({
       active: "settings",
       collapsed: false,
-      panes: ["settings", "home", "page", "automation", "github"],
+      panes: ["settings", "home", "automation", "github"],
     });
   });
 
@@ -66,7 +66,7 @@ describe("layoutFrom", () => {
     expect(layout.right).toEqual({
       active: "home",
       collapsed: false,
-      panes: ["home", "settings", "page", "automation", "github"],
+      panes: ["home", "settings", "automation", "github"],
     });
   });
 
@@ -82,23 +82,23 @@ describe("layoutFrom", () => {
     expect(layout.right).toEqual({
       active: "settings",
       collapsed: false,
-      panes: ["home", "automation", "settings", "page", "github"],
+      panes: ["home", "automation", "settings", "github"],
     });
   });
 
-  it("adds Page to a layout stored before it existed, after the other tabs", () => {
+  it("drops the Page tab of a layout stored before Home took its pages in, and opens Home in its place", () => {
     const layout = layoutFrom({
       bottom: { panes: ["terminal", "logs"] },
       right: {
-        active: "home",
+        active: "page",
         collapsed: false,
-        panes: ["home", "automation", "github", "settings"],
+        panes: ["settings", "home", "page", "automation", "github"],
       },
     });
     expect(layout.right).toEqual({
       active: "home",
       collapsed: false,
-      panes: ["home", "automation", "github", "settings", "page"],
+      panes: ["settings", "home", "automation", "github"],
     });
   });
 
@@ -108,12 +108,7 @@ describe("layoutFrom", () => {
       right: { panes: ["home", "automation", "settings"] },
     });
     expect(layout.bottom.panes).toEqual(["terminal", "github"]);
-    expect(layout.right.panes).toEqual([
-      "home",
-      "automation",
-      "settings",
-      "page",
-    ]);
+    expect(layout.right.panes).toEqual(["home", "automation", "settings"]);
   });
 
   it("keeps a valid stored layout", () => {
@@ -145,7 +140,6 @@ describe("layoutFrom", () => {
     expect(layout.right.panes).toEqual([
       "home",
       "files",
-      "page",
       "automation",
       "github",
       "settings",
@@ -175,7 +169,6 @@ describe("layoutFrom", () => {
     expect(layout.right.panes).toEqual([
       "files",
       "home",
-      "page",
       "automation",
       "github",
     ]);
@@ -184,7 +177,7 @@ describe("layoutFrom", () => {
     expect(empty.right).toEqual({
       active: "home",
       collapsed: false,
-      panes: ["home", "page", "automation", "github", "settings"],
+      panes: ["home", "automation", "github", "settings"],
     });
   });
 
