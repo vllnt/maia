@@ -31,6 +31,7 @@ import {
 import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
+  isPrLinkProjectArchived,
   linkedSessionsOf,
   type LinkedSessionsQuery,
   listEventKeys,
@@ -173,6 +174,16 @@ const watcherWrite = <TValue>(
     inImmediateTransaction(database, () => write(now)),
   );
 
+/** Check archive state at the writer lock before recording a poll result. */
+const writePollResult = (
+  input: Omit<GithubDatabaseInput, "makeId">,
+  linkId: string,
+  write: (now: string) => void,
+) =>
+  watcherWrite(input, (now) => {
+    if (!isPrLinkProjectArchived(input.database, linkId)) write(now);
+  });
+
 /**
  * In the caller's transaction: revives the wakes whose turn the queue ended
  * unread, refuses those of links no longer watched, signals each Session
@@ -209,7 +220,7 @@ const fireOperations = ({
   "failPullRequestTriggers" | "recordPrWakes"
 > => ({
   failPullRequestTriggers: (linkId) =>
-    watcherWrite({ database, semaphore }, (recordedAt) => {
+    writePollResult({ database, semaphore }, linkId, (recordedAt) => {
       endPullRequestTriggers(database, {
         linkId,
         reason: "target_unreadable",
@@ -217,7 +228,7 @@ const fireOperations = ({
       });
     }),
   recordPrWakes: ({ linkId, sessionId }, { current, wakes }) =>
-    watcherWrite({ database, semaphore }, (now) => {
+    writePollResult({ database, semaphore }, linkId, (now) => {
       const lined = wakes.map((event) => ({ ...event, line: wakeLine(event) }));
       if (recordPrWakes(database, { events: lined, linkId, now, sessionId }))
         signalPrStatus(database, { linkId, recordedAt: now, sessionId });
@@ -276,11 +287,11 @@ const watcherOperations = ({
     ),
   ),
   recordPrEvents: (linkId, events) =>
-    watcherWrite({ database, semaphore }, (now) => {
+    writePollResult({ database, semaphore }, linkId, (now) => {
       insertEvents(database, { events, linkId, now });
     }),
   recordPrObservation: (linkId, outcome) =>
-    watcherWrite({ database, semaphore }, (recordedAt) => {
+    writePollResult({ database, semaphore }, linkId, (recordedAt) => {
       writeObservation(database, { linkId, recordedAt }, outcome);
     }),
 });

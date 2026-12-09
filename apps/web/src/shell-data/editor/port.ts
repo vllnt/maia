@@ -43,12 +43,36 @@ export const openInEditor = (ask: EditorOpenAsk) =>
     }),
   );
 
-/** The editor port over the page's connection; each call runs as its own fiber. */
-export const editorPortOf = (fork: Fork): EditorPort => ({
-  list: (onList) => {
-    fork(readEditors, onList);
-  },
-  open: (ask, onOutcome) => {
-    fork(openInEditor(ask), onOutcome);
-  },
-});
+/** What the page's host seam reports about whether the Node sits on this machine. */
+export type EditorHost = {
+  readonly loopback?: true;
+  readonly ownNode?: true;
+  readonly shell?: { readonly capabilities: { readonly pairing: boolean } };
+};
+
+/**
+ * Whether the page reaches a Node on its own machine's loopback, where
+ * `loopbackOnly` editor operations (`editor.list`, `editor.open`) run: a
+ * loopback browser tab, or Desktop's local Node page (never a paired mobile
+ * shell or a remote Node).
+ */
+const canOpenLocalEditor = ({ loopback, ownNode, shell }: EditorHost) =>
+  shell === undefined
+    ? loopback === true
+    : !shell.capabilities.pairing && ownNode === true;
+
+/** The editor port over the page's connection when the Node sits on this machine; none on paired or remote hosts. */
+export const editorPortOf = (
+  fork: Fork,
+  host: EditorHost,
+): EditorPort | undefined =>
+  canOpenLocalEditor(host)
+    ? {
+        list: (onList) => {
+          fork(readEditors, onList);
+        },
+        open: (ask, onOutcome) => {
+          fork(openInEditor(ask), onOutcome);
+        },
+      }
+    : undefined;

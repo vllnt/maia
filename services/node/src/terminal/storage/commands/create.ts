@@ -8,6 +8,7 @@ import {
   liveTerminalSessionSchema,
 } from "@maiaos/protocol";
 
+import { requireActiveProject } from "../../../hold/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 import {
   commitCommandWithReceiptMutation,
@@ -208,6 +209,7 @@ const prepareCreateInTransaction = (
     database,
     input.parameters.workspaceId,
   );
+  requireActiveProject(database, workspace.projectId);
   const terminalId = newId("terminal");
   insertTerminalBase(database, { input, terminalId, workspace });
   insertLiveTerminalAuthority(database, input, terminalId);

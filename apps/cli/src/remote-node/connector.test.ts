@@ -524,7 +524,7 @@ void test("a coordinator's attach carries the coordinator mark, so the bridge en
   );
 });
 
-void test("session attach over a connection without a Session stream, as a paired Node's is, refuses as unavailable over pairing, not as a stopped Node", async () => {
+void test("session attach over a connection without a Session stream refuses as not implemented there, never as a stopped Node", async () => {
   const requests: unknown[] = [];
   const node = makeCliNodeOperations({
     connector: scriptedConnector(
@@ -542,7 +542,7 @@ void test("session attach over a connection without a Session stream, as a paire
   assert.ok(!opened.ok);
   assert.equal(opened.error.code, "command_not_implemented");
   assert.equal(opened.error.retryable, false);
-  assert.match(opened.error.message, /unavailable over Node pairing/u);
+  assert.match(opened.error.message, /carries no Session stream/u);
   assert.deepEqual(requests, []);
 });
 

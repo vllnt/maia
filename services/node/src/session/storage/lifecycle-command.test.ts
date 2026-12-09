@@ -836,3 +836,68 @@ it("applies the configured cap on resume and replays its receipt even at a lower
     database.close();
   }
 });
+
+it("refuses to resume a Session of an archived Project, replays an earlier resume and resumes after restore", () => {
+  const database = makeSessionTestDatabase();
+  const setArchivedAt = (archivedAt = "") =>
+    database
+      .prepare(
+        `UPDATE projects SET archived_at = NULLIF(?, '') WHERE project_id =
+           (SELECT project_id FROM workspaces WHERE workspace_id = 'workspace_01')`,
+      )
+      .run(archivedAt);
+  try {
+    const sessionId = makeReadySession(database);
+    stop(database, {
+      commandId: "command_archived_stop",
+      expectedRevision: "3",
+      sessionId,
+    });
+    const earlier = {
+      commandId: "command_archived_resume_earlier",
+      expectedRevision: "4",
+      sessionId,
+    };
+    const resumed = resume(database, earlier);
+    const stopped = stop(database, {
+      commandId: "command_archived_stop_again",
+      expectedRevision: resumed.session.revision,
+      sessionId,
+    });
+    setArchivedAt("2026-08-10T08:00:15.000Z");
+    const later = {
+      commandId: "command_archived_resume",
+      expectedRevision: stopped.session.revision,
+      sessionId,
+    };
+    const before = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId,
+    });
+    expect(() => resume(database, later)).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message: expect.stringContaining("The Project is archived"),
+      }),
+    );
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId,
+      }),
+    ).toEqual(before);
+    expect(readSession(database, sessionId).state).toBe("stopped");
+    expect(resume(database, earlier)).toEqual({
+      ...resumed,
+      delivery: "duplicate",
+    });
+    setArchivedAt();
+    expect(resume(database, later).session).toMatchObject({
+      state: "recovering",
+    });
+  } finally {
+    database.close();
+  }
+});

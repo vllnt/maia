@@ -10,6 +10,7 @@ import {
   routineSchema,
 } from "@maiaos/protocol";
 
+import { requireActiveProject } from "../hold/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
@@ -202,6 +203,7 @@ export const commitCreate = (
     const preview = requireCreateProof(context, request);
     const [firstSlot] = admitSchedule(preview.schedule, context.now, 1);
     requireTemplateTargets(context.database, preview.template);
+    requireActiveProject(context.database, preview.template.projectId);
     requireLiveCapacity(context.database, preview.template.projectId);
     const routine = newRoutine(context, preview, firstSlot);
     consumePreview(context.database, request.parameters.proof);

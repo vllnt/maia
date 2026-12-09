@@ -1,3 +1,4 @@
+import { isLoopbackGatewayBaseUrl } from "@maiaos/protocol";
 import type {
   SessionStorage,
   SignInPlatform,
@@ -28,6 +29,8 @@ export type PageRuntime = ManagedRuntime.ManagedRuntime<Connection, never>;
 /** A page's connection and the runtime that runs its programs. */
 export type PageConnection = {
   readonly connection: ConnectionService;
+  /** The browser tab reaches the Node on its own loopback (`localhost`, `127.0.0.0/8`, `[::1]`). */
+  readonly loopback?: true;
   readonly runtime: PageRuntime;
 };
 
@@ -95,7 +98,13 @@ export const connectPage = (
     peers: peerTabsOf(openTabChannel),
   });
   const runtime = ManagedRuntime.make(Layer.succeed(Connection, connection));
-  const connected = { connection, runtime };
+  const connected: PageConnection = {
+    connection,
+    ...(isLoopbackGatewayBaseUrl(page.location.origin)
+      ? { loopback: true }
+      : {}),
+    runtime,
+  };
   pages.set(page, connected);
   runtime.runFork(connection.start);
   return connected;

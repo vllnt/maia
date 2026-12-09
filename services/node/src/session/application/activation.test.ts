@@ -68,6 +68,7 @@ import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../storage/migrations/v150-v159/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedTriggersTableSql,
@@ -79,6 +80,7 @@ import {
   downgradeLegacyJournal,
   dropEventRowStateSql,
   dropHostAuthoritySql,
+  dropProjectArchivedAtSql,
   dropRuntimeFailureColumnsSql,
   dropSessionArchivedAtSql,
   dropSessionExecutorSettingsSql,
@@ -551,7 +553,8 @@ describe("session activation application recovery", () => {
               migrationOneHundredFortyOneSql +
               migrationOneHundredFortyFourSql +
               migrationOneHundredFortyNineSql +
-              seedTriggersTableSql,
+              seedTriggersTableSql +
+              migrationOneHundredFiftyThreeSql,
           );
         } finally {
           fixtureSchema.close();
@@ -617,6 +620,7 @@ describe("session activation application recovery", () => {
       ${dropSessionWakeOptInSql}
       ${dropSessionPinnedAtSql}
       ${dropSessionExecutorSettingsSql}
+      ${dropProjectArchivedAtSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

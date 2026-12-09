@@ -1056,6 +1056,44 @@ describe("routine store", () => {
       ]);
     });
 
+    it("claims nothing of an archived Project's routine, refuses a run, and claims the waiting work after a restore", () => {
+      const { routine } = create(database, "command_routine_archived");
+      runRoutine(database, routine, "command_routine_archived_run");
+      const archive = (archivedAt = "") =>
+        database
+          .prepare(
+            "UPDATE projects SET archived_at = NULLIF(?, '') WHERE project_id = 'project_01'",
+          )
+          .run(archivedAt);
+      const unclaimed = () =>
+        count(
+          database,
+          "SELECT COUNT(*) AS value FROM routine_fires WHERE trigger_kind = 'manual' AND claimed_at IS NULL",
+        );
+      archive(tick());
+      const none = { claimed: [], failed: [] };
+      expect(claimDueFires(database, tick(), 32)).toEqual(none);
+      expect(claimDueFires(database, "2026-10-01T10:20:00.000Z", 32)).toEqual(
+        none,
+      );
+      expect(nextFireAt(database)).toBe(routine.nextFireAt);
+      expect(firesRecorded(database)).toBe(1);
+      expect(unclaimed()).toBe(1);
+      expect(() =>
+        runRoutine(database, routine, "command_routine_archived_run_2"),
+      ).toThrow(
+        expect.objectContaining({
+          code: "storage_conflict",
+          message: expect.stringContaining("The Project is archived"),
+        }),
+      );
+      archive();
+      const claims = claimDueFires(database, "2026-10-01T10:20:30.000Z", 32);
+      expect(claims.claimed).toHaveLength(1);
+      expect(unclaimed()).toBe(0);
+      expect(nextFireAt(database)).toBe("2026-10-01T10:30:00.000Z");
+    });
+
     it("isolates a manual claim that throws, so the tick's other claims still commit", () => {
       const { routine } = create(database, "command_routine_isolated");
       const orphan = `routine_${"e".repeat(32)}`;
@@ -1470,6 +1508,29 @@ describe("routine store", () => {
             template: viaHome().template,
           },
         ]);
+      });
+
+      it("refuses to launch a claimed continue fire while the Project is archived", () => {
+        const { routine } = create(
+          database,
+          "command_continue_archived",
+          viaHome(),
+        );
+        const fire = claimDueFires(database, String(routine.nextFireAt), 32)
+          .claimed[0];
+        if (fire === undefined) throw new Error("Expected a continue fire.");
+        expect(judgeClaimedFire(database, fire)).toEqual({ homeSessionId });
+        database
+          .prepare(
+            "UPDATE projects SET archived_at = ? WHERE project_id = 'project_01'",
+          )
+          .run(tick());
+        expect(() => judgeClaimedFire(database, fire)).toThrow(
+          expect.objectContaining({
+            code: "storage_conflict",
+            message: expect.stringContaining("The Project is archived"),
+          }),
+        );
       });
 
       it("binds the mode to the confirmation and keeps the digest of a template that names none", () => {

@@ -150,6 +150,25 @@ describe("live Terminal command storage", () => {
     return { mutation, requestDigest };
   };
 
+  it("refuses interactive Terminal preparation while the Project is archived", () => {
+    database.exec(
+      "UPDATE projects SET archived_at = updated_at WHERE project_id = 'project_live'",
+    );
+    expect(() => createAttempted("command_terminal_archived")).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message: expect.stringContaining("Project is archived"),
+      }),
+    );
+    expect(
+      database.prepare("SELECT * FROM terminal_live_mutations").all(),
+    ).toEqual([]);
+    database.exec(
+      "UPDATE projects SET archived_at = NULL WHERE project_id = 'project_live'",
+    );
+    expect(createAttempted("command_terminal_archived").mutation).toBeDefined();
+  });
+
   const insertDirectController = (terminalId: string) => {
     const expiresAt = later(20);
     database

@@ -60,5 +60,10 @@ export {
   makeProjectMetadataClient,
   type ProjectMetadataCliDependencies,
 } from "./metadata-client.js";
-export { runProjectCreate, runProjectRename } from "./metadata-commands.js";
+export {
+  runProjectArchive,
+  runProjectCreate,
+  runProjectRename,
+  runProjectRestore,
+} from "./metadata-commands.js";
 export { runProjectPropose } from "./propose.js";
