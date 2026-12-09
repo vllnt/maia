@@ -537,8 +537,10 @@ jobs:
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.node != 'false' && needs.scope.outputs.tested != 'true')) }}
     # The suite runs two Vitest workers and splits the files by measured time
     # (docs/contributing/testing.mdx#test-shards). It holds 33 to 38 minutes
-    # of Vitest time on a hosted runner, so seven shards take about 4.7 to 5.4
-    # minutes each, and about 7 minutes with the setup and the build.
+    # of Vitest time on a hosted runner. Seven shards took 5.3 to 9.0 minutes
+    # each with the setup and the build (8 December 2026), the longest jobs
+    # of a run once the browser flows were split; nine leave each about
+    # 4 minutes of Vitest time.
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -548,20 +550,24 @@ jobs:
       fail-fast: ${{ github.event_name == 'pull_request' }}
       matrix:
         include:
-          - shard: node 1/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/7
-          - shard: node 2/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/7
-          - shard: node 3/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/7
-          - shard: node 4/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/7
-          - shard: node 5/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/7
-          - shard: node 6/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/7
-          - shard: node 7/7
-            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=7/7
+          - shard: node 1/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=1/9
+          - shard: node 2/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=2/9
+          - shard: node 3/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=3/9
+          - shard: node 4/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=4/9
+          - shard: node 5/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=5/9
+          - shard: node 6/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=6/9
+          - shard: node 7/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=7/9
+          - shard: node 8/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=8/9
+          - shard: node 9/9
+            command: node scripts/quality/change-scope.mjs --include @maiaos/node turbo run test -- --shard=9/9
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -651,16 +657,35 @@ jobs:
   # The owner's top journey, a person starting a Session and getting
   # replies, and the reasons a start that cannot run shows, at desktop and
   # phone widths in a real browser against the built Node with a stand-in
-  # executor (apps/web/e2e/shell/start-session.spec.ts), then the agent
+  # executor (apps/web/e2e/shell/start-session.spec.ts), and the agent
   # collaboration primitives through the CLI, the stand-in calling worker
   # tools (apps/web/e2e/primitives), with a JSON row per primitive. It runs
-  # when the web app, the Node or the CLI changes.
+  # when the web app, the Node or the CLI changes. In one job they took
+  # 7.8 to 10.2 minutes on hosted runners (8 December 2026), the longest
+  # job of a run: the browser flows held 6.4 of them. Three Playwright
+  # shards split the flows by test count, and the primitives, which need
+  # neither the browser nor the web build, run beside them.
   web-e2e:
-    name: Web start-Session E2E
+    name: Web start-Session E2E (${{ matrix.part }})
     needs: scope
     if: ${{ !cancelled() && (needs.scope.result != 'success' || (needs.scope.outputs.journey != 'false' && needs.scope.outputs.tested != 'true')) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: browser 1/3
+            shard: 1/3
+            artifact: browser-1
+          - part: browser 2/3
+            shard: 2/3
+            artifact: browser-2
+          - part: browser 3/3
+            shard: 3/3
+            artifact: browser-3
+          - part: primitives
+            artifact: primitives
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -682,14 +707,23 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
       # The browser installs while the web app, the Node and the CLI build.
+      # It ends first (51 s of an 81 s build on 8 December 2026), so a
+      # cached browser would not shorten the step.
       - id: build
         name: Build and install the browser
+        env:
+          PART: ${{ matrix.part }}
         run: |
+          if [ "$PART" = primitives ]; then
+            pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli
+            exit 0
+          fi
           pnpm --filter @maiaos/web exec playwright install --with-deps chromium &
           BROWSERS=$!
           pnpm exec turbo run build --filter=@maiaos/web --filter=@maiaos/node --filter=@maiaos/cli
           wait "$BROWSERS"
       - name: Run the Session and Machines browser flows
+        if: ${{ matrix.part != 'primitives' }}
         run: >-
           pnpm --filter @maiaos/web exec playwright test
           e2e/shell/start-session.spec.ts
@@ -701,20 +735,23 @@ jobs:
           e2e/shell/resume-on-send.spec.ts
           e2e/shell/session-usage-limit.spec.ts
           --project=desktop --project=mobile
+          --shard=${{ matrix.shard }}
+      # The specs that take them land in whichever shard Playwright picks,
+      # so a shard without them uploads nothing.
       - name: Keep composer action screenshots
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part != 'primitives' && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: composer-action-screenshots
+          name: composer-action-screenshots-${{ matrix.artifact }}
           path: .artifacts/playwright/web/**/composer-action-*.png
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 7
-      # A failed browser run does not hide the primitives' rows.
       - name: Run the agent collaboration primitives
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ matrix.part == 'primitives' }}
         run: pnpm --filter @maiaos/web exec playwright test --config playwright.primitives.config.ts
+      # A failed primitive does not hide the other primitives' rows.
       - name: Keep the primitives report
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && matrix.part == 'primitives' && steps.build.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: primitives-report
@@ -724,7 +761,7 @@ jobs:
         if: ${{ failure() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: web-e2e-traces
+          name: web-e2e-traces-${{ matrix.artifact }}
           path: |
             .artifacts/playwright/web
             .artifacts/playwright/web-primitives

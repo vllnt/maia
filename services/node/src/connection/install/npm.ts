@@ -28,6 +28,8 @@ const VIEW_TIMEOUT = Duration.seconds(10);
 const INSTALL_TIMEOUT = Duration.minutes(5);
 
 export type NpmInstall = {
+  /** An unattended change runs no package's install script. */
+  readonly ignoreScripts?: true;
   readonly package: string;
   readonly prefix: string;
   readonly version: string;
@@ -80,10 +82,11 @@ export type HarnessInstallerService = {
 };
 
 /**
- * The npm arguments of one install, also shown to the person in full. The
- * vendor's own install scripts run, as its documented install runs them:
- * Claude Code's links its platform binary over a placeholder that prints
- * an error and exits. They run in npm's empty home, never the person's.
+ * The npm arguments of one install, also shown to the person in full. A
+ * change a person confirms runs the vendor's own install scripts, as its
+ * documented install runs them: Claude Code's links its platform binary over
+ * a placeholder that prints an error and exits. They run in npm's empty
+ * home, never the person's. An unattended change runs none.
  */
 export const npmInstallArguments = (input: NpmInstall): readonly string[] => [
   "install",
@@ -94,6 +97,7 @@ export const npmInstallArguments = (input: NpmInstall): readonly string[] => [
   NPM_REGISTRY,
   "--no-audit",
   "--no-fund",
+  ...(input.ignoreScripts === true ? ["--ignore-scripts"] : []),
   `${input.package}@${input.version}`,
 ];
 

@@ -111,13 +111,21 @@ const npmPrefixOf = (
   );
 };
 
+/** Who confirms a change: a person, whose install runs the vendor's scripts, or the Node unattended, whose install runs none. */
+export type ChangeMode = "person" | "unattended";
+
 const readyPlan = (
   executor: ConnectionExecutor,
-  target: { readonly from?: string; readonly prefix: string },
+  target: {
+    readonly from?: string;
+    readonly mode: ChangeMode;
+    readonly prefix: string;
+  },
   release: { readonly publishedAt: string; readonly version: string },
 ): PlanOutcome => {
   const name = npmName(executor);
   const arguments_ = npmInstallArguments({
+    ...(target.mode === "unattended" ? { ignoreScripts: true } : {}),
     package: name,
     prefix: target.prefix,
     version: release.version,
@@ -148,6 +156,7 @@ const releaseFor = (
 const planInstall = Effect.fn("HarnessChange.planInstall")(function* (
   services: PlanServices,
   executor: ConnectionExecutor,
+  mode: ChangeMode,
 ): Effect.fn.Return<PlanOutcome, NodeRuntimeError> {
   const probe = yield* services.vendorCli.detect(executor, {
     versionOnly: true,
@@ -160,12 +169,13 @@ const planInstall = Effect.fn("HarnessChange.planInstall")(function* (
   const release = yield* releaseFor(services, executor);
   return release === undefined
     ? blocked("no-eligible-version")
-    : readyPlan(executor, { prefix }, release);
+    : readyPlan(executor, { mode, prefix }, release);
 });
 
 const planUpdate = Effect.fn("HarnessChange.planUpdate")(function* (
   services: PlanServices,
   executor: ConnectionExecutor,
+  mode: ChangeMode,
 ): Effect.fn.Return<PlanOutcome, NodeRuntimeError> {
   const probe = yield* services.vendorCli.detect(executor, {
     versionOnly: true,
@@ -186,18 +196,26 @@ const planUpdate = Effect.fn("HarnessChange.planUpdate")(function* (
     executor,
     {
       ...(binary.version === undefined ? {} : { from: binary.version }),
+      mode,
       prefix: prefix.value,
     },
     release,
   );
 });
 
-/** What an install or update of one CLI would do on this machine now. */
+/** What an install or update of one CLI would do on this machine now, for a person or unattended. */
 export const planChange = (
   services: PlanServices,
-  kind: ChangeKind,
-  executor: ConnectionExecutor,
+  {
+    executor,
+    kind,
+    mode,
+  }: {
+    readonly executor: ConnectionExecutor;
+    readonly kind: ChangeKind;
+    readonly mode: ChangeMode;
+  },
 ): Effect.Effect<PlanOutcome, NodeRuntimeError> =>
   kind === "install"
-    ? planInstall(services, executor)
-    : planUpdate(services, executor);
+    ? planInstall(services, executor, mode)
+    : planUpdate(services, executor, mode);

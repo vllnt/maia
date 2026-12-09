@@ -1,20 +1,31 @@
 import { mkdir, stat, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 
-import { Effect } from "effect";
-import { describe, expect, it } from "vitest";
+import type { Connection } from "@maiaos/protocol";
+import { Effect, FileSystem, Option, Redacted } from "effect";
+import { PlatformError, SystemError } from "effect/PlatformError";
+import { afterAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { gatewayKeyRef } from "../../secret-store/index.js";
+import {
+  type FakeGateway,
+  startFakeGateway,
+} from "../../testing/fake-gateway.js";
+import { makeMemorySecretStore } from "../../testing/memory-secret-store.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
 
+import { PROC_ENVIRON_ALLOWS } from "./sandbox/index.js";
 import { type ClaudeQueryFunction, openClaudeConversation } from "./session.js";
 import { successResult, toolResultFrame } from "./testing/sdk-frames.js";
 import {
   activation,
+  connection,
   type Conversation,
+  gatewayDriverPath,
   type Move,
   run,
   type Seen,
@@ -23,6 +34,119 @@ import {
 } from "./testing/session-fixture.js";
 
 useSessionFixture();
+
+const MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json";
+
+const notFound = (path: string) =>
+  new PlatformError(
+    new SystemError({
+      _tag: "NotFound",
+      method: "read",
+      module: "FileSystem",
+      pathOrDescriptor: path,
+    }),
+  );
+
+/** A Linux host as files: a plain kernel, and an administrator file when `managed` holds one. */
+const linuxHost = (managed?: string) =>
+  FileSystem.makeNoop({
+    readDirectory: (path) => Effect.fail(notFound(path)),
+    readFileString: (path) => {
+      if (path === "/proc/version")
+        return Effect.succeed("Linux version 6.8.0 (builder)");
+      if (path === "/proc/sys/kernel/osrelease")
+        return Effect.succeed("6.8.0-generic\n");
+      return path === MANAGED_SETTINGS && managed !== undefined
+        ? Effect.succeed(managed)
+        : Effect.fail(notFound(path));
+    },
+  });
+
+/**
+ * The sandbox a coding worker on a gateway Connection launches with, on a
+ * Linux host the Session reads through `hostFiles` alone.
+ */
+const gatewaySandbox = async (
+  fake: FakeGateway,
+  hostFiles: FileSystem.FileSystem,
+) => {
+  const context = await setup({ driver: gatewayDriverPath });
+  const secrets = makeMemorySecretStore();
+  await Effect.runPromise(
+    secrets.put(
+      gatewayKeyRef("connection_gateway"),
+      Redacted.make(`fake${"0b".repeat(10)}`),
+    ),
+  );
+  const record: Connection = {
+    ...connection(context.root),
+    connectionId: "connection_gateway",
+    executor: "gateway",
+    gateway: { baseUrl: fake.baseUrl },
+    state: "enabled",
+  };
+  const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+  const { query, resolveExecutable } = context.dependencies;
+  await Effect.runPromise(
+    Effect.scoped(
+      openClaudeConversation({
+        activation: {
+          ...activation(context.root),
+          access: "write",
+          executor: {
+            connectionId: "connection_gateway",
+            kind: "claude-code",
+            model: "anthropic/claude-sonnet-4.5",
+          },
+        },
+        dependencies: {
+          ...context.dependencies,
+          executableVersion: () => Effect.succeed(Option.some("2.1.325")),
+          hostFiles,
+          platform: "linux",
+          query: (request) => {
+            seen.push(request.options);
+            return query(request);
+          },
+          readConnection: () => Effect.succeed(record),
+          resolveExecutable: () =>
+            resolveExecutable().pipe(
+              Effect.map((resolved) => ({
+                ...resolved,
+                executableSha256: "a".repeat(64),
+              })),
+            ),
+          secrets,
+        },
+      }),
+    ),
+  );
+  return seen.at(-1)?.sandbox;
+};
+
+describe("Claude Code coding worker on a gateway Connection and its host's files", () => {
+  let fake: FakeGateway | undefined;
+  afterAll(async () => {
+    await fake?.close();
+  });
+
+  it("re-allows the per-process environment files on a clean host and withholds them under a conflicting administrator policy", async () => {
+    fake ??= await startFakeGateway();
+    const clean = await gatewaySandbox(fake, linuxHost());
+    expect(clean?.enableWeakerNestedSandbox).toBe(false);
+    expect(clean?.filesystem?.allowRead).toEqual(
+      expect.arrayContaining([...PROC_ENVIRON_ALLOWS]),
+    );
+    const conflicting = await gatewaySandbox(
+      fake,
+      linuxHost(
+        JSON.stringify({ sandbox: { enableWeakerNestedSandbox: true } }),
+      ),
+    );
+    expect(conflicting).not.toHaveProperty("enableWeakerNestedSandbox");
+    expect(JSON.stringify(conflicting?.filesystem)).not.toContain("/environ");
+  });
+});
 
 const PROMPT = {
   message: "first",
