@@ -363,6 +363,7 @@ terminal.observer.check
 terminal.observer.detach
 terminal.observer.resync
 terminal.read
+terminal.screen
 terminal.session.close
 terminal.session.delete
 terminal.session.resize

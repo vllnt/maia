@@ -151,6 +151,10 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
     readTerminal: binders.read(Sdk.terminalReadParametersSchema, (c, p, o) =>
       c.readTerminal(p, o),
     ),
+    readTerminalScreen: binders.read(
+      Sdk.terminalScreenParametersSchema,
+      (c, p, o) => c.readTerminalScreen(p, o),
+    ),
     showTerminal: (terminalId: string) =>
       binders.read(Sdk.terminalShowParametersSchema, (c, p, o) =>
         c.showTerminal(p, o),

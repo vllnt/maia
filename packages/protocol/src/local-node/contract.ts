@@ -655,6 +655,7 @@ import type {
   TerminalListParameters,
   TerminalReadParameters,
   TerminalResult,
+  TerminalScreenParameters,
   TerminalShowParameters,
   TerminalWaitParameters,
 } from "../terminal/index.js";
@@ -1372,6 +1373,7 @@ export type LocalNodeRequestPayload =
       LiveTerminalObserverResyncParameters
     >
   | LocalNodeRequest<"terminal.read", TerminalReadParameters>
+  | LocalNodeRequest<"terminal.screen", TerminalScreenParameters>
   | LocalNodeRequest<"terminal.session.close", LiveTerminalCloseParameters>
   | LocalNodeRequest<"terminal.session.delete", LiveTerminalDeleteParameters>
   | LocalNodeRequest<"terminal.session.resize", LiveTerminalResizeParameters>

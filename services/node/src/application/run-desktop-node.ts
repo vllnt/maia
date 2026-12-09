@@ -1549,7 +1549,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
     const vendors = yield* acquireVendors(input, base);
-    const terminal = yield* makeProfileLiveTerminalRuntime(input.paths, base);
+    const terminal = yield* makeProfileLiveTerminalRuntime(input, base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
       database: base.storage.database,

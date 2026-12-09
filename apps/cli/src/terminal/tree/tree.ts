@@ -41,6 +41,13 @@ export const TERMINAL_TREE: TreeFragment = {
       { route: "<terminal-id>", run: [terminal, "runTerminalRead"] },
     ],
     [
+      "terminal screen <terminal-id>",
+      1,
+      "terminal.screen",
+      "Read a terminal's rendered screen.",
+      { route: "<terminal-id>", run: [terminal, "runTerminalScreen"] },
+    ],
+    [
       "terminal wait <terminal-id> [--until <exit|pattern|quiet>] [--pattern <text>] [--regex] [--quiet-ms <100..30000>] [--timeout-ms <1..30000>] [--after <chunk-cursor>]",
       1,
       "terminal.wait",

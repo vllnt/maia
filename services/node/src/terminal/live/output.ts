@@ -52,6 +52,31 @@ type OutputChunk = {
   readonly recordedAt: string;
 };
 
+export type LiveTerminalViewport = {
+  readonly columns: number;
+  readonly rows: number;
+};
+
+export type LiveTerminalResizeEvent = {
+  readonly afterCursor: bigint;
+  readonly generation: number;
+  readonly seq: number;
+  readonly viewport: LiveTerminalViewport;
+};
+
+export type LiveTerminalScreenReplay = {
+  readonly chunks: readonly {
+    readonly bytes: Uint8Array;
+    readonly cursor: bigint;
+  }[];
+  readonly head: bigint;
+  readonly initialViewport?: LiveTerminalViewport;
+  readonly latestResizeSeq: number;
+  readonly resizes: readonly LiveTerminalResizeEvent[];
+  readonly resyncRequired: boolean;
+  readonly truncated: boolean;
+};
+
 /**
  * One terminal's chunks, held from `start`, oldest first; eviction empties
  * their slots at once. The buffer lost every cursor up to `lostThrough`: it
@@ -61,9 +86,13 @@ type TerminalOutput = {
   appendedBytes: number;
   appendedLines: number;
   readonly chunks: (OutputChunk | undefined)[];
+  generation: number;
   head: bigint;
+  initialViewport?: LiveTerminalViewport;
   lastOutputAtMs?: number;
   lostThrough: bigint;
+  resizes: LiveTerminalResizeEvent[];
+  resizeSeq: number;
   start: number;
 };
 
@@ -115,9 +144,23 @@ export type LiveTerminalOutputService = {
     terminal: Protocol.Terminal,
     parameters: Protocol.TerminalReadParameters,
   ) => Effect.Effect<Protocol.TerminalReadResult, NodeRuntimeError>;
+  readonly recordInitialViewport: (
+    terminalId: string,
+    generation: number,
+    viewport: LiveTerminalViewport,
+  ) => Effect.Effect<void>;
+  readonly recordResize: (
+    terminalId: string,
+    generation: number,
+    viewport: LiveTerminalViewport,
+  ) => Effect.Effect<void>;
   readonly registerWaiter: (
     terminalId: string,
   ) => Effect.Effect<Deferred.Deferred<true>, never, Scope.Scope>;
+  readonly screenReplay: (
+    terminal: Protocol.Terminal,
+    after?: { readonly cursor: bigint; readonly resizeSeq: number },
+  ) => Effect.Effect<LiveTerminalScreenReplay>;
   readonly snapshot: (
     terminal: Protocol.Terminal,
     afterCursor?: string,
@@ -162,6 +205,7 @@ const evictBefore = (
   state.retainedChunks -= index - output.start;
   output.chunks.fill(undefined, output.start, index);
   output.lostThrough = newest.cursor;
+  pruneResizesBefore(output, output.lostThrough);
   output.start = index;
   if (output.start * 2 < output.chunks.length) return;
   output.chunks.splice(0, output.start);
@@ -233,6 +277,19 @@ const evictOverGlobalBounds = (state: OutputState): void => {
 const lineCount = (bytes: Uint8Array): number =>
   bytes.reduce((count, byte) => count + (byte === 10 ? 1 : 0), 0);
 
+const MAX_RETAINED_RESIZES = 1024;
+
+const pruneResizesBefore = (output: TerminalOutput, cursor: bigint): void => {
+  const keepIndex = output.resizes.findIndex(
+    (event) => event.afterCursor > cursor,
+  );
+  const dropCount = keepIndex === -1 ? output.resizes.length : keepIndex;
+  if (dropCount === 0) return;
+  const lastDropped = output.resizes[dropCount - 1];
+  if (lastDropped !== undefined) output.initialViewport = lastDropped.viewport;
+  output.resizes.splice(0, dropCount);
+};
+
 /**
  * A terminal first seen lost every cursor up to `startCursor`: those of earlier
  * generations and of earlier Node processes.
@@ -248,8 +305,11 @@ const terminalOutput = (
     appendedBytes: 0,
     appendedLines: 0,
     chunks: [],
+    generation: 1,
     head: startCursor,
     lostThrough: startCursor,
+    resizes: [],
+    resizeSeq: 0,
     start: 0,
   };
   state.terminals.set(terminalId, created);
@@ -321,17 +381,62 @@ const openOutput =
   (terminalId, generation, earlierCursors) =>
     earlierCursors >= state.policy.generationCursors
       ? Effect.fail(generationSaturated())
-      : Effect.suspend(() =>
-          enterGeneration(
+      : Effect.suspend(() => {
+          const output = terminalOutput(
             state,
-            terminalOutput(
-              state,
-              terminalId,
-              generationFloor(state.policy, generation) + earlierCursors,
-            ),
-            { count: 0, generation },
-          ),
-        );
+            terminalId,
+            generationFloor(state.policy, generation) + earlierCursors,
+          );
+          if (output.generation !== generation) {
+            output.generation = generation;
+            output.resizes = [];
+            delete output.initialViewport;
+          }
+          return enterGeneration(state, output, { count: 0, generation });
+        });
+
+const recordInitialViewportOutput =
+  (state: OutputState): LiveTerminalOutputService["recordInitialViewport"] =>
+  (terminalId, generation, viewport) =>
+    Effect.sync(() => {
+      const output = terminalOutput(
+        state,
+        terminalId,
+        generationFloor(state.policy, generation),
+      );
+      output.generation = generation;
+      if (output.initialViewport === undefined) {
+        output.initialViewport = viewport;
+      }
+    });
+
+const recordResizeOutput =
+  (state: OutputState): LiveTerminalOutputService["recordResize"] =>
+  (terminalId, generation, viewport) =>
+    Effect.sync(() => {
+      const output = terminalOutput(
+        state,
+        terminalId,
+        generationFloor(state.policy, generation),
+      );
+      if (output.generation !== generation) {
+        output.generation = generation;
+        output.resizes = [];
+      }
+      output.resizeSeq += 1;
+      output.resizes.push({
+        afterCursor: output.head,
+        generation,
+        seq: output.resizeSeq,
+        viewport,
+      });
+      if (output.resizes.length > MAX_RETAINED_RESIZES) {
+        const overflow = output.resizes.length - MAX_RETAINED_RESIZES;
+        const dropped = output.resizes.splice(0, overflow);
+        const last = dropped.at(-1);
+        if (last !== undefined) output.initialViewport = last.viewport;
+      }
+    });
 
 const appendOutput = (state: OutputState) =>
   Effect.fn("LiveTerminalOutput.append")(function* (
@@ -510,6 +615,93 @@ const snapshotOutput =
       afterCursor === undefined ? {} : { after: BigInt(afterCursor) },
     );
 
+const replayWithoutOutput = (
+  state: OutputState,
+  terminal: Protocol.Terminal,
+  after: undefined | { readonly cursor: bigint; readonly resizeSeq: number },
+): LiveTerminalScreenReplay => {
+  const view = viewWithoutOutput(state.policy, terminal);
+  const initialViewport =
+    "viewport" in terminal ? terminal.viewport : undefined;
+  return {
+    chunks: [],
+    head: view.head,
+    ...(initialViewport === undefined ? {} : { initialViewport }),
+    latestResizeSeq: 0,
+    resizes: [],
+    resyncRequired: after !== undefined,
+    truncated: terminal.state !== "creating",
+  };
+};
+
+const replayEntries = (
+  output: TerminalOutput,
+  input: {
+    readonly after?: { readonly cursor: bigint; readonly resizeSeq: number };
+    readonly generation: number;
+    readonly resyncRequired: boolean;
+  },
+) => {
+  const startAfter = input.resyncRequired
+    ? output.lostThrough
+    : (input.after?.cursor ?? output.lostThrough);
+  const max = output.chunks.length - output.start;
+  const chunks = chunksAfter(output, startAfter, max)
+    .filter((c) => c.generation === input.generation && c.cursor <= output.head)
+    .map(({ bytes, cursor }) => ({ bytes, cursor }));
+  const resizes = output.resizes.filter(
+    (r) =>
+      r.generation === input.generation &&
+      r.afterCursor <= output.head &&
+      (input.resyncRequired || r.seq > (input.after?.resizeSeq ?? 0)),
+  );
+  return { chunks, resizes };
+};
+
+const replayWithOutput = (
+  state: OutputState,
+  output: TerminalOutput,
+  input: {
+    readonly after?: { readonly cursor: bigint; readonly resizeSeq: number };
+    readonly terminal: Protocol.Terminal;
+  },
+): LiveTerminalScreenReplay => {
+  const generation =
+    "generation" in input.terminal ? input.terminal.generation : 1;
+  const resyncRequired =
+    input.after === undefined || input.after.cursor < output.lostThrough;
+  const { chunks, resizes } = replayEntries(output, {
+    ...(input.after === undefined ? {} : { after: input.after }),
+    generation,
+    resyncRequired,
+  });
+  const initialViewport =
+    output.initialViewport ??
+    ("viewport" in input.terminal ? input.terminal.viewport : undefined);
+  return {
+    chunks,
+    head: output.head,
+    ...(initialViewport === undefined ? {} : { initialViewport }),
+    latestResizeSeq: output.resizeSeq,
+    resizes,
+    resyncRequired,
+    truncated: output.lostThrough > generationFloor(state.policy, generation),
+  };
+};
+
+const screenReplayOutput =
+  (state: OutputState): LiveTerminalOutputService["screenReplay"] =>
+  (terminal, after) =>
+    Effect.sync(() => {
+      const output = state.terminals.get(terminal.id);
+      return output === undefined
+        ? replayWithoutOutput(state, terminal, after)
+        : replayWithOutput(state, output, {
+            ...(after === undefined ? {} : { after }),
+            terminal,
+          });
+    });
+
 const removeWaiter = (
   state: OutputState,
   terminalId: string,
@@ -583,7 +775,10 @@ export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
       notifyExit: (terminalId) => notifyTerminal(state, terminalId),
       open: openOutput(state),
       read: readOutput(state),
+      recordInitialViewport: recordInitialViewportOutput(state),
+      recordResize: recordResizeOutput(state),
       registerWaiter: (terminalId) => registerWaiter(state, terminalId),
+      screenReplay: screenReplayOutput(state),
       snapshot: snapshotOutput(state),
       waiterCount: () => state.waiters.size,
     };

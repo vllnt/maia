@@ -355,6 +355,24 @@ const nativeControlWithDeadline = (
   );
 };
 
+const recordResizeApplied = (
+  context: PerformNativeContext,
+  attempted: LiveTerminalMutationRecord,
+  result: NativeResult,
+) =>
+  context.method === "terminal.session.resize" &&
+  result.outcome === "acknowledged" &&
+  "columns" in context.parameters
+    ? context.state.output.recordResize(
+        attempted.terminalId,
+        attempted.generation,
+        {
+          columns: context.parameters.columns,
+          rows: context.parameters.rows,
+        },
+      )
+    : Effect.void;
+
 const attemptedNativeControl = (
   context: PerformNativeContext,
   attempted: LiveTerminalMutationRecord,
@@ -367,7 +385,11 @@ const attemptedNativeControl = (
         requestDigest: context.requestDigest,
       }),
     ),
-    Effect.tap((result) => removeClosedTerminal(context, result)),
+    Effect.tap((result) =>
+      removeClosedTerminal(context, result).pipe(
+        Effect.andThen(recordResizeApplied(context, attempted, result)),
+      ),
+    ),
     Effect.catch((error) =>
       recordLiveTerminalUnknown({
         error,

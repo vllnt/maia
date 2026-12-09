@@ -73,6 +73,7 @@ import {
   terminalEventsListResultSchema,
   terminalListResultSchema,
   terminalReadResultSchema,
+  terminalScreenResultSchema,
   terminalShowResultSchema,
   terminalWaitResultSchema,
   turnAttachmentPolicyResultSchema,
@@ -1196,11 +1197,20 @@ const makeTerminalControllerQueryOperation = (
 
 const makeTerminalReadOperation = (
   request: LocalNodeEffectRequester,
-): Pick<LocalNodeEffectClient, "readTerminal" | "waitTerminal"> => ({
+): Pick<
+  LocalNodeEffectClient,
+  "readTerminal" | "readTerminalScreen" | "waitTerminal"
+> => ({
   readTerminal: (parameters, options) =>
     request(
       { method: "terminal.read", parameters },
       terminalReadResultSchema,
+      options,
+    ),
+  readTerminalScreen: (parameters, options) =>
+    request(
+      { method: "terminal.screen", parameters },
+      terminalScreenResultSchema,
       options,
     ),
   waitTerminal: (parameters, options) =>

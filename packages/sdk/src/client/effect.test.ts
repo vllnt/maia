@@ -122,3 +122,41 @@ void test("hands deadlineAt to the requester with the rest of the options", asyn
 
   assert.deepEqual(seen, [options, options]);
 });
+
+void test("readTerminalScreen returns validated snapshots and rejects mismatched rows", async () => {
+  const screen = {
+    altScreen: true,
+    cols: 80,
+    cursor: { col: 4, row: 1, visible: false },
+    cursorSeq: "9",
+    method: "terminal.screen",
+    rows: ["┌──┐", "ok"],
+    rowsCount: 2,
+    terminalId: "terminal_01",
+    title: "tui",
+    truncated: false,
+  } as const;
+  const good = scripted({ ok: true, result: screen });
+  assert.deepEqual(
+    await Effect.runPromise(
+      createLocalNodeEffectClient(good.transport).readTerminalScreen(
+        { terminalId: "terminal_01" },
+        { messageId: "request_terminal_screen" },
+      ),
+    ),
+    screen,
+  );
+  assert.deepEqual(good.methods, ["terminal.screen"]);
+
+  const bad = scripted({ ok: true, result: { ...screen, rowsCount: 3 } });
+  const error = await Effect.runPromise(
+    Effect.flip(
+      createLocalNodeEffectClient(bad.transport).readTerminalScreen(
+        { terminalId: "terminal_01" },
+        { messageId: "request_terminal_screen_bad" },
+      ),
+    ),
+  );
+  assert.ok(error instanceof MaiaClientError);
+  assert.equal(error.code, "invalid_response");
+});

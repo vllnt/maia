@@ -70,6 +70,16 @@ const endNotAdopted = (
     ),
   );
 
+const adoptedViewport = (record: Option.Option<KeptTerminalRecord>) =>
+  Option.isSome(record)
+    ? {
+        viewport: {
+          columns: record.value.request.interactiveTerminal.columns,
+          rows: record.value.request.interactiveTerminal.rows,
+        },
+      }
+    : {};
+
 const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
   state: LiveTerminalRuntimeState,
   records: KeptTerminalRecords,
@@ -86,6 +96,7 @@ const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
     return yield* records.remove(terminalId);
   }
   yield* superviseTerminalAtGeneration(state, {
+    ...adoptedViewport(record),
     earlierCursors:
       adopted.value.firstFrameIndex ?? adopted.value.earlierOutputBytes,
     generation: point.generation,

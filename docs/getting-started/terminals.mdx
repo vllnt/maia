@@ -38,3 +38,22 @@ If `--until` is omitted, it defaults to `pattern` when `--pattern` is set, `quie
 - **Cursor replay and gaps.** Supplying `--after <cursor>` replays held chunks after that cursor before waiting for live output. If the in-memory ring evicted chunks after that cursor, the answer includes a `cursor_expired` gap naming `oldestAvailableCursor`. A cursor ahead of the terminal's head fails with `storage_conflict`.
 - **Already-ended terminals.** A terminal that has already exited or disconnected answers immediately with `reason: "exit"` (unless a buffered `--pattern` matched first) and its recorded `exitCode` or `signal` when known.
 - **Global concurrency bound.** A Node serves at most 32 active terminal long-polls at once and fails closed with `saturated` when full. Cancelling or interrupting a wait releases its slot immediately.
+
+## Read the rendered screen
+
+`maia terminal screen` replays a live terminal's in-memory output and resize history through the `maia-screen` virtual terminal sidecar and returns the current visible grid:
+
+```sh
+maia terminal screen terminal_01
+maia terminal screen terminal_01 --json
+maia terminal screen terminal_01 --node build-box --json
+```
+
+In human mode, `maia terminal screen` prints the visible screen rows with trailing whitespace trimmed. With `--json`, it returns the structured snapshot (`rows`, `cursor` with `row`, `col`, `visible`, `altScreen`, `title`, `cols`, `rowsCount`, `cursorSeq`, and `truncated`).
+
+### Bounds and behaviour
+
+- **Dimensions and cursor contract.** Viewport dimensions are bounded to `2..500` columns by `2..300` rows. When auto-wrap is pending at the right margin, `cursor.col` is clamped to `cols - 1` so `0 <= col < cols` and `0 <= row < rowsCount` always hold.
+- **Reflow history and truncation.** Each active screen retains up to `1,000` primary-screen lines for resize reflow (smaller than the `10,000`-line full-multiplexer history used in the TM0 benchmark because `terminal.screen` projects only the visible viewport). Ordered resize events are replayed with output chunks so resizes between writes reproduce the exact screen. `truncated` is `true` if the Node's output ring evicted earlier chunks in the current generation or started after output from an earlier Node process, and stays `true` across subsequent incremental snapshots for that generation.
+- **Titles and response cap.** OSC `0` and OSC `2` titles (BEL or ST terminated) are captured up to `512` UTF-8 bytes on a code-point boundary. Snapshot replies are bounded to `768 KiB`, accommodating a dense `500 × 300` 4-byte Unicode grid.
+- **Lazy sidecar and availability.** The Node spawns `maia-screen` lazily on the first `terminal.screen` call and evicts idle virtual terminals after `300 s`, stopping the sidecar when no terminals remain cached. Because `terminal.screen` is a **source candidate** (`releaseQualified: false`), Nodes without a verified `maia-screen` binary report it unavailable cleanly.

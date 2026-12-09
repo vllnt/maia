@@ -13,6 +13,7 @@ import {
 import type { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ManagedInteractiveTerminalProcess } from "../../runtime/process/resource/contract/index.js";
 
+import type { LiveTerminalViewport } from "./output.js";
 import {
   type ActiveTerminal,
   type LiveTerminalRuntimeState,
@@ -165,6 +166,7 @@ const settleObservedExit = Effect.fn("LiveTerminal.settleObservedExit")(
     yield* input.state.records?.remove(input.terminalId) ?? Effect.void;
     removeExactActive(input);
     yield* input.state.output.notifyExit(input.terminalId);
+    yield* input.state.screen?.evict(input.terminalId) ?? Effect.void;
   },
 );
 
@@ -189,6 +191,7 @@ type SupervisedTerminal = {
   readonly generation: number;
   readonly process: ManagedInteractiveTerminalProcess;
   readonly terminalId: string;
+  readonly viewport?: LiveTerminalViewport;
 };
 
 export const superviseTerminalAtGeneration = Effect.fn(
@@ -199,6 +202,7 @@ export const superviseTerminalAtGeneration = Effect.fn(
     generation,
     process: process_,
     terminalId,
+    viewport,
   } = supervised;
   const entry: ActiveTerminal = {
     generation,
@@ -206,6 +210,13 @@ export const superviseTerminalAtGeneration = Effect.fn(
     process: process_,
   };
   yield* state.output.open(terminalId, entry.generation, earlierCursors);
+  if (viewport !== undefined) {
+    yield* state.output.recordInitialViewport(
+      terminalId,
+      entry.generation,
+      viewport,
+    );
+  }
   const outputDone = yield* Deferred.make<
     DrainOutcome,
     ReturnType<typeof makeNodeRuntimeError>

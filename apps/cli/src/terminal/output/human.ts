@@ -51,6 +51,7 @@ export type CliTerminalResult =
   | TerminalJsonResult<"terminal.create", Sdk.TerminalCreateResult>
   | TerminalJsonResult<"terminal.input.write", Sdk.LiveTerminalWriteResult>
   | TerminalJsonResult<"terminal.resize", Sdk.LiveTerminalResizeResult>
+  | TerminalJsonResult<"terminal.screen", Sdk.TerminalScreenResult>
   | TerminalJsonResult<"terminal.signal", Sdk.LiveTerminalSignalResult>
   | TerminalJsonResult<"terminal.wait", Sdk.TerminalWaitResult>;
 
@@ -126,6 +127,8 @@ export const formatTerminalResult = (result: CliTerminalResult): string => {
   if (result.command === "terminal.events") return formatTerminalEvents(result);
   if (result.command === "terminal.list") return formatTerminalList(result);
   if (result.command === "terminal.read") return formatTerminalRead(result);
+  if (result.command === "terminal.screen")
+    return `${result.result.rows.join("\n")}\n`;
   if (result.command === "terminal.show") return formatTerminalShow(result);
   if (result.command === "terminal.wait")
     return formatTerminalWait(result.result);

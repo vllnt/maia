@@ -387,6 +387,7 @@ const inventoryRows = [
   [4, "terminal.observer.detach"],
   [4, "terminal.observer.resync"],
   [1, "terminal.read", "readTerminal"],
+  [1, "terminal.screen", "readTerminalScreen"],
   [1, "terminal.session.resize", "resizeTerminal"],
   [1, "terminal.show", "showTerminal"],
   [1, "terminal.wait", "waitTerminal"],

@@ -370,6 +370,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "terminal.observer.detach",
   "terminal.observer.resync",
   "terminal.read",
+  "terminal.screen",
   "terminal.session.close",
   "terminal.session.delete",
   "terminal.session.resize",

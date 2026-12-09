@@ -639,6 +639,9 @@ const executeTerminalControlRequest = (
   if (request.method === "terminal.read") {
     return services.terminal.read(request.parameters);
   }
+  if (request.method === "terminal.screen") {
+    return services.terminal.screen(request.parameters);
+  }
   if (request.method === "terminal.wait") {
     return services.terminal.wait(request.parameters);
   }
