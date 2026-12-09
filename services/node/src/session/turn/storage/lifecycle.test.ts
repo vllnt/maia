@@ -17,17 +17,22 @@ import {
   createSession,
   readSession,
   readSessionActivation,
+  resumeSession,
   sessionCreateRequestDigest,
   sessionStartRequestDigest,
   startSession,
+  stopSession,
 } from "../../storage/index.js";
+import { sessionLifecycleRequestDigest } from "../../storage/record/index.js";
 
+import { completeSteeredTurnInOpenTransaction } from "./interrupt.js";
 import {
   claimNextQueuedTurn,
   completeTurn,
   failTurn,
   markTurnRunning,
 } from "./lifecycle.js";
+import { readTurnRow } from "./record.js";
 import { turnSendRequestDigest } from "./request-digest.js";
 import { sendTurn } from "./send.js";
 
@@ -299,5 +304,297 @@ describe("turn lifecycle attribution and generation-scoped cost", () => {
     );
     // Second turn on the same fresh thread_a_2 subtracts 0.80 -> 0.25.
     expect(runCostTurn("command_gen_a2_t2", 1.05)).toBeCloseTo(0.25, 6);
+  });
+
+  it("returns the claimed settings snapshot, preserves requested model vs reported model, and fills unpinned completion attribution", () => {
+    const claudeAccount = seedTestConnection(database, "claude-snap", {
+      executor: "claude-code",
+    });
+    grantTestConnection(database, claudeAccount, {
+      id: "project_01",
+      kind: "project",
+    });
+    const sessionId = makeReadyVendorSession({
+      connectionId: claudeAccount,
+      model: "claude-alias",
+      suffix: "snap",
+      threadId: "thread_snap_1",
+    });
+    const sent = send(sessionId, "command_snap_1");
+    const claimed = claimNextQueuedTurn(
+      database,
+      sessionId,
+      "2026-08-10T08:00:10.000Z",
+    );
+    expect(claimed?.settings).toEqual({ model: "claude-alias" });
+    // An intervening live edit cannot alter the already-claimed snapshot or row.
+    database
+      .prepare(
+        "UPDATE sessions SET executor_model = 'claude-other' WHERE session_id = ?",
+      )
+      .run(sessionId);
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_snap_1", turnId: sent.id },
+      "2026-08-10T08:00:11.000Z",
+    );
+    const completed = completeTurn(
+      database,
+      {
+        model: "claude-sonnet-4-5-202608",
+        responseText: "Done.",
+        turnId: sent.id,
+      },
+      "2026-08-10T08:00:12.000Z",
+    );
+    expect(completed).toMatchObject({
+      harness: "claude-code",
+      model: "claude-sonnet-4-5-202608",
+    });
+    expect(
+      database
+        .prepare(
+          `SELECT harness, connection_id AS connectionId, model,
+             requested_model AS requestedModel
+           FROM session_turns WHERE turn_id = ?`,
+        )
+        .get(sent.id),
+    ).toEqual({
+      connectionId: claudeAccount,
+      harness: "claude-code",
+      model: "claude-sonnet-4-5-202608",
+      requestedModel: "claude-alias",
+    });
+
+    // Unpinned running vendor row (with runtime_thread_id set, attribution NULL) fills from live binding on completion.
+    const unpinned = send(sessionId, "command_snap_unpinned");
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:13.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_snap_2", turnId: unpinned.id },
+      "2026-08-10T08:00:14.000Z",
+    );
+    database
+      .prepare(
+        `UPDATE session_turns
+         SET harness = NULL, connection_id = NULL, model = NULL, requested_model = NULL
+         WHERE turn_id = ?`,
+      )
+      .run(unpinned.id);
+    completeTurn(
+      database,
+      { responseText: "Done.", turnId: unpinned.id },
+      "2026-08-10T08:00:15.000Z",
+    );
+    expect(
+      database
+        .prepare(
+          `SELECT harness, connection_id AS connectionId, model,
+             requested_model AS requestedModel
+           FROM session_turns WHERE turn_id = ?`,
+        )
+        .get(unpinned.id),
+    ).toEqual({
+      connectionId: claudeAccount,
+      harness: "claude-code",
+      model: "claude-other",
+      requestedModel: "claude-other",
+    });
+  });
+
+  it("copies running turn attribution onto steered turns and scopes Pi emptiness by activation command", () => {
+    const accountA = seedTestConnection(database, "codex-steer-a", {
+      executor: "codex-cli",
+    });
+    const accountB = seedTestConnection(database, "claude-steer-b", {
+      executor: "claude-code",
+    });
+    grantTestConnection(database, accountA, {
+      id: "project_01",
+      kind: "project",
+    });
+    grantTestConnection(database, accountB, {
+      id: "project_01",
+      kind: "project",
+    });
+    const sessionId = makeReadyVendorSession({
+      connectionId: accountA,
+      model: "gpt-5.5",
+      suffix: "steer",
+      threadId: "thread_steer_a",
+    });
+    database
+      .prepare(
+        `INSERT INTO session_executor_bindings(session_id, sequence, executor,
+           connection_id, model, created_at)
+         VALUES (?, 2, 'claude-code', ?, 'claude-sonnet', ?)`,
+      )
+      .run(sessionId, accountB, "2026-08-10T08:00:05.000Z");
+
+    const running = send(sessionId, "command_steer_running");
+    const queued = send(sessionId, "command_steer_queued");
+    claimNextQueuedTurn(database, sessionId, "2026-08-10T08:00:10.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_steer_1", turnId: running.id },
+      "2026-08-10T08:00:11.000Z",
+    );
+    completeSteeredTurnInOpenTransaction(database, {
+      recordedAt: "2026-08-10T08:00:12.000Z",
+      row: readTurnRow(database, queued.id),
+      steerInto: running.id,
+    });
+    expect(
+      database
+        .prepare(
+          `SELECT harness, connection_id AS connectionId, model,
+             requested_model AS requestedModel,
+             runtime_thread_id AS threadId,
+             activation_command_id AS activationCommandId
+           FROM session_turns WHERE turn_id = ?`,
+        )
+        .get(queued.id),
+    ).toEqual({
+      activationCommandId: "command_vendor_start_steer",
+      connectionId: accountB,
+      harness: "claude-code",
+      model: "claude-sonnet",
+      requestedModel: "claude-sonnet",
+      threadId: "thread_steer_a",
+    });
+
+    // Managed Pi: same-generation resume stays nonempty, while a new Pi activation reusing runtime_thread_id = sessionId starts empty.
+    const createPi = {
+      commandId: "command_pi_create",
+      expectedRevision: "0",
+      workspaceId: "workspace_01",
+    } as const;
+    const piSessionId = createSession(
+      database,
+      {
+        actorId,
+        parameters: createPi,
+        requestDigest: sessionCreateRequestDigest(createPi),
+      },
+      sessionTestRecordedAt,
+    ).session.id;
+    const startPi = {
+      commandId: "command_pi_start_1",
+      expectedRevision: "1",
+      sessionId: piSessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        maximumActiveSessions: 64,
+        parameters: startPi,
+        provider: {
+          model: "openai-codex/gpt-5.5",
+          poolId: "pool_default",
+          providerId: "openai-codex",
+        },
+        requestDigest: sessionStartRequestDigest(startPi),
+      },
+      "2026-08-10T08:00:01.000Z",
+    );
+    claimQueuedSessionActivation(
+      database,
+      piSessionId,
+      "2026-08-10T08:00:02.000Z",
+    );
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "managed-pi-worker/1",
+        runtimeSessionId: piSessionId,
+        runtimeThreadId: piSessionId,
+        sessionId: piSessionId,
+      },
+      "2026-08-10T08:00:03.000Z",
+    );
+    const piTurn = send(piSessionId, "command_pi_turn_1");
+    claimNextQueuedTurn(database, piSessionId, "2026-08-10T08:00:04.000Z");
+    markTurnRunning(
+      database,
+      { runtimeTurnId: "runtime_pi_1", turnId: piTurn.id },
+      "2026-08-10T08:00:05.000Z",
+    );
+    completeTurn(
+      database,
+      { responseText: "Pi done.", turnId: piTurn.id },
+      "2026-08-10T08:00:06.000Z",
+    );
+    // Same-generation stop + resume keeps command_pi_start_1 -> not empty.
+    const stopParameters = {
+      commandId: "command_pi_stop_1",
+      expectedRevision: readSession(database, piSessionId).revision,
+      sessionId: piSessionId,
+    } as const;
+    stopSession(
+      database,
+      {
+        actorId,
+        parameters: stopParameters,
+        requestDigest: sessionLifecycleRequestDigest(
+          "session.stop",
+          stopParameters,
+        ),
+      },
+      "2026-08-10T08:00:07.000Z",
+    );
+    const resumeParameters = {
+      commandId: "command_pi_resume_1",
+      expectedRevision: readSession(database, piSessionId).revision,
+      sessionId: piSessionId,
+    } as const;
+    resumeSession(
+      database,
+      {
+        actorId,
+        maximumActiveSessions: 64,
+        parameters: resumeParameters,
+        requestDigest: sessionLifecycleRequestDigest(
+          "session.resume",
+          resumeParameters,
+        ),
+      },
+      "2026-08-10T08:00:08.000Z",
+    );
+    expect(readSessionActivation(database, piSessionId)).not.toHaveProperty(
+      "empty",
+    );
+
+    // Replacing the activation (as Pi -> vendor -> Pi does) reuses runtime_thread_id = sessionId with a new command_id -> empty!
+    database
+      .prepare(
+        `INSERT INTO command_receipts(command_id, receipt_id, method, request_digest,
+           result_json, event_cursor, created_at, actor_id, target_type, target_id)
+         VALUES ('command_pi_start_2', 'receipt_pi_2', 'session.switch.confirm',
+           'digest', '{}', 0, ?, 'actor_local_user', 'session', ?)`,
+      )
+      .run("2026-08-10T08:00:09.000Z", piSessionId);
+    database
+      .prepare("DELETE FROM session_runtime_activations WHERE session_id = ?")
+      .run(piSessionId);
+    database
+      .prepare(
+        `INSERT INTO session_runtime_activations(session_id, command_id, runtime,
+           profile, status, working_directory, runtime_thread_id, runtime_session_id,
+           executable_version, provider_pool_id, provider_id, model, created_at, updated_at)
+         VALUES (?, 'command_pi_start_2', 'pi', 'pi-rpc', 'ready', '/workspace/project',
+           ?, ?, 'managed-pi-worker/1', 'pool_default', 'openai-codex',
+           'openai-codex/gpt-5.5', ?, ?)`,
+      )
+      .run(
+        piSessionId,
+        piSessionId,
+        piSessionId,
+        "2026-08-10T08:00:09.000Z",
+        "2026-08-10T08:00:09.000Z",
+      );
+    expect(readSessionActivation(database, piSessionId)).toMatchObject({
+      empty: true,
+    });
   });
 });

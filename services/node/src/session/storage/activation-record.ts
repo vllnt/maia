@@ -317,7 +317,8 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
       AND (session_turns.runtime_turn_id IS NOT NULL OR
         session_turns.state NOT IN ('queued', 'failed'))
       AND activation.runtime_thread_id IS NOT NULL
-      AND session_turns.runtime_thread_id = activation.runtime_thread_id) AS empty
+      AND session_turns.runtime_thread_id = activation.runtime_thread_id
+      AND session_turns.activation_command_id = activation.command_id) AS empty
   FROM session_runtime_activations AS activation
   JOIN sessions ON sessions.session_id = activation.session_id
   LEFT JOIN session_current_binding AS binding

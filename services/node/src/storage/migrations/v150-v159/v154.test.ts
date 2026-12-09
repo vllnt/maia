@@ -290,24 +290,314 @@ describe(`migration ${String(VERSION)} immutable multi-binding storage`, () => {
       database
         .prepare(
           `SELECT turn_id AS id, connection_id AS connectionId, model,
-             runtime_thread_id AS threadId
+             requested_model AS requestedModel,
+             runtime_thread_id AS threadId,
+             activation_command_id AS activationCommandId
            FROM session_turns ORDER BY sequence`,
         )
         .all(),
     ).toEqual([
       {
+        activationCommandId: "command_codex_start",
         connectionId: "connection_codex",
         id: "turn_codex_ok",
         model: "gpt-5.5",
+        requestedModel: "gpt-5.5",
         threadId: "thread_codex_1",
       },
       {
+        activationCommandId: "command_codex_start",
         connectionId: "connection_codex",
         id: "turn_codex_refused",
         model: "gpt-5.5",
+        requestedModel: "gpt-5.5",
         threadId: "thread_codex_1",
       },
     ]);
+  });
+
+  it("isolates restarted generations, recovers claim-time edited models, and populates in-flight vendor turns on upgrade", () => {
+    using database = openPopulatedV153();
+    let eventNumber = 0;
+    const insertEvent = (input: {
+      readonly aggregateSequence: number;
+      readonly eventType: string;
+      readonly payload: Readonly<Record<string, unknown>>;
+      readonly sessionId: string;
+    }) => {
+      eventNumber += 1;
+      const eventId = `event_${String(eventNumber).padStart(26, "0")}`;
+      database
+        .prepare(
+          `INSERT INTO domain_events(event_id, source, event_type, schema_version,
+             ts_ms, recorded_at, aggregate_type, aggregate_id, aggregate_sequence,
+             payload_json)
+           VALUES (?, 'session', ?, 1, 1000, ?, 'session', ?, ?, ?)`,
+        )
+        .run(
+          eventId,
+          input.eventType,
+          now,
+          input.sessionId,
+          input.aggregateSequence,
+          JSON.stringify(input.payload),
+        );
+    };
+    const insertReceipt = (commandId: string, sessionId: string) =>
+      database
+        .prepare(
+          `INSERT INTO command_receipts(command_id, receipt_id, method, request_digest,
+             result_json, event_cursor, created_at, actor_id, target_type, target_id)
+           VALUES (?, ?, 'turn.send', 'digest', '{}', 0, ?, 'actor_local_user', 'session', ?)`,
+        )
+        .run(commandId, `receipt_${commandId}`, now, sessionId);
+    const seedVendor = (input: {
+      readonly activationCommandId: string;
+      readonly connectionId: string;
+      readonly executor: string;
+      readonly model: string;
+      readonly sessionId: string;
+      readonly threadId: string;
+    }) => {
+      database.exec("BEGIN");
+      database
+        .prepare(
+          `INSERT INTO session_executor_bindings(session_id, executor, connection_id,
+             model, created_at) VALUES (?, ?, ?, ?, ?)`,
+        )
+        .run(
+          input.sessionId,
+          input.executor,
+          input.connectionId,
+          input.model,
+          now,
+        );
+      database
+        .prepare(
+          `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
+             profile, state, revision, created_at, updated_at)
+           VALUES (?, 'workspace_01', 1, 'codex', 'codex', 'running', 12, ?, ?)`,
+        )
+        .run(input.sessionId, now, now);
+      database.exec("COMMIT");
+      insertReceipt(input.activationCommandId, input.sessionId);
+      database
+        .prepare(
+          `INSERT INTO session_runtime_activations(session_id, command_id, runtime,
+             profile, status, working_directory, runtime_thread_id, runtime_session_id,
+             executable_version, created_at, updated_at)
+           VALUES (?, ?, 'codex', 'codex', 'ready', '/workspace/project', ?, ?, '0.147.0', ?, ?)`,
+        )
+        .run(
+          input.sessionId,
+          input.activationCommandId,
+          input.threadId,
+          `rt_${input.threadId}`,
+          now,
+          now,
+        );
+    };
+
+    // 1) Completed old thread + unused replacement thread (started at seq 10 after turn at seq 6).
+    seedVendor({
+      activationCommandId: "cmd_restarted_start",
+      connectionId: "connection_claude",
+      executor: "claude-code",
+      model: "claude-a",
+      sessionId: "session_restarted",
+      threadId: "thread_replacement",
+    });
+    insertEvent({
+      aggregateSequence: 3,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_restarted",
+    });
+    insertEvent({
+      aggregateSequence: 5,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_old_thread" },
+      sessionId: "session_restarted",
+    });
+    insertEvent({
+      aggregateSequence: 6,
+      eventType: "turn.started",
+      payload: { turnId: "turn_old_thread" },
+      sessionId: "session_restarted",
+    });
+    insertEvent({
+      aggregateSequence: 10,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_restarted",
+    });
+    insertReceipt("cmd_old_thread", "session_restarted");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+           runtime_turn_id, response_text, harness, connection_id, model,
+           reported_cost_usd, reported_session_cost_usd, revision, session_revision,
+           created_at, updated_at)
+         VALUES ('turn_old_thread', 'session_restarted', 'cmd_old_thread', 'completed',
+           'Old', 'rt_old', 'Done', 'claude-code', 'connection_claude', 'claude-a',
+           0.5, 0.5, 1, 7, ?, ?)`,
+      )
+      .run(now, now);
+
+    // 2) Refusal of model-a -> settings edit to model-b -> refusal of model-b -> settings edit to model-c.
+    seedVendor({
+      activationCommandId: "cmd_edited_start",
+      connectionId: "connection_codex",
+      executor: "codex-cli",
+      model: "model-a",
+      sessionId: "session_edited",
+      threadId: "thread_edited",
+    });
+    insertEvent({
+      aggregateSequence: 3,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_edited",
+    });
+    insertEvent({
+      aggregateSequence: 5,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_refused_a" },
+      sessionId: "session_edited",
+    });
+    insertEvent({
+      aggregateSequence: 7,
+      eventType: "session.settings.changed",
+      payload: { model: "model-b" },
+      sessionId: "session_edited",
+    });
+    insertEvent({
+      aggregateSequence: 9,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_refused_b" },
+      sessionId: "session_edited",
+    });
+    insertEvent({
+      aggregateSequence: 11,
+      eventType: "session.settings.changed",
+      payload: { model: "model-c" },
+      sessionId: "session_edited",
+    });
+    database
+      .prepare(
+        "UPDATE sessions SET executor_model = 'model-c' WHERE session_id = 'session_edited'",
+      )
+      .run();
+    insertReceipt("cmd_refused_a", "session_edited");
+    insertReceipt("cmd_refused_b", "session_edited");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+           runtime_turn_id, failure_reason, failure_code, failure_message,
+           revision, session_revision, created_at, updated_at)
+         VALUES
+           ('turn_refused_a', 'session_edited', 'cmd_refused_a', 'failed', 'Ask A',
+            'rt_a', 'runtime_failed', 'model_rejected', 'No A', 1, 6, ?, ?),
+           ('turn_refused_b', 'session_edited', 'cmd_refused_b', 'failed', 'Ask B',
+            'rt_b', 'runtime_failed', 'model_rejected', 'No B', 1, 10, ?, ?)`,
+      )
+      .run(now, now, now, now);
+
+    // 3) In-flight running vendor turn with NULL harness/connection_id/model before upgrade.
+    seedVendor({
+      activationCommandId: "cmd_inflight_start",
+      connectionId: "connection_claude",
+      executor: "claude-code",
+      model: "claude-inflight",
+      sessionId: "session_inflight",
+      threadId: "thread_inflight",
+    });
+    insertEvent({
+      aggregateSequence: 3,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_inflight",
+    });
+    insertEvent({
+      aggregateSequence: 5,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_running" },
+      sessionId: "session_inflight",
+    });
+    insertEvent({
+      aggregateSequence: 6,
+      eventType: "turn.started",
+      payload: { turnId: "turn_running" },
+      sessionId: "session_inflight",
+    });
+    insertReceipt("cmd_running", "session_inflight");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+           runtime_turn_id, revision, session_revision, created_at, updated_at)
+         VALUES ('turn_running', 'session_inflight', 'cmd_running', 'running',
+           'Working', 'rt_running', 1, 6, ?, ?)`,
+      )
+      .run(now, now);
+
+    applyMigrations(database, VERSION, now);
+
+    // Old thread turn stays unattached to the fresh replacement activation.
+    expect(
+      database
+        .prepare(
+          `SELECT runtime_thread_id AS threadId,
+             activation_command_id AS activationCommandId
+           FROM session_turns WHERE turn_id = 'turn_old_thread'`,
+        )
+        .get(),
+    ).toEqual({ activationCommandId: nil, threadId: nil });
+
+    // Refused turns keep the exact model in effect at their own claim, not later edits.
+    expect(
+      database
+        .prepare(
+          `SELECT turn_id AS id, harness, connection_id AS connectionId,
+             requested_model AS requestedModel, model
+           FROM session_turns WHERE session_id = 'session_edited' ORDER BY sequence`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        connectionId: "connection_codex",
+        harness: "codex-cli",
+        id: "turn_refused_a",
+        model: "model-a",
+        requestedModel: "model-a",
+      },
+      {
+        connectionId: "connection_codex",
+        harness: "codex-cli",
+        id: "turn_refused_b",
+        model: "model-b",
+        requestedModel: "model-b",
+      },
+    ]);
+
+    // In-flight vendor turn receives full recoverable attribution and generation identity.
+    expect(
+      database
+        .prepare(
+          `SELECT harness, connection_id AS connectionId, model,
+             requested_model AS requestedModel,
+             runtime_thread_id AS threadId,
+             activation_command_id AS activationCommandId
+           FROM session_turns WHERE turn_id = 'turn_running'`,
+        )
+        .get(),
+    ).toEqual({
+      activationCommandId: "cmd_inflight_start",
+      connectionId: "connection_claude",
+      harness: "claude-code",
+      model: "claude-inflight",
+      requestedModel: "claude-inflight",
+      threadId: "thread_inflight",
+    });
   });
 
   it("supports append-only binding sequences, enforces immutability and guards, and hides Pi from session_current_binding", () => {

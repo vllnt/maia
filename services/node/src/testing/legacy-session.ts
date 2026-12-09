@@ -53,7 +53,7 @@ import {
 import {
   migrationOneHundredFiftyThreeSql,
   sessionCurrentBindingViewSql,
-  turnRuntimeThreadIdColumnSql,
+  turnAttributionColumnsSql,
 } from "../storage/migrations/v150-v159/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
@@ -162,13 +162,15 @@ ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
 export const dropProjectArchivedAtSql =
   "ALTER TABLE projects DROP COLUMN archived_at;";
 
-/** Gives current Session code its v154 current-binding view and turn generation column on a legacy store. */
+/** Gives current Session code its v154 current-binding view and turn attribution columns on a legacy store. */
 export const addSessionBindingSequenceSql = `ALTER TABLE session_executor_bindings ADD COLUMN sequence INTEGER NOT NULL DEFAULT 1;
 ${sessionCurrentBindingViewSql}
-${turnRuntimeThreadIdColumnSql}`;
+${turnAttributionColumnsSql}`;
 
-/** Removes migration 154's view, turn generation column and sequence column before dropping legacy tables. */
+/** Removes migration 154's view, turn attribution columns and sequence column before dropping legacy tables. */
 export const dropSessionBindingSequenceSql = `DROP VIEW session_current_binding;
+ALTER TABLE session_turns DROP COLUMN requested_model;
+ALTER TABLE session_turns DROP COLUMN activation_command_id;
 ALTER TABLE session_turns DROP COLUMN runtime_thread_id;
 ALTER TABLE session_executor_bindings DROP COLUMN sequence;`;
 

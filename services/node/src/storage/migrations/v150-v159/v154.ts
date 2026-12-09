@@ -17,21 +17,71 @@ WHERE sessions.runtime = 'codex'
   );
 `;
 
-/** Native conversation generation stamped on each claimed turn. */
-export const turnRuntimeThreadIdColumnSql = `
+/** Generation and requested-model columns stamped on claimed turns. */
+export const turnAttributionColumnsSql = `
 ALTER TABLE session_turns ADD COLUMN runtime_thread_id TEXT CHECK (
   runtime_thread_id IS NULL OR length(runtime_thread_id) > 0
 );
+ALTER TABLE session_turns ADD COLUMN activation_command_id TEXT CHECK (
+  activation_command_id IS NULL OR length(activation_command_id) > 0
+);
+ALTER TABLE session_turns ADD COLUMN requested_model TEXT CHECK (
+  requested_model IS NULL OR length(requested_model) BETWEEN 1 AND 256
+);
 `;
+
+const claimSequenceSql = `COALESCE(
+  (SELECT max(te.aggregate_sequence) FROM domain_events AS te
+   WHERE te.aggregate_type = 'session'
+     AND te.aggregate_id = session_turns.session_id
+     AND te.event_type IN ('turn.dispatching', 'turn.started', 'turn.steered')
+     AND json_extract(te.payload_json, '$.turnId') = session_turns.turn_id),
+  session_turns.session_revision
+)`;
+
+const claimModelSql = `COALESCE(
+  (SELECT json_extract(se.payload_json, '$.model')
+   FROM domain_events AS se
+   WHERE se.aggregate_type = 'session'
+     AND se.aggregate_id = session_turns.session_id
+     AND se.event_type = 'session.settings.changed'
+     AND json_extract(se.payload_json, '$.model') IS NOT NULL
+     AND se.aggregate_sequence <= ${claimSequenceSql}
+   ORDER BY se.aggregate_sequence DESC LIMIT 1),
+  (SELECT binding.model FROM session_executor_bindings AS binding
+   WHERE binding.session_id = session_turns.session_id AND binding.sequence = 1)
+)`;
+
+const currentGenerationSupportedSql = `(
+  NOT EXISTS (
+    SELECT 1 FROM domain_events AS started
+    WHERE started.aggregate_type = 'session'
+      AND started.aggregate_id = session_turns.session_id
+      AND started.event_type = 'session.runtime.started'
+  )
+  OR EXISTS (
+    SELECT 1 FROM domain_events AS te
+    WHERE te.aggregate_type = 'session'
+      AND te.aggregate_id = session_turns.session_id
+      AND te.event_type IN ('turn.dispatching', 'turn.started', 'turn.steered')
+      AND json_extract(te.payload_json, '$.turnId') = session_turns.turn_id
+      AND te.aggregate_sequence > (
+        SELECT max(started.aggregate_sequence) FROM domain_events AS started
+        WHERE started.aggregate_type = 'session'
+          AND started.aggregate_id = session_turns.session_id
+          AND started.event_type = 'session.runtime.started'
+      )
+  )
+)`;
 
 /**
  * Rebuilds `session_executor_bindings` as an immutable sequence per Session
  * (`PRIMARY KEY (session_id, sequence)`), adds `session_current_binding` for
  * live vendor reads, narrows `sessions_runtime_profile_immutable` without
  * weakening `session_runtime_activations`'s restrictive FK, and adds
- * `session_turns.runtime_thread_id` so cost deltas, activation emptiness and
- * historical refusals stay scoped to the generation and binding that ran each
- * turn.
+ * `runtime_thread_id`, `activation_command_id` and `requested_model` on
+ * `session_turns` so cost deltas, activation emptiness and historical refusals
+ * stay scoped to the generation and binding that ran each turn.
  */
 export const migrationOneHundredFiftyFourSql = `
 DROP TRIGGER sessions_admitted_runtime_insert;
@@ -126,30 +176,41 @@ BEGIN
 END;
 
 ${sessionCurrentBindingViewSql}
-${turnRuntimeThreadIdColumnSql}
+${turnAttributionColumnsSql}
 
 UPDATE session_turns
-SET runtime_thread_id = (
-  SELECT runtime_thread_id FROM session_runtime_activations
+SET (runtime_thread_id, activation_command_id) = (
+  SELECT runtime_thread_id, command_id FROM session_runtime_activations
   WHERE session_runtime_activations.session_id = session_turns.session_id
 )
 WHERE runtime_thread_id IS NULL
-  AND (runtime_turn_id IS NOT NULL OR state NOT IN ('queued', 'failed'));
+  AND (runtime_turn_id IS NOT NULL OR state NOT IN ('queued', 'failed'))
+  AND EXISTS (
+    SELECT 1 FROM session_runtime_activations
+    WHERE session_runtime_activations.session_id = session_turns.session_id
+      AND session_runtime_activations.runtime_thread_id IS NOT NULL
+  )
+  AND ${currentGenerationSupportedSql};
 
 UPDATE session_turns
-SET connection_id = (
-    SELECT connection_id FROM session_executor_bindings
-    WHERE session_id = session_turns.session_id AND sequence = 1
-  ),
-  model = COALESCE(model, (
-    SELECT COALESCE(sessions.executor_model, binding.model)
-    FROM sessions
-    JOIN session_executor_bindings AS binding
-      ON binding.session_id = sessions.session_id AND binding.sequence = 1
-    WHERE sessions.session_id = session_turns.session_id
-  ))
-WHERE connection_id IS NULL
-  AND (state = 'completed' OR (state = 'failed' AND failure_code = 'model_rejected'))
+SET harness = CASE
+      WHEN harness IS NOT NULL THEN harness
+      WHEN state IN ('dispatching', 'running', 'failed') THEN (
+        SELECT executor FROM session_executor_bindings
+        WHERE session_id = session_turns.session_id AND sequence = 1
+      )
+      ELSE harness
+    END,
+    connection_id = COALESCE(connection_id, (
+      SELECT connection_id FROM session_executor_bindings
+      WHERE session_id = session_turns.session_id AND sequence = 1
+    )),
+    requested_model = COALESCE(requested_model, ${claimModelSql}),
+    model = COALESCE(model, ${claimModelSql})
+WHERE (
+    state IN ('dispatching', 'running', 'completed')
+    OR (state = 'failed' AND failure_code = 'model_rejected')
+  )
   AND EXISTS (
     SELECT 1 FROM session_executor_bindings
     WHERE session_id = session_turns.session_id AND sequence = 1

@@ -5,5 +5,5 @@ export { migrationOneHundredFiftyThreeSql } from "./v153.js";
 export {
   migrationOneHundredFiftyFourSql,
   sessionCurrentBindingViewSql,
-  turnRuntimeThreadIdColumnSql,
+  turnAttributionColumnsSql,
 } from "./v154.js";

@@ -23,9 +23,13 @@ export type PiManagedSessionBinding = {
 /**
  * A turn as its runtime gets it from a claim. `resumed` marks a turn a Node
  * stop cut that continues as itself: its runtime already holds the turn's
- * first message, so the note goes as a new one.
+ * first message, so the note goes as a new one. `settings` holds the Session
+ * model and effort captured atomically at claim time.
  */
-export type ClaimedTurn = Turn & { readonly resumed?: "node_restart" };
+export type ClaimedTurn = Turn & {
+  readonly resumed?: "node_restart";
+  readonly settings?: ConversationTurnSettings;
+};
 
 export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
