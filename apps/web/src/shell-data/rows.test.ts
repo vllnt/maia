@@ -225,6 +225,18 @@ describe("sessionRowOf", () => {
     expect(plain).not.toHaveProperty("pinned");
   });
 
+  it("carries the person's unread mark and snooze, and leaves them off a read, awake Session", () => {
+    const until = at(-MINUTE);
+    const row = sessionRowOf(
+      entryOf({ snoozedUntil: until, status: "idle", unread: true }),
+      NOW,
+    );
+    expect([row.unread, row.snoozedUntil]).toEqual([true, until]);
+    const read = sessionRowOf(entryOf({ status: "idle", unread: false }), NOW);
+    expect(read).not.toHaveProperty("unread");
+    expect(read).not.toHaveProperty("snoozedUntil");
+  });
+
   it("summarises an idle row with its latest answer", () => {
     expect(
       sessionRowOf(entryOf({ status: "idle" }), NOW, "Heard: ship it").result,

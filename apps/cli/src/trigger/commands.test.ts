@@ -63,6 +63,7 @@ const armed = (parameters: unknown, count: number): Trigger => {
     everyMinutes,
     expiresInMinutes: _expires,
     repeat: _repeat,
+    until,
     ...rest
   } = parameters as Readonly<Record<string, unknown>>;
   const schedule = scheduleOf(due, everyMinutes);
@@ -75,7 +76,7 @@ const armed = (parameters: unknown, count: number): Trigger => {
     maxFires: 1,
     origin: "person",
     ...(schedule === undefined
-      ? { topics: [] }
+      ? { topics: until === undefined ? [] : ["merged"] }
       : { schedule, topics: ["due"] }),
     ...rest,
     state: "armed",
@@ -290,6 +291,71 @@ void test("trigger create sends a time trigger's instant in UTC, or its interval
   );
 });
 
+void test("trigger create sends a pull request trigger's link, topics and until merged, and --json prints the trigger", async () => {
+  const output = fixture(triggerNode().answer);
+  assert.equal(
+    await output.run([
+      "trigger",
+      "create",
+      sessionId,
+      "--source",
+      "pull_request",
+      "--link",
+      "prl_0001",
+      "--topic",
+      "checks.failed",
+      "--topic",
+      "review.changes_requested",
+      ...COMMAND,
+    ]),
+    0,
+  );
+  assert.equal(
+    await output.run([
+      "--json",
+      "trigger",
+      "create",
+      sessionId,
+      "--source",
+      "pull_request",
+      "--link",
+      "prl_0001",
+      "--until",
+      "merged",
+      ...COMMAND,
+    ]),
+    0,
+  );
+  assert.deepEqual(
+    output.requests.map((request) => field(request, "parameters")),
+    [
+      {
+        commandId: "command_trigger1",
+        sessionId,
+        source: "pull_request",
+        target: { linkId: "prl_0001" },
+        topics: ["checks.failed", "review.changes_requested"],
+      },
+      {
+        commandId: "command_trigger1",
+        sessionId,
+        source: "pull_request",
+        target: { linkId: "prl_0001" },
+        until: "merged",
+      },
+    ],
+  );
+  const created = jsonOf(output.take().split("\n").at(-2) ?? "");
+  assert.equal(field(field(created, "result"), "command"), "trigger.create");
+  assert.deepEqual(
+    field(
+      field(field(field(created, "result"), "result"), "trigger"),
+      "target",
+    ),
+    { linkId: "prl_0001" },
+  );
+});
+
 void test("trigger create makes a command ID when none is given", async () => {
   const output = fixture(triggerNode().answer);
   assert.equal(
@@ -334,6 +400,31 @@ void test("trigger create refuses a missing or mismatched source, target or sche
     ["--source", "time", "--at", "tomorrow"],
     ["--source", "time", "--every", "5m", "--max-fires", "101"],
     ["--source", "time", "--every", "5m", "--expires", "0m"],
+    ["--source", "pull_request", "--topic", "merged"],
+    ["--source", "pull_request", "--link", "prl_0001"],
+    ["--source", "pull_request", "--link", "prl_0001", "--until", "closed"],
+    [
+      "--source",
+      "pull_request",
+      "--link",
+      "prl_0001",
+      "--until",
+      "merged",
+      "--target",
+      watchedId,
+    ],
+    ["--source", "pull_request", "--link", "prl_0001", "--at", at],
+    [
+      "--source",
+      "session",
+      "--target",
+      watchedId,
+      "--link",
+      "prl_0001",
+      "--topic",
+      "question",
+    ],
+    ["--source", "time", "--every", "5m", "--until", "merged"],
   ];
   const output = fixture(triggerNode().answer);
   const codes = await Promise.all(

@@ -655,6 +655,20 @@ export const FLOWS: readonly Flow[] = [
       "Rename, pin, archive and restore a Session from its row, and rename it from its header",
     userFlow: "F6",
   }),
+  shell({
+    id: "session-triage",
+    operations: [
+      "session.list",
+      "session.read.mark",
+      "session.show",
+      "session.snooze.clear",
+      "session.snooze.set",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "A Session reads bold until a person opens it, and Snooze hides it until its time; every client follows the Node",
+    userFlow: "F6",
+  }),
   // F7 Goals
   shell({
     id: "goals",

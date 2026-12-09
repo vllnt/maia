@@ -279,6 +279,22 @@ export {
   sessionStopResultSchema,
 } from "./stop-resume-contract.js";
 export {
+  type SessionReadMarkParameters,
+  sessionReadMarkParametersSchema,
+  type SessionReadMarkResult,
+  sessionReadMarkResultSchema,
+  type SessionSnoozeClearParameters,
+  sessionSnoozeClearParametersSchema,
+  type SessionSnoozeClearResult,
+  sessionSnoozeClearResultSchema,
+  type SessionSnoozeSetParameters,
+  sessionSnoozeSetParametersSchema,
+  type SessionSnoozeSetResult,
+  sessionSnoozeSetResultSchema,
+  type SessionTriage,
+  sessionTriageSchema,
+} from "./triage/index.js";
+export {
   type SessionUnarchiveParameters,
   sessionUnarchiveParametersSchema,
   type SessionUnarchiveResult,

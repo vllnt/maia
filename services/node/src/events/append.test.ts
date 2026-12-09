@@ -126,6 +126,10 @@ const OWN_PAYLOAD_JSON: ReadonlyMap<string, string> = new Map([
     `{"sessionId":"session_1","state":"expired","triggerIds":["trg_${"a".repeat(32)}"]}`,
   ],
   [
+    "trigger.failed",
+    `{"sessionId":"session_1","state":"failed","triggerIds":["trg_${"a".repeat(32)}"]}`,
+  ],
+  [
     "trigger.fired",
     `{"sessionId":"session_1","state":"fired","topic":"due","triggerIds":["trg_${"a".repeat(32)}"]}`,
   ],

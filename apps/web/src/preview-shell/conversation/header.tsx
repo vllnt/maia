@@ -44,14 +44,20 @@ export type HeaderProps = {
   readonly presence?: ReactNode;
   /** An Agent's scope, shown as a quiet tag. */
   readonly scope?: string;
+  /** The Session's own buttons before Archive: Snooze. */
+  readonly sessionActions?: ReactNode;
   /** The shell's buttons for the start of the header: the rail drawer's opener. */
   readonly start?: ReactNode;
 };
 
-const BUTTON =
+/** A header button's look, for a button another scope puts in the header. */
+export const HEADER_BUTTON =
   "inline-flex h-[var(--shell-header-btn)] w-[var(--shell-header-btn)] items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
 
-const ICON = "h-[var(--shell-header-icon)] w-[var(--shell-header-icon)]";
+export const HEADER_ICON =
+  "h-[var(--shell-header-icon)] w-[var(--shell-header-icon)]";
+const BUTTON = HEADER_BUTTON;
+const ICON = HEADER_ICON;
 
 /**
  * The executor line. A header at least 900 px wide has room for the words; a
@@ -156,6 +162,18 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
   );
 };
 
+/** The Session header's Archive. */
+const ArchiveButton = ({ onArchive }: { readonly onArchive: () => void }) => (
+  <button
+    aria-label="Archive"
+    className={BUTTON}
+    onClick={onArchive}
+    type="button"
+  >
+    <Archive aria-hidden="true" className={ICON} strokeWidth={1.5} />
+  </button>
+);
+
 /**
  * The pane header: the Project's or Agent's initial, or a Session's executor
  * glyph, then the name, and the buttons on the right: an Agent's Profile,
@@ -177,6 +195,7 @@ export const Header = ({
   onRename,
   presence,
   scope,
+  sessionActions,
   start,
 }: HeaderProps) => (
   <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-2 [container-type:inline-size] border-b border-[oklch(var(--shell-divider))] px-3 md:px-[var(--shell-header-pad-x)]">
@@ -218,16 +237,8 @@ export const Header = ({
           <Shrink aria-hidden="true" className={ICON} strokeWidth={1.5} />
         </button>
       )}
-      {onArchive === undefined ? null : (
-        <button
-          aria-label="Archive"
-          className={BUTTON}
-          onClick={onArchive}
-          type="button"
-        >
-          <Archive aria-hidden="true" className={ICON} strokeWidth={1.5} />
-        </button>
-      )}
+      {sessionActions}
+      {onArchive === undefined ? null : <ArchiveButton onArchive={onArchive} />}
       {end}
     </div>
   </header>

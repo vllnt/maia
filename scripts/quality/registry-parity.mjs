@@ -95,6 +95,7 @@ const SOURCE_PATHS = {
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
   sessionBackgroundContract:
     "packages/protocol/src/session/background/contract.ts",
+  sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
   shipContract: "packages/protocol/src/session/ship/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
@@ -444,6 +445,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mergeContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
  *   sessionBackgroundContract: RequiredSource;
+ *   sessionTriageContract: RequiredSource;
  *   shipContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
@@ -2509,6 +2511,7 @@ const loadRegistrySources = (root) => {
     nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
     sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
+    sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     shipContract: read(SOURCE_PATHS.shipContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
@@ -2759,6 +2762,7 @@ const parseAllContractMethods = (required) =>
     required.mergeContract,
     required.shipContract,
     required.sessionBackgroundContract,
+    required.sessionTriageContract,
   ].flatMap((source) => parseContractMethods(requiredText(source)));
 
 /** @param {RegistrySources} required @returns {ParsedSources} */

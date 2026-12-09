@@ -148,6 +148,7 @@ import {
 import {
   type GithubDatabaseOperations,
   makeGithubDatabaseOperations,
+  requirePullRequestTarget,
 } from "../../github/index.js";
 import {
   type GoalDatabaseOperations,
@@ -159,7 +160,11 @@ import {
   type HoldDatabaseOperations,
   makeHoldDatabaseOperations,
 } from "../../hold/index.js";
-import { type InboxService, makeInboxService } from "../../inbox/index.js";
+import {
+  deniedProposalDecision,
+  type InboxService,
+  makeInboxService,
+} from "../../inbox/index.js";
 import {
   type InteractionDatabaseOperations,
   makeInteractionDatabaseOperations,
@@ -297,6 +302,7 @@ import {
   listSessionActivations,
   listSessionEvents,
   makeSessionLifecycleDatabaseOperations,
+  makeSessionTriageDatabaseOperations,
   makeSessionWorktreeStore,
   makeToolSelectionDatabaseOperations,
   queueSessionRestart,
@@ -312,6 +318,7 @@ import {
   type SessionLifecycleDatabaseOperations,
   type SessionPiProviderSelection,
   type SessionRuntimeActivation,
+  type SessionTriageDatabaseOperations,
   type SessionWorktreeStore,
   setRecoveryExhausted,
   startSession,
@@ -566,6 +573,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   ConnectionDatabaseOperations &
   DiscoveryDatabaseOperations &
   SessionLifecycleDatabaseOperations &
+  SessionTriageDatabaseOperations &
   ExecutionDatabaseOperations &
   HoldDatabaseOperations &
   InteractionDatabaseOperations &
@@ -1400,23 +1408,27 @@ const readOldestEventCursor = (database: DatabaseSync) =>
       readEventJournalSnapshot(database, []).oldestAvailableEventCursor,
   });
 
+/** The receipt of a command ID; a denied bot proposal's command ID, which never runs, gives the person's decision. */
+const readReceipt = (database: DatabaseSync, commandId: string) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The Maia command receipt could not be read.",
+      ),
+    try: () => {
+      const persisted = getPersistedCommand(database, commandId);
+      return persisted === undefined
+        ? deniedProposalDecision(database, commandId)
+        : { commandId, result: withProposer(database, persisted) };
+    },
+  });
+
 const makeReceiptReader = (database: DatabaseSync) =>
   Effect.fn("NodeDatabase.getReceipt")(function* (commandId: string) {
-    const result = yield* Effect.try({
-      catch: (error) =>
-        asNodeRuntimeError(
-          error,
-          "storage_failed",
-          "The Maia command receipt could not be read.",
-        ),
-      try: () => {
-        const persisted = getPersistedCommand(database, commandId);
-        return persisted === undefined
-          ? undefined
-          : withProposer(database, persisted);
-      },
-    });
-    if (result === undefined) return yield* Effect.fail(receiptNotFound());
+    const found = yield* readReceipt(database, commandId);
+    if (found === undefined) return yield* Effect.fail(receiptNotFound());
     const oldestEventCursor = yield* readOldestEventCursor(database);
     return yield* Effect.try({
       catch: () =>
@@ -1424,7 +1436,12 @@ const makeReceiptReader = (database: DatabaseSync) =>
           "storage_corrupt",
           "The persisted command receipt result is invalid.",
         ),
-      try: () => receiptResultFromCommand(commandId, result, oldestEventCursor),
+      try: () =>
+        receiptResultFromCommand(
+          found.commandId,
+          found.result,
+          oldestEventCursor,
+        ),
     });
   });
 
@@ -2930,6 +2947,7 @@ const makeSessionStorageOperations = (
       maximumActiveSessions: settings.caps.maximumActiveSessions,
       proofs: previewProofs,
     }),
+    ...makeSessionTriageDatabaseOperations(database, semaphore),
     ...makeSessionStreamDatabaseOperations(database, semaphore),
     previewProofs,
   };
@@ -2964,7 +2982,12 @@ const makeSessionContextOperations = (
     ...makeSessionBackgroundDatabaseOperations(withProofs),
     ...makeSupervisionDatabaseOperations({ database, semaphore }),
     ...makeChildWakeDatabaseOperations({ database, semaphore }),
-    ...makeTriggerDatabaseOperations({ database, semaphore }),
+    ...makeTriggerDatabaseOperations({
+      database,
+      requirePullRequestTarget,
+      semaphore,
+    }),
+    ...makeGoalDatabaseOperations(withProofs),
     ...makePersonConfirmedOperations(withProofs),
   };
 };

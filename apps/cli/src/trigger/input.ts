@@ -23,11 +23,13 @@ export const TRIGGER_OPTIONS = {
       "--delivery",
       "--every",
       "--expires",
+      "--link",
       "--max-fires",
       "--note",
       "--source",
       "--target",
       "--topic",
+      "--until",
     ]),
     allowedFlags: new Set(["--repeat"]),
     repeatable: new Set(["--topic"]),
@@ -125,25 +127,61 @@ const timeFields = ({ options }: Parsed) => ({
   source: "time",
 });
 
-/** What each source reads, and the options that belong to the other one. */
+/** A `pull_request` trigger's link, and its topics or `until merged`, or both. */
+const pullRequestFields = ({ flags, options }: Parsed) => {
+  const link = options.get("--link");
+  const topics = options.get("--topic");
+  const until = options.get("--until");
+  if (link === undefined || (topics === undefined && until === undefined))
+    throw new CliArgumentError(
+      "A pull_request trigger names '--link' and at least one '--topic', or '--until merged'.",
+    );
+  if (until !== undefined && until !== "merged")
+    throw new CliArgumentError("Option '--until' must be merged.");
+  return {
+    ...(flags.has("--repeat") ? { repeat: true } : {}),
+    source: "pull_request",
+    target: { linkId: link },
+    ...(topics === undefined ? {} : { topics: topics.split(",") }),
+    ...named("until", until),
+  };
+};
+
+/** What each source reads, and the options that belong to another one. */
 const SOURCES = {
-  session: { fields: sessionFields, refused: ["--at", "--every"] },
-  time: { fields: timeFields, refused: ["--target", "--topic", "--repeat"] },
+  ["pull_request"]: {
+    fields: pullRequestFields,
+    refused: ["--at", "--every", "--target"],
+  },
+  session: {
+    fields: sessionFields,
+    refused: ["--at", "--every", "--link", "--until"],
+  },
+  time: {
+    fields: timeFields,
+    refused: ["--target", "--topic", "--repeat", "--link", "--until"],
+  },
 } as const;
 
+const isSource = (source: string | undefined): source is keyof typeof SOURCES =>
+  source !== undefined && Object.hasOwn(SOURCES, source);
+
 /**
- * `trigger create <session-id> --source <session|time> ...`. A `session`
- * trigger names `--target` and at least one `--topic`; a `time` trigger
- * names `--at` or `--every`. The SDK schema checks the topics, the delivery
- * and the rest.
+ * `trigger create <session-id> --source <session|time|pull_request> ...`. A
+ * `session` trigger names `--target` and at least one `--topic`; a `time`
+ * trigger names `--at` or `--every`; a `pull_request` trigger names `--link`
+ * and at least one `--topic`, or `--until merged`. The SDK schema checks
+ * the topics, the delivery and the rest.
  */
 export const readTriggerCreate = (tokens: readonly string[]) => {
   const parsed = parseOptionsWith(tokens, TRIGGER_OPTIONS.create);
   const { flags, options, positionals } = parsed;
   requirePositionals(positionals, 1);
   const source = options.get("--source");
-  if (source !== "session" && source !== "time")
-    throw new CliArgumentError("Option '--source' must be session or time.");
+  if (!isSource(source))
+    throw new CliArgumentError(
+      "Option '--source' must be session, time or pull_request.",
+    );
   const { fields, refused } = SOURCES[source];
   refuseOthers(
     (option) => options.has(option) || flags.has(option),

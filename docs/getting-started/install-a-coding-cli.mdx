@@ -23,7 +23,7 @@ codex-cli: install 0.172.0, released 2026-11-24, into <home>/.local
 codex-cli: 0.172.0 at <home>/.local/bin/codex, approved (receipt receipt_…)
 ```
 
-The folder is the first per-user bin folder on the Node's PATH, `~/.local/bin` or `~/.npm-global/bin`, so every Session finds the CLI there. npm runs with the Node's PATH, the public registry and an empty home of its own, so no npm config, cache or install script reaches your home, and npm reads no config file of yours, not even one in that folder's `etc`. The vendor's own install scripts run, as its documented install runs them.
+The folder is the first per-user bin folder on the Node's PATH, `~/.local/bin` or `~/.npm-global/bin`, so every Session finds the CLI there. npm runs with the Node's PATH, the public registry and an empty home of its own, so no npm config, cache or install script reaches your home, and npm reads no config file of yours, not even one in that folder's `etc`. When you confirm a change, the vendor's own install scripts run, as its documented install runs them. An automatic update runs none.
 
 Like every two-phase command, `install` asks at a terminal, confirms at once with `--yes`, or confirms a piped preview with `--confirm-stdin`. A confirmation whose plan changed since the preview (a new eligible release, another folder, a CLI that appeared) fails, and nothing runs; preview again.
 
@@ -42,7 +42,7 @@ An update installs the newest stable release at least 7 days old over the one np
 maia connection update-policy set codex-cli auto
 ```
 
-Automatic updates are off until you turn them on for a CLI. Under `auto` the Node runs the same update itself, when it starts and every 6 hours, whenever a newer release at least 7 days old exists. It previews and confirms as its own automation actor on your behalf, so each update has its receipt, and it runs one install or update of a CLI at a time. `notify` (the default) only shows that an update is available, in `maia connection detect`, and `off` stops proposing it.
+Automatic updates are off until you turn them on for a CLI. Under `auto` the Node runs the same update itself, when it starts and every 6 hours, whenever a newer release at least 7 days old exists. It previews and confirms as its own automation actor on your behalf, so each update has its receipt, and it runs one install or update of a CLI at a time. An automatic update passes `--ignore-scripts` to npm, so no package's install script runs without you. Claude Code's package needs its install script to link its binary, so under `auto` the Node only shows its update, as `notify` does, and logs `harness_auto_update_needs_person`; run `maia connection update claude-code` to confirm it. Codex's package has no install script, so `auto` updates it. `notify` (the default) only shows that an update is available, in `maia connection detect`, and `off` stops proposing it.
 
 ## When there is nothing to confirm
 

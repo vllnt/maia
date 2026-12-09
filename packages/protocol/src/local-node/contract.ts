@@ -603,6 +603,7 @@ import type {
   SessionUsageLimitSetParameters,
   SessionWaitParameters,
 } from "../session/index.js";
+import type { SessionTriageRequestPayload } from "../session/triage/index.js";
 import type {
   SessionCommandConfirmParameters,
   SessionCommandConfirmResult,
@@ -1479,7 +1480,8 @@ export type LocalNodeRequestPayload =
   | ProjectLinksRequestPayload
   | PullRequestRequestPayload
   | SessionBackgroundRequestPayload
-  | SessionGitShipRequest;
+  | SessionGitShipRequest
+  | SessionTriageRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
   localNodeRequestPayloadEffectSchema,

@@ -63,7 +63,9 @@ import { idleHostCapacity } from "./host-capacity.js";
  * session_settings_set tool (MODEL-3) takes it to the measured 52,200 bytes,
  * which this review sets. The session_background_list tool
  * (BACKGROUND-WORK), its description trimmed first, takes it to the
- * measured 52,685 bytes, which this review sets.
+ * measured 52,685 bytes, which this review sets. The `snoozed` filter of
+ * session_list (SESSION-TRIAGE) fits within it after a trim of
+ * session_list's own description (measured 52,684 bytes).
  */
 const MAX_TOOL_CALLS = 35;
 const MAX_TOOL_RESULT_BYTES = 2048;

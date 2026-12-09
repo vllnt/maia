@@ -23,7 +23,12 @@ import {
   TRIGGER_SHOW_FIRES,
   TRIGGER_STATES,
 } from "./policy.js";
-import { SESSION_TRIGGER_TOPICS, TIME_TRIGGER_TOPICS } from "./sources.js";
+import {
+  PULL_REQUEST_TRIGGER_TOPICS,
+  SESSION_TRIGGER_TOPICS,
+  TIME_TRIGGER_TOPICS,
+  TRIGGER_SOURCES,
+} from "./sources.js";
 
 /** A UTC instant to the millisecond, as `Date#toISOString` writes it, so two instants compare as text. */
 const instantEffectSchema = recordedAtEffectSchema.check(
@@ -34,11 +39,15 @@ export const triggerIdEffectSchema = Schema.String.check(
   Schema.isPattern(TRIGGER_ID_PATTERN),
 );
 
-const sourceEffectSchema = Schema.Literals(["session", "time"]);
+const sourceEffectSchema = Schema.Literals(TRIGGER_SOURCES);
 const sessionTopicEffectSchema = Schema.Literals(SESSION_TRIGGER_TOPICS);
+const pullRequestTopicEffectSchema = Schema.Literals(
+  PULL_REQUEST_TRIGGER_TOPICS,
+);
 const topicEffectSchema = Schema.Literals([
   ...SESSION_TRIGGER_TOPICS,
   ...TIME_TRIGGER_TOPICS,
+  ...PULL_REQUEST_TRIGGER_TOPICS,
 ]);
 const stateEffectSchema = Schema.Literals(TRIGGER_STATES);
 const deliveryEffectSchema = Schema.Literals(TRIGGER_DELIVERIES);
@@ -61,6 +70,9 @@ const codeEffectSchema = Schema.String.check(Schema.isBetweenLength(1, 64));
 
 /** What a `session` trigger watches: another Session of the same Project on this Node. */
 const sessionTargetEffectSchema = Schema.Struct({ sessionId: id });
+
+/** What a `pull_request` trigger watches: a pull request link of its Project on this Node. */
+const pullRequestTargetEffectSchema = Schema.Struct({ linkId: id });
 
 /** When a `time` trigger is due: at one instant, or every `everyMinutes` from its create. */
 export const triggerScheduleEffectSchema = Schema.Union([
@@ -137,16 +149,54 @@ const timeCreateEffectSchema = Schema.Struct({
   ),
 );
 
+/**
+ * A `pull_request` trigger fires once by default on one of its topics;
+ * `repeat` keeps it armed for `maxFires` fires (20 when it names none).
+ * `until: "merged"` waits on the pull request until it merges: it repeats
+ * for up to 100 fires, stays armed seven days unless it names another
+ * expiry, and takes every topic unless it names some. A merge or a close
+ * ends every trigger on the pull request.
+ */
+const pullRequestCreateEffectSchema = Schema.Struct({
+  ...createFields,
+  maxFires: Schema.optional(firesEffectSchema),
+  repeat: Schema.optional(Schema.Boolean),
+  source: Schema.Literal("pull_request"),
+  target: pullRequestTargetEffectSchema,
+  topics: Schema.optional(
+    Schema.Array(pullRequestTopicEffectSchema).check(
+      Schema.isMinLength(1),
+      Schema.makeFilter(uniqueTopics, { expected: "distinct topics" }),
+    ),
+  ),
+  until: Schema.optional(Schema.Literal("merged")),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.until === undefined
+        ? value.topics !== undefined &&
+          (value.repeat === true ||
+            value.maxFires === undefined ||
+            value.maxFires === 1)
+        : value.maxFires === undefined,
+    {
+      expected:
+        "topics unless until, maxFires above one only with repeat, and no maxFires with until",
+    },
+  ),
+);
+
 export const triggerCreateParametersEffectSchema = Schema.Union([
   sessionCreateEffectSchema,
   timeCreateEffectSchema,
+  pullRequestCreateEffectSchema,
 ]);
 
 /** An ID a tool lists as plain text: the Node checks its shape on each call. */
 const toolIdEffectSchema = Schema.String;
 
 /**
- * The input a Session's create tool lists: both sources' fields by name in
+ * The input a Session's create tool lists: every source's fields by name in
  * one object, since a tool's input is one object, with IDs as plain text and
  * the instant's one pattern. The Node checks each call against
  * `triggerCreateParametersEffectSchema`.
@@ -164,8 +214,21 @@ export const triggerCreateToolInputEffectSchema = Schema.Struct({
   repeat: Schema.optional(Schema.Boolean),
   sessionId: toolIdEffectSchema,
   source: sourceEffectSchema,
-  target: Schema.optional(Schema.Struct({ sessionId: toolIdEffectSchema })),
-  topics: Schema.optional(Schema.Array(sessionTopicEffectSchema)),
+  target: Schema.optional(
+    Schema.Struct({
+      linkId: Schema.optional(toolIdEffectSchema),
+      sessionId: Schema.optional(toolIdEffectSchema),
+    }),
+  ),
+  topics: Schema.optional(
+    Schema.Array(
+      Schema.Literals([
+        ...SESSION_TRIGGER_TOPICS,
+        ...PULL_REQUEST_TRIGGER_TOPICS,
+      ]),
+    ),
+  ),
+  until: Schema.optional(Schema.Literal("merged")),
 });
 
 /** The input a Session's cancel tool lists, its IDs as plain text. */
@@ -207,7 +270,9 @@ export const triggerEffectSchema = Schema.Struct({
   source: sourceEffectSchema,
   state: stateEffectSchema,
   stateReason: Schema.optional(codeEffectSchema),
-  target: Schema.optional(sessionTargetEffectSchema),
+  target: Schema.optional(
+    Schema.Union([sessionTargetEffectSchema, pullRequestTargetEffectSchema]),
+  ),
   topics: Schema.Array(topicEffectSchema).check(Schema.isBetweenLength(1, 16)),
   triggerId: triggerIdEffectSchema,
   updatedAt: recordedAtEffectSchema,

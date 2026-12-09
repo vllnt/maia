@@ -59,11 +59,14 @@ const maximumDeclarationBytes = 256 * 1024;
  * to 2,407,127 B.
  * A Session's background jobs (`session.background.list`, `.mark` and
  * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
- * Shipping a Session's work and merging a pull request behind a person's
- * confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to 2,443,909 B.
+ * A person's Session triage (`session.read.mark`, `session.snooze.set` and
+ * `clear`, with `unread` and `snoozedUntil`) beside it brings it to
+ * 2,438,160 B. Shipping a Session's work and merging a pull request behind
+ * a person's confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to
+ * 2,461,510 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_443_909 + 8 * 1024;
+const maximumGraphBytes = 2_461_510 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -197,19 +200,21 @@ const maximumGraphBytes = 2_443_909 + 8 * 1024;
  * four more to both, measured (276 and 240).
  * The Session background-job sub-scope (entry, contract and schemas) adds
  * two more to both, measured (278 and 242).
+ * The Session triage scope (entry and contract) adds two more to both,
+ * measured (280 and 244).
  * The ship and merge sub-scopes (`session/ship`, `github/merge`: entry and
- * contract each) add four more to both, measured (282 and 246).
+ * contract each) add four more to both, measured (284 and 248).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 282,
+      ["."]: 284,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 246,
+      ["./feature-registry"]: 248,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

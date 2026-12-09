@@ -311,6 +311,7 @@ session.pause.confirm
 session.pause.preview
 session.pin
 session.placement.show
+session.read.mark
 session.rename
 session.resume
 session.search
@@ -318,6 +319,8 @@ session.settings.set
 session.setup.confirm
 session.setup.preview
 session.show
+session.snooze.clear
+session.snooze.set
 session.spawn-caps.confirm
 session.spawn-caps.preview
 session.spawn-caps.show

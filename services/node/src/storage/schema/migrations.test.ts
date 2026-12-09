@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { it as effectIt } from "@effect/vitest";
 import { Effect } from "effect";
-import { describe, expect, vi } from "vitest";
+import { beforeAll, describe, expect, vi } from "vitest";
 
 import {
   migrationFourteenFreshSql,
@@ -17,13 +17,17 @@ import {
   applyMigrations,
   configureDatabase,
   LATEST_SCHEMA_VERSION,
+  migrationHistoryMatches,
   migrationInternals,
+  readMigrationRows,
   readPragmaNumber,
   readPragmaString,
+  readSchemaTag,
+  schemaTagForVersion,
 } from "./migrations.js";
 
-// A hang guard: the tests migrate SQLite databases up to the latest schema,
-// up to 1.5 s idle, and each new migration adds to that.
+// A hang guard: each test migrates SQLite databases at most once to the
+// latest schema, up to 1.5 s idle, and each new migration adds to that.
 vi.setConfig({ testTimeout: 15_000 });
 
 const recordedAt = "2026-09-07T01:00:00.000Z";
@@ -200,6 +204,113 @@ const expectStorageCorrupt = (use: () => void): void => {
   }
 };
 
+/** Runs `compute` on the first call and returns its result on every call. */
+const once = <TValue>(compute: () => TValue): (() => TValue) => {
+  const cache: { computed?: { readonly value: TValue } } = {};
+  return () => (cache.computed ??= { value: compute() }).value;
+};
+
+const withDatabaseFile = <TResult>(use: (path: string) => TResult): TResult => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-task181-"));
+  try {
+    return use(join(directory, "fault.sqlite3"));
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+type RouteStep = {
+  readonly foreignKeyCheck: unknown;
+  readonly historyMatches: boolean;
+  readonly quickCheck: string;
+  readonly schemaTag: string;
+  readonly snapshot: unknown;
+};
+
+// One batch to the latest version, observed after each migration from v14
+// on. A batch that stops at v holds the same state as this one does right
+// after migration v, so one pass replaces one replay per version.
+const recordRouteSteps = (
+  database: DatabaseSync,
+): ReadonlyMap<number, RouteStep> => {
+  const steps = new Map<number, RouteStep>();
+  try {
+    migrationInternals.applyMigrationBatch({
+      afterMigration: (version) => {
+        if (version < 14) return;
+        steps.set(version, {
+          foreignKeyCheck: database.prepare("PRAGMA foreign_key_check").all(),
+          historyMatches: migrationHistoryMatches(
+            readMigrationRows(database),
+            version,
+          ),
+          quickCheck: readPragmaString(database, "PRAGMA quick_check(1)"),
+          schemaTag: readSchemaTag(database) ?? "no schema tag",
+          snapshot: snapshot(database),
+        });
+      },
+      appliedAt: recordedAt,
+      database,
+      targetVersion: LATEST_SCHEMA_VERSION,
+    });
+  } finally {
+    database.close();
+  }
+  return steps;
+};
+
+/** Each version's state on the fresh route and on the route through the historical v14. */
+const readRouteSteps = once(() => {
+  const historical = makeDatabase();
+  applyMigrations(historical, 13, recordedAt);
+  return {
+    fresh: recordRouteSteps(makeDatabase()),
+    historical: recordRouteSteps(historical),
+  };
+});
+
+const readCommitted = (database: DatabaseSync) => ({
+  applicationId: readPragmaNumber(database, "PRAGMA application_id"),
+  names: database
+    .prepare("SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'")
+    .all(),
+  userVersion: readPragmaNumber(database, "PRAGMA user_version"),
+});
+
+const emptyCommit = { applicationId: 0, names: [], userVersion: 0 };
+
+/**
+ * What a second connection reads from a real file after each migration of
+ * one batch to the latest version, while the batch is still open.
+ */
+const readUncommittedSteps = once(() =>
+  withDatabaseFile((path) => {
+    const writer = new DatabaseSync(path);
+    configureDatabase(writer);
+    const reader = new DatabaseSync(path, { readOnly: true });
+    const steps = new Map<number, unknown>();
+    try {
+      migrationInternals.applyMigrationBatch({
+        afterMigration: (version) => {
+          steps.set(
+            version,
+            writer.isTransaction
+              ? readCommitted(reader)
+              : "the batch transaction ended",
+          );
+        },
+        appliedAt: recordedAt,
+        database: writer,
+        targetVersion: LATEST_SCHEMA_VERSION,
+      });
+    } finally {
+      reader.close();
+      writer.close();
+    }
+    return steps;
+  }),
+);
+
 describe("migration registry", () => {
   effectIt.effect(
     "numbers its migrations 1 to N without a gap, so the latest schema version is the last number",
@@ -218,6 +329,15 @@ describe("migration registry", () => {
 });
 
 describe("fresh schema-v14 migration route", () => {
+  // The per-version tests read two shared passes: two batches snapshotted
+  // after every version and one batch on a real file. They take about 5 s
+  // idle and over 15 s on a loaded host, so they run once here under their
+  // own hang guard.
+  beforeAll(() => {
+    readRouteSteps();
+    readUncommittedSteps();
+  }, 120_000);
+
   effectIt.effect(
     "keeps the historical schema-v14 checksum and statement counts authoritative",
     () =>
@@ -251,16 +371,14 @@ describe("fresh schema-v14 migration route", () => {
       `matches fresh and historical routes through v${String(targetVersion)}`,
       () =>
         Effect.sync(() => {
-          const historical = migrateThroughHistoricalFourteen(targetVersion);
-          const fresh = migrateFresh(targetVersion);
-          try {
-            expect(snapshot(fresh)).toEqual(snapshot(historical));
-            expect(fresh.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
-            expect(readPragmaString(fresh, "PRAGMA quick_check(1)")).toBe("ok");
-          } finally {
-            fresh.close();
-            historical.close();
-          }
+          const { fresh, historical } = readRouteSteps();
+          const step = fresh.get(targetVersion);
+          expect(step).toBeDefined();
+          expect(historical.get(targetVersion)).toEqual(step);
+          expect(step?.foreignKeyCheck).toEqual([]);
+          expect(step?.quickCheck).toBe("ok");
+          expect(step?.historyMatches).toBe(true);
+          expect(step?.schemaTag).toBe(schemaTagForVersion(targetVersion));
         }),
     );
   });
@@ -428,19 +546,34 @@ describe("fresh schema-v14 migration route", () => {
     }),
   );
 
-  // One test per fault point, so each real-file SQLite run gets its own
-  // timeout instead of sharing one.
+  // A fault after any migration rolls the whole batch back when nothing
+  // before it committed. One batch on a real file shows that for every
+  // version: a second connection reads the committed file after each
+  // migration and must find it empty.
   Array.from(
     { length: LATEST_SCHEMA_VERSION },
     (_, index) => index + 1,
-  ).forEach((faultVersion) => {
+  ).forEach((version) => {
+    effectIt.effect(
+      `commits nothing before the batch ends, so a fault after migration v${String(version)} rolls back cleanly`,
+      () =>
+        Effect.sync(() => {
+          expect(
+            readUncommittedSteps().get(version),
+            `after migration v${String(version)}`,
+          ).toEqual(emptyCommit);
+        }),
+    );
+  });
+
+  // The rollback itself, on a real file: after the first migration, after
+  // the route-dependent v14 and after the last one.
+  [1, 14, LATEST_SCHEMA_VERSION].forEach((faultVersion) => {
     effectIt.effect(
       `rolls back cleanly when migration v${String(faultVersion)} faults`,
       () =>
         Effect.sync(() => {
-          const directory = mkdtempSync(join(tmpdir(), "maia-task181-"));
-          const path = join(directory, "fault.sqlite3");
-          try {
+          withDatabaseFile((path) => {
             const database = new DatabaseSync(path);
             configureDatabase(database);
             expect(() => {
@@ -458,16 +591,7 @@ describe("fresh schema-v14 migration route", () => {
             database.close();
 
             const reopened = new DatabaseSync(path);
-            expect(
-              reopened
-                .prepare(
-                  "SELECT name FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
-                )
-                .all(),
-              `fault v${String(faultVersion)}`,
-            ).toEqual([]);
-            expect(readPragmaNumber(reopened, "PRAGMA application_id")).toBe(0);
-            expect(readPragmaNumber(reopened, "PRAGMA user_version")).toBe(0);
+            expect(readCommitted(reopened)).toEqual(emptyCommit);
             expect(reopened.prepare("PRAGMA foreign_key_check").all()).toEqual(
               [],
             );
@@ -475,9 +599,7 @@ describe("fresh schema-v14 migration route", () => {
               "ok",
             );
             reopened.close();
-          } finally {
-            rmSync(directory, { force: true, recursive: true });
-          }
+          });
         }),
     );
   });
