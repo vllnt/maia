@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
+import type { CommandReceipt } from "../command-receipt/index.js";
 import { EXECUTOR_IDS } from "../executor/index.js";
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
 import {
   localNodeRequestPayloadSchema,
   localNodeSuccessResultSchema,
 } from "../local-node/index.js";
+import type { InferRuntimeSchema } from "../runtime-schema/index.js";
 
 import {
+  type Session,
   sessionArchiveParametersSchema,
   sessionCreateParametersSchema,
   sessionDeliverySchema,
@@ -34,20 +37,27 @@ import {
   sessionSpawnPreviewParametersSchema,
   sessionSpawnPreviewResultSchema,
   sessionStartParametersSchema,
+  type SessionStartResult,
+  sessionStartResultSchema,
   sessionSwitchConfirmParametersSchema,
   sessionSwitchConfirmResultSchema,
   sessionSwitchPreviewParametersSchema,
   sessionSwitchPreviewResultSchema,
   sessionWaitParametersSchema,
+  type SessionWaitResult,
   sessionWaitResultSchema,
 } from "./contract.js";
-import { SESSION_MODEL_PASSING } from "./policy.js";
+import type {
+  sessionStartResultEffectSchema,
+  sessionWaitResultEffectSchema,
+} from "./effect-schema.js";
 import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
   MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   SESSION_EFFORT_LEVELS,
+  SESSION_MODEL_PASSING,
   SESSION_PERMISSION_MODES,
   sessionEffortLevels,
   sessionPermissionModes,
@@ -309,16 +319,31 @@ describe("Session mailbox protocol", () => {
     });
   });
 
+  const mailboxOf = (overrides: Record<string, string> = {}) => ({
+    contentBytes: "0",
+    createdAt: message.createdAt,
+    deliveryCount: "0",
+    id: "mailbox_01",
+    revision: "1",
+    schemaVersion: 1,
+    sessionId: "session_recipient",
+    updatedAt: message.createdAt,
+    workspaceId: "workspace_01",
+    ...overrides,
+  });
+  const deliveryOf = (overrides: Record<string, unknown> = {}) => ({
+    attemptCount: 1,
+    createdAt: message.createdAt,
+    id: "delivery_01",
+    mailboxId: "mailbox_01",
+    message,
+    sequence: "1",
+    state: "pending",
+    ...overrides,
+  });
+
   it("requires exact pending/acknowledged delivery state", () => {
-    const pending = {
-      attemptCount: 0,
-      createdAt: message.createdAt,
-      id: "delivery_01",
-      mailboxId: "mailbox_01",
-      message,
-      sequence: "1",
-      state: "pending",
-    } as const;
+    const pending = deliveryOf({ attemptCount: 0 });
     expect(sessionDeliverySchema.safeParse(pending).success).toBe(true);
     expect(
       sessionDeliverySchema.safeParse({
@@ -346,17 +371,7 @@ describe("Session mailbox protocol", () => {
     const result = {
       content: "untrusted_peer",
       deliveries: [],
-      mailbox: {
-        contentBytes: "0",
-        createdAt: message.createdAt,
-        deliveryCount: "0",
-        id: "mailbox_01",
-        revision: "1",
-        schemaVersion: 1,
-        sessionId: "session_recipient",
-        updatedAt: message.createdAt,
-        workspaceId: "workspace_01",
-      },
+      mailbox: mailboxOf(),
       method: "session.inbox.check",
     } as const;
     expect(sessionInboxCheckResultSchema.safeParse(result).success).toBe(true);
@@ -377,28 +392,13 @@ describe("Session mailbox protocol", () => {
     expect(
       sessionInboxCheckResultSchema.safeParse({
         content: "untrusted_peer",
-        deliveries: [
-          {
-            attemptCount: 1,
-            createdAt: message.createdAt,
-            id: "delivery_01",
-            mailboxId: "mailbox_01",
-            message,
-            sequence: "1",
-            state: "pending",
-          },
-        ],
-        mailbox: {
+        deliveries: [deliveryOf()],
+        mailbox: mailboxOf({
           contentBytes: "12",
-          createdAt: message.createdAt,
           deliveryCount: "1",
-          id: "mailbox_01",
           revision: "2",
-          schemaVersion: 1,
           sessionId: "session_other",
-          updatedAt: message.createdAt,
-          workspaceId: "workspace_01",
-        },
+        }),
         method: "session.inbox.check",
       }).success,
     ).toBe(false);
@@ -406,36 +406,18 @@ describe("Session mailbox protocol", () => {
       sessionInboxCheckResultSchema.safeParse({
         content: "untrusted_peer",
         deliveries: [
-          {
-            attemptCount: 1,
-            createdAt: message.createdAt,
-            id: "delivery_two",
-            mailboxId: "mailbox_01",
-            message,
-            sequence: "2",
-            state: "pending",
-          },
-          {
-            attemptCount: 1,
-            createdAt: message.createdAt,
+          deliveryOf({ id: "delivery_two", sequence: "2" }),
+          deliveryOf({
             id: "delivery_one",
-            mailboxId: "mailbox_01",
             message: { ...message, id: "message_02" },
             sequence: "1",
-            state: "pending",
-          },
+          }),
         ],
-        mailbox: {
+        mailbox: mailboxOf({
           contentBytes: "12",
-          createdAt: message.createdAt,
           deliveryCount: "2",
-          id: "mailbox_01",
           revision: "3",
-          schemaVersion: 1,
-          sessionId: "session_recipient",
-          updatedAt: message.createdAt,
-          workspaceId: "workspace_01",
-        },
+        }),
         method: "session.inbox.check",
       }).success,
     ).toBe(false);
@@ -815,79 +797,75 @@ describe("session.archive record", () => {
   });
 });
 
+const listAccepts = (parameters: unknown) =>
+  sessionListParametersSchema.safeParse(parameters).success;
+
 describe("session.list protocol", () => {
   it("lists one Project or the whole Node, filtered by state and attention", () => {
-    [
-      { afterCursor: "0", limit: 50, projectId: "project_alpha" },
-      { afterCursor: "0", limit: 50 },
-      {},
-      {
-        afterCursor: "12",
-        attention: true,
-        limit: 100,
-        states: ["failed", "waiting-approval"],
-      },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        true,
-      );
-    });
+    expect(
+      [
+        { afterCursor: "0", limit: 50, projectId: "project_alpha" },
+        { afterCursor: "0", limit: 50 },
+        {},
+        {
+          afterCursor: "12",
+          attention: true,
+          limit: 100,
+          states: ["failed", "waiting-approval"],
+        },
+      ].map(listAccepts),
+    ).toEqual([true, true, true, true]);
   });
 
   it("filters by labels, each with one value, up to the label limit", () => {
-    [
-      { labels: { owner: "ana" } },
-      { labels: { lane: "e4", owner: "ana" }, limit: 10, states: ["failed"] },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        true,
-      );
-    });
-    [
-      { labels: Object.fromEntries([["Owner", "ana"]]) },
-      { labels: { owner: 7 } },
-      { labels: { owner: "" } },
-      { labels: { owner: "two words" } },
-      { labels: ["owner=ana"] },
-      {
-        labels: Object.fromEntries(
-          Array.from({ length: 9 }, (_, index) => [`key${String(index)}`, "v"]),
-        ),
-      },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        false,
-      );
-    });
+    expect(
+      [
+        { labels: { owner: "ana" } },
+        { labels: { lane: "e4", owner: "ana" }, limit: 10, states: ["failed"] },
+      ].map(listAccepts),
+    ).toEqual([true, true]);
+    expect(
+      [
+        { labels: Object.fromEntries([["Owner", "ana"]]) },
+        { labels: { owner: 7 } },
+        { labels: { owner: "" } },
+        { labels: { owner: "two words" } },
+        { labels: ["owner=ana"] },
+        {
+          labels: Object.fromEntries(
+            Array.from({ length: 9 }, (_, index) => [
+              `key${String(index)}`,
+              "v",
+            ]),
+          ),
+        },
+      ].map(listAccepts),
+    ).toEqual([false, false, false, false, false, false]);
   });
 
   it("filters by the direct children of one Session, alone or with the other filters", () => {
-    [
-      { parentSessionId: "session_parent" },
-      {
-        parentSessionId: "session_parent",
-        projectId: "project_alpha",
-        states: ["failed"],
-      },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        true,
-      );
-    });
+    expect(
+      [
+        { parentSessionId: "session_parent" },
+        {
+          parentSessionId: "session_parent",
+          projectId: "project_alpha",
+          states: ["failed"],
+        },
+      ].map(listAccepts),
+    ).toEqual([true, true]);
     expect(
       sessionListParametersSchema.parse({ parentSessionId: "session_parent" }),
     ).toEqual({ parentSessionId: "session_parent" });
-    [
-      { parentSessionId: "" },
-      { parentSessionId: 7 },
-      { parentSessionId: ["session_parent"] },
-      { parentSessionId: "two words" },
-      { parentSessionIds: ["session_parent"] },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        false,
-      );
-    });
+    expect(
+      [
+        { parentSessionId: "" },
+        { parentSessionId: 7 },
+        { parentSessionId: ["session_parent"] },
+        { parentSessionId: "two words" },
+        { parentSessionIds: ["session_parent"] },
+      ].map(listAccepts),
+    ).toEqual([false, false, false, false, false]);
   });
 
   it("lists a child with its parent and a top-level Session without one", () => {
@@ -905,40 +883,34 @@ describe("session.list protocol", () => {
   });
 
   it("rejects an empty or unknown state filter and a non-boolean attention filter", () => {
-    [
-      { afterCursor: "0", limit: 50, states: [] },
-      { afterCursor: "0", limit: 50, states: ["sleeping"] },
-      { afterCursor: "0", attention: "yes", limit: 50 },
-      { limit: 0 },
-      { limit: 101 },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        false,
-      );
-    });
+    expect(
+      [
+        { afterCursor: "0", limit: 50, states: [] },
+        { afterCursor: "0", limit: 50, states: ["sleeping"] },
+        { afterCursor: "0", attention: "yes", limit: 50 },
+        { limit: 0 },
+        { limit: 101 },
+      ].map(listAccepts),
+    ).toEqual([false, false, false, false, false]);
   });
 
   it("takes the settled filter, and an idle time only with it", () => {
-    [
-      { settled: true },
-      { idleForSeconds: 0, settled: true },
-      { idleForSeconds: 2_592_000, settled: true },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        true,
-      );
-    });
-    [
-      { idleForSeconds: 3600 },
-      { idleForSeconds: -1, settled: true },
-      { idleForSeconds: 2_592_001, settled: true },
-      { idleForSeconds: 1.5, settled: true },
-      { settled: false },
-    ].forEach((parameters) => {
-      expect(sessionListParametersSchema.safeParse(parameters).success).toBe(
-        false,
-      );
-    });
+    expect(
+      [
+        { settled: true },
+        { idleForSeconds: 0, settled: true },
+        { idleForSeconds: 2_592_000, settled: true },
+      ].map(listAccepts),
+    ).toEqual([true, true, true]);
+    expect(
+      [
+        { idleForSeconds: 3600 },
+        { idleForSeconds: -1, settled: true },
+        { idleForSeconds: 2_592_001, settled: true },
+        { idleForSeconds: 1.5, settled: true },
+        { settled: false },
+      ].map(listAccepts),
+    ).toEqual([false, false, false, false, false]);
     expect(
       sessionListResultSchema.safeParse({
         items: [
@@ -1113,21 +1085,30 @@ describe("Session held board tasks", () => {
   });
 });
 
+const receiptAt = "2026-10-03T12:00:00.000Z";
+const sessionReceipt = (
+  overrides: Partial<CommandReceipt> &
+    Pick<CommandReceipt, "commandId" | "method" | "receiptId">,
+): CommandReceipt => ({
+  actorId: "actor_local_user",
+  aggregateRevision: "1",
+  createdAt: receiptAt,
+  eventCursor: "7",
+  schemaVersion: 1,
+  state: "succeeded",
+  target: { id: "session_01", type: "session" },
+  updatedAt: receiptAt,
+  ...overrides,
+});
+
 describe("Session titles", () => {
-  const at = "2026-10-03T12:00:00.000Z";
-  const receipt = {
-    actorId: "actor_local_user",
+  const at = receiptAt;
+  const receipt = sessionReceipt({
     aggregateRevision: "2",
     commandId: "command_rename",
-    createdAt: at,
-    eventCursor: "7",
     method: "session.rename",
     receiptId: "receipt_rename",
-    schemaVersion: 1,
-    state: "succeeded",
-    target: { id: "session_01", type: "session" },
-    updatedAt: at,
-  } as const;
+  });
   const renamed = {
     delivery: "new",
     method: "session.rename",
@@ -1219,43 +1200,62 @@ describe("Session titles", () => {
   });
 });
 
+const sealOf = <T extends object>(value: T, validUntil = receiptAt) => ({
+  ...value,
+  expectedRevision: "3",
+  inputDigest: "a".repeat(64),
+  proof: "B".repeat(43),
+  validUntil,
+});
+
+const boundsCommandId = (
+  schema: { safeParse(input: unknown): { success: boolean } },
+  preview: object,
+) =>
+  [122, 123].map(
+    (length) =>
+      schema.safeParse({ ...preview, commandId: "c".repeat(length) }).success,
+  );
+
 const policyOf = (method: string) =>
   MAIA_FEATURE_OPERATIONS.find((operation) => operation.method === method)
     ?.policy;
+const previewPolicy = {
+  confirmation: "none",
+  receipt: "none",
+  revisionGuard: true,
+  risk: "reversible",
+} as const;
+const createConfirmPolicy = {
+  confirmation: "trusted-client-required",
+  ownReceipt: false,
+  receipt: "required",
+  receiptMethod: "session.create",
+  revisionGuard: true,
+  risk: "consequential",
+} as const;
 
 describe("session.fork contract", () => {
-  const at = "2026-10-03T12:00:00.000Z";
+  const at = receiptAt;
   const preview = {
     commandId: "command_fork",
     sessionId: "session_source",
     turnId: "turn_02",
   } as const;
   const confirmation = {
-    ...preview,
+    ...sealOf(preview, at),
     checkpoint: "a".repeat(40),
-    expectedRevision: "3",
-    inputDigest: "a".repeat(64),
-    proof: "B".repeat(43),
-    validUntil: at,
   } as const;
   const forked = {
     delivery: "new",
     handoff: "Earlier turns of session_source.",
     method: "session.fork.confirm",
     path: "context-handoff",
-    receipt: {
-      actorId: "actor_local_user",
-      aggregateRevision: "1",
+    receipt: sessionReceipt({
       commandId: preview.commandId,
-      createdAt: at,
-      eventCursor: "7",
       method: "session.create",
       receiptId: "receipt_fork",
-      schemaVersion: 1,
-      state: "succeeded",
-      target: { id: "session_01", type: "session" },
-      updatedAt: at,
-    },
+    }),
     session,
     sourceSessionId: preview.sessionId,
   } as const;
@@ -1330,31 +1330,13 @@ describe("session.fork contract", () => {
 
   it("keeps a command ID within the room its derived IDs need", () => {
     expect(
-      [122, 123].map(
-        (length) =>
-          sessionForkPreviewParametersSchema.safeParse({
-            ...preview,
-            commandId: "c".repeat(length),
-          }).success,
-      ),
+      boundsCommandId(sessionForkPreviewParametersSchema, preview),
     ).toEqual([true, false]);
   });
 
   it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
-    expect(policyOf("session.fork.preview")).toMatchObject({
-      confirmation: "none",
-      receipt: "none",
-      revisionGuard: true,
-      risk: "reversible",
-    });
-    expect(policyOf("session.fork.confirm")).toMatchObject({
-      confirmation: "trusted-client-required",
-      ownReceipt: false,
-      receipt: "required",
-      receiptMethod: "session.create",
-      revisionGuard: true,
-      risk: "consequential",
-    });
+    expect(policyOf("session.fork.preview")).toMatchObject(previewPolicy);
+    expect(policyOf("session.fork.confirm")).toMatchObject(createConfirmPolicy);
   });
 });
 
@@ -1365,12 +1347,9 @@ describe("session.setup contract", () => {
     sessionId: "session_coding",
   } as const;
   const confirmation = {
-    ...preview,
+    ...sealOf(preview, at),
     expectedRevision: "2",
-    inputDigest: "a".repeat(64),
-    proof: "B".repeat(43),
     setupDigest: "c".repeat(64),
-    validUntil: at,
   } as const;
   const previewed = {
     ...confirmation,
@@ -1384,19 +1363,15 @@ describe("session.setup contract", () => {
   const approved = {
     delivery: "new",
     method: "session.setup.confirm",
-    receipt: {
-      actorId: "actor_local_user",
-      aggregateRevision: "1",
+    receipt: sessionReceipt({
       commandId: preview.commandId,
       createdAt: at,
       eventCursor: "9",
       method: "session.setup.confirm",
       receiptId: "receipt_setup",
-      schemaVersion: 1,
-      state: "succeeded",
       target: { id: preview.sessionId, type: "session" },
       updatedAt: at,
-    },
+    }),
     sessionId: preview.sessionId,
     setupDigest: confirmation.setupDigest,
   } as const;
@@ -1499,12 +1474,7 @@ describe("session.setup contract", () => {
   });
 
   it("describes the preview as reversible and the confirmation as consequential under its own receipt", () => {
-    expect(policyOf("session.setup.preview")).toMatchObject({
-      confirmation: "none",
-      receipt: "none",
-      revisionGuard: true,
-      risk: "reversible",
-    });
+    expect(policyOf("session.setup.preview")).toMatchObject(previewPolicy);
     expect(policyOf("session.setup.confirm")).toMatchObject({
       confirmation: "trusted-client-required",
       idempotency: "command-id",
@@ -1517,7 +1487,7 @@ describe("session.setup contract", () => {
 });
 
 describe("session.switch contract", () => {
-  const at = "2026-10-03T12:00:00.000Z";
+  const at = receiptAt;
   const target = {
     connectionId: "connection_02",
     executor: EXECUTOR_IDS.codex,
@@ -1527,30 +1497,16 @@ describe("session.switch contract", () => {
     sessionId: "session_source",
     target,
   } as const;
-  const confirmation = {
-    ...preview,
-    expectedRevision: "3",
-    inputDigest: "a".repeat(64),
-    proof: "B".repeat(43),
-    validUntil: at,
-  } as const;
+  const confirmation = sealOf(preview, at);
   const switched = {
     delivery: "new",
     method: "session.switch.confirm",
     path: "context-handoff",
-    receipt: {
-      actorId: "actor_local_user",
-      aggregateRevision: "1",
+    receipt: sessionReceipt({
       commandId: preview.commandId,
-      createdAt: at,
-      eventCursor: "7",
       method: "session.create",
       receiptId: "receipt_switch",
-      schemaVersion: 1,
-      state: "succeeded",
-      target: { id: "session_01", type: "session" },
-      updatedAt: at,
-    },
+    }),
     session,
     sourceSessionId: preview.sessionId,
   } as const;
@@ -1624,31 +1580,15 @@ describe("session.switch contract", () => {
 
   it("keeps a command ID within the room its derived IDs need", () => {
     expect(
-      [122, 123].map(
-        (length) =>
-          sessionSwitchPreviewParametersSchema.safeParse({
-            ...preview,
-            commandId: "c".repeat(length),
-          }).success,
-      ),
+      boundsCommandId(sessionSwitchPreviewParametersSchema, preview),
     ).toEqual([true, false]);
   });
 
   it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
-    expect(policyOf("session.switch.preview")).toMatchObject({
-      confirmation: "none",
-      receipt: "none",
-      revisionGuard: true,
-      risk: "reversible",
-    });
-    expect(policyOf("session.switch.confirm")).toMatchObject({
-      confirmation: "trusted-client-required",
-      ownReceipt: false,
-      receipt: "required",
-      receiptMethod: "session.create",
-      revisionGuard: true,
-      risk: "consequential",
-    });
+    expect(policyOf("session.switch.preview")).toMatchObject(previewPolicy);
+    expect(policyOf("session.switch.confirm")).toMatchObject(
+      createConfirmPolicy,
+    );
   });
 });
 
@@ -1681,44 +1621,31 @@ describe("session.spawn executor preview and confirmation", () => {
   } as const;
 
   const confirmationOf = <T extends object>(value: T) => ({
-    ...value,
+    ...sealOf(value, at),
     expectedRevision: "0",
-    inputDigest: "a".repeat(64),
-    proof: "B".repeat(43),
-    validUntil: at,
   });
 
   const child = {
+    ...session,
     createdAt: at,
     executor: { connectionId: "connection_02", kind: EXECUTOR_IDS.codex },
     id: "session_child",
     parentSessionId: "session_parent",
-    projectId: "project_01",
-    revision: "1",
-    schemaVersion: 4,
-    state: "idle",
     updatedAt: at,
-    workspaceId: "workspace_01",
-    workspaceRevision: "2",
   } as const;
 
   const spawned = {
     delivery: "new",
     method: "session.spawn.confirm",
     parentSessionId: "session_parent",
-    receipt: {
-      actorId: "actor_local_user",
-      aggregateRevision: "1",
+    receipt: sessionReceipt({
       commandId: preview.commandId,
       createdAt: at,
-      eventCursor: "7",
       method: "session.create",
       receiptId: "receipt_spawn",
-      schemaVersion: 1,
-      state: "succeeded",
       target: { id: "session_child", type: "session" },
       updatedAt: at,
-    },
+    }),
     session: child,
   } as const;
 
@@ -1815,13 +1742,7 @@ describe("session.spawn executor preview and confirmation", () => {
 
   it("keeps a command ID within the room its derived IDs need", () => {
     expect(
-      [122, 123].map(
-        (length) =>
-          sessionSpawnPreviewParametersSchema.safeParse({
-            ...preview,
-            commandId: "c".repeat(length),
-          }).success,
-      ),
+      boundsCommandId(sessionSpawnPreviewParametersSchema, preview),
     ).toEqual([true, false]);
   });
 
@@ -1861,20 +1782,10 @@ describe("session.spawn executor preview and confirmation", () => {
   });
 
   it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
-    expect(policyOf("session.spawn.preview")).toMatchObject({
-      confirmation: "none",
-      receipt: "none",
-      revisionGuard: true,
-      risk: "reversible",
-    });
+    expect(policyOf("session.spawn.preview")).toMatchObject(previewPolicy);
     expect(policyOf("session.spawn.confirm")).toMatchObject({
-      confirmation: "trusted-client-required",
+      ...createConfirmPolicy,
       idempotency: "command-id",
-      ownReceipt: false,
-      receipt: "required",
-      receiptMethod: "session.create",
-      revisionGuard: true,
-      risk: "consequential",
     });
   });
 });
@@ -1917,32 +1828,15 @@ describe("session.wait contract", () => {
   });
 
   it("carries the activity and the latest turn state on a Session", () => {
-    expect(
-      sessionWaitResultSchema.safeParse({
-        method: "session.wait",
-        satisfied: true,
-        session: {
-          ...session,
-          activity: "idle",
-          latestTurnId: "turn_01",
-          latestTurnState: "completed",
-        },
-      }).success,
-    ).toBe(true);
-    expect(
-      sessionWaitResultSchema.safeParse({
-        method: "session.wait",
-        satisfied: true,
-        session: { ...session, activity: "dozing" },
-      }).success,
-    ).toBe(false);
-    expect(
-      sessionWaitResultSchema.safeParse({
-        method: "session.wait",
-        satisfied: true,
-        session: { ...session, latestTurnState: "lost" },
-      }).success,
-    ).toBe(false);
+    expect([
+      accepted({
+        activity: "idle",
+        latestTurnId: "turn_01",
+        latestTurnState: "completed",
+      }),
+      accepted({ activity: "dozing" }),
+      accepted({ latestTurnState: "lost" }),
+    ]).toEqual([true, false, false]);
   });
 
   it("ties a Session's prompt to its status and its kind", () => {
@@ -2171,5 +2065,83 @@ describe("host-authority Session creation", () => {
     ).toBe(false);
     expect(HOST_AUTHORITY_DISABLED_ERROR_CODE).toBe("host_authority_disabled");
     expect(MANAGER_EXISTS_ERROR_CODE).toBe("manager_exists");
+  });
+});
+
+type Equal<TLeft, TRight> =
+  (<T>(_: T) => T extends TLeft ? 1 : 2) extends <T>(
+    _: T,
+  ) => T extends TRight ? 1 : 2
+    ? true
+    : false;
+
+const resultTypesEqual: readonly [
+  Equal<SessionStartResult, typeof sessionStartResultEffectSchema.Type>,
+  Equal<
+    SessionStartResult,
+    InferRuntimeSchema<typeof sessionStartResultSchema>
+  >,
+  Equal<SessionWaitResult, typeof sessionWaitResultEffectSchema.Type>,
+  Equal<SessionWaitResult, InferRuntimeSchema<typeof sessionWaitResultSchema>>,
+  Equal<
+    SessionWaitResult,
+    {
+      readonly method: "session.wait";
+      satisfied: boolean;
+      readonly session: Session;
+    }
+  >,
+  Equal<
+    SessionWaitResult,
+    {
+      readonly extra?: string;
+      readonly method: "session.wait";
+      readonly satisfied: boolean;
+      readonly session: Session;
+    }
+  >,
+] = [true, true, true, true, false, false];
+
+describe("named Session start and wait results", () => {
+  it("matches inferred schemas and validates start and wait wire fixtures", () => {
+    expect(resultTypesEqual).toEqual([true, true, true, true, false, false]);
+    const started = {
+      delivery: "new",
+      method: "session.start",
+      receipt: sessionReceipt({
+        aggregateRevision: "2",
+        commandId: "command_start_01",
+        method: "session.start",
+        receiptId: "receipt_start_01",
+      }),
+      session: { ...session, revision: "2", state: "starting" },
+    } as const;
+    const waited = {
+      method: "session.wait",
+      satisfied: false,
+      session,
+    } as const;
+    expect(sessionStartResultSchema.parse(started)).toEqual(started);
+    expect(
+      sessionStartResultSchema.parse({ ...started, delivery: "duplicate" }),
+    ).toEqual({ ...started, delivery: "duplicate" });
+    expect(localNodeSuccessResultSchema.safeParse(started).success).toBe(true);
+    expect(sessionWaitResultSchema.parse(waited)).toEqual(waited);
+    expect(
+      [
+        { ...started, delivery: "replayed" },
+        { ...started, method: "session.resume" },
+        { ...started, extra: true },
+        { ...started, session: { ...started.session, extra: true } },
+        { delivery: "new", method: "session.start", session: started.session },
+      ].map((invalid) => sessionStartResultSchema.safeParse(invalid).success),
+    ).toEqual([false, false, false, false, false]);
+    expect(
+      [
+        { ...waited, method: "session.show" },
+        { ...waited, extra: true },
+        { ...waited, session: { ...session, extra: true } },
+      ].map((invalid) => sessionWaitResultSchema.safeParse(invalid).success),
+    ).toEqual([false, false, false]);
   });
 });
