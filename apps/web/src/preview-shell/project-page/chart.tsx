@@ -74,36 +74,18 @@ export const Sparkline = ({
     </svg>
   );
 
-/** One series' bars, beside the other series' in each slot; a bar rises from zero. */
-const Bars = ({ body, line, scale }: BarsProps) => {
-  const slots = Math.max(...body.series.map(({ points }) => points.length));
-  const width = BOX.width / slots / (body.series.length + 1);
-  const zero = yOf(scale, 0);
-  return (body.series[line]?.points ?? []).map((value, index) => (
-    <rect
-      fill={SERIES[line]}
-      height={Math.max(Math.abs(zero - yOf(scale, value)), 1)}
-      key={index}
-      width={width}
-      x={(index * BOX.width) / slots + (line + 0.5) * width}
-      y={Math.min(zero, yOf(scale, value))}
-    />
-  ));
-};
-type BarsProps = {
-  readonly body: ChartBody;
-  readonly line: number;
-  readonly scale: Scale;
-};
-
 /**
  * A stored chart drawn from fixed shapes and numbers alone, every series on
- * one scale (with zero for bars). Its summary is the accessible name and the
- * caption; its labels and legend stay text.
+ * one scale: a line each, or bars side by side in each slot, rising from
+ * zero. Its summary is the accessible name and the caption; its labels and
+ * legend stay text.
  */
 export const Chart = ({ body }: { readonly body: ChartBody }) => {
   const values = body.series.flatMap(({ points }) => points);
   const scale = scaleOf(body.kind === "bar" ? [0, ...values] : values);
+  const slots = Math.max(...body.series.map(({ points }) => points.length));
+  const width = BOX.width / slots / (body.series.length + 1);
+  const zero = yOf(scale, 0);
   return (
     <figure className="m-0 space-y-1">
       <svg
@@ -113,12 +95,19 @@ export const Chart = ({ body }: { readonly body: ChartBody }) => {
         role="img"
         viewBox={VIEW_BOX}
       >
-        {body.series.map(({ points }, line) =>
-          body.kind === "bar" ? (
-            <Bars body={body} key={line} line={line} scale={scale} />
-          ) : (
-            <Line key={line} line={line} points={points} scale={scale} />
-          ),
+        {body.series.flatMap(({ points }, line) =>
+          body.kind === "bar"
+            ? points.map((value, index) => (
+                <rect
+                  fill={SERIES[line]}
+                  height={Math.max(Math.abs(zero - yOf(scale, value)), 1)}
+                  key={`${String(line)}:${String(index)}`}
+                  width={width}
+                  x={(index * BOX.width) / slots + (line + 0.5) * width}
+                  y={Math.min(zero, yOf(scale, value))}
+                />
+              ))
+            : [<Line key={line} line={line} points={points} scale={scale} />],
         )}
       </svg>
       {body.labels === undefined || body.labels.length === 0 ? null : (

@@ -84,27 +84,18 @@ const Table = ({
   readonly context: LinkContext;
 }) => (
   <div className="max-w-full overflow-x-auto">
-    <table className="w-full border-collapse text-left">
-      <thead>
-        <tr>
-          {block.header.map((cell, index) => (
-            <th
-              className={`${CELL} font-[var(--shell-fw-semibold)]`}
-              key={index}
-            >
-              <Inline context={context} text={cell} />
-            </th>
-          ))}
-        </tr>
-      </thead>
+    <table className="w-full border-collapse text-left [&_th]:font-[var(--shell-fw-semibold)]">
       <tbody>
-        {block.rows.map((row, at) => (
+        {[block.header, ...block.rows].map((row, at) => (
           <tr key={at}>
-            {row.map((cell, index) => (
-              <td className={CELL} key={index}>
-                <Inline context={context} text={cell} />
-              </td>
-            ))}
+            {row.map((cell, index) => {
+              const Cell = at === 0 ? "th" : "td";
+              return (
+                <Cell className={CELL} key={index}>
+                  <Inline context={context} text={cell} />
+                </Cell>
+              );
+            })}
           </tr>
         ))}
       </tbody>

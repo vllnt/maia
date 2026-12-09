@@ -225,12 +225,8 @@ const tablesOf = (text: string): readonly MarkdownBlock[] => {
     (line, index) => index > at + 1 && !line.includes("|"),
   );
   const stop = end === -1 ? lines.length : end;
-  const before: readonly MarkdownBlock[] =
-    at === 0
-      ? []
-      : [{ kind: "paragraph", text: lines.slice(0, at).join("\n") }];
   return [
-    ...before,
+    ...(at === 0 ? [] : tablesOf(lines.slice(0, at).join("\n"))),
     {
       header,
       kind: "table",
