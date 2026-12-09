@@ -2068,42 +2068,43 @@ describe("host-authority Session creation", () => {
   });
 });
 
-type Exact<TLeft, TRight> = [TLeft] extends [TRight]
-  ? [TRight] extends [TLeft]
+type Equal<TLeft, TRight> =
+  (<T>(_: T) => T extends TLeft ? 1 : 2) extends <T>(
+    _: T,
+  ) => T extends TRight ? 1 : 2
     ? true
-    : never
-  : never;
+    : false;
 
-const namedResultTypesMatch: readonly [
-  Exact<
+const resultTypesEqual: readonly [
+  Equal<SessionStartResult, typeof sessionStartResultEffectSchema.Type>,
+  Equal<
     SessionStartResult,
     InferRuntimeSchema<typeof sessionStartResultSchema>
   >,
-  Exact<SessionStartResult, typeof sessionStartResultEffectSchema.Type>,
-  Exact<
-    SessionStartResult,
+  Equal<SessionWaitResult, typeof sessionWaitResultEffectSchema.Type>,
+  Equal<SessionWaitResult, InferRuntimeSchema<typeof sessionWaitResultSchema>>,
+  Equal<
+    SessionWaitResult,
     {
-      readonly delivery: "duplicate" | "new";
-      readonly method: "session.start";
-      readonly receipt: CommandReceipt;
+      readonly method: "session.wait";
+      satisfied: boolean;
       readonly session: Session;
     }
   >,
-  Exact<SessionWaitResult, InferRuntimeSchema<typeof sessionWaitResultSchema>>,
-  Exact<SessionWaitResult, typeof sessionWaitResultEffectSchema.Type>,
-  Exact<
+  Equal<
     SessionWaitResult,
     {
+      readonly extra?: string;
       readonly method: "session.wait";
       readonly satisfied: boolean;
       readonly session: Session;
     }
   >,
-] = [true, true, true, true, true, true];
+] = [true, true, true, true, false, false];
 
 describe("named Session start and wait results", () => {
   it("matches inferred schemas and validates start and wait wire fixtures", () => {
-    expect(namedResultTypesMatch).toEqual([true, true, true, true, true, true]);
+    expect(resultTypesEqual).toEqual([true, true, true, true, false, false]);
     const started = {
       delivery: "new",
       method: "session.start",

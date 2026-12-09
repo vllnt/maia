@@ -188,6 +188,8 @@ export type SessionWaitParameters = InferRuntimeSchema<
   typeof sessionWaitParametersSchema
 >;
 
+// Named composition keeps dist/session/contract.d.ts Effect-free under the
+// declaration-graph budget; contract.test.ts proves strict Equal<...> with the Effect schema.
 export type SessionWaitResult = {
   readonly method: "session.wait";
   readonly satisfied: boolean;
@@ -260,6 +262,8 @@ export type SessionStartParameters = InferRuntimeSchema<
   typeof sessionStartParametersSchema
 >;
 
+// Named composition keeps dist/session/contract.d.ts Effect-free under the
+// declaration-graph budget; contract.test.ts proves strict Equal<...> with the Effect schema.
 export type SessionStartResult = {
   readonly delivery: "duplicate" | "new";
   readonly method: "session.start";
