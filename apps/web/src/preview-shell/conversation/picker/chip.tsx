@@ -8,7 +8,7 @@ import { TONE_TEXT } from "../../settings";
 
 import { chipLabelOf, metaOf, type PickerSummary } from "./rules";
 
-const ROW = `inline-flex h-7 min-w-0 max-w-full shrink items-center gap-x-1.5 rounded-full px-2 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-secondary))] sm:max-w-[16rem] ${TOUCH_TARGET}`;
+const ROW = `inline-flex h-7 min-w-0 max-w-full shrink items-center max-md:group-data-[compact]/composer:justify-center gap-x-1.5 rounded-full px-2 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-secondary))] sm:max-w-[16rem] ${TOUCH_TARGET}`;
 
 /** The words a screen reader reads for the chip: the model, effort and harness, and host authority when the Session runs with it. */
 const spokenOf = (summary: PickerSummary): string =>
@@ -21,11 +21,17 @@ const spokenOf = (summary: PickerSummary): string =>
     .filter((part) => part !== undefined)
     .join(", ");
 
-/** The harness icon, the model and effort, and a mark while the Session runs outside the Maia sandbox. */
+/**
+ * The harness icon, the model and effort, and a mark while the Session runs
+ * outside the Maia sandbox. A phone's one-line composer shows the icons
+ * alone; the chip's name still says it all.
+ */
 const ChipFace = ({ summary }: { readonly summary: PickerSummary }) => (
   <>
     <ExecutorIcon decorative executorId={summary.executorId} size={14} />
-    <span className="min-w-0 truncate">{chipLabelOf(summary)}</span>
+    <span className="min-w-0 truncate max-md:group-data-[compact]/composer:hidden">
+      {chipLabelOf(summary)}
+    </span>
     {summary.hostMode === undefined ? null : (
       <ShieldAlert
         aria-hidden="true"
