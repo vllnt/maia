@@ -31,7 +31,8 @@ import {
  *
  * `pr checks log read` reads the end of a linked pull request's failed check
  * runs as untrusted text, and `pr checks rerun` asks the code host to run
- * them again: the Node's one write to the code host. A Session reads the logs
+ * them again: one of the Node's three writes to the code host a person
+ * confirms, beside a Session's ship and `pr merge`. A Session reads the logs
  * and previews a rerun of its own links; a person confirms one, never an
  * agent.
  */

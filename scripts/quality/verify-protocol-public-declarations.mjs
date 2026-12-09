@@ -69,10 +69,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * behind a person's confirmation (`pr.checks.log.read`,
  * `pr.checks.rerun.*`) beside it bring it to 2,458,088 B. Shipping a
  * Session's work and merging a pull request behind a person's confirmation
- * (`session.git.ship.*`, `pr.merge.*`) bring it to 2,475,355 B.
+ * (`session.git.ship.*`, `pr.merge.*`) bring it to 2,475,426 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_475_355 + 8 * 1024;
+const maximumGraphBytes = 2_475_426 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

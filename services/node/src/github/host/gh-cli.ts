@@ -92,8 +92,8 @@ export type GhVariables = Readonly<Record<string, number | string>>;
 export type GithubHostReader = GithubClient & {
   /**
    * A pull request's check runs, an Actions job's log and a rerun of one
-   * job through `gh`: the Node's one write through it, a POST to a job's
-   * rerun path and to no other.
+   * job through `gh`: its one write is a POST to a job's rerun path and to
+   * no other. A ship's and a merge's writes go through `rest`.
    */
   readonly checks: CodeHostChecks;
   /**
@@ -358,7 +358,7 @@ const bodyOf = ([stdout, stderr, exitCode]: ApiOutput) =>
         ),
       );
 
-/** The one path the Node POSTs to through `gh`: a job's rerun in a repository. */
+/** The one path a rerun POSTs to through `gh`: a job's rerun in a repository. A ship's and a merge's confirmed writes go through `rest`. */
 const RERUN_PATH =
   /^\/repos\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}\/)[A-Za-z0-9._-]{1,100}\/actions\/jobs\/[1-9]\d{0,15}\/rerun$/u;
 
