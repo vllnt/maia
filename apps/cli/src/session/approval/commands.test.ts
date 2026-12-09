@@ -5,7 +5,11 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { type CliIo, makeCli } from "../../index.js";
-import type { CliNodeConnector } from "../../local-node/index.js";
+import {
+  type CliNodeConnector,
+  makeCallClient,
+  makeCliNodeOperations,
+} from "../../local-node/index.js";
 import { testEnvironment } from "../../testing/cli.js";
 import {
   NO_REMOTE_NODES,
@@ -154,7 +158,19 @@ const fixture = (
       Ref.update(principals, (values) => [...values, options.principal]).pipe(
         Effect.as(scriptedConnection(transport)),
       );
-    const cli = makeCli(scriptedDependencies(connector, NO_REMOTE_NODES));
+    // A scripted `reference.resolve` answer sends name lookups through the recorded transport too.
+    const operations = makeCliNodeOperations({
+      connector,
+      discoveryOptions: {},
+    });
+    const cli = makeCli(
+      scriptedDependencies(connector, {
+        ...NO_REMOTE_NODES,
+        ...(results["reference.resolve"] === undefined
+          ? {}
+          : { call: makeCallClient(operations).call }),
+      }),
+    );
     return {
       principals,
       requests,
@@ -213,12 +229,12 @@ void test("approve, deny and answer refuse anyone who is not a person at a termi
         ],
         (argv) => output.run(["--json", ...argv]),
       );
-      assert.deepEqual(codes, [64, 64, 64]);
+      assert.deepEqual(codes, [77, 77, 77]);
       assert.deepEqual(yield* Ref.get(output.requests), []);
-      assert.match(
-        (yield* Ref.get(output.stderr)).join(""),
-        /Only a person can approve/u,
-      );
+      const stderr = (yield* Ref.get(output.stderr)).join("");
+      assert.match(stderr, /Only a person can approve/u);
+      assert.match(stderr, /"code":"permission_denied"/u);
+      assert.doesNotMatch(stderr, /"usage"/u);
     }),
   ));
 
@@ -487,7 +503,7 @@ void test("a Session credential answers without a terminal and still cannot appr
           yield* refused.run(["session", "approval", "approve", "approval_01"]),
           yield* refused.run(["session", "approval", "deny", "approval_01"]),
         ],
-        [64, 64],
+        [77, 77],
       );
       assert.deepEqual(yield* Ref.get(refused.requests), []);
     }),
@@ -737,13 +753,43 @@ void test("session answer to a command request takes approve or deny, and a pers
           "approve",
           "--prompt",
           "approval_01",
+          "--json",
         ]),
-        64,
+        77,
       );
+      const stderr = (yield* Ref.get(noPerson.stderr)).join("");
+      assert.match(stderr, /"code":"permission_denied"/u);
       assert.match(
-        (yield* Ref.get(noPerson.stderr)).join(""),
-        /Only a person can approve/u,
+        stderr,
+        /Only a person can answer: run 'maia session answer'/u,
       );
+      assert.doesNotMatch(stderr, /"usage"/u);
+      assert.deepEqual(yield* Ref.get(noPerson.requests), []);
+    }),
+  ));
+
+void test("session answer refuses a script before it resolves a Session name, so no Node is asked", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({
+        ["reference.resolve"]: {
+          id: "session_01",
+          kind: "session",
+          label: "my-session",
+          match: "name",
+          method: "reference.resolve",
+          outcome: "resolved",
+        },
+        sessionShow: sessionShown("approval"),
+        show: shown,
+      });
+      const argv = ["--json", "session", "answer", "my-session", "approve"];
+      assert.equal(yield* output.run([...argv, "--prompt", "approval_01"]), 77);
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /"code":"permission_denied"/u,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), []);
     }),
   ));
 

@@ -34,7 +34,7 @@ type Limit = {
 const refusalOf = (limit: Limit, measured: "unavailable" | number) =>
   makeSaturatedError(
     { host: limit.resource },
-    `Host ${limit.resource} headroom refused: measured ${String(measured)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(Math.round(limit.required * 100) / 100)} ${limit.unit} (${limit.setting}).`,
+    `Host ${limit.resource} headroom refused: measured ${String(measured === "unavailable" ? measured : Math.round(measured * 100) / 100)} ${limit.unit}; required ${limit.maximum ? "<=" : ">="} ${String(Math.round(limit.required * 100) / 100)} ${limit.unit} (${limit.setting}).`,
     measured === "unavailable"
       ? undefined
       : { measured, required: limit.required },

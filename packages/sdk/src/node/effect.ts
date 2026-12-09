@@ -61,6 +61,8 @@ export {
   connectNodeApiEffect,
   type DiscoveredNodeApiEffectConnection,
   discoveryFailureOf,
+  type LocalNodeFolders,
+  localNodeFolders,
   type NodeApiEffectDiscoveryOptions,
   type NodeDiscoveryFailure,
   type NoFollowReadOptions,

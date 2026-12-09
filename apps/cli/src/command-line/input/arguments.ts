@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 
+import type { ProtocolError } from "@maiaos/sdk";
 import * as Data from "effect/Data";
 
 const MAX_ARGUMENT_BYTES = 16 * 1024;
@@ -36,6 +37,11 @@ export class CliArgumentError extends Data.TaggedError("CliArgumentError")<{
     super({ message });
   }
 }
+
+/** A refusal the CLI decides before any request, such as a missing person: its error, no usage. */
+export class CliRefusalError extends Data.TaggedError("CliRefusalError")<{
+  readonly error: ProtocolError;
+}> {}
 
 /**
  * The first limit a command line breaks, named with its number, and how to

@@ -2803,6 +2803,7 @@
   },
   "./node-profile": {
     "CurrentLocalNodeProfileLocationInput": "type",
+    "currentLocalNodeStateRoot": "value",
     "LOCAL_NODE_MAX_PROFILE_LENGTH": "value",
     "LocalNodeControlEndpointInput": "type",
     "LocalNodeProfileLocation": "type",

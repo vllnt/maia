@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -11,7 +12,11 @@ import * as Fiber from "effect/Fiber";
 
 import { MaiaClientError } from "../index.js";
 
-import { connectNodeApiEffect, readFileNoFollow } from "./effect.js";
+import {
+  connectNodeApiEffect,
+  localNodeFolders,
+  readFileNoFollow,
+} from "./effect.js";
 import {
   cleanup,
   createDiscoveryFixture,
@@ -214,5 +219,29 @@ void test("the no-follow read refuses a folder, a file over its bound and a miss
       reads.map(({ result }) => result),
       ["failed:unsafe", "failed:unsafe", "failed:open"],
     );
+  });
+});
+
+void test("names the Node's runtime and state folders, both under runtime.root when it is set", async () => {
+  await withFolder(async (folder) => {
+    const rooted = await Effect.runPromise(
+      localNodeFolders({ runtimeRootOverride: folder }),
+    );
+    assert.ok(rooted !== undefined);
+    assert.equal(rooted.state, rooted.runtime);
+    assert.ok(rooted.runtime.startsWith(folder));
+    const platform = await Effect.runPromise(
+      localNodeFolders({}).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromEnvRecord({ ["XDG_STATE_HOME"]: folder }),
+          ),
+        ),
+      ),
+    );
+    assert.ok(platform !== undefined);
+    assert.notEqual(platform.state, platform.runtime);
+    if (process.platform === "linux")
+      assert.ok(platform.state.startsWith(join(folder, "maia", "state")));
   });
 });

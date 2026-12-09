@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import * as Effect from "effect/Effect";
+
 import { classifyClientError, MaiaClientError } from "../index.js";
 
 import type * as ClientErrorModule from "./client-error.js";
+import { invalidRequestError } from "./client-error.js";
 
 /**
  * A second instance of the module, as when a bundled CLI hands its own SDK's
@@ -78,4 +81,25 @@ void test("shows no reason from an error of an older SDK copy that lacks the syn
     classifyClientError(error, { mutation: true }).message,
     undefined,
   );
+});
+
+void test("an Effect program catches a MaiaClientError by its tag", () => {
+  const caught = Effect.runSync(
+    Effect.fail(new MaiaClientError("saturated", "Full.")).pipe(
+      Effect.catchTag("MaiaClientError", (error) => Effect.succeed(error.code)),
+    ),
+  );
+  assert.equal(caught, "saturated");
+});
+
+void test("an invalid request names the rule it broke and keeps no copy of the schema error", () => {
+  const error = invalidRequestError(
+    "The Maia request",
+    new Error("Expected\n  a string"),
+  );
+  assert.equal(
+    error.message,
+    "The Maia request failed runtime validation: Expected a string.",
+  );
+  assert.equal(error.cause, undefined);
 });

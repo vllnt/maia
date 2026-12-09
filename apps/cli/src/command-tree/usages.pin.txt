@@ -89,7 +89,7 @@ goal transition <session-id> <state> [--expected-revision <revision>] [--command
 goal update <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--expected-revision <revision>] [--command-id <id>]
 help [<command>...]
 hold list [--state <active|released>] [--limit <1..100>] [--after <cursor>]
-hold place (--input-stdin (--dry-run | --yes) | --confirm-stdin)
+hold place (--input-stdin (--dry-run | --yes) | --confirm-stdin | [--project <project-id>] [--connection <connection-id>] --reason <text> [--stop] [--command-id <id>] (--dry-run | --yes))
 hold release (--input-stdin (--dry-run | --yes) | --confirm-stdin)
 import scan [--source claude,codex] [--since <days>d] [--root <path>] [--running] [--adopted | --not-adopted] [--include-content] [--limit <1..100>] [--after <cursor>]
 inbox answer <inbox-id> (--text <answer> | --option <option-id> | --answers <json>) [--command-id <id>]

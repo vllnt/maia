@@ -2,6 +2,7 @@ export {
   argumentLimitBreach,
   type ArgumentToken,
   CliArgumentError,
+  CliRefusalError,
   LOCAL_NODE,
   missingArgument,
   type OptionSpec,

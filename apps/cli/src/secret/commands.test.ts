@@ -221,7 +221,7 @@ void test("set --origin --header --workspace --project binds the secret in the p
       "--origin",
       ORIGIN,
       "--header",
-      "x-api-key",
+      "X-Api-Key",
       "--workspace",
       "workspace_one",
       "--project",

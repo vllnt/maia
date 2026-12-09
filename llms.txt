@@ -63,6 +63,7 @@
 
 - [Run Maia beside another session manager](docs/operations/coexistence.mdx): Driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
 - [Back up a Node and restore it](docs/operations/backup-and-restore.mdx): Take a snapshot of a Node's store while it runs, preview what a restore would replace, then restore the snapshot onto a Node at its next start.
+- [Place an emergency hold](docs/operations/emergency-hold.mdx): Stop new work on one Project or one account at once, with a preview, a reason and a receipt.
 
 ## Contributing
 
