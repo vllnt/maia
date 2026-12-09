@@ -114,7 +114,8 @@ const projectIdsOf = (live: LiveSnapshot) => live.projects.map(({ id }) => id);
 /**
  * The Workspaces the switcher lists, with the Projects each holds: the
  * Node's containers, then the one Workspace standing for the Node when a
- * Project belongs to none of them or the Node has no container.
+ * Project belongs to none of them or the Node has no container; while the
+ * Node refuses its index, the stand-in says so, never naming a Workspace.
  */
 export const workspacesOf = (live: LiveSnapshot): readonly LiveContainer[] => {
   const containers = live.containers ?? [];
@@ -126,7 +127,10 @@ export const workspacesOf = (live: LiveSnapshot): readonly LiveContainer[] => {
         ...containers,
         {
           id: DEFAULT_WORKSPACE_ID,
-          name: DEFAULT_WORKSPACE_NAME,
+          name:
+            live.containers === undefined
+              ? "Workspaces not readable"
+              : DEFAULT_WORKSPACE_NAME,
           projectIds: loose,
         },
       ];
@@ -311,9 +315,12 @@ const homeOf = (live: LiveSnapshot, agent: AgentRecord) =>
     ({ session }) => session.id === agent.spec.homeSessionId,
   );
 
-/** The Node's Agents of the Projects `projectIds`. */
-const agentsIn = (live: LiveSnapshot, projectIds: ReadonlySet<string>) =>
-  (live.agents ?? []).filter(({ projectId }) => projectIds.has(projectId));
+/** The Node's Agents of the Projects `projectIds`; absent when the Node gave no Agent list. */
+const agentsIn = (
+  live: LiveSnapshot,
+  projectIds: ReadonlySet<string>,
+): readonly AgentRecord[] | undefined =>
+  live.agents?.filter(({ projectId }) => projectIds.has(projectId));
 
 /** The Sessions each Agent's home Session started, newest first. */
 const agentSessionsOf = (
@@ -348,9 +355,13 @@ const projectRowsOf = (
       now: readAt,
       ...(results === undefined ? {} : { results }),
     }),
-    agents: agents
-      .filter((agent) => agent.projectId === summary.id)
-      .map((agent) => agentRowOf(agent, homeOf(live, agent))),
+    ...(agents === undefined
+      ? {}
+      : {
+          agents: agents
+            .filter((agent) => agent.projectId === summary.id)
+            .map((agent) => agentRowOf(agent, homeOf(live, agent))),
+        }),
   }));
 };
 
@@ -452,15 +463,20 @@ const inboxIn = (
     .map(entryOf);
 };
 
-/** The Node's Routines whose Sessions run in the Projects `ids`. */
-const routinesIn = (live: LiveSnapshot, ids: ReadonlySet<string>) =>
-  (live.routines ?? []).filter(({ template }) => ids.has(template.projectId));
+/** The Node's Routines whose Sessions run in the Projects `ids`; absent when the Node gave no Routine list. */
+const routinesIn = (
+  live: LiveSnapshot,
+  ids: ReadonlySet<string>,
+): readonly Routine[] | undefined =>
+  live.routines?.filter(({ template }) => ids.has(template.projectId));
 
-/** The Routines of the Workspace's Projects, each with its last fire. */
+/** The Routines of the Workspace's Projects, each with its last fire; absent when unread. */
 const routineRowsOf = (live: LiveSnapshot, ids: ReadonlySet<string>) => {
+  const routines = routinesIn(live, ids);
+  if (routines === undefined) return;
   const { readAt, runs } = live;
   const fires = lastFiresOf(runs ?? []);
-  return routinesIn(live, ids).map((routine) => {
+  return routines.map((routine) => {
     const fire = fires.get(routine.id);
     return routineRowOf(routine, {
       ...(fire === undefined ? {} : { last: fire }),
@@ -527,6 +543,17 @@ const moreOf = (
     : undefined;
 };
 
+const agentPartsOf = (
+  live: LiveSnapshot,
+  agents: ReturnType<typeof agentsIn>,
+) =>
+  agents === undefined
+    ? {}
+    : {
+        agents: agents.map((agent) => agentRowOf(agent, homeOf(live, agent))),
+        agentSessions: agentSessionsOf(live, agents),
+      };
+
 export const shellDataOf = (
   live: LiveSnapshot,
   workspaceId: string,
@@ -536,6 +563,7 @@ export const shellDataOf = (
   const projects = projectsIn(live, workspaceId);
   const ids = new Set(projects.map(({ id }) => id));
   const agents = agentsIn(live, ids);
+  const routines = routineRowsOf(live, ids);
   const pickerOptions = pickerOptionsOf(usage, models, mcpServers);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
@@ -543,36 +571,36 @@ export const shellDataOf = (
   return withWaitingCounts({
     ...EMPTY_DATA,
     ...(inbox === undefined ? {} : { inbox }),
-    agents: agents.map((agent) => agentRowOf(agent, homeOf(live, agent))),
-    agentSessions: agentSessionsOf(live, agents),
+    ...agentPartsOf(live, agents),
     ...(pickerOptions === undefined ? {} : { pickerOptions }),
     ...sessionPartsOf(perSession(live, transcripts)),
     ...(more === undefined ? {} : { more }),
     projects: rows,
-    routines: routineRowsOf(live, ids),
+    ...(routines === undefined ? {} : { routines }),
     usage: (usage ?? []).map(meterOf),
     workspaceId,
     workspaces: workspaceRowsOf(live, { id: workspaceId, rows }),
   });
 };
 
-/** The Agents views' entries of one Workspace: its Projects' Agents with their setups. */
+/** The Agents views' entries of one Workspace: its Projects' Agents with their setups; absent when unread. */
 export const agentEntriesOf = (
   live: LiveSnapshot,
   workspaceId: string,
-): readonly AgentEntry[] => {
+): readonly AgentEntry[] | undefined => {
   const ids = new Set(projectsIn(live, workspaceId).map(({ id }) => id));
-  return agentsIn(live, ids).map((agent) =>
+  return agentsIn(live, ids)?.map((agent) =>
     agentEntryOf(agent, agentRowOf(agent, homeOf(live, agent))),
   );
 };
 
-/** The Routines board of the Projects `ids`: their Routines and those Routines' runs. */
+/** The Routines board of the Projects `ids`: their Routines and those Routines' runs; absent when unread. */
 const routineBoardIn = (
   live: LiveSnapshot,
   ids: ReadonlySet<string>,
-): RoutineBoard => {
+): RoutineBoard | undefined => {
   const routines = routinesIn(live, ids);
+  if (routines === undefined) return undefined;
   const routineIds = new Set(routines.map(({ id }) => id));
   const runs = (live.runs ?? []).filter(({ routineId }) =>
     routineIds.has(routineId),
@@ -583,11 +611,11 @@ const routineBoardIn = (
   });
 };
 
-/** The Routines board of one Workspace. */
+/** The Routines board of one Workspace; absent when unread. */
 export const routineEntriesOf = (
   live: LiveSnapshot,
   workspaceId: string,
-): RoutineBoard =>
+): RoutineBoard | undefined =>
   routineBoardIn(
     live,
     new Set(projectsIn(live, workspaceId).map(({ id }) => id)),

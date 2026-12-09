@@ -57,7 +57,11 @@ import {
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
 import type { SecretUseService } from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
-import { sessionListReads } from "../session/application/index.js";
+import { makeContributorWindow } from "../session/admission/index.js";
+import {
+  observeSessions,
+  sessionListReads,
+} from "../session/application/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type { SessionWorktreeService } from "../session/index.js";
 import { queueMessageNotice } from "../session/self-wake/index.js";
@@ -78,7 +82,11 @@ import {
 } from "./control-request.js";
 import { githubRequestServicesOf } from "./feature-handlers.js";
 import type { Headrooms } from "./lifecycle-events.js";
-import { configuredStatus, type StatusInput } from "./node-status.js";
+import {
+  configuredStatus,
+  type StatusInput,
+  type StatusSessions,
+} from "./node-status.js";
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
@@ -339,6 +347,36 @@ export const makeSessionRequestExecutor = (resources: NodeApiResources) =>
     ),
   });
 
+/** The live Sessions' last process measurements and records; a failed read names none. */
+const statusSessions = ({
+  database,
+  executors,
+  pi,
+}: NodeApiResources): StatusSessions => ({
+  record: (sessionId) =>
+    database.showSession(sessionId).pipe(
+      Effect.map(({ session }) => ({
+        ...(session.containment === undefined
+          ? {}
+          : { containment: session.containment }),
+        projectId: session.projectId,
+        ...(session.title === undefined ? {} : { title: session.title }),
+      })),
+      Effect.catch(() => Effect.undefined),
+    ),
+  usage: observeSessions({ executors, pi }, {}).pipe(
+    Effect.map(({ items }) =>
+      items.flatMap(({ runtime, sessionId }) =>
+        runtime?.process === undefined
+          ? []
+          : [{ ...runtime.process, sessionId }],
+      ),
+    ),
+    Effect.orElseSucceed(() => []),
+  ),
+  window: makeContributorWindow(),
+});
+
 export const makeNodeRequestExecutorInput = (
   resources: NodeApiResources,
 ): NodeRequestExecutorInput => ({
@@ -349,7 +387,7 @@ export const makeNodeRequestExecutorInput = (
     }),
   localCredential: resources.secret.token,
   status: configuredStatus(
-    resources.input,
+    { ...resources.input, sessions: statusSessions(resources) },
     resources.database,
     resources.manager,
   ),

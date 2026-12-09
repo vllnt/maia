@@ -186,7 +186,8 @@ export const TONE_TEXT: Readonly<Record<StatusTone, string>> = {
   ok: "text-[oklch(var(--success))]",
 };
 
-const TONE_BORDER: Readonly<Record<StatusTone, string>> = {
+/** The tinted edge of each status tone, for a chip or a card that carries one. */
+export const TONE_BORDER: Readonly<Record<StatusTone, string>> = {
   broken: "border-[oklch(var(--destructive)/0.5)]",
   busy: "border-[oklch(var(--shell-divider))]",
   "needs-you": "border-[oklch(var(--warning)/0.5)]",

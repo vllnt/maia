@@ -2,7 +2,7 @@ import { MAX_INBOX_PAGE_SIZE, type TurnShowResult } from "@maiaos/sdk";
 import { type EveryPage, readEveryPage } from "@maiaos/sdk/browser/effect";
 import { Clock, Effect, Option, Ref } from "effect";
 
-import { type Fault, readNode, retriedFault } from "../connection";
+import { type Fault, readNode } from "../connection";
 import { listProjects } from "../projects";
 import type { SessionEntry } from "../session-state";
 import { listProjectSessions } from "../sessions";
@@ -24,22 +24,26 @@ import { resultLineOf, showsLatestAnswer, viewStatusOf } from "./rows";
 /** The largest page the Node serves for a list. */
 const PAGE_SIZE = 100;
 
-/** A list's read that failed for a moment (`retriedFault`: offline or busy): the snapshot keeps the list's last answer. */
+/** A list's read that a busy Node turned away (`busy`): the snapshot keeps the list's last answer. */
 const HELD = "held" as const;
 
 /**
- * A list the Node may refuse or not offer: its answer; absent when the Node
- * refuses it or does not offer it, so the shell shows nothing for it, even
- * a list it showed before; `HELD` when the read failed for a moment.
+ * A list the Node may refuse, fail or not offer: its answer; `HELD` while a
+ * busy Node turns the read away; absent on any other fault, so a failed or
+ * unanswered refresh never holds stale cached rows.
  */
 const optional = <TValue, TContext>(
   read: Effect.Effect<TValue, Fault, TContext>,
 ) =>
   read.pipe(
     Effect.catch((error) =>
-      Effect.succeed(retriedFault(error) ? HELD : undefined),
+      Effect.succeed(error === "busy" ? HELD : undefined),
     ),
   );
+
+/** Whether a failed refresh marks the Node unreachable over a held reading (`failed` or `offline`, never `busy`). */
+export const isUnreachableRefresh = (fault?: Fault): boolean =>
+  fault !== undefined && fault !== "busy";
 
 /** A list's answer, or none when its read failed or the Node refused it. */
 const answeredOf = <TValue>(read: TValue | typeof HELD | undefined) =>

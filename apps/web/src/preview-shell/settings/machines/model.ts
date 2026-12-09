@@ -38,9 +38,10 @@ export type MachineExecutor = {
 };
 
 /**
- * The machine's state. This machine is `online`: its Node answered the page.
- * Another machine has the state of its record in `node.remote.list`, which
- * says nothing about whether it answers now (G12).
+ * The machine's state. This machine is `online` once its Node answered the
+ * page, and `unknown` before that. Another machine has the state of its
+ * record in `node.remote.list`, which says nothing about whether it answers
+ * now (G12).
  */
 export type MachineState =
   | "install-failed"
@@ -49,7 +50,8 @@ export type MachineState =
   | "ready"
   | "remove-failed"
   | "removed"
-  | "removing";
+  | "removing"
+  | "unknown";
 
 /** What the updater on this machine says about a machine's Node. */
 export type MachineUpdate =

@@ -86,6 +86,7 @@ import {
 } from "../preview-shell/routines";
 import {
   SCREENS,
+  type SectionCounts,
   type SettingsData,
   SettingsSourceProvider,
 } from "../preview-shell/settings";
@@ -143,6 +144,7 @@ import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
 import { makePickerSource, withThisMachineLoad } from "./picker";
 import {
+  isUnreachableRefresh,
   makeReadCache,
   readGoalThread,
   readShownTranscript,
@@ -160,6 +162,7 @@ import {
 } from "./send";
 import {
   readSettings,
+  sectionCountsOf,
   SETTINGS_PACE,
   settingsDataOf,
   type SettingsReading,
@@ -358,7 +361,7 @@ const useLiveReads = (
     transcripts,
     unreachable:
       snapshot.state.status === "ready" &&
-      snapshot.state.refreshFault === "offline",
+      isUnreachableRefresh(snapshot.state.refreshFault),
   };
 };
 
@@ -435,7 +438,7 @@ const settingsOf = (
     counts,
     workspaceId,
   }: {
-    readonly counts: { readonly agents: number; readonly routines: number };
+    readonly counts: SectionCounts;
     readonly workspaceId: string;
   },
 ): SettingsData => {
@@ -1126,35 +1129,29 @@ const LiveSource = memo(function LiveSource({
   const commands = useCommands();
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
-  const goals =
-    ready === undefined
-      ? undefined
-      : goalSourceOf({
-          command: commands.command,
-          live: ready,
-          refresh: sourceReads.refresh,
-          ...(thread === undefined ? {} : { thread }),
-          transcripts: sourceReads.transcripts,
-        });
-  const agents = ready === undefined ? [] : agentEntriesOf(ready, workspaceId);
+  const agents =
+    ready === undefined ? undefined : agentEntriesOf(ready, workspaceId);
   const routines =
     ready === undefined ? undefined : routineEntriesOf(ready, workspaceId);
   const parts: LiveParts =
-    ready === undefined || routines === undefined
+    ready === undefined
       ? { ...(failure === undefined ? {} : { failure }), status }
       : {
-          agents,
-          ...(goals === undefined ? {} : { goals }),
+          ...(agents === undefined ? {} : { agents }),
+          goals: goalSourceOf({
+            command: commands.command,
+            live: ready,
+            refresh: sourceReads.refresh,
+            ...(thread === undefined ? {} : { thread }),
+            transcripts: sourceReads.transcripts,
+          }),
           now: new Date(ready.readAt).toISOString(),
-          routines,
+          ...(routines === undefined ? {} : { routines }),
           settings:
             reading === undefined
               ? undefined
               : settingsOf(reading, ready, {
-                  counts: {
-                    agents: agents.length,
-                    routines: routines.routines.length,
-                  },
+                  counts: sectionCountsOf(agents, routines),
                   workspaceId,
                 }),
           source: sourceWithFiles({
