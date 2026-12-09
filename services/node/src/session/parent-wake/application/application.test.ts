@@ -23,7 +23,7 @@ import {
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
 } from "../../../storage/migrations/v140-v149/index.js";
-import { migrationOneHundredFiftyTwoSql } from "../../../storage/migrations/v150-v159/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../../storage/migrations/v150-v159/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -907,7 +907,7 @@ const makeStoppedPreSubscriptionStore = () => {
   database.exec(migrationOneHundredFortySevenSql);
   database.exec(migrationOneHundredFortyNineSql);
   database.exec(seedTriggersTableSql);
-  database.exec(migrationOneHundredFiftyTwoSql);
+  database.exec(migrationOneHundredFiftyThreeSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

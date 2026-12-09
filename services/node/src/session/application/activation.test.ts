@@ -68,7 +68,7 @@ import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
-import { migrationOneHundredFiftyTwoSql } from "../../storage/migrations/v150-v159/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../storage/migrations/v150-v159/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedTriggersTableSql,
@@ -554,7 +554,7 @@ describe("session activation application recovery", () => {
               migrationOneHundredFortyFourSql +
               migrationOneHundredFortyNineSql +
               seedTriggersTableSql +
-              migrationOneHundredFiftyTwoSql,
+              migrationOneHundredFiftyThreeSql,
           );
         } finally {
           fixtureSchema.close();

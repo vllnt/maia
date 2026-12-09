@@ -192,7 +192,7 @@ import {
 import {
   migrationOneHundredFiftyOneSql,
   migrationOneHundredFiftySql,
-  migrationOneHundredFiftyTwoSql,
+  migrationOneHundredFiftyThreeSql,
 } from "../migrations/v150-v159/index.js";
 
 import { sqlitePolicy } from "./policy.js";
@@ -1124,10 +1124,10 @@ const migrations: readonly Migration[] = [
     version: 151,
   },
   {
-    checksum: migrationChecksum(migrationOneHundredFiftyTwoSql),
+    checksum: migrationChecksum(migrationOneHundredFiftyThreeSql),
     name: "project-archive",
-    sql: migrationOneHundredFiftyTwoSql,
-    version: 152,
+    sql: migrationOneHundredFiftyThreeSql,
+    version: 153,
   },
 ];
 

@@ -50,7 +50,7 @@ import {
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
-import { migrationOneHundredFiftyTwoSql } from "../storage/migrations/v150-v159/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../storage/migrations/v150-v159/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 import { seedTriggersTableSql } from "./database.js";
@@ -154,7 +154,7 @@ const dropToolSelectionRevisionSql = `
 ALTER TABLE sessions DROP COLUMN in_flight_tool_selection_json;
 ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
 
-/** Removes migration 152's Project archive time, for fixtures that restore an older shape. */
+/** Removes migration 153's Project archive time, for fixtures that restore an older shape. */
 export const dropProjectArchivedAtSql =
   "ALTER TABLE projects DROP COLUMN archived_at;";
 
@@ -265,7 +265,7 @@ const writerRelationsSql =
   migrationOneHundredFortySevenSql +
   migrationOneHundredFortyNineSql +
   seedTriggersTableSql +
-  migrationOneHundredFiftyTwoSql;
+  migrationOneHundredFiftyThreeSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
