@@ -170,12 +170,16 @@ expose a Node outside `127.0.0.1` except through that reach.
   tools, refuses the Node private root even inside the worktree, and a path
   outside the worktree needs a person's yes (Git metadata never). The Claude
   sandbox denies writes there too. A Claude or Codex worker whose worktree
-  or start folder is the Node private root or another Node-private folder,
-  or lies in one, does not start. Both Codex profiles deny the Node private
-  root where it lies, and a sandboxed Codex worker's start folder, as the
-  operating system spells it, and every folder above it are untrusted, so
-  a repository's own Codex config never applies, whatever trust the
-  person's config gives. Worker commands get no network. Neither harness loads user MCP
+  or start folder is not an existing folder the Node can resolve, is the
+  Node private root or another Node-private folder, or lies in one, does
+  not start; the Node compares folders by device and inode, checks them
+  again right before each spawn and launches with the folder it checked.
+  A path or private folder the Node cannot resolve (a loop of links, a
+  folder it may not search) fails closed. Both Codex profiles deny the Node
+  private root where it lies, and a sandboxed Codex worker's worktree and
+  start folder, as named and as the operating system spells them, and every
+  folder above them are untrusted, so a repository's own Codex config never
+  applies, whatever trust the person's config gives. Worker commands get no network. Neither harness loads user MCP
   servers or, for Claude Code, settings and hooks; a coding worker gets only
   Maia's worker MCP, which runs outside the tool sandbox with the Session
   credential. Reading workers never ask for approval. A coding Claude worker

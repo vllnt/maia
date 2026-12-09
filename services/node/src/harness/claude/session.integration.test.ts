@@ -1,4 +1,6 @@
-import { mkdir, stat, symlink, writeFile } from "node:fs/promises";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import type { Connection } from "@maiaos/protocol";
@@ -36,6 +38,15 @@ import {
 useSessionFixture();
 
 const MANAGED_SETTINGS = "/etc/claude-code/managed-settings.json";
+
+/** Whether the temporary folder's volume folds letter case, probed with a file of its own. */
+const foldsCase = (() => {
+  const probe = mkdtempSync(join(tmpdir(), "maia-case-"));
+  writeFileSync(join(probe, "probe"), "");
+  const folds = existsSync(join(probe, "PROBE"));
+  rmSync(probe, { force: true, recursive: true });
+  return folds;
+})();
 
 const notFound = (path: string) =>
   new PlatformError(
@@ -371,43 +382,110 @@ describe("Claude Code worker and the Node's state folder", () => {
     ).toEqual(Array.from({ length: 6 }, () => "configuration_invalid"));
   });
 
-  it("refuses the state folder where it lies, never a sibling whose name differs in letter case on a file system that keeps them apart", async () => {
+  it("refuses a worktree that does not exist yet, a link to a private folder not made yet, and one past a step up below a missing name", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
     const state = join(context.root, "state");
-    const sibling = join(context.root, "State");
+    const pending = join(context.root, "pending");
     await mkdir(state);
-    await mkdir(sibling);
-    await writeFile(join(sibling, "notes.md"), "");
-    const query = context.dependencies.query;
-    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
-    await Effect.runPromise(
+    await symlink(join(state, "harness", "claude", "next"), pending);
+    const codeFor = (workingDirectory: string) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              nodePrivateRoot: state,
+              workingDirectory,
+            },
+            dependencies: context.dependencies,
+          }).pipe(
+            Effect.flatMap((conversation) => settle(conversation, "hi")),
+            Effect.flip,
+            Effect.map((error) => error.code),
+          ),
+        ),
+      );
+    expect(
+      await Promise.all([
+        codeFor(pending),
+        codeFor(join(context.root, "not-yet")),
+        codeFor(`${context.root}/missing/..`),
+      ]),
+    ).toEqual(Array.from({ length: 3 }, () => "configuration_invalid"));
+  });
+
+  it("checks the worktree again right before the spawn and refuses one swapped for a link into the state folder", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const state = join(context.root, "state");
+    const worktree = join(context.root, "tree");
+    await mkdir(state);
+    await mkdir(worktree);
+    const code = await Effect.runPromise(
       Effect.scoped(
         openClaudeConversation({
           activation: {
             ...activation(context.root),
             access: "write",
-            workingDirectory: context.root,
+            nodePrivateRoot: state,
+            workingDirectory: worktree,
           },
           dependencies: {
             ...context.dependencies,
-            platform: "darwin",
-            query: (request) => {
-              seen.push(request.options);
-              return query(request);
-            },
+            resolveExecutable: () =>
+              Effect.promise(async () => {
+                await rm(worktree, { recursive: true });
+                await symlink(state, worktree);
+              }).pipe(Effect.andThen(context.dependencies.resolveExecutable())),
           },
-        }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        }).pipe(
+          Effect.flatMap((conversation) => settle(conversation, "hi")),
+          Effect.flip,
+          Effect.map((error) => error.code),
+        ),
       ),
     );
-    const guard = seen.at(-1)?.hooks?.PreToolUse?.[0]?.hooks[0];
-    const answerFor = async (path: string) =>
-      JSON.stringify(
+    expect(code).toBe("configuration_invalid");
+  });
+
+  it.skipIf(!foldsCase)(
+    "refuses a read of a denial not created yet, named in another letter case, where the volume folds case",
+    async () => {
+      const context = await setup({ subscriptionType: "Claude Max" });
+      const home = join(context.root, "home");
+      await mkdir(home);
+      const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+      const query = context.dependencies.query;
+      await Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              workingDirectory: context.root,
+            },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+              readDenials: [join(home, "auth.json")],
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      );
+      const guard = seen.at(-1)?.hooks?.PreToolUse?.[0]?.hooks[0];
+      const answer = JSON.stringify(
         await guard?.(
           Object.fromEntries([
             ["cwd", context.root],
             ["hook_event_name", "PreToolUse"],
             ["session_id", "s"],
-            ["tool_input", Object.fromEntries([["file_path", path]])],
+            [
+              "tool_input",
+              Object.fromEntries([["file_path", join(home, "AUTH.JSON")]]),
+            ],
             ["tool_name", "Read"],
             ["tool_use_id", "t"],
             ["transcript_path", ""],
@@ -416,11 +494,67 @@ describe("Claude Code worker and the Node's state folder", () => {
           { signal: new AbortController().signal },
         ),
       );
-    const NODE_PRIVATE =
-      "The path belongs to the Maia Node; no Session reads it.";
-    expect(await answerFor(join(state, "node.sqlite"))).toContain(NODE_PRIVATE);
-    expect(await answerFor(join(sibling, "notes.md"))).not.toContain(
-      NODE_PRIVATE,
-    );
-  });
+      expect(answer).toContain(
+        "The path belongs to the Maia Node; no Session reads it.",
+      );
+    },
+  );
+
+  it.skipIf(foldsCase)(
+    "refuses the state folder where it lies, never a sibling whose name differs in letter case on a file system that keeps them apart",
+    async () => {
+      const context = await setup({ subscriptionType: "Claude Max" });
+      const state = join(context.root, "state");
+      const sibling = join(context.root, "State");
+      await mkdir(state);
+      await mkdir(sibling);
+      await writeFile(join(sibling, "notes.md"), "");
+      const query = context.dependencies.query;
+      const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+      await Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              workingDirectory: context.root,
+            },
+            dependencies: {
+              ...context.dependencies,
+              platform: "darwin",
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+            },
+          }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
+        ),
+      );
+      const guard = seen.at(-1)?.hooks?.PreToolUse?.[0]?.hooks[0];
+      const answerFor = async (path: string) =>
+        JSON.stringify(
+          await guard?.(
+            Object.fromEntries([
+              ["cwd", context.root],
+              ["hook_event_name", "PreToolUse"],
+              ["session_id", "s"],
+              ["tool_input", Object.fromEntries([["file_path", path]])],
+              ["tool_name", "Read"],
+              ["tool_use_id", "t"],
+              ["transcript_path", ""],
+            ]) as Parameters<NonNullable<typeof guard>>[0],
+            undefined,
+            { signal: new AbortController().signal },
+          ),
+        );
+      const NODE_PRIVATE =
+        "The path belongs to the Maia Node; no Session reads it.";
+      expect(await answerFor(join(state, "node.sqlite"))).toContain(
+        NODE_PRIVATE,
+      );
+      expect(await answerFor(join(sibling, "notes.md"))).not.toContain(
+        NODE_PRIVATE,
+      );
+    },
+  );
 });

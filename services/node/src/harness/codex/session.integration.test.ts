@@ -985,6 +985,84 @@ describe("Codex worker folder trust and the Node's state folder", () => {
     ).toEqual(Array.from({ length: 4 }, () => "configuration_invalid"));
   });
 
+  it("untrusts the worktree as named and where it lies too, when the start folder is elsewhere in it", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await mkdir(join(root, "tree", "packages"), { recursive: true });
+      await symlink(join(root, "tree"), join(root, "tree-link"));
+      const { dev, ino } = await stat(join(root, "tree", "packages"));
+      return {
+        startDirectory: { dev, ino, path: join(root, "tree", "packages") },
+        workingDirectory: join(root, "tree-link"),
+      };
+    });
+    expect(untrustedOf(argv)).toEqual(
+      ancestorsOf(join(root, "tree-link"), join(root, "tree", "packages")),
+    );
+  });
+
+  it("refuses a worktree that does not exist yet, a link to a private folder not made yet, and one past a step up below a missing name", async () => {
+    const { dependencies, harness } = await setup("mcp");
+    const pending = join(harness.root, "pending");
+    await symlink(
+      join(activation(harness.root).nodePrivateRoot, "harness", "next"),
+      pending,
+    );
+    const codeFor = (workingDirectory: string) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: {
+              ...activation(harness.root),
+              access: "write",
+              workingDirectory,
+            },
+            dependencies,
+          }).pipe(
+            Effect.flip,
+            Effect.map((error) => error.code),
+          ),
+        ),
+      );
+    expect(
+      await Promise.all([
+        codeFor(pending),
+        codeFor(join(harness.root, "not-yet")),
+        codeFor(`${harness.root}/missing/..`),
+      ]),
+    ).toEqual(Array.from({ length: 3 }, () => "configuration_invalid"));
+  });
+
+  it("checks the worktree again right before the spawn and refuses one swapped for a link into the state folder", async () => {
+    const { dependencies, harness } = await setup("mcp");
+    const worktree = join(harness.root, "tree");
+    const state = activation(harness.root).nodePrivateRoot;
+    await mkdir(worktree);
+    await mkdir(state, { recursive: true });
+    const code = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: {
+            ...activation(harness.root),
+            access: "write",
+            workingDirectory: worktree,
+          },
+          dependencies: {
+            ...dependencies,
+            resolveExecutable: () =>
+              Effect.promise(async () => {
+                await rm(worktree, { recursive: true });
+                await symlink(state, worktree);
+              }).pipe(Effect.andThen(dependencies.resolveExecutable())),
+          },
+        }).pipe(
+          Effect.flip,
+          Effect.map((error) => error.code),
+        ),
+      ),
+    );
+    expect(code).toBe("configuration_invalid");
+  });
+
   it("takes the state folder where it lies for its denial, cache and Git configuration, and refuses a relative one", async () => {
     const { argv, root } = await launchAtRoot("write", async (root) => {
       await mkdir(join(root, "real-state"));

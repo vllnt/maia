@@ -49,8 +49,11 @@ import {
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
 import {
-  nativeLocation,
+  type CheckedFolder,
+  denialSpellings,
+  requireFoldersUnchanged,
   requireWorkerOutsideDenials,
+  resolvedLocation,
 } from "../worker-folders/index.js";
 import {
   prepareWorkerMcp,
@@ -190,6 +193,15 @@ type OpenInput = {
   readonly signals?: TurnSignalSink;
   /** Where the conversation reports a background command that ended after its turn. */
   readonly wakes?: ConversationWakeSink;
+  /**
+   * A sandboxed worker's folders where the Node checked them, and the
+   * spellings the activation gave them; the activation then names the
+   * checked ones.
+   */
+  readonly workerFolders?: {
+    readonly checked: readonly CheckedFolder[];
+    readonly named: readonly string[];
+  };
 };
 
 const privateDirectory = (path: string) =>
@@ -1297,8 +1309,8 @@ type PreparedLaunch = Omit<
 const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const owned = yield* acquireCodexSessionProcess(
-        input.dependencies.manager,
+      const owned = yield* acquireCheckedProcess(
+        input,
         codexSessionLaunch({ ...launch, disabledMcpServers: [] }),
       );
       const channel = new CodexSessionChannel(owned.transport);
@@ -1451,31 +1463,27 @@ const acquireSessionFiles = (
  * global file and reads none, as the profile's masked home leaves it.
  */
 const profileDenials = (input: OpenInput) =>
-  Effect.sync(() => [
-    ...new Set(
-      [
-        ...(input.dependencies.readDenials ?? []),
-        input.activation.nodePrivateRoot,
-      ].flatMap((path) => [path, nativeLocation(path)]),
-    ),
+  denialSpellings([
+    ...(input.dependencies.readDenials ?? []),
+    input.activation.nodePrivateRoot,
   ]);
 
 /**
  * The activation with the Node's state folder where it lies, so its denial
  * and every Session folder under it (cache, Git configuration, temporary
- * folder, home) name one real path. The Node refuses a relative one.
+ * folder, home) name one real path. The Node refuses a relative one, and
+ * one it cannot locate.
  */
 const withRealState = (
   input: OpenInput,
 ): Effect.Effect<OpenInput, NodeRuntimeError> =>
   isAbsolute(input.activation.nodePrivateRoot)
-    ? Effect.sync(() => ({
-        ...input,
-        activation: {
-          ...input.activation,
-          nodePrivateRoot: nativeLocation(input.activation.nodePrivateRoot),
-        },
-      }))
+    ? resolvedLocation(input.activation.nodePrivateRoot).pipe(
+        Effect.map((nodePrivateRoot) => ({
+          ...input,
+          activation: { ...input.activation, nodePrivateRoot },
+        })),
+      )
     : Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
@@ -1483,32 +1491,83 @@ const withRealState = (
         ),
       );
 
+/** A sandboxed worker's worktree and start folder, and what each lies outside. */
+const workerFoldersOf = (input: OpenInput) => ({
+  denials: input.dependencies.readDenials ?? [],
+  folders: [
+    input.activation.workingDirectory,
+    codexLaunchDirectory(input.activation),
+  ],
+  stateRoot: input.activation.nodePrivateRoot,
+});
+
 /**
- * The folders a worker launch marks untrusted: its start folder as named
- * and where it lies as the operating system spells it (the letter case and
- * Unicode form Codex's own canonical path has), and each folder above.
+ * A sandboxed worker's activation with its worktree and start folder
+ * where the Node checked them: each an existing folder outside every
+ * folder private to the Node, spelled as the operating system stores it,
+ * so Codex, its sandbox and the spawn all name the checked folder.
+ */
+const withCheckedFolders = Effect.fn("CodexSession.checkedFolders")(function* (
+  input: OpenInput,
+) {
+  if (input.activation.hostAuthority !== undefined) return input;
+  const named = workerFoldersOf(input).folders;
+  const checked = yield* requireWorkerOutsideDenials(workerFoldersOf(input));
+  const [worktree, start] = checked;
+  const { startDirectory, workingDirectory } = input.activation;
+  return {
+    ...input,
+    activation: {
+      ...input.activation,
+      workingDirectory: worktree?.path ?? workingDirectory,
+      ...(startDirectory === undefined || start === undefined
+        ? {}
+        : { startDirectory: { ...startDirectory, path: start.path } }),
+    },
+    workerFolders: { checked, named },
+  };
+});
+
+/**
+ * Checks a worker's folders again right before a spawn, after the Node
+ * made its per-Session folders: they still lie where they did, outside
+ * every private folder.
+ */
+const requireCheckedFolders = (input: OpenInput) =>
+  input.workerFolders === undefined
+    ? Effect.void
+    : requireFoldersUnchanged(
+        workerFoldersOf(input),
+        input.workerFolders.checked,
+      );
+
+/** Spawns a worker's process once its folders still lie where the Node checked them. */
+const acquireCheckedProcess = (
+  input: OpenInput,
+  request: Parameters<typeof acquireCodexSessionProcess>[1],
+) =>
+  requireCheckedFolders(input).pipe(
+    Effect.andThen(
+      acquireCodexSessionProcess(input.dependencies.manager, request),
+    ),
+  );
+
+/**
+ * The folders a worker launch marks untrusted: its worktree and start
+ * folder as named and where they lie as the operating system spells them
+ * (the letter case and Unicode form Codex's own canonical path has), and
+ * each folder above.
  */
 const untrustedFoldersFor = (input: OpenInput) =>
-  Effect.sync(() => {
-    const directory = codexLaunchDirectory(input.activation);
-    return codexUntrustedFolders([directory, nativeLocation(directory)]);
-  });
-
-/** A sandboxed worker's worktree and start folder lie outside every folder private to the Node. */
-const requireOutsidePrivateFolders = (input: OpenInput) =>
-  requireWorkerOutsideDenials({
-    denials: input.dependencies.readDenials ?? [],
-    folders: [
-      input.activation.workingDirectory,
-      codexLaunchDirectory(input.activation),
-    ],
-    stateRoot: input.activation.nodePrivateRoot,
-  });
+  codexUntrustedFolders([
+    ...(input.workerFolders?.named ?? []),
+    input.activation.workingDirectory,
+    codexLaunchDirectory(input.activation),
+  ]);
 
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
 ) {
-  yield* requireOutsidePrivateFolders(input);
   const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
   const denials = yield* profileDenials(input);
@@ -1527,7 +1586,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
       ...workerProfile(input, resolved.executable, denials),
       ...workerInstructions(input, repositoryInstructions),
     },
-    untrustedFolders: yield* untrustedFoldersFor(input),
+    untrustedFolders: untrustedFoldersFor(input),
   };
 });
 
@@ -1613,8 +1672,8 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
     yield* launchCredential(input),
     mcpServers,
   );
-  const owned = yield* acquireCodexSessionProcess(
-    input.dependencies.manager,
+  const owned = yield* acquireCheckedProcess(
+    input,
     codexSessionLaunch({
       ...launch,
       disabledMcpServers: mcpServers,
@@ -1689,10 +1748,11 @@ const observeProcess = (
 export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
   opened: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
-  const input = yield* withRealState(opened);
+  const input = yield* withCheckedFolders(yield* withRealState(opened));
   const { activation, dependencies } = input;
   const { channel, gateway, owned } = yield* launchCodexProcess(input);
   const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
+  yield* requireCheckedFolders(input);
   const thread = yield* openThread(channel, activation);
   channel.startIdle();
   const context = promptContext({

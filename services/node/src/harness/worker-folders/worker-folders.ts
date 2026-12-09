@@ -1,7 +1,7 @@
-import { realpathSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import { lstatSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import nodePath, { type PlatformPath } from "node:path";
 
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -13,7 +13,7 @@ import {
  * it. On macOS that is each folder's own letter case and Unicode form:
  * `fs.realpath` and Effect's `FileSystem.realPath` keep the spelling the
  * caller gave, and Codex and the file systems compare the stored one.
- * Undefined when the path does not exist.
+ * Undefined when the path does not resolve.
  */
 export const nativeRealpath = (path: string): string | undefined => {
   try {
@@ -23,28 +23,380 @@ export const nativeRealpath = (path: string): string | undefined => {
   }
 };
 
+/** A file's device and inode: two spellings of one file share them. */
+export type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
+
 /**
- * Where a path lies, as the operating system spells it: its nearest
- * existing folder resolved, then the part not created yet.
+ * Where a path lies: its deepest existing part, resolved and spelled as
+ * the operating system stores it, the identity of each folder from the
+ * root down to that part, and the names not created yet.
  */
-export const nativeLocation = (path: string): string => {
-  const real = nativeRealpath(path);
-  if (real !== undefined) return real;
-  const parent = dirname(path);
-  return parent === path ? path : join(nativeLocation(parent), basename(path));
+export type PathLocation = {
+  /** The deepest existing part, links resolved, in its stored spelling. */
+  readonly existing: string;
+  /** Whether names compare without letter case on the volume of `existing`. */
+  readonly foldsCase: boolean;
+  /** The root's identity, then each folder's down to `existing`. */
+  readonly identities: readonly FileIdentity[];
+  /** The names below `existing` that do not exist yet. */
+  readonly tail: readonly string[];
 };
 
-/** True when `path` is `root` or lies in it. */
-const inside = (root: string, path: string): boolean => {
-  const from = relative(root, path);
-  return (
-    from === "" ||
-    (from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from))
+/** The platform facts the resolver reads; tests pass `path.win32` or another platform. */
+export type ResolverPlatform = {
+  readonly path?: PlatformPath;
+  readonly platform?: NodeJS.Platform;
+};
+
+/** More links than Linux follows in one path (`MAXSYMLINKS`) is a loop. */
+const MAXIMUM_LINK_HOPS = 40;
+
+/** The prefix of macOS's data volume, which `realpath` keeps when a caller spells it. */
+const DARWIN_DATA_VOLUME = "/System/Volumes/Data";
+
+const errorCode = (error: unknown): unknown =>
+  Predicate.hasProperty(error, "code") ? error.code : undefined;
+
+/** The identity of `path` with its links followed; undefined when the Node cannot read it. */
+export const fileIdentity = (path: string): FileIdentity | undefined => {
+  try {
+    const info = statSync(path, { bigint: true });
+    return { dev: info.dev, ino: info.ino };
+  } catch {
+    return undefined;
+  }
+};
+
+/** True when both identities name one file. */
+export const sameFile = (
+  left: FileIdentity | undefined,
+  right: FileIdentity | undefined,
+): boolean =>
+  left !== undefined && left.dev === right?.dev && left.ino === right.ino;
+
+/**
+ * An absolute path as the resolver reads it, or undefined. On Windows a
+ * drive-relative (`C:folder`) or root-relative (`\folder`) path and a
+ * device path are not absolute; the resolver drops a `\\?\` prefix.
+ */
+export const absolutePathSpelling = (
+  path: string,
+  pathApi: PlatformPath = nodePath,
+): string | undefined => {
+  if (pathApi.sep !== "\\") return pathApi.isAbsolute(path) ? path : undefined;
+  const verbatim = path.startsWith("\\\\?\\") ? path.slice(4) : path;
+  const plain = verbatim.startsWith("UNC\\")
+    ? `\\\\${verbatim.slice(4)}`
+    : verbatim;
+  return /^[A-Za-z]:[\\/]/u.test(plain) ||
+    /^[\\/]{2}[^\\/.?][^\\/]*[\\/][^\\/]+/u.test(plain)
+    ? pathApi.normalize(plain)
+    : undefined;
+};
+
+const namesOf = (path: string, pathApi: PlatformPath): string[] =>
+  path.split(pathApi.sep === "\\" ? /[\\/]+/u : /\/+/u).filter(Boolean);
+
+const componentsOf = (path: string, pathApi: PlatformPath): string[] =>
+  namesOf(path.slice(pathApi.parse(path).root.length), pathApi);
+
+/** The root and each folder down to `path`, outermost first. */
+const prefixesOf = (path: string, pathApi: PlatformPath): string[] => {
+  const root = pathApi.parse(path).root;
+  return componentsOf(path, pathApi).reduce(
+    (prefixes, name) => [
+      ...prefixes,
+      pathApi.join(prefixes.at(-1) ?? root, name),
+    ],
+    [root],
   );
+};
+
+/** macOS spells a home folder under the data volume too; the shorter spelling, when it names the same file. */
+const withoutDataVolume = (path: string, platform: NodeJS.Platform) => {
+  if (platform !== "darwin" || !path.startsWith(`${DARWIN_DATA_VOLUME}/`))
+    return path;
+  const short = path.slice(DARWIN_DATA_VOLUME.length);
+  return sameFile(fileIdentity(short), fileIdentity(path)) ? short : path;
+};
+
+const swapCase = (name: string): string =>
+  name.replaceAll(/\p{L}/gu, (character) =>
+    character === character.toLowerCase()
+      ? character.toUpperCase()
+      : character.toLowerCase(),
+  );
+
+/**
+ * Whether names compare without letter case on the volume of `existing`:
+ * never on Linux; on macOS and Windows, true unless the nearest folder
+ * with a cased name on that volume is missing under its other case. When
+ * nothing tells, it folds: a denial then covers more, never less.
+ */
+const volumeFoldsCase = (
+  existing: string,
+  pathApi: PlatformPath,
+  platform: NodeJS.Platform,
+): boolean => {
+  if (platform !== "darwin" && platform !== "win32") return false;
+  const device = fileIdentity(existing)?.dev;
+  const probe = prefixesOf(existing, pathApi)
+    .reverse()
+    .find(
+      (prefix) =>
+        swapCase(pathApi.basename(prefix)) !== pathApi.basename(prefix),
+    );
+  if (probe === undefined) return true;
+  const identity = fileIdentity(probe);
+  if (identity === undefined || identity.dev !== device) return true;
+  try {
+    const swapped = statSync(
+      pathApi.join(pathApi.dirname(probe), swapCase(pathApi.basename(probe))),
+      { bigint: true },
+    );
+    return swapped.dev === identity.dev && swapped.ino === identity.ino;
+  } catch (error) {
+    return errorCode(error) !== "ENOENT";
+  }
+};
+
+type Walk = { readonly existing: string; readonly tail: readonly string[] };
+
+/** What a walk holds between names: the folder reached, the names left and the links followed. */
+type WalkState = {
+  readonly current: string;
+  readonly hops: number;
+  readonly pending: readonly string[];
+};
+
+/** What lies at a path: a link, anything else, nothing, or `undefined` when the Node cannot tell. */
+const entryAt = (path: string): "link" | "missing" | "other" | undefined => {
+  try {
+    return lstatSync(path).isSymbolicLink() ? "link" : "other";
+  } catch (error) {
+    return errorCode(error) === "ENOENT" ? "missing" : undefined;
+  }
+};
+
+const linkTarget = (path: string): string | undefined => {
+  try {
+    return readlinkSync(path);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The names from a missing one on; a `..` among them has no folder to step up from. */
+const missingTail = (current: string, names: readonly string[]) => {
+  const tail = names.filter((name) => name !== ".");
+  return tail.includes("..") ? undefined : { existing: current, tail };
+};
+
+/** The walk after a link: its target's names come before the names left. */
+const followLink = (
+  state: WalkState,
+  link: string,
+  pathApi: PlatformPath,
+): undefined | Walk => {
+  const target = linkTarget(link);
+  if (target === undefined || state.hops >= MAXIMUM_LINK_HOPS) return undefined;
+  const absolute = absolutePathSpelling(target, pathApi);
+  if (absolute === undefined && pathApi.isAbsolute(target)) return undefined;
+  return walkFrom(
+    {
+      current:
+        absolute === undefined ? state.current : pathApi.parse(absolute).root,
+      hops: state.hops + 1,
+      pending: [
+        ...componentsOf(absolute ?? `${pathApi.sep}${target}`, pathApi),
+        ...state.pending,
+      ],
+    },
+    pathApi,
+  );
+};
+
+/**
+ * Walks the names left one at a time, expanding each link before the
+ * names after it, so `link/..` steps up from where the link leads. A
+ * missing name ends the walk; a `..` after it, a loop of links, or any
+ * error but a missing name leaves the path unresolved.
+ */
+const walkFrom = (
+  state: WalkState,
+  pathApi: PlatformPath,
+): undefined | Walk => {
+  const [name, ...rest] = state.pending;
+  if (name === undefined) return { existing: state.current, tail: [] };
+  const after = { ...state, pending: rest };
+  if (name === ".") return walkFrom(after, pathApi);
+  if (name === "..")
+    return walkFrom(
+      { ...after, current: pathApi.dirname(state.current) },
+      pathApi,
+    );
+  const next = pathApi.join(state.current, name);
+  const entry = entryAt(next);
+  if (entry === undefined) return undefined;
+  if (entry === "missing") return missingTail(state.current, state.pending);
+  return entry === "link"
+    ? followLink(after, next, pathApi)
+    : walkFrom({ ...after, current: next }, pathApi);
+};
+
+const walk = (path: string, pathApi: PlatformPath): undefined | Walk =>
+  walkFrom(
+    {
+      current: pathApi.parse(path).root,
+      hops: 0,
+      pending: componentsOf(path, pathApi),
+    },
+    pathApi,
+  );
+
+/**
+ * Where an absolute path lies (see `PathLocation`), or undefined when the
+ * resolver cannot tell: a relative path, a loop of links, a `..` below a
+ * missing name, or any error but a missing name, such as a folder it may
+ * not search.
+ */
+export const locatePath = (
+  path: string,
+  options: ResolverPlatform = {},
+): PathLocation | undefined => {
+  const pathApi = options.path ?? nodePath;
+  const platform = options.platform ?? process.platform;
+  const absolute = absolutePathSpelling(path, pathApi);
+  if (absolute === undefined) return undefined;
+  const walked = walk(absolute, pathApi);
+  if (walked === undefined) return undefined;
+  const native = nativeRealpath(walked.existing);
+  if (native === undefined) return undefined;
+  const existing = withoutDataVolume(native, platform);
+  const identities = prefixesOf(existing, pathApi).map(fileIdentity);
+  if (!identities.every(Predicate.isNotUndefined)) return undefined;
+  return {
+    existing,
+    foldsCase: volumeFoldsCase(existing, pathApi, platform),
+    identities,
+    tail: walked.tail,
+  };
+};
+
+/** A location as one path: its existing part, then the names not created yet. */
+export const locationPath = (
+  location: PathLocation,
+  pathApi: PlatformPath = nodePath,
+): string => pathApi.join(location.existing, ...location.tail);
+
+/** A name as the volume compares it: Unicode-composed on macOS and Windows, and without case where the volume folds it. */
+const comparedName = (
+  name: string,
+  foldsCase: boolean,
+  platform: NodeJS.Platform,
+) => {
+  if (platform !== "darwin" && platform !== "win32") return name;
+  const composed = name.normalize("NFC");
+  return foldsCase ? composed.toLowerCase() : composed;
+};
+
+/**
+ * True when `path` is `root` or lies in it: the root's deepest existing
+ * folder is one of the path's folders by identity (another spelling, a
+ * bind mount or macOS's data volume included), and the root's missing
+ * names follow it in the path, compared as the root's volume compares
+ * names.
+ */
+export const locationWithin = (
+  root: PathLocation,
+  path: PathLocation,
+  options: ResolverPlatform = {},
+): boolean => {
+  const pathApi = options.path ?? nodePath;
+  const platform = options.platform ?? process.platform;
+  const anchor = root.identities.at(-1);
+  const names = [...componentsOf(path.existing, pathApi), ...path.tail];
+  return path.identities.some(
+    (identity, depth) =>
+      sameFile(identity, anchor) &&
+      root.tail.every(
+        (name, index) =>
+          names[depth + index] !== undefined &&
+          comparedName(name, root.foldsCase, platform) ===
+            comparedName(names[depth + index] ?? "", root.foldsCase, platform),
+      ),
+  );
+};
+
+/** Whether a tool's path reaches a denial: `clear`, `denied`, or `unresolved` when the Node cannot locate either side. */
+export type DenialReach = "clear" | "denied" | "unresolved";
+
+/**
+ * Whether `path` lies in one of `denials` or holds one (a search from it
+ * would reach it). It locates every denial again at each call, so one
+ * created after the launch counts as soon as it exists.
+ */
+export const reachesDenial = (
+  path: string,
+  denials: readonly string[],
+  options: ResolverPlatform = {},
+): DenialReach => {
+  if (denials.length === 0) return "clear";
+  const target = locatePath(path, options);
+  if (target === undefined) return "unresolved";
+  const located = denials.map((denial) => locatePath(denial, options));
+  if (!located.every(Predicate.isNotUndefined)) return "unresolved";
+  return located.some(
+    (denial) =>
+      locationWithin(denial, target, options) ||
+      locationWithin(target, denial, options),
+  )
+    ? "denied"
+    : "clear";
 };
 
 const refused = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("configuration_invalid", message);
+
+const unresolved = () =>
+  refused(
+    "The Node cannot tell where one of its private folders lies: a link or a folder on its path cannot be resolved.",
+  );
+
+/** Where a path lies, as one path; fails closed when the resolver cannot tell (see `locatePath`). */
+export const resolvedLocation = (
+  path: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  Effect.suspend(() => {
+    const location = locatePath(path);
+    return location === undefined
+      ? Effect.fail(unresolved())
+      : Effect.succeed(locationPath(location));
+  });
+
+/** Each path as named and where it lies, without repeats; fails closed when the Node cannot locate one. */
+export const denialSpellings = (
+  paths: readonly string[],
+): Effect.Effect<readonly string[], NodeRuntimeError> =>
+  Effect.forEach(paths, (path) =>
+    resolvedLocation(path).pipe(Effect.map((real) => [path, real])),
+  ).pipe(Effect.map((pairs) => [...new Set(pairs.flat())]));
+
+/**
+ * The shared temporary folder where it lies: `/tmp` may itself be a link
+ * or a bind mount. Fails closed when it does not resolve to an existing
+ * folder.
+ */
+export const temporaryRootLocation = (): Effect.Effect<
+  string,
+  NodeRuntimeError
+> =>
+  Effect.suspend(() => {
+    const location = locatePath("/tmp");
+    return location === undefined || location.tail.length > 0
+      ? Effect.fail(unresolved())
+      : Effect.succeed(location.existing);
+  });
 
 /** What a worker launch must keep apart: the Node's private folders and the folders the worker gets. */
 export type WorkerFolders = {
@@ -56,29 +408,91 @@ export type WorkerFolders = {
   readonly stateRoot: string;
 };
 
+/** A worker folder where it lies, with the identity it had when the Node checked it. */
+export type CheckedFolder = {
+  readonly identity: FileIdentity;
+  readonly path: string;
+};
+
+const NOT_A_FOLDER =
+  "A worker's worktree or start folder must be an existing folder the Node can resolve.";
+
+const checkedFolder = (path: string): CheckedFolder | undefined => {
+  const location = locatePath(path);
+  if (location === undefined || location.tail.length > 0) return undefined;
+  try {
+    const info = statSync(location.existing, { bigint: true });
+    return info.isDirectory()
+      ? {
+          identity: { dev: info.dev, ino: info.ino },
+          path: location.existing,
+        }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+const checkFolders = (
+  input: WorkerFolders,
+): NodeRuntimeError | readonly CheckedFolder[] => {
+  if (absolutePathSpelling(input.stateRoot) === undefined)
+    return refused("The Node's state folder is not an absolute path.");
+  const folders = input.folders.map(checkedFolder);
+  if (!folders.every(Predicate.isNotUndefined)) return refused(NOT_A_FOLDER);
+  const denials = [input.stateRoot, ...input.denials].map((denial) =>
+    locatePath(denial),
+  );
+  if (!denials.every(Predicate.isNotUndefined)) return unresolved();
+  const located = folders.map((folder) => locatePath(folder.path));
+  if (!located.every(Predicate.isNotUndefined)) return refused(NOT_A_FOLDER);
+  return located.some((folder) =>
+    denials.some((denial) => locationWithin(denial, folder)),
+  )
+    ? refused(
+        "A worker's worktree or start folder cannot be one of the Node's private folders or lie in one.",
+      )
+    : folders;
+};
+
 /**
- * Refuses a worker launch whose state folder is not an absolute path, or
- * whose worktree or start folder is one of the Node's private folders or
- * lies in one: the worker's grants on its own folders would reopen the
- * denial. Both sides compare where they lie, as the operating system
- * spells them.
+ * Refuses a worker launch whose state folder is not an absolute path,
+ * whose worktree or start folder is not an existing folder the Node can
+ * resolve, whose private folders it cannot locate, or whose worktree or
+ * start folder is one of the Node's private folders or lies in one: the
+ * worker's grants on its own folders would reopen the denial. Succeeds
+ * with each folder where it lies, in the order given.
  */
 export const requireWorkerOutsideDenials = (
   input: WorkerFolders,
-): Effect.Effect<void, NodeRuntimeError> =>
+): Effect.Effect<readonly CheckedFolder[], NodeRuntimeError> =>
   Effect.suspend(() => {
-    if (!isAbsolute(input.stateRoot))
-      return Effect.fail(
-        refused("The Node's state folder is not an absolute path."),
-      );
-    const denials = [input.stateRoot, ...input.denials].map(nativeLocation);
-    return input.folders
-      .map(nativeLocation)
-      .some((folder) => denials.some((denial) => inside(denial, folder)))
-      ? Effect.fail(
-          refused(
-            "A worker's worktree or start folder cannot be one of the Node's private folders or lie in one.",
-          ),
-        )
-      : Effect.void;
+    const checked = checkFolders(input);
+    return "code" in checked ? Effect.fail(checked) : Effect.succeed(checked);
   });
+
+/**
+ * The same check again right before a spawn, after the Node made its
+ * per-Session folders: it also refuses when a folder now lies elsewhere
+ * or is another folder than the one checked before.
+ */
+export const requireFoldersUnchanged = (
+  input: WorkerFolders,
+  before: readonly CheckedFolder[],
+): Effect.Effect<void, NodeRuntimeError> =>
+  requireWorkerOutsideDenials(input).pipe(
+    Effect.flatMap((now) =>
+      now.length === before.length &&
+      now.every(
+        (folder, index) =>
+          folder.path === before[index]?.path &&
+          sameFile(folder.identity, before[index]?.identity),
+      )
+        ? Effect.void
+        : Effect.fail(
+            refused(
+              "A worker's worktree or start folder changed after the Node checked it.",
+            ),
+          ),
+    ),
+  );

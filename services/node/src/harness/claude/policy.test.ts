@@ -359,6 +359,33 @@ describe("Claude worker guard with the Node's read denials", () => {
     });
   });
 
+  it("asks the identity check with the path unnormalized, and refuses what it finds denied or cannot locate", () => {
+    const asked: string[] = [];
+    const decide = (reach: "clear" | "denied" | "unresolved") =>
+      guardToolUse({
+        access: "write",
+        denialReach: (path, denials) => {
+          asked.push(`${path} ${denials.join(",")}`);
+          return reach;
+        },
+        readDenials: [runtime],
+        realpath: () => void 0,
+        tool: "Read",
+        toolInput: read("link/../notes.md"),
+        worktree,
+      });
+    expect([decide("clear"), decide("denied"), decide("unresolved")]).toEqual([
+      { allowed: true },
+      NODE_PRIVATE,
+      {
+        allowed: false,
+        reason:
+          "Maia cannot tell where the path lies, so no Session reaches it.",
+      },
+    ]);
+    expect(asked[0]).toBe(`${worktree}/link/../notes.md ${runtime}`);
+  });
+
   it("refuses another Session's credential file under the denied root and asks no person", () => {
     const state = "/home/u/.local/state/maia/state/abc";
     expect(

@@ -60,7 +60,11 @@ import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
 import { hostAuthorityEnvironment } from "../host-authority/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
 import {
+  type CheckedFolder,
+  denialSpellings,
   nativeRealpath,
+  reachesDenial,
+  requireFoldersUnchanged,
   requireWorkerOutsideDenials,
 } from "../worker-folders/index.js";
 import {
@@ -73,7 +77,6 @@ import {
 } from "../worker-mcp/index.js";
 
 import { ClaudeItemStream, type SandboxRaceNote } from "./items.js";
-import { realLocation } from "./policy.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import {
   type ClaudeProcessDiagnostics,
@@ -203,6 +206,8 @@ type OpenInput = {
   readonly signals?: TurnSignalSink;
   /** Where the conversation reports a loop Claude started on its own after its background work ended. */
   readonly wakes?: ConversationWakeSink;
+  /** A sandboxed worker's folders where the Node checked them; the activation then names these. */
+  readonly workerFolders?: readonly CheckedFolder[];
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
@@ -584,11 +589,10 @@ type QueryLaunch = {
 /**
  * The read denials as named and where they lie, through the nearest folder
  * that exists for one not created yet, so a link in either path cannot
- * route a read around them.
+ * route a read around them. A denial the Node cannot locate fails the
+ * launch.
  */
-const deniedLocations = (paths: readonly string[]): readonly string[] => [
-  ...new Set(paths.flatMap((path) => [path, realLocation(realpath, path)])),
-];
+const deniedLocations = denialSpellings;
 
 const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
   workerPlugin === undefined ? {} : { workerPlugin };
@@ -623,6 +627,7 @@ const queryOptions = (
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
+      denialReach: (path, denials) => reachesDenial(path, denials),
       ...mcpToolNames(activation, launch.workerMcp),
       readDenials: launch.readDenials,
       realpath,
@@ -809,31 +814,59 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   };
 });
 
+/** A sandboxed worker's worktree and start folder, and what each lies outside. */
+const workerFoldersOf = ({ activation, dependencies }: OpenInput) => ({
+  denials: dependencies.readDenials ?? [],
+  folders: [
+    activation.workingDirectory,
+    ...(activation.startDirectory === undefined
+      ? []
+      : [activation.startDirectory.path]),
+  ],
+  stateRoot: activation.nodePrivateRoot,
+});
+
 /**
- * A coding worker's worktree and start folder lie outside every folder
- * private to the Node: the Bash sandbox lets the worktree's grants reopen
- * a denial they contain, and the guard would refuse every read there.
+ * A sandboxed worker's activation with its worktree and start folder where
+ * the Node checked them: each an existing folder outside every folder
+ * private to the Node (the Bash sandbox lets the worktree's grants reopen
+ * a denial they contain), spelled as the operating system stores it, so
+ * the SDK, the sandbox, the guard and the spawn all name the checked one.
  */
-const requireOutsidePrivateFolders = ({
-  activation,
-  dependencies,
-}: OpenInput) =>
-  requireWorkerOutsideDenials({
-    denials: dependencies.readDenials ?? [],
-    folders: [
-      activation.workingDirectory,
-      ...(activation.startDirectory === undefined
-        ? []
-        : [activation.startDirectory.path]),
-    ],
-    stateRoot: activation.nodePrivateRoot,
-  });
+const withCheckedFolders = Effect.fn("ClaudeSession.checkedFolders")(function* (
+  input: OpenInput,
+) {
+  if (input.activation.hostAuthority !== undefined) return input;
+  const checked = yield* requireWorkerOutsideDenials(workerFoldersOf(input));
+  const [worktree, start] = checked;
+  const { startDirectory, workingDirectory } = input.activation;
+  return {
+    ...input,
+    activation: {
+      ...input.activation,
+      workingDirectory: worktree?.path ?? workingDirectory,
+      ...(startDirectory === undefined || start === undefined
+        ? {}
+        : { startDirectory: { ...startDirectory, path: start.path } }),
+    },
+    workerFolders: checked,
+  };
+});
+
+/**
+ * Checks a worker's folders again right before the spawn, after the Node
+ * made its per-Session folders: they still lie where they did, outside
+ * every private folder.
+ */
+const requireCheckedFolders = (input: OpenInput) =>
+  input.workerFolders === undefined
+    ? Effect.void
+    : requireFoldersUnchanged(workerFoldersOf(input), input.workerFolders);
 
 const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
   function* (
     input: OpenInput,
   ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
-    yield* requireOutsidePrivateFolders(input);
     const account: ClaudeAccount = yield* requireClaudeConnection(input);
     const approvals = yield* personApprovals(input);
     const launch = {
@@ -848,7 +881,7 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
       // The Node's whole private state too, every Session's credential file
       // included: the guard refuses a Read there outright and asks no person
       // (G1), even when the worktree holds the state folder.
-      readDenials: deniedLocations([
+      readDenials: yield* deniedLocations([
         ...(input.dependencies.readDenials ?? []),
         input.activation.nodePrivateRoot,
       ]),
@@ -1104,6 +1137,7 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
         });
   if ("code" in spawn) return yield* Effect.fail(spawn);
   yield* confirmLaunchDirectory(input.activation);
+  yield* requireCheckedFolders(input);
   return spawn;
 });
 
@@ -1517,8 +1551,9 @@ const harnessVersion = Effect.fn("ClaudeSession.harnessVersion")(function* ({
 /** Opens one Claude Code session for a durable Maia Session. */
 export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
   function* (
-    input: OpenInput,
+    opened: OpenInput,
   ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+    const input = yield* withCheckedFolders(opened);
     const { process_, started } = yield* runClaude(input);
     const applied: AppliedSettings = launchSettings(input.activation);
     return {

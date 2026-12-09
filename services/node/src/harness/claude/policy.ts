@@ -56,8 +56,20 @@ export type ToolDecision =
 /** Resolves symlinks; undefined when the path does not exist. */
 export type Realpath = (path: string) => string | undefined;
 
+/**
+ * Whether a path lies in one of the read denials or holds one, every
+ * denial located again at the call: `unresolved` when the Node cannot
+ * locate either side.
+ */
+export type DenialReach = (
+  path: string,
+  denials: readonly string[],
+) => "clear" | "denied" | "unresolved";
+
 type GuardInput = {
   readonly access?: "read" | "write";
+  /** Locates a call's path against the read denials by file identity; the guard also compares paths. */
+  readonly denialReach?: DenialReach;
   /** The tool-name prefix of each registered MCP server the Session selected. */
   readonly mcpServerTools?: readonly string[];
   /** The worker MCP tools Maia injected, whatever the access; none otherwise. */
@@ -85,6 +97,8 @@ const allowed: ToolDecision = { allowed: true };
 const deny = (reason: string): ToolDecision => ({ allowed: false, reason });
 const OUTSIDE_WORKTREE = "The path is outside the Session worktree.";
 const NODE_PRIVATE = "The path belongs to the Maia Node; no Session reads it.";
+const UNRESOLVED =
+  "Maia cannot tell where the path lies, so no Session reaches it.";
 const KERNEL_ROOT = "/sys";
 const KERNEL_PRIVATE =
   "Files under /sys belong to the kernel; no Session edits them.";
@@ -260,14 +274,26 @@ const reachesDenial = (input: GuardInput, path: string): boolean =>
     (denial) => within(denial, path) || within(path, denial),
   );
 
-/** Whether a call's path, as named or where it lies, reaches a read denial. */
-const readsDenial = (input: GuardInput, path: unknown): boolean => {
-  if (typeof path !== "string" || path.length === 0) return false;
+/**
+ * Why the guard refuses a call's path, as named or where it lies: it
+ * reaches a read denial, or the Node cannot locate it. The identity check
+ * gets the path unnormalized, so it follows a link before a `..`.
+ */
+const denialReason = (input: GuardInput, path: unknown): string | undefined => {
+  if (typeof path !== "string" || path.length === 0) return undefined;
   const lexical = resolve(input.worktree, path);
-  return (
+  if (
     reachesDenial(input, lexical) ||
     reachesDenial(input, realLocation(input.realpath, lexical))
-  );
+  )
+    return NODE_PRIVATE;
+  const reach =
+    input.denialReach?.(
+      isAbsolute(path) ? path : `${input.worktree}${sep}${path}`,
+      input.readDenials ?? [],
+    ) ?? "clear";
+  if (reach === "clear") return undefined;
+  return reach === "denied" ? NODE_PRIVATE : UNRESOLVED;
 };
 
 /**
@@ -297,7 +323,8 @@ const guardReadTool = (input: GuardInput): ToolDecision => {
   )
     return deny("Read needs a file path inside the worktree.");
   const path = pathFor(input.tool, input.toolInput);
-  if (readsDenial(input, path ?? input.worktree)) return deny(NODE_PRIVATE);
+  const denied = denialReason(input, path ?? input.worktree);
+  if (denied !== undefined) return deny(denied);
   if (!insideWorktree(input, path)) return outside(input, path);
   const patterns = [
     field(input.toolInput, "pattern"),
@@ -315,7 +342,8 @@ const guardEditTool = (input: GuardInput): ToolDecision => {
   if (typeof path !== "string" || path.length === 0)
     return deny(`${input.tool} needs a file path inside the worktree.`);
   if (input.unsafeLink === true) return deny(OUTSIDE_WORKTREE);
-  if (readsDenial(input, path)) return deny(NODE_PRIVATE);
+  const denied = denialReason(input, path);
+  if (denied !== undefined) return deny(denied);
   if (!insideWorktree(input, path)) return outside(input, path);
   return touchesGitMetadata(input, path)
     ? deny("Git metadata belongs to Maia; edit the files, not .git.")

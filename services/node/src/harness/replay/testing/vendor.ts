@@ -340,6 +340,25 @@ const makeStage = Effect.fn("HarnessReplay.stage")(function* (
   };
 });
 
+/**
+ * The untrusted folders a Codex launch names above the stage are the
+ * temporary folder's ancestors (`/tmp` and `/` on Linux, `/private/tmp`,
+ * `/private` and `/` on macOS, a recording home's own elsewhere). Every
+ * folder of the run is a placeholder by then, so the entries still spelled
+ * as absolute paths are those ancestors: a fixture keeps them as one.
+ */
+const STAGE_ANCESTORS =
+  /\\"\/[^"\\]*\\"=\{trust_level=\\"untrusted\\"\}(?:,\\"\/[^"\\]*\\"=\{trust_level=\\"untrusted\\"\})*/gu;
+
+/** The kit's redaction, with the stage's ancestors as one placeholder. */
+const withStageAncestors =
+  (redact: (text: string) => string) =>
+  (text: string): string =>
+    redact(text).replaceAll(
+      STAGE_ANCESTORS,
+      String.raw`\"<stage-ancestors>\"={trust_level=\"untrusted\"}`,
+    );
+
 /** The live values a fixture names by a placeholder: the stage's folders and the scenario's prompts. */
 const placesOf = (
   stage: Stage,
@@ -371,6 +390,10 @@ const placesOf = (
     placeholder: `<prompt-${String(index + 1)}>`,
   })),
 ];
+
+/** The run's wire codec: its places, and the kit's redaction with the stage's ancestors as one. */
+const codecOf = (places: readonly Place[], redact: (text: string) => string) =>
+  makeWireCodec(places, withStageAncestors(redact));
 
 /** Whose adapter to build, and what it launches through. */
 type Adapter = {
@@ -667,7 +690,7 @@ export const recordVendorScenario = Effect.fn("HarnessReplay.recordVendor")(
       folders.folders.workingDirectory,
     );
     const stage: Stage = { ...folders, baseUrl };
-    const codec = makeWireCodec(placesOf(stage, scenario, executorId), redact);
+    const codec = codecOf(placesOf(stage, scenario, executorId), redact);
     const { manager, tap } = tapOf(codec, recordingOf(stage, environment.PATH));
     const parts = recordingParts(
       tap,
@@ -807,7 +830,7 @@ export const replayVendorScenario = Effect.fn("HarnessReplay.replayVendor")(
     });
     const stage: Stage = { ...folders, baseUrl: REPLAY_MODEL };
     const replay: Replay = {
-      codec: makeWireCodec(placesOf(stage, scenario, executorId), redact),
+      codec: codecOf(placesOf(stage, scenario, executorId), redact),
       executorId,
       label: `${executorId} ${scenario.name}`,
       player: yield* Deferred.make<WirePlayer>(),

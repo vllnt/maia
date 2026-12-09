@@ -49,6 +49,7 @@ import {
   usageLimitSignal,
 } from "./messages.js";
 import {
+  type DenialReach,
   editPathChain,
   guardToolUse,
   type Realpath,
@@ -179,6 +180,8 @@ export type ClaudeGuardInput = {
    * its questions; without this, the guard denies both.
    */
   readonly approvals?: ClaudeApprovals;
+  /** Locates a call's path against the read denials by file identity. */
+  readonly denialReach?: DenialReach;
   readonly mcpServerTools?: readonly string[];
   readonly mcpTools?: readonly string[];
   readonly readDenials?: readonly string[];
