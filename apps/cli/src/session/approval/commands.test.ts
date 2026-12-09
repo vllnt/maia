@@ -5,7 +5,11 @@ import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Ref } from "effect";
 
 import { type CliIo, makeCli } from "../../index.js";
-import type { CliNodeConnector } from "../../local-node/index.js";
+import {
+  type CliNodeConnector,
+  makeCallClient,
+  makeCliNodeOperations,
+} from "../../local-node/index.js";
 import { testEnvironment } from "../../testing/cli.js";
 import {
   NO_REMOTE_NODES,
@@ -154,7 +158,19 @@ const fixture = (
       Ref.update(principals, (values) => [...values, options.principal]).pipe(
         Effect.as(scriptedConnection(transport)),
       );
-    const cli = makeCli(scriptedDependencies(connector, NO_REMOTE_NODES));
+    // A scripted `reference.resolve` answer sends name lookups through the recorded transport too.
+    const operations = makeCliNodeOperations({
+      connector,
+      discoveryOptions: {},
+    });
+    const cli = makeCli(
+      scriptedDependencies(connector, {
+        ...NO_REMOTE_NODES,
+        ...(results["reference.resolve"] === undefined
+          ? {}
+          : { call: makeCallClient(operations).call }),
+      }),
+    );
     return {
       principals,
       requests,
@@ -755,7 +771,18 @@ void test("session answer to a command request takes approve or deny, and a pers
 void test("session answer refuses a script before it resolves a Session name, so no Node is asked", () =>
   Effect.runPromise(
     Effect.gen(function* () {
-      const output = yield* fixture({ sessionShow: sessionShown("approval") });
+      const output = yield* fixture({
+        ["reference.resolve"]: {
+          id: "session_01",
+          kind: "session",
+          label: "my-session",
+          match: "name",
+          method: "reference.resolve",
+          outcome: "resolved",
+        },
+        sessionShow: sessionShown("approval"),
+        show: shown,
+      });
       const argv = ["--json", "session", "answer", "my-session", "approve"];
       assert.equal(yield* output.run([...argv, "--prompt", "approval_01"]), 77);
       assert.match(

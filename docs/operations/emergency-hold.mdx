@@ -33,10 +33,29 @@ Then place it. `--yes` previews and confirms in one command, through the same ch
 maia hold place --project project_01 --reason 'Credential leak' --yes
 ```
 
-Without a target or a reason, the command stops before it sends anything, with exit code 64.
+Without a target or a reason, the command places no hold and exits with code 64.
 
 The options take one Project and one account. To hold more targets at once, write the whole request as JSON and pipe it to `maia hold place --input-stdin --dry-run`.
 
 ## Release a hold
 
-`maia hold list --state active` shows each hold with its ID and revision. Release one with `maia hold release --input-stdin`, which reads the hold ID and its revision.
+Find the hold's ID and revision:
+
+```sh
+maia --json hold list --state active
+```
+
+Write the release request with a command ID of your choice, the hold's ID and the revision you read:
+
+```json
+{ "commandId": "release-1", "holdId": "<hold-id>", "expectedRevision": "1" }
+```
+
+Preview the release, then pipe the preview back to confirm it:
+
+```sh
+maia --json hold release --input-stdin --dry-run < release.json > preview.json
+maia hold release --confirm-stdin < preview.json
+```
+
+`maia hold release --input-stdin --yes < release.json` does both in one command. A hold that changed since you read it refuses the release: read its revision again.
