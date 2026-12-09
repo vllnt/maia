@@ -311,11 +311,10 @@ const layShip = (
   });
 };
 
-/** Opens the Session tab on a phone (the panel's sheet) or a wider screen (the dock), then its Branch section. */
+/** The Session tab's Branch section: a phone opens the panel's sheet; a wider screen shows the pinned tab on load. */
 const branchSection = async (page: Page) => {
-  await (test.info().project.name === "mobile"
-    ? page.getByRole("button", { name: "Show Session details" }).click()
-    : page.keyboard.press(CHORD));
+  if (test.info().project.name === "mobile")
+    await page.getByRole("button", { name: "Show Session details" }).click();
   await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
   return tabPanel(page).getByRole("region", { name: "Branch" });
 };

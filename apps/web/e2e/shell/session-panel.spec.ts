@@ -73,6 +73,12 @@ const viaRail = async (page: Page, id: string) => {
   await expect(page).toHaveURL(new RegExp(`/s/${id}$`, "u"));
 };
 
+/** Goes back to the Session before: the rail lists its first Sessions and the open one, so it may not show that one. */
+const backTo = async (page: Page, id: string) => {
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(`/s/${id}$`, "u"));
+};
+
 /** The right tab the dock stored for a Project's page. */
 const storedProjectTab = async (page: Page) => {
   const raw = await page.evaluate(() =>
@@ -127,7 +133,7 @@ test.describe("the Session panel", { tag: "@flow:session-panes" }, () => {
     await viaRail(page, other);
     await expectSelected(page, "Session");
     await addPane(page, "Files");
-    await viaRail(page, work);
+    await backTo(page, work);
     await expectSelected(page, "Changes");
     await page.reload();
     await expectSelected(page, "Changes");
@@ -135,7 +141,7 @@ test.describe("the Session panel", { tag: "@flow:session-panes" }, () => {
     await expect(rightPanel(page)).toHaveCount(0);
     await viaRail(page, other);
     await expectSelected(page, "Files");
-    await viaRail(page, work);
+    await backTo(page, work);
     await expect(rightPanel(page)).toHaveCount(0);
     expectQuiet(watched);
   });
