@@ -52,8 +52,6 @@ export type PreviewStore = {
   /** Stops the running turn of the conversation on `route`; absent where nothing can stop it. */
   readonly stop?: ShellSource["stop"];
   readonly togglePanel: () => void;
-  /** Opens or closes the focused Session's details in its dock or phone sheet. */
-  readonly toggleSession: () => void;
 };
 
 const StoreContext = createContext<PreviewStore | undefined>(undefined);

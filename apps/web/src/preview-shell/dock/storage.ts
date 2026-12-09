@@ -14,10 +14,10 @@ import {
 /** Where a browser keeps the Project dock layout. */
 export const DOCK_STORAGE_KEY = "maia.preview.dock";
 
-/** Where a browser keeps the Session dock layout, one for every Session, and each Session's own right tab. */
+/** Where a browser keeps each Session's dock layout. */
 export const SESSION_DOCK_STORAGE_KEY = "maia.preview.dock.session";
 
-/** The Sessions that keep their own right tab, at most; the one seen longest ago goes first. */
+/** The Sessions that keep their own layout, at most; the one seen longest ago goes first. */
 export const SESSION_TABS_KEPT = 50;
 
 /** The two calls of `Storage` the dock uses; `browser.ts` hands out the real one. */
@@ -116,49 +116,35 @@ const writeJson = (key: string, value: unknown, storage?: LayoutStorage) => {
   }
 };
 
-/** The right dock as the Session left it, tab and fold; a Session seen for the first time opens on its Session tab. */
-const withSessionTab = (layout: DockLayout, tab: unknown): DockLayout => {
-  const { panes } = layout.right;
-  if (panes.length === 0) return layout;
-  const raw = recordOf(tab);
-  const first = panes.includes("session") ? "session" : layout.right.active;
-  const active =
-    isPane(raw.active) && panes.includes(raw.active) ? raw.active : first;
-  const collapsed = raw.collapsed === true;
-  const right = {
-    ...layout.right,
-    collapsed,
-    ...(active === undefined ? {} : { active }),
-  };
-  return collapsed && layout.maximized === "right"
-    ? { bottom: layout.bottom, right }
-    : { ...layout, right };
+/** Upgrade the old shared layout using each known Session's tab and fold.
+ * The old maximize flag had no owner, so no Session inherits it.
+ */
+const sessionLayoutsOf = (
+  stored: unknown,
+): Readonly<Record<string, unknown>> => {
+  const raw = recordOf(stored);
+  if (raw.layouts !== undefined) return recordOf(raw.layouts);
+  const { bottom, right } = layoutFrom(raw.layout, "session");
+  return Object.fromEntries(
+    Object.entries(recordOf(raw.tabs)).map(([id, tab]) => {
+      const { active, collapsed } = recordOf(tab);
+      return [id, { bottom, right: { ...right, active, collapsed } }];
+    }),
+  );
 };
 
-/**
- * The stored layout of the page in view: the Project layout, or with a
- * Session the one Session layout with that Session's own right tab; the
- * scope's default when storage holds none or holds junk.
- */
+/** Reads the layout of the page in view. */
 export const readLayout = (
   storage?: LayoutStorage,
   sessionId?: string,
 ): DockLayout => {
   if (sessionId === undefined)
     return layoutFrom(readJson(DOCK_STORAGE_KEY, storage), "project");
-  const stored = recordOf(readJson(SESSION_DOCK_STORAGE_KEY, storage));
-  return withSessionTab(
-    layoutFrom(stored.layout, "session"),
-    recordOf(stored.tabs)[sessionId],
-  );
+  const layouts = sessionLayoutsOf(readJson(SESSION_DOCK_STORAGE_KEY, storage));
+  return layoutFrom(layouts[sessionId], "session");
 };
 
-/**
- * Stores the layout; with a Session, the Session layout and that Session's
- * right tab, its entry moved last and the oldest dropped past
- * `SESSION_TABS_KEPT`. It reads the stored tabs again right before writing,
- * so two windows each keep their own Session's entry.
- */
+/** Read the other Sessions again at write time and keep the most recent entries. */
 export const writeLayout = (
   layout: DockLayout,
   storage?: LayoutStorage,
@@ -168,14 +154,10 @@ export const writeLayout = (
     writeJson(DOCK_STORAGE_KEY, layout, storage);
     return;
   }
-  const stored = recordOf(readJson(SESSION_DOCK_STORAGE_KEY, storage)).tabs;
-  const others = Object.entries(recordOf(stored)).filter(
-    ([id]) => id !== sessionId,
+  const stored = sessionLayoutsOf(readJson(SESSION_DOCK_STORAGE_KEY, storage));
+  const others = Object.entries(stored).filter(([id]) => id !== sessionId);
+  const layouts = Object.fromEntries(
+    [...others, [sessionId, layout]].slice(-SESSION_TABS_KEPT),
   );
-  const { active, collapsed } = layout.right;
-  const own = active === undefined ? { collapsed } : { active, collapsed };
-  const tabs = Object.fromEntries(
-    [...others, [sessionId, own]].slice(-SESSION_TABS_KEPT),
-  );
-  writeJson(SESSION_DOCK_STORAGE_KEY, { layout, tabs }, storage);
+  writeJson(SESSION_DOCK_STORAGE_KEY, { layouts }, storage);
 };

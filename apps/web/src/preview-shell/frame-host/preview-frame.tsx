@@ -167,7 +167,8 @@ const FrameRail = (props: SidebarProps) => {
  */
 const FramePanel = (props: Parameters<typeof FrameDock>[0]) => {
   const status = useShellStatus();
-  if (status === "ready") return <FrameDock {...props} />;
+  const { ready } = useDock();
+  if (status === "ready" && ready) return <FrameDock {...props} />;
   return status === "signed-out" || status === "failed" ? null : (
     <PanelSkeleton />
   );
@@ -323,7 +324,6 @@ const useFrame = () => {
     panelOpen: toggles.panelOpen,
     route,
     togglePanel: toggles.togglePanel,
-    toggleSession: toggles.toggleSession,
   };
   const actions = useFrameActions({ launcher, overlay, store, toggles });
   const sidebarContext = sidebarContextOf(segments);

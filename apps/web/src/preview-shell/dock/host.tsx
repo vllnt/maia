@@ -6,8 +6,8 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 
@@ -82,13 +82,9 @@ export type DockApi = {
   readonly opened?: Opened;
   /** The browser's stored layout replaced the first frame's default; a URL that names a tab waits for it. */
   readonly ready: boolean;
-  /** Asks the next Project tab a URL names to open the panel (on a phone, its sheet): "All" and the panel commands do. */
-  readonly revealNext: () => void;
   readonly scope: DockScope;
   readonly setCollapsed: (dock: DockId, collapsed: boolean) => void;
   readonly setDrag: (drag?: DragState) => void;
-  /** Whether `revealNext` asked since the last call; the call clears the request. */
-  readonly takeReveal: () => boolean;
   /** The place `openAt` last asked a pane to show; absent until a surface asks. */
   readonly target?: PaneTarget;
   readonly toggle: (dock: DockId) => void;
@@ -111,38 +107,29 @@ type Held = {
   readonly sessionId?: string;
 };
 
-const heldOf = (loaded: boolean, sessionId?: string): Held => ({
-  layout: loaded
-    ? readLayout(browserStorage(), sessionId)
-    : defaultLayoutOf(sessionId === undefined ? "project" : "session"),
-  loaded,
-  ...(sessionId === undefined ? {} : { sessionId }),
-});
-
-/**
- * The layout of the page in view, read from the browser once mounted and
- * stored on every change. Moving to another Session or to a Project reads
- * that page's layout before the frame paints, so a Session never flashes a
- * Project's tabs.
- */
+/** Read the new scope on the next frame and persist its layout after it loads. */
 const useStoredLayout = (sessionId?: string) => {
-  const [held, setHeld] = useState(() => heldOf(false, sessionId));
-  if (held.sessionId !== sessionId) setHeld(heldOf(held.loaded, sessionId));
-  // Server HTML uses the default; the stored layout replaces it on the first frame after hydration.
-  useEffect(
+  const fallback = defaultLayoutOf(
+    sessionId === undefined ? "project" : "session",
+  );
+  const [held, setHeld] = useState<Held>({ layout: fallback, loaded: false });
+  useLayoutEffect(
     () =>
       afterPaint(() => {
-        setHeld((current) => heldOf(true, current.sessionId));
+        const layout = readLayout(browserStorage(), sessionId);
+        setHeld({ layout, loaded: true, sessionId });
       }),
-    [],
+    [sessionId],
   );
   useEffect(() => {
-    if (held.loaded) writeLayout(held.layout, browserStorage(), held.sessionId);
-  }, [held]);
+    if (held.loaded && held.sessionId === sessionId)
+      writeLayout(held.layout, browserStorage(), sessionId);
+  }, [held, sessionId]);
   const setLayout = useCallback((step: (current: DockLayout) => DockLayout) => {
     setHeld((current) => ({ ...current, layout: step(current.layout) }));
   }, []);
-  return { layout: held.layout, ready: held.loaded, setLayout };
+  const ready = held.loaded && held.sessionId === sessionId;
+  return { layout: ready ? held.layout : fallback, ready, setLayout };
 };
 
 /** Moves focus into the terminal on the frame after each request, once it shows. */
@@ -162,34 +149,12 @@ const useTerminalFocus = () => {
   }, []);
 };
 
-/** A one-time request that the next Project tab a URL names opens the panel. */
-const useRevealRequest = () => {
-  const asked = useRef(false);
-  const revealNext = useCallback(() => {
-    asked.current = true;
-  }, []);
-  const takeReveal = useCallback(() => {
-    const was = asked.current;
-    asked.current = false;
-    return was;
-  }, []);
-  return { revealNext, takeReveal };
-};
-
 type Bump<TValue> = (step: (last?: TValue) => TValue) => void;
 
 /** The state `DockHost` holds, which the dock's API carries unchanged. */
 type DockState = Pick<
   DockApi,
-  | "drag"
-  | "layout"
-  | "opened"
-  | "ready"
-  | "revealNext"
-  | "scope"
-  | "setDrag"
-  | "takeReveal"
-  | "target"
+  "drag" | "layout" | "opened" | "ready" | "scope" | "setDrag" | "target"
 >;
 
 /** The setters the dock's API calls. */
@@ -280,7 +245,13 @@ export const DockHost = ({
   const [target, setTarget] = useState<PaneTarget>();
   const [opened, setOpened] = useState<Opened>();
   const requestTerminalFocus = useTerminalFocus();
-  const { revealNext, takeReveal } = useRevealRequest();
+  const [previousSession, setPreviousSession] = useState(sessionId);
+  if (previousSession !== sessionId) {
+    setPreviousSession(sessionId);
+    setTarget(undefined);
+    setOpened(undefined);
+    setDrag(undefined);
+  }
 
   const api = useMemo(
     () =>
@@ -288,10 +259,8 @@ export const DockHost = ({
         {
           layout,
           ready,
-          revealNext,
           scope,
           setDrag,
-          takeReveal,
           ...(drag === undefined ? {} : { drag }),
           ...(opened === undefined ? {} : { opened }),
           ...(target === undefined ? {} : { target }),
@@ -304,10 +273,8 @@ export const DockHost = ({
       opened,
       ready,
       requestTerminalFocus,
-      revealNext,
       scope,
       setLayout,
-      takeReveal,
       target,
     ],
   );

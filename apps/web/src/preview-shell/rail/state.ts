@@ -56,7 +56,7 @@ export type RailTarget =
   | { readonly kind: "settings" }
   | { readonly kind: "workspace"; readonly workspaceId: string };
 
-/** Whether `target` is the page the centre shows: a Project's row on each of its pages, a Session's row on its own. */
+/** Whether `target` is the page the centre shows: a Project and its nested Sessions are separate destinations. */
 export const isActiveTarget = (
   active: RailTarget | undefined,
   target: RailTarget,
@@ -65,7 +65,7 @@ export const isActiveTarget = (
   if (active.kind === "project" && target.kind === "project")
     return (
       active.projectId === target.projectId &&
-      (target.sessionId === undefined || target.sessionId === active.sessionId)
+      target.sessionId === active.sessionId
     );
   if (active.kind === "agent" && target.kind === "agent")
     return active.agentId === target.agentId;

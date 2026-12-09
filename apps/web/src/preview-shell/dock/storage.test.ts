@@ -271,9 +271,9 @@ describe("readLayout and writeLayout", () => {
     ).toEqual(SESSION_DEFAULT);
   });
 
-  it("keeps one Session layout and each Session's own right tab and fold", () => {
+  it("keeps each Session's layout, including placement, maximize, tab and fold", () => {
     const storage = memoryStorage();
-    writeLayout(SESSION_STORED, storage, "a");
+    writeLayout({ ...SESSION_STORED, maximized: "right" }, storage, "a");
     const onB = {
       ...SESSION_STORED,
       right: { ...SESSION_STORED.right, active: "files" as const },
@@ -289,13 +289,26 @@ describe("readLayout and writeLayout", () => {
     expect(readLayout(storage, "c").right.collapsed).toBe(true);
     expect(readLayout(storage, "a").right.collapsed).toBe(false);
     // A Session seen first opens on its Session tab, its panel open.
-    expect(readLayout(storage, "new").right).toEqual({
-      ...SESSION_STORED.right,
-      active: "session",
-    });
+    expect(readLayout(storage, "new")).toEqual(SESSION_DEFAULT);
+    expect(readLayout(storage, "a").maximized).toBe("right");
     expect(readLayout(storage, "a").bottom).toEqual(SESSION_STORED.bottom);
     // The Project layout is another key.
     expect(readLayout(storage)).toEqual(PROJECT_DEFAULT);
+  });
+
+  it("upgrades the old tab map without assigning its shared maximize to anyone", () => {
+    const storage = memoryStorage({
+      [SESSION_DOCK_STORAGE_KEY]: JSON.stringify({
+        layout: { ...SESSION_STORED, maximized: "right" },
+        tabs: { a: { active: "files", collapsed: true } },
+      }),
+    });
+    expect(readLayout(storage, "fresh")).toEqual(SESSION_DEFAULT);
+    writeLayout(SESSION_DEFAULT, storage, "fresh");
+    expect(readLayout(storage, "a")).toEqual({
+      ...SESSION_STORED,
+      right: { ...SESSION_STORED.right, active: "files", collapsed: true },
+    });
   });
 
   it("keeps another window's Session entry written since this one read", () => {
@@ -330,10 +343,10 @@ describe("readLayout and writeLayout", () => {
     });
     // Seen again: it moves last and stays.
     writeLayout(onFiles, storage, "s1");
-    const stored: { readonly tabs: object } = JSON.parse(
+    const stored: { readonly layouts: object } = JSON.parse(
       storage.map.get(SESSION_DOCK_STORAGE_KEY) ?? "",
     );
-    expect(Object.keys(stored.tabs)).toHaveLength(SESSION_TABS_KEPT);
+    expect(Object.keys(stored.layouts)).toHaveLength(SESSION_TABS_KEPT);
     expect(readLayout(storage, "s0").right.active).toBe("session");
     expect(readLayout(storage, "s1").right.active).toBe("files");
     expect(readLayout(storage, "s2").right.active).toBe("session");

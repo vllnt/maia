@@ -130,13 +130,17 @@ test.describe("the Session panel", { tag: "@flow:session-panes" }, () => {
     await openIn(page, await sessionUrl());
     const other = await otherRailId(page, work);
     await addPane(page, "Changes");
+    await page.getByRole("button", { name: "Maximize panel" }).click();
+    await expect(composer(page)).toHaveCount(0);
     await viaRail(page, other);
+    await expect(composer(page)).toBeVisible();
     await expectSelected(page, "Session");
     await addPane(page, "Files");
     await backTo(page, work);
     await expectSelected(page, "Changes");
     await page.reload();
     await expectSelected(page, "Changes");
+    await page.getByRole("button", { name: "Restore panel size" }).click();
     await page.getByRole("button", { name: "Hide right panel" }).click();
     await expect(rightPanel(page)).toHaveCount(0);
     await viaRail(page, other);
@@ -144,6 +148,17 @@ test.describe("the Session panel", { tag: "@flow:session-panes" }, () => {
     await backTo(page, work);
     await expect(rightPanel(page)).toHaveCount(0);
     expectQuiet(watched);
+  });
+
+  test("Show Session details reopens Files on the phone", async ({ page }) => {
+    test.skip(!isMobile(page), "The details button belongs to the phone.");
+    await openIn(page, await sessionUrl());
+    await showPanel(page);
+    await addPane(page, "Files");
+    await page.keyboard.press("Escape");
+    await expect(rightPanel(page)).toBeHidden();
+    await page.getByRole("button", { name: "Show Session details" }).click();
+    await expectSelected(page, "Files");
   });
 
   test("the rail lists the Project's Sessions, marks the open one, and Mod+Shift+S folds the panel", async ({
@@ -155,6 +170,13 @@ test.describe("the Session panel", { tag: "@flow:session-panes" }, () => {
     const other = railSession(page, await otherRailId(page, await workId()));
     await expect(workRow).toHaveAttribute("aria-current", "page");
     await expect(other).not.toHaveAttribute("aria-current", "page");
+    await workRow.focus();
+    await workRow.press("ArrowLeft");
+    await expect(
+      workRow
+        .locator("xpath=ancestor::li[@data-rail-project]")
+        .locator("[data-rail-project-row]"),
+    ).toBeFocused();
     if (isMobile(page)) {
       const box = await workRow.boundingBox();
       expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
@@ -181,12 +203,74 @@ test.describe(
     tag: "@flow:session-panes",
   },
   () => {
+    test("All Sessions reopens Home at the same address", async ({ page }) => {
+      const url = await projectUrl("load", "?panel=home");
+      await openIn(page, url);
+      await expectSelected(page, "Home");
+      await rightPanel(page)
+        .getByRole("button", { name: "Hide right panel" })
+        .click();
+      await expect(rightPanel(page)).toBeHidden();
+      await openRail(page);
+      await sidebar(page)
+        .getByRole("treeitem", { name: /^All \d+ Sessions$/u })
+        .click();
+      await expectSelected(page, "Home");
+      await expect(page).toHaveURL(url);
+    });
+
+    test("a moved GitHub tab follows the address and either dock can change it", async ({
+      page,
+    }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem(
+          "maia.preview.dock",
+          JSON.stringify({
+            bottom: {
+              active: "settings",
+              collapsed: true,
+              panes: ["github", "settings"],
+            },
+            right: {
+              active: "home",
+              collapsed: false,
+              panes: ["home", "automation"],
+            },
+          }),
+        );
+      });
+      await openIn(page, await projectUrl("web", "?panel=github"));
+      await expectSelected(page, "GitHub");
+      await tab(page, "Settings").click();
+      await expect(page).toHaveURL(/\?panel=settings$/u);
+      if ((page.viewportSize()?.width ?? 0) < 1100) {
+        await page.getByRole("button", { name: "Hide bottom panel" }).click();
+        await expect(
+          page.getByRole("region", { name: "Bottom panel" }),
+        ).toBeHidden();
+        await expect(page).toHaveURL(/\?panel=settings$/u);
+        await showPanel(page);
+      }
+      await tab(page, "Home").click();
+      await expect(page).toHaveURL(await projectUrl("web"));
+    });
+
     (["settings", "automation", "github"] as const).forEach((view) => {
       test(`shows ${view} over a stored layout on Home and keeps the address`, async ({
         page,
       }) => {
         const watched = watchPage(page);
         await page.addInitScript(() => {
+          // Sample the tab visible before a paint, ignoring the loading skeleton.
+          const firstTab = () => {
+            const selected = document.querySelector(
+              '[data-dock-strip="right"] [aria-selected="true"]',
+            );
+            if (selected instanceof HTMLElement && selected.checkVisibility())
+              document.documentElement.dataset.firstPanelTab = selected.id;
+            else requestAnimationFrame(firstTab);
+          };
+          requestAnimationFrame(firstTab);
           localStorage.setItem(
             "maia.preview.dock",
             JSON.stringify({
@@ -207,9 +291,12 @@ test.describe(
           github: "GitHub",
           settings: "Settings",
         }[view];
-        // A cold load selects the tab without opening a phone's sheet.
-        await showPanel(page);
+        await expect(rightPanel(page)).toBeVisible();
         await expectSelected(page, label);
+        await expect(page.locator("html")).toHaveAttribute(
+          "data-first-panel-tab",
+          `dock-tab-${view}`,
+        );
         await expect(page).toHaveURL(new RegExp(`\\?panel=${view}$`, "u"));
         expectQuiet(watched);
       });

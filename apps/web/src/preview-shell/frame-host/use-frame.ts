@@ -3,6 +3,7 @@
 import {
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -185,7 +186,14 @@ const sessionToggleOf =
     const right = !dock.layout.bottom.panes.includes("session");
     const shown = right ? panelOpen : dock.isOpen("bottom");
     const active = dock.layout[right ? "right" : "bottom"].active;
-    if (shown && active === "session") {
+    if (
+      right &&
+      !shown &&
+      allowPanel &&
+      dock.layout.right.panes.includes("session")
+    ) {
+      flipPanel({ dock, mode, panelOpen, setOverlay: overlay.setOverlay });
+    } else if (shown && active === "session") {
       if (right)
         flipPanel({ dock, mode, panelOpen, setOverlay: overlay.setOverlay });
       else dock.setCollapsed("bottom", true);
@@ -286,11 +294,13 @@ export const usePanelReveal = ({
   const reveal = useEffectEvent(() => {
     const { layout, opened } = dock;
     if (mode === "desktop" || layout.maximized === "right") return;
-    if (opened !== undefined && layout.right.panes.includes(opened.pane))
+    if (opened === undefined) return;
+    if (layout.right.panes.includes(opened.pane))
       overlay.setOverlay("panel-drawer");
+    else if (overlay.overlay === "panel-drawer") overlay.setOverlay(undefined);
   });
   const seq = dock.opened?.seq;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (seq !== undefined) reveal();
   }, [seq]);
 };

@@ -13,7 +13,8 @@ import {
   ShowAllAgentsRow,
 } from "./agent-row";
 import { RailItem, type RailNav } from "./item";
-import { InitialAvatar, ProjectMarkView } from "./marks";
+import { handleParentKey } from "./keys";
+import { InitialAvatar, ProjectMarkView, SessionMark } from "./marks";
 import {
   activeProjectIdOf,
   agentRowTargetOf,
@@ -177,7 +178,7 @@ const ProjectRow = ({
         aria-expanded={expanded}
         aria-level={1}
         aria-owns={expanded ? owns : undefined}
-        aria-selected={active}
+        aria-selected={isActiveTarget(nav.active, targetOf(project.id))}
         className={cn(
           ROW_TALL,
           "pr-[calc(var(--shell-rail-row-pad-r)+var(--shell-rail-project-icon))]",
@@ -253,13 +254,19 @@ const ProjectSessions = ({
         <li data-rail-session={session.id} key={session.id} role="none">
           <RailItem
             aria-level={2}
+            aria-selected={isActiveTarget(here, {
+              ...targetOf(project.id),
+              sessionId: session.id,
+            })}
             className={ROW_NESTED}
             nav={nav}
+            onKeyDown={handleParentKey}
             role="treeitem"
             target={{ ...targetOf(project.id), sessionId: session.id }}
             title={session.title}
           >
             <span className={LABEL}>{session.title}</span>
+            <SessionMark session={session} />
           </RailItem>
         </li>
       ))}
@@ -273,7 +280,8 @@ const ProjectSessions = ({
                 ? { ...(onNavigate === undefined ? {} : { onNavigate }) }
                 : { hrefOf: (target) => `${hrefOf(target)}?panel=home` }
             }
-            onClick={onShowAll}
+            onCurrent={onShowAll}
+            onKeyDown={handleParentKey}
             role="treeitem"
             target={targetOf(project.id)}
           >

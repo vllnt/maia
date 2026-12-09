@@ -172,8 +172,6 @@ const useOpenPanel = (route: Route, push: (href: string) => void) => {
       dock.open(tab);
       return;
     }
-    // The Project's page shows the tab with its panel open (on a phone, the sheet).
-    if (dockProjectIdOf(data, route) !== undefined) dock.revealNext();
     push(href);
   };
 };

@@ -65,7 +65,7 @@ describe("isActiveTarget", () => {
     [{ kind: "goals" }, { kind: "agents" }, false],
     [pantry, pantry, true],
     [pantry, { kind: "project", projectId: "harbor" }, false],
-    [{ ...pantry, sessionId: "s1" }, pantry, true],
+    [{ ...pantry, sessionId: "s1" }, pantry, false],
     [{ ...pantry, sessionId: "s1" }, { ...pantry, sessionId: "s1" }, true],
     [{ ...pantry, sessionId: "s1" }, { ...pantry, sessionId: "s2" }, false],
     [pantry, { ...pantry, sessionId: "s1" }, false],

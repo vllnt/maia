@@ -1,6 +1,6 @@
 "use client";
 
-import { type KeyboardEvent, useRef } from "react";
+import { useRef } from "react";
 
 import {
   cn,
@@ -14,14 +14,13 @@ import { AsciiSpinner } from "../ascii";
 
 import { type AgentMenuAction, useRailActions } from "./actions";
 import { RailItem, type RailNav } from "./item";
-import { handleRailKey } from "./keys";
+import { handleParentKey, handleRailKey } from "./keys";
 import { InitialAvatar } from "./marks";
 import {
   agentFaceOf,
   agentRowTargetOf,
   isActiveTarget,
   type ProjectAgentRow,
-  treeKeyActionOf,
 } from "./state";
 import { LABEL, ROW_BASE, TEXT_DIM, TEXT_STRONG } from "./styles";
 
@@ -38,17 +37,6 @@ const TAG =
 const MENU_ITEM = "gap-x-2 text-[length:var(--shell-fs-row)]";
 
 export const DEFAULT_AGENT_DELETE_NOTE = "The default Agent can't be deleted";
-
-/** Left steps from an Agent back to its Project row. */
-const handleAgentKey = (event: KeyboardEvent<HTMLElement>) => {
-  if (treeKeyActionOf(event.key, { level: 2 }) !== "parent") return;
-  const parent = event.currentTarget
-    .closest("[data-rail-project]")
-    ?.querySelector<HTMLElement>("[data-rail-project-row]");
-  if (parent === null || parent === undefined) return;
-  event.preventDefault();
-  parent.focus();
-};
 
 /** The live state an Agent row ends with: the ASCII run while it works, the yellow dot when it needs you, nothing when idle. */
 export const AgentLiveMark = ({ state }: { readonly state: AgentState }) => {
@@ -263,7 +251,7 @@ export const AgentTreeRow = ({
               { ...nav, active: undefined }
             : nav
         }
-        onKeyDown={handleAgentKey}
+        onKeyDown={handleParentKey}
         role="treeitem"
         target={target}
         title={
@@ -320,7 +308,7 @@ export const ShowAllAgentsRow = ({
       data-rail-row=""
       onClick={onToggle}
       onKeyDown={(event) => {
-        handleAgentKey(event);
+        handleParentKey(event);
         if (!event.defaultPrevented) handleRailKey(event);
       }}
       role="treeitem"
@@ -355,7 +343,7 @@ export const AddAgentRow = ({ onOpen }: { readonly onOpen: () => void }) => (
       data-rail-row=""
       onClick={onOpen}
       onKeyDown={(event) => {
-        handleAgentKey(event);
+        handleParentKey(event);
         if (!event.defaultPrevented) handleRailKey(event);
       }}
       role="treeitem"

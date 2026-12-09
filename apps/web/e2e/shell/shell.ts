@@ -277,10 +277,13 @@ export const rightPanel = (page: Page) =>
 /**
  * Below 1100 px the right panel is a drawer: the page's button opens it. A
  * Session's page below 768 px shows its details button in that button's
- * place, which opens the same drawer on the Session tab.
+ * place. A link naming a tab may have already opened the drawer.
  */
 export const showPanel = async (page: Page) => {
-  if (isMobile(page) || isTablet(page))
+  if (
+    (isMobile(page) || isTablet(page)) &&
+    !(await rightPanel(page).isVisible())
+  )
     await page
       .getByRole("button", { name: "Show the panel" })
       .or(page.getByRole("button", { name: "Show Session details" }))

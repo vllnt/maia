@@ -35,6 +35,7 @@ export const RailItem = ({
   children,
   className,
   nav,
+  onCurrent,
   onKeyDown,
   target,
   title,
@@ -43,6 +44,7 @@ export const RailItem = ({
   readonly children: ReactNode;
   readonly className: string;
   readonly nav: RailNav;
+  readonly onCurrent?: () => void;
   readonly target: RailTarget;
   readonly title?: string;
 }) => {
@@ -70,7 +72,7 @@ export const RailItem = ({
       {children}
     </button>
   ) : (
-    <Link {...props} href={nav.hrefOf(target)}>
+    <Link {...props} href={nav.hrefOf(target)} onCurrent={onCurrent}>
       {children}
     </Link>
   );

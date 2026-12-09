@@ -166,6 +166,26 @@ describe("togglesOf", () => {
     expect(shownBelow.calls).toEqual([["setCollapsed", "bottom", true]]);
   });
 
+  it("reopens a phone Session sheet on its remembered Files tab", () => {
+    const phone = parts({
+      layout: {
+        ...DEFAULT_LAYOUT,
+        right: {
+          active: "files",
+          collapsed: true,
+          panes: ["session", "files"],
+        },
+      },
+      mode: "mobile",
+      rightOpen: false,
+    });
+    phone.toggles.toggleSession();
+    expect(phone.calls).toEqual([
+      ["setOverlay", "panel-drawer"],
+      ["setCollapsed", "right", false],
+    ]);
+  });
+
   it("keeps the Session tab shut on a page without the right panel", () => {
     const { calls, toggles } = parts({
       allowPanel: false,

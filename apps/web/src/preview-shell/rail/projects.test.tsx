@@ -70,6 +70,8 @@ describe("a Project's Sessions in the rail", () => {
     const sessions = Array.from({ length: 10 }, (_, index) => ({
       ...first,
       id: `s${String(index)}`,
+      status:
+        (["needs-you", "failed", "unread"] as const)[index % 3] ?? first.status,
       ...(index === 9 ? { archived: true as const } : {}),
     }));
     const html = renderToStaticMarkup(
@@ -88,11 +90,13 @@ describe("a Project's Sessions in the rail", () => {
       ([, id]) => id,
     );
     expect(shown).toEqual(["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s8"]);
-    // The open Session's row alone is current, beside its Project's.
-    expect(html.match(/aria-current="page"/gu)?.length).toBe(2);
+    expect(html.match(/aria-current="page"/gu)?.length).toBe(1);
     expect(html).toMatch(/aria-current="page"[^>]*href="\/p\/crowd\/s\/s8"/u);
     expect(html).toContain(`title="${first.title}"`);
     expect(html).toContain('href="/p/crowd?panel=home"');
     expect(html).toContain("All 9 Sessions");
+    ["Needs you", "Failed", "Unread"].forEach((label) => {
+      expect(html).toContain(`aria-label="${label}"`);
+    });
   });
 });

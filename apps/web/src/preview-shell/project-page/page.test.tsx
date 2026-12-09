@@ -393,7 +393,6 @@ describe("an open page's author", () => {
           panelOpen: true,
           send: vi.fn(),
           togglePanel: vi.fn(),
-          toggleSession: vi.fn(),
         }}
       >
         <PageReaderProvider reader={readerOf(read)}>

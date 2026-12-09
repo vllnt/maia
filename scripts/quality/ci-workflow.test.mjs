@@ -1640,6 +1640,9 @@ void test("the browser flows run in three Playwright shards and the primitives b
 void test("each web E2E instance runs only its part and names its artifacts", () => {
   const job = workflowJob("web-e2e");
   const flows = workflowStep(job, "Run the Session and Machines browser flows");
+  assert.ok(
+    String(flows.run).split(/\s+/u).includes("e2e/shell/session-panel.spec.ts"),
+  );
   assert.equal(flows.if, "${{ matrix.part != 'primitives' }}");
   assert.match(String(flows.run), / --shard=\$\{\{ matrix\.shard \}\}$/u);
   assert.equal(

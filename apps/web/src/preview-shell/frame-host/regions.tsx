@@ -102,7 +102,9 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             onNewSession: () => {
               store.openLauncher("pick-project");
             },
-            onShowAll: dock.revealNext,
+            onShowAll: () => {
+              dock.open("home");
+            },
             storage: RAIL_STORAGE,
           }}
         >

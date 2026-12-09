@@ -81,26 +81,26 @@ const ProjectsHome = ({
 
 /** Shows the right panel while it stays closed. */
 const ShowPanel = ({
-  onSession,
   onShow,
+  session,
 }: {
-  readonly onSession?: () => void;
   readonly onShow: () => void;
+  readonly session: boolean;
 }) => (
   <>
-    {onSession === undefined ? null : (
+    {session ? (
       <button
         aria-label="Show Session details"
         className={`${ICON_LINK} min-h-11 min-w-11 md:hidden`}
-        onClick={onSession}
+        onClick={onShow}
         type="button"
       >
         <Info aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
       </button>
-    )}
+    ) : null}
     <button
       aria-label="Show the panel"
-      className={`${ICON_LINK}${onSession === undefined ? "" : " max-md:hidden"}`}
+      className={`${ICON_LINK}${session ? " max-md:hidden" : ""}`}
       onClick={onShow}
       title="Panel ]"
       type="button"
@@ -379,8 +379,7 @@ const headerEndOf = (
   {
     panelOpen,
     togglePanel: onShow,
-    toggleSession: onSession,
-  }: Pick<PreviewStore, "panelOpen" | "togglePanel" | "toggleSession">,
+  }: Pick<PreviewStore, "panelOpen" | "togglePanel">,
 ) => (
   <>
     {chat.show.kind === "session" ? (
@@ -393,10 +392,7 @@ const headerEndOf = (
       </>
     ) : null}
     {panelOpen ? null : (
-      <ShowPanel
-        {...(chat.show.kind === "session" ? { onSession } : {})}
-        onShow={onShow}
-      />
+      <ShowPanel onShow={onShow} session={chat.show.kind === "session"} />
     )}
   </>
 );
@@ -404,8 +400,7 @@ const headerEndOf = (
 /** The route's conversation, with its header controls and links to other Sessions. */
 const ChatBody = ({ route }: { readonly route: Route }) => {
   const navigate = useNavigate();
-  const { data, drafts, panelOpen, togglePanel, toggleSession } =
-    usePreviewStore();
+  const { data, drafts, panelOpen, togglePanel } = usePreviewStore();
   const nodeActions = useNodeActions(route);
   const chat = centreChatOf(data, route);
   const sessionTools = useSessionTools(
@@ -448,7 +443,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         chips={chips}
         data={conversationDataOf(data)}
         drafts={drafts}
-        headerEnd={headerEndOf(chat, { panelOpen, togglePanel, toggleSession })}
+        headerEnd={headerEndOf(chat, { panelOpen, togglePanel })}
         headerStart={
           chat.back === undefined ? undefined : <BackLink back={chat.back} />
         }
