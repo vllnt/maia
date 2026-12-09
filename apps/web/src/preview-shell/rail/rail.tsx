@@ -41,7 +41,7 @@ export type RailProps = RailNav & {
  * rail bottom). Usage lives in the top bar's ring alone.
  */
 const RailFoot = ({ nav }: { readonly nav: RailNav }) => (
-  <div className="flex flex-col gap-y-[var(--shell-rail-foot-gap)] pb-[var(--shell-rail-foot-gap)] pt-2">
+  <div className="flex shrink-0 flex-col gap-y-[var(--shell-rail-foot-gap)] pb-[var(--shell-rail-foot-gap)] pt-2">
     <RailItem className={ROW_TALL} nav={nav} target={{ kind: "settings" }}>
       <span className={cn(ICON_SLOT, "justify-start", TEXT_RAIL)}>
         <Settings aria-hidden="true" className={ICON} strokeWidth={1.5} />
@@ -81,7 +81,7 @@ export const Rail = ({
       aria-label="Workspace"
       className="flex h-full min-h-0 flex-col bg-[oklch(var(--shell-rail-bg))] px-[var(--shell-rail-pad-x)] font-[family-name:var(--shell-font-sans)]"
     >
-      <div className="pt-1.5">
+      <div className="shrink-0 pt-1.5">
         {onSearch === undefined ? null : (
           <RailSearch isMac={isMac} onSearch={onSearch} />
         )}

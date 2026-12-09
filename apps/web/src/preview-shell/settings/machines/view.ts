@@ -34,6 +34,7 @@ const RANK: Readonly<Record<MachineState, number>> = {
   ["remove-failed"]: 2,
   removed: 4,
   removing: 3,
+  unknown: 0,
 };
 
 /** This machine first, then the ready ones, the busy or failed, the removed last, each by name. */
@@ -56,6 +57,7 @@ const STATE_VIEW: Readonly<
   ["remove-failed"]: { label: "Removal failed", tone: "broken" },
   removed: { label: "Removed", tone: "off" },
   removing: { label: "Removing…", tone: "busy" },
+  unknown: { label: "No reading", tone: "off" },
 };
 
 export const stateView = ({

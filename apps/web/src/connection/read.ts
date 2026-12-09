@@ -29,17 +29,23 @@ export const FAULT_MESSAGES: Readonly<Record<Fault, string>> = {
   unavailable: "This Node does not offer this read yet.",
 };
 
-/** The codes that say no Node answered: a bridge with no reply, a native confirmation already open. */
-const NO_ANSWER = new Set([NO_REPLY_CODE, "confirmation_unavailable"]);
+/** The codes that say no Node answered: a bridge with no reply, a native confirmation already open, a deadline, or a gateway page that is no envelope. */
+const NO_ANSWER = new Set([
+  NO_REPLY_CODE,
+  "confirmation_unavailable",
+  "invalid_response",
+  "outcome_unknown",
+]);
 
 /**
  * The page's word for the failure of a read, from the SDK's classified
  * error. A machine or an account with no room is `full`. Any other
  * `saturated` refusal is `busy`: the Node's request slots, a refusal of no
  * kind, or a request the SDK or the shell held back at its limit (D-398).
- * A native confirmation already open is not one: the SDK names it
- * `confirmation_unavailable`, and counts as no answer, as no reply does;
- * any other error is the Node's own answer: `failed`, never `offline`.
+ * A native confirmation already open (`confirmation_unavailable`), a timed-out
+ * read (`outcome_unknown`), and a non-envelope gateway reply (`invalid_response`)
+ * count as no answer, as no reply does; any structured error envelope the Node
+ * answered is `failed`, never `offline`.
  */
 export const faultOf = (error: unknown): Fault => {
   const classified = classifyClientError(error, { mutation: false });
@@ -47,7 +53,10 @@ export const faultOf = (error: unknown): Fault => {
   if (classified.code === "saturated") return "busy";
   const { code = "", kind } = classified;
   if (kind === "denied" || kind === "unavailable") return kind;
-  return kind === "offline" || kind === "cancelled" || NO_ANSWER.has(code)
+  return kind === "offline" ||
+    kind === "cancelled" ||
+    kind === "outcome_unknown" ||
+    NO_ANSWER.has(code)
     ? "offline"
     : "failed";
 };

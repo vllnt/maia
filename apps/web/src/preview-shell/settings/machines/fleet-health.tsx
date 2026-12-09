@@ -7,8 +7,9 @@ import { cn } from "@vllnt/ui";
 
 import { DEFAULT_WORKSPACE_ID } from "../..";
 import { pathOf, useFrameData } from "../../frame";
-import { useNavigate } from "../../navigation";
+import { ShellLink } from "../../navigation";
 import { useNodeSwitch } from "../../node-switch";
+import { handleRailKey } from "../../rail";
 
 import type { Health, HostPressure } from "./model";
 
@@ -131,7 +132,7 @@ const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
 const ROW = `flex w-full min-w-0 flex-col items-start rounded-[var(--shell-rail-row-radius)] py-1 pl-4 pr-1 text-left ${META} text-[oklch(var(--shell-rail-text))] outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] [@media(pointer:coarse)]:min-h-11`;
 
-/** One Session behind a host's pressure: the Node switch selects its Node first; on a lone Node it opens in this Workspace. */
+/** One Session behind a host's pressure: the Node switch selects its Node first; on a lone Node it links in this Workspace. */
 const ContributorRow = ({
   contributor,
   hostId,
@@ -140,25 +141,36 @@ const ContributorRow = ({
   readonly hostId: string;
 }) => {
   const nodes = useNodeSwitch();
-  const navigate = useNavigate();
   const workspaceId = useFrameData()?.workspaceId ?? DEFAULT_WORKSPACE_ID;
   const { projectId, sessionId, title } = contributor;
-  return (
-    <button
-      className={ROW}
-      onClick={() => {
-        if (nodes === undefined)
-          navigate(
-            pathOf({ kind: "session", projectId, sessionId, workspaceId }),
-          );
-        else nodes.onSelect(hostId, { sessionId });
-      }}
-      type="button"
-    >
+  const body = (
+    <>
       <span className="w-full truncate">{title ?? sessionId}</span>
       <span className="tabular-nums text-[oklch(var(--shell-rail-text-dim))]">
         {usageText(contributor)}
       </span>
+    </>
+  );
+  return nodes === undefined ? (
+    <ShellLink
+      className={ROW}
+      data-rail-row=""
+      href={pathOf({ kind: "session", projectId, sessionId, workspaceId })}
+      onKeyDown={handleRailKey}
+    >
+      {body}
+    </ShellLink>
+  ) : (
+    <button
+      className={ROW}
+      data-rail-row=""
+      onClick={() => {
+        nodes.onSelect(hostId, { sessionId });
+      }}
+      onKeyDown={handleRailKey}
+      type="button"
+    >
+      {body}
     </button>
   );
 };
@@ -179,7 +191,10 @@ export const MachineHealthCard = () => {
   return (
     <section
       aria-label="Machine health"
-      className={cn("mb-1 rounded-lg border px-1 py-1.5", TONE_BORDER[worst])}
+      className={cn(
+        "mb-1 max-h-[min(16rem,40dvh)] shrink-0 overflow-y-auto rounded-lg border px-1 py-1.5",
+        TONE_BORDER[worst],
+      )}
       data-tone={worst}
     >
       <ul className="flex flex-col gap-1">

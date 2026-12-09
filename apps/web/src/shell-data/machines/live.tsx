@@ -53,7 +53,10 @@ import { updateReceipt, updateReview } from "./reviews";
 import { arrivedOf, machinesOf, pickerLoadOf, readyNamesOf } from "./view";
 
 const valueOf = <TValue,>(state: Loaded<TValue, Fault>): TValue | undefined =>
-  state.status === "ready" ? state.value : undefined;
+  state.status === "ready" &&
+  (state.refreshFault === undefined || state.refreshFault === "busy")
+    ? state.value
+    : undefined;
 
 /** This machine's live host readings: one source, read every 5 seconds while on screen. */
 const useHost = (): HostReading | undefined =>

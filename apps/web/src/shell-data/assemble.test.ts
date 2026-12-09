@@ -103,8 +103,12 @@ describe("shellDataOf", () => {
       shellDataOf({ ...live, containers: [] }, DEFAULT_WORKSPACE_ID).workspaces,
     ).toEqual([{ id: DEFAULT_WORKSPACE_ID, name: "Workspace" }]);
     expect(data.assistant).toBeUndefined();
-    expect(data.agents).toEqual([]);
-    expect(data.routines).toEqual([]);
+    expect(data.agents).toBeUndefined();
+    expect(data.routines).toBeUndefined();
+    expect(data.projects[0]?.agents).toBeUndefined();
+    expect(
+      shellDataOf({ ...live, agents: [], routines: [] }, DEFAULT_WORKSPACE_ID),
+    ).toMatchObject({ agents: [], routines: [] });
     expect(data.usage).toEqual([]);
     expect(data.pickerOptions).toBeUndefined();
     expect(data.panelTools).toBeUndefined();

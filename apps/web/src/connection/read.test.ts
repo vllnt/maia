@@ -2,7 +2,7 @@ import { MaiaClientError } from "@maiaos/sdk";
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { fakePage, refused, type Sent } from "../testing/fake-page";
+import { failedWith, fakePage, refused, type Sent } from "../testing/fake-page";
 
 import { Connection, makeConnection } from "./connection";
 import { FAULT_MESSAGES, faultOf, readNode } from "./read";
@@ -20,13 +20,33 @@ const faultOfRead = (answer: (sent: Sent) => Response) => {
 };
 
 describe("a read of the Node", () => {
-  it("names an error the Node answered as failed, never offline", async () => {
-    expect(await faultOfRead(() => Response.json({}, { status: 500 }))).toBe(
-      "failed",
-    );
+  it("names a structured error the Node answered as failed, never offline", async () => {
+    expect(
+      await faultOfRead((sent) =>
+        failedWith(
+          sent,
+          { code: "configuration_invalid", message: "Broken." },
+          500,
+        ),
+      ),
+    ).toBe("failed");
+  });
+
+  it("names a gateway page or a timed-out read as offline", async () => {
+    expect(
+      await faultOfRead(
+        () => new Response("<html>Bad gateway</html>", { status: 502 }),
+      ),
+    ).toBe("offline");
     expect(await faultOfRead(() => new Response("", { status: 503 }))).toBe(
-      "failed",
+      "offline",
     );
+    expect(faultOf(new MaiaClientError("outcome_unknown", "Timed out."))).toBe(
+      "offline",
+    );
+    expect(
+      faultOf(new MaiaClientError("invalid_response", "Not an envelope.")),
+    ).toBe("offline");
   });
 
   it("names a refusal as denied", async () => {
