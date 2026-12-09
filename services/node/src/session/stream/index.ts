@@ -19,6 +19,7 @@ export {
 export type { SessionItemSink, SessionStreamPosition } from "./state.js";
 export {
   sanitizeStreamText,
+  splitOpenSequence,
   utf8ByteLength,
   utf8Prefix,
   utf8Suffix,

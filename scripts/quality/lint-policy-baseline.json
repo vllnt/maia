@@ -11,7 +11,6 @@
     "apps/cli/src/project-workspace/metadata-client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/session/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/src/session/turn/client.ts: inline ESLint configuration comments are forbidden",
-    "apps/cli/src/terminal/client.ts: inline ESLint configuration comments are forbidden",
     "apps/cli/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "apps/web/tsconfig.json: turns off exactOptionalPropertyTypes, which the shared TypeScript preset turns on",
     "eslint.config.mjs: local rule overrides are forbidden",

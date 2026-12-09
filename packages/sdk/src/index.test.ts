@@ -99,6 +99,7 @@ const desktopTerminalClientMethods = [
   "showTerminal",
   "showTerminalControllerRequest",
   "signalTerminal",
+  "waitTerminal",
   "writeTerminalInput",
 ] as const satisfies readonly (keyof LocalNodeClient)[];
 
@@ -1017,6 +1018,27 @@ void test("delivers a terminal read gap and rejects a malformed one", async () =
       ...page,
       gap: { ...gap, reason: "backpressure" },
     }).readTerminal(parameters, { messageId: "request_terminal_read_bad" }),
+    isClientError("invalid_response"),
+  );
+  const waited = {
+    cursor: "5",
+    excerpt: "READY\n",
+    method: "terminal.wait",
+    reason: "pattern",
+    terminalId: "terminal_01",
+  } as const;
+  assert.deepEqual(
+    await clientReturning(waited).waitTerminal(
+      { pattern: "READY", terminalId: "terminal_01", until: "pattern" },
+      { messageId: "request_terminal_wait" },
+    ),
+    waited,
+  );
+  await assert.rejects(
+    clientReturning({ ...waited, excerpt: "x".repeat(4097) }).waitTerminal(
+      { terminalId: "terminal_01", until: "exit" },
+      { messageId: "request_terminal_wait_bad" },
+    ),
     isClientError("invalid_response"),
   );
 });

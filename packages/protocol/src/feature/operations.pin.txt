@@ -369,6 +369,7 @@ terminal.session.resize
 terminal.session.restart
 terminal.session.signal
 terminal.show
+terminal.wait
 trigger.cancel
 trigger.create
 trigger.list

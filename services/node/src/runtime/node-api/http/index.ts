@@ -1,6 +1,9 @@
 export {
+  makeNodeApiSlots,
+  racePeerDisconnect,
   takePendingPermit,
   withAdmission,
+  withNonControlAdmission,
   withStreamAdmission,
 } from "./admission.js";
 export { readNodeApiHttpBody } from "./body.js";

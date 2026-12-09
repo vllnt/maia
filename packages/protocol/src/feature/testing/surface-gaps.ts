@@ -322,6 +322,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["terminal.session.resize", "pending"],
   ["terminal.session.signal", "pending"],
   ["terminal.show", "pending"],
+  ["terminal.wait", "pending"],
   ["turn.attachment.policy", "pending"],
   ["turn.attachment.read", "pending"],
   ["turn.interrupt", "pending"],

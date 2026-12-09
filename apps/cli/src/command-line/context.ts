@@ -512,6 +512,7 @@ export type CliDependencies = Partial<
     input: StartSessionInput,
   ) => CliNodeEffect<SessionStopResult>;
   readonly waitSession?: SessionClient["waitSession"];
+  readonly waitTerminal?: TerminalClient["waitTerminal"];
   readonly waitTurns?: (input: WaitTurnsInput) => CliNodeEffect<TurnWaitResult>;
   readonly writeTerminalInput: (
     input: Parameters<TerminalClient["writeTerminalInput"]>[0],

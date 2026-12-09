@@ -5,6 +5,7 @@ export {
   runTerminalList,
   runTerminalRead,
   runTerminalShow,
+  runTerminalWait,
 } from "./commands.js";
 export {
   runControllerAcquire,

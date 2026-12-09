@@ -10,10 +10,11 @@ import {
   type LocalNodeStatusResult,
   type LocalNodeSuccessResult,
   MAIA_PROTOCOL_VERSION,
+  MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
   type ProtocolIncompatibility,
 } from "@maiaos/protocol";
-import { Effect, Option } from "effect";
+import { Effect, Option, Semaphore } from "effect";
 
 import {
   makeTurnAdmission,
@@ -96,6 +97,7 @@ type OrdinaryRequestAdmission = {
     LocalNodeRequestPayload,
     { readonly method: "node.shutdown" | "node.status" }
   >;
+  readonly terminalWaits: Semaphore.Semaphore;
 };
 
 type AuthenticatedRequestContext = {
@@ -103,6 +105,7 @@ type AuthenticatedRequestContext = {
   readonly channel: LocalNodeRequestChannel;
   readonly input: NodeRequestExecutorInput;
   readonly request: LocalNodeRequestEnvelope;
+  readonly terminalWaits: Semaphore.Semaphore;
 };
 
 const responseMetadata = (
@@ -329,18 +332,27 @@ const admitInTurn = (context: OrdinaryRequestAdmission) =>
     ),
   );
 
-const admitOrdinaryRequest = (context: OrdinaryRequestAdmission) =>
-  holdsItsRequest(context)
-    ? context.admission.slots
-        .withPermitsIfAvailable(1)(executeControlRequest(context))
-        .pipe(
-          Effect.map((admitted) =>
-            Option.isSome(admitted)
-              ? admitted.value
-              : saturatedRequest(context.correlationId),
-          ),
-        )
+const admitWithoutQueue = (
+  semaphore: Semaphore.Semaphore,
+  context: OrdinaryRequestAdmission,
+) =>
+  semaphore
+    .withPermitsIfAvailable(1)(executeControlRequest(context))
+    .pipe(
+      Effect.map((admitted) =>
+        Option.isSome(admitted)
+          ? admitted.value
+          : saturatedRequest(context.correlationId),
+      ),
+    );
+
+const admitOrdinaryRequest = (context: OrdinaryRequestAdmission) => {
+  if (context.request.method === "terminal.wait")
+    return admitWithoutQueue(context.terminalWaits, context);
+  return holdsItsRequest(context)
+    ? admitWithoutQueue(context.admission.slots, context)
     : admitInTurn(context);
+};
 
 const invocationAttachmentMethods = new Set<LocalNodeRequestPayload["method"]>([
   "context.show",
@@ -379,7 +391,7 @@ const executeAuthenticatedRequest = (
   context: AuthenticatedRequestContext,
   invocationCredential?: Uint8Array,
 ): Effect.Effect<LocalNodeRequestOutcome, NodeRuntimeError> => {
-  const { admission, channel, input, request } = context;
+  const { admission, channel, input, request, terminalWaits } = context;
   const { messageId: correlationId, payload } = request;
   if (!acceptsInvocationCredential(invocationCredential, payload.method))
     return Effect.succeed(authenticationFailure(correlationId));
@@ -398,6 +410,7 @@ const executeAuthenticatedRequest = (
     input,
     ...(invocationCredential === undefined ? {} : { invocationCredential }),
     request: payload,
+    terminalWaits,
   });
 };
 
@@ -424,6 +437,9 @@ export const makeLocalNodeRequestExecutor = (
   input: NodeRequestExecutorInput,
 ): CompatibleNodeRequestExecutor => {
   const admission = makeTurnAdmission(ORDINARY_TURNS);
+  const terminalWaits = Semaphore.makeUnsafe(
+    MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
+  );
   return (
     ...[
       request,
@@ -437,6 +453,7 @@ export const makeLocalNodeRequestExecutor = (
       channel: channel ?? localNodeRequestChannel(request.payload),
       input,
       request,
+      terminalWaits,
     };
     if (!localNodeCredentialsMatch(input.localCredential, token))
       return Effect.succeed(authenticationFailure(request.messageId));

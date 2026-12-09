@@ -79,6 +79,7 @@ export const SURFACE_EXEMPT: Partial<
   ["terminal.observer.resync"]: TERMINAL_REFUSED,
   ["terminal.session.delete"]: TERMINAL_REFUSED,
   ["terminal.session.restart"]: TERMINAL_REFUSED,
+  ["terminal.wait"]: WAIT,
   ["turn.wait"]: WAIT,
   ["voice.managed-turn.confirm"]: VOICE,
   ["voice.managed-turn.preview"]: VOICE,

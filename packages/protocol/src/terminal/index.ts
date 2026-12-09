@@ -26,6 +26,10 @@ export {
   terminalShowParametersSchema,
   type TerminalShowResult,
   terminalShowResultSchema,
+  type TerminalWaitParameters,
+  terminalWaitParametersSchema,
+  type TerminalWaitResult,
+  terminalWaitResultSchema,
 } from "./contract.js";
 export { TERMINAL_FEATURE } from "./feature.js";
 export {
@@ -180,10 +184,14 @@ export {
   LIVE_TERMINAL_SCHEMA_VERSION,
 } from "./live-version.js";
 export {
+  compileTerminalWaitRegex,
   MAX_TERMINAL_CHUNK_BYTES,
   MAX_TERMINAL_CHUNK_PAGE_SIZE,
   MAX_TERMINAL_EVENT_PAGE_SIZE,
   MAX_TERMINAL_PAGE_SIZE,
+  MAX_TERMINAL_WAIT_EXCERPT_BYTES,
+  MAX_TERMINAL_WAIT_PATTERN_LENGTH,
+  MIN_TERMINAL_WAIT_QUIET_MS,
 } from "./policy.js";
 export {
   TERMINAL_CHUNK_SCHEMA_VERSION,
