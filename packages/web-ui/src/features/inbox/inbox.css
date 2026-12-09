@@ -205,6 +205,20 @@
   font-family: var(--font-mono);
 }
 
+/* A wide table scrolls inside the text, never the page. */
+.inbox-markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.inbox-markdown :is(th, td) {
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+}
+
 .inbox-markdown pre {
   padding: var(--space-2) var(--space-3);
   overflow-x: auto;

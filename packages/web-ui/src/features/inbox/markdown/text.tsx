@@ -87,6 +87,28 @@ const Block = ({ block }: { readonly block: MarkdownBlock }) => {
       );
     case "rule":
       return <hr />;
+    case "table":
+      return (
+        <table>
+          <tbody>
+            {[block.header, ...block.rows].map((row, at) => (
+              <tr key={at}>
+                {row.map((cell, index) =>
+                  at === 0 ? (
+                    <th key={index} scope="col">
+                      <Inline text={cell} />
+                    </th>
+                  ) : (
+                    <td key={index}>
+                      <Inline text={cell} />
+                    </td>
+                  ),
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      );
   }
 };
 
