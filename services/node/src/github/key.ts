@@ -6,6 +6,10 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import {
+  githubKeyRef,
+  type SecretStoreService,
+} from "../secret-store/index.js";
 
 import { JWT_LIFETIME_SECONDS, MINIMUM_KEY_BITS } from "./policy.js";
 
@@ -54,6 +58,18 @@ export const loadAppKey = (
         type: "pkcs8",
       }),
   });
+
+/** An App installation a link names, with its key read back from custody. */
+export const loadInstallation = <
+  TApp extends { readonly connectionId: string },
+>(
+  secrets: SecretStoreService,
+  app: TApp,
+): Effect.Effect<TApp & { readonly key: KeyObject }, NodeRuntimeError> =>
+  secrets.get(githubKeyRef(app.connectionId)).pipe(
+    Effect.flatMap(loadAppKey),
+    Effect.map((key) => ({ ...app, key })),
+  );
 
 const encodePart = (value: unknown): string =>
   Buffer.from(JSON.stringify(value)).toString("base64url");

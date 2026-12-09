@@ -566,6 +566,9 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * Session's two lists to the measured 10,645 B and 17,199 B, and the
  * lists-once budgets to
  * 47,450 B and 71,349 B (+43 B each, the filter's schema alone).
+ * CI-CHECKS's `pr_checks_log_read` and `pr_checks_rerun_preview` in the
+ * `pulls` group take the lists-once budgets to the measured 48,697 B and
+ * 72,596 B (+1,247 B each); no starting list grows.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -603,13 +606,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    47_450,
+    48_697,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    71_349,
+    72_596,
   ],
 ];
 

@@ -2,7 +2,7 @@ import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { type PrStatusResult, prStatusResultSchema } from "@maiaos/protocol";
-import { Effect, FileSystem, Redacted } from "effect";
+import { Effect, FileSystem, Redacted, Semaphore } from "effect";
 
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
 import {
@@ -13,16 +13,56 @@ import {
   githubKeyRef,
   type SecretStoreService,
 } from "../secret-store/index.js";
+import type { PreviewProofs } from "../session/preview-proof/index.js";
 
-import type { GithubRequest, GithubResult } from "./contract.js";
+import {
+  type CheckLogReads,
+  type CodeHostChecks,
+  confirmRerun,
+  makeCheckLogReads,
+  type PrChecksServices,
+  type PrChecksStore,
+  previewRerun,
+  readCheckLogs,
+} from "./checks/index.js";
+import { type GithubAppClient, makeGithubClient } from "./client.js";
+import {
+  type GithubChecksRequest,
+  type GithubRequest,
+  type GithubResult,
+  isGithubChecksRequest,
+} from "./contract.js";
 import type { GithubDatabaseOperations } from "./database-operations.js";
-import { encodeAppKey } from "./key.js";
+import { encodeAppKey, loadInstallation } from "./key.js";
+import type { WatchedLink } from "./records.js";
+
+/** What reads linked pull requests' checks for the Node's life: an App client with its token cache, the log read counts and the one rerun lock. */
+export type PrChecksResource = {
+  readonly appClient: GithubAppClient;
+  readonly logReads: CheckLogReads;
+  readonly rerunLock: Semaphore.Semaphore;
+};
+
+/** One per Node, over the HTTP client the caller provides. */
+export const makePrChecksResource = Effect.all({
+  appClient: makeGithubClient(),
+  logReads: makeCheckLogReads,
+  rerunLock: Semaphore.make(1),
+});
 
 type PrStatus = PrStatusResult["statuses"][number];
 
 export type GithubRequestServices = {
   /** Node-private parent of every Connection's root; a GitHub key sits in its own root there. */
   readonly accountsDirectory: string;
+  /**
+   * What reads a linked pull request's checks for the life of the Node: an
+   * App client with its own token cache, and each link's recent log reads.
+   * Absent where the Node composes none.
+   */
+  readonly checks?: PrChecksResource & {
+    readonly previewProofs: PreviewProofs;
+  };
   /**
    * The Workspace code host read (`CodeHostListing.pullRequest`), which
    * `pr.status` reads a host link's summary through, behind its cache.
@@ -39,13 +79,16 @@ export type GithubRequestServices = {
   };
   readonly database: Pick<
     GithubDatabaseOperations,
-    "executeGithubRequest" | "replayGithubRequest"
+    "executeGithubRequest" | "replayGithubRequest" | keyof PrChecksStore
   >;
   /**
    * Whether the host's `gh` reader may read: it fails naming what is
-   * missing. Absent where the Node composes no reader.
+   * missing; and its checks. Absent where the Node composes no reader.
    */
-  readonly host?: { readonly ready: Effect.Effect<void, NodeRuntimeError> };
+  readonly host?: {
+    readonly checks?: CodeHostChecks;
+    readonly ready: Effect.Effect<void, NodeRuntimeError>;
+  };
   readonly profile: string;
   /** App key custody; absent where the Node has no secret store. */
   readonly secrets?: SecretStoreService;
@@ -202,6 +245,67 @@ const withSummaries = (
   );
 };
 
+/** What the checks operations reach: the readers, the log read counts, the proofs and the store. */
+const noReader = () =>
+  Effect.fail(
+    makeNodeRuntimeError(
+      "command_not_implemented",
+      "This Node has no reader for this pull request's code host.",
+    ),
+  );
+
+const checksServicesOf = (
+  services: GithubRequestServices,
+): Effect.Effect<PrChecksServices<WatchedLink>, NodeRuntimeError> => {
+  const { checks, database, host, secrets } = services;
+  if (checks === undefined)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "command_not_implemented",
+        "This Node reads no pull request checks.",
+      ),
+    );
+  /** A link's installation reads it, or the host's `gh` when it names no Connection. */
+  const checksFor = ({
+    app,
+  }: WatchedLink): Effect.Effect<CodeHostChecks, NodeRuntimeError> => {
+    if (app === undefined)
+      return host?.checks === undefined
+        ? noReader()
+        : Effect.as(host.ready, host.checks);
+    return secrets === undefined
+      ? noReader()
+      : Effect.map(loadInstallation(secrets, app), checks.appClient.checksFor);
+  };
+  return Effect.succeed({
+    checksFor,
+    logReads: checks.logReads,
+    previewProofs: checks.previewProofs,
+    rerunLock: checks.rerunLock,
+    store: database,
+  });
+};
+
+/** A linked pull request's checks: read their logs, preview a rerun, confirm one. */
+const executeChecksRequest = (
+  services: GithubRequestServices,
+  actorId: string,
+  request: GithubChecksRequest,
+): Effect.Effect<GithubResult, NodeRuntimeError> =>
+  Effect.flatMap(
+    checksServicesOf(services),
+    (checks): Effect.Effect<GithubResult, NodeRuntimeError> => {
+      switch (request.method) {
+        case "pr.checks.log.read":
+          return readCheckLogs(checks, actorId, request.parameters);
+        case "pr.checks.rerun.confirm":
+          return confirmRerun(checks, actorId, request.parameters);
+        case "pr.checks.rerun.preview":
+          return previewRerun(checks, actorId, request.parameters);
+      }
+    },
+  );
+
 /**
  * One request as an actor the caller authenticated: the operator, or a
  * Session whose own scope the caller checked first.
@@ -212,6 +316,8 @@ export const executeGithubRequestAs = Effect.fn("Github.executeRequestAs")(
     actorId: string,
     request: GithubRequest,
   ): Effect.fn.Return<GithubResult, NodeRuntimeError> {
+    if (isGithubChecksRequest(request))
+      return yield* executeChecksRequest(services, actorId, request);
     if (readsThroughHost(request))
       return yield* linkThroughHost(services, actorId, request);
     if (request.method === "connection.github.create")

@@ -23,9 +23,9 @@ Tools below load by group.
 - `port_lease_acquire`: `commandId`, `purpose`, `count: 1`. Bind only
   leased ports.
 - `port_lease_list`
-- `port_lease_renew`: `leaseId`, `expectedRevision`.
+- `port_lease_renew`
 - `port_lease_release`
-- `session_message_send`: `recipientSessionId`, `subject`, `body`.
+- `session_message_send`
 - `session_inbox_check`
 - `session_inbox_ack`
 - `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
@@ -58,6 +58,8 @@ Tools below load by group.
 - `pr_link`: link your pull request by `url`.
 - `pr_status`
 - `pr_unlink`: `linkId`, `expectedRevision` from `pr_status`.
+- `pr_checks_log_read`
+- `pr_checks_rerun_preview`
 - `trigger_create`: wake on a Session's turn or question, or a time.
 - `trigger_list`
 - `trigger_show`

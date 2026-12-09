@@ -7,20 +7,13 @@ import {
 import { Clock, DateTime, Duration, Effect, Ref, Schedule } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import {
-  githubKeyRef,
-  type SecretStoreService,
-} from "../secret-store/index.js";
+import type { SecretStoreService } from "../secret-store/index.js";
 
-import {
-  type GithubAppClient,
-  type GithubClient,
-  GithubReadFailure,
-  type PrReading,
-} from "./client.js";
+import { GithubReadFailure } from "./checks/index.js";
+import type { GithubAppClient, GithubClient, PrReading } from "./client.js";
 import type { PrWatcherStore } from "./database-operations.js";
 import { eventsOf, mayWake, observationOf, type PrEvent } from "./events.js";
-import { loadAppKey } from "./key.js";
+import { loadInstallation } from "./key.js";
 import {
   MAX_BACKOFF_INTERVALS,
   MAX_UNREADABLE_READS,
@@ -172,9 +165,8 @@ const readerOf = (
     return input.host === undefined ? refused : Effect.succeed(input.host);
   if (input.app === undefined) return refused;
   const { client, secrets } = input.app;
-  return secrets.get(githubKeyRef(app.connectionId)).pipe(
-    Effect.flatMap(loadAppKey),
-    Effect.map((key) => client.forInstallation({ ...app, key })),
+  return loadInstallation(secrets, app).pipe(
+    Effect.map((installation) => client.forInstallation(installation)),
   );
 };
 

@@ -8,6 +8,7 @@ export {
   type GithubHostInput,
   type GithubHostReader,
   makeGithubHostClient,
+  rerunArguments,
 } from "./gh-cli.js";
 export { listSourceControlRepositories } from "./repositories.js";
 export { readSourceControlStatus } from "./source-control.js";

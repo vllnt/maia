@@ -16,6 +16,13 @@ import {
   connectionGithubRevokeResultSchema as revokeResult,
   connectionGithubShowParametersSchema as show,
   connectionGithubShowResultSchema as showResult,
+  MAX_PR_CHECK_LOG_TAIL_BYTES,
+  prChecksLogReadParametersSchema as logRead,
+  prChecksLogReadResultSchema as logReadResult,
+  prChecksRerunConfirmParametersSchema as rerunConfirm,
+  prChecksRerunConfirmResultSchema as rerunConfirmResult,
+  prChecksRerunPreviewParametersSchema as rerunPreview,
+  prChecksRerunPreviewResultSchema as rerunPreviewResult,
   prLinkParametersSchema as linkParameters,
   prLinkResultSchema as linkResult,
   prStatusParametersSchema as status,
@@ -31,6 +38,26 @@ import {
 const agentAccess = (method: string) =>
   MAIA_FEATURE_OPERATIONS.find((entry) => entry.method === method)?.projections
     .agent.access;
+
+/** The Session tool group an operation projects to, if any. */
+const sessionGroupOf = (method: string): string | undefined => {
+  const projections = MAIA_FEATURE_OPERATIONS.find(
+    (entry) => entry.method === method,
+  )?.projections;
+  return projections !== undefined && "session" in projections
+    ? projections.session.group
+    : undefined;
+};
+
+/** One failed Actions run's log tail. */
+const tail = (checkRunId: number, text: string) => ({
+  checkRunId,
+  conclusion: "failure",
+  name: `job ${String(checkRunId)}`,
+  source: "actions",
+  truncated: false,
+  untrustedLogTail: text,
+});
 
 // The label joins at runtime, so no private-key header sits in source.
 const LABEL = ["PRIVATE", "KEY"].join(" ");
@@ -604,7 +631,7 @@ describe("github contract", () => {
     expect(tools.get("pr.link")?.inputSchema.type).toBe("object");
   });
 
-  it("has no operation that opens, pushes or merges a pull request", () => {
+  it("has no operation that opens, pushes or merges a pull request; its one write reruns checks", () => {
     const methods = LOCAL_NODE_REQUEST_METHODS.filter(
       (method) =>
         method.startsWith("pr.") || method.startsWith("connection.github."),
@@ -613,10 +640,154 @@ describe("github contract", () => {
       "connection.github.create",
       "connection.github.revoke",
       "connection.github.show",
+      "pr.checks.log.read",
+      "pr.checks.rerun.confirm",
+      "pr.checks.rerun.preview",
       "pr.link",
       "pr.status",
       "pr.unlink",
       "pr.watch",
     ]);
+  });
+});
+
+describe("check logs and reruns", () => {
+  const HEAD = "a".repeat(40);
+  const DIGEST = `sha256:${"b".repeat(64)}`;
+  const PROOF = "c".repeat(43);
+
+  it("reads a link's failed runs, or one run by ID, and nothing wider", () => {
+    expect(logRead.safeParse({ linkId: "prlink_1" }).success).toBe(true);
+    expect(
+      logRead.safeParse({ checkRunId: 42, linkId: "prlink_1" }).success,
+    ).toBe(true);
+    [
+      {},
+      { checkRunId: 0, linkId: "prlink_1" },
+      { checkRunId: "42", linkId: "prlink_1" },
+      { all: true, linkId: "prlink_1" },
+    ].forEach((candidate) => {
+      expect(logRead.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("bounds each tail to 16 KiB, the whole read to 64 KiB and five runs", () => {
+    const result = {
+      headSha: HEAD,
+      linkId: "prlink_1",
+      logs: [tail(1, "error: build failed")],
+      method: "pr.checks.log.read",
+    };
+    expect(logReadResult.safeParse(result).success).toBe(true);
+    const full = "x".repeat(MAX_PR_CHECK_LOG_TAIL_BYTES);
+    expect(
+      logReadResult.safeParse({
+        ...result,
+        logs: [1, 2, 3, 4].map((id) => tail(id, full)),
+      }).success,
+    ).toBe(true);
+    [
+      [tail(1, `${full}x`)],
+      [1, 2, 3, 4, 5].map((id) => tail(id, full)),
+      [1, 2, 3, 4, 5, 6].map((id) => tail(id, "")),
+      [tail(1, ""), tail(1, "")],
+    ].forEach((logs) => {
+      expect(logReadResult.safeParse({ ...result, logs }).success).toBe(false);
+    });
+  });
+
+  it("previews a rerun bound to the head, the digest and a proof, with one run it reruns at least and the jobs that depend on it", () => {
+    expect(
+      rerunPreview.safeParse({ commandId: "command_1", linkId: "prlink_1" })
+        .success,
+    ).toBe(true);
+    const preview = {
+      actorId: "actor_local_user",
+      commandId: "command_1",
+      headSha: HEAD,
+      inputDigest: DIGEST,
+      linkId: "prlink_1",
+      method: "pr.checks.rerun.preview",
+      proof: PROOF,
+      runs: [
+        { checkRunId: 1, name: "build", rerun: "supported" },
+        { checkRunId: 2, name: "external", rerun: "unsupported" },
+      ],
+      scope: "job-and-dependents",
+      validUntil: AT,
+    };
+    expect(rerunPreviewResult.safeParse(preview).success).toBe(true);
+    const { scope: _scope, ...unscoped } = preview;
+    [
+      unscoped,
+      { ...preview, scope: "job" },
+      { ...preview, runs: [] },
+      { ...preview, runs: [preview.runs[1]] },
+      { ...preview, proof: "short" },
+      { ...preview, inputDigest: "b".repeat(64) },
+    ].forEach((candidate) => {
+      expect(rerunPreviewResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("confirms with the preview's digest, proof and expiry and returns a receipt on the head's rerun stream", () => {
+    const confirmation = {
+      commandId: "command_1",
+      inputDigest: DIGEST,
+      linkId: "prlink_1",
+      proof: PROOF,
+      validUntil: AT,
+    };
+    expect(rerunConfirm.safeParse(confirmation).success).toBe(true);
+    const { proof: _proof, ...unproven } = confirmation;
+    expect(rerunConfirm.safeParse(unproven).success).toBe(false);
+    const result = {
+      actorId: "actor_local_user",
+      commandId: "command_1",
+      delivery: "new",
+      headSha: HEAD,
+      inputDigest: DIGEST,
+      linkId: "prlink_1",
+      method: "pr.checks.rerun.confirm",
+      receipt: receiptOf(
+        "pr.checks.rerun.confirm",
+        { id: "prrerun_1", type: "pr-check-rerun" },
+        "1",
+      ),
+      rerun: [1],
+      scope: "job-and-dependents",
+    };
+    expect(rerunConfirmResult.safeParse(result).success).toBe(true);
+    const { scope: _scope, ...unscoped } = result;
+    [
+      unscoped,
+      { ...result, rerun: [] },
+      {
+        ...result,
+        receipt: receiptOf(
+          "pr.checks.rerun.confirm",
+          { id: "prlink_1", type: "pr-link" },
+          "1",
+        ),
+      },
+      {
+        ...result,
+        receipt: receiptOf(
+          "pr.watch",
+          { id: "prrerun_1", type: "pr-check-rerun" },
+          "1",
+        ),
+      },
+    ].forEach((candidate) => {
+      expect(rerunConfirmResult.safeParse(candidate).success).toBe(false);
+    });
+  });
+
+  it("lets a Session read logs and preview a rerun, and only a person confirm one", () => {
+    expect(sessionGroupOf("pr.checks.log.read")).toBe("pulls");
+    expect(sessionGroupOf("pr.checks.rerun.preview")).toBe("pulls");
+    expect(sessionGroupOf("pr.checks.rerun.confirm")).toBeUndefined();
+    expect(agentAccess("pr.checks.rerun.confirm")).toBe("human-only");
+    expect(RECEIPT_LIST_FILTER_METHODS).toContain("pr.checks.rerun.confirm");
   });
 });

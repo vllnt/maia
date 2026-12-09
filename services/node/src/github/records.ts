@@ -205,6 +205,51 @@ const decodeWatchedRow = Schema.decodeUnknownSync(watchedRowSchema, {
   onExcessProperty: "error",
 });
 
+/** A link with its App installation, if it names a Connection, and the head its last reading saw. */
+const watchedLinkOf = (stored: unknown): WatchedLink => {
+  const row = decodeWatchedRow(stored);
+  const { appId, connectionId, installationId, observationJson } = row;
+  return {
+    ...(connectionId === null || appId === null || installationId === null
+      ? {}
+      : { app: { appId, connectionId, installationId } }),
+    ...lastHeadOf(observationJson),
+    link: storedLinkOf(row).link,
+  };
+};
+
+const INSTALLATION_COLUMNS = `(SELECT app_id FROM github_connections AS owner
+    WHERE owner.connection_id = pr_links.connection_id) AS appId,
+  (SELECT installation_id FROM github_connections AS owner
+    WHERE owner.connection_id = pr_links.connection_id) AS installationId`;
+
+/**
+ * A live link the Node may read now, watched or not, with what reads it: the
+ * host's `gh`, or an active Connection's installation. An unknown link, one
+ * unlinked and one under a revoked Connection are not found alike.
+ */
+export const requireReadableLink = (
+  database: DatabaseSync,
+  linkId: string,
+): WatchedLink => {
+  const stored = database
+    .prepare(
+      `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
+       FROM pr_links
+       WHERE link_id = ? AND unlinked_at IS NULL AND (connection_id IS NULL
+         OR connection_id IN (
+           SELECT connection_id FROM github_connections WHERE state = 'active'
+         ))`,
+    )
+    .get(linkId);
+  if (stored === undefined)
+    throw makeNodeRuntimeError(
+      "resource_not_found",
+      "The pull request link was not found.",
+    );
+  return watchedLinkOf(stored);
+};
+
 /**
  * A link a poll reads: live, and watched by a person or waited on by an
  * armed `pull_request` trigger. It names the `pr_links` table unaliased.
@@ -321,11 +366,7 @@ export const listWatchedLinks = (
 ): readonly WatchedLink[] =>
   database
     .prepare(
-      `SELECT ${LINK_COLUMNS},
-         (SELECT app_id FROM github_connections AS owner
-           WHERE owner.connection_id = pr_links.connection_id) AS appId,
-         (SELECT installation_id FROM github_connections AS owner
-           WHERE owner.connection_id = pr_links.connection_id) AS installationId
+      `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
        FROM pr_links
        WHERE ${POLLED_LINK_SQL} AND (connection_id IS NULL OR connection_id IN (
          SELECT connection_id FROM github_connections WHERE state = 'active'
@@ -333,17 +374,7 @@ export const listWatchedLinks = (
        ORDER BY created_at, link_id LIMIT ?`,
     )
     .all(limit)
-    .map((stored) => {
-      const row = decodeWatchedRow(stored);
-      const { appId, connectionId, installationId, observationJson } = row;
-      return {
-        ...(connectionId === null || appId === null || installationId === null
-          ? {}
-          : { app: { appId, connectionId, installationId } }),
-        ...lastHeadOf(observationJson),
-        link: storedLinkOf(row).link,
-      };
-    });
+    .map(watchedLinkOf);
 
 /** The links in order, with no host link past the first `cap`; a link watched before the cap existed waits. */
 export const withinHostCap = (

@@ -41,6 +41,7 @@ const SOURCE_PATHS = {
   compactTerminal: "apps/cli/src/terminal/output/compact-list.ts",
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
+  githubContract: "packages/protocol/src/github/contract.ts",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
@@ -436,6 +437,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   contract: RequiredSource;
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<RequiredSource>;
+ *   githubContract: RequiredSource;
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
@@ -2496,6 +2498,7 @@ const loadRegistrySources = (root) => {
     contract: read(SOURCE_PATHS.contract),
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map(read),
+    githubContract: read(SOURCE_PATHS.githubContract),
     inventory: read(SOURCE_PATHS.inventory),
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
@@ -2742,18 +2745,23 @@ const parseCliSources = (required) => {
   };
 };
 
+/** The request payload unions: the local-node contract's and each feature contract's. @param {RegistrySources} required */
+const parseContractSources = (required) =>
+  [
+    required.contract,
+    required.githubContract,
+    required.mcpServersContract,
+    required.nodeSnapshotContract,
+    required.projectLinksContract,
+    required.sessionBackgroundContract,
+    required.sessionTriageContract,
+  ].flatMap((source) => parseContractMethods(requiredText(source)));
+
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
-  contractMethods: [
-    ...parseContractMethods(requiredText(required.contract)),
-    ...parseContractMethods(requiredText(required.mcpServersContract)),
-    ...parseContractMethods(requiredText(required.nodeSnapshotContract)),
-    ...parseContractMethods(requiredText(required.projectLinksContract)),
-    ...parseContractMethods(requiredText(required.sessionBackgroundContract)),
-    ...parseContractMethods(requiredText(required.sessionTriageContract)),
-  ],
+  contractMethods: parseContractSources(required),
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),

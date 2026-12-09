@@ -234,9 +234,9 @@ Tools below load by group.
 - \`port_lease_acquire\`: \`commandId\`, \`purpose\`, \`count: 1\`. Bind only
   leased ports.
 - \`port_lease_list\`
-- \`port_lease_renew\`: \`leaseId\`, \`expectedRevision\`.
+- \`port_lease_renew\`
 - \`port_lease_release\`
-- \`session_message_send\`: \`recipientSessionId\`, \`subject\`, \`body\`.
+- \`session_message_send\`
 - \`session_inbox_check\`
 - \`session_inbox_ack\`
 - \`board_task_create\`: \`commandId\`, \`workspaceId\`, \`path\`, \`text\`.
@@ -269,6 +269,8 @@ Tools below load by group.
 - \`pr_link\`: link your pull request by \`url\`.
 - \`pr_status\`
 - \`pr_unlink\`: \`linkId\`, \`expectedRevision\` from \`pr_status\`.
+- \`pr_checks_log_read\`
+- \`pr_checks_rerun_preview\`
 - \`trigger_create\`: wake on a Session's turn or question, or a time.
 - \`trigger_list\`
 - \`trigger_show\`
@@ -345,6 +347,7 @@ and continue without Maia. Never widen the sandbox.
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
       "sha256:66a0bec5c4e79cf05922a6e8331b75ff37047228ff79f0b909af72509a4762a5",
       "sha256:7dae45f4a8368c3300a1e332bc2f7af8cd5fe6afea14f03a4161c4343fab5690",
+      "sha256:162290e4ffb18c4e59487a1a5432a4c73fdaf60d27676c7f14e05ab725319e0c",
     ],
   },
 } satisfies Record<

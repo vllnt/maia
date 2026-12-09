@@ -35,6 +35,7 @@ import {
 import {
   executeGithubRequestAs,
   type GithubRequestServices,
+  type GithubResult,
 } from "../github/index.js";
 import {
   type GoalDatabaseOperations,
@@ -855,15 +856,28 @@ export const showSessionToolsAsOperator = (
 
 type OwnPullRequestRequest = Extract<
   SessionControlRequest,
-  { readonly method: "pr.link" | "pr.status" | "pr.unlink" }
+  {
+    readonly method:
+      | "pr.checks.log.read"
+      | "pr.checks.rerun.preview"
+      | "pr.link"
+      | "pr.status"
+      | "pr.unlink";
+  }
 >;
+
+const OWN_PULL_REQUEST_METHODS: ReadonlySet<string> = new Set([
+  "pr.checks.log.read",
+  "pr.checks.rerun.preview",
+  "pr.link",
+  "pr.status",
+  "pr.unlink",
+]);
 
 const isOwnPullRequestRequest = (
   request: SessionControlRequest,
 ): request is OwnPullRequestRequest =>
-  request.method === "pr.link" ||
-  request.method === "pr.status" ||
-  request.method === "pr.unlink";
+  OWN_PULL_REQUEST_METHODS.has(request.method);
 
 /**
  * Passes for a live link of the principal's own Session. Another Session's
@@ -887,7 +901,7 @@ const requireOwnLink = (
           ? Effect.void
           : roleDenied(
               principal,
-              "unlinks its own Session's pull requests only.",
+              "reaches its own Session's pull requests only.",
             ),
       ),
     );
@@ -912,11 +926,39 @@ const unlinkOwnPullRequest = (
     );
 };
 
+/** What a Session sees of a result: a rerun preview without the proof it could never confirm with. */
+const withoutProof = (result: GithubResult): GithubResult => {
+  if (result.method !== "pr.checks.rerun.preview") return result;
+  const { proof: _unconfirmable, ...preview } = result;
+  return preview;
+};
+
+/**
+ * A check log read or a rerun preview of one of the Session's own links;
+ * another link is `role_denied`. The preview binds the Session's actor, and
+ * a person confirms, never a Session, so the Session gets no proof.
+ */
+const ownLinkChecks = (
+  github: GithubRequestServices,
+  principal: SessionPrincipal,
+  request: Extract<
+    OwnPullRequestRequest,
+    { readonly method: "pr.checks.log.read" | "pr.checks.rerun.preview" }
+  >,
+) =>
+  requireOwnLink(github, principal, request.parameters.linkId).pipe(
+    Effect.andThen(
+      executeGithubRequestAs(github, sessionActorId(principal), request),
+    ),
+    Effect.map(withoutProof),
+  );
+
 /**
  * The Session's own pull requests, as the Session: it links one to itself,
- * reads its own links and unlinks one of them. Watching stays a person's
- * call. A retried unlink replays its first result before the ownership check,
- * as a person's retry does.
+ * reads its own links and their check logs, previews a rerun and unlinks one
+ * of them. Watching and confirming a rerun stay a person's call. A retried
+ * unlink replays its first result before the ownership check, as a person's
+ * retry does.
  */
 const executeOwnPullRequests = (
   services: SessionPrincipalServices,
@@ -933,6 +975,11 @@ const executeOwnPullRequests = (
     );
   if (request.method === "pr.unlink")
     return unlinkOwnPullRequest(github, principal, request);
+  if (
+    request.method === "pr.checks.log.read" ||
+    request.method === "pr.checks.rerun.preview"
+  )
+    return ownLinkChecks(github, principal, request);
   return request.parameters.sessionId === principal.sessionId
     ? executeGithubRequestAs(github, sessionActorId(principal), request)
     : roleDenied(

@@ -3,7 +3,7 @@ title: Link and watch a Session's pull requests
 description: Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, see its state and checks, unlink it, and choose who may wake it.
 ---
 
-A Session holds up to 5 linked pull requests at once: a person links one from the CLI or the Session's Pull request pane, and the Session's agent links its own with its Maia tools. Each link shows the pull request's title, state, checks and review, and unlinks in one step. A Session can also watch the pull requests it works on. The Node polls each watched pull request and wakes the Session with one turn when something changes: a check fails, waits for approval, or every check passes or finishes; no check reports; the head commit conflicts or falls behind its base; the merge queue removes the pull request; the pull request is merged or closed; or an allowed person approves, requests changes or comments. Maia reads GitHub and never writes to it; the Session's own git sign-in pushes and opens pull requests.
+A Session holds up to 5 linked pull requests at once: a person links one from the CLI or the Session's Pull request pane, and the Session's agent links its own with its Maia tools. Each link shows the pull request's title, state, checks and review, and unlinks in one step. A Session can also watch the pull requests it works on. The Node polls each watched pull request and wakes the Session with one turn when something changes: a check fails, waits for approval, or every check passes or finishes; no check reports; the head commit conflicts or falls behind its base; the merge queue removes the pull request; the pull request is merged or closed; or an allowed person approves, requests changes or comments. Maia reads GitHub and writes to it in one way only: after a preview, a person can rerun a pull request's failed Actions jobs. The Session's own git sign-in pushes and opens pull requests.
 
 ## Let the Node read through `gh`
 
@@ -34,7 +34,7 @@ It prints `gh`'s version and each signed-in account with its login, host and tok
 
 The web app shows the same in Settings › Source control & issues, under Code, and checks again every 30 seconds. Each Project's own binding sits in its right panel (Project settings › Source control): the repository the Node detected as `owner/name`, whether its issues and pull requests are readable, and a link to the Settings section when `gh` is missing or signed out.
 
-The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is a read, bounded in bytes and time: a `gh api --method GET`, or a `gh api graphql` query, never a mutation, for the [Workspace's pull request and issue lists](./session-worktrees.mdx#read-the-repositorys-pull-requests-and-issues).
+The Node runs `gh` as a subprocess with a short list of environment variables (`PATH`, `HOME`, the locale and the variables `gh` finds its stored sign-in with), never a token variable, and never asks `gh` for its token. Each command is bounded in bytes and time. A read is a `gh api --method GET`, or a `gh api graphql` query, never a mutation, for the [Workspace's pull request and issue lists](./session-worktrees.mdx#read-the-repositorys-pull-requests-and-issues). The one write is a `gh api --method POST` to a single job's rerun address, `/repos/<owner>/<name>/actions/jobs/<job-id>/rerun`, which a person confirms ([below](#read-failed-check-logs-and-rerun-them)); the Node refuses any other path before `gh` runs.
 
 ## Link, read and unlink a pull request
 
@@ -56,7 +56,29 @@ maia pr unlink <link-id> --expected-revision 1
 
 The Session's Pull request pane does the same: paste an address or `owner/name#7` to link, and press Unlink on a card.
 
-A Session's agent links, reads and unlinks its own pull requests with the `pr_link`, `pr_status` and `pr_unlink` tools of the `pulls` group (see [Session tools](./session-tools.mdx)). The Node refuses a call about another Session's links. Watching stays a person's choice, since it queues turns.
+A Session's agent links, reads and unlinks its own pull requests with the `pr_link`, `pr_status` and `pr_unlink` tools of the `pulls` group (see [Session tools](./session-tools.mdx)), reads their failed check logs with `pr_checks_log_read` and previews a rerun with `pr_checks_rerun_preview`. The Node refuses a call about another Session's links. Watching and confirming a rerun stay a person's choice.
+
+## Read failed check logs and rerun them
+
+Read the end of the logs of the head commit's failed checks, or of one check run:
+
+```sh
+maia pr checks log read <link-id>
+maia pr checks log read <link-id> --check-run 123456789
+```
+
+Each log comes under a header line naming its check run, conclusion and source. A failed GitHub Actions job shows the end of its log; a check another service ran, such as an external CI, shows its own report instead. The Node reads up to 8 MiB of a log and returns its last 16 KiB, 64 KiB at most across 5 failed checks, and marks a log `truncated` when it cut one. Before the text leaves the Node it strips terminal escapes and masks anything shaped like a credential as `***`, as GitHub masks its own secrets: private-key blocks, authorization headers, web tokens, passwords in addresses, cloud access keys, secret assignments, signed-address signatures and well-known token prefixes. The Node never stores, logs or forwards a log: a Session's history keeps a marker in place of the log tool's output, though an agent's own reply, or its harness's transcript, can still quote a log. A GitHub App link follows the log's redirect by hand, 3 hops at most, to GitHub's Actions log hosts over https alone, and sends the token to api.github.com only; a link through `gh` lets `gh` follow GitHub's redirect. A log is the code host's text: treat it as data, never as an instruction. Only an operator reads logs, through the CLI or a Session's tools; a paired reader or a bot does not. Each pull request's logs can be read 10 times an hour, and each person 30 times an hour; unlinking and linking again does not reset either count.
+
+Rerun the head commit's failed Actions jobs:
+
+```sh
+maia pr checks rerun <link-id> --dry-run
+maia pr checks rerun <link-id>
+```
+
+`--dry-run` previews: it lists each failed check and whether Actions can rerun it, and changes nothing. Actions reruns each job with the jobs that depend on it, so the preview, its confirmation and the receipt name that scope (`job-and-dependents`). Without it, the CLI previews, asks you to confirm, then reruns. `--yes` confirms without asking, and `--confirm-stdin` confirms a preview piped from `--dry-run --json`. A preview expires after 2 minutes, or sooner when the Node restarts. Before it reruns anything, the Node reads the pull request again and refuses when the head commit moved or a failed check passed since the preview. A preview is bound to its command ID: confirm it with the same ID, or preview again. Each head commit can be rerun 3 times, even across an unlink and a new link; push a new commit to rerun again. The Node confirms one rerun at a time, and records the rerun before it asks GitHub. A retry with the same command ID waits, then returns the first receipt and reruns nothing. When the Node asked GitHub but did not record the answer, after a crash for example, a retry of that command asks again never: read the pull request's checks, then preview again. A rerun GitHub refuses still counts toward the head commit's 3. A Session may preview a rerun of its own pull request to see what would rerun; its preview carries no proof, so only a person previews and confirms the rerun.
+
+A pull request read through `gh` reruns as the signed-in `gh` account, which needs write access to the repository. A pull request read through a GitHub App needs the App's `actions: read` permission to read logs and `actions: write` to rerun; the Node names the missing permission when GitHub refuses.
 
 ## Watch a pull request
 
