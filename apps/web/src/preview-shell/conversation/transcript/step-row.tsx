@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   FileText,
+  Layers,
   type LucideIcon,
   Search,
   ShieldCheck,
@@ -18,6 +19,7 @@ import { FOCUS, TOUCH_TARGET } from "../../../rows";
 import type { SettledApproval } from "../..";
 import { TONE_TEXT } from "../../settings";
 import { askOf, settledLineOf, settledTimeOf } from "../answer";
+import { FindRow, type HistoryMatch } from "../find";
 import { HtmlPreviews } from "../message";
 
 import { type StepKind, stepLabelOf, type ToolStep } from "./step";
@@ -119,7 +121,13 @@ const detailOf = (step: ToolStep): string =>
  * shows the raw name and the output; an HTML block the output fences
  * keeps its preview under the line.
  */
-export const StepRow = ({ step }: { readonly step: ToolStep }) => {
+export const StepRow = ({
+  held = false,
+  step,
+}: {
+  readonly held?: boolean;
+  readonly step: ToolStep;
+}) => {
   const { kind, target, verb } = stepLabelOf(step.name, step.output);
   const failed = step.outcome === "failed";
   const Icon = failed ? CircleAlert : ICONS[kind];
@@ -127,6 +135,7 @@ export const StepRow = ({ step }: { readonly step: ToolStep }) => {
     <div data-step-outcome={step.outcome ?? "unknown"}>
       <Step
         detail={<StepDetail text={detailOf(step)} />}
+        held={held}
         icon={
           <Icon
             aria-hidden="true"
@@ -181,15 +190,49 @@ export const SettledStep = ({
   );
 };
 
+/** A find in the conversation: its query, and the current match when it lies in this entry. */
+export type StepFind = {
+  readonly hit?: HistoryMatch | undefined;
+  readonly query?: string | undefined;
+};
+
+/** One step inside an open group, under the find's highlight while a find runs. */
+const GroupedStep = ({
+  find: { hit, query },
+  shown,
+  step,
+}: {
+  readonly find: StepFind;
+  readonly shown: boolean;
+  readonly step: ToolStep;
+}) => {
+  const row = <StepRow held={shown} step={step} />;
+  return query === undefined || query === "" ? (
+    row
+  ) : (
+    <FindRow
+      {...(shown && hit !== undefined ? { hit } : {})}
+      query={query}
+      text={step.output}
+    >
+      {row}
+    </FindRow>
+  );
+};
+
 /**
  * Three or more succeeded steps of one turn as one line, "4 steps" and the
- * last one's words; opening it shows each step's own line in place.
+ * last one's words; opening it shows each step's own line in place. The
+ * step a find's hit or a link names (`shown`) holds the group and itself
+ * open.
  */
 export const StepGroup = ({
-  held = false,
+  find = {},
+  shown,
   steps,
 }: {
-  readonly held?: boolean;
+  readonly find?: StepFind;
+  readonly shown?: string | undefined;
   readonly steps: readonly ToolStep[];
 }) => {
   const last = steps.at(-1);
@@ -199,12 +242,15 @@ export const StepGroup = ({
     <div data-step-group="">
       <Step
         detail={steps.map((step) => (
-          <StepRow key={step.id} step={step} />
+          <GroupedStep
+            find={find}
+            key={step.id}
+            shown={step.id === shown}
+            step={step}
+          />
         ))}
-        held={held}
-        icon={
-          <ChevronRight aria-hidden="true" className={ICON} strokeWidth={1.5} />
-        }
+        held={steps.some(({ id }) => id === shown)}
+        icon={<Layers aria-hidden="true" className={ICON} strokeWidth={1.5} />}
         label={`${String(steps.length)} steps`}
         target={`${verb} ${target}`.trim()}
       />

@@ -1,6 +1,11 @@
 "use client";
 
-import { type KeyboardEvent, useRef } from "react";
+import {
+  type KeyboardEvent,
+  type SyntheticEvent,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@vllnt/ui";
 
@@ -85,19 +90,27 @@ const CODE =
 const OPEN_INPUT_LINES = 3;
 
 /** The call's exact input, folded under "Input" when long. */
-const InputBlock = ({ input }: { readonly input: string }) => (
-  <details
-    className={`${META} mt-2`}
-    open={input.split("\n").length <= OPEN_INPUT_LINES}
-  >
-    <summary className="cursor-pointer select-none rounded-[var(--radius-control)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]">
-      Input
-    </summary>
-    <pre aria-label="Input" className={CODE}>
-      {input}
-    </pre>
-  </details>
-);
+const InputBlock = ({ input }: { readonly input: string }) => {
+  const [open, setOpen] = useState(
+    () => input.split("\n").length <= OPEN_INPUT_LINES,
+  );
+  return (
+    <details
+      className={`${META} mt-2`}
+      onToggle={(event: SyntheticEvent<HTMLDetailsElement>) => {
+        setOpen(event.currentTarget.open);
+      }}
+      open={open}
+    >
+      <summary className="cursor-pointer select-none rounded-[var(--radius-control)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]">
+        Input
+      </summary>
+      <pre aria-label="Input" className={CODE}>
+        {input}
+      </pre>
+    </details>
+  );
+};
 
 /** The disclosure that says why the person decides: the whole rule, who asks and the kind of request. */
 const WhyAsked = ({

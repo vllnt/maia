@@ -46,11 +46,9 @@ export const UsageLimitBanner = ({
         <Gauge aria-hidden="true" className="size-4 shrink-0" />
         <span className="font-medium">Usage limit reached</span>
         {limit?.resetAt === undefined ? (
-          limit === undefined && (
-            <span className="text-[oklch(var(--shell-text-secondary))]">
-              Reset time unknown
-            </span>
-          )
+          <span className="text-[oklch(var(--shell-text-secondary))]">
+            Reset time unknown
+          </span>
         ) : (
           <time
             className="text-[oklch(var(--shell-text-secondary))]"

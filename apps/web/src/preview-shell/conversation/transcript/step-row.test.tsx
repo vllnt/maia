@@ -68,11 +68,37 @@ describe("StepGroup", () => {
     expect(html.match(/data-step-row=""/gu)).toHaveLength(1);
     expect(html).toContain("4 steps");
     expect(html).toContain("Ran ls d");
+    expect(html.match(/lucide-chevron-right/gu)).toHaveLength(1);
   });
 
-  it("shows each step's own line in place once held open", () => {
-    const html = renderToStaticMarkup(<StepGroup held steps={steps} />);
+  it("opens itself and the step a link names, with each step's own line in place", () => {
+    const html = renderToStaticMarkup(<StepGroup shown="c" steps={steps} />);
     expect(html.match(/data-step-row=""/gu)).toHaveLength(5);
+    expect(html.match(/data-step-detail=""/gu)).toHaveLength(1);
+    expect(html).toMatch(/<pre[^>]*data-step-detail="">Bash\nBash ls c</u);
+  });
+
+  it("marks a find's hit on a later step as current, and that step alone", () => {
+    const html = renderToStaticMarkup(
+      <StepGroup
+        find={{
+          hit: {
+            after: "",
+            before: "Bash ls ",
+            match: "c",
+            messageIndex: 2,
+            start: 8,
+          },
+          query: "ls",
+        }}
+        shown="c"
+        steps={steps}
+      />,
+    );
+    expect(html.match(/data-find-current=""/gu)).toHaveLength(1);
+    expect(html).toMatch(
+      /data-find-current=""><div data-step-outcome="succeeded"><details open="">.*Bash ls c/su,
+    );
   });
 });
 

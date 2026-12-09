@@ -6,6 +6,7 @@ import { GOAL } from "../../../testing/goal-fixtures";
 import { GoalChipFace, GoalSheet } from "./goal-chip";
 import { ChipRow } from "./row";
 import { StateChips, stateChipsOf } from "./state-chips";
+import { UsageLimitBanner } from "./usage-limit";
 
 const ignore = () => {
   // The markup alone is under test.
@@ -119,5 +120,33 @@ describe("the goal chip", () => {
     expect(markup).toContain("Ship the slice and its docs.");
     expect(markup).toContain("Edit the current goal");
     expect(markup).not.toContain("Save goal");
+  });
+});
+
+describe("the usage-limit banner", () => {
+  const limit = { canResume: true, snoozed: false, turnId: "turn_1" };
+
+  it("says the reset time is unknown when no record or no reset time is known", () => {
+    [undefined, limit].forEach((known) => {
+      const markup = renderToStaticMarkup(
+        known === undefined ? (
+          <UsageLimitBanner />
+        ) : (
+          <UsageLimitBanner limit={known} />
+        ),
+      );
+      expect(markup).toContain("Reset time unknown");
+      expect(markup).not.toContain("<time");
+    });
+  });
+
+  it("names the reset time when the record holds it", () => {
+    const markup = renderToStaticMarkup(
+      <UsageLimitBanner
+        limit={{ ...limit, resetAt: "2026-12-09T12:00:00.000Z" }}
+      />,
+    );
+    expect(markup).toContain('dateTime="2026-12-09T12:00:00.000Z"');
+    expect(markup).not.toContain("Reset time unknown");
   });
 });

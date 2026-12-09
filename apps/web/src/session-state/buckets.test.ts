@@ -25,13 +25,13 @@ const STATUS_BUCKETS: readonly (readonly [SessionStatus, ThreadBucket])[] = [
   ["starting", "working"],
   ["working", "working"],
   ["compacting", "working"],
-  ["rate_limited", "working"],
   ["idle", "idle"],
   ["unknown", "idle"],
   ["waiting", "idle"],
   ["question", "needsYou"],
   ["approval", "needsYou"],
   ["error", "needsYou"],
+  ["rate_limited", "needsYou"],
   ["done", "done"],
   ["ended", "done"],
 ];
@@ -173,8 +173,9 @@ describe("markOf", () => {
     );
   });
 
-  it("marks an error, a failed turn or a stall as blocked", () => {
+  it("marks an error, a usage limit, a failed turn or a stall as blocked", () => {
     expect(markOf(entryOf({ status: "error" }))).toBe("blocked");
+    expect(markOf(entryOf({ status: "rate_limited" }))).toBe("blocked");
     expect(markOf(entryOf({ status: "working" }, "turn_failed"))).toBe(
       "blocked",
     );

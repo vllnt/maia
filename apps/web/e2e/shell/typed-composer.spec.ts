@@ -10,6 +10,7 @@ import {
   openIn,
   projectUrl,
   seededOf,
+  shotOf,
   THEMES,
   watchPage,
 } from "./shell.ts";
@@ -54,10 +55,10 @@ const typeLines = async (page: Page) => {
   }, Promise.resolve());
 };
 
-/** Every control in the box sits under the field and, on a phone, is a 44 px target. */
+/** Every control in the box, the attach label too, sits under the field and, on a phone, is a 44 px target. */
 const expectControlsUnder = async (page: Page, field: BoundingBox) => {
   const boxes = await page
-    .locator("[data-composer-box] button")
+    .locator('[data-composer-box] :is(button, label:has(input[type="file"]))')
     .evaluateAll((buttons) =>
       buttons.map((button) => {
         const { height, width, y } = button.getBoundingClientRect();
@@ -104,6 +105,7 @@ THEMES.map((theme) => {
       expect(box.width).toBeGreaterThan(0);
       expect(text.width).toBeGreaterThanOrEqual(0.88 * box.width);
       await expectControlsUnder(page, text);
+      await shotOf(page, "typed-composer", theme);
       await expectLayoutHolds(page);
       expectQuiet(watched);
       expect(warnings, "console warnings").toEqual([]);

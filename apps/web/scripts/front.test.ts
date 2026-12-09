@@ -75,19 +75,23 @@ const call = (
     },
   );
 
-/** An upgrade through the front: sends `text` once the tunnel opens and returns the echo. */
-const upgrade = (front: Front, path: string, text: string) =>
+/** An upgrade through the front, with `cookie` when given: sends "ping" once the tunnel opens and returns the echo. */
+const upgrade = (front: Front, path: string, cookie?: string) =>
   new Promise<string>((resolve, reject) => {
     request(`${front.origin}${path}`, {
       ca: front.certificate,
-      headers: { connection: "Upgrade", upgrade: "websocket" },
+      headers: {
+        connection: "Upgrade",
+        ...(cookie === undefined ? {} : { cookie }),
+        upgrade: "websocket",
+      },
     })
       .on("upgrade", (_response, socket) => {
         socket.once("data", (chunk: Buffer) => {
           socket.destroy();
           resolve(chunk.toString("utf8"));
         });
-        socket.write(text);
+        socket.write("ping");
       })
       .on("error", reject)
       .end();
@@ -164,8 +168,21 @@ describe("the development front", () => {
   });
 
   it("tunnels an upgrade to the upstream that owns the path", async () => {
-    expect(await upgrade(front, "/panel/observe", "ping")).toBe("node:ping");
-    expect(await upgrade(front, "/_next/hmr", "ping")).toBe("next:ping");
+    expect(await upgrade(front, "/panel/observe")).toBe("node:ping");
+    expect(await upgrade(front, "/_next/hmr")).toBe("next:ping");
+  });
+
+  it("drops the Node's socket under the offline fixture and keeps Next's", async () => {
+    const offline = await startFront({
+      fixtures: true,
+      nextPort: next.port,
+      nodePort: node.port,
+      port: 0,
+    });
+    const cookie = "maia-fixture=offline";
+    await expect(upgrade(offline, "/panel/observe", cookie)).rejects.toThrow();
+    expect(await upgrade(offline, "/_next/hmr", cookie)).toBe("next:ping");
+    await offline.close();
   });
 
   it("lays no fixture unless its caller turns fixtures on", async () => {

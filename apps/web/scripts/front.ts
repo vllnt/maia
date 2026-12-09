@@ -171,6 +171,7 @@ const makeServer = (
   server.on("upgrade", (request, socket, head) => {
     if (
       options.fixtures === true &&
+      isPanelPath(request.url) &&
       fixtureOfCookie(request.headers.cookie) === "offline"
     ) {
       socket.destroy();

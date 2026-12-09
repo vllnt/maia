@@ -28,6 +28,7 @@ import {
 import { useTheme } from "next-themes";
 import type { ComponentType, ReactNode } from "react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { ShellLink as Link } from "../navigation";
 import { initialsOf } from "../rail";
 
@@ -208,6 +209,7 @@ export const UserMenu = ({
         aria-label={`Account menu, ${user.name}`}
         className={cn(
           FOCUS,
+          TOUCH_TARGET,
           "flex h-6 w-6 shrink-0 items-center justify-center rounded-full hover:ring-2 hover:ring-[oklch(var(--shell-composer-border))] data-[state=open]:ring-2 data-[state=open]:ring-[oklch(var(--shell-composer-border))]",
         )}
         type="button"

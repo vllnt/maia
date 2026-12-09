@@ -13,7 +13,7 @@ describe("stepLabelOf", () => {
     ["web_search", "effect layers", "search", "Searched", "effect layers"],
     ["TodoWrite", "TodoWrite ", "tool", "Todo write", ""],
     ["mcp__vault__secret_request", "x", "tool", "Secret request", "vault"],
-    ["linear.search", "", "tool", "Search", "linear"],
+    ["tracker.search", "", "tool", "Search", "tracker"],
   ] as const)(
     "names %s by what it did",
     (...[name, output, kind, verb, target]) => {

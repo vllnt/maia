@@ -9,6 +9,7 @@ import {
   openIn,
   projectUrl,
   seededOf,
+  shotOf,
   THEMES,
   watchPage,
 } from "./shell.ts";
@@ -92,6 +93,7 @@ THEMES.map((theme) => {
       await expect(failed).toContainText("pnpm test");
       await expectQuietLine(fold);
       await expectQuietLine(failed);
+      await shotOf(page, "step-rows-folded", theme);
 
       await fold.click();
       const inner = group.locator("[data-step-outcome] [data-step-row]");
@@ -105,6 +107,7 @@ THEMES.map((theme) => {
           (element) => getComputedStyle(element).marginLeft,
         ),
       ).toBe("22px");
+      await shotOf(page, "step-rows-open", theme);
       await expectLayoutHolds(page);
       expectQuiet(watched);
       expect(warnings, "console warnings").toEqual([]);
