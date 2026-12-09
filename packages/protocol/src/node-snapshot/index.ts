@@ -7,9 +7,14 @@ export {
   type NodeSnapshotManifest,
   nodeSnapshotManifestSchema,
   type NodeSnapshotRequestPayload,
+  type NodeSnapshotRestoreConfirmParameters,
+  nodeSnapshotRestoreConfirmParametersSchema,
+  type NodeSnapshotRestoreConfirmResult,
+  nodeSnapshotRestoreConfirmResultSchema,
   type NodeSnapshotRestorePreviewParameters,
   nodeSnapshotRestorePreviewParametersSchema,
   type NodeSnapshotRestorePreviewResult,
   nodeSnapshotRestorePreviewResultSchema,
+  type NodeSnapshotResult,
 } from "./contract.js";
 export { NODE_SNAPSHOT_FEATURE } from "./feature.js";

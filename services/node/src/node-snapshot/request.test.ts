@@ -131,7 +131,7 @@ const create = (services: NodeSnapshotRequestServices, path: string) =>
 const preview = (services: NodeSnapshotRequestServices, path: string) =>
   executeNodeSnapshotRequest(services, {
     method: "node.snapshot.restore.preview",
-    parameters: { path },
+    parameters: { commandId: "command_preview_unit", path },
   });
 
 /**
@@ -291,7 +291,10 @@ describe("Node snapshot (REC-1a)", () => {
         const attached = yield* Effect.flip(
           executeNodeSnapshotRequest(
             services,
-            { method: "node.snapshot.restore.preview", parameters: { path } },
+            {
+              method: "node.snapshot.restore.preview",
+              parameters: { commandId: "command_preview_unit", path },
+            },
             new Uint8Array([1]),
           ),
         );

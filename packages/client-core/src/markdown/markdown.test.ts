@@ -89,6 +89,77 @@ void describe("markdownOf on long lines", () => {
     const line = `1. ${" ".repeat(50_000)}\r`;
     assert.ok(elapsedMs(() => markdownOf(line)) < BUDGET_MS);
   });
+
+  void it("reads a long table row and a long pipe-only line within its budget", () => {
+    const row = `| a ${" ".repeat(50_000)}|`;
+    assert.ok(elapsedMs(() => markdownOf(`${row}\n|---|\n${row}`)) < BUDGET_MS);
+    assert.ok(elapsedMs(() => markdownOf("|".repeat(50_000))) < BUDGET_MS);
+  });
+});
+
+void describe("markdownOf on tables", () => {
+  void it("reads a table between paragraphs, its cells fitted to the header", () => {
+    assert.deepEqual(
+      markdownOf(
+        [
+          "Before.",
+          "| Step | Owner |",
+          "| :--- | ---: |",
+          "| ship | `a \\| b` |",
+          "| docs |",
+          "After.",
+        ].join("\n"),
+      ),
+      [
+        { kind: "paragraph", text: "Before." },
+        {
+          kind: "table",
+          rows: [
+            ["Step", "Owner"],
+            ["ship", "`a | b`"],
+            ["docs", ""],
+          ],
+        },
+        { kind: "paragraph", text: "After." },
+      ],
+    );
+  });
+
+  void it("keeps pipes without a matching delimiter row as a paragraph", () => {
+    assert.deepEqual(markdownOf("a | b\n| --- |"), [
+      { kind: "paragraph", text: "a | b\n| --- |" },
+    ]);
+  });
+
+  void it("ends a table at 1,000 cells and keeps the rows past it as text", () => {
+    const wide = Array.from({ length: 100 }, (_, at) => `c${String(at)}`);
+    const rows = Array.from({ length: 2000 }, () => "| x |");
+    const blocks = markdownOf(
+      [`| ${wide.join(" | ")} |`, `|${" --- |".repeat(100)}`, ...rows].join(
+        "\n",
+      ),
+    );
+    const [table, rest] = blocks;
+    assert.equal(table?.kind === "table" ? table.rows.length : -1, 10);
+    assert.equal(
+      rest?.kind === "paragraph" ? rest.text.length : -1,
+      1991 * 6 - 1,
+    );
+    assert.equal(blocks.length, 2);
+  });
+
+  void it("reads thousands of tables in one pass, without deep recursion", () => {
+    const text = Array.from(
+      { length: 50_000 },
+      () => "| a |\n| - |\n| b |\nx",
+    ).join("\n");
+    const blocks = markdownOf(text);
+    assert.equal(blocks.length, 100_000);
+    assert.deepEqual(blocks.slice(-2), [
+      { kind: "table", rows: [["a"], ["b"]] },
+      { kind: "paragraph", text: "x" },
+    ]);
+  });
 });
 
 void describe("inlineOf", () => {

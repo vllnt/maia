@@ -1,4 +1,8 @@
-import { PROJECT_PAGE_AGGREGATE_TYPE } from "@maiaos/protocol";
+import {
+  PROJECT_PAGE_AGGREGATE_TYPE,
+  PROJECT_PAGE_HOME_SLUG,
+  PROJECT_PAGE_ORDER_AGGREGATE_TYPE as ORDER_AGGREGATE_TYPE,
+} from "@maiaos/protocol";
 
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
@@ -32,12 +36,6 @@ type Move = Extract<
   { readonly method: "project.page.move" }
 >;
 
-/**
- * A Project's Page order keeps its own revision: a move never writes a Page
- * revision, so it never conflicts with a writer of the Page's blocks.
- */
-const ORDER_AGGREGATE_TYPE = "project_page_order";
-
 const activePage = (
   rows: readonly PageRow[],
   pageId: string,
@@ -57,6 +55,22 @@ const activePage = (
   return row;
 };
 
+/** Refuses a move of the Home and a move before it: the Home stays first. */
+const homeStaysFirst = (
+  moving: PageRow,
+  anchor: PageRow,
+  before: boolean,
+): void => {
+  if (
+    moving.slug === PROJECT_PAGE_HOME_SLUG ||
+    (anchor.slug === PROJECT_PAGE_HOME_SLUG && before)
+  )
+    throw makeNodeRuntimeError(
+      "page_home_required",
+      "The Home Page stays first; place the Page after it or after another Page.",
+    );
+};
+
 /** Every Page of the Project in its new order: the active ones, then the archived ones. */
 const reordered = (
   context: ProjectPageStoreContext,
@@ -69,7 +83,12 @@ const reordered = (
     parameters.pageId,
     "restore it before moving it",
   );
-  activePage(rows, anchorId, "place the Page next to an active one");
+  const anchorRow = activePage(
+    rows,
+    anchorId,
+    "place the Page next to an active one",
+  );
+  homeStaysFirst(moving, anchorRow, parameters.after === undefined);
   const others = rows.filter(
     ({ pageId, state }) => state === "active" && pageId !== moving.pageId,
   );

@@ -17,7 +17,6 @@ export type PaneKind =
   | "home"
   | "linkedPullRequests"
   | "logs"
-  | "page"
   | "pullRequest"
   | "session"
   | "settings"
@@ -27,7 +26,6 @@ export type PaneKind =
 /** Every pane, in the order the "+" menu lists them. */
 export const PANE_KINDS: readonly PaneKind[] = [
   "home",
-  "page",
   "automation",
   "github",
   "settings",
@@ -57,7 +55,6 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
   home: "right",
   linkedPullRequests: "right",
   logs: "bottom",
-  page: "right",
   pullRequest: "right",
   session: "right",
   settings: "right",
@@ -66,15 +63,14 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
 };
 
 /**
- * The Project's own panes, Home (its Sessions and goals), Page (the page
- * its people and agents keep, with its history), Automation (its
+ * The Project's own panes, Home (its Sessions, goals and the pages its
+ * people and agents keep, each with its history), Automation (its
  * Agents and Routines), GitHub (its repository's pull requests and issues)
  * and Settings: always in one of the docks. A person moves and reorders them
  * like any tab but cannot close them.
  */
 export const PINNED_PANES: readonly PaneKind[] = [
   "home",
-  "page",
   "automation",
   "github",
   "settings",

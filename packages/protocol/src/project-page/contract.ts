@@ -22,6 +22,7 @@ import {
   PROJECT_PAGE_BLOCK_TYPES as blockTypes,
   PROJECT_PAGE_HOME_SLUG as homeSlug,
   PROJECT_PAGE_LIVE_VIEWS as liveViews,
+  PROJECT_PAGE_ORDER_AGGREGATE_TYPE as orderAggregateType,
   PROJECT_PAGE_SCHEMA_VERSION as schemaVersion,
   projectPageActorEffectSchema,
   projectPageBlockAddOpEffectSchema,
@@ -70,7 +71,8 @@ import {
  * Page moved past the revision an archive or restore named (a patch answers
  * a conflict result instead, with the current blocks). `page_archived`: a
  * person or agent archived the Page; restore it to change it.
- * `page_home_required`: nobody archives the Home Page or reuses its slug.
+ * `page_home_required`: nobody archives the Home Page, reuses its slug or
+ * moves it from first place.
  * `page_slug_taken`: another Page of the Project has the slug.
  * `page_block_id_taken`: the Page holds or once held a block with that id.
  * `page_limit_exceeded`: the Project or the Page holds its most Pages or
@@ -379,7 +381,12 @@ export const PAGE_BINDABLE_READS: readonly [
   "session.list",
 ] = bindableReads;
 export const PROJECT_PAGE_AGGREGATE_TYPE: "project_page" = aggregateType;
+export const PROJECT_PAGE_ORDER_AGGREGATE_TYPE: "project_page_order" =
+  orderAggregateType;
 export const PROJECT_PAGE_BLOCK_TYPES: readonly [
+  "callout",
+  "chart",
+  "kv",
   "links",
   "live",
   "markdown",
