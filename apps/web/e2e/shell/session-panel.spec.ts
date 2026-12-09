@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import { idOf } from "../seed.ts";
 
+import { expectLayoutHolds } from "./layout.ts";
 import {
   composer,
   expectNoHorizontalOverflow,
@@ -254,12 +255,13 @@ const showsPanelAndRail = async (page: Page, theme: Theme, label: string) => {
   await expect(composer(page)).toHaveValue(LONG_DRAFT);
   await openRail(page);
   await expect(railSession(page, await workId())).toBeVisible();
+  await expectLayoutHolds(page);
   await shotOf(page, `${label}rail-sessions`, theme);
   if (isMobile(page)) await page.keyboard.press("Escape");
   await showPanel(page);
   await expectSelected(page, "Session");
+  await expectLayoutHolds(page);
   await shotOf(page, `${label}session-panel`, theme);
-  await expectNoHorizontalOverflow(page);
   expectQuiet(watched);
 };
 
