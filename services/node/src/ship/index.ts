@@ -1,4 +1,4 @@
-export { executeShipRequest, executeShipRequestAs } from "./application.js";
+export { executeShipRequest } from "./application.js";
 export {
   isShipRequest,
   type ShipLink,

@@ -570,4 +570,46 @@ describe("a merge's claim on its command", () => {
         expect(merges(fixture)).toHaveLength(1);
       }),
   );
+
+  it.effect(
+    "previews no merged pull request under a claim of a ship or of another pull request",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* withPull({
+          mergeRevision: MERGED,
+          state: "closed",
+        });
+        const claim = (method: string, inputJson: string) =>
+          fixture.services.store.claim({
+            identity: {
+              actorId: OPERATOR,
+              commandId: "command_merge",
+              method,
+              requestDigest: "a".repeat(64),
+            },
+            inputJson,
+            targetJson: JSON.stringify({ base: "main", head: BRANCH }),
+          });
+        yield* claim(
+          "session.git.ship.confirm",
+          JSON.stringify({ commandId: "command_merge", title: "Ship" }),
+        );
+        const shipClaim = yield* Effect.flip(preview(fixture));
+        expect(shipClaim.message).toContain("already used for different input");
+        yield* fixture.services.store.release("command_merge");
+        yield* claim(
+          "pr.merge.confirm",
+          JSON.stringify({
+            commandId: "command_merge",
+            headRevision: COMMITTED,
+            mergeMethod: "squash",
+            number: 8,
+            repository: REPOSITORY,
+          }),
+        );
+        const otherPull = yield* Effect.flip(preview(fixture));
+        expect(otherPull.message).toContain("another pull request");
+        expect(merges(fixture)).toEqual([]);
+      }),
+  );
 });

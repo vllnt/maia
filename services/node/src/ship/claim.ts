@@ -1,4 +1,4 @@
-import { Cause, Effect, Option, Ref } from "effect";
+import { Cause, Effect, Option, Ref, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -29,55 +29,82 @@ export const claimOf = (services: ShipServices, identity: ShipIdentity) =>
       ),
     );
 
-/** The command a person's claim holds, for a new preview of it; none when no claim or another actor's. */
+/**
+ * The command a person's claim holds, for a new preview of it; none when no
+ * claim. A claim of another actor or another method is other input: a ship
+ * never previews a merge's claim, nor a merge a ship's.
+ */
 export const claimedBy = (
   services: ShipServices,
-  actorId: string,
-  commandId: string,
+  identity: Pick<ShipIdentity, "actorId" | "commandId" | "method">,
 ): Effect.Effect<ShipClaim | undefined, NodeRuntimeError> =>
   services.store
-    .findClaim(commandId)
+    .findClaim(identity.commandId)
     .pipe(
-      Effect.map((claim) =>
-        claim?.identity.actorId === actorId ? claim : undefined,
+      Effect.flatMap((claim) =>
+        claim === undefined ||
+        (claim.identity.actorId === identity.actorId &&
+          claim.identity.method === identity.method)
+          ? Effect.succeed(claim)
+          : Effect.fail(otherInput()),
       ),
     );
 
-/** Whether a stopped attempt may have taken effect: a write started and the code host's answer is unknown. */
-const outcomeUnknown = (
-  started: boolean,
+/** Decodes what a claim holds; a row that does not decode is other input, never a defect. */
+export const decodeClaimed = <TValue>(
+  schema: Schema.Codec<TValue, string>,
+  json: string,
+): Effect.Effect<TValue, NodeRuntimeError> =>
+  Schema.decodeUnknownEffect(schema)(json).pipe(
+    Effect.mapError(() => otherInput()),
+  );
+
+/** How far a confirmation's writes went: none, one begun, or one that took effect. */
+type Progress = "landed" | "none" | "started";
+
+/** Whether the claim stays: a write took effect, or one began and the code host's answer is unknown. */
+const keepsClaim = (
+  progress: Progress,
   cause: Cause.Cause<NodeRuntimeError>,
 ): boolean =>
-  started &&
-  (Cause.hasInterrupts(cause) ||
-    Option.exists(
-      Cause.findErrorOption(cause),
-      (error) => error.code === "repository_unavailable",
-    ));
+  progress === "landed" ||
+  (progress === "started" &&
+    (Cause.hasInterrupts(cause) ||
+      Option.exists(
+        Cause.findErrorOption(cause),
+        (error) => error.code === "repository_unavailable",
+      )));
 
 /**
- * Runs a confirmation's writes under the claim it holds. The claim stays
- * while the outcome is unknown: a write started, then the code host's
- * answer went missing or the confirmation stopped. Any other failure, and a
- * stop before the first write, drops it, so a later attempt needs a sealed
- * preview again. `start` marks the first write.
+ * Runs a confirmation's writes under the claim it holds. `start` marks a
+ * write begun, `landed` one that took effect. The claim stays once a write
+ * landed, in this attempt or, as the caller's `landed` says, an earlier one, and
+ * while a begun write's outcome is unknown: the code host's answer went
+ * missing or the confirmation stopped. Any other failure drops it, so a
+ * later attempt needs a sealed preview again.
  */
 export const underClaim = <TValue>(
   services: ShipServices,
-  commandId: string,
-  writes: (
-    start: Effect.Effect<void>,
-  ) => Effect.Effect<TValue, NodeRuntimeError>,
+  claim: { readonly commandId: string; readonly landed: boolean },
+  writes: (marks: {
+    readonly landed: Effect.Effect<void>;
+    readonly start: Effect.Effect<void>;
+  }) => Effect.Effect<TValue, NodeRuntimeError>,
 ) =>
-  Ref.make(false).pipe(
-    Effect.flatMap((started) =>
-      writes(Ref.set(started, true)).pipe(
+  Ref.make<Progress>(claim.landed ? "landed" : "none").pipe(
+    Effect.flatMap((progress) =>
+      writes({
+        landed: Ref.set(progress, "landed"),
+        start: Ref.update(progress, (now) =>
+          now === "none" ? "started" : now,
+        ),
+      }).pipe(
         Effect.onError((cause) =>
-          Ref.get(started).pipe(
-            Effect.flatMap((begun) =>
-              outcomeUnknown(begun, cause)
+          Ref.get(progress).pipe(
+            Effect.flatMap((now) =>
+              keepsClaim(now, cause)
                 ? Effect.void
-                : Effect.ignore(services.store.release(commandId)),
+                : Effect.ignore(services.store.release(claim.commandId)),
             ),
           ),
         ),

@@ -49,7 +49,7 @@ export const exitCode = (result: GitResult): number | undefined =>
     ? (result.exit.code ?? undefined)
     : undefined;
 
-export const gitFailed = (message: string): NodeRuntimeError =>
+const gitFailed = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("repository_invalid", message);
 
 export const requireGit = (

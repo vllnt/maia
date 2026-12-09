@@ -118,4 +118,41 @@ describe("ship and merge receipts in the Node's store", () => {
         expect(finished.retryable).toBe(true);
       }),
   );
+
+  it.effect(
+    "journals no receipt when its claim cannot be dropped in the same transaction",
+    () =>
+      Effect.gen(function* () {
+        const database = makeSessionTestDatabase();
+        const { ship } = makeShipDatabaseOperations({
+          database,
+          previewProofs: makePreviewProofs(),
+          semaphore: yield* Semaphore.make(1),
+        });
+        yield* ship.claim({
+          identity: IDENTITY,
+          inputJson: "{}",
+          targetJson: "{}",
+        });
+        database.exec(
+          `CREATE TEMP TRIGGER keep_claim BEFORE DELETE ON ship_claims
+           BEGIN SELECT RAISE(ABORT, 'claim kept'); END`,
+        );
+        yield* Effect.flip(
+          ship.record({
+            ...IDENTITY,
+            aggregateType: "session-ship",
+            eventPayloadJson: "{}",
+            eventType: "pr.shipped",
+            resultJson: "{}",
+            targetId: "session_01",
+            targetType: "session",
+          }),
+        );
+        expect(
+          database.prepare("SELECT count(*) AS n FROM command_receipts").get(),
+        ).toEqual({ n: 0 });
+        expect(yield* ship.findReceipt(IDENTITY)).toBeUndefined();
+      }),
+  );
 });

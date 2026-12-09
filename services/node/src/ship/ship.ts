@@ -10,7 +10,7 @@ import {
 import type { ShipSnapshot } from "../session/worktree/index.js";
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
-import { claimedBy, claimOf, underClaim } from "./claim.js";
+import { claimedBy, claimOf, decodeClaimed, underClaim } from "./claim.js";
 import {
   type CodeHostPull,
   createPull,
@@ -104,6 +104,12 @@ const retargeted = () =>
   makeNodeRuntimeError(
     "storage_conflict",
     "The ship's target changed since it was proposed: its repository, branch, base or pull request; propose it again.",
+  );
+
+const otherCommand = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The command identifier holds another ship: its Session, texts or pinned head differ.",
   );
 
 const nothingToShip = () =>
@@ -287,9 +293,57 @@ const previewedCommand = Effect.fn("Ship.command")(function* (
   };
 });
 
+/** Each field the preview names equals the claimed command's: a claimed command previews as claimed or not at all. */
+const sameAsClaimed = (
+  input: Preview,
+  command: typeof commandSchema.Type,
+  target: Target,
+): boolean =>
+  input.sessionId === command.sessionId &&
+  (input.body ?? command.body) === command.body &&
+  (input.draft ?? command.draft) === command.draft &&
+  (input.message ?? command.message) === command.message &&
+  (input.title ?? command.title) === command.title &&
+  (input.expectedHeadRevision ?? command.headRevision) ===
+    command.headRevision &&
+  (input.expectedTree ?? command.tree) === command.tree &&
+  (input.expectedTarget === undefined ||
+    canonicalJson(input.expectedTarget) === canonicalJson(target));
+
+/** The command a claim holds, for this Session and these edits, landing where the plan reads now. */
+const claimedCommand = Effect.fn("Ship.claimed")(function* (
+  claim: ShipClaim,
+  input: Preview,
+  plan: Plan,
+) {
+  const command = yield* decodeClaimed(commandSchema, claim.inputJson);
+  const target = yield* decodeClaimed(targetSchema, claim.targetJson);
+  if (!sameAsClaimed(input, command, target))
+    return yield* Effect.fail(otherCommand());
+  yield* requireTarget(plan, target, true);
+  return command;
+});
+
+/** The command a preview seals: the one this person claimed, else a new one over the plan. */
+const sealedCommand = Effect.fn("Ship.sealed")(function* (
+  services: ShipServices,
+  actorId: string,
+  read: { readonly input: Preview; readonly plan: Plan },
+) {
+  const { input, plan } = read;
+  const claim = yield* claimedBy(services, {
+    actorId,
+    commandId: input.commandId,
+    method: CONFIRM_METHOD,
+  });
+  return claim === undefined
+    ? yield* previewedCommand(services, input, plan)
+    : yield* claimedCommand(claim, input, plan);
+});
+
 /**
  * What a confirmation would commit, push and open or update, read from the
- * worktree and the code host without changing either. A command this person
+ * worktree and the code host without changing either. A ship this person
  * claimed previews as claimed, so a retry after a failed attempt confirms
  * the same command with a fresh seal.
  */
@@ -298,12 +352,8 @@ export const previewShip = Effect.fn("Ship.preview")(function* (
   actorId: string,
   input: Preview,
 ) {
-  const claim = yield* claimedBy(services, actorId, input.commandId);
   const plan = yield* readPlan(services, input.sessionId);
-  const sealed =
-    claim === undefined
-      ? yield* previewedCommand(services, input, plan)
-      : Schema.decodeUnknownSync(commandSchema)(claim.inputJson);
+  const sealed = yield* sealedCommand(services, actorId, { input, plan });
   const { body, draft, message, title } = sealed;
   const edits = {
     body,
@@ -453,36 +503,62 @@ const pushBranch = (
     sessionId: snapshot.sessionId,
   });
 
+/** Commits the previewed tree when the confirmation owes it and marks the claim `landed`; else the head stays. */
+const commitTree = (
+  services: ShipServices,
+  plan: Plan,
+  ship: {
+    readonly author?: Effect.Success<ReturnType<typeof readAuthor>>;
+    readonly input: Confirm;
+    readonly landed: Effect.Effect<void>;
+  },
+) => {
+  const { author, input, landed } = ship;
+  return author === undefined || input.message === undefined
+    ? Effect.succeed(plan.snapshot.headRevision)
+    : services.worktrees
+        .commit({
+          author,
+          headRevision: input.headRevision,
+          message: input.message,
+          sessionId: input.sessionId,
+          tree: input.tree,
+        })
+        .pipe(Effect.tap(() => landed));
+};
+
 /**
  * Commits the previewed tree while the confirmation owes it and pushes the
  * branch while the code host lacks it. It reads the push credential and
  * the author before `start` marks the first write, so a signed-out `gh`
- * fails before any write.
+ * fails before any write. A commit or a push that took effect marks the
+ * claim `landed`, so a later step's failure keeps it.
  */
 const commitAndPush = Effect.fn("Ship.commitAndPush")(function* (
   services: ShipServices,
   plan: Plan,
-  ship: { readonly input: Confirm; readonly start: Effect.Effect<void> },
+  ship: {
+    readonly input: Confirm;
+    readonly landed: Effect.Effect<void>;
+    readonly start: Effect.Effect<void>;
+  },
 ) {
-  const { input, start } = ship;
+  const { input, landed, start } = ship;
   const owed = yield* owedWrites(plan, input, true);
   const network = owed.push ? yield* services.host.pushAccess : undefined;
   const author = owed.commit
     ? yield* readAuthor(services.host.rest)
     : undefined;
   yield* start;
-  const revision =
-    author === undefined || input.message === undefined
-      ? plan.snapshot.headRevision
-      : yield* services.worktrees.commit({
-          author,
-          headRevision: input.headRevision,
-          message: input.message,
-          sessionId: input.sessionId,
-          tree: input.tree,
-        });
+  const revision = yield* commitTree(services, plan, {
+    ...(author === undefined ? {} : { author }),
+    input,
+    landed,
+  });
   if (network !== undefined)
-    yield* pushBranch(services, plan, { network, revision });
+    yield* pushBranch(services, plan, { network, revision }).pipe(
+      Effect.andThen(landed),
+    );
   return revision;
 });
 
@@ -632,8 +708,9 @@ const publish = Effect.fn("Ship.publish")(function* (
       targetJson,
     });
   const target = Schema.decodeUnknownSync(targetSchema)(targetJson);
-  return yield* underClaim(services, input.commandId, (start) =>
-    commitAndPush(services, plan, { input, start }).pipe(
+  const held = { commandId: input.commandId, landed: claim !== undefined };
+  return yield* underClaim(services, held, (marks) =>
+    commitAndPush(services, plan, { ...marks, input }).pipe(
       Effect.flatMap((revision) =>
         publishPull(services, plan, { input, target }).pipe(
           Effect.map((published) =>

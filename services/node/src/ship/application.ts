@@ -17,7 +17,7 @@ const personRequired = () =>
   );
 
 /** One ship or merge step as an actor the caller authenticated as a person. */
-export const executeShipRequestAs = (
+const executeShipRequestAs = (
   services: ShipServices,
   actorId: string,
   request: ShipRequest,

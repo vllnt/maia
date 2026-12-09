@@ -2953,16 +2953,6 @@ const makeSessionStorageOperations = (
   };
 };
 
-/** A Session's goal pause and its ship and merge: what a person confirms with the Session storage's preview proofs. */
-const makePersonConfirmedOperations = (input: {
-  readonly database: DatabaseSync;
-  readonly previewProofs: PreviewProofs;
-  readonly semaphore: Semaphore.Semaphore;
-}) => ({
-  ...makeGoalDatabaseOperations(input),
-  ...makeShipDatabaseOperations(input),
-});
-
 /** Project instructions and spawn caps confirm with the Session storage's one set of preview proofs: a second set would retire its open previews. */
 const makeSessionContextOperations = (
   database: DatabaseSync,
@@ -2988,7 +2978,7 @@ const makeSessionContextOperations = (
       semaphore,
     }),
     ...makeGoalDatabaseOperations(withProofs),
-    ...makePersonConfirmedOperations(withProofs),
+    ...makeShipDatabaseOperations(withProofs),
   };
 };
 

@@ -593,4 +593,116 @@ describe("a ship's claim on its command", () => {
         expect(writes(fixture)).toEqual(["PATCH repos/acme/app/pulls/4"]);
       }),
   );
+
+  it.effect(
+    "refuses a preview of a command a merge claimed, as other input and not a defect",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        yield* fixture.services.store.claim({
+          identity: {
+            actorId: OPERATOR,
+            commandId: "command_ship",
+            method: "pr.merge.confirm",
+            requestDigest: "a".repeat(64),
+          },
+          inputJson: JSON.stringify({
+            commandId: "command_ship",
+            headRevision: COMMITTED,
+            mergeMethod: "squash",
+            number: 4,
+            repository: REPOSITORY,
+          }),
+          targetJson: JSON.stringify({ base: "main", head: BRANCH }),
+        });
+        const error = yield* Effect.flip(preview(fixture));
+        expect(error).toMatchObject({ code: "storage_conflict" });
+        expect(error.message).toContain("already used for different input");
+      }),
+  );
+
+  it.effect(
+    "shows a claimed ship to no other Session and to no other edits",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const confirmation = confirmationOf(
+          yield* preview(fixture, { title: "Private title" }),
+        );
+        fixture.codeHost.state.refusals.push({
+          match: /^POST /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(confirm(fixture, confirmation));
+        expect(
+          yield* fixture.services.store.findClaim("command_ship"),
+        ).toBeDefined();
+        const otherSession = yield* Effect.flip(
+          preview(fixture, { sessionId: "session_02" }),
+        );
+        expect(otherSession.message).toContain("holds another ship");
+        expect(otherSession.message).not.toContain("Private title");
+        const otherTitle = yield* Effect.flip(
+          preview(fixture, { title: "Another title" }),
+        );
+        expect(otherTitle.message).toContain("holds another ship");
+        expect(yield* preview(fixture)).toMatchObject({
+          sessionId: SESSION_ID,
+          title: "Private title",
+        });
+      }),
+  );
+
+  it.effect(
+    "keeps the claim once its commit landed, so a retry after a refused pull request still records the commit",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const first = confirmationOf(yield* preview(fixture));
+        fixture.codeHost.state.refusals.push({
+          match: /^POST /u,
+          reason: "rejected",
+        });
+        yield* Effect.flip(confirm(fixture, first));
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+        expect(
+          yield* fixture.services.store.findClaim("command_ship"),
+        ).toBeDefined();
+        yield* TestClock.adjust("1 second");
+        const again = confirmationOf(yield* preview(fixture));
+        expect(again.message).toBe(first.message);
+        expect(yield* confirm(fixture, again)).toMatchObject({
+          committed: true,
+          pullRequest: { action: "created", number: 7 },
+        });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "keeps an earlier attempt's claim when a retry fails, even before its own first write",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const first = confirmationOf(yield* preview(fixture));
+        fixture.codeHost.state.refusals.push({
+          match: /^POST /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(confirm(fixture, first));
+        fixture.codeHost.state.refusals.push({
+          match: /^POST /u,
+          reason: "rejected",
+        });
+        yield* Effect.flip(confirm(fixture, first));
+        expect(
+          yield* fixture.services.store.findClaim("command_ship"),
+        ).toBeDefined();
+        expect(yield* confirm(fixture, first)).toMatchObject({
+          committed: true,
+          pullRequest: { action: "created" },
+        });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+      }),
+  );
 });

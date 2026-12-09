@@ -133,7 +133,7 @@ export const boundedPatch = (
 };
 
 /** A Node-private folder for the diff index, removed with its scope. */
-export const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
+const privateIndexFolder = (input: SessionWorktreeServiceInput) => {
   const parent = join(input.nodePrivateRoot, "session-worktrees");
   return input.fileSystem
     .makeDirectory(parent, { mode: 0o700, recursive: true })

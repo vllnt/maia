@@ -13,7 +13,7 @@ import {
 } from "../runtime/errors/index.js";
 import type { PersistedCommandResult } from "../storage/journal/index.js";
 
-import { claimedBy, claimOf, underClaim } from "./claim.js";
+import { claimedBy, claimOf, decodeClaimed, underClaim } from "./claim.js";
 import {
   type CodeHostPull,
   mergePull,
@@ -55,6 +55,12 @@ const methodRefused = (method: string, allowed: readonly string[]) =>
     `The repository does not allow a ${method} merge; it allows ${allowed.join(", ")}.`,
   );
 
+const otherPull = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The command identifier holds a merge of another pull request.",
+  );
+
 const noMatch = () =>
   makeNodeRuntimeError(
     "storage_conflict",
@@ -93,24 +99,66 @@ const mergeDigest = (
     }),
   );
 
+/** A merge command as its claim holds it: the confirmation without the preview's seal. */
+const claimedSchema = Schema.fromJsonString(
+  Schema.Struct({
+    headRevision: Schema.String,
+    number: Schema.Int,
+    repository: Schema.String,
+  }),
+);
+
+/**
+ * Whether the claim holds an earlier merge of this pull request, at the head
+ * it reads now, on the branches it reads now. A claim of another pull
+ * request is other input; one whose branches moved fails as retargeted.
+ */
+const mergedByClaim = Effect.fn("Merge.claimed")(function* (
+  services: ShipServices,
+  actorId: string,
+  read: { readonly input: Preview; readonly pull: CodeHostPull },
+) {
+  const { input, pull } = read;
+  const claim = yield* claimedBy(services, {
+    actorId,
+    commandId: input.commandId,
+    method: CONFIRM_METHOD,
+  });
+  if (claim === undefined) return false;
+  const claimed = yield* decodeClaimed(claimedSchema, claim.inputJson);
+  if (
+    claimed.repository !== input.repository ||
+    claimed.number !== input.number
+  )
+    return yield* Effect.fail(otherPull());
+  if (claim.targetJson !== branchesJson(pull))
+    return yield* Effect.fail(retargeted());
+  return (
+    pull.mergeRevision !== undefined &&
+    pull.headRevision === claimed.headRevision
+  );
+});
+
 /**
  * The open pull request at the head and on the branches a Session's
  * proposal pinned, and the methods its repository allows. A command this
- * person claimed may read a merged one: the merge an earlier attempt made,
- * which its confirmation records.
+ * person claimed for this pull request may read it merged at the claimed
+ * head: the merge an earlier attempt made, which its confirmation records.
  */
 const readOpen = Effect.fn("Merge.readOpen")(function* (
   services: ShipServices,
   actorId: string,
   input: Preview,
 ) {
-  const claim = yield* claimedBy(services, actorId, input.commandId);
   const pull = yield* readPull(
     services.host.rest,
     input.repository,
     input.number,
   );
-  const mergedEarlier = claim !== undefined && pull.mergeRevision !== undefined;
+  const mergedEarlier = yield* mergedByClaim(services, actorId, {
+    input,
+    pull,
+  });
   if (pull.state !== "open" && !mergedEarlier)
     return yield* Effect.fail(notOpen());
   if ((input.expectedHeadRevision ?? pull.headRevision) !== pull.headRevision)
@@ -273,16 +321,19 @@ const requireConfirmed = (
 
 /** The merge at the confirmed head, the one write a merge makes, under the command's claim. */
 const writeMerge = (services: ShipServices, input: Confirm) =>
-  underClaim(services, input.commandId, (start) =>
-    start.pipe(
-      Effect.andThen(
-        mergePull(services.host.rest, input.repository, {
-          headRevision: input.headRevision,
-          mergeMethod: input.mergeMethod,
-          number: input.number,
-        }),
+  underClaim(
+    services,
+    { commandId: input.commandId, landed: false },
+    ({ start }) =>
+      start.pipe(
+        Effect.andThen(
+          mergePull(services.host.rest, input.repository, {
+            headRevision: input.headRevision,
+            mergeMethod: input.mergeMethod,
+            number: input.number,
+          }),
+        ),
       ),
-    ),
   );
 
 /**

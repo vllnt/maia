@@ -121,7 +121,7 @@ const changeWorktree = async (root: string) => {
 };
 
 describe("a Session's ship through Git", () => {
-  it("sees a same-size edit whose stat matches the worktree's index entry", async () => {
+  it("sees a same-size edit whose stat matches the worktree's index entry, in the diff and the ship", async () => {
     const fixture = await makeShipFixture();
     const past = new Date("2026-01-01T00:00:00Z");
     const readme = join(fixture.root, "README.md");
@@ -135,6 +135,12 @@ describe("a Session's ship through Git", () => {
     await writeFile(readme, "changed\n", "utf8");
     await utimes(readme, past, past);
     await utimes(index, past, past);
+    const diff = await Effect.runPromise(
+      fixture.service.diff({ sessionId: fixture.sessionId, stat: true }),
+    );
+    expect(diff.files.map(({ path, status }) => [path, status])).toEqual([
+      ["README.md", "modified"],
+    ]);
     const snapshot = await Effect.runPromise(
       fixture.ship.read(fixture.sessionId),
     );

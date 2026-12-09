@@ -8,7 +8,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type { PreviewProofs } from "../../session/preview-proof/index.js";
 import {
-  commitCommand,
+  commitCommandWithMutation,
   findPersistedCommand,
   type PersistedCommand,
   type PersistedCommandResult,
@@ -180,22 +180,27 @@ const holdWith =
       () => Effect.sync(() => active.delete(commandId)),
     );
 
-/** A store's `record`: the receipt at revision 0 of the command's own stream, then the claim it replaces dropped. */
+/** A store's `record`: the receipt at revision 0 of the command's own stream and the claim it replaces dropped, in one transaction. */
 const recordWith =
   (
     database: DatabaseSync,
     semaphore: Semaphore.Semaphore,
   ): ShipStore["record"] =>
   (record) =>
-    wrapStoreWrite(semaphore, Effect.void, (recordedAt) => {
-      const persisted = commitCommand(
+    wrapStoreWrite(semaphore, Effect.void, (recordedAt) =>
+      commitCommandWithMutation({
         database,
-        { ...record, aggregateId: record.commandId, expectedRevision: 0n },
+        input: {
+          ...record,
+          aggregateId: record.commandId,
+          expectedRevision: 0n,
+        },
+        mutate: () => {
+          database.prepare(DELETE_CLAIM).run(record.commandId);
+        },
         recordedAt,
-      );
-      database.prepare(DELETE_CLAIM).run(record.commandId);
-      return persisted;
-    });
+      }),
+    );
 
 /**
  * Ship and merge claims and receipts over the Node's one connection. Each
