@@ -62,9 +62,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * A person's Session triage (`session.read.mark`, `session.snooze.set` and
  * `clear`, with `unread` and `snoozedUntil`) beside it brings it to
  * 2,438,160 B.
+ * Project archive and restore (PROJECT-LIFECYCLE: four preview and confirm
+ * schemas, and the optional archive time every Project result now expands)
+ * beside it bring it to 2,456,614 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_438_160 + 8 * 1024;
+const maximumGraphBytes = 2_456_614 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
