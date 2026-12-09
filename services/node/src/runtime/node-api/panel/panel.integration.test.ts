@@ -8,8 +8,6 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
-  NODE_API_OBSERVATION_PATH,
-  NODE_API_OPERATION_PATH,
   NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
@@ -17,7 +15,6 @@ import {
   PAIRING_AGGREGATE_TYPE,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
-import { attachSession } from "@maiaos/sdk/node";
 import {
   Effect,
   type FileSystem,
@@ -26,7 +23,6 @@ import {
   References,
   type Scope,
   Semaphore,
-  Stream,
 } from "effect";
 import { TestClock } from "effect/testing";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -64,6 +60,12 @@ import {
   token,
 } from "../testing/observation-socket.js";
 import { input } from "../testing/server-fixture.js";
+import {
+  ATTACHED_SESSION,
+  attachThroughSdk,
+  attachWithToken,
+  nextEvent,
+} from "../testing/session-attach.js";
 
 import { makePanelAssets } from "./assets.js";
 
@@ -198,8 +200,6 @@ const operate = (
   });
 
 type Database = ReturnType<typeof makeSessionTestDatabase>;
-
-const ATTACHED_SESSION = "session_panel_attach";
 
 /** One stored Session and the real item streams over it, for `session.attach`. */
 const attachInput = (database: Database) =>
@@ -1516,23 +1516,6 @@ describe("panel change records (OBS-1)", () => {
   });
 });
 
-/** The first thing a socket does next: a frame's kind, or its close code. */
-const nextEvent = (socket: NodeWS.WebSocket) =>
-  new Promise<{ readonly close: number } | { readonly frame: string }>(
-    (resolve) => {
-      socket.once("message", (data) => {
-        resolve({
-          frame: String(
-            (JSON.parse(String(data)) as { readonly kind: unknown }).kind,
-          ),
-        });
-      });
-      socket.once("close", (code) => {
-        resolve({ close: code });
-      });
-    },
-  );
-
 /** Opens a panel socket for `session` and asks to attach to the stored Session. */
 const attachThroughPanel = (node: Node, session: Session) =>
   Effect.gen(function* () {
@@ -1571,7 +1554,7 @@ describe("panel stream roles", () => {
   });
 });
 
-/** A client that redeemed a code, as `maia node pair add` does: its credential and its pairing. */
+/** A client that redeemed a code, as `maia node pair redeem` does: its credential and its pairing. */
 const pairClient = (
   node: Node,
   commandId: string,
@@ -1586,58 +1569,6 @@ const pairClient = (
     });
     return { credential: redeemed.credential ?? "", pairingId };
   });
-
-/** Opens the Node API observation socket and asks to attach with `credential` as the subscription's token. */
-const attachWithToken = (origin: string, credential: string) =>
-  Effect.promise(async () => {
-    const socket = await openWebSocket(origin);
-    const event = nextEvent(socket);
-    socket.send(
-      JSON.stringify({
-        authentication: { scheme: "maia.node.bearer/v1", token: credential },
-        kind: "subscribe",
-        messageId: "attach_paired_01",
-        operationId: "session.attach",
-        parameters: { sessionId: ATTACHED_SESSION },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-        schemaVersion: NODE_API_SCHEMA_VERSION,
-      }),
-    );
-    return { event: await event, socket };
-  });
-
-/** One SDK attachment as the paired client, up to its `synchronized` frame. */
-const attachThroughSdk = (
-  origin: string,
-  credential: string,
-  after?: { readonly epoch: string; readonly sequence: number },
-) =>
-  Stream.fromAsyncIterable(
-    attachSession({
-      credential,
-      endpoint: {
-        observationPath: NODE_API_OBSERVATION_PATH,
-        operationPath: NODE_API_OPERATION_PATH,
-        origin,
-        transport: "http-websocket",
-      },
-      request: {
-        kind: "subscribe",
-        messageId: "attach_paired_sdk",
-        operationId: "session.attach",
-        parameters: {
-          ...(after === undefined ? {} : { after }),
-          sessionId: ATTACHED_SESSION,
-        },
-        protocolVersion: MAIA_PROTOCOL_VERSION,
-        schemaVersion: NODE_API_SCHEMA_VERSION,
-      },
-    }),
-    (cause) => cause,
-  ).pipe(
-    Stream.takeUntil((frame) => frame.kind === "synchronized"),
-    Stream.runCollect,
-  );
 
 describe("paired client Session attach (ROW5)", () => {
   it("streams an operator's paired attachment over the private-network listener and replays after its cursor", async () => {
@@ -1678,6 +1609,75 @@ describe("paired client Session attach (ROW5)", () => {
         });
       }),
     );
+  });
+
+  it("closes a revoked attachment with 4403 while a frame write is pending", async () => {
+    const nativeSend = NodeWS.WebSocket.prototype.send;
+    const terminate = vi.spyOn(NodeWS.WebSocket.prototype, "terminate");
+    let heldWrite = false;
+    // Deliver the attached frame, but hold its native completion until close.
+    // A live writer would then attempt its next frame during the handshake.
+    const send = vi
+      .spyOn(NodeWS.WebSocket.prototype, "send")
+      .mockImplementation(function (
+        this: NodeWS.WebSocket,
+        data: Parameters<NodeWS.WebSocket["send"]>[0],
+        ...[options, callback]: [
+          options?:
+            ((error?: Error) => void) | Parameters<NodeWS.WebSocket["send"]>[1],
+          callback?: (error?: Error) => void,
+        ]
+      ) {
+        if (
+          typeof options === "function" &&
+          typeof data === "string" &&
+          data.includes('"kind":"attached"')
+        ) {
+          heldWrite = true;
+          const close = this.close.bind(this);
+          this.close = (code, reason) => {
+            this.close = close;
+            close(code, reason);
+            options();
+          };
+          nativeSend.call(this, data, {});
+        } else if (typeof options === "function") {
+          nativeSend.call(this, data, {}, options);
+        } else {
+          nativeSend.call(this, data, options ?? {}, callback);
+        }
+      });
+    try {
+      await runNode((database) =>
+        Effect.gen(function* () {
+          const node = yield* openNode(database, {
+            attach: true,
+            paired: true,
+          });
+          const operator = yield* pairClient(
+            node,
+            "command_pair_1",
+            "operator",
+          );
+          const open = yield* attachWithToken(
+            node.loopback,
+            operator.credential,
+          );
+          expect(open.event).toEqual({ frame: "attached" });
+          expect(heldWrite).toBe(true);
+          const closed = nextClose(open.socket);
+          yield* revoke(node, operator.pairingId);
+          expect(yield* Effect.promise(() => closed)).toEqual({
+            code: NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+            reason: "policy_revoked",
+          });
+          expect(terminate).not.toHaveBeenCalled();
+        }),
+      );
+    } finally {
+      send.mockRestore();
+      terminate.mockRestore();
+    }
   });
 
   it("refuses a paired reader's attachment, a revoked operator's and a code's before any frame, and closes an operator's open stream on revocation", async () => {

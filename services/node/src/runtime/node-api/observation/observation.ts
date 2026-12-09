@@ -25,7 +25,7 @@ import {
   type SessionAttachSubscribe,
   sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
-import { Duration, Effect, Option, Ref, Schema } from "effect";
+import { Deferred, Duration, Effect, Option, Ref, Schema } from "effect";
 
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
@@ -54,7 +54,7 @@ import {
   monotonicMillis,
   websocketClosed,
 } from "./socket.js";
-import { writeNodeApiObservationText } from "./write.js";
+import { PairingRevocation, writeNodeApiObservationText } from "./write.js";
 
 /** The operator's bearer, the principal an observation opens as unless its transport names another. */
 const OPERATOR_PRINCIPAL_ID = "principal_local";
@@ -985,30 +985,23 @@ const openedInput = (input: NodeApiObservationInput, token: string) => {
   );
 };
 
-/** Closes a paired client's socket once a person revokes its pairing or the pairing expires, as a panel session's. */
+/** Watches the credential while its admitted stream is running. */
 const untilPairingEnds = (
   stream: Effect.Effect<void>,
-  socket: NodeWS.WebSocket,
   input: NodeApiObservationInput,
+  revoked: Deferred.Deferred<boolean>,
 ) => {
   const resolve = input.resolvePairedCredential;
   if (resolve === undefined) return stream;
-  const ended = panelSessionEnded(
-    input.database.observationCommits,
-    { resolve },
-    input.localCredential,
-  );
-  return Effect.raceFirst(
-    stream,
-    ended.pipe(
-      Effect.andThen(
-        closeSocket(
-          socket,
-          NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
-          "policy_revoked",
-        ),
-      ),
-      Effect.andThen(Effect.never),
+  return Effect.scoped(
+    panelSessionEnded(
+      input.database.observationCommits,
+      { resolve },
+      input.localCredential,
+    ).pipe(
+      Effect.andThen(Deferred.succeed(revoked, true)),
+      Effect.forkScoped,
+      Effect.andThen(stream),
     ),
   );
 };
@@ -1052,7 +1045,7 @@ const openStream = Effect.fn("NodeApiObservation.open")(function* (
   return Option.some(
     opened.value === input
       ? served
-      : untilPairingEnds(served, socket, opened.value),
+      : untilPairingEnds(served, opened.value, yield* PairingRevocation),
   );
 });
 
@@ -1081,7 +1074,7 @@ const receiveAndServe = Effect.fn("NodeApiObservation.receiveAndServe")(
   function* (
     socket: NodeWS.WebSocket,
     input: NodeApiObservationInput,
-  ): Effect.fn.Return<void> {
+  ): Effect.fn.Return<void, never, PairingRevocation> {
     const subscribe = yield* receiveSubscribe(socket).pipe(
       Effect.catch((error) =>
         // No validated subscription exists; do not fabricate a correlated frame.
@@ -1100,14 +1093,31 @@ export const serveNodeApiObservation = Effect.fn("NodeApiObservation.serve")(
     socket: NodeWS.WebSocket,
     input: NodeApiObservationInput,
   ): Effect.fn.Return<void> {
-    yield* Effect.scoped(
+    const revoked = yield* Deferred.make<boolean>();
+    const writers = Effect.scoped(
       Effect.raceFirst(
-        awaitSocketEnd(socket),
-        Effect.raceFirst(
-          serveNodeApiObservationPongs(socket).pipe(Effect.ignore),
-          receiveAndServe(socket, input),
-        ),
+        serveNodeApiObservationPongs(socket).pipe(Effect.ignore),
+        receiveAndServe(socket, input),
       ),
+    );
+    // Stop all writers before closing. Keep listening for peer close and error
+    // through the handshake, including while the last native write drains.
+    const serving = Effect.raceFirst(
+      Effect.as(writers, false),
+      Deferred.await(revoked),
+    ).pipe(
+      Effect.flatMap((policyClose) =>
+        policyClose
+          ? closeSocket(
+              socket,
+              NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+              "policy_revoked",
+            )
+          : Effect.void,
+      ),
+    );
+    yield* Effect.raceFirst(awaitSocketEnd(socket), serving).pipe(
+      Effect.provideService(PairingRevocation, revoked),
     );
   },
 );

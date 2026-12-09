@@ -93,7 +93,7 @@ const framesFor = (correlationId: string) => {
 };
 
 /** A paired Node on loopback: `node.status` over HTTP and a Session stream on its observation socket, for the paired credential alone. */
-const startPairedNode = async () => {
+const startPairedNode = async (role: "operator" | "reader" = "operator") => {
   const authorizations: string[] = [];
   const subscribes: Subscribe[] = [];
   const server = createServer((request, response) => {
@@ -133,6 +133,10 @@ const startPairedNode = async () => {
           webSocket.close(4401, "authentication_failed");
           return;
         }
+        if (role === "reader") {
+          webSocket.close(4403, "role_denied");
+          return;
+        }
         framesFor(subscribe.messageId).forEach((frame) => {
           webSocket.send(JSON.stringify(frame));
         });
@@ -158,8 +162,12 @@ const startPairedNode = async () => {
   };
 };
 
-/** The pairing `maia node pair add studio` leaves for `profile`, at `origin`. */
-const seedPairing = async (profile: string, origin: string) => {
+/** The pairing `maia node pair redeem` leaves for `profile`, at `origin`. */
+const seedPairing = async (
+  profile: string,
+  origin: string,
+  role: "operator" | "reader" = "operator",
+) => {
   const folder = join(home, "clients", profile, "nodes");
   await mkdir(folder, { mode: 0o700, recursive: true });
   const record = join(folder, "studio.json");
@@ -172,7 +180,7 @@ const seedPairing = async (profile: string, origin: string) => {
       name: "studio",
       origin,
       pairingId: "pairing_1",
-      role: "operator",
+      role,
       version: 1,
     }),
   );
@@ -233,6 +241,28 @@ void test("session attach --node <paired> streams over the pairing with its cred
     paired.authorizations.forEach((authorization) => {
       assert.equal(authorization, `Maia-Pairing ${CREDENTIAL}`);
     });
+  } finally {
+    await paired.close();
+  }
+});
+
+void test("a paired reader's 4403 exits 77 after one attach attempt", async () => {
+  const paired = await startPairedNode("reader");
+  try {
+    const profile = "row5-reader";
+    await seedPairing(profile, paired.origin, "reader");
+    const run = await attachThrough(
+      pairedOr({
+        fallback: absentNodeConnector,
+        name: "studio",
+        profile,
+        registered: () => Effect.succeed(false),
+      }),
+    );
+    assert.equal(run.code, 77, run.stderr);
+    assert.match(run.stderr, /policy was revoked/u);
+    assert.equal(run.stdout, "");
+    assert.equal(paired.subscribes.length, 1);
   } finally {
     await paired.close();
   }
