@@ -41,6 +41,8 @@ The credential goes to a new file that only you can read, in `$MAIA_HOME/clients
 
 A paired Node that does not answer fails as that Node (`Paired Node studio did not answer at <origin>.`), never as this machine's Node, and `maia node list` marks it unreachable.
 
+`maia --node studio session attach <session id>` streams the Session over the Node's observation socket with the same credential, and resumes after its cursor when the socket drops. The `operator` role alone attaches: a `reader` pairing is refused with `authorization_failed`, and revoking the pairing closes an open attachment the same way.
+
 A paired Node acts within the role of its pairing: an operation the role does not hold is refused with `role_denied`. Two things stay on the SSH path for now:
 
 - `maia mcp` coordinators do not use a person's pairing. A coordinator that names a paired Node is refused.
