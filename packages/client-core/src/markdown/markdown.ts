@@ -30,13 +30,43 @@ export type MarkdownBlock =
   | { readonly kind: "quote"; readonly text: string }
   | { readonly kind: "rule" };
 
-const HEADING = /^(?<marks>#{1,6})[ \t]+(?<text>.*?)[ \t]*#*[ \t]*$/u;
-const BULLET = /^[ \t]{0,3}[-*+][ \t]+(?<text>.*)$/u;
-const ORDERED = /^[ \t]{0,3}(?<number>\d{1,9})[.)][ \t]+(?<text>.*)$/u;
+/**
+ * A heading's marks and the rest of its line. `headingTextOf` trims the rest
+ * in code: one pattern for the blanks around the text and the closing `#`s
+ * can split the blanks in quadratic or worse ways, so a long line hangs.
+ */
+const HEADING = /^(?<marks>#{1,6})[ \t](?<rest>.*)$/u;
+const LEADING_BLANKS = /^[ \t]+/u;
+/** The run of blanks that ends a text; the lookbehind starts it at the run's first blank, so the search stays linear. */
+const TRAILING_BLANKS = /(?<![ \t])[ \t]*$/u;
+/** The run of `#`s that ends a text, read the same way. */
+const TRAILING_MARKS = /(?<!#)#*$/u;
+/*
+ * A list item's text starts at a character that is neither a blank nor a
+ * line break (`.` without space and tab), so the blanks before it match one
+ * way and a long line fails in linear time.
+ */
+const BULLET = /^[ \t]{0,3}[-*+][ \t]+(?<text>(?:[^ \t\n\r\u2028\u2029].*)?)$/u;
+const ORDERED =
+  /^[ \t]{0,3}(?<number>\d{1,9})[.)][ \t]+(?<text>(?:[^ \t\n\r\u2028\u2029].*)?)$/u;
 const QUOTE = /^[ \t]{0,3}>[ \t]?(?<text>.*)$/u;
 const RULE =
   /^[ \t]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/u;
 const TASK = /^\[(?<mark>[ xX])\][ \t]+(?<text>.*)$/u;
+
+const trailingStart = (text: string, run: RegExp): number =>
+  run.exec(text)?.index ?? text.length;
+
+/** A heading's text: the rest of its line without leading blanks or the optional closing blanks, `#`s and blanks. */
+const headingTextOf = (rest: string): string => {
+  const text = rest.replace(LEADING_BLANKS, "");
+  const marksEnd = trailingStart(text, TRAILING_BLANKS);
+  const marksStart = trailingStart(text.slice(0, marksEnd), TRAILING_MARKS);
+  return text.slice(
+    0,
+    trailingStart(text.slice(0, marksStart), TRAILING_BLANKS),
+  );
+};
 
 const itemOf = (text: string): ListItem => {
   const task = TASK.exec(text)?.groups;
@@ -62,7 +92,7 @@ const lineOf = (line: string): Line => {
     return {
       kind: "heading",
       level: heading.marks.length,
-      text: heading.text ?? "",
+      text: headingTextOf(heading.rest ?? ""),
     };
   const bullet = BULLET.exec(line)?.groups?.text;
   if (bullet !== undefined) return { kind: "bullet", text: bullet };
