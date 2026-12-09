@@ -176,7 +176,7 @@ void test("parses compact commands through injected project operations", async (
     updatedAt: project.updatedAt,
     vcs: "git",
   } as const;
-  const checkout = {
+  const checkoutFolder = {
     baseRevision: "a".repeat(40),
     branch: "main",
     createdAt: project.createdAt,
@@ -209,7 +209,7 @@ void test("parses compact commands through injected project operations", async (
       return Effect.succeed({
         ok: true,
         value: {
-          checkout,
+          checkoutFolder,
           delivery: "new",
           method: "project.register",
           project,

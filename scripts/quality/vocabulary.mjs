@@ -129,11 +129,12 @@ export const allowList = [
   },
 ];
 
-/** Paths no step touches: lock and package-manager files, CSS, shipped migrations, history and this tool. */
+/** Paths no step touches: lock and package-manager files, CSS, shipped migrations, the SQL of schemas before a rename, history and this tool. */
 export const excludedPaths = [
   /(?:^|\/)pnpm-(?:lock|workspace)\.yaml$/u,
   /\.css$/u,
   /^services\/node\/src\/storage\/migrations\//u,
+  /^services\/node\/src\/testing\/legacy-schema\.ts$/u,
   /^CHANGELOG\.md$/u,
   /^scripts\/(?:quality\/vocabulary(?:\.test)?|dev\/vocabulary-codemod)\.mjs$/u,
 ];

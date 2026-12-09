@@ -65,6 +65,7 @@ import {
   writeDatabase,
   writeOrphanedWal,
 } from "../../testing/database-files.js";
+import { legacyCheckoutFolderInsertSql } from "../../testing/legacy-schema.js";
 import { MAX_SIGNED_SQLITE_INTEGER } from "../journal/index.js";
 import {
   applyMigrations,
@@ -843,14 +844,15 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
         'workspace_v8', 'project_v8', 'main', 'local-main', 'ready', 1,
         '2026-08-11T00:00:00.000Z', '2026-08-11T00:00:00.000Z'
       );
-      INSERT INTO checkout_folders(checkout_folder_id, workspace_id, repository_id,
-      role, location_id, path, path_key, folder_mode, branch, base_revision,
-      head_revision, dirty, ownership_kind, cleanup_policy, creation_receipt_id,
-      state, revision, created_at, updated_at) VALUES ('checkout_v8', 'workspace_v8',
-      'repository_v8', 'primary', 'location_v8', '/repositories/v8',
-      '/repositories/v8', 'canonical', 'main', '${"a".repeat(40)}',
-      '${"a".repeat(40)}', 0, 'canonical', 'never', NULL, 'ready', 1,
-      '2026-08-11T00:00:00.000Z', '2026-08-11T00:00:00.000Z');
+      ${legacyCheckoutFolderInsertSql({
+        id: "checkout_v8",
+        locationId: "location_v8",
+        path: "/repositories/v8",
+        recordedAt: "2026-08-11T00:00:00.000Z",
+        repositoryId: "repository_v8",
+        revision: "a".repeat(40),
+        workspaceId: "workspace_v8",
+      })}
       INSERT INTO terminals(
         terminal_id, workspace_id, workspace_revision, platform,
         unavailability_code, state, revision, chunk_head, created_at, updated_at
@@ -2102,11 +2104,11 @@ revision, created_at, updated_at) VALUES ('repository_v8', 'project_v8',
           )
           .all(),
       ).toEqual([
+        { name: "checkout_folders" },
         { name: "projects" },
         { name: "repositories" },
         { name: "session_runtime_activations" },
         { name: "sessions" },
-        { name: "checkout_folders" },
         { name: "workspaces" },
       ]);
     } finally {
