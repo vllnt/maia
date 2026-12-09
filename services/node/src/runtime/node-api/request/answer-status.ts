@@ -1,5 +1,6 @@
 import {
   ALREADY_ADOPTED_ERROR_CODE,
+  EXECUTOR_HOST_ERROR_CODES,
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
@@ -108,6 +109,11 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [SESSION_SPAWN_WIDER_ERROR_CODE, 403],
   [TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, 403],
   ...ROUTINE_ERROR_CODES.map((code) => [code, ROUTINE_STATUS[code]] as const),
+  // The host lacks what an executor's sandbox needs, as with a browser that
+  // is not installed: unavailable until the owner fixes the host.
+  ...Object.values(EXECUTOR_HOST_ERROR_CODES).map(
+    (code) => [code, 503] as const,
+  ),
 ]);
 
 export const statusCode = (code: NodeRuntimeError["code"]): number =>

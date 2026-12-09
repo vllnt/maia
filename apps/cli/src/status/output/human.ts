@@ -106,6 +106,26 @@ const procEnvironLines = (
       ];
 };
 
+/** Where the worker read denials lie, which Codex's sandbox must mount outside `/tmp`. */
+const readDenialLines = (
+  readDenials: NonNullable<
+    LocalNodeStatusResult["executorHost"]
+  >["readDenials"],
+): string[] => {
+  if (readDenials === undefined) return [];
+  const fix =
+    "next step: the owner sets XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime.root (and MAIA_HOME, if the auth file is there), to private folders outside /tmp and restarts the Node";
+  return {
+    ["inside_tmp"]: [
+      `read denials: inside /tmp (refuses Codex Sessions); ${fix}`,
+    ],
+    ["outside_tmp"]: ["read denials: outside /tmp"],
+    unreadable: [
+      `read denials: unreadable, a link in their paths cannot be resolved (refuses Codex Sessions); ${fix}`,
+    ],
+  }[readDenials];
+};
+
 /** One line per prerequisite of the vendors' own sandboxes; Linux Nodes send them. */
 const executorHostLines = (
   host: LocalNodeStatusResult["executorHost"],
@@ -124,6 +144,7 @@ const executorHostLines = (
       ? "socat: found"
       : `socat: missing (${CODING_CLAUDE}); next step: the owner installs the socat package`,
     userNamespaces[host.userNamespaces],
+    ...readDenialLines(host.readDenials),
     ...procEnvironLines(host.procEnvironMitigation),
   ];
 };

@@ -1,4 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
+import { isAbsolute, join, posix } from "node:path";
 import process from "node:process";
 
 /**
@@ -59,4 +61,34 @@ export const makeTemporaryDirectory = (prefix) => {
       removePath(path);
     },
   };
+};
+
+/** @param {string | undefined} folder */
+const outsideTemporaryRoot = (folder) =>
+  folder !== undefined &&
+  isAbsolute(folder) &&
+  !`${posix.resolve(folder)}/`.startsWith("/tmp/");
+
+/**
+ * Where a test Node's root goes. On Linux it stays out of /tmp: Codex's
+ * sandbox mounts /tmp before Maia's denial of the Node's runtime folder, so
+ * a Node whose runtime folder or auth file lies there refuses Codex Sessions
+ * (`host_read_denial_in_tmp`). The job's `RUNNER_TEMP` comes first, then
+ * `XDG_RUNTIME_DIR`, then `~/.cache`: each keeps the Node's socket paths
+ * under the 107-byte limit. Other platforms keep the short `/tmp`.
+ * @param {NodeJS.ProcessEnv} [environment]
+ * @param {NodeJS.Platform} [platform]
+ * @returns {string} an absolute folder that exists
+ */
+export const nodeRootFolder = (
+  environment = process.env,
+  platform = process.platform,
+) => {
+  if (platform !== "linux") return "/tmp";
+  const folder =
+    [environment.RUNNER_TEMP, environment.XDG_RUNTIME_DIR].find(
+      outsideTemporaryRoot,
+    ) ?? join(homedir(), ".cache");
+  mkdirSync(folder, { mode: 0o700, recursive: true });
+  return folder;
 };

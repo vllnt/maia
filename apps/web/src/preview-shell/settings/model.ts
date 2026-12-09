@@ -71,6 +71,7 @@ export type NodeStatus = {
   /** What the vendor executors' sandboxes find on a Linux host; absent elsewhere. */
   readonly executorHost?: {
     readonly bubblewrap: "found" | "missing";
+    readonly readDenials?: "inside_tmp" | "outside_tmp" | "unreadable";
     readonly socat: "found" | "missing";
     readonly userNamespaces: "allowed" | "no_nesting" | "restricted";
   };

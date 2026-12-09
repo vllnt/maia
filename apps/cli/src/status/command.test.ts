@@ -379,6 +379,36 @@ void test("status lists each vendor sandbox prerequisite of a Linux Node with it
     }),
     /\n {2}sandbox \/proc mitigation: withheld \(\/etc\/claude-code\/managed-settings\.json sets 'env', which Maia does not check\); next step: the owner removes that setting or narrows it to hooks and permissions\n/u,
   );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: { ...linux.executorHost, readDenials: "inside_tmp" },
+      },
+    }),
+    /\n {2}read denials: inside \/tmp \(refuses Codex Sessions\); next step: the owner sets XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime\.root \(and MAIA_HOME, if the auth file is there\), to private folders outside \/tmp and restarts the Node\n/u,
+  );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: { ...linux.executorHost, readDenials: "outside_tmp" },
+      },
+    }),
+    /\n {2}read denials: outside \/tmp\n/u,
+  );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: { ...linux.executorHost, readDenials: "unreadable" },
+      },
+    }),
+    /\n {2}read denials: unreadable, a link in their paths cannot be resolved \(refuses Codex Sessions\); next step: /u,
+  );
   // Other platforms send no host, and show no such line.
   assert.doesNotMatch(
     formatHumanStatus({ command: "status", node: NODE_STATUS }),
