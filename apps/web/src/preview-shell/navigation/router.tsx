@@ -94,6 +94,10 @@ const entryNow = (): ShellEntry => {
  */
 const live = { backPending: false, layers: new Set<string>() };
 
+/** Back can expose the underlying entry's old query until the closing drawer restores its own. */
+export const isClosingLayer = () =>
+  live.backPending || (live.layers.size > 0 && entryNow().layers.length === 0);
+
 /** The ids of an entry whose layers are open now, leaving out `id`. */
 const openOf = (layers: readonly string[], id?: string) =>
   layers.filter((layer) => layer !== id && live.layers.has(layer));
@@ -223,6 +227,8 @@ type ShellLinkProps = Omit<ComponentProps<"a">, "href"> & {
    */
   readonly back?: boolean;
   readonly href: string;
+  /** A link to the address already in view may act there, such as reopening a panel. */
+  readonly onCurrent?: () => void;
   /** Replace the address in place, so Back skips the old one. */
   readonly replace?: boolean;
   /** Accepted for the links written for Next's `Link`; a move in the shell never scrolls the window. */
@@ -240,6 +246,7 @@ export const ShellLink = ({
   children,
   href,
   onClick,
+  onCurrent,
   replace = false,
   scroll: _scroll,
   ...anchor
@@ -252,6 +259,10 @@ export const ShellLink = ({
       if (event.defaultPrevented || !isPlainClick(event)) return;
       if (!isShellHref(href, currentPath())) return;
       event.preventDefault();
+      if (onCurrent !== undefined && href === addressNow()) {
+        onCurrent();
+        return;
+      }
       if (!back || !wentBackTo(href))
         moveInShell(href, replace ? "replace" : "push");
     }}

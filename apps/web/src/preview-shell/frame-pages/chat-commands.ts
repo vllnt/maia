@@ -7,7 +7,9 @@ import {
   agentsOf,
   dockProjectIdOf,
   pathOf,
+  projectPanelHrefOf,
   type Route,
+  shownSessionIdOf,
   usePreviewStore,
 } from "../frame";
 import { newGoalOf, previewGoalLinksOf, useGoalBoard } from "../goals";
@@ -50,22 +52,33 @@ const HOME: CommandStep = { kind: "panel", tab: "home" };
 const AUTOMATION: CommandStep = { kind: "panel", tab: "automation" };
 const SETTINGS: CommandStep = { kind: "panel", tab: "settings" };
 
-/** The page of the Agent the text names, or Automation, which lists Agents and creates new ones. */
-const agentPageOf = ({ data, text, workspaceId }: CommandInput) => {
+/** Automation, which lists a Project's Agents and Routines; without a Project, the Workspace's own list. */
+const automationOf = (
+  { projectId, workspaceId }: CommandInput,
+  list: "agents" | "routines",
+): CommandStep =>
+  projectId === undefined
+    ? { href: pathOf({ kind: list, workspaceId }), kind: "open" }
+    : AUTOMATION;
+
+/** The page of the Agent the text names, or the list that creates new ones. */
+const agentPageOf = (input: CommandInput) => {
+  const { data, text, workspaceId } = input;
   const agent = agentsOf(data).find((row) => sameName(row.name, text));
   return agent === undefined
-    ? AUTOMATION
+    ? automationOf(input, "agents")
     : {
         href: pathOf({ agentId: agent.id, kind: "agent", workspaceId }),
         kind: "open" as const,
       };
 };
 
-/** The page of the Routine the text names, or Automation, which lists Routines and creates new ones. */
-const routinePageOf = ({ data, text, workspaceId }: CommandInput) => {
+/** The page of the Routine the text names, or the list that creates new ones. */
+const routinePageOf = (input: CommandInput) => {
+  const { data, text, workspaceId } = input;
   const routine = (data.routines ?? []).find((row) => sameName(row.name, text));
   return routine === undefined
-    ? AUTOMATION
+    ? automationOf(input, "routines")
     : {
         href: pathOf({ kind: "routine", routineId: routine.id, workspaceId }),
         kind: "open" as const,
@@ -127,18 +140,52 @@ export const commandStepOf = ({
 };
 
 /**
+ * Where a panel tab opens when this page's panel does not hold it: a
+ * Session's page shows the Session's tabs, so the tab opens on its
+ * Project's page; without a Project, Home is the Workspace's home and
+ * Settings the settings page. None where the page's own panel holds it.
+ */
+export const panelHrefOf = (
+  data: PreviewData,
+  route: Route,
+  tab: PanelTab,
+): string | undefined => {
+  if (!("workspaceId" in route)) return undefined;
+  const projectId = dockProjectIdOf(data, route);
+  const { workspaceId } = route;
+  if (projectId === undefined)
+    return tab === "settings"
+      ? pathOf({ kind: "settings" })
+      : pathOf({ kind: "workspace", workspaceId });
+  return shownSessionIdOf(route) === undefined
+    ? undefined
+    : projectPanelHrefOf(workspaceId, projectId, tab);
+};
+
+/** Opens a panel tab: in this page's panel, else on the page whose panel holds it. */
+const useOpenPanel = (route: Route, push: (href: string) => void) => {
+  const { data } = usePreviewStore();
+  const dock = useDock();
+  return (tab: PanelTab) => {
+    const href = panelHrefOf(data, route, tab);
+    if (href === undefined) {
+      dock.open(tab);
+      return;
+    }
+    push(href);
+  };
+};
+
+/**
  * The chat's "/" commands and panel tabs: each command adds through the
  * Goals board (`board.task.create`, which needs no confirmation) or opens
  * the page or tab that does it. `push` is the chat's navigation.
  */
 export const useChatCommands = (route: Route, push: (href: string) => void) => {
   const { data, drafts } = usePreviewStore();
-  const dock = useDock();
   const workspaceId = "workspaceId" in route ? route.workspaceId : "";
   const board = useGoalBoard(workspaceId);
-  const onOpenPanel = (tab: PanelTab) => {
-    dock.open(tab);
-  };
+  const onOpenPanel = useOpenPanel(route, push);
   const onCommand = (name: CommandName, text: string) => {
     const step = commandStepOf({ data, name, route, text });
     if (step.kind === "panel") {

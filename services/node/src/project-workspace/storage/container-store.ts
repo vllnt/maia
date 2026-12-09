@@ -449,7 +449,7 @@ const pageRows = (
       ).all(after, request.parameters.limit + 1)
     : statement(
         database,
-        `SELECT project_id AS id, name, revision, sequence, created_at AS createdAt, updated_at AS updatedAt FROM projects WHERE container_id = ? AND sequence > ? ORDER BY sequence LIMIT ?`,
+        `SELECT project_id AS id, name, revision, sequence, created_at AS createdAt, updated_at AS updatedAt FROM projects WHERE container_id = ? AND sequence > ? AND archived_at IS NULL ORDER BY sequence LIMIT ?`,
       ).all(
         request.parameters.containerId,
         after,
@@ -554,12 +554,14 @@ const indexPosition = (
  */
 export const CONTAINER_INDEX_PAGE_SQL = `SELECT c.container_id AS id, c.name, c.revision,
   c.created_at AS createdAt, c.updated_at AS updatedAt, c.sequence,
-  (SELECT count(*) FROM projects WHERE container_id = c.container_id) AS projectCount,
+  (SELECT count(*) FROM projects WHERE container_id = c.container_id
+    AND archived_at IS NULL) AS projectCount,
   p.project_id AS projectId, p.name AS projectName, p.revision AS projectRevision,
   coalesce(p.sequence, 0) AS projectSequence,
   (SELECT root_path FROM repositories WHERE project_id = p.project_id
     ORDER BY sequence LIMIT 1) AS path
   FROM containers c LEFT JOIN projects p ON p.container_id = c.container_id
+    AND p.archived_at IS NULL
   WHERE c.sequence >= ? AND (c.sequence > ? OR p.sequence > ?)
   ORDER BY c.sequence, p.sequence LIMIT ?`;
 const indexRowSchema = Schema.Struct({

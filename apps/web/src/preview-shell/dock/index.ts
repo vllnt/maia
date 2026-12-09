@@ -1,10 +1,5 @@
 export { type PaneAction, type PaneActionId, paneActionsOf } from "./actions";
-export {
-  DockArea,
-  type DockAreaProps,
-  type ToolsMenuRow,
-  type ToolsMenuRows,
-} from "./area";
+export { DockArea, type DockAreaProps } from "./area";
 export { DOCK_LABEL, PANE_INFO } from "./catalog";
 export type {
   AgentView,
@@ -35,11 +30,12 @@ export {
   useDock,
 } from "./host";
 export {
-  DEFAULT_LAYOUT,
+  defaultLayoutOf,
   type Dock,
   type DockId,
   type DockLayout,
   HOME_DOCK,
+  inScope,
   isOpen,
   PANE_KINDS,
   type PaneKind,

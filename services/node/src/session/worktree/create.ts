@@ -35,9 +35,15 @@ export type CodingSessionParameters = SessionCreateParameters & {
 
 /** The requested Workspace's registered repository, re-verified on disk. */
 const readVerifiedSource = Effect.fn("SessionWorktree.readVerifiedSource")(
-  function* (input: SessionWorktreeServiceInput, workspaceId: string) {
-    const source =
-      yield* input.database.sessionWorktrees.readSource(workspaceId);
+  function* (
+    input: SessionWorktreeServiceInput,
+    workspaceId: string,
+    purpose: "provision" | "read",
+  ) {
+    const source = yield* input.database.sessionWorktrees.readSource(
+      workspaceId,
+      purpose,
+    );
     yield* input.inspector.revalidate({
       gitCommonDirectory: source.gitCommonDirectory,
       gitCommonDirectoryIdentity: {
@@ -220,29 +226,29 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
     parameters: CodingSessionParameters,
     actorId?: string,
   ) {
-    const source = yield* readVerifiedSource(input, parameters.workspaceId);
-    const git = gitFor(input, { commandId: parameters.commandId });
+    const { commandId, workspaceId } = parameters;
+    const { baseRef, branch } = parameters.worktree;
+    const source = yield* readVerifiedSource(input, workspaceId, "provision");
+    const git = gitFor(input, { commandId });
     const config = yield* readSessionWorktreeConfig(source.rootPath);
     const sources = yield* readCopySources(git, source.rootPath, config.copy);
     const baseRevision = yield* resolveCheckedBase(git, source.rootPath, {
-      baseRef: parameters.worktree.baseRef,
+      baseRef,
       copy: config.copy,
     });
-    const workspaceId = yield* createWorktreeWorkspace(input, source, {
+    const codingWorkspaceId = yield* createWorktreeWorkspace(input, source, {
       actorId,
       baseRevision,
-      ...(parameters.worktree.branch === undefined
-        ? {}
-        : { branch: parameters.worktree.branch }),
-      commandId: parameters.commandId,
+      ...(branch === undefined ? {} : { branch }),
+      commandId,
     });
-    const worktree = yield* requireLiveWorktree(input, workspaceId);
+    const worktree = yield* requireLiveWorktree(input, codingWorkspaceId);
     yield* copyInto(input, worktree.rootPath, sources);
     return createdWorktree(parameters, {
       baseRevision,
       branch: worktree.branch,
       config,
-      workspaceId,
+      workspaceId: codingWorkspaceId,
     });
   },
 );
@@ -255,7 +261,11 @@ export const createSessionWorktree = Effect.fn("SessionWorktree.create")(
 export const sessionCheckpoint = Effect.fn("SessionWorktree.checkpoint")(
   function* (input: SessionWorktreeServiceInput, sessionId: string) {
     const record = yield* requireRecord(input, sessionId);
-    const source = yield* readVerifiedSource(input, record.sourceWorkspaceId);
+    const source = yield* readVerifiedSource(
+      input,
+      record.sourceWorkspaceId,
+      "read",
+    );
     return yield* resolveBaseRevision(
       gitFor(input, { workspaceId: record.sourceWorkspaceId }),
       source.rootPath,

@@ -99,6 +99,8 @@ const PHONE_LAYERS: readonly {
   readonly close: (page: Page) => Promise<void>;
   readonly layer: (page: Page) => Locator;
   readonly name: string;
+  /** The layer belongs to a Session's page. */
+  readonly onSession?: true;
   readonly open: (page: Page) => Promise<void>;
 }[] = [
   {
@@ -123,6 +125,7 @@ const PHONE_LAYERS: readonly {
     },
     layer: (page) => page.getByRole("region", { name: "Bottom panel" }),
     name: "the bottom panel's sheet",
+    onSession: true,
     open: toggleBottom,
   },
   {
@@ -146,6 +149,23 @@ const openProjectFromHome = async (page: Page) => {
   const project = await projectUrl("web");
   await expect(page).toHaveURL(project);
   return { home, project };
+};
+
+/**
+ * The Web Project's page opened from Home, or, for a layer that belongs to
+ * a Session (the bottom panel), one of its Sessions opened from the Project's
+ * page: where the layer opens, and the page before it.
+ */
+const openPage = async (page: Page, onSession = false) => {
+  const { home, project } = await openProjectFromHome(page);
+  if (!onSession) return { at: project, before: home };
+  await openRail(page);
+  await sidebar(page)
+    .locator("[data-rail-session] [data-rail-row]")
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/s\/[^/?]+$/u);
+  return { at: page.url(), before: project };
 };
 
 test.describe(
@@ -221,7 +241,7 @@ test.describe(
       await expectAt(page, home, length);
     });
 
-    PHONE_LAYERS.map(({ close, layer, name, open }) => {
+    PHONE_LAYERS.map(({ close, layer, name, onSession, open }) => {
       test(`on a phone, Back closes ${name} and keeps the page`, async ({
         page,
       }) => {
@@ -230,14 +250,14 @@ test.describe(
           "Below 768 px alone these layers cover the page.",
         );
         const watched = watchPage(page);
-        const { project } = await openProjectFromHome(page);
+        const { at } = await openPage(page, onSession);
         const length = await historyLength(page);
         await open(page);
         await expect(layer(page)).toBeVisible();
         await expect.poll(() => historyLength(page)).toBe(length + 1);
         await page.goBack();
         await expect(layer(page)).toBeHidden();
-        await expectAt(page, project, length + 1);
+        await expectAt(page, at, length + 1);
         expectQuiet(watched);
       });
 
@@ -248,15 +268,15 @@ test.describe(
           !isMobile(page),
           "Below 768 px alone these layers cover the page.",
         );
-        const { home, project } = await openProjectFromHome(page);
+        const { at, before } = await openPage(page, onSession);
         await open(page);
         await expect(layer(page)).toBeVisible();
         await close(page);
         await expect(layer(page)).toBeHidden();
-        await expect(page).toHaveURL(project);
-        // One Back leaves the Project: no step stays behind for the shut layer.
+        await expect(page).toHaveURL(at);
+        // One Back leaves the page: no step stays behind for the shut layer.
         await page.goBack();
-        await expect(page).toHaveURL(home);
+        await expect(page).toHaveURL(before);
       });
     });
 
@@ -264,7 +284,7 @@ test.describe(
       page,
     }) => {
       test.skip(!isMobile(page), "Below 768 px alone the docks are sheets.");
-      const { project } = await openProjectFromHome(page);
+      const { at } = await openPage(page, true);
       const length = await historyLength(page);
       await showPanel(page);
       await rightPanel(page)
@@ -277,7 +297,7 @@ test.describe(
       await expect.poll(() => historyLength(page)).toBe(length + 1);
       await page.goBack();
       await expect(sheet).toBeHidden();
-      await expectAt(page, project, length + 1);
+      await expectAt(page, at, length + 1);
     });
 
     test("below 1100 px, Back closes the right panel's drawer and keeps the page; its control leaves no entry", async ({
@@ -337,7 +357,7 @@ test.describe(
       page,
     }) => {
       test.skip(!isMobile(page), "Below 768 px alone the docks are sheets.");
-      const { home, project } = await openProjectFromHome(page);
+      const { at, before } = await openPage(page, true);
       const length = await historyLength(page);
       const sheet = page.getByRole("region", { name: "Bottom panel" });
       await toggleBottom(page);
@@ -348,17 +368,17 @@ test.describe(
       await expect(sheet).toBeHidden();
       await expect.poll(() => historyLength(page)).toBe(length + 1);
       await page.goBack();
-      await expectAt(page, project, length + 1);
+      await expectAt(page, at, length + 1);
       await expect(sheet).toBeHidden();
       await page.goBack();
-      await expect(page).toHaveURL(home);
+      await expect(page).toHaveURL(before);
     });
 
     test("on a phone, hiding the right panel over the bottom panel's sheet keeps the sheet and its entry", async ({
       page,
     }) => {
       test.skip(!isMobile(page), "Below 768 px alone the docks are sheets.");
-      const { project } = await openProjectFromHome(page);
+      const { at } = await openPage(page, true);
       const length = await historyLength(page);
       const sheet = page.getByRole("region", { name: "Bottom panel" });
       const drawer = page.getByRole("dialog", { name: "Panel" });
@@ -369,10 +389,10 @@ test.describe(
       await page.getByRole("button", { name: "Hide right panel" }).click();
       await expect(drawer).toBeHidden();
       await expect(sheet).toBeVisible();
-      await expectAt(page, project, length + 1);
+      await expectAt(page, at, length + 1);
       await page.goBack();
       await expect(sheet).toBeHidden();
-      await expectAt(page, project, length + 1);
+      await expectAt(page, at, length + 1);
     });
 
     test("on a phone, the Inbox popover shut and opened again before Back lands stays open, with one entry", async ({
@@ -564,7 +584,7 @@ test.describe(
         isMobile(page) || isTablet(page),
         "From 1100 px the docks sit beside the page.",
       );
-      const { project } = await openProjectFromHome(page);
+      const { at } = await openPage(page, true);
       const length = await historyLength(page);
       await page.getByRole("button", { name: "Hide right panel" }).click();
       await expect(rightPanel(page)).toBeHidden();
@@ -575,7 +595,7 @@ test.describe(
       await page.getByRole("button", { name: /^Inbox/u }).click();
       await expect(page.getByRole("dialog", { name: "Inbox" })).toBeVisible();
       await page.keyboard.press("Escape");
-      await expectAt(page, project, length);
+      await expectAt(page, at, length);
     });
   },
 );

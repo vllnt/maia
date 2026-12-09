@@ -4,6 +4,7 @@ import type { SessionUsageLimit } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
 import { PERSON_ACTOR_ID, requirePersonWhilePaused } from "../../goal/index.js";
+import { archivedProjectForSessionSql } from "../../hold/index.js";
 import { nodeAutomationActorId } from "../../node-automation/index.js";
 import {
   makeNodeRuntimeError,
@@ -133,7 +134,9 @@ export const readDueUsageLimitTurns = (database: DatabaseSync, now: string) =>
        t.input_text AS inputText, CAST(s.revision AS TEXT) AS revision
      FROM session_usage_limits l JOIN session_turns t ON t.turn_id = l.turn_id
        JOIN sessions s ON s.session_id = l.session_id
-     WHERE l.retry_at <= ? AND s.archived_at IS NULL
+       JOIN workspaces w ON w.workspace_id = s.workspace_id
+       JOIN projects p ON p.project_id = w.project_id
+     WHERE l.retry_at <= ? AND s.archived_at IS NULL AND p.archived_at IS NULL
      ORDER BY l.retry_at, l.session_id LIMIT 8`,
     )
     .all(now)
@@ -214,7 +217,8 @@ export const deferUsageLimit = (
     .prepare(
       `UPDATE session_usage_limits SET retry_at = CASE
        WHEN ?1 = 0 THEN NULL ELSE MAX(COALESCE(reset_at, ?2), ?2) END
-     WHERE session_id = ?3 AND turn_id = ?4 AND retry_at <= ?5`,
+     WHERE session_id = ?3 AND turn_id = ?4 AND retry_at <= ?5
+       AND NOT ${archivedProjectForSessionSql("?3")}`,
     )
     .run(
       Number(input.retry),

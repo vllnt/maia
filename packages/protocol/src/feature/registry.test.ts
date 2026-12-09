@@ -195,6 +195,8 @@ test("requires native confirmation exactly for consequential and destructive ris
       "project.knowledge.add.confirm",
       "project.knowledge.remove.confirm",
       "project.rename.confirm",
+      "project.archive.confirm",
+      "project.restore.confirm",
       "connection.system.confirm",
       "connection.upkeep.confirm",
       "connection.grant.set.confirm",

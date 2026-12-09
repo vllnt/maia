@@ -201,6 +201,22 @@ describe("local-v1 orchestration storage", () => {
     );
   };
 
+  test("refuses a new Run for an archived Project and replays existing Runs", () => {
+    const existing = createRun();
+    database.exec(
+      "UPDATE projects SET archived_at = updated_at WHERE project_id = 'project_01'",
+    );
+    assert.throws(() => createRun("command_archived_run"), {
+      code: "storage_conflict",
+      message: /Project is archived/u,
+    });
+    assert.equal(createRun().receipt.receiptId, existing.receipt.receiptId);
+    database.exec(
+      "UPDATE projects SET archived_at = NULL WHERE project_id = 'project_01'",
+    );
+    assert.equal(createRun("command_archived_run").delivery, "new");
+  });
+
   const attachLiveSidecar = (
     targetTerminalId: string,
     deletedAt?: string,

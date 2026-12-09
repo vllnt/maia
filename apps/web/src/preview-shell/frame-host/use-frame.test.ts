@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_LAYOUT, type DockLayout } from "../dock";
+import { defaultLayoutOf, type DockLayout } from "../dock";
+
+const DEFAULT_LAYOUT = defaultLayoutOf("project");
 
 import { newGoalPathOf } from "./top-row";
 import { type Overlay, togglesOf, workspaceIdOf } from "./use-frame";
@@ -29,9 +31,6 @@ const parts = ({
   const toggles = togglesOf({
     allowPanel,
     dock: {
-      close: (pane) => {
-        calls.push(["close", pane]);
-      },
       isOpen: (dock) =>
         (dock === "right" && rightOpen) || (dock === "bottom" && bottomOpen),
       layout,
@@ -134,17 +133,22 @@ describe("togglesOf", () => {
     ]);
   });
 
-  it("closes the Session tab while it shows, and opens it where it sits", () => {
+  it("folds the pinned Session tab's dock while the tab shows, and opens it where it sits", () => {
     const shownRight = parts({
-      layout: {
-        ...DEFAULT_LAYOUT,
-        right: { active: "session", collapsed: false, panes: ["session"] },
-      },
+      layout: defaultLayoutOf("session"),
       mode: "desktop",
       rightOpen: true,
     });
     shownRight.toggles.toggleSession();
-    expect(shownRight.calls).toEqual([["close", "session"]]);
+    expect(shownRight.calls).toEqual([["toggle", "right"]]);
+    const inDrawer = parts({
+      layout: defaultLayoutOf("session"),
+      mode: "mobile",
+      overlay: "panel-drawer",
+      rightOpen: true,
+    });
+    inDrawer.toggles.toggleSession();
+    expect(inDrawer.calls).toEqual([["setOverlay", undefined]]);
     const below: DockLayout = {
       ...DEFAULT_LAYOUT,
       bottom: { active: "session", collapsed: true, panes: ["session"] },
@@ -159,7 +163,27 @@ describe("togglesOf", () => {
       rightOpen: false,
     });
     shownBelow.toggles.toggleSession();
-    expect(shownBelow.calls).toEqual([["close", "session"]]);
+    expect(shownBelow.calls).toEqual([["setCollapsed", "bottom", true]]);
+  });
+
+  it("reopens a phone Session sheet on its remembered Files tab", () => {
+    const phone = parts({
+      layout: {
+        ...DEFAULT_LAYOUT,
+        right: {
+          active: "files",
+          collapsed: true,
+          panes: ["session", "files"],
+        },
+      },
+      mode: "mobile",
+      rightOpen: false,
+    });
+    phone.toggles.toggleSession();
+    expect(phone.calls).toEqual([
+      ["setOverlay", "panel-drawer"],
+      ["setCollapsed", "right", false],
+    ]);
   });
 
   it("keeps the Session tab shut on a page without the right panel", () => {

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { type PaneActionId, paneActionsOf } from "./actions";
-import { DEFAULT_LAYOUT, type DockLayout } from "./layout";
+import { defaultLayoutOf, type DockLayout } from "./layout";
+
+const DEFAULT_LAYOUT = defaultLayoutOf("project");
 
 const LAYOUT: DockLayout = {
   bottom: {

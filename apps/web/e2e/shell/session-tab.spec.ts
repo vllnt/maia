@@ -311,11 +311,10 @@ const layShip = (
   });
 };
 
-/** Opens the Session tab on a phone (the panel's sheet) or a wider screen (the dock), then its Branch section. */
+/** The Session tab's Branch section: a phone opens the panel's sheet; a wider screen shows the pinned tab on load. */
 const branchSection = async (page: Page) => {
-  await (test.info().project.name === "mobile"
-    ? page.getByRole("button", { name: "Show Session details" }).click()
-    : page.keyboard.press(CHORD));
+  if (test.info().project.name === "mobile")
+    await page.getByRole("button", { name: "Show Session details" }).click();
   await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
   return tabPanel(page).getByRole("region", { name: "Branch" });
 };
@@ -336,8 +335,10 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
     const guards = watchPage(page);
     const session = await tabSession(page);
     await openIn(page, await projectUrl("docs", `/s/${session.id}`));
+    // A Session's page opens on its pinned Session tab; the chord folds the panel and brings it back.
+    await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press(CHORD);
     await expect(sessionTab(page)).toHaveCount(0);
-
     await page.keyboard.press(CHORD);
     await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
     const lineage = await expectSections(
@@ -366,7 +367,7 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
     await expect(
       rightPanel(page).getByRole("tab", { name: /^Changes( |$)/u }),
     ).toHaveAttribute("aria-selected", "true");
-    // The tab shows no longer: the chord brings it back, and closes it while it shows.
+    // The tab shows no longer: the chord brings it back, and folds the panel while it shows.
     await page.keyboard.press(CHORD);
     await expect(sessionTab(page)).toHaveAttribute("aria-selected", "true");
     await page.keyboard.press(CHORD);

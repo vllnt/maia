@@ -341,8 +341,8 @@ const viewItems = [
     id: "action:toggle-maximize",
     keywords: ["full", "expand", "restore", "panel"],
   }),
-  // The Tools menu's tools; Device waits for its pane.
-  ...TOOL_IDS.filter((id) => id !== "tool-device").map((command) =>
+  // The tools: each opens or focuses its Session pane.
+  ...TOOL_IDS.map((command) =>
     commandItem({
       command,
       id: `action:${command}`,

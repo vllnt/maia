@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Route } from "../frame";
 import { PREVIEW_DATA } from "../testing/workspace";
 
-import { commandStepOf } from "./chat-commands";
+import { commandStepOf, panelHrefOf } from "./chat-commands";
 
 const PROJECT_CHAT: Route = {
   kind: "project",
@@ -72,5 +72,57 @@ describe("a chat's / commands", () => {
       kind: "panel",
       tab: "settings",
     });
+  });
+
+  it("opens the Workspace's Agents and Routines for an unnamed /agent and /routine outside a Project", () => {
+    expect(stepOf(WORKSPACE, "agent", "Nobody")).toEqual({
+      href: "/preview/w/maia-labs/agents",
+      kind: "open",
+    });
+    expect(stepOf(WORKSPACE, "routine", "Nobody")).toEqual({
+      href: "/preview/w/maia-labs/routines",
+      kind: "open",
+    });
+  });
+});
+
+const hrefOf = (route: Route, tab: Parameters<typeof panelHrefOf>[2]) =>
+  panelHrefOf(PREVIEW_DATA, route, tab);
+
+describe("where a panel tab opens", () => {
+  const at = { workspaceId: "maia-labs" } as const;
+
+  it("opens in place where the page's panel holds the Project's tabs", () => {
+    expect(hrefOf(PROJECT_CHAT, "settings")).toBeUndefined();
+    expect(
+      hrefOf({ ...at, agentId: "agent-store-text", kind: "agent" }, "home"),
+    ).toBeUndefined();
+  });
+
+  it("goes to the Project's page with the tab named from a Session of that Project or of its Agent", () => {
+    const session: Route = {
+      ...at,
+      kind: "session",
+      projectId: "pantry",
+      sessionId: "s1",
+    };
+    expect(hrefOf(session, "home")).toBe(
+      "/preview/w/maia-labs/p/pantry?panel=home",
+    );
+    expect(hrefOf(session, "settings")).toBe(
+      "/preview/w/maia-labs/p/pantry?panel=settings",
+    );
+    expect(
+      hrefOf(
+        { ...at, agentId: "agent-store-text", kind: "agent", sessionId: "s2" },
+        "automation",
+      ),
+    ).toBe("/preview/w/maia-labs/p/pantry?panel=automation");
+  });
+
+  it("goes to the Workspace's home or the settings page from a Session in no Project", () => {
+    const loose: Route = { ...at, kind: "loose-session", sessionId: "s3" };
+    expect(hrefOf(loose, "home")).toBe("/preview/w/maia-labs");
+    expect(hrefOf(loose, "settings")).toBe("/preview/settings");
   });
 });

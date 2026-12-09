@@ -83,6 +83,7 @@ type AttachRepositoryInput = {
 };
 
 const projectRowSchema = Schema.Struct({
+  archivedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   id: Schema.String,
   name: Schema.String,
@@ -172,6 +173,7 @@ const newId = (prefix: string): string =>
 const toProject = (row: unknown): Project => {
   const decoded = decodeProjectRow(row);
   return projectSchema.parse({
+    ...(decoded.archivedAt === null ? {} : { archivedAt: decoded.archivedAt }),
     createdAt: decoded.createdAt,
     id: decoded.id,
     name: decoded.name,
@@ -255,13 +257,26 @@ const toCheckout = (row: unknown): WorkspaceCheckout => {
   });
 };
 
+/** Registering an archived Project's repository again points to restore, which keeps its history. */
+const registeredRepositoryError = (database: DatabaseSync, projectId: string) =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    database
+      .prepare(
+        "SELECT 1 FROM projects WHERE project_id = ? AND archived_at IS NOT NULL",
+      )
+      .get(projectId) === undefined
+      ? "The Git repository is already registered as a Project; a worktree of it is a checkout of that Project, not a new one."
+      : `The repository belongs to the archived Project ${projectId}. Restore it with \`maia project restore\` to keep its history.`,
+  );
+
 const requireRepositoryIdentityAvailable = (
   database: DatabaseSync,
   inspected: InspectedRepository,
 ): void => {
   const existing = database
     .prepare(
-      `SELECT repository_id FROM repositories
+      `SELECT project_id AS projectId FROM repositories
        WHERE root_path_key = ? OR git_common_directory_key = ?
        OR (root_device = ? AND root_inode = ?)
        OR (git_common_device = ? AND git_common_inode = ?)
@@ -275,12 +290,8 @@ const requireRepositoryIdentityAvailable = (
       inspected.gitCommonDirectoryIdentity.device.toString(),
       inspected.gitCommonDirectoryIdentity.inode.toString(),
     );
-  if (existing !== undefined) {
-    throw makeNodeRuntimeError(
-      "storage_conflict",
-      "The Git repository is already registered as a Project; a worktree of it is a checkout of that Project, not a new one.",
-    );
-  }
+  if (existing !== undefined)
+    throw registeredRepositoryError(database, String(existing.projectId));
 };
 
 const decodePersistedMutationResult = <TResult>(
@@ -660,7 +671,8 @@ export const registerProject = (
 };
 
 const projectSelect = `SELECT sequence, project_id AS id, name, revision,
-  created_at AS createdAt, updated_at AS updatedAt FROM projects`;
+  archived_at AS archivedAt, created_at AS createdAt, updated_at AS updatedAt
+  FROM projects`;
 
 const repositorySelect = `SELECT repository_id AS id, project_id AS projectId,
   name, location_id AS locationId, root_path AS rootPath,
@@ -697,7 +709,8 @@ export const listProjects = (
   const parameters = projectListParametersSchema.parse(rawParameters);
   const rows = statementWithBigInts(
     database,
-    `${projectSelect} WHERE sequence > ? ORDER BY sequence LIMIT ?`,
+    `${projectSelect} WHERE sequence > ? AND archived_at IS NULL
+     ORDER BY sequence LIMIT ?`,
   )
     .all(BigInt(parameters.afterCursor ?? "0"), parameters.limit + 1)
     .map((row) => decodeProjectRow(row));

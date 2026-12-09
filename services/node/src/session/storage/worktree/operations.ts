@@ -66,6 +66,7 @@ export type SessionWorktreeStore = {
   ) => Effect.Effect<string | undefined, NodeRuntimeError>;
   readonly readSource: (
     workspaceId: string,
+    purpose?: "provision" | "read",
   ) => Effect.Effect<SessionWorktreeSource, NodeRuntimeError>;
   readonly recordRemoved: (
     input: SessionWorktreeRemoval,
@@ -200,8 +201,8 @@ export const makeSessionWorktreeStore = (
   listDue: (now, limit) =>
     read(() => listDueSessionWorktrees(database, now, limit)),
   read: (sessionId) => read(() => readSessionWorktree(database, sessionId)),
-  readSource: (workspaceId) =>
-    read(() => readSessionWorktreeSource(database, workspaceId)),
+  readSource: (workspaceId, purpose) =>
+    read(() => readSessionWorktreeSource(database, workspaceId, purpose)),
   recordRemoved: (input) =>
     write(
       semaphore,

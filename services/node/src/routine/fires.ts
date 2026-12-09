@@ -17,7 +17,11 @@ import {
   type KindEvent,
   listKindEventsBetween,
 } from "../events/index.js";
-import { findActiveHold, heldError } from "../hold/index.js";
+import {
+  findActiveHold,
+  heldError,
+  requireActiveProject,
+} from "../hold/index.js";
 import { nodeAutomationActorId } from "../node-automation/index.js";
 import {
   asNodeRuntimeError,
@@ -342,11 +346,13 @@ const judge = (
  * Judges a claimed fire again at launch, as its claim did. A launch can wait
  * for minutes, so a fire whose Agent a person disables meanwhile, or whose home
  * Session the Agent stops naming, fails instead of sending its turn there.
+ * A person can also archive the Project after the claim.
  */
 export const judgeClaimedFire = (
   database: DatabaseSync,
   { homeSessionId, template }: ClaimedFire,
 ): Judgement => {
+  requireActiveProject(database, template.projectId);
   const judgement = judge(database, template);
   return judgement.blocker === undefined &&
     judgement.homeSessionId !== homeSessionId
@@ -495,6 +501,7 @@ const requireOpenRoute = (
     throw agentDisabled(agent.id);
   if (agent !== undefined && lacksHomeSession(template, homeSessionId))
     throw homeSessionUnavailable(agent.id);
+  requireActiveProject(database, template.projectId);
   const hold = findActiveHold(database, {
     connectionId,
     projectId: template.projectId,
@@ -648,6 +655,17 @@ const claimRequested = (
     : [];
 };
 
+/**
+ * A routine of an archived Project leaves slots in place, skips events and
+ * runs no precheck. Its due slot, its newest event and a run a
+ * person requested before the archive wait, and the first tick after a
+ * restore claims them as it claims a Node's missed slots: one fire that
+ * folds in the slots it missed.
+ */
+const ARCHIVED_PROJECTS_SQL =
+  "SELECT project_id FROM projects WHERE archived_at IS NOT NULL";
+const OPEN_PROJECT_SQL = `project_id NOT IN (${ARCHIVED_PROJECTS_SQL})`;
+
 /** Claims the oldest requested fires no tick has claimed yet, at most `limit`, each in its savepoint. */
 const claimRequestedFires = (
   database: DatabaseSync,
@@ -659,6 +677,8 @@ const claimRequestedFires = (
       `SELECT fire_id AS fireId, routine_id AS routineId,
          scheduled_at AS scheduledAt FROM routine_fires
        WHERE trigger_kind IN ('manual', 'webhook') AND claimed_at IS NULL
+         AND routine_id NOT IN (SELECT routine_id FROM routines
+           WHERE project_id IN (${ARCHIVED_PROJECTS_SQL}))
        ORDER BY sequence LIMIT ?`,
     )
     .all(limit)
@@ -679,6 +699,7 @@ const claimDueRoutines = (
   statement(
     database,
     `${ROUTINE_ROW_SELECT} WHERE state = 'active' AND next_fire_at <= ?
+       AND ${OPEN_PROJECT_SQL}
      ORDER BY next_fire_at, sequence LIMIT ?`,
   )
     .all(now, limit)
@@ -826,7 +847,7 @@ const claimEventRoutines = (
     database,
     `SELECT routine_id AS routineId, event_kind AS kind, event_cursor AS cursor
      FROM routines WHERE state = 'active' AND event_kind IS NOT NULL
-       AND event_cursor < ? ORDER BY sequence`,
+       AND event_cursor < ? AND ${OPEN_PROJECT_SQL} ORDER BY sequence`,
   )
     .all(head)
     .map((row) => decodeEventRoutine(row))
@@ -1111,6 +1132,7 @@ export const readPrecheckWorkspace = (
   database: DatabaseSync,
   projectId: string,
 ): PrecheckWorkspace => {
+  requireActiveProject(database, projectId);
   const row = database.prepare(precheckWorkspaceSelect).get(projectId);
   if (row === undefined)
     throw makeNodeRuntimeError(
