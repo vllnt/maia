@@ -22,6 +22,8 @@ const CODE_PILL =
 
 const CELL =
   "border-b border-[oklch(var(--shell-divider))] px-2 py-1 align-top first:pl-0";
+/** A table's first row heads its columns. */
+const SCOPE = ["col"] as const;
 
 const HEADINGS: Readonly<Record<number, string>> = {
   1: "text-lg",
@@ -86,16 +88,12 @@ const Table = ({
   <div className="max-w-full overflow-x-auto">
     <table className="w-full border-collapse text-left [&_th]:font-[var(--shell-fw-semibold)]">
       <tbody>
-        {[block.header, ...block.rows].map((row, at) => (
+        {block.rows.map((row, at) => (
           <tr key={at}>
             {row.map((cell, index) => {
               const Cell = at === 0 ? "th" : "td";
               return (
-                <Cell
-                  className={CELL}
-                  key={index}
-                  {...(at === 0 ? { scope: "col" } : {})}
-                >
+                <Cell className={CELL} key={index} scope={SCOPE[at]}>
                   <Inline context={context} text={cell} />
                 </Cell>
               );

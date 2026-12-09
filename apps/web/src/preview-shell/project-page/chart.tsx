@@ -10,25 +10,26 @@ type Scale = (value: number) => number;
 const BOX = { height: 100, width: 300 };
 const VIEW_BOX = `0 0 ${String(BOX.width)} ${String(BOX.height)}`;
 
-/** One static theme colour per series, in order. */
+/** One static theme colour per series, in order; none of them is a status. */
 const SERIES = [
   "oklch(var(--shell-text-primary))",
-  "oklch(var(--info))",
-  "oklch(var(--success))",
-  "oklch(var(--warning))",
+  "oklch(var(--status-unread))",
+  "oklch(var(--shell-text-secondary))",
+  "oklch(var(--shell-text-muted))",
 ] as const;
 
 /**
  * A scale over `values`: where a value sits from 0 (lowest) to 1 (highest).
- * Halving first keeps the span finite for the extreme doubles; on a flat or
- * single-point series every value sits in the middle, so no coordinate is
- * ever `NaN` or infinite.
+ * It halves the values when their span overflows, so the extreme doubles
+ * stay finite and subnormal ones stay apart; on a flat or single-point
+ * series every value sits in the middle, never at `NaN` or infinity.
  */
 export const scaleOf = (values: readonly number[]): Scale => {
-  const low = Math.min(...values) / 2;
-  const span = Math.max(...values) / 2 - low;
+  const [low, high] = [Math.min(...values), Math.max(...values)];
+  const half = Number.isFinite(high - low) ? 1 : 2;
+  const span = high / half - low / half;
   return (value) => {
-    const level = (value / 2 - low) / span;
+    const level = (value / half - low / half) / span;
     return Number.isFinite(level) ? level : 0.5;
   };
 };
@@ -36,21 +37,33 @@ export const scaleOf = (values: readonly number[]): Scale => {
 const yOf = (scale: Scale, value: number): number =>
   (1 - scale(value)) * BOX.height;
 
-/** One series as a line across the box; a single point sits in the middle. */
-const Line = ({ line, points, scale }: LineProps) => (
-  <polyline
-    fill="none"
-    points={points
-      .map((value, index) => {
-        const x = points.length === 1 ? 0.5 : index / (points.length - 1);
-        return `${String(x * BOX.width)},${String(yOf(scale, value))}`;
-      })
-      .join(" ")}
-    stroke={SERIES[line]}
-    strokeWidth={2}
-    vectorEffect="non-scaling-stroke"
-  />
-);
+/** One series as a line across the box; a single point is a dot in the middle. */
+const Line = ({ line, points, scale }: LineProps) => {
+  const ink = { stroke: SERIES[line], vectorEffect: "non-scaling-stroke" };
+  const [only] = points;
+  return points.length === 1 && only !== undefined ? (
+    <circle
+      {...ink}
+      cx={BOX.width / 2}
+      cy={yOf(scale, only)}
+      fill={ink.stroke}
+      r={1}
+      strokeWidth={6}
+    />
+  ) : (
+    <polyline
+      {...ink}
+      fill="none"
+      points={points
+        .map(
+          (value, at) =>
+            `${String((at / (points.length - 1)) * BOX.width)},${String(yOf(scale, value))}`,
+        )
+        .join(" ")}
+      strokeWidth={2}
+    />
+  );
+};
 type LineProps = {
   readonly line: number;
   readonly points: readonly number[];

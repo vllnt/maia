@@ -357,7 +357,7 @@ describe("an open page's visual blocks", () => {
     expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;script&gt;");
     expect(html).toMatch(
-      /role="note"[^]*data-tone="danger"|data-tone="danger"[^]*role="note"/u,
+      /role="note"><span [^>]*data-tone="broken"[^]*?<\/span><p/u,
     );
     expect(html).toMatch(
       /<dt[^>]*>Channel<\/dt><dd[^>]*>&lt;i&gt;canary&lt;\/i&gt;<\/dd>/u,

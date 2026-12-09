@@ -609,10 +609,12 @@ describe("Project Pages store", () => {
   );
 
   it.effect(
-    "creates, patches and restores callout, kv and chart blocks and refuses unbounded series",
+    "lets a Session create, patch and restore callout, kv and chart blocks and refuses unbounded series",
     () =>
       Effect.gen(function* () {
         const store = yield* makePageTestStore;
+        const run = (request: Parameters<typeof store.run>[0]) =>
+          store.run(request, SESSION_OF_PROJECT_01);
         const chart = {
           body: {
             kind: "line",
@@ -625,7 +627,7 @@ describe("Project Pages store", () => {
         } as const;
         const created = as(
           "project.page.create",
-          yield* store.run({
+          yield* run({
             method: "project.page.create",
             parameters: {
               blocks: [
@@ -682,19 +684,17 @@ describe("Project Pages store", () => {
             Array.from({ length: 61 }, () => 1),
           ],
           (points, index) =>
-            Effect.flip(
-              store.run(setChart(points, `command_bad_${String(index)}`)),
-            ),
+            Effect.flip(run(setChart(points, `command_bad_${String(index)}`))),
         );
         expect(refused).toMatchObject([
           { code: "frame_invalid" },
           { code: "frame_invalid" },
           { code: "frame_invalid" },
         ]);
-        applied(yield* store.run(setChart([8, 7], "command_chart")));
+        applied(yield* run(setChart([8, 7], "command_chart")));
         const restored = as(
           "project.page.restore",
-          yield* store.run({
+          yield* run({
             method: "project.page.restore",
             parameters: {
               commandId: "command_back",
@@ -718,7 +718,12 @@ describe("Project Pages store", () => {
         expect(projectPageShowResultSchema.parse(shown)).toEqual(shown);
         expect(blockOf(shown.page, "blk_trend")).toMatchObject({
           body: chart.body,
+          keeper: "session:session_child",
           revision: "3",
+        });
+        expect(shown.page.updatedBy).toMatchObject({
+          agent: "builder",
+          sessionId: "session_child",
         });
         expect(shown.page.blocks.map(({ type }) => type)).toEqual([
           "callout",

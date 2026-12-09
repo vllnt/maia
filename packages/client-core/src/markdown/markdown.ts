@@ -19,12 +19,6 @@ export type ListItem = {
 
 export type MarkdownBlock =
   | {
-      /** The header row's cells; every body row holds one cell per header cell. */
-      readonly header: readonly string[];
-      readonly kind: "table";
-      readonly rows: readonly (readonly string[])[];
-    }
-  | {
       readonly items: readonly ListItem[];
       readonly kind: "list";
       readonly ordered: boolean;
@@ -34,7 +28,12 @@ export type MarkdownBlock =
   | { readonly kind: "heading"; readonly level: number; readonly text: string }
   | { readonly kind: "paragraph"; readonly text: string }
   | { readonly kind: "quote"; readonly text: string }
-  | { readonly kind: "rule" };
+  | { readonly kind: "rule" }
+  | {
+      readonly kind: "table";
+      /** The header row first; every row holds one cell per header cell. */
+      readonly rows: readonly (readonly string[])[];
+    };
 
 /**
  * A heading's marks and the rest of its line. `headingTextOf` trims the rest
@@ -199,44 +198,58 @@ const cellsOf = (row: string): readonly string[] =>
     .split(/(?<!\\)\|/u)
     .map((cell) => cell.trim().replaceAll("\\|", "|"));
 
-/** The row under a table's header: one `---`, `:--`, `--:` or `:-:` cell per header cell. */
-const delimits = (line: string | undefined, width: number): boolean => {
-  if (line?.includes("-") !== true) return false;
+/** The most cells one table holds, its header included; the rows past it stay prose. */
+const MAX_TABLE_CELLS = 1000;
+
+/** The header's cells when `next` holds one `---`, `:--`, `--:` or `:-:` cell under each; none otherwise. */
+const headerOf = (line: string, next = ""): readonly string[] => {
+  const header = line.includes("|") ? cellsOf(line) : [];
+  const under = next.includes("-") ? cellsOf(next) : [];
+  const fits =
+    header.length <= MAX_TABLE_CELLS && under.length === header.length;
+  return fits && under.every((cell) => /^:?-+:?$/u.test(cell)) ? header : [];
+};
+
+/** A body row: one cell per header cell, padded or cut to fit. */
+const rowOf = (line: string, width: number): readonly string[] => {
   const cells = cellsOf(line);
-  return (
-    cells.length === width && cells.every((cell) => /^:?-+:?$/u.test(cell))
-  );
+  return Array.from({ length: width }, (_, at) => cells[at] ?? "");
 };
 
 /**
- * A paragraph as tables and the prose around them: a row with pipes over a
- * delimiter row opens a table, which takes each next line holding a pipe.
- * A body row gets one cell per header cell, padded or cut to fit.
+ * A paragraph as tables and the prose around them, in one forward pass: a
+ * row with pipes over a delimiter row opens a table, which takes each next
+ * line holding a pipe while it has room.
  */
 const tablesOf = (text: string): readonly MarkdownBlock[] => {
   const lines = text.split("\n");
-  const at = lines.findIndex(
-    (line, index) =>
-      line.includes("|") && delimits(lines[index + 1], cellsOf(line).length),
-  );
-  if (at === -1) return [{ kind: "paragraph", text }];
-  const header = cellsOf(lines[at] ?? "");
-  const end = lines.findIndex(
-    (line, index) => index > at + 1 && !line.includes("|"),
-  );
-  const stop = end === -1 ? lines.length : end;
-  return [
-    ...(at === 0 ? [] : tablesOf(lines.slice(0, at).join("\n"))),
-    {
-      header,
-      kind: "table",
-      rows: lines.slice(at + 2, stop).map((line) => {
-        const cells = cellsOf(line);
-        return header.map((_, column) => cells[column] ?? "");
-      }),
-    },
-    ...(stop === lines.length ? [] : tablesOf(lines.slice(stop).join("\n"))),
-  ];
+  const blocks: MarkdownBlock[] = [];
+  const open: { delimiter: number; rows: (readonly string[])[] } = {
+    delimiter: -1,
+    rows: [],
+  };
+  lines.forEach((line, index) => {
+    if (index === open.delimiter) return;
+    const last = blocks.at(-1);
+    const width = last?.kind === "table" ? (open.rows[0]?.length ?? 0) : 0;
+    const room = (open.rows.length + 1) * width <= MAX_TABLE_CELLS;
+    if (line.includes("|") && width > 0 && room) {
+      open.rows.push(rowOf(line, width));
+      return;
+    }
+    const header = headerOf(line, lines[index + 1]);
+    if (header.length > 0) {
+      open.delimiter = index + 1;
+      open.rows = [header];
+      blocks.push({ kind: "table", rows: open.rows });
+    } else if (last?.kind === "paragraph") {
+      blocks[blocks.length - 1] = {
+        kind: "paragraph",
+        text: `${last.text}\n${line}`,
+      };
+    } else blocks.push({ kind: "paragraph", text: line });
+  });
+  return blocks;
 };
 
 /** A stretch of prose (no fenced code) as Markdown blocks, in order. */

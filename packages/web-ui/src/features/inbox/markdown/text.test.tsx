@@ -35,16 +35,14 @@ describe("a must-read text as Markdown (PANEL-INBOX-MD)", () => {
     expect(html).toContain("<blockquote>said</blockquote>");
   });
 
-  it("renders a table with column headers and inline Markdown in its cells", () => {
+  it("keeps a table as its rows of text, its markup inert", () => {
     const html = render(
       "| Step | Owner |\n| --- | --- |\n| **ship** | <b>x</b> |",
     );
     expect(html).toContain(
-      '<table><tbody><tr><th scope="col">Step</th><th scope="col">Owner</th></tr>',
+      "<p>Step | Owner\n<strong>ship</strong> | &lt;b&gt;x&lt;/b&gt;</p>",
     );
-    expect(html).toContain(
-      "<tr><td><strong>ship</strong></td><td>&lt;b&gt;x&lt;/b&gt;</td></tr>",
-    );
+    expect(html).not.toContain("<table");
   });
 
   it("leaves the punctuation that ends a sentence out of a link", () => {

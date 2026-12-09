@@ -28,7 +28,7 @@ import {
   ROW_TEXT,
   SESSION_LIST_INLINE,
 } from "../dock";
-import { StatusChip, TONE_TEXT } from "../settings";
+import { StatusChip } from "../settings";
 
 import { Author } from "./author";
 import { Chart, Sparkline } from "./chart";
@@ -138,22 +138,13 @@ const CALLOUT_TONE = {
   warn: "needs-you",
 } as const satisfies Record<BlockOf<"callout">["body"]["tone"], StatusTone>;
 
-/** A notice with a border in its tone; the tone's name heads it when it has no title. */
+/** A notice headed by its tone as a status; the tone's name heads it when it has no title. */
 const CalloutBody = ({ body }: BlockOf<"callout">) => (
-  <div
-    className={cn(
-      "border-l-2 border-current pl-3",
-      TONE_TEXT[CALLOUT_TONE[body.tone]],
-    )}
-    data-tone={body.tone}
-    role="note"
-  >
-    <p className="font-[var(--shell-fw-semibold)] break-words">
-      {body.title ?? body.tone}
-    </p>
-    <p className="break-words text-[oklch(var(--shell-text-primary))]">
-      {body.text}
-    </p>
+  <div className="space-y-1" role="note">
+    <StatusChip plain tone={CALLOUT_TONE[body.tone]}>
+      <span className="min-w-0 break-words">{body.title ?? body.tone}</span>
+    </StatusChip>
+    <p className="break-words">{body.text}</p>
   </div>
 );
 

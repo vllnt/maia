@@ -113,9 +113,9 @@ void describe("markdownOf on tables", () => {
       [
         { kind: "paragraph", text: "Before." },
         {
-          header: ["Step", "Owner"],
           kind: "table",
           rows: [
+            ["Step", "Owner"],
             ["ship", "`a | b`"],
             ["docs", ""],
           ],
@@ -128,6 +128,36 @@ void describe("markdownOf on tables", () => {
   void it("keeps pipes without a matching delimiter row as a paragraph", () => {
     assert.deepEqual(markdownOf("a | b\n| --- |"), [
       { kind: "paragraph", text: "a | b\n| --- |" },
+    ]);
+  });
+
+  void it("ends a table at 1,000 cells and keeps the rows past it as text", () => {
+    const wide = Array.from({ length: 100 }, (_, at) => `c${String(at)}`);
+    const rows = Array.from({ length: 2000 }, () => "| x |");
+    const blocks = markdownOf(
+      [`| ${wide.join(" | ")} |`, `|${" --- |".repeat(100)}`, ...rows].join(
+        "\n",
+      ),
+    );
+    const [table, rest] = blocks;
+    assert.equal(table?.kind === "table" ? table.rows.length : -1, 10);
+    assert.equal(
+      rest?.kind === "paragraph" ? rest.text.length : -1,
+      1991 * 6 - 1,
+    );
+    assert.equal(blocks.length, 2);
+  });
+
+  void it("reads thousands of tables in one pass, without deep recursion", () => {
+    const text = Array.from(
+      { length: 50_000 },
+      () => "| a |\n| - |\n| b |\nx",
+    ).join("\n");
+    const blocks = markdownOf(text);
+    assert.equal(blocks.length, 100_000);
+    assert.deepEqual(blocks.slice(-2), [
+      { kind: "table", rows: [["a"], ["b"]] },
+      { kind: "paragraph", text: "x" },
     ]);
   });
 });

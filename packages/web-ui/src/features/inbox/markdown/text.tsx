@@ -89,22 +89,9 @@ const Block = ({ block }: { readonly block: MarkdownBlock }) => {
       return <hr />;
     case "table":
       return (
-        <table>
-          <tbody>
-            {[block.header, ...block.rows].map((row, at) => (
-              <tr key={at}>
-                {row.map((cell, index) => {
-                  const Cell = at === 0 ? "th" : "td";
-                  return (
-                    <Cell key={index} {...(at === 0 ? { scope: "col" } : {})}>
-                      <Inline text={cell} />
-                    </Cell>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <p>
+          <Inline text={block.rows.map((row) => row.join(" | ")).join("\n")} />
+        </p>
       );
   }
 };

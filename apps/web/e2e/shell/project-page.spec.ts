@@ -116,15 +116,16 @@ const addPage = async (projectId: string, word: string) => {
 };
 
 /**
- * Adds a page an agent fills with every visual block: long Markdown with a
+ * Adds a page with every visual block an agent writes: long Markdown with a
  * table and fenced HTML, a callout, pairs, a line chart, a bar chart whose
- * series are flat and single-point, and a metric with its sparkline.
+ * series are flat and single-point, and a metric with its sparkline. The
+ * operator seeds it to test the drawing; the Node store test writes the same
+ * blocks as a Session.
  */
 const addVisualPage = async (projectId: string) => {
   const own = ownPage("Visual");
   const stamp = stampOf();
   const node = await client();
-  const kept = { keeper: "node" } as const;
   const markdown = [
     "## Release checks",
     "",
@@ -143,14 +144,12 @@ const addVisualPage = async (projectId: string) => {
     {
       blocks: [
         {
-          ...kept,
           body: { text: markdown },
           id: "blk_notes",
           purpose: "What the release waits on.",
           type: "markdown",
         },
         {
-          ...kept,
           body: {
             text: "Freeze on Friday at 18:00; land fixes before then.",
             title: "Release freeze",
@@ -161,7 +160,6 @@ const addVisualPage = async (projectId: string) => {
           type: "callout",
         },
         {
-          ...kept,
           body: {
             items: [
               { key: "Channel", value: "canary" },
@@ -173,7 +171,6 @@ const addVisualPage = async (projectId: string) => {
           type: "kv",
         },
         {
-          ...kept,
           body: {
             kind: "line",
             labels: ["Mon", "Tue", "Wed", "Thu", "Fri"],
@@ -189,7 +186,6 @@ const addVisualPage = async (projectId: string) => {
           type: "chart",
         },
         {
-          ...kept,
           body: {
             kind: "bar",
             series: [
@@ -203,7 +199,6 @@ const addVisualPage = async (projectId: string) => {
           type: "chart",
         },
         {
-          ...kept,
           body: {
             measuredAt: new Date().toISOString(),
             sparkline: [14, 12, 11, 9, 9],
