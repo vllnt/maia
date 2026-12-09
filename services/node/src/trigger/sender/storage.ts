@@ -16,7 +16,8 @@ import { Schema } from "effect";
  * one whose outcome is unknown keeps it, so the retry reuses its command.
  * A person's stop wins over a Session's own triggers: while the Session
  * stays stopped, no claim takes a fire of the triggers it armed (origin
- * `agent`), and a person's trigger alone resumes it. A wake turn a stop
+ * `agent`), and a person's trigger alone resumes it. An archived Project
+ * wins over both: its fires wait until a person restores it. A wake turn a stop
  * withdrew stays delivered: the stop ended it, and nothing sends it again.
  */
 
@@ -47,7 +48,12 @@ const OWN_WAKES_SQL = `(SELECT count(DISTINCT d.batch_key) FROM trigger_fires d
   WHERE d.session_id = f.session_id AND d.outcome = 'delivered'
     AND dt.origin = 'agent' AND d.updated_at >= ?1)`;
 
-/** A fire a new claim may take: a person's, or the Session's own while the Session runs and its allowance holds. */
+/** New claims and an existing batch wait until a person restores the Project. */
+const ACTIVE_PROJECT_SQL = `NOT EXISTS (SELECT 1 FROM workspaces w
+  JOIN projects p ON p.project_id = w.project_id
+  WHERE w.workspace_id = s.workspace_id AND p.archived_at IS NOT NULL)`;
+
+/** A fire a new claim may take: a person's, or the Session's own while it runs and its allowance holds. */
 const CLAIMABLE_SQL = `f.outcome = 'pending' AND f.batch_key IS NULL
   AND t.origin IN ('agent', 'person') AND t.state <> 'cancelled'
   AND (t.origin = 'person' OR (s.state NOT IN ('stopped', 'stopping')
@@ -109,7 +115,7 @@ export const listTriggerWakeSessions = (
   database
     .prepare(
       `SELECT DISTINCT f.session_id AS sessionId FROM ${FIRE_JOIN}
-      WHERE (${CLAIMED_SQL}) OR (${CLAIMABLE_SQL})
+      WHERE ${ACTIVE_PROJECT_SQL} AND ((${CLAIMED_SQL}) OR (${CLAIMABLE_SQL}))
       ORDER BY f.session_id <= ?2, f.session_id LIMIT ?3`,
     )
     .all(hourBefore(input.now), input.after, input.limit)
@@ -259,14 +265,17 @@ export const claimTriggerWake = (
   },
 ): PendingTriggerWake | undefined => {
   const { now, sessionId } = input;
-  const held = readFires(database, `f.session_id = ?1 AND ${CLAIMED_SQL}`, [
-    sessionId,
-  ]);
+  const held = readFires(
+    database,
+    `f.session_id = ?1 AND ${ACTIVE_PROJECT_SQL} AND ${CLAIMED_SQL}`,
+    [sessionId],
+  );
   if (held.length > 0) return wakeOf(held, true);
-  const fresh = readFires(database, `f.session_id = ?2 AND ${CLAIMABLE_SQL}`, [
-    hourBefore(now),
-    sessionId,
-  ]);
+  const fresh = readFires(
+    database,
+    `f.session_id = ?2 AND ${ACTIVE_PROJECT_SQL} AND ${CLAIMABLE_SQL}`,
+    [hourBefore(now), sessionId],
+  );
   const [first] = fresh;
   if (first === undefined) return;
   const batchKey = `trg:${sessionId}:${String(first.rowId)}:${input.nonce()}`;

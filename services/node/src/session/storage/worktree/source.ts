@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { requireActiveProject } from "../../../hold/index.js";
 import { makeNodeRuntimeError } from "../../../runtime/errors/index.js";
 
 /**
@@ -68,6 +69,7 @@ const sourceFromRow = (row: unknown): SessionWorktreeSource => {
 export const readSessionWorktreeSource = (
   database: DatabaseSync,
   workspaceId: string,
+  purpose: "provision" | "read" = "read",
 ): SessionWorktreeSource => {
   const statement = database.prepare(sourceSelect);
   statement.setReadBigInts(true);
@@ -77,5 +79,7 @@ export const readSessionWorktreeSource = (
       "resource_not_found",
       "The workspace was not found.",
     );
-  return sourceFromRow(row);
+  const source = sourceFromRow(row);
+  if (purpose === "provision") requireActiveProject(database, source.projectId);
+  return source;
 };

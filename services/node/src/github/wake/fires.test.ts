@@ -115,6 +115,43 @@ describe("a watched pull request's wake fires", () => {
     expect(wake?.text).not.toContain("merged");
   });
 
+  it("pauses batching and pending wakes until Project restore", () => {
+    const { database, sessionId } = makeWatchingSession();
+    try {
+      const record = (event: typeof passed) =>
+        recordPrWakes(database, {
+          events: [event],
+          linkId: LINK,
+          now: AT,
+          sessionId,
+        });
+      const archive = (archived: boolean) =>
+        database
+          .prepare(
+            "UPDATE projects SET archived_at = CASE WHEN ? THEN updated_at END WHERE project_id = 'project_01'",
+          )
+          .run(Number(archived));
+      record(passed);
+      archive(true);
+      assignPrWakeBatches(database);
+      expect(
+        database
+          .prepare("SELECT 1 FROM trigger_fires WHERE batch_key IS NOT NULL")
+          .get(),
+      ).toBeUndefined();
+      archive(false);
+      assignPrWakeBatches(database);
+      const wakes = listPendingPrWakes(database);
+      expect(wakes).toHaveLength(1);
+      archive(true);
+      expect(listPendingPrWakes(database)).toEqual([]);
+      archive(false);
+      expect(listPendingPrWakes(database)).toEqual(wakes);
+    } finally {
+      database.close();
+    }
+  });
+
   it("are never sent as a parent's wake on its children", () => {
     const { database, sessionId } = makeWatchingSession();
     recordPrWakes(database, {

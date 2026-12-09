@@ -192,6 +192,7 @@ import {
 import {
   migrationOneHundredFiftyOneSql,
   migrationOneHundredFiftySql,
+  migrationOneHundredFiftyThreeSql,
   migrationOneHundredFiftyTwoSql,
 } from "../migrations/v150-v159/index.js";
 
@@ -1128,6 +1129,12 @@ const migrations: readonly Migration[] = [
     name: "ship-claims",
     sql: migrationOneHundredFiftyTwoSql,
     version: 152,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyThreeSql),
+    name: "project-archive",
+    sql: migrationOneHundredFiftyThreeSql,
+    version: 153,
   },
 ];
 

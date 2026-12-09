@@ -50,6 +50,7 @@ import {
   migrationOneHundredFortySql,
   migrationOneHundredFortyThreeSql,
 } from "../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../storage/migrations/v150-v159/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
 
 import { seedTriggersTableSql } from "./database.js";
@@ -152,6 +153,10 @@ ALTER TABLE session_turns DROP COLUMN resume_text;`;
 const dropToolSelectionRevisionSql = `
 ALTER TABLE sessions DROP COLUMN in_flight_tool_selection_json;
 ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
+
+/** Removes migration 153's Project archive time, for fixtures that restore an older shape. */
+export const dropProjectArchivedAtSql =
+  "ALTER TABLE projects DROP COLUMN archived_at;";
 
 const executeFixtureSql = (path: string, sql: string) =>
   Effect.acquireUseRelease(
@@ -259,7 +264,8 @@ const writerRelationsSql =
   migrationOneHundredFortySixSql +
   migrationOneHundredFortySevenSql +
   migrationOneHundredFortyNineSql +
-  seedTriggersTableSql;
+  seedTriggersTableSql +
+  migrationOneHundredFiftyThreeSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -304,6 +310,7 @@ const restoreSessionTablesSql = `
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
     ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql} ${dropSessionExecutorSettingsSql}
+    ${dropProjectArchivedAtSql}
   `;
 
 // Restore the historical shape so the real startup migrations remain under test.

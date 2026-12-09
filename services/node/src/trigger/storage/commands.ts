@@ -22,6 +22,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { requireActiveProject } from "../../hold/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { markSessionActivity } from "../../session/activity/index.js";
 import {
@@ -221,6 +222,7 @@ const requireCreatable = (
   parameters: TriggerCreateParameters,
 ) => {
   const owner = requireOwner(database, parameters.sessionId);
+  if (owner.projectId !== null) requireActiveProject(database, owner.projectId);
   if (parameters.source === "session")
     requireSessionTarget(database, owner, {
       ownerId: parameters.sessionId,

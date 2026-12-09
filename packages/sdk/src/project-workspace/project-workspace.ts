@@ -1,4 +1,8 @@
 import type {
+  ProjectArchiveConfirmParameters,
+  ProjectArchiveConfirmResult,
+  ProjectArchivePreviewParameters,
+  ProjectArchivePreviewResult,
   ProjectContextListParameters,
   ProjectContextListResult,
   ProjectContextRecordParameters,
@@ -23,6 +27,10 @@ import type {
   ProjectRenameConfirmResult,
   ProjectRenamePreviewParameters,
   ProjectRenamePreviewResult,
+  ProjectRestoreConfirmParameters,
+  ProjectRestoreConfirmResult,
+  ProjectRestorePreviewParameters,
+  ProjectRestorePreviewResult,
   ProjectShowParameters,
   ProjectShowResult,
   WorkspaceContextShowParameters,
@@ -56,6 +64,10 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceRepositoryAttachParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceRepositoryAttachResult>;
+  readonly confirmProjectArchive: (
+    parameters: ProjectArchiveConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectArchiveConfirmResult>;
   readonly confirmProjectCreate: (
     parameters: ProjectCreateConfirmParameters,
     options: LocalNodeRequestOptions,
@@ -68,6 +80,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectRenameConfirmParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectRenameConfirmResult>;
+  readonly confirmProjectRestore: (
+    parameters: ProjectRestoreConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectRestoreConfirmResult>;
   readonly listProjectContext: (
     parameters: ProjectContextListParameters,
     options: LocalNodeRequestOptions,
@@ -80,6 +96,10 @@ export type ProjectWorkspaceClient = {
     parameters: WorkspaceListParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<WorkspaceListResult>;
+  readonly previewProjectArchive: (
+    parameters: ProjectArchivePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectArchivePreviewResult>;
   readonly previewProjectCreate: (
     parameters: ProjectCreatePreviewParameters,
     options: LocalNodeRequestOptions,
@@ -92,6 +112,10 @@ export type ProjectWorkspaceClient = {
     parameters: ProjectRenamePreviewParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<ProjectRenamePreviewResult>;
+  readonly previewProjectRestore: (
+    parameters: ProjectRestorePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<ProjectRestorePreviewResult>;
   readonly recordProjectContext: (
     parameters: ProjectContextRecordParameters,
     options: LocalNodeRequestOptions,

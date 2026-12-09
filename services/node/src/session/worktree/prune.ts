@@ -136,7 +136,7 @@ const logKept = (workspaceId: string, reason: string) =>
   );
 
 /**
- * Removes the checkout a refused manager create provisioned. The checkout
+ * Removes the checkout a refused Session create provisioned. The checkout
  * stays, and a warning says why, when a Session references the Workspace, the
  * worktree owner's plan has blockers or the removal fails. The reference
  * check runs before the plan and again right before the removal's

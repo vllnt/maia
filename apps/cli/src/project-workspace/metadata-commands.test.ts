@@ -25,6 +25,11 @@ const rename = {
   name: "Renamed",
   projectId: "project_01",
 };
+const lifecycle = {
+  commandId: "command_03",
+  expectedRevision: "1",
+  projectId: "project_01",
+};
 const confirmation = {
   inputDigest: `sha256:${"a".repeat(64)}`,
   proof: "p".repeat(43),
@@ -118,6 +123,49 @@ const cases = [
       },
     },
   },
+  ...(["archive", "restore"] as const).flatMap((verb) => {
+    const archivedAt =
+      verb === "archive" ? { archivedAt: issued.issuedAt } : {};
+    return [
+      {
+        action: `${verb}-preview`,
+        input: lifecycle,
+        operation:
+          verb === "archive"
+            ? "previewProjectArchive"
+            : "previewProjectRestore",
+        result: {
+          ...lifecycle,
+          ...issued,
+          method: `project.${verb}.preview`,
+          name: project.name,
+        },
+      },
+      {
+        action: `${verb}-confirm`,
+        input: { ...lifecycle, ...confirmation },
+        operation:
+          verb === "archive"
+            ? "confirmProjectArchive"
+            : "confirmProjectRestore",
+        result: {
+          actorId: issued.actorId,
+          commandId: lifecycle.commandId,
+          delivery: "new",
+          expectedRevision: "1",
+          inputDigest: confirmation.inputDigest,
+          method: `project.${verb}.confirm`,
+          project: { ...project, ...archivedAt, revision: "2" },
+          receipt: {
+            ...receipt,
+            aggregateRevision: "2",
+            commandId: lifecycle.commandId,
+            method: `project.${verb}.confirm`,
+          },
+        },
+      },
+    ];
+  }),
 ] as const;
 const capture = (input: unknown) => {
   const stdout: string[] = [];
@@ -277,6 +325,103 @@ void test("Project error projection hides diagnostics and binds ambiguous recove
       });
       assert.deepEqual(output.stdout, []);
     }),
+  ));
+
+void test("Project archive shows the Node's refusal naming the live Sessions; rename keeps the generic text", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      [
+        ["archive", "Project has Sessions that have not ended: session_01."],
+        ["rename", "Project operation failed."],
+      ] as const,
+      ([verb, expected]) =>
+        Effect.gen(function* () {
+          const output = capture(verb === "archive" ? lifecycle : rename);
+          const cli = makeCli(
+            scriptedDependencies(
+              scriptedConnector(
+                scriptedConnection(
+                  scriptedTransport(() => ({
+                    error: {
+                      code: "storage_conflict",
+                      message:
+                        "Project has Sessions that have not ended: session_01.",
+                      retryable: false,
+                    },
+                    ok: false,
+                  })),
+                ),
+              ),
+            ),
+          );
+          assert.equal(
+            yield* cli(
+              ["--json", "project", verb, "--input-stdin", "--dry-run"],
+              "0.0.0",
+              output.io,
+            ),
+            70,
+          );
+          assert.deepEqual(JSON.parse(output.stderr.join("")), {
+            error: {
+              code: "storage_conflict",
+              message: expected,
+              retryable: false,
+            },
+            ok: false,
+          });
+        }),
+      { discard: true },
+    ),
+  ));
+
+void test("Project archive and restore --yes confirm with exactly the digest and proof their preview gave", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      cases.filter(({ action }) => /^(?:archive|restore)-/u.test(action)),
+      (entry) =>
+        Effect.gen(function* () {
+          if (!entry.action.endsWith("preview")) return;
+          const verb = entry.action.split("-")[0] ?? "";
+          const confirm = cases.find(
+            ({ action }) => action === `${verb}-confirm`,
+          );
+          const output = capture(lifecycle);
+          const requests: unknown[] = [];
+          const cli = makeCli(
+            scriptedDependencies(
+              scriptedConnector(
+                scriptedConnection(
+                  scriptedTransport(
+                    () => ({
+                      ok: true,
+                      result:
+                        requests.length === 1 ? entry.result : confirm?.result,
+                    }),
+                    requests,
+                  ),
+                ),
+              ),
+            ),
+          );
+          assert.equal(
+            yield* cli(
+              ["--json", "project", verb, "--input-stdin", "--yes"],
+              "0.0.0",
+              output.io,
+            ),
+            0,
+          );
+          assert.deepEqual(requests, [
+            { method: `project.${verb}.preview`, parameters: lifecycle },
+            {
+              method: `project.${verb}.confirm`,
+              parameters: { ...lifecycle, ...confirmation },
+            },
+          ]);
+        }),
+      { discard: true },
+    ),
   ));
 
 void test("Project committed-but-invalid acknowledgements preserve exact command recovery", () =>

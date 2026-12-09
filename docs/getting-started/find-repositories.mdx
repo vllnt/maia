@@ -37,6 +37,38 @@ maia --json project propose --query example-org/
 
 The Node reads GitHub through one `gh api graphql` request per search, bounded to 4 seconds, and never reads `gh`'s token. The GitHub list is a source candidate, like the discovery.
 
+## Archive a Project, then bring it back
+
+`maia project archive` takes a Project off the Project list and the app's sidebar. It blocks Session creation, resume and new turns in the archived Project. The Project keeps its Sessions, receipts, events and repository. Read the archived records with `maia project show <project-id>` and `maia session show <session-id>`. The CLI supports preview and confirmation in the source candidate.
+
+Both take the Project and the revision you saw, as JSON on standard input, and follow the usual preview and confirmation. Use `--dry-run` to preview, `--yes` to preview and confirm, or `--confirm-stdin` to send the original input with the preview's `inputDigest` and `proof`.
+
+```sh
+echo '{"commandId":"command_archive_1","projectId":"<project-id>","expectedRevision":"1"}' \
+  | maia --json project archive --input-stdin --yes
+```
+
+Maia refuses to archive a Project while one of its Sessions has not ended, and names up to five of them. Stop the Sessions before archiving:
+
+```text
+maia: The Project has Sessions that have not ended: session_… "Fix the build". Stop each one (maia session stop), then archive the Project.
+```
+
+While a Project is archived, Maia pauses pull request polling and leaves routine slots, queued runs, usage-limit retries, and trigger and pull request wakes pending. It refuses to create Runs, interactive Terminals, routines, or triggers. Renaming the Project preserves its archive timestamp.
+
+To work on it again, restore it. It comes back with the same ID and its whole history, one revision later. The next scheduler pass catches up on missed routine slots as it does after a Node restart. Pending wakes can reach their Sessions again.
+
+```sh
+echo '{"commandId":"command_restore_1","projectId":"<project-id>","expectedRevision":"2"}' \
+  | maia project restore --input-stdin --yes
+```
+
+If you register the folder of an archived Project, Maia returns the existing Project ID and tells you how to restore it.
+
+```text
+The repository belongs to the archived Project project_…. Restore it with `maia project restore` to keep its history.
+```
+
 ## Where Maia looks
 
 The Node looks under the home folder of the user it runs as, in these folders when they exist:

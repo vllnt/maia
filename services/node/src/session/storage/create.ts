@@ -79,6 +79,7 @@ import {
 import {
   forkSessionTitle,
   managerSessionTitle,
+  requireActiveProject,
   requireSessionAdmission,
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
@@ -151,6 +152,7 @@ export const readWorkspaceSnapshot = (
       true,
     );
   }
+  requireActiveProject(database, workspace.projectId);
   return workspace;
 };
 

@@ -57,14 +57,43 @@ export const heldError = (match: ActiveHoldMatch): NodeRuntimeError =>
     `${match.kind === "project" ? "Project" : "Account"} ${match.targetId} is held by ${match.holdId}; release the hold to admit new work.`,
   );
 
+/** Match an archived Project by a Session column or bound SQL parameter. */
+export const archivedProjectForSessionSql = (
+  sessionIdSql: string,
+): string => `EXISTS (
+  SELECT 1 FROM sessions s
+  JOIN workspaces w ON w.workspace_id = s.workspace_id
+  JOIN projects p ON p.project_id = w.project_id
+  WHERE s.session_id = ${sessionIdSql} AND p.archived_at IS NOT NULL
+)`;
+
+/** An archived Project takes no new work until a person restores it. */
+export const requireActiveProject = (
+  database: DatabaseSync,
+  projectId: string,
+): void => {
+  const archived = database
+    .prepare(
+      "SELECT 1 FROM projects WHERE project_id = ? AND archived_at IS NOT NULL",
+    )
+    .get(projectId);
+  if (archived !== undefined)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The Project is archived. Restore it (maia project restore) before it takes new work.",
+    );
+};
+
 /**
- * Rejects new work on a held Project or account. Callers run it inside the
- * transaction that admits the work, so a committed hold is never missed.
+ * Rejects new work on an archived Project or a held Project or account.
+ * Callers run it inside the transaction that admits the work.
  */
 export const requireAdmission = (
   database: DatabaseSync,
   subject: HoldSubject,
 ): void => {
+  if (subject.projectId !== undefined)
+    requireActiveProject(database, subject.projectId);
   const match = findActiveHold(database, subject);
   if (match !== undefined) throw heldError(match);
 };
