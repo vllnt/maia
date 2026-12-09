@@ -7,16 +7,26 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type Front, startFront } from "./front.ts";
 import { listen, type Upstream } from "./testing/upstream.ts";
 
+const SOCKET_TIMEOUT_MS = 5000;
+
 /** The body of a GET through the front. */
 const get = (front: Front, path: string) =>
   new Promise<string>((resolve, reject) => {
-    request(`${front.origin}${path}`, { ca: front.certificate }, (response) => {
-      const chunks: Buffer[] = [];
-      response.on("data", (chunk: Buffer) => chunks.push(chunk));
-      response.on("end", () => {
-        resolve(Buffer.concat(chunks).toString("utf8"));
-      });
-    })
+    const outgoing = request(
+      `${front.origin}${path}`,
+      { ca: front.certificate, timeout: SOCKET_TIMEOUT_MS },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on("data", (chunk: Buffer) => chunks.push(chunk));
+        response.on("end", () => {
+          resolve(Buffer.concat(chunks).toString("utf8"));
+        });
+      },
+    );
+    outgoing
+      .on("timeout", () => {
+        outgoing.destroy(new Error(`Timed out requesting ${path}`));
+      })
       .on("error", reject)
       .end();
   });
@@ -57,6 +67,7 @@ const call = (
               : {}),
           },
           method: options.body === undefined ? "GET" : "POST",
+          timeout: SOCKET_TIMEOUT_MS,
         },
         (response) => {
           const chunks: Buffer[] = [];
@@ -70,7 +81,11 @@ const call = (
             });
           });
         },
-      ).on("error", reject);
+      )
+        .on("timeout", () => {
+          outgoing.destroy(new Error(`Timed out calling ${path}`));
+        })
+        .on("error", reject);
       outgoing.end(options.body);
     },
   );
@@ -78,20 +93,43 @@ const call = (
 /** An upgrade through the front, with `cookie` when given: sends "ping" once the tunnel opens and returns the echo. */
 const upgrade = (front: Front, path: string, cookie?: string) =>
   new Promise<string>((resolve, reject) => {
-    request(`${front.origin}${path}`, {
+    const outgoing = request(`${front.origin}${path}`, {
       ca: front.certificate,
       headers: {
         connection: "Upgrade",
         ...(cookie === undefined ? {} : { cookie }),
         upgrade: "websocket",
       },
-    })
+      timeout: SOCKET_TIMEOUT_MS,
+    });
+    outgoing
+      .on("response", (response) => {
+        response.resume();
+        outgoing.destroy();
+        reject(
+          new Error(
+            `Expected upgrade on ${path}, received HTTP ${String(response.statusCode ?? 0)}`,
+          ),
+        );
+      })
       .on("upgrade", (_response, socket) => {
+        socket.setTimeout(SOCKET_TIMEOUT_MS, () => {
+          socket.destroy(
+            new Error(`Timed out waiting for upgrade echo on ${path}`),
+          );
+        });
+        socket.once("error", reject);
+        socket.once("close", () => {
+          reject(new Error(`Upgrade socket closed before echo on ${path}`));
+        });
         socket.once("data", (chunk: Buffer) => {
-          socket.destroy();
           resolve(chunk.toString("utf8"));
+          socket.destroy();
         });
         socket.write("ping");
+      })
+      .on("timeout", () => {
+        outgoing.destroy(new Error(`Timed out upgrading ${path}`));
       })
       .on("error", reject)
       .end();
@@ -108,6 +146,9 @@ const certificateOf = (front: Front) =>
         socket.destroy();
       },
     );
+    socket.setTimeout(SOCKET_TIMEOUT_MS, () => {
+      socket.destroy(new Error("Timed out reading TLS certificate"));
+    });
     socket.on("error", reject);
   });
 

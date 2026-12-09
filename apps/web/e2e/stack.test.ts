@@ -8,13 +8,15 @@ import { listen, type Upstream } from "../scripts/testing/upstream.ts";
 
 import { openSeededStack, type StackNode, stopStack } from "./stack.ts";
 
+const PROBE_TIMEOUT_MS = 5000;
+
 /** The status and body of a GET over verified TLS through the front. */
 const httpsGet = (front: Pick<Front, "certificate" | "origin">, path: string) =>
   new Promise<{ readonly body: string; readonly status: number }>(
     (resolve, reject) => {
-      request(
+      const outgoing = request(
         `${front.origin}${path}`,
-        { ca: front.certificate },
+        { ca: front.certificate, timeout: PROBE_TIMEOUT_MS },
         (response) => {
           const chunks: Buffer[] = [];
           response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -25,7 +27,11 @@ const httpsGet = (front: Pick<Front, "certificate" | "origin">, path: string) =>
             });
           });
         },
-      )
+      );
+      outgoing
+        .on("timeout", () => {
+          outgoing.destroy(new Error(`Timed out requesting ${path}`));
+        })
         .on("error", reject)
         .end();
     },
@@ -46,28 +52,56 @@ const isPortBound = (port: number): Promise<boolean> =>
     });
   });
 
-/** Whether connecting to `origin` fails because the listener closed. */
+/** Whether connecting to `origin` fails with ECONNREFUSED because the listener closed. */
 const isRefused = (origin: string): Promise<boolean> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const { hostname, port } = new URL(origin);
     const socket = connect({ host: hostname, port: Number(port) }, () => {
       socket.destroy();
       resolve(false);
     });
-    socket.once("error", () => {
-      resolve(true);
+    socket.setTimeout(PROBE_TIMEOUT_MS, () => {
+      socket.destroy(new Error(`Timed out connecting to ${origin}`));
+    });
+    socket.once("error", (error: NodeJS.ErrnoException) => {
+      if (error.code === "ECONNREFUSED") resolve(true);
+      else reject(error);
     });
   });
 
-/** A barrier that releases all `count` callers once the last one arrives. */
+/** A barrier that releases all `count` callers once the last arrives, or fails all on `abort`. */
 const barrierOf = (count: number) => {
-  const state = { arrived: 0 };
+  const state = { arrived: 0, settled: false };
   const gate = Promise.withResolvers<boolean>();
-  return async () => {
-    state.arrived += 1;
-    if (state.arrived >= count) gate.resolve(true);
-    await gate.promise;
+  return {
+    abort: (reason: unknown) => {
+      if (state.settled) return;
+      state.settled = true;
+      gate.reject(reason);
+    },
+    wait: async () => {
+      state.arrived += 1;
+      if (state.arrived >= count && !state.settled) {
+        state.settled = true;
+        gate.resolve(true);
+      }
+      await gate.promise;
+    },
   };
+};
+
+/** Collects every fulfilled value into `target` and throws the first rejection, if any. */
+const collectSettled = <TValue>(
+  results: readonly PromiseSettledResult<TValue>[],
+  target: TValue[],
+): void => {
+  results.forEach((entry) => {
+    if (entry.status === "fulfilled") target.push(entry.value);
+  });
+  const failed = results.find(
+    (entry): entry is PromiseRejectedResult => entry.status === "rejected",
+  );
+  if (failed !== undefined) throw failed.reason;
 };
 
 describe("e2e stack lifecycle", () => {
@@ -83,39 +117,46 @@ describe("e2e stack lifecycle", () => {
 
   it("binds distinct origins concurrently without releasing ports during setup", async () => {
     const concurrency = 6;
-    const waitAll = barrierOf(concurrency);
-    const upstreams = await Promise.all(
-      Array.from({ length: concurrency }, (_, index) =>
-        listen(`node-${String(index)}`),
-      ),
-    );
-    const observedDuringSetup: {
-      readonly bound: boolean;
-      readonly origin: string;
-    }[] = [];
-    const stacks = await Promise.all(
-      upstreams.map((upstream, index) =>
-        openSeededStack({
-          nextPort: next.port,
-          seed: async (node) => {
-            await waitAll();
-            return { index, origin: node.origin };
-          },
-          startNode: async (panelOrigin) => {
-            const port = Number(new URL(panelOrigin).port);
-            observedDuringSetup.push({
-              bound: await isPortBound(port),
-              origin: panelOrigin,
-            });
-            return {
-              origin: `http://127.0.0.1:${String(upstream.port)}`,
-              stop: () => upstream.close(),
-            };
-          },
-        }),
-      ),
-    );
+    const barrier = barrierOf(concurrency);
+    const upstreams: Upstream[] = [];
+    const stacks: { readonly front: Front; readonly node: StackNode }[] = [];
     try {
+      const openedUpstreams = await Promise.allSettled(
+        Array.from({ length: concurrency }, (_, index) =>
+          listen(`node-${String(index)}`),
+        ),
+      );
+      collectSettled(openedUpstreams, upstreams);
+      const observedDuringSetup: {
+        readonly bound: boolean;
+        readonly origin: string;
+      }[] = [];
+      const started = await Promise.allSettled(
+        upstreams.map((upstream, index) =>
+          openSeededStack({
+            nextPort: next.port,
+            seed: async (node) => {
+              await barrier.wait();
+              return { index, origin: node.origin };
+            },
+            startNode: async (panelOrigin) => {
+              const port = Number(new URL(panelOrigin).port);
+              observedDuringSetup.push({
+                bound: await isPortBound(port),
+                origin: panelOrigin,
+              });
+              return {
+                origin: `http://127.0.0.1:${String(upstream.port)}`,
+                stop: () => upstream.close(),
+              };
+            },
+          }).catch((error: unknown) => {
+            barrier.abort(error);
+            throw error;
+          }),
+        ),
+      );
+      collectSettled(started, stacks);
       const origins = stacks.map(({ front }) => front.origin);
       expect(new Set(origins).size).toBe(concurrency);
       expect(observedDuringSetup.every(({ bound }) => bound)).toBe(true);
@@ -139,7 +180,10 @@ describe("e2e stack lifecycle", () => {
         ]);
       });
     } finally {
-      await Promise.all(stacks.map((stack) => stopStack(stack)));
+      await Promise.allSettled([
+        ...stacks.map((stack) => stopStack(stack)),
+        ...upstreams.map((upstream) => upstream.close()),
+      ]);
     }
     const closed = await Promise.all(
       stacks.map(({ front }) => isRefused(front.origin)),
@@ -171,24 +215,28 @@ describe("e2e stack lifecycle", () => {
     const upstream = await listen("node-fail");
     const state = { origin: "", stopped: 0 };
     const boom = new Error("seed failed");
-    await expect(
-      openSeededStack({
-        nextPort: next.port,
-        seed: () => Promise.reject(boom),
-        startNode: (panelOrigin) => {
-          state.origin = panelOrigin;
-          return Promise.resolve({
-            origin: `http://127.0.0.1:${String(upstream.port)}`,
-            stop: async () => {
-              state.stopped += 1;
-              await upstream.close();
-              throw new Error("stop secondary failure");
-            },
-          });
-        },
-      }),
-    ).rejects.toBe(boom);
-    expect(state.stopped).toBe(1);
-    expect(await isRefused(state.origin)).toBe(true);
+    try {
+      await expect(
+        openSeededStack({
+          nextPort: next.port,
+          seed: () => Promise.reject(boom),
+          startNode: (panelOrigin) => {
+            state.origin = panelOrigin;
+            return Promise.resolve({
+              origin: `http://127.0.0.1:${String(upstream.port)}`,
+              stop: async () => {
+                state.stopped += 1;
+                await upstream.close();
+                throw new Error("stop secondary failure");
+              },
+            });
+          },
+        }),
+      ).rejects.toBe(boom);
+      expect(state.stopped).toBe(1);
+      expect(await isRefused(state.origin)).toBe(true);
+    } finally {
+      await upstream.close();
+    }
   });
 });
