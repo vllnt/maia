@@ -17,6 +17,8 @@ export type RailProps = RailNav & {
   readonly agents?: readonly AgentRow[];
   /** The Workspace's default Agent: the Assistant row. */
   readonly assistant?: AgentRow;
+  /** The machines' health, directly above Settings on every width. */
+  readonly health?: ReactNode;
   /** True on macOS and iOS: the search hint reads `⌘K`, otherwise `Ctrl K`. */
   readonly isMac?: boolean;
   /** The lists the Node holds more of than the page read: their rows count "1000+", never a capped number. */
@@ -61,6 +63,7 @@ export const Rail = ({
   active,
   agents,
   assistant,
+  health,
   hrefOf,
   isMac = false,
   more,
@@ -100,6 +103,7 @@ export const Rail = ({
         />
       </div>
       {widgets?.foot}
+      {health}
       <RailFoot nav={nav} />
     </nav>
   );

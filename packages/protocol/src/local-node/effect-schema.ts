@@ -200,6 +200,7 @@ import {
   sessionSpawnRecordRequestEffectSchema,
   sessionSpawnRecordResultEffectSchema,
 } from "../session/effect-schema.js";
+import { sessionTitleEffectSchema } from "../session/fields/effect-schema.js";
 import {
   sessionPlacementShowRequestEffectSchema,
   sessionPlacementShowResultEffectSchema,
@@ -647,8 +648,30 @@ const localNodeHostEffectSchema = Schema.Struct({
 const hostAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const hostPressureResource = Schema.Literals(["cpu", "memory", "disk"]);
 
+/**
+ * A live Session behind CPU or memory pressure: its resident memory and its
+ * CPU between two reads (100 is one core); an unmeasured value is absent.
+ */
+const hostPressureContributorEffectSchema = Schema.Struct({
+  containment: Schema.optional(Schema.Literal("none")),
+  cpuPercent: Schema.optional(hostAmount),
+  projectId: protocolIdentifierEffectSchema,
+  rssBytes: Schema.optional(Schema.Int.check(Schema.isGreaterThanOrEqualTo(0))),
+  sampleWindowMs: Schema.optional(
+    Schema.Int.check(Schema.isBetween({ maximum: 30_000, minimum: 1000 })),
+  ),
+  sessionId: protocolIdentifierEffectSchema,
+  title: Schema.optional(sessionTitleEffectSchema),
+});
+
 /** Omitted measurements and verdicts mean the Node lacks the readings for them. */
 const localNodeHostHealthEffectSchema = Schema.Struct({
+  /** Under CPU or memory pressure, to a caller that may list and observe Sessions: the five that use the most. */
+  contributors: Schema.optional(
+    Schema.Array(hostPressureContributorEffectSchema).check(
+      Schema.isBetweenLength(1, 5),
+    ),
+  ),
   cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
   diskFreeGib: Schema.optional(hostAmount),
   diskFreePercent: Schema.optional(hostPercentEffectSchema),

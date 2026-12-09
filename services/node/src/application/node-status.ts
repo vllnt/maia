@@ -15,8 +15,18 @@ import {
   readExecutorHost,
 } from "../harness/sandbox-host/index.js";
 import { describeNodeLifecycle } from "../lifecycle/index.js";
+import {
+  callerAdmits,
+  CallerOperations,
+} from "../runtime/node-api/request/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
-import { readHostStatus } from "../session/admission/index.js";
+import {
+  type ContributorRecord,
+  contributorResources,
+  type makeContributorWindow,
+  readHostStatus,
+  type SessionUsage,
+} from "../session/admission/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type {
   DatabaseHealth,
@@ -139,6 +149,8 @@ export type StatusInput = {
     readonly profile: string;
     readonly stateDirectory?: string;
   };
+  /** With them, a pressure read names the Sessions behind CPU or memory pressure. */
+  readonly sessions?: StatusSessions;
   readonly startedAt: string;
 };
 
@@ -159,6 +171,53 @@ const statusOfHost = (
         Effect.provide(NodeFileSystem.layer),
       );
 
+/** The live Sessions a pressure read may name: their usage, and each one's record. */
+export type StatusSessions = {
+  readonly record: (
+    sessionId: string,
+  ) => Effect.Effect<ContributorRecord | undefined>;
+  readonly usage: Effect.Effect<readonly SessionUsage[]>;
+  readonly window: ReturnType<typeof makeContributorWindow>;
+};
+
+type HostStatus = Pick<LocalNodeStatusResult, "host" | "hostHealth">;
+
+/** Adds the Sessions behind the pressure for a caller that may list and observe them, never another: a Session credential learns none. */
+export const withContributors = Effect.fn("DesktopNode.statusContributors")(
+  function* (sessions: StatusSessions, host: HostStatus) {
+    const gate = yield* CallerOperations;
+    const { hostHealth } = host;
+    if (
+      hostHealth === undefined ||
+      !callerAdmits(gate, "session.list") ||
+      !callerAdmits(gate, "session.observe")
+    )
+      return host;
+    const measured = yield* sessions.window(
+      yield* sessions.usage,
+      yield* Clock.currentTimeMillis,
+      contributorResources(hostHealth.pressure),
+    );
+    const named = yield* Effect.forEach(measured, (item) =>
+      Effect.map(sessions.record(item.sessionId), (found) =>
+        found === undefined ? [] : [{ ...item, ...found }],
+      ),
+    );
+    const contributors = named.flat();
+    return contributors.length === 0
+      ? host
+      : { ...host, hostHealth: { ...hostHealth, contributors } };
+  },
+);
+
+/** The host's readings; a pressure read also names the Sessions behind them. */
+const hostStatusOf = (input: StatusInput, detail?: "pressure" | true) =>
+  Effect.flatMap(statusOfHost(input.paths.stateDirectory, detail), (host) =>
+    detail === "pressure" && input.sessions !== undefined
+      ? withContributors(input.sessions, host)
+      : Effect.succeed(host),
+  );
+
 /** Builds `node.status`; each run reads storage health and the host again. */
 export const createStatus = (
   input: StatusInput,
@@ -168,7 +227,7 @@ export const createStatus = (
   Effect.fn("DesktopNode.status")(function* (detail?: "pressure" | true) {
     const processResources = yield* manager.health;
     const executorHost = yield* nodeExecutorHost;
-    const host = yield* statusOfHost(input.paths.stateDirectory, detail);
+    const host = yield* hostStatusOf(input, detail);
     const hostName = yield* readHostName;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,

@@ -54,7 +54,6 @@ import {
 import { Launcher } from "../launcher";
 import { useAddressChange, useShellSegments } from "../navigation";
 import { PageNode } from "../node-switch";
-import { HostPressureNotice } from "../settings/machines";
 import { AboutDialog, type CommandId, newSessionKeysOf } from "../topbar";
 
 import { ProjectPanelSync } from "./project-panel";
@@ -506,7 +505,6 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
           }}
           store={store}
         />
-        <HostPressureNotice />
         <Row
           allowPanel={allowPanel}
           centre={centre}

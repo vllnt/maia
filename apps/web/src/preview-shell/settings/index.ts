@@ -105,6 +105,7 @@ export {
   SWITCH,
   TAB,
   TextLink,
+  TONE_BORDER,
   TONE_TEXT,
   WARNING_SURFACE,
 } from "./parts";

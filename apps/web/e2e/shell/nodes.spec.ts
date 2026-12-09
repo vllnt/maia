@@ -2,6 +2,8 @@ import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
 import { nodeClientOf, stopSession } from "../node.ts";
+import { shot } from "../page.ts";
+import { idOf } from "../seed.ts";
 
 import {
   composer,
@@ -10,6 +12,7 @@ import {
   inProject,
   isMobile,
   openRail,
+  seededOf,
   sidebar,
   stackOf,
   urlOf,
@@ -91,14 +94,14 @@ test.describe(
       const notice = page
         .getByRole("status")
         .filter({ hasText: "node-b is overloaded" });
-      await expect(notice).toContainText("node-b is overloaded · CPU", {
-        timeout: 4500,
-      });
       const remoteReading = page.getByRole("listitem").filter({
         has: page.getByRole("link", { exact: true, name: "node-b" }),
       });
       await expect(remoteReading.getByRole("group")).toHaveAccessibleName(
         "CPU 1.25 load/core, RAM 37.5%, Disk 88%",
+      );
+      await expect(notice, "no strip across the top of the page").toHaveCount(
+        0,
       );
       const offlineReading = page.getByRole("listitem").filter({
         has: page.getByRole("link", { exact: true, name: "node-c" }),
@@ -140,6 +143,87 @@ test.describe(
       await page.keyboard.press("Escape");
       await expect(inbox).toHaveCount(0);
       await expect(notice).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
+    test("shows machine health directly above Settings and opens the Session behind a Node's pressure", async ({
+      page,
+    }, { project }) => {
+      const watched = watchPage(page);
+      const seeded = await seededOf();
+      const sessionId = idOf(seeded, "work");
+      await openAsShell(page, await inProject("web"), {
+        remoteHealth: () => ({
+          contributors: [
+            {
+              cpuPercent: 182,
+              projectId: seeded.projects.web,
+              rssBytes: 3 * 1024 ** 3,
+              sampleWindowMs: 5000,
+              sessionId,
+              title: "Build the search index",
+            },
+          ],
+          cpuCores: 8,
+          loadPerCpu: 2.5,
+          memoryAvailablePercent: 6,
+          observedAt: new Date().toISOString(),
+          pressure: { level: "overloaded", resources: ["cpu", "memory"] },
+        }),
+      });
+      await openRail(page);
+      const card = sidebar(page).getByRole("region", {
+        name: "Machine health",
+      });
+      const nodeB = card.getByRole("listitem").filter({ hasText: "node-b" });
+      await expect(nodeB.first()).toContainText("Overloaded");
+      await expect(nodeB.first()).toContainText("CPU, RAM");
+      await expect(nodeB.first().locator("[data-tone]")).toHaveAttribute(
+        "data-tone",
+        "broken",
+      );
+      await expect(
+        card,
+        "the card takes its worst machine's colour",
+      ).toHaveAttribute("data-tone", "broken");
+      await expect(
+        card.getByRole("listitem").filter({ hasText: "node-c" }).first(),
+        "a Node that does not answer says so, never healthy",
+      ).toContainText("did not answer");
+      const settings = sidebar(page).getByRole("link", {
+        exact: true,
+        name: "Settings",
+      });
+      const [cardBox, settingsBox] = await Promise.all([
+        card.boundingBox(),
+        settings.boundingBox(),
+      ]);
+      const gap =
+        (settingsBox?.y ?? 0) - (cardBox?.y ?? 0) - (cardBox?.height ?? 0);
+      expect(
+        gap,
+        "the card sits directly above Settings",
+      ).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(16);
+      await expect(
+        page.getByRole("status").filter({ hasText: "is overloaded" }),
+      ).toHaveCount(0);
+      const culprit = card.getByRole("button", {
+        name: /Build the search index\s*CPU 182% · RAM 3\.0 GiB/u,
+      });
+      const target = await culprit.boundingBox();
+      if (isMobile(page))
+        expect(target?.height ?? 0, "a touch target").toBeGreaterThanOrEqual(
+          44,
+        );
+      await expectNoHorizontalOverflow(page);
+      await shot(page, `machine-health-${project.name}-light`);
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/dark/u);
+      await shot(page, `machine-health-${project.name}-dark`);
+      await culprit.click();
+      await expect(page).toHaveURL(new RegExp(`/s/${sessionId}`, "u"));
+      await expect(pageNode(page)).toHaveValue("remote:node-b");
       expectQuiet(watched);
     });
 

@@ -114,7 +114,8 @@ const projectIdsOf = (live: LiveSnapshot) => live.projects.map(({ id }) => id);
 /**
  * The Workspaces the switcher lists, with the Projects each holds: the
  * Node's containers, then the one Workspace standing for the Node when a
- * Project belongs to none of them or the Node has no container.
+ * Project belongs to none of them or the Node has no container; while the
+ * Node refuses its index, the stand-in says so, never naming a Workspace.
  */
 export const workspacesOf = (live: LiveSnapshot): readonly LiveContainer[] => {
   const containers = live.containers ?? [];
@@ -126,7 +127,10 @@ export const workspacesOf = (live: LiveSnapshot): readonly LiveContainer[] => {
         ...containers,
         {
           id: DEFAULT_WORKSPACE_ID,
-          name: DEFAULT_WORKSPACE_NAME,
+          name:
+            live.containers === undefined
+              ? "Workspaces not readable"
+              : DEFAULT_WORKSPACE_NAME,
           projectIds: loose,
         },
       ];

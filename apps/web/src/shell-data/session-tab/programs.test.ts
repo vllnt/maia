@@ -74,7 +74,8 @@ const BACKGROUND = {
 const REFUSALS = {
   busy: [{ code: "saturated", message: "Busy." }, 429],
   denied: [{ code: "role_denied", message: "Not this role." }, 403],
-  offline: [{ code: "configuration_invalid", message: "Broken." }, 500],
+  failed: [{ code: "configuration_invalid", message: "Broken." }, 500],
+  offline: [{ code: "node_unavailable", message: "No reply." }, 503],
   repository: [
     { code: "repository_invalid", message: "Worktree is gone." },
     409,
@@ -336,6 +337,9 @@ describe("readSessionTab", () => {
     ).resolves.toBe("offline");
     await expect(faultOf(CODING, { "session.diff": "busy" })).resolves.toBe(
       "busy",
+    );
+    await expect(faultOf(CODING, { "session.diff": "failed" })).resolves.toBe(
+      "failed",
     );
   });
 

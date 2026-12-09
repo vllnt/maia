@@ -20,9 +20,12 @@ const faultOfRead = (answer: (sent: Sent) => Response) => {
 };
 
 describe("a read of the Node", () => {
-  it("names a failure that is no refusal and no missing read as offline", async () => {
+  it("names an error the Node answered as failed, never offline", async () => {
     expect(await faultOfRead(() => Response.json({}, { status: 500 }))).toBe(
-      "offline",
+      "failed",
+    );
+    expect(await faultOfRead(() => new Response("", { status: 503 }))).toBe(
+      "failed",
     );
   });
 

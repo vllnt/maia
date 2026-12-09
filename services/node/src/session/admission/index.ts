@@ -1,3 +1,9 @@
+export {
+  type ContributorRecord,
+  contributorResources,
+  makeContributorWindow,
+  type SessionUsage,
+} from "./contributors.js";
 export { type HostPlacement, requireHostHeadroom } from "./gate.js";
 export { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
 export { readHostStatus } from "./health.js";

@@ -2,17 +2,24 @@
 
 import { createContext, type ReactNode, use } from "react";
 
+import type { StatusTone } from "@maiaos/client-core/status-tone";
 import { cn } from "@vllnt/ui";
-import { Gauge } from "lucide-react";
+
+import { DEFAULT_WORKSPACE_ID } from "../..";
+import { pathOf, useFrameData } from "../../frame";
+import { useNavigate } from "../../navigation";
+import { useNodeSwitch } from "../../node-switch";
 
 import type { Health, HostPressure } from "./model";
 
-import { TONE_TEXT } from "..";
+import { StatusChip, TONE_BORDER } from "..";
 
 export type FleetHost = {
   readonly health?: Health;
   readonly id: string;
   readonly name: string;
+  /** Why the last read of the machine's Node gave no reading, in the page's words. */
+  readonly unread?: string;
 };
 
 export type HealthTransition = {
@@ -78,34 +85,142 @@ export const healthTransitionTitle = ({
       ? `${name} is overloaded`
       : `${name} recovered`;
 
-export const HostPressureNotice = () => {
-  const attention =
-    useFleetHealth()?.hosts.flatMap(({ health, id, name }) => {
-      const pressure = health?.pressure;
-      return pressure === undefined || pressure.level === "ok"
-        ? []
-        : [{ id, name, pressure }];
-    }) ?? [];
-  if (attention.length === 0) return null;
+/** A host's state as a status tone: its Node's verdict, or `off` while it has no reading. */
+const toneOf = ({ health }: FleetHost): StatusTone => {
+  const level = health?.pressure?.level ?? health?.diskPressure;
+  if (level === undefined) return "off";
+  if (level === "ok") return "ok";
+  return level === "overloaded" ? "broken" : "needs-you";
+};
+
+const RANK: readonly StatusTone[] = [
+  "ok",
+  "busy",
+  "off",
+  "needs-you",
+  "broken",
+];
+const LABEL: Readonly<Record<StatusTone, string>> = {
+  broken: "Overloaded",
+  busy: "Reading",
+  "needs-you": "Under pressure",
+  off: "No reading",
+  ok: "Healthy",
+};
+
+/** What the state rests on: the pressed resources, or why there is no reading. */
+const detailOf = ({ health, unread }: FleetHost) => {
+  const pressure = health?.pressure;
+  if (pressure === undefined) return health === undefined ? unread : undefined;
+  return pressure.level === "ok" ? undefined : pressureResources(pressure);
+};
+
+type Contributor = NonNullable<Health["contributors"]>[number];
+
+const usageText = ({ cpuPercent, rssBytes }: Contributor) =>
+  [
+    cpuPercent === undefined ? "" : `CPU ${cpuPercent.toFixed(0)}%`,
+    rssBytes === undefined
+      ? ""
+      : `RAM ${(rssBytes / 1024 ** 3).toFixed(1)} GiB`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+const META =
+  "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
+const ROW = `flex w-full min-w-0 items-center gap-2 rounded-[var(--shell-rail-row-radius)] py-1 pl-4 pr-1 text-left ${META} text-[oklch(var(--shell-rail-text))] outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] [@media(pointer:coarse)]:min-h-11`;
+
+/** One Session behind a host's pressure: the Node switch selects its Node first; on a lone Node it opens in this Workspace. */
+const ContributorRow = ({
+  contributor,
+  hostId,
+}: {
+  readonly contributor: Contributor;
+  readonly hostId: string;
+}) => {
+  const nodes = useNodeSwitch();
+  const navigate = useNavigate();
+  const workspaceId = useFrameData()?.workspaceId ?? DEFAULT_WORKSPACE_ID;
+  const { projectId, sessionId, title } = contributor;
   return (
-    <div
-      className="flex max-h-28 shrink-0 items-start gap-2 overflow-auto border-b border-[oklch(var(--shell-divider))] px-4 py-2 text-sm"
-      role="status"
+    <button
+      className={ROW}
+      onClick={() => {
+        if (nodes === undefined)
+          navigate(
+            pathOf({ kind: "session", projectId, sessionId, workspaceId }),
+          );
+        else nodes.onSelect(hostId, { sessionId });
+      }}
+      type="button"
     >
-      <Gauge
-        aria-hidden="true"
-        className={cn("mt-0.5 size-4 shrink-0", TONE_TEXT["needs-you"])}
-      />
-      <ul className="min-w-0 break-words">
-        {attention.map(({ id, name, pressure }) => (
-          <li key={id}>
-            {pressure.level === "busy"
-              ? `${name} is busy`
-              : healthTransitionTitle({ name, pressure })}{" "}
-            · {pressureResources(pressure)}
+      <span className="min-w-0 flex-1 truncate">{title ?? sessionId}</span>
+      <span className="shrink-0 tabular-nums text-[oklch(var(--shell-rail-text-dim))]">
+        {usageText(contributor)}
+      </span>
+    </button>
+  );
+};
+
+/**
+ * The rail's Machine Health card, directly above Settings on every width:
+ * each machine's state in colour and words, and the Sessions its Node names
+ * behind CPU or memory pressure. A machine without a reading says why.
+ */
+export const MachineHealthCard = () => {
+  const hosts = useFleetHealth()?.hosts ?? [];
+  if (hosts.length === 0) return null;
+  const worst = hosts
+    .map(toneOf)
+    .reduce((most, tone) =>
+      RANK.indexOf(tone) > RANK.indexOf(most) ? tone : most,
+    );
+  return (
+    <section
+      aria-label="Machine health"
+      className={cn("mb-1 rounded-lg border px-1 py-1.5", TONE_BORDER[worst])}
+      data-tone={worst}
+    >
+      <ul className="flex flex-col gap-1">
+        {hosts.map((host) => (
+          <li key={host.id}>
+            <p className="flex min-w-0 items-center justify-between gap-2 px-1">
+              <span
+                className={cn(
+                  META,
+                  "min-w-0 truncate text-[oklch(var(--shell-text-primary))]",
+                )}
+              >
+                {host.name}
+              </span>
+              <StatusChip plain tone={toneOf(host)}>
+                {LABEL[toneOf(host)]}
+              </StatusChip>
+            </p>
+            <p
+              className={cn(
+                META,
+                "break-words px-1 text-[oklch(var(--shell-rail-text-dim))] empty:hidden",
+              )}
+            >
+              {detailOf(host)}
+            </p>
+            {host.health?.contributors === undefined ? null : (
+              <ul aria-label={`Sessions behind ${host.name}'s pressure`}>
+                {host.health.contributors.map((contributor) => (
+                  <li key={contributor.sessionId}>
+                    <ContributorRow
+                      contributor={contributor}
+                      hostId={host.id}
+                    />
+                  </li>
+                ))}
+              </ul>
+            )}
           </li>
         ))}
       </ul>
-    </div>
+    </section>
   );
 };

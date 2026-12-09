@@ -4,7 +4,15 @@ import { replyTo } from "../fixture.ts";
 import { idOf } from "../seed.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
-import { composer, openIn, ownWords, projectUrl, seededOf } from "./shell.ts";
+import {
+  composer,
+  openIn,
+  openRail,
+  ownWords,
+  projectUrl,
+  seededOf,
+  sidebar,
+} from "./shell.ts";
 
 /**
  * A page's `?mock=` fixture on the shell specs' front
@@ -51,3 +59,35 @@ test(
     });
   },
 );
+
+[
+  {
+    fixture: "refused",
+    words: "The Node does not let this session read this.",
+  },
+  {
+    fixture: "offline",
+    words: "The Node did not answer. Check that it is running.",
+  },
+].map(({ fixture, words }) => {
+  test(
+    `?mock=${fixture} says why the page is empty, in the page and the Machine health card, and names no Workspace`,
+    { tag: "@flow:loading-and-errors" },
+    async ({ page }) => {
+      test.setTimeout(90_000);
+      await openIn(page, `${await projectUrl("web")}?mock=${fixture}`);
+      const failure = page.getByRole("alert").filter({ hasText: words });
+      await expect(failure).toBeVisible({ timeout: 45_000 });
+      await expect(failure.getByRole("button")).not.toHaveCount(0);
+      await openRail(page);
+      await expect(
+        sidebar(page).getByRole("region", { name: "Machine health" }),
+      ).toContainText(words, { timeout: 30_000 });
+      await expect(
+        page.getByText("Workspace", { exact: true }),
+        "no Workspace the Node never named",
+      ).toHaveCount(0);
+      await expectLayoutHolds(page);
+    },
+  );
+});

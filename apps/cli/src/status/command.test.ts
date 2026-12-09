@@ -177,6 +177,40 @@ void test("human status shows a degraded capacity and the ownership counts when 
   assert.match(text, /next step: inspect cleanup-unknown terminals/u);
 });
 
+void test("status names the Sessions behind CPU and memory pressure, for humans and JSON", () => {
+  const node = {
+    ...NODE_STATUS,
+    hostHealth: {
+      contributors: [
+        {
+          cpuPercent: 182.4,
+          projectId: "project-1",
+          rssBytes: 3 * 1024 ** 3,
+          sampleWindowMs: 5000,
+          sessionId: "s-1",
+          title: "Build the index",
+        },
+        { projectId: "project-2", rssBytes: 1024 ** 3, sessionId: "s-2" },
+      ],
+      observedAt: "2026-08-01T12:00:00.000Z",
+      pressure: { level: "overloaded", resources: ["cpu", "memory"] } as const,
+    },
+  };
+  const text = formatHumanStatus({ command: "status", node });
+  assert.match(
+    text,
+    /\n {2}pressure from Session s-1 "Build the index" \(Project project-1\): CPU 182% over 5 s, RAM 3\.0 GiB\n {2}pressure from Session s-2 \(Project project-2\): CPU unknown, RAM 1\.0 GiB\n/u,
+  );
+  assert.deepEqual(
+    projectStatusResult(node).hostHealth?.contributors,
+    node.hostHealth.contributors,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /pressure from Session/u,
+  );
+});
+
 void test("human status reports storage a failed rollback retired as unavailable", () => {
   const text = formatHumanStatus({
     command: "status",
