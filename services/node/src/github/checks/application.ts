@@ -39,6 +39,7 @@ import type { GithubReadFailure } from "./read-failure.js";
 import { cleanLogTail } from "./redact.js";
 import {
   CHECK_RERUNS_PER_HEAD,
+  type RerunClaim,
   type RerunDone,
   type RerunHead,
 } from "./storage.js";
@@ -47,6 +48,8 @@ import {
 const CHECK_LOG_READS_PER_PULL_HOUR = 10;
 /** Check log reads one actor makes in an hour, across pull requests. */
 const CHECK_LOG_READS_PER_ACTOR_HOUR = 30;
+/** The code host reruns a job with every job that depends on it. */
+const RERUN_SCOPE = "job-and-dependents";
 /** How long a rerun preview stays confirmable. */
 const CHECK_RERUN_PREVIEW_TTL_MS = 120_000;
 
@@ -57,19 +60,35 @@ export type CheckedLink = {
 
 /** What the checks operations read and write in the Node's database. */
 export type PrChecksStore<TLink extends CheckedLink = CheckedLink> = {
+  /** Claims a slot of the head's bound and the command's jobs, before the Node asks the code host; past the bound, `saturated`. */
+  readonly claimRerun: (
+    actorId: string,
+    parameters: PrChecksRerunConfirmParameters,
+    claim: { readonly head: RerunHead; readonly jobs: readonly number[] },
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly readableLink: (
     linkId: string,
   ) => Effect.Effect<TLink, NodeRuntimeError>;
-  /** Journals a rerun, or refuses one past the head's bound, at the writer lock. */
+  /** Journals the receipt of a claimed rerun: the runs the code host accepted. */
   readonly recordRerun: (
     actorId: string,
     parameters: PrChecksRerunConfirmParameters,
-    rerun: { readonly done: RerunDone; readonly head: RerunHead },
+    done: RerunDone,
   ) => Effect.Effect<PrChecksRerunConfirmResult, NodeRuntimeError>;
+  /** Marks a claim the code host refused outright. */
+  readonly refuseRerun: (
+    actorId: string,
+    commandId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly replayRerun: (
     actorId: string,
     parameters: PrChecksRerunConfirmParameters,
   ) => Effect.Effect<PrChecksRerunConfirmResult | undefined, NodeRuntimeError>;
+  /** What an earlier attempt of the command left without a receipt. */
+  readonly rerunClaim: (
+    actorId: string,
+    commandId: string,
+  ) => Effect.Effect<RerunClaim, NodeRuntimeError>;
   readonly rerunCount: (
     head: RerunHead,
   ) => Effect.Effect<number, NodeRuntimeError>;
@@ -346,12 +365,13 @@ const rerunDigest = (
   const digest = createHash("sha256")
     .update(
       JSON.stringify([
-        "maia.github/checks-rerun-preview/v2",
+        "maia.github/checks-rerun-preview/v3",
         actorId,
         request.commandId,
         request.linkId,
         head.headSha,
         jobs,
+        RERUN_SCOPE,
       ]),
     )
     .digest("hex");
@@ -427,6 +447,7 @@ export const previewRerun = <TLink extends CheckedLink>(
         previewProofBinding(digest, validUntil),
       ),
       runs: failedRunsOf(head),
+      scope: RERUN_SCOPE,
       validUntil,
     });
   });
@@ -491,13 +512,72 @@ const rerunJobs = (
   );
 
 /**
+ * A command that claimed a rerun and has no receipt never asks the code host
+ * again: the Node may have lost an accepted answer, and a second request
+ * would run the jobs twice. The person reads the checks and previews again.
+ */
+const requireNoEarlierAttempt = <TLink extends CheckedLink>(
+  services: PrChecksServices<TLink>,
+  actorId: string,
+  commandId: string,
+) =>
+  Effect.flatMap(services.store.rerunClaim(actorId, commandId), (claim) => {
+    if (claim.state === "none") return Effect.void;
+    const jobs =
+      claim.jobs === undefined ? "its jobs" : `jobs ${claim.jobs.join(", ")}`;
+    return Effect.fail(
+      stale(
+        claim.state === "refused"
+          ? "The code host refused this rerun; preview it again."
+          : `An earlier attempt of this command asked the code host to rerun ${jobs}, and the Node did not record the answer; read the pull request's checks, then preview again.`,
+      ),
+    );
+  });
+
+/**
+ * Claims the rerun, then asks the code host for each job, then journals the
+ * receipt. An outright refusal marks the claim; an interruption leaves it.
+ */
+const dispatchRerun = <TLink extends CheckedLink>(
+  services: PrChecksServices<TLink>,
+  {
+    actorId,
+    parameters,
+    plan,
+  }: {
+    readonly actorId: string;
+    readonly parameters: PrChecksRerunConfirmParameters;
+    readonly plan: Effect.Success<ReturnType<typeof rerunPlan>>;
+  },
+) =>
+  Effect.gen(function* () {
+    const { checks, head, jobs, repository, rerunHead } = plan;
+    yield* services.store.claimRerun(actorId, parameters, {
+      head: rerunHead,
+      jobs,
+    });
+    const rerun = yield* rerunJobs(checks, repository, jobs).pipe(
+      Effect.tapError(() =>
+        services.store.refuseRerun(actorId, parameters.commandId),
+      ),
+    );
+    return yield* services.store.recordRerun(actorId, parameters, {
+      headSha: head.headSha,
+      linkId: parameters.linkId,
+      rerun,
+    });
+  });
+
+/**
  * Reruns what a preview showed, once, one confirmation at a time across the
  * Node. A retried command id returns its first receipt before anything else
- * runs, a concurrent retry included. A new one needs this Node's unexpired
+ * runs, a concurrent retry included, and a command that claimed a rerun
+ * without a receipt never asks again. A new one needs this Node's unexpired
  * proof of its own command, link and actor, then reads the head again: a new
  * head or a run that is no longer failed voids the preview. Within the
- * head's rerun bound, which the commit checks again, the Node asks the code
- * host to rerun each job and journals a receipt of the ones it accepted.
+ * head's rerun bound, the Node claims the rerun, asks the code host to rerun
+ * each job, with the jobs that depend on it, and journals a receipt of the
+ * ones it accepted.
  */
 export const confirmRerun = <TLink extends CheckedLink>(
   services: PrChecksServices<TLink>,
@@ -508,21 +588,17 @@ export const confirmRerun = <TLink extends CheckedLink>(
     Effect.gen(function* () {
       const replayed = yield* services.store.replayRerun(actorId, parameters);
       if (replayed !== undefined) return replayed;
+      yield* requireNoEarlierAttempt(services, actorId, parameters.commandId);
       yield* requireMinted(services, parameters);
-      const { checks, digest, head, jobs, repository, rerunHead } =
-        yield* rerunPlan(services, actorId, parameters);
-      if (digest !== parameters.inputDigest)
+      const plan = yield* rerunPlan(services, actorId, parameters);
+      if (plan.digest !== parameters.inputDigest)
         return yield* Effect.fail(
           stale(
             "The pull request's head or failed checks changed since the preview, or the confirmation is not the preview's; preview the rerun again.",
           ),
         );
-      if (jobs.length === 0) return yield* Effect.fail(nothingToRerun());
-      yield* requireRoom(services, rerunHead);
-      const rerun = yield* rerunJobs(checks, repository, jobs);
-      return yield* services.store.recordRerun(actorId, parameters, {
-        done: { headSha: head.headSha, linkId: parameters.linkId, rerun },
-        head: rerunHead,
-      });
+      if (plan.jobs.length === 0) return yield* Effect.fail(nothingToRerun());
+      yield* requireRoom(services, plan.rerunHead);
+      return yield* dispatchRerun(services, { actorId, parameters, plan });
     }),
   );

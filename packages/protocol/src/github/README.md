@@ -37,7 +37,10 @@ Watching and confirming a rerun stay a person's grant.
   log, or the run's own output when no Actions job ran it (`source`). Each
   `untrustedLogTail` holds 16 KiB at most and 64 KiB across the answer; the
   Node reads 8 MiB of a log at most, strips control characters, masks
-  credential shapes as `***` and stores none of it. It is operator-only: a
+  credential shapes as `***` and stores none of it: a Session's history
+  keeps a marker in place of the tool's output. An App link follows the
+  log's redirect by hand, 3 hops at most, to GitHub's Actions log hosts
+  over https alone. It is operator-only: a
   log is the code host's text beyond the Node's own records, so a paired
   reader credential, a bot's included, gets `role_denied`. A pull request
   takes 10 reads an hour and an actor 30, counted by repository and number,
@@ -48,15 +51,19 @@ Watching and confirming a rerun stay a person's grant.
   keeps in memory, so a restart voids it. It binds the actor, the link, the
   command ID, the head commit and the failed runs, so it confirms only under
   the command ID that previewed it. A Session's preview carries no proof:
-  only a person confirms.
+  a person confirms. `scope` is `job-and-dependents`: Actions reruns each
+  job with the jobs that depend on it, and the digest binds that scope.
 - `pr.checks.rerun.confirm` takes the preview's digest and proof, reads the
   head again and refuses with `storage_conflict` when the head moved or the
-  failed runs changed. It reruns each supported job, journals a receipt
-  (target `pr-check-rerun`, one per link and head commit) and emits
-  `pr.checks.rerun`. The Node confirms one rerun at a time. A head commit
-  takes 3 reruns, counted by repository, number and head commit and checked
-  again when the receipt is written; a retried command ID returns its first
-  receipt without a second rerun.
+  failed runs changed. The Node confirms one rerun at a time. It claims the
+  rerun first, in one transaction: a slot of the head commit's 3, counted
+  by repository, number and head commit, and the command's jobs. Then it
+  asks the code host to rerun each supported job, journals a receipt
+  (target `pr-check-rerun`, one per actor and command) and emits
+  `pr.checks.rerun`. A retried command ID returns its first receipt
+  without a second rerun; one whose claim has no receipt is
+  `storage_conflict` and never asks the code host again. A refused rerun
+  keeps its slot.
 
 ## Connection
 

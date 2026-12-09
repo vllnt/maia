@@ -249,6 +249,7 @@ const confirmRerunOf = (previewed: object) =>
   confirmParameters(prChecksRerunConfirmParametersSchema, previewed, [
     "headSha",
     "runs",
+    "scope",
   ]);
 
 const describeRerun = (preview: PrChecksRerunPreviewResult): string =>
@@ -292,7 +293,7 @@ export const runPrChecksRerun = (
       preview: () => Effect.flatMap(readPrChecksRerun(parsed), preview),
       prompt: {
         describe: describeRerun,
-        question: "Rerun these failed checks?",
+        question: "Rerun these failed checks and the jobs that depend on them?",
       },
       writeConfirm: write(context),
       writePreview: write(context),

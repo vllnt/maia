@@ -1,5 +1,5 @@
 import { it } from "@effect/vitest";
-import { Effect, Ref, Semaphore } from "effect";
+import { Effect, Exit, Ref, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -16,6 +16,7 @@ import {
 } from "../index.js";
 import {
   checkRunPayload,
+  HEAD_SHA,
   LINKED_AT,
   NEXT_HEAD_SHA,
   PULL_NUMBER,
@@ -52,7 +53,7 @@ const setup = Effect.gen(function* () {
   const appClient = yield* makeGithubClient().pipe(Effect.provide(host.layer));
   const gh = makeFakeGh();
   const hostReader = yield* makeGithubHostClient({
-    environment: { ["HOME"]: "/home/operator", ["PATH"]: "/usr/bin" },
+    environment: { ["HOME"]: "/unused", ["PATH"]: "/usr/bin" },
     hostAuthority: "enabled",
   }).pipe(Effect.provide(gh.layer));
   const secrets = makeMemorySecretStore();
@@ -125,6 +126,9 @@ const setup = Effect.gen(function* () {
 type Fixture = Effect.Success<typeof setup>;
 
 /** A code host's redirect to another address. */
+/** The hop a fake log address names; its first has none. */
+const hopOf = (url: URL) => Number(url.searchParams.get("hop") ?? "1");
+
 const redirectTo = (location: string) =>
   new Response(undefined, { headers: { location }, status: 302 });
 
@@ -388,7 +392,7 @@ describe("reading a pull request's check logs", () => {
         const linkId = yield* fixture.hostLink();
         const off = makeFakeGh();
         const disabled = yield* makeGithubHostClient({
-          environment: { ["HOME"]: "/home/operator", ["PATH"]: "/usr/bin" },
+          environment: { ["HOME"]: "/unused", ["PATH"]: "/usr/bin" },
           hostAuthority: "disabled",
         }).pipe(Effect.provide(off.layer));
         const refused = yield* Effect.flip(
@@ -404,7 +408,7 @@ describe("reading a pull request's check logs", () => {
   );
 
   it.effect(
-    "follows a log's redirects without the token, over https alone",
+    "follows a log's redirects by hand, without the token, to Actions log hosts over https alone",
     () =>
       Effect.gen(function* () {
         const fixture = yield* setup;
@@ -412,21 +416,62 @@ describe("reading a pull request's check logs", () => {
         fixture.host.state.checkRuns = [failedJob(11)];
         fixture.host.state.logs = { [11]: "error: one hop\n" };
         fixture.host.state.override["log-blob"] = (url) =>
-          url.searchParams.has("hop")
+          hopOf(url) >= 2
             ? new Response("error: two hops\n", { status: 200 })
             : redirectTo(`${LOG_BLOB_ORIGIN}/blob/logs/11?hop=2`);
         const [log] = (yield* readLogs(fixture, linkId)).logs;
         expect(log?.untrustedLogTail).toBe("error: two hops\n");
+        const logCalls = fixture.host.seen.filter(
+          ({ path }) => path.includes("/logs") || path.includes("/blob/"),
+        );
+        expect(
+          logCalls.map(({ authorization, host, redirect }) => ({
+            authorized: authorization !== "",
+            host,
+            redirect,
+          })),
+        ).toEqual([
+          { authorized: true, host: "api.github.com", redirect: "manual" },
+          ...[1, 2].map(() => ({
+            authorized: false,
+            host: new URL(LOG_BLOB_ORIGIN).host,
+            redirect: "manual",
+          })),
+        ]);
+        fixture.host.state.override["log-blob"] = (url) =>
+          redirectTo(
+            `${LOG_BLOB_ORIGIN}/blob/logs/11?hop=${String(hopOf(url) + 1)}`,
+          );
+        const before = fixture.host.seen.length;
+        const endless = yield* Effect.flip(readLogs(fixture, linkId));
+        expect(endless.code).toBe("transport_failed");
         expect(
           fixture.host.seen
-            .filter(({ host }) => host !== "api.github.com")
-            .map(({ authorization }) => authorization),
-        ).toEqual(["", ""]);
-        fixture.host.state.override["log-blob"] = () =>
-          redirectTo("http://blob.example.com/jobs/11/log");
-        expect(yield* Effect.flip(readLogs(fixture, linkId))).toMatchObject({
-          code: "transport_failed",
+            .slice(before)
+            .filter(({ path }) => path.includes("/blob/")),
+        ).toHaveLength(3);
+        const beforeRefused = fixture.host.seen.length;
+        const refused = yield* Effect.forEach(
+          [
+            "http://pipelines.actions.githubusercontent.com/blob/logs/11",
+            "https://pipelines.actions.githubusercontent.com:8443/blob/logs/11",
+            "https://logs.example.com/blob/logs/11",
+          ],
+          (location) => {
+            fixture.host.state.override["log-blob"] = () =>
+              redirectTo(location);
+            return Effect.flip(readLogs(fixture, linkId));
+          },
+        );
+        refused.forEach((error) => {
+          expect(error.code).toBe("transport_failed");
         });
+        expect(
+          fixture.host.seen
+            .slice(beforeRefused)
+            .filter(({ path }) => path.includes("/blob/"))
+            .map(({ host }) => host),
+        ).toEqual([1, 2, 3].map(() => new URL(LOG_BLOB_ORIGIN).host));
       }),
   );
 
@@ -527,6 +572,20 @@ describe("reading checks through the host's gh", () => {
         apiRuns.forEach(({ args }) => {
           expect(args.at(-2)).toBe("--");
         });
+        const logRun = apiRuns.find(({ args }) =>
+          args.at(-1)?.endsWith("/logs"),
+        );
+        expect(logRun?.args).toEqual([
+          "api",
+          "--method",
+          "GET",
+          "-H",
+          "Accept: application/vnd.github+json",
+          "-H",
+          "X-GitHub-Api-Version: 2022-11-28",
+          "--",
+          `/repos/${REPOSITORY}/actions/jobs/11/logs`,
+        ]);
       }),
   );
 });
@@ -547,12 +606,14 @@ describe("rerunning a pull request's failed checks", () => {
           { checkRunId: 11, name: "build", rerun: "supported" },
           { checkRunId: 21, name: "lint", rerun: "unsupported" },
         ]);
+        expect(previewed.scope).toBe("job-and-dependents");
         expect(fixture.host.state.reruns).toEqual([]);
         const done = yield* confirm(fixture, previewed);
         expect(done).toMatchObject({
           method: "pr.checks.rerun.confirm",
           receipt: { actorId: OPERATOR, commandId: "command_rerun_1" },
           rerun: [11],
+          scope: "job-and-dependents",
         });
         yield* TestClock.adjust("5 minutes");
         expect(yield* confirm(fixture, previewed)).toEqual({
@@ -560,6 +621,67 @@ describe("rerunning a pull request's failed checks", () => {
           delivery: "duplicate",
         });
         expect(fixture.host.state.reruns).toEqual([11]);
+      }),
+  );
+
+  it.effect(
+    "claims a rerun before it asks the code host, and never asks again for a command whose answer it lost",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const linkId = yield* fixture.appLink();
+        fixture.host.state.checkRuns = [failedJob(11)];
+        const previewed = yield* preview(fixture, linkId, "command_rerun_1");
+        const interrupted = {
+          ...fixture.services,
+          database: {
+            ...fixture.services.database,
+            recordRerun: () => Effect.interrupt,
+          },
+        };
+        const cut = yield* Effect.exit(
+          executeGithubRequestAs(interrupted, OPERATOR, {
+            method: "pr.checks.rerun.confirm",
+            parameters: {
+              commandId: previewed.commandId,
+              inputDigest: previewed.inputDigest,
+              linkId,
+              proof: previewed.proof ?? "",
+              validUntil: previewed.validUntil,
+            },
+          }),
+        );
+        expect(Exit.hasInterrupts(cut)).toBe(true);
+        expect(fixture.host.state.reruns).toEqual([11]);
+        const retried = yield* Effect.flip(confirm(fixture, previewed));
+        expect(retried.code).toBe("storage_conflict");
+        expect(retried.message).toMatch(/jobs 11.*did not record the answer/u);
+        expect(fixture.host.state.reruns).toEqual([11]);
+        const counted = yield* fixture.services.database.rerunCount({
+          headSha: HEAD_SHA,
+          pull: pullKeyOf({ number: PULL_NUMBER, repository: REPOSITORY }),
+        });
+        expect(counted).toBe(1);
+      }),
+  );
+
+  it.effect(
+    "keeps a refused rerun's slot spent, and says so to a retry without asking again",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const linkId = yield* fixture.appLink();
+        fixture.host.state.checkRuns = [failedJob(11)];
+        fixture.host.state.override["job-rerun"] = () =>
+          new Response(JSON.stringify({ message: "Forbidden" }), {
+            status: 403,
+          });
+        const previewed = yield* preview(fixture, linkId, "command_rerun_1");
+        yield* Effect.flip(confirm(fixture, previewed));
+        const seen = fixture.host.seen.length;
+        const retried = yield* Effect.flip(confirm(fixture, previewed));
+        expect(retried.message).toMatch(/refused this rerun/u);
+        expect(fixture.host.seen.slice(seen)).toEqual([]);
       }),
   );
 

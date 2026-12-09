@@ -1,6 +1,7 @@
 import { createVerify, type KeyObject } from "node:crypto";
 
-import { Clock, Effect, Layer, Schema } from "effect";
+import { Clock, Effect, Layer, Option, Schema } from "effect";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientError from "effect/http/HttpClientError";
 import type * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -30,8 +31,9 @@ export type Route =
 /** The routes of a job: its log, the short-lived address its log redirects to, and its rerun. */
 type JobRoute = "job-logs" | "job-rerun" | "log-blob";
 
-/** Where the fake host's log redirect points: another host, which must get no token. */
-export const LOG_BLOB_ORIGIN = "https://blob.example.com";
+/** Where the fake host's log redirect points: an Actions log host, which must get no token. */
+export const LOG_BLOB_ORIGIN =
+  "https://pipelines.actions.githubusercontent.com";
 
 export type SeenRequest = {
   /** The Authorization header; empty when the request sent none. */
@@ -40,6 +42,8 @@ export type SeenRequest = {
   readonly method: string;
   readonly path: string;
   readonly query: string;
+  /** The redirect mode the request asked the platform fetch for; `follow` when it set none. */
+  readonly redirect: string;
 };
 
 type CommentFixture = ReturnType<typeof commentPayload>;
@@ -277,11 +281,14 @@ const authorized = (host: Host, { credential, now, route }: Call): boolean => {
     : (host.issued.get(bearer) ?? 0) > now;
 };
 
-const respond = (
-  host: Host,
-  request: HttpClientRequest.HttpClientRequest,
-  now: number,
-) => {
+/** A request as the platform fetch would get it: with its redirect mode. */
+type Received = {
+  readonly now: number;
+  readonly redirect: string;
+  readonly request: HttpClientRequest.HttpClientRequest;
+};
+
+const respond = (host: Host, { now, redirect, request }: Received) => {
   const url = new URL(request.url);
   const credential = request.headers.authorization ?? "";
   host.seen.push({
@@ -290,6 +297,7 @@ const respond = (
     method: request.method,
     path: url.pathname,
     query: url.search.slice(1),
+    redirect,
   });
   const route = routeOf(request.method, url.pathname);
   if (route === undefined) return json(NOT_FOUND);
@@ -337,9 +345,20 @@ export const makeFakeGithub = (publicKey: KeyObject) => {
               reason: new HttpClientError.TransportError({ request }),
             }),
           )
-        : Effect.map(Clock.currentTimeMillis, (now) =>
-            HttpClientResponse.fromWeb(request, respond(host, request, now)),
-          ),
+        : Effect.gen(function* () {
+            const now = yield* Clock.currentTimeMillis;
+            const init = yield* Effect.serviceOption(
+              FetchHttpClient.RequestInit,
+            );
+            return HttpClientResponse.fromWeb(
+              request,
+              respond(host, {
+                now,
+                redirect: Option.getOrUndefined(init)?.redirect ?? "follow",
+                request,
+              }),
+            );
+          }),
     ),
   );
   return { layer, seen: host.seen, state: host.state };

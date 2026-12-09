@@ -685,6 +685,7 @@ const rerunPreview = {
     { checkRunId: 11, name: "build", rerun: "supported" },
     { checkRunId: 21, name: "lint", rerun: "unsupported" },
   ],
+  scope: "job-and-dependents",
   validUntil,
 } as const;
 const rerunDone = {
@@ -701,6 +702,7 @@ const rerunDone = {
     "1",
   ),
   rerun: [11],
+  scope: "job-and-dependents",
 } as const;
 const rerunConfirm = {
   method: "pr.checks.rerun.confirm",
@@ -826,7 +828,7 @@ void test("pr checks rerun --yes previews, then confirms the exact preview", asy
   ]);
   assert.equal(
     output.stdout.join(""),
-    `${linkId}\thead=${headSha}\trerun=11\treceipt_gh1\tnew\n`,
+    `${linkId}\thead=${headSha}\trerun=11\tscope=job-and-dependents\treceipt_gh1\tnew\n`,
   );
 });
 

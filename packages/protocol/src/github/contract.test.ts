@@ -696,7 +696,7 @@ describe("check logs and reruns", () => {
     });
   });
 
-  it("previews a rerun bound to the head, the digest and a proof, with one run it reruns at least", () => {
+  it("previews a rerun bound to the head, the digest and a proof, with one run it reruns at least and the jobs that depend on it", () => {
     expect(
       rerunPreview.safeParse({ commandId: "command_1", linkId: "prlink_1" })
         .success,
@@ -713,10 +713,14 @@ describe("check logs and reruns", () => {
         { checkRunId: 1, name: "build", rerun: "supported" },
         { checkRunId: 2, name: "external", rerun: "unsupported" },
       ],
+      scope: "job-and-dependents",
       validUntil: AT,
     };
     expect(rerunPreviewResult.safeParse(preview).success).toBe(true);
+    const { scope: _scope, ...unscoped } = preview;
     [
+      unscoped,
+      { ...preview, scope: "job" },
       { ...preview, runs: [] },
       { ...preview, runs: [preview.runs[1]] },
       { ...preview, proof: "short" },
@@ -751,9 +755,12 @@ describe("check logs and reruns", () => {
         "1",
       ),
       rerun: [1],
+      scope: "job-and-dependents",
     };
     expect(rerunConfirmResult.safeParse(result).success).toBe(true);
+    const { scope: _scope, ...unscoped } = result;
     [
+      unscoped,
       { ...result, rerun: [] },
       {
         ...result,

@@ -191,7 +191,15 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   [
     "pr",
-    ["checks.rerun", "linked", "status.changed", "unlinked", "watch.changed"],
+    [
+      "checks.rerun",
+      "checks.rerun.claimed",
+      "checks.rerun.refused",
+      "linked",
+      "status.changed",
+      "unlinked",
+      "watch.changed",
+    ],
   ],
   ["question", ["opened", "answered", "cancelled"]],
   [

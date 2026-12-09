@@ -518,6 +518,11 @@ export const prChecksLogReadResultEffectSchema = Schema.Struct({
 });
 
 const rerunRequest = { commandId: id, linkId: id };
+/**
+ * The code host reruns a job together with every job that depends on it, so a
+ * preview, its digest and the receipt all name that scope.
+ */
+const rerunScope = Schema.Literal("job-and-dependents");
 /** What a person confirms with: the preview's digest, this Node's proof of it and its expiry. */
 const rerunConfirmation = {
   inputDigest: sha256Digest,
@@ -531,9 +536,9 @@ export const prChecksRerunConfirmParametersEffectSchema = Schema.Struct({
   ...rerunConfirmation,
 });
 /**
- * The head's failed check runs a confirmation reruns, bound to the command,
- * the link, the head commit and the actor: a new head or a run that passed
- * since voids it. A Session's preview carries no `proof`: a person
+ * The head's failed check runs a confirmation reruns, with the jobs that
+ * depend on them (`scope`), bound to the command, the link, the head commit
+ * and the actor: a new head or a run that passed since voids it. A Session's preview carries no `proof`: a person
  * confirms, with a preview of their own, and a Session never does.
  */
 export const prChecksRerunPreviewResultEffectSchema = Schema.Struct({
@@ -553,6 +558,7 @@ export const prChecksRerunPreviewResultEffectSchema = Schema.Struct({
       },
     ),
   ),
+  scope: rerunScope,
 });
 
 /** The rerun's receipt targets the link's head commit: one stream per head, whose revision counts its reruns. */
@@ -569,6 +575,7 @@ export const prChecksRerunConfirmResultEffectSchema = Schema.Struct({
   rerun: Schema.Array(checkRunId).check(
     Schema.isBetweenLength(1, MAX_PR_CHECK_RERUNS),
   ),
+  scope: rerunScope,
 }).check(
   Schema.makeFilter(
     (value) =>

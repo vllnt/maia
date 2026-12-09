@@ -28,8 +28,12 @@ export {
 } from "./read-failure.js";
 export { cleanLogTail, maskCredentials } from "./redact.js";
 export {
+  claimRerun,
   recordRerun,
+  refuseRerun,
   replayRerun,
+  type RerunClaim,
+  rerunClaim,
   rerunCount,
   type RerunDone,
   type RerunHead,

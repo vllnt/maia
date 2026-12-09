@@ -129,38 +129,30 @@ const logsText = ({ logs }: PrChecksLogReadResult): string =>
         })
         .join("\n");
 
-/** The runs a person reads above the prompt: each code host name one cell. */
+/**
+ * The runs a person reads above the prompt, each code host name one cell,
+ * under the scope the code host reruns: each job with the jobs that depend
+ * on it.
+ */
 const rerunPreviewText = (preview: PrChecksRerunPreviewResult): string =>
-  `${tab([preview.linkId, `head=${preview.headSha}`, `valid-until=${preview.validUntil}`].map(cell))}\n${formatRows(
+  `${tab([preview.linkId, `head=${preview.headSha}`, `scope=${preview.scope}`, `valid-until=${preview.validUntil}`].map(cell))}\n${formatRows(
     preview.runs,
     (run) => tab([String(run.checkRunId), run.name, run.rerun].map(cell)),
     { empty: "No failed checks.", headers: ["CHECK RUN", "NAME", "RERUN"] },
   )}`;
 
-type ChecksResult =
-  | PrChecksLogReadResult
-  | PrChecksRerunConfirmResult
-  | PrChecksRerunPreviewResult;
+const CONNECTION_HEADERS = [
+  "CONNECTION",
+  "STATE",
+  "REVISION",
+  "NAME",
+  "APP",
+  "INSTALLATION",
+];
 
-const CHECKS_METHODS: ReadonlySet<string> = new Set<ChecksResult["method"]>([
-  "pr.checks.log.read",
-  "pr.checks.rerun.confirm",
-  "pr.checks.rerun.preview",
-]);
-
-const isChecksResult = (result: GithubResult): result is ChecksResult =>
-  CHECKS_METHODS.has(result.method);
-
-const checksText = (result: ChecksResult): string => {
-  switch (result.method) {
-    case "pr.checks.log.read":
-      return logsText(result);
-    case "pr.checks.rerun.confirm":
-      return `${tab([result.linkId, `head=${result.headSha}`, `rerun=${result.rerun.join(",")}`, result.receipt.receiptId, result.delivery])}\n`;
-    case "pr.checks.rerun.preview":
-      return rerunPreviewText(result);
-  }
-};
+/** A confirmed rerun: its link, head, the runs the code host took and its receipt. */
+const rerunDoneText = (result: PrChecksRerunConfirmResult): string =>
+  `${tab([result.linkId, `head=${result.headSha}`, `rerun=${result.rerun.join(",")}`, `scope=${result.scope}`, result.receipt.receiptId, result.delivery])}\n`;
 
 /**
  * Human text never carries a key: the Node returns none, and `keyCustody`
@@ -168,7 +160,6 @@ const checksText = (result: ChecksResult): string => {
  * pattern, so none holds a control character.
  */
 export const formatGithubResult = ({ result }: CliGithubResult): string => {
-  if (isChecksResult(result)) return checksText(result);
   switch (result.method) {
     case "connection.github.create":
       return `${tab([connectionLine(result.connection), result.keyCustody, result.receipt.receiptId, result.delivery])}\n`;
@@ -177,14 +168,7 @@ export const formatGithubResult = ({ result }: CliGithubResult): string => {
     case "connection.github.show":
       return formatRows(result.connections, connectionLine, {
         empty: "No GitHub Connections.",
-        headers: [
-          "CONNECTION",
-          "STATE",
-          "REVISION",
-          "NAME",
-          "APP",
-          "INSTALLATION",
-        ],
+        headers: CONNECTION_HEADERS,
       });
     case "pr.link":
     case "pr.unlink":
@@ -195,5 +179,11 @@ export const formatGithubResult = ({ result }: CliGithubResult): string => {
         empty: "No pull requests linked.",
         headers: STATUS_HEADERS,
       });
+    case "pr.checks.log.read":
+      return logsText(result);
+    case "pr.checks.rerun.confirm":
+      return rerunDoneText(result);
+    case "pr.checks.rerun.preview":
+      return rerunPreviewText(result);
   }
 };

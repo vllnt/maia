@@ -507,8 +507,29 @@ const manualRedirects = Effect.provideService(FetchHttpClient.RequestInit, {
 });
 
 /**
+ * Where GitHub keeps Actions logs: its own Actions hosts and the results
+ * storage accounts its log redirect names. Nothing else serves a log.
+ */
+const LOG_HOSTS: readonly RegExp[] = [
+  /^[a-z0-9-]+\.actions\.githubusercontent\.com$/u,
+  /^productionresultssa\d+\.blob\.core\.windows\.net$/u,
+];
+
+/** An https address on the default port of a host that serves Actions logs. */
+const isLogAddress = (location: string): boolean => {
+  if (!URL.canParse(location)) return false;
+  const { hostname, port, protocol } = new URL(location);
+  return (
+    protocol === "https:" &&
+    port === "" &&
+    LOG_HOSTS.some((host) => host.test(hostname))
+  );
+};
+
+/**
  * The log a redirect points to, fetched with no token and by hand at every
- * hop: an address that is not https, or a chain past three hops, fails.
+ * hop: an address that is not an Actions log host over https, or a chain
+ * past three hops, fails.
  */
 const followLog = (
   http: HttpClient.HttpClient,
@@ -517,7 +538,11 @@ const followLog = (
 ): Effect.Effect<HttpClientResponse.HttpClientResponse, GithubReadFailure> => {
   if (!REDIRECTS.has(response.status)) return succeeded(response);
   const location = response.headers.location;
-  if (location?.startsWith("https://") !== true || hops >= MAX_LOG_REDIRECTS)
+  if (
+    location === undefined ||
+    !isLogAddress(location) ||
+    hops >= MAX_LOG_REDIRECTS
+  )
     return Effect.fail(unavailable());
   return http
     .execute(

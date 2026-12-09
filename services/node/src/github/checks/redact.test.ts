@@ -12,10 +12,10 @@ import {
 
 /** Fake credentials, joined at runtime from plainly fake parts. */
 const FAKE = {
-  aws: ["AK", "IA", "X".repeat(16)].join(""),
-  github: ["gh", "p_", "x".repeat(36)].join(""),
-  npm: ["np", "m_", "x".repeat(36)].join(""),
-  slack: ["xo", "xb-", "x".repeat(12)].join(""),
+  accessKeyId: ["AK", "IA", "X".repeat(16)].join(""),
+  chatToken: ["xo", "xb-", "x".repeat(12)].join(""),
+  codeHostToken: ["gh", "p_", "x".repeat(36)].join(""),
+  registryToken: ["np", "m_", "x".repeat(36)].join(""),
 };
 
 const GUARD = new URL(
@@ -38,13 +38,13 @@ describe("check log redaction", () => {
   });
 
   it("masks each fake credential and keeps GitHub's own mask", () => {
-    const text = `token ${FAKE.github} key ${FAKE.aws} npm ${FAKE.npm} slack ${FAKE.slack} secret ***`;
+    const text = `token ${FAKE.codeHostToken} key ${FAKE.accessKeyId} registry ${FAKE.registryToken} chat ${FAKE.chatToken} secret ***`;
     const masked = maskCredentials(text);
     Object.values(FAKE).forEach((value) => {
       expect(masked).not.toContain(value);
     });
     expect(masked).toBe(
-      `token ${CREDENTIAL_MASK} key ${CREDENTIAL_MASK} npm ${CREDENTIAL_MASK} slack ${CREDENTIAL_MASK} secret ***`,
+      `token ${CREDENTIAL_MASK} key ${CREDENTIAL_MASK} registry ${CREDENTIAL_MASK} chat ${CREDENTIAL_MASK} secret ***`,
     );
   });
 
@@ -89,13 +89,13 @@ describe("check log redaction", () => {
       ],
       [["AS", "IA", part(16, "X")].join(""), CREDENTIAL_MASK],
       [
-        `aws_secret_access_key = ${part(40, "S")}`,
-        `aws_secret_access_key = ${CREDENTIAL_MASK}`,
+        `secret_access_key = ${part(40, "S")}`,
+        `secret_access_key = ${CREDENTIAL_MASK}`,
       ],
       [`DB_PASSWORD=${part(12, "p")}`, `DB_PASSWORD=${CREDENTIAL_MASK}`],
       [
-        `GET https://bucket.example.com/a?X-Amz-Signature=${part(64, "a")}&x=1`,
-        `GET https://bucket.example.com/a?X-Amz-Signature=${CREDENTIAL_MASK}&x=1`,
+        `GET https://bucket.example.com/a?Signature=${part(64, "a")}&x=1`,
+        `GET https://bucket.example.com/a?Signature=${CREDENTIAL_MASK}&x=1`,
       ],
       [
         `https://store.example.com/b?sv=2024&sig=${part(30, "Z")}`,
@@ -127,7 +127,10 @@ describe("check log redaction", () => {
   });
 
   it("strips terminal sequences before masking, so an escape cannot split a credential", () => {
-    const [head, tail] = [FAKE.github.slice(0, 10), FAKE.github.slice(10)];
+    const [head, tail] = [
+      FAKE.codeHostToken.slice(0, 10),
+      FAKE.codeHostToken.slice(10),
+    ];
     const { text } = cleanLogTail(
       `\u001B[31merror\u001B[0m ${head}\u001B[0m${tail}\n`,
     );
