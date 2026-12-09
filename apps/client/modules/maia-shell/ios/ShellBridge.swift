@@ -43,6 +43,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   private static let maximumRequestBytes = 512 * 1024
   private static let maximumResponseBytes = 4 * 1024 * 1024
   private static let secret = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]{43}$")
+  private static let relayAckPattern = try! NSRegularExpression(
+    pattern: "^[0-9a-f]{8}(?:,[0-9a-f]{8}){0,15}$")
   /// How the Node refuses a pairing credential it looked up: HTTP 401, this
   /// code, and one of these messages (`services/node/src/pairing/store.ts`).
   /// An operation can fail with the same code (a gateway that refused its
@@ -150,6 +152,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return
     }
     let parameters = body["parameters"] as? [String: Any] ?? [:]
+    let relayAcks = (body["relayAcks"] as? String).flatMap { Self.isRelayAcks($0) ? $0 : nil }
     let originDocument = document
     let originEpoch = navigationEpoch
     Task { @MainActor in
@@ -159,7 +162,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
             command,
             parameters,
             originDocument: originDocument,
-            originEpoch: originEpoch)),
+            originEpoch: originEpoch,
+            relayAcks: relayAcks)),
         nil)
     }
   }
@@ -176,7 +180,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     _ command: String,
     _ parameters: [String: Any],
     originDocument: UInt64,
-    originEpoch: UInt64
+    originEpoch: UInt64,
+    relayAcks: String?
   ) async -> Result<Any, Refusal> {
     guard originDocument == document else {
       return .failure(Refusal(
@@ -199,7 +204,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return PairingStore.forget()
         ? .success(NSNull())
         : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
-    case "node_request": return await request(parameters)
+    case "node_request": return await request(parameters, relayAcks: relayAcks)
     case "node_cancel": return .success(cancel(parameters))
     case "observation_subscribe":
       guard originEpoch == navigationEpoch else {
@@ -269,7 +274,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   /// One request to the paired Node, which the page may cancel by its ID.
-  private func request(_ parameters: [String: Any]) async -> Result<Any, Refusal> {
+  private func request(_ parameters: [String: Any], relayAcks: String? = nil) async -> Result<Any, Refusal> {
     if parameters["target"] != nil {
       return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
     }
@@ -283,7 +288,14 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return .failure(Refusal(reason: "saturated", message: "The shell has too many requests in flight."))
     }
     let deadline = parameters["deadlineMs"]
-    let task = Task { await self.send(envelope, to: origin, credential: pairing.credential, deadline: deadline) }
+    let task = Task {
+      await self.send(
+        envelope,
+        to: origin,
+        credential: pairing.credential,
+        deadline: deadline,
+        relayAcks: relayAcks)
+    }
     requests[requestId] = task
     let outcome = await task.value
     requests.removeValue(forKey: requestId)
@@ -325,9 +337,13 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   /// the Node refused the pairing itself; a Node that cannot be reached is
   /// `node_unreachable`, since nothing arrived; any other failure leaves the
   /// outcome unknown.
-  private func send(_ envelope: Any, to origin: URL, credential: String, deadline: Any?) async
-    -> Result<Any, Refusal>
-  {
+  private func send(
+    _ envelope: Any,
+    to origin: URL,
+    credential: String,
+    deadline: Any?,
+    relayAcks: String? = nil
+  ) async -> Result<Any, Refusal> {
     guard JSONSerialization.isValidJSONObject(envelope),
       let body = try? JSONSerialization.data(withJSONObject: envelope),
       body.count <= Self.maximumRequestBytes
@@ -342,6 +358,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.setValue("application/json", forHTTPHeaderField: "accept")
     request.setValue("\(Self.pairingScheme) \(credential)", forHTTPHeaderField: "authorization")
+    if let relayAcks { request.setValue(relayAcks, forHTTPHeaderField: "x-maia-relay-ack") }
     request.httpBody = body
     do {
       let (bytes, response) = try await session.bytes(for: request)
@@ -395,6 +412,10 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
 
   private static func isSecret(_ text: String) -> Bool {
     secret.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
+  }
+
+  private static func isRelayAcks(_ text: String) -> Bool {
+    relayAckPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
   }
 
   /// An HTTP origin on loopback or a private IPv4 address with an explicit

@@ -97,14 +97,37 @@ jobs:
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: pnpm --filter @maiaos/client test:maestro --seeded ipad 3
-      - name: Keep the Maestro screenshots and logs
+      # Stage only PNG screenshots for upload; raw Maestro logs and
+      # commands.json record MAIA_PAIR_CODE and typed secrets, which console
+      # masking does not redact in uploaded artifacts.
+      - name: Stage allowlisted Maestro screenshots
+        if: ${{ !cancelled() }}
+        run: |
+          rm -rf .artifacts/maestro-upload
+          mkdir -p .artifacts/maestro-upload
+          if [ -d .artifacts/maestro ]; then
+            find .artifacts/maestro -type f -name '*.png' -print0 |
+              while IFS= read -r -d '' file; do
+                rel="${file#.artifacts/maestro/}"
+                dest=".artifacts/maestro-upload/$rel"
+                mkdir -p "$(dirname "$dest")"
+                cp "$file" "$dest"
+              done
+          fi
+          non_png=$(find .artifacts/maestro-upload -type f ! -name '*.png')
+          if [ -n "$non_png" ]; then
+            echo "Refusing to upload non-PNG files from .artifacts/maestro-upload" >&2
+            exit 1
+          fi
+          if grep -r -a -F "MAIA_PAIR_CODE" .artifacts/maestro-upload >/dev/null 2>&1; then
+            echo "Refusing to upload artifact containing MAIA_PAIR_CODE" >&2
+            exit 1
+          fi
+      - name: Keep the sanitized Maestro screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ios-maestro
-          # commands.json records typed text, such as a pairing code.
-          path: |
-            .artifacts/maestro
-            !.artifacts/maestro/**/commands.json
+          path: .artifacts/maestro-upload/**/*.png
           if-no-files-found: ignore
           retention-days: 14

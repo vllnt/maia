@@ -65,48 +65,92 @@ const streamIdOf = (name: string, parameters: Record<string, unknown>) => {
   return typeof value === "string" ? value : undefined;
 };
 
-const deliverOf =
+const UTF8 = new TextEncoder();
+const ackOf = (text: string) =>
   (
-    documentId: string,
-    channels: ReadonlyMap<number, (event: StreamRelayEvent) => void>,
-    drop: (channelId: number) => void,
-  ) =>
+    UTF8.encode(text).reduce(
+      (hash, byte) => Math.imul(hash ^ byte, 16_777_619),
+      2_166_136_261,
+    ) >>> 0
+  )
+    .toString(16)
+    .padStart(8, "0");
+
+const makeAckRing = () => {
+  const acks: string[] = [];
+  const ack = (text: string) => {
+    const digest = ackOf(text);
+    if (!acks.includes(digest)) acks.push(digest);
+    if (acks.length > 16) acks.shift();
+  };
+  return { ack, acks };
+};
+
+const deliverOf =
+  (context: {
+    readonly ack: (text: string) => void;
+    readonly channels: ReadonlyMap<number, (event: StreamRelayEvent) => void>;
+    readonly documentId: string;
+    readonly drop: (channelId: number) => void;
+  }) =>
   (id: unknown, raw: unknown, targetDocument?: unknown): boolean => {
-    if (targetDocument !== undefined && targetDocument !== documentId)
+    if (targetDocument !== undefined && targetDocument !== context.documentId)
       return false;
-    const listener = typeof id === "number" ? channels.get(id) : undefined;
+    const listener =
+      typeof id === "number" ? context.channels.get(id) : undefined;
     const event = listener === undefined ? undefined : decodeRelayEvent(raw);
     if (listener === undefined || event === undefined) return false;
-    if (event.kind === "closed") drop(id as number);
+    if (event.kind === "closed") context.drop(id as number);
     listener(event);
+    if (event.kind === "frame") context.ack(event.text);
     return true;
   };
 
-const makeChannels = (window: object) => {
-  const documentId = Effect.runSync(nextCompactId("renderer"));
-  let epoch = 0;
-  let nextId = 0;
-  const channels = new Map<number, (event: StreamRelayEvent) => void>();
-  const streams = new Map<string, number>();
-  const drop = (channelId: number) => {
+const dropOf =
+  (
+    channels: Map<number, (event: StreamRelayEvent) => void>,
+    streams: Map<string, number>,
+  ) =>
+  (channelId: number) => {
     channels.delete(channelId);
     streams.forEach((held, id) => {
       if (held === channelId) streams.delete(id);
     });
   };
+
+const attachDeliver = (
+  window: object,
+  context: Parameters<typeof deliverOf>[0],
+) => {
   const mark = field(window, "__MAIA_SHELL__");
-  if (isRecord(mark))
-    Reflect.set(mark, "_deliver", deliverOf(documentId, channels, drop));
-  const openChannel = (onEvent: (event: StreamRelayEvent) => void) => {
-    channels.set(++nextId, onEvent);
-    return Object.freeze({ channelId: nextId, documentId });
+  if (isRecord(mark)) Reflect.set(mark, "_deliver", deliverOf(context));
+};
+
+const makeChannels = (window: object) => {
+  const documentId = Effect.runSync(nextCompactId("renderer"));
+  const state = { epoch: 0, nextId: 0 };
+  const { ack, acks } = makeAckRing();
+  const channels = new Map<number, (event: StreamRelayEvent) => void>();
+  const streams = new Map<string, number>();
+  const drop = dropOf(channels, streams);
+  attachDeliver(window, { ack, channels, documentId, drop });
+  return {
+    acks,
+    channels,
+    drop,
+    epoch: () => state.epoch,
+    openChannel: (onEvent: (event: StreamRelayEvent) => void) => {
+      channels.set(++state.nextId, onEvent);
+      return Object.freeze({ channelId: state.nextId, documentId });
+    },
+    reset: () => {
+      state.epoch += 1;
+      acks.length = 0;
+      channels.clear();
+      streams.clear();
+    },
+    streams,
   };
-  const reset = () => {
-    epoch += 1;
-    channels.clear();
-    streams.clear();
-  };
-  return { channels, drop, epoch: () => epoch, openChannel, reset, streams };
 };
 const settleChannels = (
   state: ReturnType<typeof makeChannels>,
@@ -144,7 +188,13 @@ export const messageBridgeOf = (window: object): ShellBridge => {
   const state = makeChannels(window);
   const command = (name: string, parameters: Record<string, unknown> = {}) =>
     Effect.runPromise(
-      post({ command: name, parameters }).pipe(
+      post({
+        command: name,
+        parameters,
+        ...(name === "node_request" && state.acks.length > 0
+          ? { relayAcks: state.acks.join(",") }
+          : {}),
+      }).pipe(
         Effect.flatMap(decodeReply),
         settleChannels(state, name, parameters),
       ),

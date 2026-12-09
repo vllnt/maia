@@ -213,4 +213,32 @@ describe("the bridge over a native message handler", () => {
     ).toBe(false);
     expect(events).toEqual([{ kind: "closed", reason: "closed" }]);
   });
+
+  it("attaches delivered live-frame digests on node_request and clears them on shell_unpair", async () => {
+    const shell = windowAnswering(() => ({ ok: true, value: undefined }));
+    const bridge = messageBridgeOf(shell.window);
+    const relay = createShellStreamRelay(bridge.command, bridge.openChannel);
+    const seen: StreamRelayEvent[] = [];
+    await relay(SUBSCRIBE, (event) => {
+      seen.push(event);
+    });
+    await bridge.request("node_request", { requestId: "before" });
+    expect(shell.posted.at(-1)).toEqual({
+      command: "node_request",
+      parameters: { requestId: "before" },
+    });
+    expect(shell.deliver(1, { kind: "frame", text: '{"seq":1}' })).toBe(true);
+    await bridge.request("node_request", { requestId: "after" });
+    expect(shell.posted.at(-1)).toMatchObject({
+      command: "node_request",
+      parameters: { requestId: "after" },
+      relayAcks: expect.stringMatching(/^[0-9a-f]{8}$/u),
+    });
+    await bridge.command("shell_unpair");
+    await bridge.request("node_request", { requestId: "unpaired" });
+    expect(shell.posted.at(-1)).toEqual({
+      command: "node_request",
+      parameters: { requestId: "unpaired" },
+    });
+  });
 });

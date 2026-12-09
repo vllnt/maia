@@ -1,8 +1,8 @@
 /**
  * TEST INFRASTRUCTURE. Transparent loopback proxy in front of a test Node that
- * records authenticated paired `/api/v1/observations` WebSocket upgrades and
- * delivered `observe.events` / `session.attach` frames, so seeded mobile runs
- * prove native stream relay delivery directly rather than fallback polling.
+ * parses paired `/api/v1/observations` WebSocket frames and verifies
+ * renderer-acknowledged live-lane `session.attach` delivery for each seeded
+ * turn, while stripping `x-maia-relay-ack` before forwarding to the Node.
  */
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
@@ -10,14 +10,37 @@ import type { AddressInfo } from "node:net";
 import { connect as tcpConnect } from "node:net";
 import type { Duplex } from "node:stream";
 
-const OBSERVE_FRAME =
-  /"kind":"(?:snapshot|event)","operationId":"observe\.events"/u;
-const ATTACH_FRAME =
-  /"kind":"(?:attached|records|synchronized)","terminal":false,"operationId":"session\.attach"/u;
+import { EXECUTOR_IDS } from "@maiaos/sdk";
+
+import { authorizeCodex } from "./codex.ts";
+import { CODEX_DRIVER_SOURCE } from "./codex-driver.ts";
+import type { TestNode } from "./node.ts";
+import { startNode } from "./node.ts";
+import { createRepository } from "./seed.ts";
+import { sessionWhen } from "./seed-sessions.ts";
+
+const ACK_HEX = /^[0-9a-f]{8}$/u;
+const TURN_REPLY_PREFIX = "Heard: Live turn check #";
+
+const UTF8 = new TextEncoder();
+
+/** FNV-1a 32-bit hex digest matching `apps/web/src/host/message-bridge.ts`. */
+export const relayFrameDigest = (text: string): string =>
+  (
+    UTF8.encode(text).reduce(
+      (hash, byte) => Math.imul(hash ^ byte, 16_777_619),
+      2_166_136_261,
+    ) >>> 0
+  )
+    .toString(16)
+    .padStart(8, "0");
 
 export type RelayTapStats = {
+  readonly ackedDigests: Set<string>;
+  readonly ackedTurns: Set<number>;
   attach: number;
   observe: number;
+  readonly turnDigests: Map<number, Set<string>>;
   upgrades: number;
 };
 
@@ -25,6 +48,54 @@ export type RelayTap = {
   readonly close: () => Promise<void>;
   readonly origin: string;
   readonly stats: RelayTapStats;
+};
+
+export type RelayVerification = {
+  readonly missingTurns: readonly number[];
+  readonly ok: boolean;
+  readonly summary: string;
+};
+
+const reconcileTurns = (stats: RelayTapStats) => {
+  stats.turnDigests.forEach((digests, turn) => {
+    digests.forEach((digest) => {
+      if (stats.ackedDigests.has(digest)) stats.ackedTurns.add(turn);
+    });
+  });
+};
+
+const noteTurnFrame = (
+  stats: RelayTapStats,
+  text: string,
+  replyPrefix: string,
+) => {
+  const escaped = replyPrefix.replaceAll(
+    /[.*+?^${}()|[\]\\]/gu,
+    String.raw`\$&`,
+  );
+  const pattern = new RegExp(`${escaped}(\\d+)`, "gu");
+  const digest = relayFrameDigest(text);
+  [...text.matchAll(pattern)].forEach((match) => {
+    const turn = Number(match[1]);
+    if (!Number.isInteger(turn) || turn < 1) return;
+    const set = stats.turnDigests.get(turn) ?? new Set<string>();
+    set.add(digest);
+    stats.turnDigests.set(turn, set);
+  });
+  reconcileTurns(stats);
+};
+
+const recordAcks = (
+  stats: RelayTapStats,
+  header: string | string[] | undefined,
+) => {
+  if (header === undefined) return;
+  const raw = Array.isArray(header) ? header.join(",") : header;
+  raw.split(",").forEach((part) => {
+    const token = part.trim();
+    if (ACK_HEX.test(token)) stats.ackedDigests.add(token);
+  });
+  reconcileTurns(stats);
 };
 
 /** Rewrites the Host header to the upstream Node origin on raw upgrade headers. */
@@ -39,31 +110,136 @@ const forwardedHeaders = (rawHeaders: readonly string[], host: string) =>
     )
     .join("\r\n");
 
-/** Scans unmasked server-to-client WebSocket chunks for 101 upgrades and stream frames. */
-const createFrameScanner = (paired: boolean, stats: RelayTapStats) => {
-  let tail = "";
-  let upgraded = false;
+type FrameState = {
+  buffer: Buffer;
+  message: Buffer;
+  stage: "done" | "frames" | "handshake";
+  synchronized: boolean;
+};
+
+const inspectJsonFrame = (
+  stats: RelayTapStats,
+  state: FrameState,
+  frame: { readonly replyPrefix: string; readonly text: string },
+) => {
+  try {
+    const parsed = JSON.parse(frame.text) as {
+      kind?: unknown;
+      operationId?: unknown;
+    };
+    if (
+      parsed.operationId === "observe.events" &&
+      (parsed.kind === "snapshot" || parsed.kind === "event")
+    )
+      stats.observe += 1;
+    if (parsed.operationId !== "session.attach") return;
+    if (
+      parsed.kind === "attached" ||
+      parsed.kind === "records" ||
+      parsed.kind === "synchronized"
+    )
+      stats.attach += 1;
+    if (parsed.kind === "synchronized") state.synchronized = true;
+    else if (parsed.kind === "records" && state.synchronized)
+      noteTurnFrame(stats, frame.text, frame.replyPrefix);
+  } catch {
+    /* ignore non-JSON frames */
+  }
+};
+
+const frameSizeOf = (buffer: Buffer, length7: number) => {
+  if (length7 < 126) return { offset: 2, size: length7 };
+  if (length7 === 126)
+    return buffer.length < 4
+      ? undefined
+      : { offset: 4, size: buffer.readUInt16BE(2) };
+  return buffer.length < 10
+    ? undefined
+    : { offset: 10, size: Number(buffer.readBigUInt64BE(2)) };
+};
+
+const parseNextFrame = (buffer: Buffer) => {
+  if (buffer.length < 2) return;
+  const first = buffer[0] ?? 0;
+  const header = frameSizeOf(buffer, (buffer[1] ?? 0) & 127);
+  if (header === undefined || buffer.length < header.offset + header.size)
+    return;
+  return {
+    fin: (first & 128) !== 0,
+    opcode: first & 15,
+    payload: buffer.subarray(header.offset, header.offset + header.size),
+    rest: buffer.subarray(header.offset + header.size),
+  };
+};
+
+const drainFrames = (
+  stats: RelayTapStats,
+  state: FrameState,
+  replyPrefix: string,
+) => {
+  const next = parseNextFrame(state.buffer);
+  if (next === undefined) return;
+  state.buffer = next.rest;
+  if (next.opcode === 1) state.message = next.payload;
+  else if (next.opcode === 0)
+    state.message = Buffer.concat([state.message, next.payload]);
+  if (next.fin && state.message.length > 0) {
+    inspectJsonFrame(stats, state, {
+      replyPrefix,
+      text: state.message.toString("utf8"),
+    });
+    state.message = Buffer.alloc(0);
+  }
+  drainFrames(stats, state, replyPrefix);
+};
+
+const advanceHandshake = (stats: RelayTapStats, state: FrameState) => {
+  const end = state.buffer.indexOf("\r\n\r\n");
+  if (end === -1) return false;
+  const head = state.buffer.subarray(0, end).toString("latin1");
+  if (!head.startsWith("HTTP/1.1 101")) {
+    state.stage = "done";
+    return false;
+  }
+  stats.upgrades += 1;
+  state.stage = "frames";
+  state.buffer = state.buffer.subarray(end + 4);
+  return true;
+};
+
+/** Parses unmasked server-to-client RFC 6455 frames after a 101 upgrade. */
+const createFrameScanner = (
+  paired: boolean,
+  stats: RelayTapStats,
+  replyPrefix: string,
+) => {
+  const state: FrameState = {
+    buffer: Buffer.alloc(0),
+    message: Buffer.alloc(0),
+    stage: paired ? "handshake" : "done",
+    synchronized: false,
+  };
   return (chunk: Buffer) => {
-    if (!paired) return;
-    const text = tail + chunk.toString("latin1");
-    if (!upgraded && text.startsWith("HTTP/1.1 101")) {
-      upgraded = true;
-      stats.upgrades += 1;
-    }
-    if (upgraded && OBSERVE_FRAME.test(text)) stats.observe += 1;
-    if (upgraded && ATTACH_FRAME.test(text)) stats.attach += 1;
-    tail = text.slice(-96);
+    if (state.stage === "done") return;
+    state.buffer = Buffer.concat([state.buffer, chunk]);
+    if (state.stage === "handshake" && !advanceHandshake(stats, state)) return;
+    drainFrames(stats, state, replyPrefix);
   };
 };
 
 const forwardHttp = (
   target: URL,
-  incoming: IncomingMessage,
-  response: ServerResponse,
+  stats: RelayTapStats,
+  {
+    incoming,
+    response,
+  }: { incoming: IncomingMessage; response: ServerResponse },
 ) => {
+  const { ["x-maia-relay-ack"]: ackHeader, ...restHeaders } = incoming.headers;
+  recordAcks(stats, ackHeader);
   const upstream = httpRequest(
     {
-      headers: { ...incoming.headers, host: target.host },
+      headers: { ...restHeaders, host: target.host },
       host: target.hostname,
       method: incoming.method,
       path: incoming.url,
@@ -84,13 +260,14 @@ const forwardHttp = (
 type UpgradeContext = {
   readonly head: Buffer;
   readonly incoming: IncomingMessage;
+  readonly replyPrefix: string;
   readonly socket: Duplex;
 };
 
 const forwardUpgrade = (
   target: URL,
   stats: RelayTapStats,
-  { head, incoming, socket }: UpgradeContext,
+  { head, incoming, replyPrefix, socket }: UpgradeContext,
 ) => {
   const paired =
     incoming.url === "/api/v1/observations" &&
@@ -101,7 +278,7 @@ const forwardUpgrade = (
     `${incoming.method ?? "GET"} ${incoming.url ?? "/"} HTTP/1.1\r\n${headers}\r\n\r\n`,
   );
   if (head.length > 0) upstream.write(head);
-  upstream.on("data", createFrameScanner(paired, stats));
+  upstream.on("data", createFrameScanner(paired, stats, replyPrefix));
   upstream.pipe(socket).on("error", () => {
     upstream.destroy();
   });
@@ -110,15 +287,56 @@ const forwardUpgrade = (
   });
 };
 
+/** Verifies upgrades, observe/attach frames, and per-turn renderer acknowledgements. */
+export const verifySeededRelay = (
+  stats: RelayTapStats,
+  expectedTurns: number,
+): RelayVerification => {
+  const expected = Array.from(
+    { length: Math.max(0, expectedTurns) },
+    (_, index) => index + 1,
+  );
+  const missingTurns = expected.filter((turn) => !stats.ackedTurns.has(turn));
+  const acked = [...stats.ackedTurns].toSorted((left, right) => left - right);
+  const ok =
+    stats.upgrades > 0 &&
+    stats.observe > 0 &&
+    stats.attach > 0 &&
+    missingTurns.length === 0;
+  const summary = `upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
+  return { missingTurns, ok, summary };
+};
+
+const emptyStats = (): RelayTapStats => ({
+  ackedDigests: new Set(),
+  ackedTurns: new Set(),
+  attach: 0,
+  observe: 0,
+  turnDigests: new Map(),
+  upgrades: 0,
+});
+
+const closeServer = (server: ReturnType<typeof createServer>) => {
+  server.closeAllConnections();
+  return new Promise<void>((resolve) => {
+    server.close(() => {
+      resolve();
+    });
+  });
+};
+
 /** Starts a loopback relay tap forwarding HTTP and WebSocket upgrades to `origin`. */
-export const startRelayTap = async (origin: string): Promise<RelayTap> => {
+export const startRelayTap = async (
+  origin: string,
+  replyPrefix = TURN_REPLY_PREFIX,
+): Promise<RelayTap> => {
   const target = new URL(origin);
-  const stats: RelayTapStats = { attach: 0, observe: 0, upgrades: 0 };
+  const stats = emptyStats();
   const server = createServer((incoming, response) => {
-    forwardHttp(target, incoming, response);
+    forwardHttp(target, stats, { incoming, response });
   });
   server.on("upgrade", (incoming, socket, head) => {
-    forwardUpgrade(target, stats, { head, incoming, socket });
+    forwardUpgrade(target, stats, { head, incoming, replyPrefix, socket });
   });
   await new Promise<void>((resolve) => {
     server.listen(0, "127.0.0.1", () => {
@@ -127,15 +345,74 @@ export const startRelayTap = async (origin: string): Promise<RelayTap> => {
   });
   const { port } = server.address() as AddressInfo;
   return {
-    close: () => {
-      server.closeAllConnections();
-      return new Promise<void>((resolve) => {
-        server.close(() => {
-          resolve();
-        });
-      });
-    },
+    close: () => closeServer(server),
     origin: `http://127.0.0.1:${String(port)}`,
     stats,
   };
+};
+
+const maestroRequest = (id: string) => ({ messageId: `req_maestro_${id}` });
+
+const seedWorkspace = async (node: TestNode) => {
+  const rootPath = await createRepository(node.root, "mobile");
+  const { project } = await node.client.registerProject(
+    { commandId: "cmd_proj", expectedRevision: "0", name: "Mobile", rootPath },
+    maestroRequest("proj"),
+  );
+  await authorizeCodex(node.client, [project.id]);
+  const listed = await node.client.listWorkspaces(
+    { limit: 1, projectId: project.id },
+    maestroRequest("ws"),
+  );
+  const [workspace] = listed.items;
+  if (workspace === undefined)
+    throw new Error("Seeded Project has no Workspace.");
+  return workspace.id;
+};
+
+const seedMobileSession = async (node: TestNode, title: string) => {
+  const workspaceId = await seedWorkspace(node);
+  const { session } = await node.client.createSession(
+    {
+      commandId: "cmd_mobile_session",
+      executor: EXECUTOR_IDS.codex,
+      expectedRevision: "0",
+      title,
+      workspaceId,
+    },
+    maestroRequest("session"),
+  );
+  await node.client.startSession(
+    {
+      commandId: "cmd_mobile_start",
+      expectedRevision: session.revision,
+      sessionId: session.id,
+    },
+    maestroRequest("start"),
+  );
+  await sessionWhen(
+    { client: node.client, id: session.id, key: "mobile" },
+    ({ state }) => state === "running",
+  );
+};
+
+/** Starts a seeded loopback test Node, creates a running stand-in Codex Session, and mints an operator pairing code. */
+export const startSeededMobileNode = async (title: string) => {
+  const node: TestNode = await startNode("https://127.0.0.1:4380", {
+    codexDriver: CODEX_DRIVER_SOURCE,
+    nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
+  });
+  const tap = await startRelayTap(node.origin);
+  await seedMobileSession(node, title);
+  const { method: _method, ...confirm } = await node.client.previewPairing(
+    { change: { kind: "create", role: "operator" }, commandId: "cmd_pair" },
+    maestroRequest("pair_preview"),
+  );
+  const { code } = await node.client.confirmPairing(
+    confirm,
+    maestroRequest("pair"),
+  );
+  if (code === undefined)
+    throw new Error("Seeded Node minted no pairing code.");
+  return { code, node, tap };
 };

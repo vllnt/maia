@@ -209,18 +209,26 @@ void test("ShellBridge binds queued subscriptions to the originating document an
   );
 });
 
-void test("seeded Maestro uses a single reply prefix and verifies native stream relay delivery", () => {
+void test("seeded Maestro uses a single reply prefix, verifies per-turn renderer acks, and uploads only sanitized PNG screenshots", () => {
   const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
   const harness = readFileSync(
     join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  const workflow = readFileSync(
+    join(CLIENT, "..", "..", ".github", "workflows", "ios-maestro.yml"),
     "utf8",
   );
   assert.match(
     runner,
     /MAIA_EXPECT_REPLY=\$\{MAIA_EXPECT_REPLY:-\$MAIA_SEND_TEXT\} #\$n\$\{MAIA_EXPECT_REPLY:\+\.\*\}/u,
   );
-  assert.match(harness, /startRelayTap/u);
-  assert.match(harness, /\/api\/v1\/observations/u);
+  assert.match(harness, /startSeededMobileNode/u);
+  assert.match(harness, /verifySeededRelay/u);
+  assert.match(bridge, /forHTTPHeaderField: "x-maia-relay-ack"/u);
+  assert.match(workflow, /path: \.artifacts\/maestro-upload\/\*\*\/\*\.png/u);
+  assert.match(workflow, /grep -r -a -F "MAIA_PAIR_CODE"/u);
+  assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
 });
 
 void test("shell_badge_set clamps to the SDK's badge bound, propagates OS failures, and app.config.ts declares camera guard and scheme", () => {
