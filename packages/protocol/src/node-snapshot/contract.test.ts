@@ -11,6 +11,8 @@ import {
   nodeSnapshotCreateParametersSchema,
   nodeSnapshotCreateResultSchema,
   nodeSnapshotManifestSchema,
+  nodeSnapshotRestoreConfirmParametersSchema,
+  nodeSnapshotRestoreConfirmResultSchema,
   nodeSnapshotRestorePreviewParametersSchema,
   nodeSnapshotRestorePreviewResultSchema,
 } from "./index.js";
@@ -32,16 +34,37 @@ const created = {
   path: "/backups/node.maia-snapshot",
 };
 
+const confirmation = {
+  commandId: "command_restore_01",
+  digest: manifest.payload.digest,
+  inputDigest: "b".repeat(64),
+  proof: "p".repeat(43),
+  revision: "0",
+  validUntil: "2026-12-08T10:05:00.000Z",
+};
+
 const preview = {
+  ...confirmation,
   current: {
     counts: { sessions: 5 },
     nodeVersion: "0.1.0-canary.241",
     schemaVersion: 147,
   },
+  liveSessions: [],
   manifest,
   method: "node.snapshot.restore.preview",
   migrates: true,
   path: "/backups/node.maia-snapshot",
+};
+
+const staged = {
+  digest: manifest.payload.digest,
+  method: "node.snapshot.restore.confirm",
+  path: "/backups/node.maia-snapshot",
+  receiptId: `receipt_${"c".repeat(32)}`,
+  replayed: false,
+  secretsToReEnter: [{ id: "deploy-token", name: "value", scope: "named" }],
+  state: "staged",
 };
 
 describe("node snapshot contract", () => {
@@ -63,13 +86,65 @@ describe("node snapshot contract", () => {
     expect(
       localNodeRequestPayloadSchema.parse({
         method: "node.snapshot.restore.preview",
-        parameters: { path: "/backups/node.maia-snapshot" },
+        parameters: {
+          commandId: confirmation.commandId,
+          path: "/backups/node.maia-snapshot",
+        },
       }).method,
     ).toBe("node.snapshot.restore.preview");
+    expect(
+      nodeSnapshotRestorePreviewParametersSchema.safeParse({
+        path: "/backups/node.maia-snapshot",
+      }).success,
+    ).toBe(false);
     expect(nodeSnapshotRestorePreviewResultSchema.parse(preview)).toEqual(
       preview,
     );
     expect(localNodeSuccessResultSchema.parse(preview)).toEqual(preview);
+  });
+
+  it("confirms a restore with the preview's confirmation and answers its staged receipt", () => {
+    const parameters = { ...confirmation, path: preview.path };
+    expect(
+      localNodeRequestPayloadSchema.parse({
+        method: "node.snapshot.restore.confirm",
+        parameters,
+      }),
+    ).toEqual({ method: "node.snapshot.restore.confirm", parameters });
+    expect(nodeSnapshotRestoreConfirmResultSchema.parse(staged)).toEqual(
+      staged,
+    );
+    expect(localNodeSuccessResultSchema.parse(staged)).toEqual(staged);
+    const applied = {
+      ...staged,
+      replaced: "/state/snapshot-restore/replaced-20261209T020000000Z",
+      replayed: true,
+      state: "applied",
+    };
+    expect(nodeSnapshotRestoreConfirmResultSchema.parse(applied)).toEqual(
+      applied,
+    );
+    [
+      { proof: "short" },
+      { digest: "a".repeat(64) },
+      { path: "relative.maia-snapshot" },
+      { secretValue: "x" },
+    ].forEach((patch) => {
+      expect(
+        nodeSnapshotRestoreConfirmParametersSchema.safeParse({
+          ...parameters,
+          ...patch,
+        }).success,
+      ).toBe(false);
+    });
+    ["elsewhere", "store"].forEach((scope) => {
+      expect(
+        nodeSnapshotRestoreConfirmResultSchema.safeParse({
+          ...staged,
+          secretsToReEnter: [{ id: "x", name: "value", scope }],
+        }).success,
+      ).toBe(false);
+    });
   });
 
   it("refuses a relative or empty path and any extra parameter", () => {
@@ -106,7 +181,7 @@ describe("node snapshot contract", () => {
     });
   });
 
-  it("keeps both operations for the operator: no paired client, coordinator, Agent or receipt", () => {
+  it("keeps every operation for the operator, and only the restore confirmation consequential with a receipt", () => {
     expect(
       NODE_SNAPSHOT_FEATURE.operations.map(
         ({ method, policy, projections }) => [
@@ -131,6 +206,14 @@ describe("node snapshot contract", () => {
         "node.snapshot.restore.preview",
         "read",
         "none",
+        false,
+        false,
+        "human-only",
+      ],
+      [
+        "node.snapshot.restore.confirm",
+        "consequential",
+        "required",
         false,
         false,
         "human-only",

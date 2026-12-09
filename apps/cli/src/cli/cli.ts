@@ -1232,7 +1232,11 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeNodeSnapshotClient(node),
     {
       ...binding,
-      names: ["createNodeSnapshot", "previewNodeSnapshotRestore"],
+      names: [
+        "confirmNodeSnapshotRestore",
+        "createNodeSnapshot",
+        "previewNodeSnapshotRestore",
+      ],
     },
   ),
   ...lazyDependencies(

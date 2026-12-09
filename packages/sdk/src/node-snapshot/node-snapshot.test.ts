@@ -22,16 +22,35 @@ const createResult = {
   method: "node.snapshot.create",
   path,
 } as const;
+const confirmation = {
+  commandId: "command_restore_01",
+  digest: manifest.payload.digest,
+  inputDigest: "c".repeat(64),
+  proof: "p".repeat(43),
+  revision: "0",
+  validUntil: "2026-12-08T10:05:00.000Z",
+} as const;
 const previewResult = {
+  ...confirmation,
   current: {
     counts: { sessions: 3 },
     nodeVersion: "0.1.0-canary.240",
     schemaVersion: 146,
   },
+  liveSessions: [],
   manifest,
   method: "node.snapshot.restore.preview",
   migrates: false,
   path,
+} as const;
+const confirmResult = {
+  digest: manifest.payload.digest,
+  method: "node.snapshot.restore.confirm",
+  path,
+  receiptId: `receipt_${"d".repeat(32)}`,
+  replayed: false,
+  secretsToReEnter: [{ id: "deploy-token", name: "value", scope: "named" }],
+  state: "staged",
 } as const;
 
 const clientFor = (result: unknown, seen: unknown[] = []) =>
@@ -51,7 +70,7 @@ const clientFor = (result: unknown, seen: unknown[] = []) =>
   });
 const options = { messageId: "request_01" };
 
-void test("Node snapshot SDK maps the create and the restore preview losslessly", async () => {
+void test("Node snapshot SDK maps the create, the restore preview and its confirmation losslessly", async () => {
   const seen: unknown[] = [];
   assert.deepEqual(
     await clientFor(createResult, seen).createNodeSnapshot({ path }, options),
@@ -59,14 +78,28 @@ void test("Node snapshot SDK maps the create and the restore preview losslessly"
   );
   assert.deepEqual(
     await clientFor(previewResult, seen).previewNodeSnapshotRestore(
-      { path },
+      { commandId: confirmation.commandId, path },
       options,
     ),
     previewResult,
   );
+  assert.deepEqual(
+    await clientFor(confirmResult, seen).confirmNodeSnapshotRestore(
+      { ...confirmation, path },
+      options,
+    ),
+    confirmResult,
+  );
   assert.deepEqual(seen, [
     { method: "node.snapshot.create", parameters: { path } },
-    { method: "node.snapshot.restore.preview", parameters: { path } },
+    {
+      method: "node.snapshot.restore.preview",
+      parameters: { commandId: confirmation.commandId, path },
+    },
+    {
+      method: "node.snapshot.restore.confirm",
+      parameters: { ...confirmation, path },
+    },
   ]);
 });
 
@@ -83,7 +116,18 @@ void test("Node snapshot SDK refuses a response that names another file", async 
     clientFor({
       ...previewResult,
       path: "/elsewhere",
-    }).previewNodeSnapshotRestore({ path }, options),
+    }).previewNodeSnapshotRestore(
+      { commandId: confirmation.commandId, path },
+      options,
+    ),
+    (error: unknown) =>
+      error instanceof MaiaClientError && error.code === "invalid_response",
+  );
+  await assert.rejects(
+    clientFor({
+      ...confirmResult,
+      path: "/elsewhere",
+    }).confirmNodeSnapshotRestore({ ...confirmation, path }, options),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "invalid_response",
   );

@@ -243,6 +243,15 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["mcp.servers.change.confirm", MCP_SERVER],
   ["mcp.servers.change.preview", MCP_SERVER],
   ["node.snapshot.create", SNAPSHOT],
+  [
+    "node.snapshot.restore.confirm",
+    {
+      ...SNAPSHOT,
+      digest: `sha256:${HEX}`,
+      inputDigest: HEX,
+      proof: "p".repeat(43),
+    },
+  ],
   ["node.snapshot.restore.preview", SNAPSHOT],
   ["pr.link", { url: "https://github.com/a/b/pull/1" }],
   ["presentation.session-list.show", { page: { limit: 1, projectId: "A" } }],
