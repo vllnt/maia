@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 208] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 206] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -183,7 +183,6 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 208] = [
     ("session.history.search", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
-    ("session.pause.confirm", DesktopRisk::Consequential),
     ("session.pause.preview", DesktopRisk::Reversible),
     ("session.pin", DesktopRisk::Reversible),
     ("session.placement.show", DesktopRisk::Read),
@@ -222,7 +221,6 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 208] = [
     ("turn.attachment.read", DesktopRisk::Read),
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
-    ("turn.queue.edit", DesktopRisk::Consequential),
     ("turn.queue.list", DesktopRisk::Read),
     ("turn.queue.promote", DesktopRisk::Reversible),
     ("turn.send", DesktopRisk::Consequential),
@@ -382,13 +380,11 @@ pub(crate) mod tests {
                 "session.command.confirm",
                 "session.fork.confirm",
                 "session.git.ship.confirm",
-                "session.pause.confirm",
                 "session.switch.confirm",
                 "terminal.create",
                 "terminal.input.write",
                 "terminal.session.close",
                 "terminal.session.signal",
-                "turn.queue.edit",
                 "turn.send",
                 "turn.steer.confirm",
                 "voice.managed-turn.confirm",
@@ -444,12 +440,10 @@ pub(crate) mod tests {
                 "session.command.confirm",
                 "session.fork.confirm",
                 "session.git.ship.confirm",
-                "session.pause.confirm",
                 "session.switch.confirm",
                 "terminal.create",
                 "terminal.session.close",
                 "terminal.session.signal",
-                "turn.queue.edit",
                 "turn.steer.confirm",
                 "voice.managed-turn.confirm",
                 "voice.pi.relay",
@@ -573,9 +567,15 @@ pub(crate) mod tests {
             "node.remote.register.confirm",
             "node.remote.register.preview",
             "node.remote.remove.confirm",
+            // Pause previews seal `validUntil` and the affected turns, which
+            // the native sheet's `expiresAt` cache and summary do not yet show.
+            "session.pause.confirm",
             // Its skill files travel as base64 and can push the Workspace past
             // the sheet's line limit; it returns with lines of its own.
             "skills.sync.confirm",
+            // Queued turn edits accept 16 KiB while the native sheet cuts
+            // scalar values at 2,000 characters.
+            "turn.queue.edit",
         ] {
             assert_eq!(desktop_method_risk(held), None, "{held}");
         }

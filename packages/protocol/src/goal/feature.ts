@@ -303,7 +303,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       agent: PAUSE_BY_PERSON,
       cli: true,
       coordinator: false,
-      desktop: "reviewed-renderer-local-node",
+      desktop: false,
       mobile: false,
       paired: true,
       voice: false,

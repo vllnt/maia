@@ -88,15 +88,20 @@ const DESKTOP_ONLY = new Map<string, string>(
 /**
  * Live web operations the Desktop bridge intentionally holds back today
  * (`apps/desktop/src-tauri/src/node_methods.rs`): task claim tokens (D-383),
- * Node updater confirmations that can target a remote machine (D-387), and
- * skill sync confirmations whose base64 payload exceeds the native sheet.
+ * Node updater confirmations that can target a remote machine (D-387), pause
+ * confirmations until the native sheet binds `validUntil` and shows stop
+ * scope, skill sync confirmations whose base64 payload exceeds the native
+ * sheet, and queued turn edits until the native sheet shows full escaped text
+ * up to the 16 KiB limit.
  */
 const DESKTOP_HELD: ReadonlySet<string> = new Set([
   "board.task.claim",
   "board.task.release",
   "node.update.apply.confirm",
   "node.update.rollback.confirm",
+  "session.pause.confirm",
   "skills.sync.confirm",
+  "turn.queue.edit",
 ]);
 
 const MAP = JSON.parse(

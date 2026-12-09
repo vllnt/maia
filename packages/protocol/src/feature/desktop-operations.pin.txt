@@ -142,7 +142,6 @@ session.history.read
 session.history.search
 session.list
 session.observe
-session.pause.confirm
 session.pause.preview
 session.pin
 session.placement.show
@@ -181,7 +180,6 @@ turn.attachment.policy
 turn.attachment.read
 turn.cancel
 turn.interrupt
-turn.queue.edit
 turn.queue.list
 turn.queue.promote
 turn.send
