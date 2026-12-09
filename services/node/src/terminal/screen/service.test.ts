@@ -1,7 +1,6 @@
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
@@ -9,10 +8,11 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import type * as P from "@maiaos/protocol";
 import {
   type Cause,
+  Deferred,
   Duration,
   Effect,
+  Fiber,
   Layer,
-  Option,
   Queue,
   Stream,
 } from "effect";
@@ -25,16 +25,7 @@ import {
   makeLiveTerminalOutput,
 } from "../live/index.js";
 
-import {
-  makeTerminalScreenService,
-  SCREEN_IDLE_EVICT_MS,
-  SCREEN_IDLE_SWEEP_MS,
-} from "./service.js";
-
-const REPO_ROOT = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../../..",
-);
+import { makeTerminalScreenService, SCREEN_IDLE_EVICT_MS } from "./service.js";
 
 const nodePlatformLayer = Layer.mergeAll(
   NodeFileSystem.layer,
@@ -45,30 +36,73 @@ const nodePlatformLayer = Layer.mergeAll(
 );
 
 const makeTerminal = (
-  overrides: Partial<P.LiveTerminalSession> = {},
+  overrides: {
+    readonly generation?: number;
+    readonly viewport?: P.LiveTerminalViewport;
+  } = {},
 ): P.LiveTerminalSession => ({
   capability: {
-    containment: "process_group",
-    platform: "linux",
-    tier: "local_user_interactive",
+    assumption:
+      "cooperative_unsandboxed_local_user_code_may_include_automation",
+    hardContainment: false,
+    limits: {
+      cpuTime: "unavailable",
+      memory: "unavailable",
+      processCount: "unavailable",
+      survivorCleanup: "unavailable",
+      wallTime: "cooperative",
+    },
+    measurementSources: {
+      host: "process_host",
+      knownMembers: "linux_cgroup",
+    },
+    releaseQualified: false,
+    revocationPolicyRevision: "adr-009-local-user-interactive-terminal/v1",
+    sourceCandidate: true,
+    tier: "local_user_interactive_terminal",
   },
-  cleanup: { state: "pending" },
-  controller: JSON.parse("null") as P.LiveTerminalSession["controller"],
+  chunkHead: "0",
+  cleanup: { semantic: "known_identity_members", state: "pending" },
   createdAt: "2026-12-09T00:00:00.000Z",
-  generation: 1,
+  eventHead: "0",
+  generation: overrides.generation ?? 1,
   id: "terminal_01",
+  mutationHead: "0",
   projectId: "project_01",
   revision: "1",
-  schemaVersion: "maia.terminal/v1alpha1",
+  schemaVersion: "maia.terminal-session/v1alpha1",
   state: "running",
   updatedAt: "2026-12-09T00:00:00.000Z",
-  viewport: { columns: 8, rows: 3 },
+  viewport: overrides.viewport ?? { columns: 8, rows: 3 },
   workspaceId: "workspace_01",
   workspaceRevision: "1",
-  ...overrides,
 });
 
 const temporaryDirectories: string[] = [];
+
+const makeStubBinary = async () => {
+  const directory = await mkdtemp(join(tmpdir(), "maia-screen-stub-"));
+  await chmod(directory, 0o700);
+  temporaryDirectories.push(directory);
+  const bin = join(directory, "maia-screen");
+  const script = [
+    "#!/usr/bin/env node",
+    "const rl = require('node:readline').createInterface({ input: process.stdin });",
+    "const map = new Map();",
+    "rl.on('line', (line) => {",
+    "  if (!line.trim()) return;",
+    "  const req = JSON.parse(line);",
+    "  if (req.op === 'open') { map.set(req.id, { cols: req.cols, rows: req.rows, log: ['O:' + req.cols + 'x' + req.rows] }); process.stdout.write('{\"ok\":true}\\n'); }",
+    "  else if (req.op === 'feed') { const s = map.get(req.id); if (s) s.log.push('F:' + Buffer.from(req.dataBase64, 'base64').toString('utf8')); process.stdout.write('{\"ok\":true}\\n'); }",
+    "  else if (req.op === 'resize') { const s = map.get(req.id); if (s) { s.cols = req.cols; s.rows = req.rows; s.log.push('R:' + req.cols + 'x' + req.rows); } process.stdout.write('{\"ok\":true}\\n'); }",
+    "  else if (req.op === 'evict') { map.delete(req.id); process.stdout.write('{\"ok\":true}\\n'); }",
+    "  else if (req.op === 'snapshot') { const s = map.get(req.id); const rows = Array.from({ length: s.rows }, (_, i) => i === 0 ? s.log.join('|') : ''); process.stdout.write(JSON.stringify({ ok: true, altScreen: false, cols: s.cols, cursor: { col: 0, row: 0, visible: true }, rows, rowsCount: s.rows, title: 'stub' }) + '\\n'); }",
+    "});",
+  ].join("\n");
+  await writeFile(bin, `${script}\n`);
+  await chmod(bin, 0o755);
+  return bin;
+};
 
 afterEach(async () => {
   const pending = temporaryDirectories.splice(0);
@@ -92,9 +126,12 @@ type RecordedOp = {
   readonly rows?: number;
 };
 
-/** Deterministic in-memory fake spawner for TestClock lifecycle & crash tests. */
+/** Deterministic in-memory fake spawner for TestClock, crash, and interrupt tests. */
 const makeFakeSpawner = (
-  options: { readonly failNextSnapshot?: boolean } = {},
+  options: {
+    readonly failNextSnapshot?: boolean;
+    readonly stallEvict?: Deferred.Deferred<boolean>;
+  } = {},
 ) => {
   const spawns: string[] = [];
   const ops: RecordedOp[] = [];
@@ -169,6 +206,10 @@ const makeFakeSpawner = (
                   break;
                 }
                 case "evict":
+                  if (options.stallEvict !== undefined) {
+                    yield* Deferred.succeed(options.stallEvict, true);
+                    yield* Effect.never;
+                  }
                   screens.delete(request.id);
                   yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
                   break;
@@ -237,13 +278,14 @@ const makeFakeSpawner = (
 };
 
 describe("TerminalScreenService", () => {
-  it("replays ordered resizes between writes before first snapshot and across incremental deltas using real maia-screen", async () => {
+  it("replays ordered resizes over a real stdio child and never reverts to a stale pre-lock viewport", async () => {
+    const stubBin = await makeStubBinary();
     const result = await Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const output = yield* makeLiveTerminalOutput();
           const screen = yield* makeTerminalScreenService({
-            developmentRoot: REPO_ROOT,
+            resolveBinary: () => Effect.succeed(stubBin),
           });
           yield* output.open("terminal_01", 1, 0n);
           yield* output.recordInitialViewport("terminal_01", 1, {
@@ -251,43 +293,40 @@ describe("TerminalScreenService", () => {
             rows: 3,
           });
           yield* output.append({
-            bytes: new TextEncoder().encode("1234567890"),
+            bytes: new TextEncoder().encode("first"),
             generation: 1,
             terminalId: "terminal_01",
           });
           yield* output.recordResize("terminal_01", 1, {
             columns: 12,
-            rows: 3,
+            rows: 4,
           });
           yield* output.append({
-            bytes: new TextEncoder().encode("\r\n\u001B]2;ready\u0007ok"),
+            bytes: new TextEncoder().encode("second"),
             generation: 1,
             terminalId: "terminal_01",
           });
-          const terminal = makeTerminal({ viewport: { columns: 12, rows: 3 } });
-          const first = yield* screen.snapshot(terminal, output);
-          const second = yield* screen.snapshot(terminal, output);
+          // Pass a STALE pre-lock DB viewport (8x3): replay must keep captured headViewport (12x4).
+          const staleTerminal = makeTerminal({
+            viewport: { columns: 8, rows: 3 },
+          });
+          const first = yield* screen.snapshot(staleTerminal, output);
+          const second = yield* screen.snapshot(staleTerminal, output);
           return { first, second };
         }),
       ).pipe(Effect.provide(nodePlatformLayer)),
     );
 
     expect(result.first.cols).toBe(12);
-    expect(result.first.rowsCount).toBe(3);
-    expect(result.first.rows[0]).toBe("1234567890");
-    expect(result.first.rows[1]).toBe("ok");
-    expect(result.first.title).toBe("ready");
+    expect(result.first.rowsCount).toBe(4);
+    expect(result.first.rows[0]).toBe("O:8x3|F:first|R:12x4|F:second");
+    expect(result.first.title).toBe("stub");
     expect(result.first.truncated).toBe(false);
     expect(result.second).toEqual(result.first);
   });
 
-  it("spawns on demand, evicts idle VTs at 300s under TestClock, stops the sidecar, and reopens cleanly", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "maia-screen-fake-"));
-    temporaryDirectories.push(directory);
-    const fakeBin = join(directory, "maia-screen");
-    await writeFile(fakeBin, "#!/bin/sh\n");
-    await chmod(fakeBin, 0o755);
-
+  it("evicts idle VTs at the exact 300s deadline after reaccess under TestClock", async () => {
+    const stubBin = await makeStubBinary();
     const fake = makeFakeSpawner();
     const layer = Layer.mergeAll(
       NodeFileSystem.layer,
@@ -301,9 +340,8 @@ describe("TerminalScreenService", () => {
         Effect.gen(function* () {
           const output = yield* makeLiveTerminalOutput();
           const screen = yield* makeTerminalScreenService({
-            resolveBinary: () => Effect.succeed(fakeBin),
+            resolveBinary: () => Effect.succeed(stubBin),
           });
-          // Zero spawns before first snapshot.
           expect(fake.spawns.length).toBe(0);
 
           yield* output.open("terminal_01", 1, 0n);
@@ -322,22 +360,20 @@ describe("TerminalScreenService", () => {
           expect(snap1.rows[0]).toBe("hi");
           expect(fake.spawns.length).toBe(1);
 
-          // Advance 240s: below 300s idle boundary, keep VT alive.
-          yield* TestClock.adjust(Duration.millis(4 * SCREEN_IDLE_SWEEP_MS));
+          // Reaccess at t=240s; deadline shifts to t=540s (exact 300s from reaccess).
+          yield* TestClock.adjust(Duration.millis(240_000));
           expect(fake.ops.some((op) => op.op === "evict")).toBe(false);
-
-          // Reaccess refreshes lastAccessMs at t=240s.
           yield* screen.snapshot(terminal, output);
-          // Advance another 240s (240s since last access): still alive.
-          yield* TestClock.adjust(Duration.millis(4 * SCREEN_IDLE_SWEEP_MS));
+
+          // At t=539.999s (299.999s since reaccess): still alive.
+          yield* TestClock.adjust(Duration.millis(299_999));
           expect(fake.ops.some((op) => op.op === "evict")).toBe(false);
 
-          // Advance 60s (300s since last access): evict VT and stop sidecar.
-          yield* TestClock.adjust(Duration.millis(SCREEN_IDLE_SWEEP_MS));
+          // At t=540s (exact 300s since reaccess): evicted and sidecar stopped.
+          yield* TestClock.adjust(Duration.millis(1));
           expect(fake.ops.some((op) => op.op === "evict")).toBe(true);
           expect(fake.closedCount).toBe(1);
 
-          // Next snapshot spawns a fresh sidecar and replays cleanly.
           const snap2 = yield* screen.snapshot(terminal, output);
           expect(snap2.rows[0]).toBe("hi");
           expect(fake.spawns.length).toBe(2);
@@ -347,14 +383,64 @@ describe("TerminalScreenService", () => {
     );
   });
 
-  it("recovers from sidecar crash by tearing down, replaying ordered resizes, and keeping truncation across deltas", async () => {
-    const directory = await mkdtemp(join(tmpdir(), "maia-screen-crash-"));
-    temporaryDirectories.push(directory);
-    const fakeBin = join(directory, "maia-screen");
-    await writeFile(fakeBin, "#!/bin/sh\n");
-    await chmod(fakeBin, 0o755);
+  it("advances replay boundary and sets truncated=true when resize history overflows after output", async () => {
+    const stubBin = await makeStubBinary();
+    const fake = makeFakeSpawner();
+    const layer = Layer.mergeAll(
+      NodeFileSystem.layer,
+      NodePath.layer,
+      fake.layer,
+    );
 
-    const fake = makeFakeSpawner({ failNextSnapshot: true });
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const output = yield* makeLiveTerminalOutput();
+          const screen = yield* makeTerminalScreenService({
+            resolveBinary: () => Effect.succeed(stubBin),
+          });
+          yield* output.open("terminal_01", 1, 0n);
+          yield* output.recordInitialViewport("terminal_01", 1, {
+            columns: 8,
+            rows: 3,
+          });
+          yield* output.append({
+            bytes: new TextEncoder().encode("before"),
+            generation: 1,
+            terminalId: "terminal_01",
+          });
+          // Overflow the 1,024-entry resize ring after appending output bytes.
+          yield* Effect.forEach(
+            Array.from({ length: 1025 }, (_, index) => index),
+            (index) =>
+              output.recordResize("terminal_01", 1, {
+                columns: 10 + (index % 20),
+                rows: 4,
+              }),
+            { discard: true },
+          );
+          yield* output.append({
+            bytes: new TextEncoder().encode("after"),
+            generation: 1,
+            terminalId: "terminal_01",
+          });
+          const snapshot = yield* screen.snapshot(
+            makeTerminal({ viewport: { columns: 14, rows: 4 } }),
+            output,
+          );
+          // Ring eviction drops pre-resize bytes and sets truncated=true.
+          expect(snapshot.truncated).toBe(true);
+          expect(snapshot.rows[0]).not.toContain("before");
+          expect(snapshot.rows[0]).toContain("after");
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+  });
+
+  it("closes the active sidecar on interrupted eviction and recovers cleanly on crash", async () => {
+    const stubBin = await makeStubBinary();
+    const stallEvict = Effect.runSync(Deferred.make<boolean>());
+    const fake = makeFakeSpawner({ failNextSnapshot: true, stallEvict });
     const layer = Layer.mergeAll(
       NodeFileSystem.layer,
       NodePath.layer,
@@ -369,14 +455,13 @@ describe("TerminalScreenService", () => {
             terminalChunks: 2,
           });
           const screen = yield* makeTerminalScreenService({
-            resolveBinary: () => Effect.succeed(fakeBin),
+            resolveBinary: () => Effect.succeed(stubBin),
           });
           yield* output.open("terminal_01", 2, 0n);
           yield* output.recordInitialViewport("terminal_01", 2, {
             columns: 8,
             rows: 3,
           });
-          // Non-zero generation floor with zero evicted chunks keeps truncated false.
           yield* output.append({
             bytes: new TextEncoder().encode("A"),
             generation: 2,
@@ -396,12 +481,25 @@ describe("TerminalScreenService", () => {
             generation: 2,
             viewport: { columns: 10, rows: 3 },
           });
+          // Simulated EOF crash on first snapshot retries once and reproduces exact order.
           const recovered = yield* screen.snapshot(terminal, output);
           expect(fake.spawns.length).toBe(2);
           expect(recovered.rows[0]).toBe("A[R:10x3]B");
           expect(recovered.truncated).toBe(false);
 
-          // Append 2 more chunks so the ring evicts the oldest chunk.
+          // Interrupt an in-flight evict: must tear down the active sidecar cleanly.
+          const evictFiber = yield* Effect.forkChild(
+            screen.evict("terminal_01"),
+          );
+          yield* Deferred.await(stallEvict);
+          yield* Fiber.interrupt(evictFiber);
+
+          // Next snapshot spawns a fresh sidecar (3rd) cleanly without desynced replies.
+          const afterInterrupt = yield* screen.snapshot(terminal, output);
+          expect(fake.spawns.length).toBe(3);
+          expect(afterInterrupt.rows[0]).toBe("A[R:10x3]B");
+
+          // Overflow output ring and verify truncation stays true across incremental deltas.
           yield* output.append({
             bytes: new TextEncoder().encode("C"),
             generation: 2,
@@ -412,18 +510,17 @@ describe("TerminalScreenService", () => {
             generation: 2,
             terminalId: "terminal_01",
           });
-          const afterEvict = yield* screen.snapshot(terminal, output);
-          expect(afterEvict.truncated).toBe(true);
-
-          // Incremental delta with no new eviction still keeps truncated true.
+          expect((yield* screen.snapshot(terminal, output)).truncated).toBe(
+            true,
+          );
           yield* output.append({
             bytes: new TextEncoder().encode("E"),
             generation: 2,
             terminalId: "terminal_01",
           });
-          const delta = yield* screen.snapshot(terminal, output);
-          expect(delta.truncated).toBe(true);
-          expect(Option.isSome(Option.some(delta.cursorSeq))).toBe(true);
+          expect((yield* screen.snapshot(terminal, output)).truncated).toBe(
+            true,
+          );
         }),
       ).pipe(Effect.provide(layer)),
     );

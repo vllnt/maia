@@ -27,7 +27,7 @@ export type ScreenSidecarOptions = {
   readonly developmentRoot?: string;
   /** Packaged Node entry path; checks sibling `maia-screen-<platform>-<arch>[.exe]`. */
   readonly nodeExecutablePath?: string;
-  /** Injected test resolver; returned paths still pass lstat/permission verification. */
+  /** Injected test resolver; returned paths still pass lstat/ancestor/mode checks. */
   readonly resolveBinary?: () => Effect.Effect<
     string | undefined,
     NodeRuntimeError
@@ -71,33 +71,43 @@ export type ScreenSidecarHandle = {
   ) => Effect.Effect<ScreenSidecarSnapshot | undefined, NodeRuntimeError>;
 };
 
+type CandidateSpec = {
+  readonly candidate: string;
+  readonly trustedRoot: string;
+};
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-
-const binaryExtension = (): string =>
-  process.platform === "win32" ? ".exe" : "";
-
-const siblingBinaryName = (): string =>
-  `maia-screen-${process.platform}-${process.arch}${binaryExtension()}`;
-
+const extension = () => (process.platform === "win32" ? ".exe" : "");
+const siblingName = () =>
+  `maia-screen-${process.platform}-${process.arch}${extension()}`;
 const unavailable = (message: string) =>
   makeNodeRuntimeError("command_not_implemented", message);
-
 const transport = (message: string, retryable = true) =>
   makeNodeRuntimeError("transport_failed", message, retryable);
+
+const posixUidError = (
+  stat: FileSystem.File.Info,
+  allowRoot: boolean,
+): string | undefined => {
+  if (process.platform === "win32") return undefined;
+  const uid = process.getuid?.();
+  const owner = Option.getOrUndefined(stat.uid);
+  if (uid === undefined || owner === undefined) {
+    return "Cannot verify owner of maia-screen path.";
+  }
+  if (owner !== uid && (!allowRoot || owner !== 0)) {
+    return "The maia-screen path must be owned by the current user.";
+  }
+  return undefined;
+};
 
 const binaryStatError = (stat: FileSystem.File.Info): string | undefined => {
   if (stat.type !== "File") {
     return "The maia-screen binary must be a regular file, not a symlink.";
   }
-  const owner = Option.getOrUndefined(stat.uid);
-  if (
-    process.getuid !== undefined &&
-    owner !== undefined &&
-    owner !== process.getuid()
-  ) {
-    return "The maia-screen binary must be owned by the current user.";
-  }
+  const ownerError = posixUidError(stat, false);
+  if (ownerError !== undefined) return ownerError;
   if ((stat.mode & 0o022) !== 0) {
     return "The maia-screen binary must not be group- or world-writable.";
   }
@@ -107,25 +117,52 @@ const binaryStatError = (stat: FileSystem.File.Info): string | undefined => {
   return undefined;
 };
 
-const checkBinaryStat = (
-  candidate: string,
-  stat: FileSystem.File.Info,
-): Effect.Effect<string, NodeRuntimeError> => {
-  const message = binaryStatError(stat);
-  return message === undefined
-    ? Effect.succeed(candidate)
-    : Effect.fail(transport(message, false));
+const directoryStatError = (stat: FileSystem.File.Info): string | undefined => {
+  if (stat.type !== "Directory") {
+    return "The maia-screen parent directory must not be a symlink.";
+  }
+  const ownerError = posixUidError(stat, true);
+  if (ownerError !== undefined) return ownerError;
+  const stickyRoot =
+    Option.getOrUndefined(stat.uid) === 0 && (stat.mode & 0o1000) !== 0;
+  if ((stat.mode & 0o022) !== 0 && !stickyRoot) {
+    return "The maia-screen parent directory must not be group- or world-writable.";
+  }
+  return undefined;
 };
 
-const verifyBinary = Effect.fn("TerminalScreen.verifyBinary")(function* (
-  candidate: string,
+const verifyAncestors = (
+  fileSystem: FileSystem.FileSystem,
+  path: Path.Path,
+  walk: { readonly directory: string; readonly stopAt: string },
+): Effect.Effect<void, NodeRuntimeError> =>
+  fileSystem.lstat(walk.directory).pipe(
+    Effect.mapError(() =>
+      transport("Could not inspect the maia-screen parent directory.", false),
+    ),
+    Effect.flatMap((stat) => {
+      const error = directoryStatError(stat);
+      if (error !== undefined) return Effect.fail(transport(error, false));
+      const parent = path.dirname(walk.directory);
+      return walk.directory === walk.stopAt || parent === walk.directory
+        ? Effect.void
+        : verifyAncestors(fileSystem, path, {
+            directory: parent,
+            stopAt: walk.stopAt,
+          });
+    }),
+  );
+
+const verifyCandidate = Effect.fn("TerminalScreen.verifyCandidate")(function* (
+  spec: CandidateSpec,
 ): Effect.fn.Return<
   string | undefined,
   NodeRuntimeError,
-  FileSystem.FileSystem
+  FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem;
-  const info = yield* fileSystem.lstat(candidate).pipe(
+  const path = yield* Path.Path;
+  const info = yield* fileSystem.lstat(spec.candidate).pipe(
     Effect.map(Option.some),
     Effect.catchTag("PlatformError", (error) =>
       error.reason._tag === "NotFound"
@@ -135,9 +172,15 @@ const verifyBinary = Effect.fn("TerminalScreen.verifyBinary")(function* (
           ),
     ),
   );
-  return Option.isNone(info)
-    ? undefined
-    : yield* checkBinaryStat(candidate, info.value);
+  if (Option.isNone(info)) return undefined;
+  yield* verifyAncestors(fileSystem, path, {
+    directory: path.dirname(spec.candidate),
+    stopAt: spec.trustedRoot,
+  });
+  const error = binaryStatError(info.value);
+  return error === undefined
+    ? spec.candidate
+    : yield* Effect.fail(transport(error, false));
 });
 
 /** Explicit development checkout root for non-release Node builds. */
@@ -148,98 +191,94 @@ export const developmentRootFromNodeExecutable = (
   if (commit !== undefined || nodeExecutablePath === undefined)
     return undefined;
   const normalized = nodeExecutablePath.replaceAll("\\", "/");
-  const match =
-    /^(.*)\/services\/node\/(?:dist|src)\/bin\/maia-node\.[cm]?[jt]s$/u.exec(
-      normalized,
-    );
-  return match?.[1];
+  return /^(.*)\/services\/node\/(?:dist|src)\/bin\/maia-node\.[cm]?[jt]s$/u.exec(
+    normalized,
+  )?.[1];
 };
 
-const developmentCandidates = (path: Path.Path, root?: string) => {
-  if (root === undefined) return [];
-  const extension = binaryExtension();
+const siblingSpec = (
+  path: Path.Path,
+  nodeExecutablePath: string | undefined,
+): readonly CandidateSpec[] => {
+  if (nodeExecutablePath === undefined) return [];
+  const directory = path.dirname(nodeExecutablePath);
   return [
-    path.join(root, "target", "release", `maia-screen${extension}`),
-    path.join(root, "target", "debug", `maia-screen${extension}`),
+    {
+      candidate: path.join(directory, siblingName()),
+      trustedRoot: directory,
+    },
   ];
 };
 
-const candidatePaths = (
+const candidateSpecs = (
   path: Path.Path,
   options: ScreenSidecarOptions,
-): readonly string[] => [
-  ...(options.nodeExecutablePath === undefined
-    ? []
-    : [
-        path.join(
-          path.dirname(options.nodeExecutablePath),
-          siblingBinaryName(),
-        ),
-      ]),
-  ...developmentCandidates(path, options.developmentRoot),
-];
+): readonly CandidateSpec[] => {
+  const root = options.developmentRoot;
+  const development =
+    root === undefined
+      ? []
+      : ["release", "debug"].map((profile) => ({
+          candidate: path.join(
+            root,
+            "target",
+            profile,
+            `maia-screen${extension()}`,
+          ),
+          trustedRoot: root,
+        }));
+  return [...siblingSpec(path, options.nodeExecutablePath), ...development];
+};
 
-const firstVerifiedBinary = (
-  candidates: readonly string[],
+const firstVerified = (
+  specs: readonly CandidateSpec[],
   index = 0,
 ): Effect.Effect<
   string | undefined,
   NodeRuntimeError,
-  FileSystem.FileSystem
-> =>
-  index >= candidates.length
-    ? Effect.sync((): string | undefined => undefined)
-    : verifyBinary(candidates[index] ?? "").pipe(
-        Effect.flatMap((found) =>
-          found === undefined
-            ? firstVerifiedBinary(candidates, index + 1)
-            : Effect.succeed(found),
-        ),
-      );
+  FileSystem.FileSystem | Path.Path
+> => {
+  const spec = specs[index];
+  if (spec === undefined)
+    return Effect.sync((): string | undefined => undefined);
+  return verifyCandidate(spec).pipe(
+    Effect.flatMap((found) =>
+      found === undefined
+        ? firstVerified(specs, index + 1)
+        : Effect.succeed(found),
+    ),
+  );
+};
+
+const requireBinary = (found: string | undefined, message: string) =>
+  found === undefined
+    ? Effect.fail(unavailable(message))
+    : Effect.succeed(found);
 
 export const resolveScreenBinary = Effect.fn("TerminalScreen.resolveBinary")(
-  function* (
-    options: ScreenSidecarOptions,
-  ): Effect.fn.Return<
-    string,
-    NodeRuntimeError,
-    FileSystem.FileSystem | Path.Path
-  > {
+  function* (options: ScreenSidecarOptions) {
     const path = yield* Path.Path;
     if (options.resolveBinary !== undefined) {
       const injected = yield* options.resolveBinary();
       const verified =
-        injected === undefined ? undefined : yield* verifyBinary(injected);
-      return verified === undefined
-        ? yield* Effect.fail(
-            unavailable(
-              "Terminal screen rendering is unavailable: maia-screen binary is missing.",
-            ),
-          )
-        : verified;
+        injected === undefined
+          ? undefined
+          : yield* verifyCandidate({
+              candidate: injected,
+              trustedRoot: path.dirname(injected),
+            });
+      return yield* requireBinary(
+        verified,
+        "Terminal screen rendering is unavailable: maia-screen binary is missing.",
+      );
     }
-    const found = yield* firstVerifiedBinary(candidatePaths(path, options));
-    return found === undefined
-      ? yield* Effect.fail(
-          unavailable(
-            "Terminal screen rendering is unavailable: maia-screen binary is not installed.",
-          ),
-        )
-      : found;
+    const found = yield* firstVerified(candidateSpecs(path, options));
+    return yield* requireBinary(
+      found,
+      "Terminal screen rendering is unavailable: maia-screen binary is not installed.",
+    );
   },
 );
-
-const concatChunks = (
-  parts: readonly Uint8Array[],
-  total: number,
-): Uint8Array => {
-  const output = new Uint8Array(total);
-  parts.reduce((offset, part) => {
-    output.set(part, offset);
-    return offset + part.byteLength;
-  }, 0);
-  return output;
-};
 
 type LineOutcome =
   | { readonly kind: "eof" }
@@ -249,43 +288,38 @@ type LineOutcome =
 type LineBuffer = {
   failed: boolean;
   readonly parts: Uint8Array[];
-  totalBytes: number;
+  total: number;
 };
 
-const emitLine = (
+const pushPart = (
   buffer: LineBuffer,
-  segment: Uint8Array,
+  part: Uint8Array,
+  replies: Queue.Queue<LineOutcome>,
+): Effect.Effect<boolean> => {
+  if (buffer.total + part.byteLength > MAX_SCREEN_REPLY_BYTES) {
+    buffer.failed = true;
+    return Queue.offer(replies, { kind: "overflow" }).pipe(Effect.as(false));
+  }
+  buffer.parts.push(part);
+  buffer.total += part.byteLength;
+  return Effect.succeed(true);
+};
+
+const flushLine = (
+  buffer: LineBuffer,
   replies: Queue.Queue<LineOutcome>,
 ): Effect.Effect<void> => {
-  if (buffer.totalBytes + segment.byteLength > MAX_SCREEN_REPLY_BYTES) {
-    buffer.failed = true;
-    return Queue.offer(replies, { kind: "overflow" }).pipe(Effect.asVoid);
-  }
-  buffer.parts.push(segment);
-  const bytes = concatChunks(
-    buffer.parts,
-    buffer.totalBytes + segment.byteLength,
-  );
+  const bytes = new Uint8Array(buffer.total);
+  buffer.parts.reduce((offset, part) => {
+    bytes.set(part, offset);
+    return offset + part.byteLength;
+  }, 0);
   buffer.parts.length = 0;
-  buffer.totalBytes = 0;
+  buffer.total = 0;
   const text = decoder.decode(bytes);
   return text.length === 0
     ? Effect.void
     : Queue.offer(replies, { kind: "line", text }).pipe(Effect.asVoid);
-};
-
-const appendTail = (
-  buffer: LineBuffer,
-  tail: Uint8Array,
-  replies: Queue.Queue<LineOutcome>,
-): Effect.Effect<void> => {
-  if (buffer.totalBytes + tail.byteLength > MAX_SCREEN_REPLY_BYTES) {
-    buffer.failed = true;
-    return Queue.offer(replies, { kind: "overflow" }).pipe(Effect.asVoid);
-  }
-  buffer.parts.push(tail);
-  buffer.totalBytes += tail.byteLength;
-  return Effect.void;
 };
 
 const consumeChunk = (
@@ -297,80 +331,76 @@ const consumeChunk = (
     return Effect.void;
   const newline = slice.chunk.indexOf(10, slice.start);
   if (newline === -1) {
-    return appendTail(buffer, slice.chunk.subarray(slice.start), replies);
+    return pushPart(buffer, slice.chunk.subarray(slice.start), replies).pipe(
+      Effect.asVoid,
+    );
   }
-  return emitLine(
-    buffer,
-    slice.chunk.subarray(slice.start, newline),
-    replies,
-  ).pipe(
-    Effect.andThen(
-      Effect.suspend(() =>
-        consumeChunk(buffer, replies, {
-          chunk: slice.chunk,
-          start: newline + 1,
-        }),
-      ),
+  const part = slice.chunk.subarray(slice.start, newline);
+  const next = { chunk: slice.chunk, start: newline + 1 };
+  return pushPart(buffer, part, replies).pipe(
+    Effect.flatMap((ok) =>
+      ok
+        ? flushLine(buffer, replies).pipe(
+            Effect.andThen(
+              Effect.suspend(() => consumeChunk(buffer, replies, next)),
+            ),
+          )
+        : Effect.void,
     ),
   );
 };
 
-/** Reads newline-delimited frames bounded to `MAX_SCREEN_REPLY_BYTES` before buffering. */
-const pumpBoundedLines = (
-  stdout: Stream.Stream<Uint8Array, unknown>,
-  replies: Queue.Queue<LineOutcome>,
-) =>
-  Effect.suspend(() => {
-    const buffer: LineBuffer = { failed: false, parts: [], totalBytes: 0 };
-    return stdout.pipe(
-      Stream.runForEach((chunk) =>
-        consumeChunk(buffer, replies, { chunk, start: 0 }),
-      ),
-      Effect.catch(() => Effect.void),
-      Effect.ensuring(Queue.offer(replies, { kind: "eof" })),
-    );
-  });
-
-const sidecarSnapshotReplySchema = Schema.Struct({
-  altScreen: Schema.Boolean,
-  cols: Schema.Number,
-  cursor: Schema.Struct({
-    col: Schema.Number,
-    row: Schema.Number,
-    visible: Schema.Boolean,
-  }),
-  ok: Schema.Literal(true),
-  rows: Schema.Array(Schema.String),
-  rowsCount: Schema.Number,
-  title: Schema.String,
-});
-
-const sidecarErrorReplySchema = Schema.Struct({
-  code: Schema.optional(Schema.String),
-  error: Schema.optional(Schema.String),
-  ok: Schema.Literal(false),
-});
-
 const sidecarReplySchema = Schema.Union([
-  sidecarSnapshotReplySchema,
+  Schema.Struct({
+    altScreen: Schema.Boolean,
+    cols: Schema.Number,
+    cursor: Schema.Struct({
+      col: Schema.Number,
+      row: Schema.Number,
+      visible: Schema.Boolean,
+    }),
+    ok: Schema.Literal(true),
+    rows: Schema.Array(Schema.String),
+    rowsCount: Schema.Number,
+    title: Schema.String,
+  }),
   Schema.Struct({ ok: Schema.Literal(true) }),
-  sidecarErrorReplySchema,
+  Schema.Struct({
+    code: Schema.optional(Schema.String),
+    error: Schema.optional(Schema.String),
+    ok: Schema.Literal(false),
+  }),
 ]);
 
 const decodeSidecarReply = Schema.decodeUnknownEffect(
   Schema.fromJsonString(sidecarReplySchema),
 );
 
-const rejectSidecarError = (reply: {
-  readonly code?: string;
-  readonly error?: string;
-}): Effect.Effect<never, NodeRuntimeError> => {
-  const code = reply.code ?? "unknown";
-  const message =
-    reply.error ?? "The maia-screen sidecar rejected the request.";
-  return code === "invalid_size" || code === "response_too_large"
-    ? Effect.fail(makeNodeRuntimeError("frame_invalid", message, false))
-    : Effect.fail(transport(message, code !== "invalid_request"));
+const mapReply = (
+  reply: typeof sidecarReplySchema.Type,
+  expectSnapshot: boolean,
+): Effect.Effect<ScreenSidecarSnapshot | undefined, NodeRuntimeError> => {
+  if (!reply.ok) {
+    const code = reply.code ?? "unknown";
+    const message =
+      reply.error ?? "The maia-screen sidecar rejected the request.";
+    return code === "invalid_size" || code === "response_too_large"
+      ? Effect.fail(makeNodeRuntimeError("frame_invalid", message, false))
+      : Effect.fail(transport(message, code !== "invalid_request"));
+  }
+  if (!expectSnapshot) {
+    return Effect.sync((): ScreenSidecarSnapshot | undefined => undefined);
+  }
+  return "rows" in reply
+    ? Effect.succeed({
+        altScreen: reply.altScreen,
+        cols: reply.cols,
+        cursor: reply.cursor,
+        rows: reply.rows,
+        rowsCount: reply.rowsCount,
+        title: reply.title,
+      })
+    : Effect.fail(transport("The maia-screen snapshot reply was malformed."));
 };
 
 const parseReply = (
@@ -381,50 +411,10 @@ const parseReply = (
     Effect.mapError(() =>
       transport("The maia-screen sidecar returned malformed JSON."),
     ),
-    Effect.flatMap((reply) => {
-      if (!reply.ok) return rejectSidecarError(reply);
-      if (!expectSnapshot) {
-        return Effect.sync((): ScreenSidecarSnapshot | undefined => undefined);
-      }
-      if (!("rows" in reply)) {
-        return Effect.fail(
-          transport("The maia-screen snapshot reply was malformed."),
-        );
-      }
-      return Effect.succeed({
-        altScreen: reply.altScreen,
-        cols: reply.cols,
-        cursor: reply.cursor,
-        rows: reply.rows,
-        rowsCount: reply.rowsCount,
-        title: reply.title,
-      });
-    }),
+    Effect.flatMap((reply) => mapReply(reply, expectSnapshot)),
   );
 
-const decodeLineOutcome = (
-  outcome: LineOutcome,
-): Effect.Effect<string, NodeRuntimeError> => {
-  if (outcome.kind === "overflow") {
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "frame_invalid",
-        "Screen reply exceeded 768 KiB.",
-        false,
-      ),
-    );
-  }
-  if (outcome.kind === "eof") {
-    return Effect.fail(
-      transport("The maia-screen sidecar exited unexpectedly."),
-    );
-  }
-  return Effect.succeed(outcome.text);
-};
-
-const takeBoundedReply = (
-  replies: Queue.Queue<LineOutcome>,
-): Effect.Effect<string, NodeRuntimeError> =>
+const takeReply = (replies: Queue.Queue<LineOutcome>) =>
   Queue.take(replies).pipe(
     Effect.timeoutOrElse({
       duration: SCREEN_RPC_TIMEOUT_MS,
@@ -437,7 +427,20 @@ const takeBoundedReply = (
           ),
         ),
     }),
-    Effect.flatMap(decodeLineOutcome),
+    Effect.flatMap((outcome) => {
+      if (outcome.kind === "overflow") {
+        return Effect.fail(
+          makeNodeRuntimeError(
+            "frame_invalid",
+            "Screen reply exceeded 768 KiB.",
+            false,
+          ),
+        );
+      }
+      return outcome.kind === "eof"
+        ? Effect.fail(transport("The maia-screen sidecar exited unexpectedly."))
+        : Effect.succeed(outcome.text);
+    }),
   );
 
 const sendSidecarRequest = (
@@ -457,12 +460,27 @@ const sendSidecarRequest = (
   }
   return Queue.offer(stdin, payload).pipe(
     Effect.mapError(() => transport("The maia-screen stdin stream is closed.")),
-    Effect.andThen(takeBoundedReply(replies)),
+    Effect.andThen(takeReply(replies)),
     Effect.flatMap((text) => parseReply(text, request.op === "snapshot")),
   );
 };
 
-const spawnChildInScope = (
+const pumpStdout = (
+  stdout: Stream.Stream<Uint8Array, unknown>,
+  replies: Queue.Queue<LineOutcome>,
+) =>
+  Effect.suspend(() => {
+    const buffer: LineBuffer = { failed: false, parts: [], total: 0 };
+    return stdout.pipe(
+      Stream.runForEach((chunk) =>
+        consumeChunk(buffer, replies, { chunk, start: 0 }),
+      ),
+      Effect.catch(() => Effect.void),
+      Effect.ensuring(Queue.offer(replies, { kind: "eof" })),
+    );
+  });
+
+const spawnInScope = (
   spawner: ChildProcessSpawner["Service"],
   binary: string,
   input: {
@@ -485,36 +503,37 @@ const spawnChildInScope = (
       Effect.mapError(() =>
         transport("Could not spawn the maia-screen sidecar process."),
       ),
-      Effect.onError(() => Scope.close(input.childScope, Exit.void)),
+      Effect.onExit((exit) =>
+        Exit.isFailure(exit)
+          ? Scope.close(input.childScope, Exit.void)
+          : Effect.void,
+      ),
     );
 
 export const spawnScreenSidecar = Effect.fn("TerminalScreen.spawnSidecar")(
-  function* (
-    options: ScreenSidecarOptions,
-  ): Effect.fn.Return<
-    ScreenSidecarHandle,
-    NodeRuntimeError,
-    ChildProcessSpawner | FileSystem.FileSystem | Path.Path
-  > {
-    const binary = yield* resolveScreenBinary(options);
+  function* (options: ScreenSidecarOptions) {
     const spawner = yield* ChildProcessSpawner;
-    const childScope = yield* Scope.make("sequential");
-    const stdin = yield* Queue.unbounded<Uint8Array, Cause.Done>();
-    const replies = yield* Queue.unbounded<LineOutcome>();
-    const handle = yield* spawnChildInScope(spawner, binary, {
-      childScope,
-      stdin,
-    });
-    yield* pumpBoundedLines(handle.stdout, replies).pipe(
-      Effect.forkIn(childScope),
+    return yield* Effect.uninterruptibleMask((restore) =>
+      Effect.gen(function* () {
+        const binary = yield* restore(resolveScreenBinary(options));
+        const childScope = yield* Scope.make("sequential");
+        const stdin = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        const replies = yield* Queue.unbounded<LineOutcome>();
+        const handle = yield* restore(
+          spawnInScope(spawner, binary, { childScope, stdin }),
+        );
+        yield* pumpStdout(handle.stdout, replies).pipe(
+          Effect.forkIn(childScope),
+        );
+        return {
+          close: Queue.end(stdin).pipe(
+            Effect.ignore,
+            Effect.andThen(Scope.close(childScope, Exit.void)),
+          ),
+          send: (request: ScreenSidecarRequest) =>
+            sendSidecarRequest(stdin, replies, request),
+        };
+      }),
     );
-    const close = Queue.end(stdin).pipe(
-      Effect.ignore,
-      Effect.andThen(Scope.close(childScope, Exit.void)),
-    );
-    return {
-      close,
-      send: (request) => sendSidecarRequest(stdin, replies, request),
-    };
   },
 );

@@ -1,11 +1,18 @@
-import { chmod, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import * as NodeChildProcessSpawner from "@effect/platform-node-shared/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import * as NodePath from "@effect/platform-node-shared/NodePath";
-import { Effect, Layer } from "effect";
+import { ByteSize, Effect, FileSystem, Layer, Option } from "effect";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
@@ -26,6 +33,7 @@ const temporaryRoots: string[] = [];
 
 const makeTemporaryDirectory = async () => {
   const directory = await mkdtemp(join(tmpdir(), "maia-screen-sidecar-"));
+  await chmod(directory, 0o700);
   temporaryRoots.push(directory);
   return directory;
 };
@@ -54,19 +62,21 @@ describe("maia-screen binary resolution and safety", () => {
     }
   });
 
-  it("rejects symlinks, group-writable, world-writable, and non-executable files", async () => {
+  it("rejects symlinks, writable binaries, non-executable files, and unsafe ancestor directories", async () => {
     const root = await makeTemporaryDirectory();
     const realBin = join(root, "real-bin");
-    await writeFile(realBin, "#!/bin/sh\n", { mode: 0o755 });
+    await writeFile(realBin, "#!/bin/sh\n");
+    await chmod(realBin, 0o755);
     const linkBin = join(root, "link-bin");
     await symlink(realBin, linkBin);
 
-    const checkRejected = async (candidate: string, pattern: RegExp) => {
+    const checkRejected = async (
+      options: Parameters<typeof resolveScreenBinary>[0],
+      pattern: RegExp,
+    ) => {
       const result = await Effect.runPromise(
         Effect.result(
-          resolveScreenBinary({
-            resolveBinary: () => Effect.succeed(candidate),
-          }).pipe(Effect.provide(platformLayer)),
+          resolveScreenBinary(options).pipe(Effect.provide(platformLayer)),
         ),
       );
       expect(result._tag).toBe("Failure");
@@ -77,31 +87,106 @@ describe("maia-screen binary resolution and safety", () => {
       }
     };
 
-    await checkRejected(linkBin, /symlink/iu);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(linkBin) },
+      /symlink/iu,
+    );
 
     const groupWritable = join(root, "group-writable");
     await writeFile(groupWritable, "#!/bin/sh\n");
     await chmod(groupWritable, 0o775);
-    await checkRejected(groupWritable, /writable/iu);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(groupWritable) },
+      /writable/iu,
+    );
 
     const worldWritable = join(root, "world-writable");
     await writeFile(worldWritable, "#!/bin/sh\n");
     await chmod(worldWritable, 0o757);
-    await checkRejected(worldWritable, /writable/iu);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(worldWritable) },
+      /writable/iu,
+    );
 
     const nonExec = join(root, "non-exec");
     await writeFile(nonExec, "#!/bin/sh\n");
     await chmod(nonExec, 0o644);
-    await checkRejected(nonExec, /executable/iu);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(nonExec) },
+      /executable/iu,
+    );
 
-    // Owner-writable 0755 regular file passes verification.
-    await chmod(realBin, 0o755);
+    // Group-writable parent directory fails closed.
+    const writableDirectory = join(root, "writable-dir");
+    await mkdir(writableDirectory);
+    await chmod(writableDirectory, 0o775);
+    const insideWritable = join(writableDirectory, "maia-screen");
+    await writeFile(insideWritable, "#!/bin/sh\n");
+    await chmod(insideWritable, 0o755);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(insideWritable) },
+      /parent directory.*writable/iu,
+    );
+
+    // Symlinked ancestor directory under developmentRoot fails closed.
+    const targetReal = join(root, "real-target");
+    await mkdir(join(targetReal, "release"), { recursive: true });
+    await chmod(targetReal, 0o755);
+    await chmod(join(targetReal, "release"), 0o755);
+    const targetBin = join(targetReal, "release", "maia-screen");
+    await writeFile(targetBin, "#!/bin/sh\n");
+    await chmod(targetBin, 0o755);
+    await symlink(targetReal, join(root, "target"));
+    await checkRejected({ developmentRoot: root }, /symlink/iu);
+
+    // Safe 0755 regular binary in 0700 owner directory passes verification.
     const resolved = await Effect.runPromise(
       resolveScreenBinary({
         resolveBinary: () => Effect.succeed(realBin),
       }).pipe(Effect.provide(platformLayer)),
     );
     expect(resolved).toBe(realBin);
+  });
+
+  it("fails closed when file owner UID is unavailable on POSIX", async () => {
+    const fakeFileSystem = FileSystem.makeNoop({
+      lstat: (candidate) =>
+        Effect.succeed({
+          atime: Option.none(),
+          birthtime: Option.none(),
+          blksize: Option.none(),
+          blocks: Option.none(),
+          dev: 0n,
+          gid: Option.none(),
+          ino: Option.none(),
+          mode: 0o755,
+          mtime: Option.none(),
+          nlink: Option.none(),
+          rdev: Option.none(),
+          size: ByteSize.bytes(1),
+          type: candidate.endsWith("maia-screen") ? "File" : "Directory",
+          uid: Option.none(),
+        }),
+    });
+    const result = await Effect.runPromise(
+      Effect.result(
+        resolveScreenBinary({
+          resolveBinary: () => Effect.succeed("/safe/maia-screen"),
+        }).pipe(
+          Effect.provide(
+            Layer.merge(
+              Layer.succeed(FileSystem.FileSystem, fakeFileSystem),
+              NodePath.layer,
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(result._tag).toBe("Failure");
+    if (result._tag === "Failure") {
+      expect(result.failure.code).toBe("transport_failed");
+      expect(result.failure.message).toMatch(/owner/iu);
+    }
   });
 
   it("derives developmentRoot for non-release source node paths", () => {

@@ -6,7 +6,6 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as P from "@maiaos/protocol";
 import {
   Clock,
-  Context,
   Effect,
   FileSystem,
   Layer,
@@ -30,7 +29,6 @@ import {
 } from "./sidecar.js";
 
 export const SCREEN_IDLE_EVICT_MS = 300_000;
-export const SCREEN_IDLE_SWEEP_MS = 60_000;
 
 export type ScreenViewport = {
   readonly columns: number;
@@ -50,6 +48,7 @@ export type ScreenReplayData = {
     readonly cursor: bigint;
   }[];
   readonly head: bigint;
+  readonly headViewport?: ScreenViewport;
   readonly initialViewport?: ScreenViewport;
   readonly latestResizeSeq: number;
   readonly resizes: readonly ScreenResizeEvent[];
@@ -71,11 +70,6 @@ export type TerminalScreenService = {
     output: ScreenReplaySource,
   ) => Effect.Effect<P.TerminalScreenResult, NodeRuntimeError>;
 };
-
-export class TerminalScreen extends Context.Service<
-  TerminalScreen,
-  TerminalScreenService
->()("@maiaos/node/terminal/TerminalScreen") {}
 
 type SyncedScreen = {
   cols: number;
@@ -115,7 +109,7 @@ const validateViewport = (
         ),
       );
 
-const isTransientSidecarError = (error: NodeRuntimeError): boolean =>
+const isTransientError = (error: NodeRuntimeError): boolean =>
   (error.code === "transport_failed" && error.retryable) ||
   error.code === "deadline_exceeded";
 
@@ -124,23 +118,22 @@ type ReplayAction =
   | { readonly kind: "resize"; readonly viewport: ScreenViewport };
 
 const interleaveActions = (
-  chunks: readonly { readonly bytes: Uint8Array; readonly cursor: bigint }[],
+  chunks: ScreenReplayData["chunks"],
   resizes: readonly ScreenResizeEvent[],
 ): readonly ReplayAction[] => {
   const actions: ReplayAction[] = [];
   let resizeIndex = 0;
-  const pushResizesThrough = (cursor: bigint): void => {
+  const pushThrough = (cursor: bigint): void => {
     const next = resizes[resizeIndex];
     if (next === undefined || next.afterCursor > cursor) return;
     actions.push({ kind: "resize", viewport: next.viewport });
     resizeIndex += 1;
-    pushResizesThrough(cursor);
+    pushThrough(cursor);
   };
-  const firstChunk = chunks[0];
-  if (firstChunk !== undefined) pushResizesThrough(firstChunk.cursor - 1n);
+  if (chunks[0] !== undefined) pushThrough(chunks[0].cursor - 1n);
   chunks.forEach((chunk) => {
     actions.push({ bytes: chunk.bytes, kind: "feed" });
-    pushResizesThrough(chunk.cursor);
+    pushThrough(chunk.cursor);
   });
   resizes.slice(resizeIndex).forEach((event) => {
     actions.push({ kind: "resize", viewport: event.viewport });
@@ -148,7 +141,7 @@ const interleaveActions = (
   return actions;
 };
 
-const applyResizeIfChanged = (
+const resizeIfChanged = (
   sidecar: ScreenSidecarHandle,
   terminalId: string,
   state: { readonly current: ScreenViewport; readonly next: ScreenViewport },
@@ -172,20 +165,17 @@ const applyInterleaved = (
   sidecar: ScreenSidecarHandle,
   terminalId: string,
   input: {
-    readonly chunks: readonly {
-      readonly bytes: Uint8Array;
-      readonly cursor: bigint;
-    }[];
+    readonly chunks: ScreenReplayData["chunks"];
     readonly current: ScreenViewport;
     readonly resizes: readonly ScreenResizeEvent[];
   },
-): Effect.Effect<ScreenViewport, NodeRuntimeError> =>
+) =>
   Effect.reduce(
     interleaveActions(input.chunks, input.resizes),
     () => input.current,
     (viewport, action) =>
       action.kind === "resize"
-        ? applyResizeIfChanged(sidecar, terminalId, {
+        ? resizeIfChanged(sidecar, terminalId, {
             current: viewport,
             next: action.viewport,
           })
@@ -208,17 +198,13 @@ const teardownRuntime = (runtime: ServiceRuntime): Effect.Effect<void> =>
     }),
   );
 
-const evictExpiredIds = (
-  runtime: ServiceRuntime,
-  ids: readonly string[],
-): Effect.Effect<boolean> =>
+const evictExpired = (runtime: ServiceRuntime, ids: readonly string[]) =>
   Effect.reduce(
     ids,
     () => true,
     (ok, id) => {
-      if (!ok) return Effect.succeed(false);
+      if (!ok || runtime.active === undefined) return Effect.succeed(false);
       runtime.synced.delete(id);
-      if (runtime.active === undefined) return Effect.succeed(false);
       return Effect.result(runtime.active.send({ id, op: "evict" })).pipe(
         Effect.flatMap((result) =>
           result._tag === "Failure"
@@ -229,29 +215,36 @@ const evictExpiredIds = (
     },
   );
 
-const sweepIdleOnce = (runtime: ServiceRuntime): Effect.Effect<boolean> =>
+const sweepIdleOnce = (
+  runtime: ServiceRuntime,
+): Effect.Effect<number | undefined> =>
   runtime.mutex.withPermit(
     Effect.gen(function* () {
-      if (runtime.active === undefined) return false;
+      if (runtime.active === undefined) return;
       const now = yield* Clock.currentTimeMillis;
       const expired = [...runtime.synced.entries()]
         .filter(([, entry]) => now - entry.lastAccessMs >= SCREEN_IDLE_EVICT_MS)
         .map(([id]) => id);
-      const ok = yield* evictExpiredIds(runtime, expired);
-      if (!ok) return false;
+      if (!(yield* evictExpired(runtime, expired))) return;
       if (runtime.synced.size === 0) {
         yield* teardownRuntime(runtime);
-        return false;
+        return;
       }
-      return true;
+      const earliest = Math.min(
+        ...[...runtime.synced.values()].map((entry) => entry.lastAccessMs),
+      );
+      return Math.max(1, earliest + SCREEN_IDLE_EVICT_MS - now);
     }),
   );
 
-const sweepLoop = (runtime: ServiceRuntime): Effect.Effect<void> =>
-  Effect.sleep(SCREEN_IDLE_SWEEP_MS).pipe(
+const sweepLoop = (
+  runtime: ServiceRuntime,
+  delayMs: number,
+): Effect.Effect<void> =>
+  Effect.sleep(delayMs).pipe(
     Effect.andThen(sweepIdleOnce(runtime)),
-    Effect.flatMap((keepGoing) =>
-      keepGoing ? sweepLoop(runtime) : Effect.void,
+    Effect.flatMap((next) =>
+      next === undefined ? Effect.void : sweepLoop(runtime, next),
     ),
   );
 
@@ -259,7 +252,7 @@ const startSweeper = (runtime: ServiceRuntime): Effect.Effect<void> =>
   Effect.suspend(() => {
     if (runtime.sweeperRunning) return Effect.void;
     runtime.sweeperRunning = true;
-    return sweepLoop(runtime).pipe(
+    return sweepLoop(runtime, SCREEN_IDLE_EVICT_MS).pipe(
       Effect.ensuring(
         Effect.sync(() => {
           runtime.sweeperRunning = false;
@@ -273,137 +266,109 @@ const startSweeper = (runtime: ServiceRuntime): Effect.Effect<void> =>
 const ensureSidecar = (
   runtime: ServiceRuntime,
 ): Effect.Effect<ScreenSidecarHandle, NodeRuntimeError> =>
-  runtime.active === undefined
-    ? spawnScreenSidecar(runtime.options).pipe(
-        Effect.provideService(ChildProcessSpawner, runtime.spawner),
-        Effect.provideService(FileSystem.FileSystem, runtime.fileSystem),
-        Effect.provideService(Path.Path, runtime.path),
-        Effect.tap((handle) =>
-          Effect.sync(() => {
-            runtime.active = handle;
-          }).pipe(Effect.andThen(startSweeper(runtime))),
+  Effect.uninterruptibleMask((restore) =>
+    Effect.gen(function* () {
+      if (runtime.active !== undefined) return runtime.active;
+      const handle = yield* restore(
+        spawnScreenSidecar(runtime.options).pipe(
+          Effect.provideService(ChildProcessSpawner, runtime.spawner),
+          Effect.provideService(FileSystem.FileSystem, runtime.fileSystem),
+          Effect.provideService(Path.Path, runtime.path),
         ),
-      )
-    : Effect.succeed(runtime.active);
+      );
+      runtime.active = handle;
+      yield* startSweeper(runtime);
+      return handle;
+    }),
+  );
 
-const openIfResync = (
-  sidecar: ScreenSidecarHandle,
-  input: {
-    readonly fullResync: boolean;
-    readonly terminalId: string;
-    readonly viewport: ScreenViewport;
-  },
-) =>
-  input.fullResync
-    ? sidecar.send({
-        cols: input.viewport.columns,
-        id: input.terminalId,
-        op: "open",
-        rows: input.viewport.rows,
-      })
-    : Effect.void;
-
-type ReplaySidecarInput = {
+type ReplayInput = {
   readonly cached?: SyncedScreen;
   readonly replay: ScreenReplayData;
 };
-
-const initialReplayViewport = (
-  terminal: P.LiveTerminalSession,
-  input: ReplaySidecarInput,
-  fullResync: boolean,
-) =>
-  fullResync
-    ? validateViewport(input.replay.initialViewport ?? terminal.viewport)
-    : Effect.succeed({
-        columns: input.cached?.cols ?? terminal.viewport.columns,
-        rows: input.cached?.rows ?? terminal.viewport.rows,
-      });
 
 const replayIntoSidecar = Effect.fn("TerminalScreen.replayIntoSidecar")(
   function* (
     sidecar: ScreenSidecarHandle,
     terminal: P.LiveTerminalSession,
-    input: ReplaySidecarInput,
+    input: ReplayInput,
   ) {
     const { cached, replay } = input;
     const fullResync = cached === undefined || replay.resyncRequired;
-    const base = yield* initialReplayViewport(terminal, input, fullResync);
-    yield* openIfResync(sidecar, {
-      fullResync,
-      terminalId: terminal.id,
-      viewport: base,
-    });
+    const targetViewport = replay.headViewport ?? terminal.viewport;
+    const base = fullResync
+      ? yield* validateViewport(replay.initialViewport ?? targetViewport)
+      : { columns: cached.cols, rows: cached.rows };
+    if (fullResync) {
+      yield* sidecar.send({
+        cols: base.columns,
+        id: terminal.id,
+        op: "open",
+        rows: base.rows,
+      });
+    }
     const after = yield* applyInterleaved(sidecar, terminal.id, {
       chunks: replay.chunks,
       current: base,
       resizes: replay.resizes,
     });
-    yield* applyResizeIfChanged(sidecar, terminal.id, {
+    yield* resizeIfChanged(sidecar, terminal.id, {
       current: after,
-      next: terminal.viewport,
+      next: targetViewport,
     });
     return fullResync ? replay.truncated : cached.truncated || replay.truncated;
   },
 );
 
-const decodeProtocolSnapshot = (
-  snapshot: ScreenSidecarSnapshot,
+const decodeSnapshot = (
+  snapshot: ScreenSidecarSnapshot | undefined,
   meta: {
     readonly cursorSeq: string;
     readonly terminalId: string;
     readonly truncated: boolean;
   },
 ) =>
-  Effect.try({
-    catch: (error) =>
-      asNodeRuntimeError(
-        error,
-        "frame_invalid",
-        "The terminal screen snapshot failed protocol validation.",
-      ),
-    try: () =>
-      P.terminalScreenResultSchema.parse({
-        ...snapshot,
-        ...meta,
-        method: "terminal.screen",
-      }),
-  });
-
-const requestSnapshot = Effect.fn("TerminalScreen.requestSnapshot")(function* (
-  sidecar: ScreenSidecarHandle,
-  terminalId: string,
-) {
-  const snapshot = yield* sidecar.send({ id: terminalId, op: "snapshot" });
-  return snapshot === undefined
-    ? yield* Effect.fail(
+  snapshot === undefined
+    ? Effect.fail(
         makeNodeRuntimeError(
           "transport_failed",
           "The maia-screen sidecar returned an empty snapshot.",
           true,
         ),
       )
-    : snapshot;
-});
+    : Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "frame_invalid",
+            "The terminal screen snapshot failed protocol validation.",
+          ),
+        try: () =>
+          P.terminalScreenResultSchema.parse({
+            ...snapshot,
+            ...meta,
+            method: "terminal.screen",
+          }),
+      });
 
-const recordSyncedSnapshot = (
+const recordSynced = (
   runtime: ServiceRuntime,
   terminal: P.LiveTerminalSession,
-  input: {
-    readonly now: number;
+  entry: {
+    readonly lastAccessMs: number;
+    readonly parsed: P.TerminalScreenResult;
     readonly replay: ScreenReplayData;
-    readonly snapshot: ScreenSidecarSnapshot;
     readonly truncated: boolean;
   },
-): void => {
+) => {
   runtime.synced.set(terminal.id, {
-    cols: input.snapshot.cols,
-    cursor: input.replay.head,
+    cols: entry.parsed.cols,
+    cursor: entry.replay.head,
     generation: terminal.generation,
-    lastAccessMs: input.now,
-    resizeSeq: input.replay.latestResizeSeq,
-    rows: input.snapshot.rowsCount,
-    truncated: input.truncated,
+    lastAccessMs: entry.lastAccessMs,
+    resizeSeq: entry.replay.latestResizeSeq,
+    rows: entry.parsed.rowsCount,
+    truncated: entry.truncated,
   });
 };
 
@@ -413,7 +378,7 @@ const syncAndSnapshot = Effect.fn("TerminalScreen.syncAndSnapshot")(function* (
   output: ScreenReplaySource,
 ) {
   const sidecar = yield* ensureSidecar(runtime);
-  const now = yield* Clock.currentTimeMillis;
+  const lastAccessMs = yield* Clock.currentTimeMillis;
   const existing = runtime.synced.get(terminal.id);
   const cached =
     existing?.generation === terminal.generation ? existing : undefined;
@@ -427,16 +392,17 @@ const syncAndSnapshot = Effect.fn("TerminalScreen.syncAndSnapshot")(function* (
     ...(cached === undefined ? {} : { cached }),
     replay,
   });
-  const snapshot = yield* requestSnapshot(sidecar, terminal.id);
-  recordSyncedSnapshot(runtime, terminal, { now, replay, snapshot, truncated });
-  return yield* decodeProtocolSnapshot(snapshot, {
+  const snapshot = yield* sidecar.send({ id: terminal.id, op: "snapshot" });
+  const parsed = yield* decodeSnapshot(snapshot, {
     cursorSeq: replay.head.toString(),
     terminalId: terminal.id,
     truncated,
   });
+  recordSynced(runtime, terminal, { lastAccessMs, parsed, replay, truncated });
+  return parsed;
 });
 
-const runSnapshotTransaction = (
+const runTransaction = (
   runtime: ServiceRuntime,
   terminal: P.LiveTerminalSession,
   output: ScreenReplaySource,
@@ -445,7 +411,7 @@ const runSnapshotTransaction = (
     syncAndSnapshot(runtime, terminal, output).pipe(
       Effect.onInterrupt(() => teardownRuntime(runtime)),
       Effect.catch((error) =>
-        isTransientSidecarError(error)
+        isTransientError(error)
           ? teardownRuntime(runtime).pipe(
               Effect.andThen(
                 syncAndSnapshot(runtime, terminal, output).pipe(
@@ -470,7 +436,7 @@ const evictTerminal = (runtime: ServiceRuntime, terminalId: string) =>
       if (result._tag === "Failure" || runtime.synced.size === 0) {
         yield* teardownRuntime(runtime);
       }
-    }),
+    }).pipe(Effect.onInterrupt(() => teardownRuntime(runtime))),
   );
 
 const snapshotTerminal = (
@@ -480,7 +446,7 @@ const snapshotTerminal = (
 ) =>
   "generation" in terminal
     ? validateViewport(terminal.viewport).pipe(
-        Effect.andThen(runSnapshotTransaction(runtime, terminal, output)),
+        Effect.andThen(runTransaction(runtime, terminal, output)),
       )
     : Effect.fail(
         makeNodeRuntimeError(
@@ -529,10 +495,3 @@ export const makeNodeTerminalScreenService = (
   options: ScreenSidecarOptions = {},
 ): Effect.Effect<TerminalScreenService, never, Scope.Scope> =>
   makeTerminalScreenService(options).pipe(Effect.provide(platformLayer));
-
-export const makeTerminalScreenLayer = (
-  options: ScreenSidecarOptions = {},
-): Layer.Layer<TerminalScreen> =>
-  Layer.effect(TerminalScreen, makeTerminalScreenService(options)).pipe(
-    Layer.provide(platformLayer),
-  );

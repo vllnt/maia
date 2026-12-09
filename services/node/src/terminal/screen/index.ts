@@ -1,14 +1,11 @@
 export {
   makeNodeTerminalScreenService,
-  makeTerminalScreenLayer,
   makeTerminalScreenService,
   SCREEN_IDLE_EVICT_MS,
-  SCREEN_IDLE_SWEEP_MS,
   type ScreenReplayData,
   type ScreenReplaySource,
   type ScreenResizeEvent,
   type ScreenViewport,
-  TerminalScreen,
   type TerminalScreenService,
 } from "./service.js";
 export {

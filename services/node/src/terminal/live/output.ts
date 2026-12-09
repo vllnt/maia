@@ -70,6 +70,7 @@ export type LiveTerminalScreenReplay = {
     readonly cursor: bigint;
   }[];
   readonly head: bigint;
+  readonly headViewport?: LiveTerminalViewport;
   readonly initialViewport?: LiveTerminalViewport;
   readonly latestResizeSeq: number;
   readonly resizes: readonly LiveTerminalResizeEvent[];
@@ -90,7 +91,9 @@ type TerminalOutput = {
   head: bigint;
   initialViewport?: LiveTerminalViewport;
   lastOutputAtMs?: number;
+  latestViewport?: LiveTerminalViewport;
   lostThrough: bigint;
+  resizeHistoryLost: boolean;
   resizes: LiveTerminalResizeEvent[];
   resizeSeq: number;
   start: number;
@@ -290,6 +293,35 @@ const pruneResizesBefore = (output: TerminalOutput, cursor: bigint): void => {
   output.resizes.splice(0, dropCount);
 };
 
+const evictOverflowResizes = (
+  state: OutputState,
+  output: TerminalOutput,
+  generation: number,
+): void => {
+  if (output.resizes.length <= MAX_RETAINED_RESIZES) return;
+  const dropped = output.resizes.splice(
+    0,
+    output.resizes.length - MAX_RETAINED_RESIZES,
+  );
+  const last = dropped.at(-1);
+  if (last === undefined) return;
+  output.initialViewport = last.viewport;
+  const floor = generationFloor(state.policy, generation);
+  if (last.afterCursor <= floor) return;
+  // Advance the joint replay boundary past pre-resize chunks so replay cannot
+  // feed bytes written before the dropped resize at the newer dimensions.
+  const keep = lowerBound(
+    output.start,
+    output.chunks.length,
+    (index) => (output.chunks[index]?.cursor ?? 0n) > last.afterCursor,
+  );
+  evictBefore(state, output, keep);
+  if (output.lostThrough < last.afterCursor) {
+    output.lostThrough = last.afterCursor;
+  }
+  output.resizeHistoryLost = true;
+};
+
 /**
  * A terminal first seen lost every cursor up to `startCursor`: those of earlier
  * generations and of earlier Node processes.
@@ -308,6 +340,7 @@ const terminalOutput = (
     generation: 1,
     head: startCursor,
     lostThrough: startCursor,
+    resizeHistoryLost: false,
     resizes: [],
     resizeSeq: 0,
     start: 0,
@@ -389,8 +422,10 @@ const openOutput =
           );
           if (output.generation !== generation) {
             output.generation = generation;
+            output.resizeHistoryLost = false;
             output.resizes = [];
             delete output.initialViewport;
+            delete output.latestViewport;
           }
           return enterGeneration(state, output, { count: 0, generation });
         });
@@ -405,9 +440,8 @@ const recordInitialViewportOutput =
         generationFloor(state.policy, generation),
       );
       output.generation = generation;
-      if (output.initialViewport === undefined) {
-        output.initialViewport = viewport;
-      }
+      output.initialViewport ??= viewport;
+      output.latestViewport ??= viewport;
     });
 
 const recordResizeOutput =
@@ -421,8 +455,11 @@ const recordResizeOutput =
       );
       if (output.generation !== generation) {
         output.generation = generation;
+        output.resizeHistoryLost = false;
         output.resizes = [];
+        delete output.initialViewport;
       }
+      output.latestViewport = viewport;
       output.resizeSeq += 1;
       output.resizes.push({
         afterCursor: output.head,
@@ -430,12 +467,7 @@ const recordResizeOutput =
         seq: output.resizeSeq,
         viewport,
       });
-      if (output.resizes.length > MAX_RETAINED_RESIZES) {
-        const overflow = output.resizes.length - MAX_RETAINED_RESIZES;
-        const dropped = output.resizes.splice(0, overflow);
-        const last = dropped.at(-1);
-        if (last !== undefined) output.initialViewport = last.viewport;
-      }
+      evictOverflowResizes(state, output, generation);
     });
 
 const appendOutput = (state: OutputState) =>
@@ -621,12 +653,13 @@ const replayWithoutOutput = (
   after: undefined | { readonly cursor: bigint; readonly resizeSeq: number },
 ): LiveTerminalScreenReplay => {
   const view = viewWithoutOutput(state.policy, terminal);
-  const initialViewport =
-    "viewport" in terminal ? terminal.viewport : undefined;
+  const viewport = "viewport" in terminal ? terminal.viewport : undefined;
   return {
     chunks: [],
     head: view.head,
-    ...(initialViewport === undefined ? {} : { initialViewport }),
+    ...(viewport === undefined
+      ? {}
+      : { headViewport: viewport, initialViewport: viewport }),
     latestResizeSeq: 0,
     resizes: [],
     resyncRequired: after !== undefined,
@@ -658,6 +691,31 @@ const replayEntries = (
   return { chunks, resizes };
 };
 
+const needsResync = (
+  output: TerminalOutput,
+  after?: { readonly cursor: bigint; readonly resizeSeq: number },
+): boolean => {
+  const oldestResize = output.resizes[0];
+  return (
+    after === undefined ||
+    after.cursor < output.lostThrough ||
+    (oldestResize !== undefined && after.resizeSeq + 1 < oldestResize.seq)
+  );
+};
+
+const replayViewports = (
+  output: TerminalOutput,
+  terminal: Protocol.Terminal,
+) => {
+  const fallback = "viewport" in terminal ? terminal.viewport : undefined;
+  const initialViewport = output.initialViewport ?? fallback;
+  const headViewport = output.latestViewport ?? initialViewport;
+  return {
+    ...(headViewport === undefined ? {} : { headViewport }),
+    ...(initialViewport === undefined ? {} : { initialViewport }),
+  };
+};
+
 const replayWithOutput = (
   state: OutputState,
   output: TerminalOutput,
@@ -668,24 +726,22 @@ const replayWithOutput = (
 ): LiveTerminalScreenReplay => {
   const generation =
     "generation" in input.terminal ? input.terminal.generation : 1;
-  const resyncRequired =
-    input.after === undefined || input.after.cursor < output.lostThrough;
+  const resyncRequired = needsResync(output, input.after);
   const { chunks, resizes } = replayEntries(output, {
     ...(input.after === undefined ? {} : { after: input.after }),
     generation,
     resyncRequired,
   });
-  const initialViewport =
-    output.initialViewport ??
-    ("viewport" in input.terminal ? input.terminal.viewport : undefined);
   return {
+    ...replayViewports(output, input.terminal),
     chunks,
     head: output.head,
-    ...(initialViewport === undefined ? {} : { initialViewport }),
     latestResizeSeq: output.resizeSeq,
     resizes,
     resyncRequired,
-    truncated: output.lostThrough > generationFloor(state.policy, generation),
+    truncated:
+      output.lostThrough > generationFloor(state.policy, generation) ||
+      output.resizeHistoryLost,
   };
 };
 

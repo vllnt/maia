@@ -63,6 +63,7 @@ type NativeControlContext = {
   readonly entry: ActiveTerminal;
   readonly method: NativeMethod;
   readonly mutation: LiveTerminalMutationRecord;
+  readonly output: LiveTerminalRuntimeState["output"];
   readonly parameters: NativeParameters;
 };
 
@@ -105,7 +106,7 @@ const invokeResize = Effect.fn("LiveTerminal.invokeResize")(function* (
   context: NativeControlContext,
   nativeOperationSequence: number,
 ) {
-  const { entry, mutation, parameters } = context;
+  const { entry, mutation, output, parameters } = context;
   if (!("columns" in parameters))
     return yield* Effect.fail(
       makeNodeRuntimeError("frame_invalid", "Terminal resize is invalid."),
@@ -114,6 +115,10 @@ const invokeResize = Effect.fn("LiveTerminal.invokeResize")(function* (
     ...nativeControlIdentity(mutation, nativeOperationSequence),
     columns: parameters.columns,
     rows: parameters.rows,
+  });
+  yield* output.recordResize(mutation.terminalId, mutation.generation, {
+    columns: acknowledgement.columns,
+    rows: acknowledgement.rows,
   });
   return {
     columns: acknowledgement.columns,
@@ -339,6 +344,7 @@ const nativeControlWithDeadline = (
     entry: context.entry,
     method: context.method,
     mutation: attempted,
+    output: context.state.output,
     parameters: context.parameters,
   }).pipe(
     Effect.timeoutOrElse({
@@ -355,24 +361,6 @@ const nativeControlWithDeadline = (
   );
 };
 
-const recordResizeApplied = (
-  context: PerformNativeContext,
-  attempted: LiveTerminalMutationRecord,
-  result: NativeResult,
-) =>
-  context.method === "terminal.session.resize" &&
-  result.outcome === "acknowledged" &&
-  "columns" in context.parameters
-    ? context.state.output.recordResize(
-        attempted.terminalId,
-        attempted.generation,
-        {
-          columns: context.parameters.columns,
-          rows: context.parameters.rows,
-        },
-      )
-    : Effect.void;
-
 const attemptedNativeControl = (
   context: PerformNativeContext,
   attempted: LiveTerminalMutationRecord,
@@ -385,11 +373,7 @@ const attemptedNativeControl = (
         requestDigest: context.requestDigest,
       }),
     ),
-    Effect.tap((result) =>
-      removeClosedTerminal(context, result).pipe(
-        Effect.andThen(recordResizeApplied(context, attempted, result)),
-      ),
-    ),
+    Effect.tap((result) => removeClosedTerminal(context, result)),
     Effect.catch((error) =>
       recordLiveTerminalUnknown({
         error,

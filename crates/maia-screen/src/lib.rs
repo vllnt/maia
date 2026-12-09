@@ -12,8 +12,7 @@ pub const MAX_ROWS: usize = 300;
 pub const SCROLLBACK_LIMIT: usize = 1_000;
 pub const MAX_TITLE_BYTES: usize = 512;
 pub const MAX_REQUEST_BYTES: usize = 512 * 1024;
-/// Matches protocol `MAX_TERMINAL_RESPONSE_BYTES` (768 KiB) so a dense
-/// 500x300 4-byte Unicode grid (~602 KiB JSON) fits without truncation.
+/// Matches protocol `MAX_TERMINAL_RESPONSE_BYTES` (768 KiB) for dense 500x300 grids.
 pub const MAX_REPLY_BYTES: usize = 768 * 1024;
 
 #[derive(Deserialize)]
@@ -80,8 +79,9 @@ enum Reply {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Default)]
 enum OscState {
+    #[default]
     Ground,
     Esc,
     Code,
@@ -91,6 +91,7 @@ enum OscState {
     IgnoreEsc,
 }
 
+#[derive(Default)]
 struct TitleParser {
     state: OscState,
     code: String,
@@ -99,80 +100,42 @@ struct TitleParser {
 }
 
 impl TitleParser {
-    fn new() -> Self {
-        Self {
-            state: OscState::Ground,
-            code: String::new(),
-            pending: String::new(),
-            title: String::new(),
-        }
-    }
-
     fn feed(&mut self, text: &str) {
         for ch in text.chars() {
-            self.step(ch);
-        }
-    }
-
-    fn step(&mut self, ch: char) {
-        match self.state {
-            OscState::Ground => match ch {
-                '\x1b' => self.state = OscState::Esc,
-                '\u{009d}' => self.begin_osc(),
-                _ => {}
-            },
-            OscState::Esc => match ch {
-                ']' => self.begin_osc(),
-                '\x1b' => {}
-                _ => self.state = OscState::Ground,
-            },
-            OscState::Code => match ch {
-                ';' if self.code == "0" || self.code == "2" => {
+            match (self.state, ch) {
+                (OscState::Ground, '\x1b') => self.state = OscState::Esc,
+                (OscState::Ground, '\u{009d}')
+                | (OscState::Esc | OscState::CollectEsc | OscState::IgnoreEsc, ']') => {
+                    self.code.clear();
+                    self.pending.clear();
+                    self.state = OscState::Code;
+                }
+                (OscState::Esc, '\x1b') => {}
+                (OscState::Code, ';') if self.code == "0" || self.code == "2" => {
                     self.pending.clear();
                     self.state = OscState::Collect;
                 }
-                '0'..='9' if self.code.len() < 4 => self.code.push(ch),
-                '\x07' | '\u{009c}' | '\x18' | '\x1a' => self.state = OscState::Ground,
-                '\x1b' => self.state = OscState::IgnoreEsc,
-                _ => self.state = OscState::Ignore,
-            },
-            OscState::Collect => match ch {
-                '\x07' | '\u{009c}' => {
+                (OscState::Code, '0'..='9') if self.code.len() < 4 => self.code.push(ch),
+                (OscState::Code | OscState::Ignore, '\x1b') => self.state = OscState::IgnoreEsc,
+                (OscState::Code, '\x07' | '\u{009c}' | '\x18' | '\x1a')
+                | (OscState::Ignore, '\x07' | '\u{009c}' | '\x18' | '\x1a')
+                | (OscState::Collect, '\x18' | '\x1a')
+                | (OscState::Esc | OscState::IgnoreEsc, _) => self.state = OscState::Ground,
+                (OscState::Code, _) => self.state = OscState::Ignore,
+                (OscState::Collect, '\x07' | '\u{009c}') | (OscState::CollectEsc, '\\') => {
                     self.title.clone_from(&self.pending);
                     self.state = OscState::Ground;
                 }
-                '\x18' | '\x1a' => self.state = OscState::Ground,
-                '\x1b' => self.state = OscState::CollectEsc,
-                c if !c.is_control() && self.pending.len() + c.len_utf8() <= MAX_TITLE_BYTES => {
+                (OscState::Collect, '\x1b') => self.state = OscState::CollectEsc,
+                (OscState::Collect, c)
+                    if !c.is_control() && self.pending.len() + c.len_utf8() <= MAX_TITLE_BYTES =>
+                {
                     self.pending.push(c);
                 }
+                (OscState::CollectEsc, _) => self.state = OscState::Ground,
                 _ => {}
-            },
-            OscState::CollectEsc => match ch {
-                '\\' => {
-                    self.title.clone_from(&self.pending);
-                    self.state = OscState::Ground;
-                }
-                ']' => self.begin_osc(),
-                _ => self.state = OscState::Ground,
-            },
-            OscState::Ignore => match ch {
-                '\x07' | '\u{009c}' | '\x18' | '\x1a' => self.state = OscState::Ground,
-                '\x1b' => self.state = OscState::IgnoreEsc,
-                _ => {}
-            },
-            OscState::IgnoreEsc => match ch {
-                '\\' => self.state = OscState::Ground,
-                ']' => self.begin_osc(),
-                _ => self.state = OscState::Ground,
-            },
+            }
         }
-    }
-
-    fn begin_osc(&mut self) {
-        self.code.clear();
-        self.pending.clear();
-        self.state = OscState::Code;
     }
 }
 
@@ -190,7 +153,7 @@ impl ScreenState {
         Ok(Self {
             vt,
             utf8_tail: Vec::new(),
-            title: TitleParser::new(),
+            title: TitleParser::default(),
         })
     }
 
@@ -198,17 +161,14 @@ impl ScreenState {
         if bytes.is_empty() {
             return;
         }
-        let mut owned = Vec::new();
-        let slice = if self.utf8_tail.is_empty() {
+        let owned;
+        let mut rest = if self.utf8_tail.is_empty() {
             bytes
         } else {
-            owned.reserve(self.utf8_tail.len() + bytes.len());
-            owned.extend_from_slice(&self.utf8_tail);
-            owned.extend_from_slice(bytes);
+            owned = [self.utf8_tail.as_slice(), bytes].concat();
             self.utf8_tail.clear();
             &owned
         };
-        let mut rest = slice;
         while !rest.is_empty() {
             match std::str::from_utf8(rest) {
                 Ok(text) => {
@@ -242,12 +202,6 @@ impl ScreenState {
         self.vt.feed(text);
     }
 
-    fn resize(&mut self, cols: usize, rows: usize) -> Result<(), &'static str> {
-        validate_size(cols, rows)?;
-        self.vt.resize(cols, rows);
-        Ok(())
-    }
-
     fn snapshot(&self) -> ScreenSnapshot {
         let (cols, rows_count) = self.vt.size();
         let cursor = self.vt.cursor();
@@ -255,7 +209,7 @@ impl ScreenState {
             .vt
             .screen()
             .visible_lines()
-            .map(|line| line.text().trim_end().to_owned())
+            .map(|l| l.text().trim_end().to_owned())
             .collect();
         ScreenSnapshot {
             rows,
@@ -293,11 +247,13 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
         _ => None,
     };
     let mut out = Vec::with_capacity((raw.len() / 4) * 3);
-    for (idx, chunk) in raw.chunks_exact(4).enumerate() {
+    for (idx, c) in raw.chunks_exact(4).enumerate() {
         let last = (idx + 1) * 4 == raw.len();
-        let a = val(chunk[0]).ok_or("invalid base64")?;
-        let b = val(chunk[1]).ok_or("invalid base64")?;
-        match (chunk[2], chunk[3]) {
+        let (a, b) = (
+            val(c[0]).ok_or("invalid base64")?,
+            val(c[1]).ok_or("invalid base64")?,
+        );
+        match (c[2], c[3]) {
             (b'=', b'=') if last => {
                 if b & 0x0f != 0 {
                     return Err("invalid base64 padding");
@@ -305,19 +261,18 @@ pub fn decode_base64(input: &str) -> Result<Vec<u8>, &'static str> {
                 out.push((a << 2) | (b >> 4));
             }
             (c2, b'=') if last => {
-                let c = val(c2).ok_or("invalid base64")?;
-                if c & 0x03 != 0 {
+                let v2 = val(c2).ok_or("invalid base64")?;
+                if v2 & 0x03 != 0 {
                     return Err("invalid base64 padding");
                 }
-                out.push((a << 2) | (b >> 4));
-                out.push((b << 4) | (c >> 2));
+                out.extend_from_slice(&[(a << 2) | (b >> 4), (b << 4) | (v2 >> 2)]);
             }
             (c2, c3) => {
-                let c = val(c2).ok_or("invalid base64")?;
-                let d = val(c3).ok_or("invalid base64")?;
-                out.push((a << 2) | (b >> 4));
-                out.push((b << 4) | (c >> 2));
-                out.push((c << 6) | d);
+                let (v2, v3) = (
+                    val(c2).ok_or("invalid base64")?,
+                    val(c3).ok_or("invalid base64")?,
+                );
+                out.extend_from_slice(&[(a << 2) | (b >> 4), (b << 4) | (v2 >> 2), (v2 << 6) | v3]);
             }
         }
     }
@@ -334,14 +289,6 @@ impl ScreenPool {
         Self::default()
     }
 
-    pub fn len(&self) -> usize {
-        self.screens.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.screens.is_empty()
-    }
-
     fn dispatch(&mut self, req: Request) -> Reply {
         match req {
             Request::Open { id, cols, rows } => {
@@ -356,27 +303,26 @@ impl ScreenPool {
                     Err(msg) => err_reply("invalid_size", msg),
                 }
             }
-            Request::Feed { id, data_b64 } => {
-                let Some(state) = self.screens.get_mut(&id) else {
-                    return err_reply("not_found", "unknown screen id");
-                };
-                match decode_base64(&data_b64) {
+            Request::Feed { id, data_b64 } => match self.screens.get_mut(&id) {
+                None => err_reply("not_found", "unknown screen id"),
+                Some(state) => match decode_base64(&data_b64) {
                     Ok(bytes) => {
                         state.feed_bytes(&bytes);
                         Reply::OkEmpty { ok: true }
                     }
                     Err(msg) => err_reply("invalid_request", msg),
-                }
-            }
-            Request::Resize { id, cols, rows } => {
-                let Some(state) = self.screens.get_mut(&id) else {
-                    return err_reply("not_found", "unknown screen id");
-                };
-                match state.resize(cols, rows) {
-                    Ok(()) => Reply::OkEmpty { ok: true },
+                },
+            },
+            Request::Resize { id, cols, rows } => match self.screens.get_mut(&id) {
+                None => err_reply("not_found", "unknown screen id"),
+                Some(state) => match validate_size(cols, rows) {
+                    Ok(()) => {
+                        state.vt.resize(cols, rows);
+                        Reply::OkEmpty { ok: true }
+                    }
                     Err(msg) => err_reply("invalid_size", msg),
-                }
-            }
+                },
+            },
             Request::Snapshot { id } => match self.screens.get(&id) {
                 Some(state) => Reply::OkSnapshot {
                     ok: true,
@@ -414,11 +360,7 @@ fn err_reply(code: &'static str, msg: &str) -> Reply {
 fn serialize_bounded(reply: &Reply) -> String {
     match serde_json::to_string(reply) {
         Ok(json) if json.len() <= MAX_REPLY_BYTES => json,
-        Ok(_) => serde_json::to_string(&err_reply(
-            "response_too_large",
-            "screen snapshot exceeds 768 KiB limit",
-        ))
-        .unwrap_or_else(|_| r#"{"ok":false,"code":"response_too_large","error":"limit"}"#.into()),
+        Ok(_) => r#"{"ok":false,"code":"response_too_large","error":"screen snapshot exceeds 768 KiB limit"}"#.into(),
         Err(_) => r#"{"ok":false,"code":"internal_error","error":"serialize failed"}"#.into(),
     }
 }
