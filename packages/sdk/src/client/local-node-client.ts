@@ -143,6 +143,8 @@ import type {
   TerminalReadResult,
   TerminalShowParameters,
   TerminalShowResult,
+  TerminalWaitParameters,
+  TerminalWaitResult,
   TurnAttachmentPolicyParameters,
   TurnAttachmentPolicyResult,
   TurnAttachmentReadParameters,
@@ -676,6 +678,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: SessionWaitParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<SessionWaitResult>;
+    readonly waitTerminal: (
+      parameters: TerminalWaitParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TerminalWaitResult>;
     readonly waitTurns: (
       parameters: TurnWaitParameters,
       options: LocalNodeRequestOptions,

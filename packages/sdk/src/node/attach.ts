@@ -1,6 +1,7 @@
 import {
   MAIA_PROTOCOL_VERSION,
   NODE_API_SCHEMA_VERSION,
+  type NodeApiEndpoint,
   type SessionAttachFrame,
 } from "@maiaos/protocol";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
@@ -40,6 +41,30 @@ const discoverAttachment = (options: SessionAttachEffectOptions) =>
   }).pipe(Effect.mapError(discoveryFailure));
 
 /**
+ * One Session's frames from the Node at `endpoint`, as the holder of
+ * `credential`: the operator's bearer, or a paired client's credential, which
+ * the Node admits within its pairing's role.
+ */
+export const attachSessionAt =
+  (endpoint: NodeApiEndpoint, credential: string) =>
+  (
+    parameters: SessionAttachRequest["parameters"],
+    { messageId }: { readonly messageId: string },
+  ): Stream.Stream<SessionAttachFrame, MaiaClientError> =>
+    makeSessionAttachStream({
+      credential,
+      endpoint,
+      request: {
+        kind: "subscribe",
+        messageId,
+        operationId: "session.attach",
+        parameters,
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+        schemaVersion: NODE_API_SCHEMA_VERSION,
+      },
+    });
+
+/**
  * Discovers the profile's Node, proves its identity, then attaches to one
  * Session's item stream. Interruption closes the socket.
  */
@@ -55,17 +80,9 @@ export const attachSessionEffect = (
     Effect.gen(function* () {
       const connection = yield* discoverAttachment(options);
       const messageId = options.messageId ?? (yield* newMessageId("attach"));
-      return makeSessionAttachStream({
-        credential: connection.client.token,
-        endpoint: connection.descriptor.endpoint,
-        request: {
-          kind: "subscribe",
-          messageId,
-          operationId: "session.attach",
-          parameters,
-          protocolVersion: MAIA_PROTOCOL_VERSION,
-          schemaVersion: NODE_API_SCHEMA_VERSION,
-        },
-      });
+      return attachSessionAt(
+        connection.descriptor.endpoint,
+        connection.client.token,
+      )(parameters, { messageId });
     }),
   );

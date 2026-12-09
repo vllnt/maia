@@ -119,11 +119,32 @@ export const makePairingRequestExecutor = (
     resolve: database.resolvePairingSecret,
   });
 
-const panelSessionInvalid = () =>
-  makeNodeRuntimeError(
-    "authentication_failed",
-    "The panel session is not valid.",
-  );
+const invalid = (message: string) => () =>
+  makeNodeRuntimeError("authentication_failed", message);
+
+/** The live role and expiry of a pairing's credential, by its digest; a code, or a revoked, expired or unknown secret, fails. */
+const liveCredential =
+  (database: PairingDatabaseOperations, refusal: () => NodeRuntimeError) =>
+  (digest: string) =>
+    Effect.flatMap(database.resolvePairingDigest(digest), (principal) =>
+      principal.kind === "credential"
+        ? Effect.succeed({
+            expiresAt: principal.expiresAt,
+            role: principal.role,
+          })
+        : Effect.fail(refusal()),
+    );
+
+/**
+ * A paired client's credential, as its subscription to the observation socket
+ * presents it: the same live check as each of its requests.
+ */
+export const resolvePairedCredential =
+  (database: PairingDatabaseOperations) => (secret: string) =>
+    liveCredential(
+      database,
+      invalid("The pairing credential is not valid."),
+    )(digestPairingSecret(secret));
 
 /**
  * The local web panel's sessions (#389) in the pairing store: a sign-in
@@ -145,15 +166,7 @@ export const makePanelSessions = (
   }),
   key: (cookie: string, session: string) =>
     digestPairingSecret(panelSessionSecret(cookie, session)),
-  resolve: (key: string) =>
-    Effect.flatMap(database.resolvePairingDigest(key), (principal) =>
-      principal.kind === "credential"
-        ? Effect.succeed({
-            expiresAt: principal.expiresAt,
-            role: principal.role,
-          })
-        : Effect.fail(panelSessionInvalid()),
-    ),
+  resolve: liveCredential(database, invalid("The panel session is not valid.")),
   start: database.startPanelSession,
 });
 
@@ -204,6 +217,7 @@ export const pairedClientServices = Effect.fn("Pairing.pairedClientServices")(
         ...(origin === undefined ? {} : { origin }),
         sessions: makePanelSessions(database, delegate, person),
       },
+      resolvePairedCredential: resolvePairedCredential(database),
     };
   },
 );

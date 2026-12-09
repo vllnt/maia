@@ -1,4 +1,4 @@
-import type { ProtocolError, TerminalCreateResult } from "@maiaos/sdk";
+import * as Sdk from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -13,19 +13,16 @@ import {
   requirePositionals,
 } from "../command-line/index.js";
 
-import { readTerminalColumns, readTerminalRows } from "./arguments.js";
-import type { CreateTerminalInput } from "./client.js";
 import {
-  projectTerminalEventsResult,
-  projectTerminalListResult,
-  projectTerminalReadResult,
-  projectTerminalShowResult,
-  terminalOutputAudience,
-  writeTerminalResult,
-} from "./output/index.js";
+  readBoundedInteger,
+  readTerminalColumns,
+  readTerminalRows,
+} from "./arguments.js";
+import type { CreateTerminalInput } from "./client.js";
+import * as Output from "./output/index.js";
 
 type UnavailableTerminalCreateResult = Extract<
-  TerminalCreateResult,
+  Sdk.TerminalCreateResult,
   { readonly accepted: false }
 >;
 
@@ -33,31 +30,22 @@ type UnavailableTerminalCreateResult = Extract<
 const unavailableCreateError = ({
   receipt,
   terminal,
-}: UnavailableTerminalCreateResult): ProtocolError => ({
+}: UnavailableTerminalCreateResult): Sdk.ProtocolError => ({
   code: terminal.unavailability.code,
   message: `${terminal.id} is unavailable on this ${terminal.unavailability.platform} Node (${terminal.unavailability.code}); receipt ${receipt.receiptId} records it.`,
   retryable: false,
 });
 
-const readTerminalEventPageSize = (value: string | undefined): number => {
-  if (value === undefined) return 20;
-  if (!/^(?:[1-9]|[12]\d|3[0-2])$/u.test(value)) {
-    throw new CliArgumentError(
-      "Option '--limit' must be an integer from 1 to 32 for terminal events.",
-    );
-  }
-  return Number(value);
-};
-
-const readTerminalChunkPageSize = (value: string | undefined): number => {
-  if (value === undefined) return 2;
-  if (!/^[1-8]$/u.test(value)) {
-    throw new CliArgumentError(
-      "Option '--limit' must be an integer from 1 to 8 for terminal chunks.",
-    );
-  }
-  return Number(value);
-};
+const readTerminalLimit = (
+  value: string | undefined,
+  fallback: number,
+  maximum: number,
+): number =>
+  readBoundedInteger(value ?? String(fallback), {
+    maximum,
+    minimum: 1,
+    name: "--limit",
+  });
 
 type TerminalProgramTokens = {
   readonly argv: readonly string[];
@@ -148,7 +136,7 @@ export const runTerminalCreate = (
     if (result.ok && "accepted" in result.value && !result.value.accepted) {
       return reportError(unavailableCreateError(result.value), context);
     }
-    return writeTerminalResult(result, context, (value) => ({
+    return Output.writeTerminalResult(result, context, (value) => ({
       command: "terminal.create",
       result: value,
     }));
@@ -179,29 +167,37 @@ export const runTerminalList = (
     const page = parseTerminalList(tokens);
     const { workspaceId } = page;
     const result = yield* context.dependencies.listTerminals(page);
-    return writeTerminalResult(result, context, (value) =>
-      projectTerminalListResult(
+    return Output.writeTerminalResult(result, context, (value) =>
+      Output.projectTerminalListResult(
         value,
         workspaceId,
-        terminalOutputAudience(context.json),
+        Output.terminalOutputAudience(context.json),
       ),
     );
   });
+
+const requireTerminalId = (positionals: readonly string[]): string => {
+  requirePositionals(positionals, 1);
+  const terminalId = positionals[0];
+  if (terminalId === undefined)
+    throw new CliArgumentError("The terminal identifier is missing.");
+  return terminalId;
+};
 
 export const runTerminalShow = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const parsed = parseOptions(tokens, new Set());
-    requirePositionals(parsed.positionals, 1);
-    const terminalId = parsed.positionals[0];
-    if (terminalId === undefined) {
-      throw new CliArgumentError("The terminal identifier is missing.");
-    }
+    const terminalId = requireTerminalId(
+      parseOptions(tokens, new Set()).positionals,
+    );
     const result = yield* context.dependencies.showTerminal(terminalId);
-    return writeTerminalResult(result, context, (value) =>
-      projectTerminalShowResult(value, terminalOutputAudience(context.json)),
+    return Output.writeTerminalResult(result, context, (value) =>
+      Output.projectTerminalShowResult(
+        value,
+        Output.terminalOutputAudience(context.json),
+      ),
     );
   });
 
@@ -222,11 +218,14 @@ export const runTerminalEventsList = (
     }
     const result = yield* context.dependencies.listTerminalEvents({
       afterTerminalCursor: readCursor(parsed.options.get("--after")),
-      limit: readTerminalEventPageSize(parsed.options.get("--limit")),
+      limit: readTerminalLimit(parsed.options.get("--limit"), 20, 32),
       terminalId,
     });
-    return writeTerminalResult(result, context, (value) =>
-      projectTerminalEventsResult(value, terminalOutputAudience(context.json)),
+    return Output.writeTerminalResult(result, context, (value) =>
+      Output.projectTerminalEventsResult(
+        value,
+        Output.terminalOutputAudience(context.json),
+      ),
     );
   });
 
@@ -236,15 +235,89 @@ export const runTerminalRead = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const parsed = parseOptions(tokens, new Set(["--after", "--limit"]));
-    requirePositionals(parsed.positionals, 1);
-    const terminalId = parsed.positionals[0];
-    if (terminalId === undefined) {
-      throw new CliArgumentError("The terminal identifier is missing.");
-    }
+    const terminalId = requireTerminalId(parsed.positionals);
     const result = yield* context.dependencies.readTerminal({
       afterChunkCursor: readCursor(parsed.options.get("--after")),
-      limit: readTerminalChunkPageSize(parsed.options.get("--limit")),
+      limit: readTerminalLimit(parsed.options.get("--limit"), 2, 8),
       terminalId,
     });
-    return writeTerminalResult(result, context, projectTerminalReadResult);
+    return Output.writeTerminalResult(
+      result,
+      context,
+      Output.projectTerminalReadResult,
+    );
+  });
+
+const WAIT_OPTIONS = new Set([
+  "--after",
+  "--pattern",
+  "--quiet-ms",
+  "--timeout-ms",
+  "--until",
+]);
+const WAIT_FLAGS = new Set(["--regex"]);
+
+const readWaitMs = (parsed: ParsedOptions, name: string, minimum: number) => {
+  const raw = parsed.options.get(name);
+  return raw === undefined
+    ? undefined
+    : readBoundedInteger(raw, {
+        maximum: Sdk.MAX_TERMINAL_OBSERVER_WAIT_MS,
+        minimum,
+        name,
+      });
+};
+
+const parseTerminalWait = (
+  tokens: readonly string[],
+): Sdk.TerminalWaitParameters => {
+  const parsed = parseOptions(tokens, WAIT_OPTIONS, WAIT_FLAGS);
+  const terminalId = requireTerminalId(parsed.positionals);
+  const pattern = parsed.options.get("--pattern");
+  const quietMs = readWaitMs(
+    parsed,
+    "--quiet-ms",
+    Sdk.MIN_TERMINAL_WAIT_QUIET_MS,
+  );
+  const timeoutMs = readWaitMs(parsed, "--timeout-ms", 1);
+  const after = parsed.options.get("--after");
+  const quietDefault = quietMs === undefined ? "exit" : "quiet";
+  const until =
+    parsed.options.get("--until") ??
+    (pattern === undefined ? quietDefault : "pattern");
+  const checked = Sdk.terminalWaitParametersSchema.safeParse({
+    ...(after === undefined ? {} : { afterCursor: readCursor(after) }),
+    ...(pattern === undefined ? {} : { pattern }),
+    ...(parsed.flags.has("--regex") ? { patternMode: "regex" as const } : {}),
+    ...(quietMs === undefined ? {} : { quietMs }),
+    terminalId,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    until,
+  });
+  if (!checked.success)
+    throw new CliArgumentError("Invalid terminal wait options.");
+  return checked.data;
+};
+
+export const runTerminalWait = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const input = parseTerminalWait(tokens);
+    const { waitTerminal } = context.dependencies;
+    if (waitTerminal === undefined)
+      return reportError(
+        {
+          code: "command_not_implemented",
+          message: "Terminal wait is unavailable.",
+          retryable: false,
+        },
+        context,
+      );
+    return Output.writeTerminalResult(
+      yield* waitTerminal(input),
+      context,
+      (result) => ({ command: "terminal.wait", result }),
+    );
   });

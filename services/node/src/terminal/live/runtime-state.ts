@@ -181,7 +181,10 @@ export const recordLiveTerminalInterrupted = (
       reason: "interrupted",
       requestDigest,
     })
-    .pipe(Effect.asVoid);
+    .pipe(
+      Effect.tap(() => state.output.notifyExit(mutation.terminalId)),
+      Effect.asVoid,
+    );
 
 type UnknownSettlement = {
   readonly cleanup: "known_identity_members_complete" | "unknown";
@@ -196,12 +199,18 @@ export const recordLiveTerminalAcknowledgementLost = (input: {
   readonly settlement: UnknownSettlement;
   readonly state: LiveTerminalRuntimeState;
 }): Effect.Effect<LiveTerminalMutationOutcomeUnknown, NodeRuntimeFailure> =>
-  input.state.database.recordLiveTerminalNativeOutcomeUnknown({
-    commandId: input.mutation.commandId,
-    reason: "native_acknowledgement_lost",
-    requestDigest: input.requestDigest,
-    settlement: input.settlement,
-  });
+  input.state.database
+    .recordLiveTerminalNativeOutcomeUnknown({
+      commandId: input.mutation.commandId,
+      reason: "native_acknowledgement_lost",
+      requestDigest: input.requestDigest,
+      settlement: input.settlement,
+    })
+    .pipe(
+      Effect.tap(() =>
+        input.state.output.notifyExit(input.mutation.terminalId),
+      ),
+    );
 
 export const recordLiveTerminalUnknown = (input: {
   readonly error: NodeRuntimeFailure;
@@ -210,9 +219,17 @@ export const recordLiveTerminalUnknown = (input: {
   readonly settlement?: UnknownSettlement;
   readonly state: LiveTerminalRuntimeState;
 }): Effect.Effect<LiveTerminalMutationOutcomeUnknown, NodeRuntimeFailure> =>
-  input.state.database.recordLiveTerminalNativeOutcomeUnknown({
-    commandId: input.mutation.commandId,
-    reason: unknownReason(input.error),
-    requestDigest: input.requestDigest,
-    ...(input.settlement === undefined ? {} : { settlement: input.settlement }),
-  });
+  input.state.database
+    .recordLiveTerminalNativeOutcomeUnknown({
+      commandId: input.mutation.commandId,
+      reason: unknownReason(input.error),
+      requestDigest: input.requestDigest,
+      ...(input.settlement === undefined
+        ? {}
+        : { settlement: input.settlement }),
+    })
+    .pipe(
+      Effect.tap(() =>
+        input.state.output.notifyExit(input.mutation.terminalId),
+      ),
+    );

@@ -137,7 +137,24 @@ describe("the connection of a page", () => {
     const connected = connectPage(page.page, page.fetch);
     await Effect.runPromise(settled(connected));
     expect(page.events[0]).toBe("address /");
+    expect(connected.loopback).toBe(true);
     await connected.runtime.dispose();
+  });
+
+  it("marks loopback only when the browser origin sits on the Node's own loopback", async () => {
+    const base = fakePage(grant);
+    const remote = connectPage(
+      {
+        ...base.page,
+        location: {
+          ...base.page.location,
+          origin: "https://198.51.100.10:8443",
+        },
+      },
+      base.fetch,
+    );
+    expect(remote.loopback).toBeUndefined();
+    await remote.runtime.dispose();
   });
 });
 

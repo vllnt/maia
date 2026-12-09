@@ -91,8 +91,9 @@ export default defineConfig({
     // user agent and touch. Its scroll anchoring stands in for iOS 26, which
     // has none, once the scroll spec turns it off.
     {
+      grep: /scroll-anchor\.spec\.ts|@phone-actions/u,
       name: "mobile-webkit",
-      testMatch: "shell/scroll-anchor.spec.ts",
+      testMatch: ["shell/scroll-anchor.spec.ts", "shell/fork.spec.ts"],
       use: {
         ...devices["iPhone 13"],
         viewport: { height: 844, width: 390 },

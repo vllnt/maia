@@ -2488,6 +2488,7 @@ export {
   teamWorkspaceBootstrapPreviewResultSchema,
 } from "./team-workspace/index.js";
 export {
+  compileTerminalWaitRegex,
   LIVE_TERMINAL_CREATE_FAILURE_CLEANUP_POLICY,
   LIVE_TERMINAL_EVENT_SCHEMA_VERSION,
   LIVE_TERMINAL_MUTATION_SCHEMA_VERSION,
@@ -2628,10 +2629,13 @@ export {
   MAX_TERMINAL_SCROLLBACK_LINES,
   MAX_TERMINAL_SNAPSHOT_CHUNKS,
   MAX_TERMINAL_SNAPSHOT_RESPONSE_BYTES,
+  MAX_TERMINAL_WAIT_EXCERPT_BYTES,
+  MAX_TERMINAL_WAIT_PATTERN_LENGTH,
   MIN_TERMINAL_COLUMNS,
   MIN_TERMINAL_CONTROLLER_LEASE_MS,
   MIN_TERMINAL_OBSERVER_LEASE_MS,
   MIN_TERMINAL_ROWS,
+  MIN_TERMINAL_WAIT_QUIET_MS,
   type Terminal,
   TERMINAL_CHUNK_SCHEMA_VERSION,
   TERMINAL_CONTROLLER_FAIRNESS,
@@ -2669,6 +2673,10 @@ export {
   terminalShowParametersSchema,
   type TerminalShowResult,
   terminalShowResultSchema,
+  type TerminalWaitParameters,
+  terminalWaitParametersSchema,
+  type TerminalWaitResult,
+  terminalWaitResultSchema,
 } from "./terminal/index.js";
 export {
   DEFAULT_REPEATING_TRIGGER_FIRES,

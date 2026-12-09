@@ -39,6 +39,7 @@
 - [Answer what waits for you](docs/getting-started/inbox.mdx): Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 - [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set it on the Node for one https origin, and the agent uses it through a one-use reference it never sees.
 - [Give a Session a browser](docs/getting-started/session-browser.mdx): The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.
+- [Terminals and waiting on output](docs/getting-started/terminals.mdx): Create live terminals on a Node, read their output ring, and wait for exit, a pattern, or quiet output from the CLI or SDK.
 - [Open a Session in your editor](docs/getting-started/open-in-editor.mdx): Open a Session's worktree, a Project's folder or one changed file in an editor on the Node's machine, from the CLI or the web app.
 - [Post, claim and settle tasks on the agent work board](docs/getting-started/board.mdx): Post threads and tasks to a Workspace's board, claim a task on a lease, settle it, and read why the Node refused a change.
 - [Sync skills across Nodes](docs/getting-started/sync-skills.mdx): Preview, confirm and apply one digest-pinned skills set on each Node you name, with one receipt per Node, then roll every Node back.

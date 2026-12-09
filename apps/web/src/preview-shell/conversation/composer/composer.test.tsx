@@ -30,12 +30,24 @@ const markup = (
     />,
   );
 
+/** Whether a phone shows the box one line high for `draft`. */
+const compact = (draft: string) => markup(draft).includes("data-compact");
+
 describe("Composer field", () => {
   it("sizes an empty field by its placeholder, which wraps on a phone", () => {
     expect(markup("")).toMatch(
       /aria-hidden="true"[^>]*>Ask a question or start a task\.\.\. </u,
     );
     expect(markup("hi")).toMatch(/aria-hidden="true"[^>]*>hi </u);
+  });
+
+  it("keeps a phone's box one line high up to 24 columns, a wide glyph counting two", () => {
+    expect(compact("")).toBe(true);
+    expect(compact("a".repeat(24))).toBe(true);
+    expect(compact("a".repeat(25))).toBe(false);
+    expect(compact("short\nline")).toBe(false);
+    expect(compact("漢".repeat(12))).toBe(true);
+    expect(compact("漢".repeat(13))).toBe(false);
   });
 });
 

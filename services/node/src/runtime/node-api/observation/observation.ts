@@ -25,7 +25,7 @@ import {
   type SessionAttachSubscribe,
   sessionAttachSubscribeSchema,
 } from "@maiaos/protocol";
-import { Duration, Effect, Ref, Schema } from "effect";
+import { Deferred, Duration, Effect, Option, Ref, Schema } from "effect";
 
 import type { NodeDatabaseResource } from "../../../storage/database/index.js";
 import {
@@ -34,6 +34,11 @@ import {
   type NodeRuntimeError,
   toProtocolError,
 } from "../../errors/index.js";
+import {
+  isPanelSecret,
+  type NodeApiPanelSessions,
+  panelSessionEnded,
+} from "../panel/index.js";
 import {
   localNodeCredentialsMatch,
   pairingRoleOpensStream,
@@ -49,7 +54,7 @@ import {
   monotonicMillis,
   websocketClosed,
 } from "./socket.js";
-import { writeNodeApiObservationText } from "./write.js";
+import { PairingRevocation, writeNodeApiObservationText } from "./write.js";
 
 /** The operator's bearer, the principal an observation opens as unless its transport names another. */
 const OPERATOR_PRINCIPAL_ID = "principal_local";
@@ -92,6 +97,13 @@ export type NodeApiObservationInput = {
    * it alone. Absent, the operator's bearer.
    */
   readonly principalId?: string;
+  /**
+   * Resolves a paired client's credential, presented as the subscription's
+   * token, to its live role; a code, a revoked, expired or unknown secret
+   * fails. Absent, a socket opens with its own credential alone.
+   */
+  readonly resolvePairedCredential?:
+    NodeApiPanelSessions["resolve"] | undefined;
   /**
    * The pairing role of the principal that opened the socket, which decides
    * the streams it opens. Absent, the operator's bearer, which opens each.
@@ -940,35 +952,117 @@ const serveStream = (
   return runSubscribedSession(socket, input, subscribe.subscribe);
 };
 
+/** A paired client's principal: a digest of its credential, so a cursor names the pairing and never the secret. */
+const pairedPrincipalId = (token: string) =>
+  `principal_paired_${createHash("sha256").update(`paired:${token}`).digest("hex").slice(0, 32)}`;
+
 /**
- * Authenticates the subscription, then checks the stream against the
- * socket's role before it takes the slots of an established stream: a
- * handshake that fails either one never holds them.
+ * The socket's input as the subscription's token opens it: the operator's
+ * bearer or the socket's own credential unchanged, or a paired client's live
+ * credential within its role; none for any other token. A panel socket,
+ * which holds a role already, never takes another.
+ */
+const openedInput = (input: NodeApiObservationInput, token: string) => {
+  const resolve = input.resolvePairedCredential;
+  if (localNodeCredentialsMatch(input.localCredential, token))
+    return Effect.succeed(Option.some(input));
+  if (
+    input.role !== undefined ||
+    resolve === undefined ||
+    !isPanelSecret(token)
+  )
+    return Effect.succeed(Option.none<NodeApiObservationInput>());
+  return resolve(token).pipe(
+    Effect.map(({ role }) =>
+      Option.some<NodeApiObservationInput>({
+        ...input,
+        localCredential: token,
+        principalId: pairedPrincipalId(token),
+        role,
+      }),
+    ),
+    Effect.orElseSucceed(() => Option.none<NodeApiObservationInput>()),
+  );
+};
+
+/** Watches the credential while its admitted stream is running. */
+const untilPairingEnds = (
+  stream: Effect.Effect<void>,
+  input: NodeApiObservationInput,
+  revoked: Deferred.Deferred<boolean>,
+) => {
+  const resolve = input.resolvePairedCredential;
+  if (resolve === undefined) return stream;
+  return Effect.scoped(
+    panelSessionEnded(
+      input.database.observationCommits,
+      { resolve },
+      input.localCredential,
+    ).pipe(
+      Effect.andThen(Deferred.succeed(revoked, true)),
+      Effect.forkScoped,
+      Effect.andThen(stream),
+    ),
+  );
+};
+
+/** Closes the socket of a subscription that opens no stream. */
+const refuse = (socket: NodeWS.WebSocket, code: number, reason: string) =>
+  Effect.as(
+    closeSocket(socket, code, reason),
+    Option.none<Effect.Effect<void>>(),
+  );
+
+/**
+ * The stream a subscription opens, as the operator's bearer, the socket's own
+ * credential or a paired client's live credential, within its role. A
+ * subscription that fails either check closes the socket and opens none.
+ */
+const openStream = Effect.fn("NodeApiObservation.open")(function* (
+  socket: NodeWS.WebSocket,
+  input: NodeApiObservationInput,
+  subscribe: StreamSubscribe,
+) {
+  const { token } = subscribe.subscribe.authentication;
+  const opened = yield* openedInput(input, token);
+  if (Option.isNone(opened))
+    return yield* refuse(
+      socket,
+      NODE_API_WEBSOCKET_CLOSE_CODES.authenticationFailed,
+      "authentication_failed",
+    );
+  const { role } = opened.value;
+  if (
+    role !== undefined &&
+    !pairingRoleOpensStream(role, subscribe.operationId)
+  )
+    return yield* refuse(
+      socket,
+      NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+      SESSION_ROLE_DENIED_ERROR_CODE,
+    );
+  const served = serveStream(socket, opened.value, subscribe);
+  return Option.some(
+    opened.value === input
+      ? served
+      : untilPairingEnds(served, opened.value, yield* PairingRevocation),
+  );
+});
+
+/**
+ * Opens the subscription's stream before it takes the slots of an
+ * established stream: a handshake that fails authentication or its role
+ * never holds them.
  */
 const authorizeAndServe = Effect.fn("NodeApiObservation.authorize")(function* (
   socket: NodeWS.WebSocket,
   input: NodeApiObservationInput,
   subscribe: StreamSubscribe,
 ) {
-  const { token } = subscribe.subscribe.authentication;
-  if (!localNodeCredentialsMatch(input.localCredential, token))
-    return yield* closeSocket(
-      socket,
-      NODE_API_WEBSOCKET_CLOSE_CODES.authenticationFailed,
-      "authentication_failed",
-    );
-  if (
-    input.role !== undefined &&
-    !pairingRoleOpensStream(input.role, subscribe.operationId)
-  )
-    return yield* closeSocket(
-      socket,
-      NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
-      SESSION_ROLE_DENIED_ERROR_CODE,
-    );
-  const stream = serveStream(socket, input, subscribe);
-  if (input.admit === undefined) return yield* stream;
-  if (!(yield* input.admit(stream)))
+  const stream = yield* openStream(socket, input, subscribe);
+  if (Option.isNone(stream)) return;
+  if (input.admit === undefined) return yield* stream.value;
+  if (!(yield* input.admit(stream.value)))
     yield* closeSocket(
       socket,
       NODE_API_WEBSOCKET_CLOSE_CODES.saturated,
@@ -980,7 +1074,7 @@ const receiveAndServe = Effect.fn("NodeApiObservation.receiveAndServe")(
   function* (
     socket: NodeWS.WebSocket,
     input: NodeApiObservationInput,
-  ): Effect.fn.Return<void> {
+  ): Effect.fn.Return<void, never, PairingRevocation> {
     const subscribe = yield* receiveSubscribe(socket).pipe(
       Effect.catch((error) =>
         // No validated subscription exists; do not fabricate a correlated frame.
@@ -999,14 +1093,31 @@ export const serveNodeApiObservation = Effect.fn("NodeApiObservation.serve")(
     socket: NodeWS.WebSocket,
     input: NodeApiObservationInput,
   ): Effect.fn.Return<void> {
-    yield* Effect.scoped(
+    const revoked = yield* Deferred.make<boolean>();
+    const writers = Effect.scoped(
       Effect.raceFirst(
-        awaitSocketEnd(socket),
-        Effect.raceFirst(
-          serveNodeApiObservationPongs(socket).pipe(Effect.ignore),
-          receiveAndServe(socket, input),
-        ),
+        serveNodeApiObservationPongs(socket).pipe(Effect.ignore),
+        receiveAndServe(socket, input),
       ),
+    );
+    // Stop all writers before closing. Keep listening for peer close and error
+    // through the handshake, including while the last native write drains.
+    const serving = Effect.raceFirst(
+      Effect.as(writers, false),
+      Deferred.await(revoked),
+    ).pipe(
+      Effect.flatMap((policyClose) =>
+        policyClose
+          ? closeSocket(
+              socket,
+              NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+              "policy_revoked",
+            )
+          : Effect.void,
+      ),
+    );
+    yield* Effect.raceFirst(awaitSocketEnd(socket), serving).pipe(
+      Effect.provideService(PairingRevocation, revoked),
     );
   },
 );

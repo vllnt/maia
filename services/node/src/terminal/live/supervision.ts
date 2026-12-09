@@ -164,6 +164,7 @@ const settleObservedExit = Effect.fn("LiveTerminal.settleObservedExit")(
     });
     yield* input.state.records?.remove(input.terminalId) ?? Effect.void;
     removeExactActive(input);
+    yield* input.state.output.notifyExit(input.terminalId);
   },
 );
 

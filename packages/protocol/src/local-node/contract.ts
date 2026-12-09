@@ -656,6 +656,7 @@ import type {
   TerminalReadParameters,
   TerminalResult,
   TerminalShowParameters,
+  TerminalWaitParameters,
 } from "../terminal/index.js";
 import type {
   TriggerCancelParameters,
@@ -1377,6 +1378,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"terminal.session.restart", LiveTerminalRestartParameters>
   | LocalNodeRequest<"terminal.session.signal", LiveTerminalSignalParameters>
   | LocalNodeRequest<"terminal.show", TerminalShowParameters>
+  | LocalNodeRequest<"terminal.wait", TerminalWaitParameters>
   | LocalNodeRequest<"trigger.cancel", TriggerCancelParameters>
   | LocalNodeRequest<"trigger.create", TriggerCreateParameters>
   | LocalNodeRequest<"trigger.list", TriggerListParameters>

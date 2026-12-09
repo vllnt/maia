@@ -1,244 +1,191 @@
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
 import type { RuntimeSchema } from "../runtime-schema/index.js";
 
-import {
-  liveTerminalCleanupEffectSchema,
-  liveTerminalCloseParametersEffectSchema,
-  liveTerminalCloseResultEffectSchema,
-  liveTerminalControllerAcquireParametersEffectSchema,
-  liveTerminalControllerAcquireResultEffectSchema,
-  liveTerminalControllerLeaseEffectSchema,
-  liveTerminalControllerReleaseParametersEffectSchema,
-  liveTerminalControllerReleaseResultEffectSchema,
-  liveTerminalControllerRenewParametersEffectSchema,
-  liveTerminalControllerRenewResultEffectSchema,
-  liveTerminalControllerRequestEffectSchema,
-  liveTerminalControllerRequestParametersEffectSchema,
-  liveTerminalControllerRequestResultEffectSchema,
-  liveTerminalControllerRequestShowParametersEffectSchema,
-  liveTerminalControllerRequestShowResultEffectSchema,
-  liveTerminalCreateParametersEffectSchema,
-  liveTerminalCreateResultEffectSchema,
-  liveTerminalDeleteParametersEffectSchema,
-  liveTerminalDeleteResultEffectSchema,
-  liveTerminalExecutionCapabilityEffectSchema,
-  liveTerminalMutationOutcomeUnknownEffectSchema,
-  liveTerminalMutationReceiptEffectSchema,
-  liveTerminalObserverAttachParametersEffectSchema,
-  liveTerminalObserverAttachResultEffectSchema,
-  liveTerminalObserverCheckParametersEffectSchema,
-  liveTerminalObserverCheckResultEffectSchema,
-  liveTerminalObserverDetachParametersEffectSchema,
-  liveTerminalObserverDetachResultEffectSchema,
-  liveTerminalObserverEventEffectSchema,
-  liveTerminalObserverResyncParametersEffectSchema,
-  liveTerminalObserverResyncResultEffectSchema,
-  liveTerminalObserverSnapshotEffectSchema,
-  liveTerminalOutputChunkEffectSchema,
-  liveTerminalReconcileParametersEffectSchema,
-  liveTerminalReconcileResultEffectSchema,
-  liveTerminalResizeParametersEffectSchema,
-  liveTerminalResizeResultEffectSchema,
-  liveTerminalRestartParametersEffectSchema,
-  liveTerminalRestartResultEffectSchema,
-  liveTerminalSessionEffectSchema,
-  liveTerminalSignalParametersEffectSchema,
-  liveTerminalSignalResultEffectSchema,
-  liveTerminalViewportEffectSchema,
-  liveTerminalWriteParametersEffectSchema,
-  liveTerminalWriteResultEffectSchema,
-} from "./live-effect-schema.js";
-import type * as Wire from "./live-types.js";
+import * as S from "./live-effect-schema.js";
+import type * as W from "./live-types.js";
 
-const exactRuntimeSchema =
+const exact =
   <TPublic>() =>
   <TInferred extends TPublic>(
     schema: RuntimeSchema<TInferred>,
     ..._reverseProof: [TPublic] extends [TInferred] ? [] : [never]
   ): RuntimeSchema<TPublic> =>
     schema;
+const r = makeEffectRuntimeSchema;
 
-const runtime = makeEffectRuntimeSchema;
-
-export const liveTerminalViewportSchema =
-  exactRuntimeSchema<Wire.LiveTerminalViewport>()(
-    runtime(liveTerminalViewportEffectSchema),
-  );
+export const liveTerminalViewportSchema = exact<W.LiveTerminalViewport>()(
+  r(S.liveTerminalViewportEffectSchema),
+);
 export const liveTerminalExecutionCapabilitySchema =
-  exactRuntimeSchema<Wire.LiveTerminalExecutionCapability>()(
-    runtime(liveTerminalExecutionCapabilityEffectSchema),
+  exact<W.LiveTerminalExecutionCapability>()(
+    r(S.liveTerminalExecutionCapabilityEffectSchema),
   );
-export const liveTerminalCleanupSchema =
-  exactRuntimeSchema<Wire.LiveTerminalCleanup>()(
-    runtime(liveTerminalCleanupEffectSchema),
-  );
-export const liveTerminalSessionSchema =
-  exactRuntimeSchema<Wire.LiveTerminalSession>()(
-    runtime(liveTerminalSessionEffectSchema),
-  );
-export const liveTerminalOutputChunkSchema =
-  exactRuntimeSchema<Wire.LiveTerminalOutputChunk>()(
-    runtime(liveTerminalOutputChunkEffectSchema),
-  );
+export const liveTerminalCleanupSchema = exact<W.LiveTerminalCleanup>()(
+  r(S.liveTerminalCleanupEffectSchema),
+);
+export const liveTerminalSessionSchema = exact<W.LiveTerminalSession>()(
+  r(S.liveTerminalSessionEffectSchema),
+);
+export const liveTerminalOutputChunkSchema = exact<W.LiveTerminalOutputChunk>()(
+  r(S.liveTerminalOutputChunkEffectSchema),
+);
 export const liveTerminalObserverEventSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverEvent>()(
-    runtime(liveTerminalObserverEventEffectSchema),
+  exact<W.LiveTerminalObserverEvent>()(
+    r(S.liveTerminalObserverEventEffectSchema),
   );
 export const liveTerminalObserverSnapshotSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverSnapshot>()(
-    runtime(liveTerminalObserverSnapshotEffectSchema),
+  exact<W.LiveTerminalObserverSnapshot>()(
+    r(S.liveTerminalObserverSnapshotEffectSchema),
   );
 export const liveTerminalControllerRequestSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRequest>()(
-    runtime(liveTerminalControllerRequestEffectSchema),
+  exact<W.LiveTerminalControllerRequest>()(
+    r(S.liveTerminalControllerRequestEffectSchema),
   );
 export const liveTerminalControllerLeaseSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerLease>()(
-    runtime(liveTerminalControllerLeaseEffectSchema),
+  exact<W.LiveTerminalControllerLease>()(
+    r(S.liveTerminalControllerLeaseEffectSchema),
   );
 export const liveTerminalMutationReceiptSchema =
-  exactRuntimeSchema<Wire.LiveTerminalMutationReceipt>()(
-    runtime(liveTerminalMutationReceiptEffectSchema),
+  exact<W.LiveTerminalMutationReceipt>()(
+    r(S.liveTerminalMutationReceiptEffectSchema),
   );
 export const liveTerminalMutationOutcomeUnknownSchema =
-  exactRuntimeSchema<Wire.LiveTerminalMutationOutcomeUnknown>()(
-    runtime(liveTerminalMutationOutcomeUnknownEffectSchema),
+  exact<W.LiveTerminalMutationOutcomeUnknown>()(
+    r(S.liveTerminalMutationOutcomeUnknownEffectSchema),
   );
 export const liveTerminalCreateParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalCreateParameters>()(
-    runtime(liveTerminalCreateParametersEffectSchema),
+  exact<W.LiveTerminalCreateParameters>()(
+    r(S.liveTerminalCreateParametersEffectSchema),
   );
 export const liveTerminalCreateResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalCreateResult>()(
-    runtime(liveTerminalCreateResultEffectSchema),
+  exact<W.LiveTerminalCreateResult>()(
+    r(S.liveTerminalCreateResultEffectSchema),
   );
 export const liveTerminalObserverAttachParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverAttachParameters>()(
-    runtime(liveTerminalObserverAttachParametersEffectSchema),
+  exact<W.LiveTerminalObserverAttachParameters>()(
+    r(S.liveTerminalObserverAttachParametersEffectSchema),
   );
 export const liveTerminalObserverAttachResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverAttachResult>()(
-    runtime(liveTerminalObserverAttachResultEffectSchema),
+  exact<W.LiveTerminalObserverAttachResult>()(
+    r(S.liveTerminalObserverAttachResultEffectSchema),
   );
 export const liveTerminalObserverCheckParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverCheckParameters>()(
-    runtime(liveTerminalObserverCheckParametersEffectSchema),
+  exact<W.LiveTerminalObserverCheckParameters>()(
+    r(S.liveTerminalObserverCheckParametersEffectSchema),
   );
 export const liveTerminalObserverCheckResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverCheckResult>()(
-    runtime(liveTerminalObserverCheckResultEffectSchema),
+  exact<W.LiveTerminalObserverCheckResult>()(
+    r(S.liveTerminalObserverCheckResultEffectSchema),
   );
 export const liveTerminalObserverDetachParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverDetachParameters>()(
-    runtime(liveTerminalObserverDetachParametersEffectSchema),
+  exact<W.LiveTerminalObserverDetachParameters>()(
+    r(S.liveTerminalObserverDetachParametersEffectSchema),
   );
 export const liveTerminalObserverDetachResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverDetachResult>()(
-    runtime(liveTerminalObserverDetachResultEffectSchema),
+  exact<W.LiveTerminalObserverDetachResult>()(
+    r(S.liveTerminalObserverDetachResultEffectSchema),
   );
 export const liveTerminalObserverResyncParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverResyncParameters>()(
-    runtime(liveTerminalObserverResyncParametersEffectSchema),
+  exact<W.LiveTerminalObserverResyncParameters>()(
+    r(S.liveTerminalObserverResyncParametersEffectSchema),
   );
 export const liveTerminalObserverResyncResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalObserverResyncResult>()(
-    runtime(liveTerminalObserverResyncResultEffectSchema),
+  exact<W.LiveTerminalObserverResyncResult>()(
+    r(S.liveTerminalObserverResyncResultEffectSchema),
   );
 export const liveTerminalControllerRequestParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRequestParameters>()(
-    runtime(liveTerminalControllerRequestParametersEffectSchema),
+  exact<W.LiveTerminalControllerRequestParameters>()(
+    r(S.liveTerminalControllerRequestParametersEffectSchema),
   );
 export const liveTerminalControllerRequestResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRequestResult>()(
-    runtime(liveTerminalControllerRequestResultEffectSchema),
+  exact<W.LiveTerminalControllerRequestResult>()(
+    r(S.liveTerminalControllerRequestResultEffectSchema),
   );
 export const liveTerminalControllerRequestShowParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRequestShowParameters>()(
-    runtime(liveTerminalControllerRequestShowParametersEffectSchema),
+  exact<W.LiveTerminalControllerRequestShowParameters>()(
+    r(S.liveTerminalControllerRequestShowParametersEffectSchema),
   );
 export const liveTerminalControllerRequestShowResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRequestShowResult>()(
-    runtime(liveTerminalControllerRequestShowResultEffectSchema),
+  exact<W.LiveTerminalControllerRequestShowResult>()(
+    r(S.liveTerminalControllerRequestShowResultEffectSchema),
   );
 export const liveTerminalControllerAcquireParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerAcquireParameters>()(
-    runtime(liveTerminalControllerAcquireParametersEffectSchema),
+  exact<W.LiveTerminalControllerAcquireParameters>()(
+    r(S.liveTerminalControllerAcquireParametersEffectSchema),
   );
 export const liveTerminalControllerAcquireResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerAcquireResult>()(
-    runtime(liveTerminalControllerAcquireResultEffectSchema),
+  exact<W.LiveTerminalControllerAcquireResult>()(
+    r(S.liveTerminalControllerAcquireResultEffectSchema),
   );
 export const liveTerminalControllerRenewParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRenewParameters>()(
-    runtime(liveTerminalControllerRenewParametersEffectSchema),
+  exact<W.LiveTerminalControllerRenewParameters>()(
+    r(S.liveTerminalControllerRenewParametersEffectSchema),
   );
 export const liveTerminalControllerRenewResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerRenewResult>()(
-    runtime(liveTerminalControllerRenewResultEffectSchema),
+  exact<W.LiveTerminalControllerRenewResult>()(
+    r(S.liveTerminalControllerRenewResultEffectSchema),
   );
 export const liveTerminalControllerReleaseParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerReleaseParameters>()(
-    runtime(liveTerminalControllerReleaseParametersEffectSchema),
+  exact<W.LiveTerminalControllerReleaseParameters>()(
+    r(S.liveTerminalControllerReleaseParametersEffectSchema),
   );
 export const liveTerminalControllerReleaseResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalControllerReleaseResult>()(
-    runtime(liveTerminalControllerReleaseResultEffectSchema),
+  exact<W.LiveTerminalControllerReleaseResult>()(
+    r(S.liveTerminalControllerReleaseResultEffectSchema),
   );
 export const liveTerminalWriteParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalWriteParameters>()(
-    runtime(liveTerminalWriteParametersEffectSchema),
+  exact<W.LiveTerminalWriteParameters>()(
+    r(S.liveTerminalWriteParametersEffectSchema),
   );
-export const liveTerminalWriteResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalWriteResult>()(
-    runtime(liveTerminalWriteResultEffectSchema),
-  );
+export const liveTerminalWriteResultSchema = exact<W.LiveTerminalWriteResult>()(
+  r(S.liveTerminalWriteResultEffectSchema),
+);
 export const liveTerminalResizeParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalResizeParameters>()(
-    runtime(liveTerminalResizeParametersEffectSchema),
+  exact<W.LiveTerminalResizeParameters>()(
+    r(S.liveTerminalResizeParametersEffectSchema),
   );
 export const liveTerminalResizeResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalResizeResult>()(
-    runtime(liveTerminalResizeResultEffectSchema),
+  exact<W.LiveTerminalResizeResult>()(
+    r(S.liveTerminalResizeResultEffectSchema),
   );
 export const liveTerminalSignalParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalSignalParameters>()(
-    runtime(liveTerminalSignalParametersEffectSchema),
+  exact<W.LiveTerminalSignalParameters>()(
+    r(S.liveTerminalSignalParametersEffectSchema),
   );
 export const liveTerminalSignalResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalSignalResult>()(
-    runtime(liveTerminalSignalResultEffectSchema),
+  exact<W.LiveTerminalSignalResult>()(
+    r(S.liveTerminalSignalResultEffectSchema),
   );
 export const liveTerminalCloseParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalCloseParameters>()(
-    runtime(liveTerminalCloseParametersEffectSchema),
+  exact<W.LiveTerminalCloseParameters>()(
+    r(S.liveTerminalCloseParametersEffectSchema),
   );
-export const liveTerminalCloseResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalCloseResult>()(
-    runtime(liveTerminalCloseResultEffectSchema),
-  );
+export const liveTerminalCloseResultSchema = exact<W.LiveTerminalCloseResult>()(
+  r(S.liveTerminalCloseResultEffectSchema),
+);
 export const liveTerminalRestartParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalRestartParameters>()(
-    runtime(liveTerminalRestartParametersEffectSchema),
+  exact<W.LiveTerminalRestartParameters>()(
+    r(S.liveTerminalRestartParametersEffectSchema),
   );
 export const liveTerminalRestartResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalRestartResult>()(
-    runtime(liveTerminalRestartResultEffectSchema),
+  exact<W.LiveTerminalRestartResult>()(
+    r(S.liveTerminalRestartResultEffectSchema),
   );
 export const liveTerminalDeleteParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalDeleteParameters>()(
-    runtime(liveTerminalDeleteParametersEffectSchema),
+  exact<W.LiveTerminalDeleteParameters>()(
+    r(S.liveTerminalDeleteParametersEffectSchema),
   );
 export const liveTerminalDeleteResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalDeleteResult>()(
-    runtime(liveTerminalDeleteResultEffectSchema),
+  exact<W.LiveTerminalDeleteResult>()(
+    r(S.liveTerminalDeleteResultEffectSchema),
   );
 export const liveTerminalReconcileParametersSchema =
-  exactRuntimeSchema<Wire.LiveTerminalReconcileParameters>()(
-    runtime(liveTerminalReconcileParametersEffectSchema),
+  exact<W.LiveTerminalReconcileParameters>()(
+    r(S.liveTerminalReconcileParametersEffectSchema),
   );
 export const liveTerminalReconcileResultSchema =
-  exactRuntimeSchema<Wire.LiveTerminalReconcileResult>()(
-    runtime(liveTerminalReconcileResultEffectSchema),
+  exact<W.LiveTerminalReconcileResult>()(
+    r(S.liveTerminalReconcileResultEffectSchema),
   );
 
 export * from "./live-policy.js";

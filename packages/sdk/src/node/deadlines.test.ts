@@ -9,6 +9,7 @@ import {
   LOGIN_COMPLETE_DEADLINE_MS,
   requestDeadlineMs,
   SNAPSHOT_DEADLINE_MS,
+  TERMINAL_WAIT_DEADLINE_MS,
   USAGE_DEADLINE_MS,
 } from "./deadlines.js";
 
@@ -106,4 +107,11 @@ void test("a Node snapshot, its restore preview and its confirmation get the sna
     assert.equal(requestDeadlineMs(snapshot), SNAPSHOT_DEADLINE_MS);
     assert.ok(bridgeDeadlineMs(snapshot) > requestDeadlineMs(snapshot));
   });
+});
+
+void test("terminal.wait outlasts the Node's 30 s wait bound, and the bridge outlasts it", () => {
+  const wait = envelope("terminal.wait");
+  assert.ok(requestDeadlineMs(wait) > 30_000);
+  assert.equal(requestDeadlineMs(wait), TERMINAL_WAIT_DEADLINE_MS);
+  assert.ok(bridgeDeadlineMs(wait) > requestDeadlineMs(wait));
 });

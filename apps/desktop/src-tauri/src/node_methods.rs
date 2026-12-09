@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 206] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -43,10 +43,12 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("board.task.list", DesktopRisk::Read),
     ("board.task.reopen", DesktopRisk::Reversible),
     ("board.task.show", DesktopRisk::Read),
+    ("connection.create", DesktopRisk::Reversible),
     ("connection.detect", DesktopRisk::Read),
     ("connection.gateway.create", DesktopRisk::Consequential),
     ("connection.github.show", DesktopRisk::Read),
     ("connection.list", DesktopRisk::Read),
+    ("connection.login.start", DesktopRisk::Reversible),
     ("connection.models.list", DesktopRisk::Read),
     ("connection.system.confirm", DesktopRisk::Consequential),
     ("connection.system.preview", DesktopRisk::Reversible),
@@ -66,6 +68,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("goal.clear", DesktopRisk::Reversible),
     ("goal.set", DesktopRisk::Reversible),
     ("goal.show", DesktopRisk::Read),
+    ("goal.transition", DesktopRisk::Reversible),
     ("goal.update", DesktopRisk::Reversible),
     ("harness.install.confirm", DesktopRisk::Consequential),
     ("harness.install.preview", DesktopRisk::Reversible),
@@ -81,6 +84,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("interaction.list", DesktopRisk::Read),
     ("interaction.respond", DesktopRisk::Consequential),
     ("interaction.show", DesktopRisk::Read),
+    ("mcp.servers.list", DesktopRisk::Read),
     ("node.pairing.show", DesktopRisk::Read),
     ("node.reach.show", DesktopRisk::Read),
     ("node.remote.list", DesktopRisk::Read),
@@ -158,7 +162,10 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("session.adopt.confirm", DesktopRisk::Consequential),
     ("session.adopt.preview", DesktopRisk::Reversible),
     ("session.archive", DesktopRisk::Reversible),
-    ("session.background.cancel.confirm", DesktopRisk::Destructive),
+    (
+        "session.background.cancel.confirm",
+        DesktopRisk::Destructive,
+    ),
     ("session.background.cancel.preview", DesktopRisk::Reversible),
     ("session.background.list", DesktopRisk::Read),
     ("session.command.confirm", DesktopRisk::Consequential),
@@ -176,6 +183,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("session.history.search", DesktopRisk::Read),
     ("session.list", DesktopRisk::Read),
     ("session.observe", DesktopRisk::Read),
+    ("session.pause.preview", DesktopRisk::Reversible),
     ("session.pin", DesktopRisk::Reversible),
     ("session.placement.show", DesktopRisk::Read),
     ("session.read.mark", DesktopRisk::Reversible),
@@ -214,6 +222,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("turn.cancel", DesktopRisk::Reversible),
     ("turn.interrupt", DesktopRisk::Reversible),
     ("turn.queue.list", DesktopRisk::Read),
+    ("turn.queue.promote", DesktopRisk::Reversible),
     ("turn.send", DesktopRisk::Consequential),
     ("turn.show", DesktopRisk::Read),
     ("turn.steer.confirm", DesktopRisk::Consequential),
@@ -229,6 +238,9 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 197] = [
     ("webhooks.change.confirm", DesktopRisk::Consequential),
     ("webhooks.change.preview", DesktopRisk::Reversible),
     ("webhooks.list", DesktopRisk::Read),
+    ("workspace.code-host.access.show", DesktopRisk::Read),
+    ("workspace.code-host.issues.list", DesktopRisk::Read),
+    ("workspace.code-host.pull-requests.list", DesktopRisk::Read),
     ("workspace.context.show", DesktopRisk::Read),
     ("workspace.list", DesktopRisk::Read),
     ("workspace.select", DesktopRisk::Reversible),
@@ -387,7 +399,6 @@ pub(crate) mod tests {
             "terminal.controller.renew",
             "terminal.observer.attach",
             "terminal.observer.resync",
-            "connection.create",
             "workspace.repository.attach",
             "",
         ] {
@@ -415,6 +426,7 @@ pub(crate) mod tests {
                 "harness.update.confirm",
                 "inbox.respond",
                 "interaction.respond",
+                "pr.merge.confirm",
                 "project.create.confirm",
                 "project.instructions.change.confirm",
                 "project.knowledge.remove.confirm",
@@ -427,6 +439,7 @@ pub(crate) mod tests {
                 "session.background.cancel.confirm",
                 "session.command.confirm",
                 "session.fork.confirm",
+                "session.git.ship.confirm",
                 "session.switch.confirm",
                 "terminal.create",
                 "terminal.session.close",
@@ -530,7 +543,10 @@ pub(crate) mod tests {
             ("routine.disable.confirm", DesktopRisk::Consequential),
             ("routine.run.confirm", DesktopRisk::Consequential),
             ("secret.set.confirm", DesktopRisk::Consequential),
-            ("session.background.cancel.confirm", DesktopRisk::Destructive),
+            (
+                "session.background.cancel.confirm",
+                DesktopRisk::Destructive,
+            ),
             ("session.fork.confirm", DesktopRisk::Consequential),
             ("session.switch.confirm", DesktopRisk::Consequential),
             ("turn.steer.confirm", DesktopRisk::Consequential),
@@ -551,9 +567,15 @@ pub(crate) mod tests {
             "node.remote.register.confirm",
             "node.remote.register.preview",
             "node.remote.remove.confirm",
+            // Pause previews seal `validUntil` and the affected turns, which
+            // the native sheet's `expiresAt` cache and summary do not yet show.
+            "session.pause.confirm",
             // Its skill files travel as base64 and can push the Workspace past
             // the sheet's line limit; it returns with lines of its own.
             "skills.sync.confirm",
+            // Queued turn edits accept 16 KiB while the native sheet cuts
+            // scalar values at 2,000 characters.
+            "turn.queue.edit",
         ] {
             assert_eq!(desktop_method_risk(held), None, "{held}");
         }

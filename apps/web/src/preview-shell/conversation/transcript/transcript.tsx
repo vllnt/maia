@@ -331,7 +331,7 @@ const Conversation = (props: TranscriptProps) => {
         ref={scroller}
         role="log"
       >
-        <div className="mx-auto mb-auto w-full max-w-[56rem] px-[var(--shell-chat-pad-x)] py-6">
+        <div className="mx-auto mb-auto w-full max-w-[56rem] px-[var(--shell-chat-pad-x)] py-3 md:py-6">
           <WindowedList
             estimate={MESSAGE_ESTIMATE}
             fromEnd

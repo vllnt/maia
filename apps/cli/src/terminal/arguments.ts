@@ -1,14 +1,4 @@
-import type { LiveTerminalCloseParameters } from "@maiaos/sdk";
-import {
-  MAX_TERMINAL_COLUMNS,
-  MAX_TERMINAL_CONTROLLER_LEASE_MS,
-  MAX_TERMINAL_GENERATION,
-  MAX_TERMINAL_INPUT_SEQUENCE,
-  MAX_TERMINAL_ROWS,
-  MIN_TERMINAL_COLUMNS,
-  MIN_TERMINAL_CONTROLLER_LEASE_MS,
-  MIN_TERMINAL_ROWS,
-} from "@maiaos/sdk";
+import * as Sdk from "@maiaos/sdk";
 
 import { CliArgumentError, type ParsedOptions } from "../command-line/index.js";
 
@@ -22,7 +12,7 @@ const requiredOption = (parsed: ParsedOptions, name: string): string => {
   return value;
 };
 
-const readBoundedInteger = (
+export const readBoundedInteger = (
   value: string,
   bounds: {
     readonly maximum: number;
@@ -62,8 +52,8 @@ export const readTerminalColumns = (
   fallback?: number,
 ): number =>
   readBoundedInteger(value ?? String(fallback), {
-    maximum: MAX_TERMINAL_COLUMNS,
-    minimum: MIN_TERMINAL_COLUMNS,
+    maximum: Sdk.MAX_TERMINAL_COLUMNS,
+    minimum: Sdk.MIN_TERMINAL_COLUMNS,
     name: "--columns",
   });
 
@@ -72,28 +62,28 @@ export const readTerminalRows = (
   fallback?: number,
 ): number =>
   readBoundedInteger(value ?? String(fallback), {
-    maximum: MAX_TERMINAL_ROWS,
-    minimum: MIN_TERMINAL_ROWS,
+    maximum: Sdk.MAX_TERMINAL_ROWS,
+    minimum: Sdk.MIN_TERMINAL_ROWS,
     name: "--rows",
   });
 
 export const readTerminalGeneration = (parsed: ParsedOptions): number =>
   readBoundedInteger(requiredOption(parsed, "--terminal-generation"), {
-    maximum: MAX_TERMINAL_GENERATION,
+    maximum: Sdk.MAX_TERMINAL_GENERATION,
     minimum: 1,
     name: "--terminal-generation",
   });
 
 export const readTerminalLeaseDuration = (parsed: ParsedOptions): number =>
   readBoundedInteger(requiredOption(parsed, "--lease-ms"), {
-    maximum: MAX_TERMINAL_CONTROLLER_LEASE_MS,
-    minimum: MIN_TERMINAL_CONTROLLER_LEASE_MS,
+    maximum: Sdk.MAX_TERMINAL_CONTROLLER_LEASE_MS,
+    minimum: Sdk.MIN_TERMINAL_CONTROLLER_LEASE_MS,
     name: "--lease-ms",
   });
 
 export const readTerminalInputSequence = (parsed: ParsedOptions): number =>
   readBoundedInteger(requiredOption(parsed, "--input-sequence"), {
-    maximum: MAX_TERMINAL_INPUT_SEQUENCE,
+    maximum: Sdk.MAX_TERMINAL_INPUT_SEQUENCE,
     minimum: 1,
     name: "--input-sequence",
   });
@@ -105,7 +95,7 @@ export const readTerminalExpectedRevision = (parsed: ParsedOptions): string =>
   );
 
 type TerminalControllerFenceInput = Omit<
-  LiveTerminalCloseParameters,
+  Sdk.LiveTerminalCloseParameters,
   "commandId"
 >;
 

@@ -65,7 +65,10 @@ export type MigrationPlan = {
 
 /** The classes no operation imports yet, each with the reason. */
 const NOT_IMPORTABLE = {
-  memory: { reason: "Maia has no Agent memory store yet." },
+  memory: {
+    reason:
+      "Importing Agent memory entries into a Project Page is not supported yet.",
+  },
   skills: {
     reason:
       "A Node takes its skills as one set pinned by digest; no operation adds one referenced skill yet.",

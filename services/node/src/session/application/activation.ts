@@ -32,6 +32,7 @@ import {
   projectInstructionsLaunchFor,
 } from "../../project-instructions/index.js";
 import { projectKnowledgeDeliveryFor } from "../../project-knowledge/index.js";
+import { agentMemoryDeliveryFor } from "../../project-page/index.js";
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
 import {
   failureDetailOf,
@@ -802,13 +803,27 @@ const makeProjectTurnContext = (
   projectKnowledgeSource(services, sessionId),
 ];
 
-/** What each turn of a Claude Code or Codex Session may lead with, in order: its Project's instructions and knowledge, then its goal. A Pi Session refuses a goal, so its list holds the Project's sources alone. */
+/** What each turn of an executor Session may lead with: instructions, knowledge, bound Agent memory, then goal. */
 const makeExecutorTurnContext = (
   services: SessionActivationServices,
   sessionId: string,
-  launched?: string,
+  options: {
+    readonly boundAgent: boolean;
+    readonly launched?: string;
+    readonly resumed: boolean;
+  },
 ): readonly TurnContextSource[] => [
-  ...makeProjectTurnContext(services, sessionId, launched),
+  ...makeProjectTurnContext(services, sessionId, options.launched),
+  ...(options.boundAgent
+    ? [
+        turnContextSource(
+          "agent-memory",
+          services.database.readSessionAgentMemory(sessionId),
+          (record, delivered) =>
+            agentMemoryDeliveryFor(record, delivered, options.resumed),
+        ),
+      ]
+    : []),
   turnContextSource(
     "goal",
     services.database.readSessionGoal(sessionId),
@@ -841,26 +856,25 @@ const executorInstructionsInput = Effect.fn(
   activation: SessionRuntimeActivation,
   request: PiActivationRequest,
 ) {
+  const { executor, sessionId } = activation;
+  const boundAgent = executor?.instruction !== undefined;
+  if (boundAgent)
+    yield* services.database.ensureSessionAgentMemoryPage(sessionId);
   const launch = projectInstructionsLaunchFor(
-    yield* services.database.readSessionProjectInstructions(
-      activation.sessionId,
-    ),
+    yield* services.database.readSessionProjectInstructions(sessionId),
   );
+  const launched = receivedAtLaunch(launch, request);
   return {
     ...(launch?.block === undefined
       ? {}
       : { projectInstructions: launch.block }),
     isCommandLine: (text: string) =>
-      isDeclaredCommandLine(
-        services.executors,
-        activation.executor?.kind,
-        text,
-      ),
-    turnContext: makeExecutorTurnContext(
-      services,
-      activation.sessionId,
-      receivedAtLaunch(launch, request),
-    ),
+      isDeclaredCommandLine(services.executors, executor?.kind, text),
+    turnContext: makeExecutorTurnContext(services, sessionId, {
+      boundAgent,
+      ...(launched === undefined ? {} : { launched }),
+      resumed: request.kind === "resume" && request.empty !== true,
+    }),
   };
 });
 

@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import process from "node:process";
 import test from "node:test";
+import { URL } from "node:url";
 
 import ts from "typescript";
 
@@ -34,6 +37,100 @@ void test("one parse serves every rule on the same text, with JSX for .tsx", () 
     nodesOf(tree).some((node) => ts.isJsxElement(node)),
     true,
   );
+});
+
+void test("a source root is traversed once and its list cannot be changed", () => {
+  const tree = parseSyntax("/fixture/reused.ts", "run(value);");
+  let traversals = 0;
+  const root = new Proxy(tree, {
+    get(target, key, receiver) {
+      if (key === "statements") traversals += 1;
+      return /** @type {unknown} */ (Reflect.get(target, key, receiver));
+    },
+  });
+
+  const nodes = nodesOf(root);
+  const repeated = nodesOf(root);
+  assert.equal(traversals, 1);
+  assert.equal(repeated, nodes);
+  assert.ok(Object.isFrozen(nodes));
+});
+
+void test("roots and nested subtrees each enumerate descendants in depth-first order", () => {
+  const tree = parseSyntax("/fixture/order.ts", "run(one(two), three);");
+  const [statement] = tree.statements;
+  assert.ok(statement && ts.isExpressionStatement(statement));
+  const outer = statement.expression;
+  assert.ok(ts.isCallExpression(outer));
+  const [inner] = outer.arguments;
+  assert.ok(inner && ts.isCallExpression(inner));
+  const textOf = (/** @type {ts.Node} */ node) => node.getText(tree);
+
+  const nested = nodesOf(inner);
+  const root = nodesOf(tree);
+  assert.deepEqual(root.map(textOf), [
+    "run(one(two), three);",
+    "run(one(two), three)",
+    "run",
+    "one(two)",
+    "one",
+    "two",
+    "three",
+    "",
+  ]);
+  assert.deepEqual(nodesOf(outer), root.slice(2, 7));
+  assert.deepEqual(nested.map(textOf), ["one", "two"]);
+  assert.notEqual(nodesOf(inner), nested);
+  assert.deepEqual(nodesOf(inner), nested);
+  assert.equal(nodesOf(tree), root);
+});
+
+void test("distinct and edited roots with the same filename get fresh lists", () => {
+  const file = "/fixture/edit.ts";
+  const text = "before();";
+  const original = parseSyntax(file, text);
+  const first = nodesOf(original);
+  const distinct = ts.createSourceFile(
+    file,
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const edited = parseSyntax(file, "after();");
+
+  assert.notEqual(nodesOf(distinct), first);
+  assert.equal(nodesOf(distinct)[0]?.parent, distinct);
+  assert.equal(nodesOf(edited)[0]?.getText(), "after();");
+  assert.equal(nodesOf(original)[0]?.getText(), "before();");
+  assert.equal(nodesOf(original), first);
+});
+
+void test("an old source root can be collected after parsing an edit", () => {
+  const syntax = new URL("syntax.mjs", import.meta.url).href;
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--expose-gc",
+      "--input-type=module",
+      "--eval",
+      `
+      import assert from "node:assert/strict";
+      import { setImmediate } from "node:timers/promises";
+      import { nodesOf, parseSyntax } from ${JSON.stringify(syntax)};
+
+      const root = new WeakRef(parseSyntax("edit.ts", "before();"));
+      nodesOf(root.deref());
+      parseSyntax("edit.ts", "after();");
+      // WeakRef keeps its target alive until the current job ends.
+      await setImmediate();
+      globalThis.gc();
+      assert.ok(root.deref() === undefined, "The cache retained the old root");
+    `,
+    ],
+    { encoding: "utf8" },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
 });
 
 void test("reports carry ESLint's one-based lines and zero-based columns", () => {

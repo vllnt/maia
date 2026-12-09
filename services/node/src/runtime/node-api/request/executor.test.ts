@@ -1,5 +1,6 @@
 import {
   type LocalNodeRequestEnvelope,
+  MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
   operationParametersJsonSchemas,
 } from "@maiaos/protocol";
 import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
@@ -103,6 +104,20 @@ const runTest = <TValue, TError>(
   Effect.runPromise(
     Effect.scoped(program).pipe(Effect.provide(TestClock.layer())),
   );
+
+const terminalWaitRequest = (timeoutMs?: number): LocalNodeRequestEnvelope => ({
+  kind: "request",
+  messageId: "executor_terminal_wait",
+  payload: {
+    method: "terminal.wait",
+    parameters: {
+      terminalId: "terminal_01",
+      ...(timeoutMs === undefined ? {} : { timeoutMs }),
+      until: "exit",
+    },
+  },
+  protocolVersion: "maia.protocol/v1alpha1",
+});
 
 describe("transport-neutral request executor", () => {
   it("preserves independent six-permit transports and reserved IPC control", () =>
@@ -338,6 +353,53 @@ describe("transport-neutral request executor", () => {
         expect((yield* executeRequest(read, CREDENTIAL)).rejected).toBe(
           "saturated",
         );
+      }),
+    ));
+
+  it("admits terminal.wait in its own bounded pool without starving ordinary reads", () =>
+    runTest(
+      Effect.gen(function* () {
+        const activeWaits = yield* Ref.make(0);
+        const executeRequest = makeLocalNodeRequestExecutor({
+          executeControlRequest: (payload) => {
+            if (payload.method === "terminal.wait")
+              return Ref.update(activeWaits, (count) => count + 1).pipe(
+                Effect.andThen(Effect.never),
+                Effect.ensuring(Ref.update(activeWaits, (count) => count - 1)),
+              );
+            return Effect.succeed({
+              items: [],
+              method: "terminal.list" as const,
+            });
+          },
+          localCredential: CREDENTIAL,
+          status: () => Effect.die("Status is not requested by this fixture."),
+        });
+        const waits = yield* Effect.forEach(
+          Array.from({ length: MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL }),
+          (_, index) =>
+            Effect.forkChild(
+              executeRequest(
+                terminalWaitRequest(index % 2 === 0 ? undefined : 10_000),
+                CREDENTIAL,
+              ),
+            ).pipe(Effect.tap(() => Effect.yieldNow)),
+        );
+        expect(yield* Ref.get(activeWaits)).toBe(
+          MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
+        );
+        // 33rd terminal.wait saturates at once while ordinary reads stay unblocked.
+        expect(
+          (yield* executeRequest(terminalWaitRequest(), CREDENTIAL)).rejected,
+        ).toBe("saturated");
+        const listOutcome = yield* executeRequest(
+          requestOf("terminal.list"),
+          CREDENTIAL,
+        );
+        expect(listOutcome.rejected).toBeUndefined();
+        expect(listOutcome.response.payload.ok).toBe(true);
+        yield* Effect.forEach(waits, Fiber.interrupt);
+        expect(yield* Ref.get(activeWaits)).toBe(0);
       }),
     ));
 });
