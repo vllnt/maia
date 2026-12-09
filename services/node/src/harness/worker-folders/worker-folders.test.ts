@@ -1,4 +1,10 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import {
   chmod,
   mkdir,
@@ -238,9 +244,10 @@ describe("worker folders and the Node's private folders", () => {
     },
   );
 
+  /* The data volume holds the real path (`/private/var/...`), never the `/var/...` link `tmpdir()` names. */
   it.skipIf(
     process.platform !== "darwin" ||
-      !existsSync(`/System/Volumes/Data${tmpdir()}`),
+      !existsSync(`/System/Volumes/Data${realpathSync(tmpdir())}`),
   )(
     "refuses a private folder spelled through macOS's data volume",
     async () => {

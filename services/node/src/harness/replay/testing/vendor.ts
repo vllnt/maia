@@ -345,18 +345,23 @@ const makeStage = Effect.fn("HarnessReplay.stage")(function* (
  * temporary folder's ancestors (`/tmp` and `/` on Linux, `/private/tmp`,
  * `/private` and `/` on macOS, a recording home's own elsewhere). Every
  * folder of the run is a placeholder by then, so the entries still spelled
- * as absolute paths are those ancestors: a fixture keeps them as one.
+ * as absolute paths are those ancestors: a fixture keeps them as one. They
+ * collapse before the kit's redaction, which would turn the ones under a
+ * filesystem root (`/private/var/folders/...`) into `<path>` entries that no
+ * Linux recording holds.
  */
 const STAGE_ANCESTORS =
   /\\"\/[^"\\]*\\"=\{trust_level=\\"untrusted\\"\}(?:,\\"\/[^"\\]*\\"=\{trust_level=\\"untrusted\\"\})*/gu;
 
-/** The kit's redaction, with the stage's ancestors as one placeholder. */
+/** The kit's redaction, applied after the stage's ancestors became one placeholder. */
 const withStageAncestors =
   (redact: (text: string) => string) =>
   (text: string): string =>
-    redact(text).replaceAll(
-      STAGE_ANCESTORS,
-      String.raw`\"<stage-ancestors>\"={trust_level=\"untrusted\"}`,
+    redact(
+      text.replaceAll(
+        STAGE_ANCESTORS,
+        String.raw`\"<stage-ancestors>\"={trust_level=\"untrusted\"}`,
+      ),
     );
 
 /** The live values a fixture names by a placeholder: the stage's folders and the scenario's prompts. */
@@ -391,7 +396,7 @@ const placesOf = (
   })),
 ];
 
-/** The run's wire codec: its places, and the kit's redaction with the stage's ancestors as one. */
+/** The run's wire codec: its places, and the kit's redaction after the stage's ancestors became one. */
 const codecOf = (places: readonly Place[], redact: (text: string) => string) =>
   makeWireCodec(places, withStageAncestors(redact));
 
