@@ -15,6 +15,7 @@ import {
   sendWithTurnContext,
 } from "../../harness/turn-context/index.js";
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { seedTestAgent } from "../../testing/agent.js";
 import {
   steerUnsupported,
   vendorExecutorRegistry,
@@ -24,7 +25,8 @@ import {
   addProjectKnowledge,
   removeProjectKnowledge,
 } from "../../testing/project-knowledge.js";
-import { sessionGrantFixture } from "../../testing/session-grants.js";
+import { sessionGrantFixture, unique } from "../../testing/session-grants.js";
+import { sessionCreateRequestDigest } from "../storage/record/index.js";
 
 import {
   reconcileSessionActivations,
@@ -673,5 +675,138 @@ it.effect(
       expect(second).toContain('revision="2" withdrawn="true"');
       expect(second).not.toContain(LAUNCH_FACT);
       expect(yield* messageOf(launch, received, "third")).toBe("third");
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "an Agent-bound Session backfills its memory Page on launch, delivers it in order, tracks revisions, and withdraws/restores cleanly",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* knowledgeFixture;
+      const agentId = "agent_11223344556677889900aabbccddeeff";
+      const raw = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+      try {
+        seedTestAgent(raw, {
+          agentId,
+          projectId: fixture.projectId,
+          spec: { name: "Backfill Agent" },
+        });
+      } finally {
+        raw.close();
+      }
+      const createParameters = {
+        agentId,
+        commandId: unique("command_bound_create"),
+        expectedRevision: "0" as const,
+        workspaceId: fixture.workspaceId,
+      };
+      const bound = yield* fixture.database.createSession({
+        actorId: OPERATOR,
+        parameters: createParameters,
+        requestDigest: sessionCreateRequestDigest(createParameters),
+      });
+      yield* fixture.write("0", "Follow Project rules.");
+      yield* fixture.addFiles("0", [[LAUNCH_FILE, LAUNCH_FACT]]);
+      yield* fixture.start(bound.session.id);
+      yield* fixture.ready(bound.session.id);
+      const shown = yield* fixture.database.showSession(bound.session.id);
+      yield* fixture.send(bound.session.id, shown.session.revision);
+      yield* reconcileSessionActivations(fixture.services);
+      const launch = firstLaunch(yield* fixture.launches);
+      expect(launch.turnContext?.map(({ name }) => name)).toEqual([
+        "project-instructions",
+        "project-knowledge",
+        "agent-memory",
+        "goal",
+      ]);
+
+      const received = openTurnContext(launch.turnContext);
+      const turn1 = yield* messageOf(launch, received, "hello");
+      expect(turn1).toContain("<maia-project-instructions");
+      expect(turn1).toContain("<maia-project-knowledge");
+      expect(turn1).toContain(
+        `<maia-agent-memory project="${fixture.projectId}" agent="${agentId}"`,
+      );
+      expect(turn1).toContain('empty="true"');
+      expect(turn1.indexOf("<maia-project-instructions")).toBeLessThan(
+        turn1.indexOf("<maia-project-knowledge"),
+      );
+      expect(turn1.indexOf("<maia-project-knowledge")).toBeLessThan(
+        turn1.indexOf("<maia-agent-memory"),
+      );
+      expect(turn1.indexOf("<maia-agent-memory")).toBeLessThan(
+        turn1.lastIndexOf("hello"),
+      );
+
+      // Unchanged Turn 2 skips memory
+      expect(yield* messageOf(launch, received, "second")).toBe("second");
+
+      // Patching blk_memory bumps revision and re-delivers
+      const operatorCaller = {
+        actor: { principal: { id: OPERATOR, kind: "person" as const } },
+        actorId: OPERATOR,
+      };
+      yield* fixture.database.executeProjectPageRequest(operatorCaller, {
+        method: "project.page.patch",
+        parameters: {
+          commandId: unique("cmd_mem_patch"),
+          ops: [
+            {
+              blockId: "blk_memory",
+              body: { text: "Always run focused tests." },
+              expectedRevision: "1",
+              op: "block.set",
+              type: "markdown",
+            },
+          ],
+          pageId: agentId,
+          projectId: fixture.projectId,
+        },
+      });
+      const turn3 = yield* messageOf(launch, received, "third");
+      expect(turn3).toContain('revision="2"');
+      expect(turn3).toContain("Always run focused tests.");
+
+      // Archiving withdraws once, restoring re-delivers
+      yield* fixture.database.executeProjectPageRequest(operatorCaller, {
+        method: "project.page.archive",
+        parameters: {
+          commandId: unique("cmd_mem_arch"),
+          expectedRevision: "2",
+          pageId: agentId,
+          projectId: fixture.projectId,
+        },
+      });
+      const turn4 = yield* messageOf(launch, received, "fourth");
+      expect(turn4).toContain('revision="3"');
+      expect(turn4).toContain('withdrawn="true"');
+      expect(yield* messageOf(launch, received, "fifth")).toBe("fifth");
+      yield* fixture.database.executeProjectPageRequest(operatorCaller, {
+        method: "project.page.restore",
+        parameters: {
+          commandId: unique("cmd_mem_rest"),
+          expectedRevision: "3",
+          pageId: agentId,
+          projectId: fixture.projectId,
+          toRevision: "2",
+        },
+      });
+      const turn6 = yield* messageOf(launch, received, "sixth");
+      expect(turn6).toContain('revision="4"');
+      expect(turn6).toContain("Always run focused tests.");
+      expect(turn6).not.toContain('withdrawn="true"');
+
+      // Unbound Session never gets agent-memory in turnContext
+      const unboundFixture = yield* instructionsFixture;
+      yield* unboundFixture.start(unboundFixture.sessionId);
+      yield* scheduleNewSessionActivation(
+        unboundFixture.services,
+        unboundFixture.sessionId,
+      );
+      expect(
+        firstLaunch(yield* unboundFixture.launches).turnContext?.map(
+          ({ name }) => name,
+        ),
+      ).toEqual(["project-instructions", "project-knowledge", "goal"]);
     }).pipe(Effect.scoped),
 );

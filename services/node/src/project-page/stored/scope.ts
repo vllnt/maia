@@ -30,6 +30,13 @@ export const requireReach = (
     );
 };
 
+export const agentMemorySlug = (id: string) =>
+  /^agent_[a-f0-9]{32}$/u.test(id) ? `agent-${id.slice(6)}-memory` : undefined;
+export const memoryOwnerAgentOfSlug = (slug: string) =>
+  /^agent-[a-f0-9]{32}-memory$/u.test(slug)
+    ? `agent_${slug.slice(6, 38)}`
+    : undefined;
+
 /** A Page of the named Project, at its current revision. */
 export const requirePage = (
   context: ProjectPageStoreContext,

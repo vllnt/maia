@@ -29,6 +29,11 @@ export {
   updatePagePosition,
   updatePageRow,
 } from "./records.js";
-export { requirePage, requireReach } from "./scope.js";
+export {
+  agentMemorySlug,
+  memoryOwnerAgentOfSlug,
+  requirePage,
+  requireReach,
+} from "./scope.js";
 export { sessionRecordOf } from "./session.js";
 export { currentPageOf, pageSummaries } from "./summaries.js";

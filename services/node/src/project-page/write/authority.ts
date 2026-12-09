@@ -13,7 +13,7 @@ import type {
   ProjectPageSession,
   ProjectPageStoreContext,
 } from "../stored/index.js";
-import { readRevisionRow } from "../stored/index.js";
+import { memoryOwnerAgentOfSlug, readRevisionRow } from "../stored/index.js";
 
 /**
  * What a Session may change on a Page (KNOWLEDGE K1). A person changes
@@ -161,17 +161,35 @@ const changeOf = (
 const byId = (snapshot: PageSnapshot) =>
   new Map(snapshot.blocks.map((block) => [block.id, block]));
 
-/**
- * The keeper of a new block that names none: the writer's own grant, the
- * Session itself or the person, so the writer can change what it added.
- */
-export const newBlockKeeper = ({
-  actor,
-  session,
-}: ProjectPageCaller): string =>
-  session === undefined
+const RESERVED_SLUG =
+  "The Node reserves agent-*-memory slugs for Agent memory Pages.";
+
+/** Reserves memory slugs on create across all callers; restricts writes to owner Agent or operator. */
+export const authorizeMemoryPage = (
+  { caller: { session } }: ProjectPageStoreContext,
+  slug: string,
+  what: string,
+): void => {
+  const owner = memoryOwnerAgentOfSlug(slug);
+  if (owner === undefined) return;
+  if (what === "creates")
+    throw session === undefined
+      ? makeNodeRuntimeError("frame_invalid", RESERVED_SLUG)
+      : denied(RESERVED_SLUG);
+  if (session !== undefined && session.agentId !== owner)
+    throw denied(`Only Agent ${owner} or an operator ${what} this Page.`);
+};
+
+export const newBlockKeeper = (
+  { actor, session }: ProjectPageCaller,
+  slug?: string,
+): string => {
+  const owner = slug === undefined ? undefined : memoryOwnerAgentOfSlug(slug);
+  if (owner !== undefined) return `agent:${owner}`;
+  return session === undefined
     ? `person:${actor.principal.id}`
     : `session:${session.sessionId}`;
+};
 
 /**
  * A Session never hands a block to `node`: no Session keeps or edits a block
@@ -243,6 +261,7 @@ export const authorizePageArchive = (
   context: ProjectPageStoreContext,
   page: CurrentPage,
 ): void => {
+  authorizeMemoryPage(context, page.row.slug, "archives");
   requireOrchestrator(context, "archives a Page");
   requireChange(context, page, { kind: "page" });
 };
