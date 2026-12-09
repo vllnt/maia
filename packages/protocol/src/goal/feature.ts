@@ -247,7 +247,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       agent: PARENT_OR_PERSON,
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
@@ -278,7 +278,7 @@ export const GOAL_FEATURE_OPERATIONS = [
       agent: PAUSE_BY_PERSON,
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       voice: false,

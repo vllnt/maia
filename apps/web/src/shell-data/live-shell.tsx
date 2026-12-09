@@ -130,7 +130,7 @@ import {
 import { readConfirmation, respondToConfirmation } from "./confirmations";
 import { controlPortOf, type Fork } from "./control";
 import { historyFindOf } from "./conversation";
-import { editorPortOf } from "./editor";
+import { type EditorHost, editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
 import {
   applyFleetUpdate,
@@ -550,6 +550,7 @@ type SourceParts = {
   readonly command: Command<unknown>;
   readonly fork: Fork;
   readonly historyFind?: ShellSource["historyFind"];
+  readonly host: EditorHost;
   readonly live: LiveSnapshot;
   readonly nodeKey: string;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
@@ -819,6 +820,7 @@ const inboxPortOf = (
 const sourceOf = ({
   command,
   fork,
+  host,
   live,
   nodeKey,
   offer,
@@ -831,6 +833,7 @@ const sourceOf = ({
   const executor = executorOf(live.usage);
   const run = runTelling({ command, refresh });
   const attention = attentionOf(live);
+  const editor = editorPortOf(fork, host);
   return {
     ...(attention === undefined ? {} : { attention }),
     archive: (sessionId, onFailed, onDone) => {
@@ -849,7 +852,7 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
-    editor: editorPortOf(fork),
+    ...(editor === undefined ? {} : { editor }),
     inbox: inboxPortOf(fork, run),
     nodeKey,
     now: new Date(live.readAt).toISOString(),
@@ -881,7 +884,8 @@ const sourceOf = ({
  */
 const useCommands = () => {
   const command = useCommand<unknown>();
-  const { runtime } = useHost();
+  const host = useHost();
+  const { runtime } = host;
   const fork = useCallback<Fork>(
     (program, onDone) => {
       const fiber = runtime.runFork(
@@ -899,7 +903,7 @@ const useCommands = () => {
     },
     [runtime],
   );
-  return { command, fork };
+  return { command, fork, host };
 };
 
 type BackgroundStart = Omit<StartedSession, "dismiss">;
@@ -1119,14 +1123,14 @@ const LiveSource = memo(function LiveSource({
   const thread = useGoalThread(ready, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
-  const { command, fork } = useCommands();
+  const commands = useCommands();
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const goals =
     ready === undefined
       ? undefined
       : goalSourceOf({
-          command,
+          command: commands.command,
           live: ready,
           refresh: sourceReads.refresh,
           ...(thread === undefined ? {} : { thread }),
@@ -1155,8 +1159,7 @@ const LiveSource = memo(function LiveSource({
                 }),
           source: sourceWithFiles({
             ...sourceReads,
-            command,
-            fork,
+            ...commands,
             live: ready,
             ...(offer === undefined ? {} : { offer }),
             replace,
