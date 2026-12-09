@@ -11,6 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { archivedProjectForSessionSql } from "../hold/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 
@@ -219,9 +220,9 @@ const watchedLinkOf = (stored: unknown): WatchedLink => {
 };
 
 const INSTALLATION_COLUMNS = `(SELECT app_id FROM github_connections AS owner
-    WHERE owner.connection_id = pr_links.connection_id) AS appId,
+    WHERE owner.connection_id = l.connection_id) AS appId,
   (SELECT installation_id FROM github_connections AS owner
-    WHERE owner.connection_id = pr_links.connection_id) AS installationId`;
+    WHERE owner.connection_id = l.connection_id) AS installationId`;
 
 /**
  * A live link the Node may read now, watched or not, with what reads it: the
@@ -235,7 +236,7 @@ export const requireReadableLink = (
   const stored = database
     .prepare(
       `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
-       FROM pr_links
+       FROM pr_links l
        WHERE link_id = ? AND unlinked_at IS NULL AND (connection_id IS NULL
          OR connection_id IN (
            SELECT connection_id FROM github_connections WHERE state = 'active'
@@ -252,11 +253,11 @@ export const requireReadableLink = (
 
 /**
  * A link a poll reads: live, and watched by a person or waited on by an
- * armed `pull_request` trigger. It names the `pr_links` table unaliased.
+ * armed `pull_request` trigger. The query uses l for `pr_links`.
  */
-const POLLED_LINK_SQL = `pr_links.unlinked_at IS NULL AND (pr_links.watching = 1
+const POLLED_LINK_SQL = `l.unlinked_at IS NULL AND (l.watching = 1
   OR EXISTS (SELECT 1 FROM triggers t WHERE t.source = 'pull_request'
-    AND t.target_key = pr_links.link_id AND t.state = 'armed'
+    AND t.target_key = l.link_id AND t.state = 'armed'
     AND t.origin <> 'default'))`;
 
 /**
@@ -273,7 +274,7 @@ export const pollRoomOf = (
     Number(
       database
         .prepare(
-          `SELECT count(*) AS n FROM pr_links WHERE ${POLLED_LINK_SQL}${where}`,
+          `SELECT count(*) AS n FROM pr_links l WHERE ${POLLED_LINK_SQL}${where}`,
         )
         .get(...values)?.n ?? 0,
     );
@@ -285,7 +286,7 @@ export const pollRoomOf = (
     )
     .get(linkId)?.n;
   return Number(host ?? 0) > 0 &&
-    polled(" AND pr_links.connection_id IS NULL") >= MAX_HOST_WATCHED_LINKS
+    polled(" AND l.connection_id IS NULL") >= MAX_HOST_WATCHED_LINKS
     ? "host_full"
     : "ok";
 };
@@ -359,6 +360,17 @@ export const requirePullRequestTarget = (
     );
 };
 
+export const isPrLinkProjectArchived = (
+  database: DatabaseSync,
+  linkId: string,
+): boolean =>
+  database
+    .prepare(
+      `SELECT 1 FROM pr_links l WHERE link_id = ?
+      AND ${archivedProjectForSessionSql("l.session_id")}`,
+    )
+    .get(linkId) !== undefined;
+
 /** The links a poll reads, through the host or an active Connection, oldest first. */
 export const listWatchedLinks = (
   database: DatabaseSync,
@@ -367,8 +379,10 @@ export const listWatchedLinks = (
   database
     .prepare(
       `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
-       FROM pr_links
-       WHERE ${POLLED_LINK_SQL} AND (connection_id IS NULL OR connection_id IN (
+       FROM pr_links l
+       WHERE ${POLLED_LINK_SQL}
+         AND NOT ${archivedProjectForSessionSql("l.session_id")}
+         AND (connection_id IS NULL OR connection_id IN (
          SELECT connection_id FROM github_connections WHERE state = 'active'
        ))
        ORDER BY created_at, link_id LIMIT ?`,

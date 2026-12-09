@@ -10,7 +10,6 @@ import {
 import {
   type ActiveHoldMatch,
   findActiveHold,
-  requireActiveProject,
   requireAdmission,
 } from "../../../hold/index.js";
 import type { NodeRuntimeError } from "../../../runtime/errors/index.js";
@@ -37,7 +36,6 @@ export const requireWorkAdmission = (
   database: DatabaseSync,
   subject: ReturnType<typeof subjectOf>,
 ): void => {
-  requireActiveProject(database, subject.projectId);
   requireAdmission(database, subject);
   requireConnectionGrant(database, subject);
 };

@@ -1274,7 +1274,7 @@ const makeRunCreateCommand = (
 
 const workspaceProjectSchema = Schema.Struct({ projectId: Schema.String });
 
-/** A held Project admits no new Run dispatch. */
+/** A held or archived Project admits no new Run dispatch. */
 const requireRunAdmission = (
   database: DatabaseSync,
   workspaceId: string,

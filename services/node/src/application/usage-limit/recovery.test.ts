@@ -122,6 +122,32 @@ const receipts = (node: Fixture, database = node.database) =>
     .pipe(Effect.map(({ items }) => items.map(({ commandId }) => commandId)));
 
 describe("durable usage-limit recovery", () => {
+  it.effect("preserves a due retry across Project archive and restore", () =>
+    Effect.gen(function* () {
+      const node = yield* fixture;
+      const resetAt = yield* future(5000);
+      yield* failLimited(node, resetAt);
+      const archive = (archived: boolean) =>
+        node.raw
+          .prepare(
+            "UPDATE projects SET archived_at = CASE WHEN ? THEN updated_at END WHERE project_id = ?",
+          )
+          .run(Number(archived), node.projectId);
+      archive(true);
+      yield* TestClock.adjust("5 seconds");
+      expect(yield* node.database.dueUsageLimitTurns).toEqual([]);
+      yield* node.database.deferUsageLimit({
+        retry: false,
+        sessionId: node.sessionId,
+        turnId: node.source.id,
+      });
+      archive(false);
+      expect(yield* node.database.dueUsageLimitTurns).toEqual([
+        expect.objectContaining({ turnId: node.source.id }),
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect(
     "delivers one recovery turn at the recorded reset after reopening the Node database",
     () =>

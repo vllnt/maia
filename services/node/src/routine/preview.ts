@@ -14,6 +14,7 @@ import {
   sessionHarness,
 } from "../agents/record/index.js";
 import { findStoredConnection, servedExecutor } from "../connection/index.js";
+import { requireActiveProject } from "../hold/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
@@ -229,6 +230,7 @@ export const requireRoutineCreate = (
   );
   if (input.template !== undefined) {
     requireTemplateTargets(database, input.template);
+    requireActiveProject(database, input.template.projectId);
     requireLiveCapacity(database, input.template.projectId);
   }
   return nextFires;

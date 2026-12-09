@@ -54,7 +54,7 @@ Maia refuses to archive a Project while one of its Sessions has not ended, and n
 maia: The Project has Sessions that have not ended: session_… "Fix the build". Stop each one (maia session stop), then archive the Project.
 ```
 
-While a Project is archived, Maia leaves routine slots, queued runs, and trigger and pull request wakes pending. It refuses new run requests. Renaming the Project preserves its archive timestamp.
+While a Project is archived, Maia pauses pull request polling and leaves routine slots, queued runs, usage-limit retries, and trigger and pull request wakes pending. It refuses to create Runs, interactive Terminals, routines, or triggers. Renaming the Project preserves its archive timestamp.
 
 To work on it again, restore it. It comes back with the same ID and its whole history, one revision later. The next scheduler pass catches up on missed routine slots as it does after a Node restart. Pending wakes can reach their Sessions again.
 

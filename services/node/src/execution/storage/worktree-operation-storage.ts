@@ -47,6 +47,7 @@ import {
 import { Schema } from "effect";
 
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
+import { requireActiveProject } from "../../hold/index.js";
 import { repositoryPathKey } from "../../project-workspace/repository/index.js";
 import {
   insertInitialWorkspaceContext,
@@ -349,8 +350,10 @@ const requireRepositoryAuthority = (
   if (
     authority.projectId === input.projectId &&
     authority.projectRevision.toString() === input.expectedProjectRevision
-  )
+  ) {
+    requireActiveProject(database, authority.projectId);
     return authority;
+  }
   throw makeNodeRuntimeError(
     "storage_conflict",
     "The worktree Project or repository changed before preparation.",

@@ -118,6 +118,28 @@ const createReadyWorktree = (database: DatabaseSync) => {
 };
 
 describe("execution worktree storage", () => {
+  it("refuses preparation for an archived Project before recording intent", () => {
+    using database = makeDatabase();
+    database.exec(
+      "UPDATE projects SET archived_at = updated_at WHERE project_id = 'project_worktree'",
+    );
+    expect(() => prepareCreate(database, "command_worktree_archived")).toThrow(
+      expect.objectContaining({
+        code: "storage_conflict",
+        message: expect.stringContaining("Project is archived"),
+      }),
+    );
+    expect(
+      database.prepare("SELECT * FROM execution_worktree_operations").all(),
+    ).toEqual([]);
+    database.exec(
+      "UPDATE projects SET archived_at = NULL WHERE project_id = 'project_worktree'",
+    );
+    expect(
+      prepareCreate(database, "command_worktree_archived").operation.state,
+    ).toBe("prepared");
+  });
+
   it("persists intent and receipt before any Git mutation and replays exactly", () => {
     const database = makeDatabase();
     const prepared = prepareCreate(database, "command_worktree_prepare");

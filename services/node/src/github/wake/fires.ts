@@ -3,6 +3,8 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Schema } from "effect";
 
+import { archivedProjectForSessionSql } from "../../hold/index.js";
+
 import { wakeTurn } from "./turn.js";
 
 /**
@@ -147,6 +149,7 @@ const UNBATCHED_SQL = `SELECT f.rowid AS rowId, f.trigger_id AS triggerId,
     l.repository, l.number
   FROM trigger_fires f ${linkOfFire("f")}
   WHERE f.outcome = 'pending' AND f.batch_key IS NULL
+    AND NOT ${archivedProjectForSessionSql("l.session_id")}
     AND NOT EXISTS (SELECT 1 FROM trigger_fires b
       WHERE b.trigger_id = f.trigger_id AND b.outcome = 'pending'
         AND b.batch_key IS NOT NULL)
@@ -211,6 +214,7 @@ const BATCHED_SQL = `SELECT f.batch_key AS batchKey, f.session_id AS sessionId,
     l.repository, l.number
   FROM trigger_fires f ${linkOfFire("f")}
   WHERE f.outcome = 'pending' AND f.batch_key IS NOT NULL
+    AND NOT ${archivedProjectForSessionSql("l.session_id")}
   ORDER BY f.rowid`;
 
 /** Each batch in flight with its turn's text, oldest first. */

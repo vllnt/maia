@@ -200,6 +200,9 @@ const stateOf = (database: DatabaseSync, triggerId: string) =>
     )
     .get(triggerId);
 
+const unreadablePull = () =>
+  Response.json({ message: "Not Found" }, { status: 404 });
+
 /** The pull request reads the fake GitHub saw, one per poll of a link. */
 const pullReads = (fixture: Fixture) =>
   fixture.host.seen.filter(
@@ -401,7 +404,7 @@ describe("a pull_request trigger", () => {
           topics: ["merged"],
         });
         fixture.host.state.override = {
-          pull: () => Response.json({ message: "Not Found" }, { status: 404 }),
+          pull: unreadablePull,
         };
         yield* Effect.forEach(
           Array.from({ length: 7 }),
@@ -422,6 +425,42 @@ describe("a pull_request trigger", () => {
       }),
   );
 
+  it.effect(
+    "keeps an armed trigger when an unreadable poll races Project archive",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const linkId = yield* linkPull(fixture);
+        const trigger = yield* arm(fixture, linkId, {
+          commandId: "c1",
+          topics: ["merged"],
+        });
+        fixture.host.state.override = { pull: unreadablePull };
+        yield* Effect.forEach(
+          Array.from({ length: 7 }),
+          () => fixture.watcher.tick,
+        );
+        const readsBeforeArchive = pullReads(fixture);
+        expect(readsBeforeArchive).toBe(7);
+        fixture.host.state.override = {
+          pull: () => {
+            fixture.database.exec(
+              "UPDATE projects SET archived_at = updated_at WHERE project_id = 'project_01'",
+            );
+            return unreadablePull();
+          },
+        };
+        yield* fixture.watcher.tick;
+        expect(pullReads(fixture)).toBe(readsBeforeArchive + 1);
+        yield* fixture.watcher.tick;
+        expect(pullReads(fixture)).toBe(readsBeforeArchive + 1);
+        expect(stateOf(fixture.database, trigger.triggerId)).toEqual({
+          reason: "",
+          state: "armed",
+        });
+      }),
+  );
+
   it.effect("counts the failures in a row: a reading starts them over", () =>
     Effect.gen(function* () {
       const fixture = yield* setup;
@@ -431,7 +470,7 @@ describe("a pull_request trigger", () => {
         topics: ["merged"],
       });
       const missing = {
-        pull: () => Response.json({ message: "Not Found" }, { status: 404 }),
+        pull: unreadablePull,
       };
       fixture.host.state.override = missing;
       yield* Effect.forEach(

@@ -1,5 +1,6 @@
 export {
   type ActiveHoldMatch,
+  archivedProjectForSessionSql,
   findActiveHold,
   heldError,
   requireActiveProject,
