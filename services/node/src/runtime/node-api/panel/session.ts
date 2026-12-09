@@ -131,47 +131,36 @@ export type ResolvedStreamGrant = {
   readonly sessionEnded: Effect.Effect<void>;
 };
 
-const resolveStreamKey = (
-  commits: CommitSignal,
-  panel: NodeApiPanelInput | undefined,
-  [kind, key, localCredential]: readonly [
-    "pairing" | "panel",
-    string | undefined,
-    string,
-  ],
-) =>
-  panel === undefined || key === undefined
-    ? Effect.succeed(Option.none<ResolvedStreamGrant>())
-    : Effect.map(Effect.option(panel.sessions.resolve(key)), (live) =>
-        Option.map(live, ({ role }): ResolvedStreamGrant => ({
-          localCredential,
-          principalId: `principal_${kind}_${sha256Hex(key).slice(0, 32)}`,
-          role,
-          sessionEnded: panelSessionEnded(commits, panel.sessions, key),
-        })),
-      );
+type StreamGrant =
+  | { readonly kind: "pairing"; readonly secret?: string }
+  | {
+      readonly kind: "panel";
+      readonly ticket: string;
+      readonly tickets: PanelTickets;
+    };
 
 /** Resolves a panel observation ticket or a paired credential for an observation upgrade. */
 export const resolveStreamGrant = (
   commits: CommitSignal,
   panel: NodeApiPanelInput | undefined,
-  grant:
-    | { readonly kind: "pairing"; readonly secret: string }
-    | {
-        readonly kind: "panel";
-        readonly ticket: string;
-        readonly tickets: PanelTickets;
-      },
+  grant: StreamGrant,
 ) =>
-  grant.kind === "pairing"
-    ? resolveStreamKey(commits, panel, [
-        "pairing",
-        `sha256:${sha256Hex(grant.secret)}`,
-        grant.secret,
-      ])
-    : Effect.flatMap(grant.tickets.take(grant.ticket), (key) =>
-        resolveStreamKey(commits, panel, ["panel", key, grant.ticket]),
-      );
+  Effect.gen(function* () {
+    const token = grant.kind === "pairing" ? grant.secret : grant.ticket;
+    const key =
+      grant.kind === "pairing"
+        ? token && `sha256:${sha256Hex(token)}`
+        : yield* grant.tickets.take(grant.ticket);
+    if (panel === undefined || key === undefined || token === undefined)
+      return Option.none<ResolvedStreamGrant>();
+    const live = yield* Effect.option(panel.sessions.resolve(key));
+    return Option.map(live, ({ role }): ResolvedStreamGrant => ({
+      localCredential: token,
+      principalId: `principal_${grant.kind}_${sha256Hex(key).slice(0, 32)}`,
+      role,
+      sessionEnded: panelSessionEnded(commits, panel.sessions, key),
+    }));
+  });
 
 /** One-use observation tickets of one listener; each names the session that asked for it. */
 export type PanelTickets = {

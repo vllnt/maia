@@ -100,7 +100,7 @@ void test("the bridge reports the capabilities version the SDK decodes", () => {
 void test("a sign-out resets open streams and forgets the pairing in the Keychain", () => {
   assert.match(
     bridge,
-    /case "shell_unpair":\s+resetStreams\(\)\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
+    /case "shell_unpair":\s+resetStreams\(notify: true\)\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
   );
   const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
   assert.match(
@@ -150,29 +150,42 @@ void test("StreamRelay matches the Node's WebSocket path, subprotocol, pairing a
   assert.match(relay, /case \.sessionAttach: return "session\.attach"/u);
 });
 
-void test("MaiaShellView delivers stream frames in the page world and tears streams down on navigation or crash", () => {
+void test("StreamRelay uses Void reader tasks, EMSGSIZE frame error mapping, and no-redirect session delegate", () => {
   assert.match(
-    view,
-    /return window\.__MAIA_SHELL__\?\._deliver\?\.\(id, event\) === true;/u,
+    relay,
+    /Task<Void, Never> \{ @MainActor \[weak self\] in\s+guard let self else \{ return \}/u,
   );
+  assert.match(relay, /POSIXErrorCode\.EMSGSIZE\.rawValue/u);
+  assert.doesNotMatch(relay, /URLError[\s\S]*?\.messageTooLong/u);
   assert.match(
-    view,
-    /func webView\(_ webView: WKWebView, didStartProvisionalNavigation[\s\S]*?bridge\.resetStreams\(\)/u,
-  );
-  assert.match(
-    view,
-    /func webViewWebContentProcessDidTerminate\(_ webView: WKWebView\) \{\s+bridge\.resetStreams\(\)/u,
+    bridge,
+    /willPerformHTTPRedirection[\s\S]*?completionHandler\(nil\)/u,
   );
 });
 
-void test("shell_badge_set clamps to the SDK's badge bound with iOS 16+ availability, and app.config.ts declares camera guard and scheme", () => {
+void test("MaiaShellView delivers stream frames bound to the document generation and advances it on navigation or crash", () => {
+  assert.match(
+    view,
+    /return window\.__MAIA_SHELL__\?\._deliver\?\.\(id, event, documentId\) === true;/u,
+  );
+  assert.match(
+    view,
+    /func webView\(_ webView: WKWebView, didStartProvisionalNavigation[\s\S]*?bridge\.advanceDocument\(\)/u,
+  );
+  assert.match(
+    view,
+    /func webViewWebContentProcessDidTerminate\(_ webView: WKWebView\) \{\s+bridge\.advanceDocument\(\)/u,
+  );
+});
+
+void test("shell_badge_set clamps to the SDK's badge bound, propagates OS failures, and app.config.ts declares camera guard and scheme", () => {
   const badgeSource = readFileSync(join(SDK_SHELL, "badge.ts"), "utf8");
   const [, maxBadge] = /MAX_SHELL_BADGE_COUNT = (\d+)/u.exec(badgeSource) ?? [];
   assert.ok(maxBadge);
   assert.ok(bridge.includes(`maximumBadgeCount = ${maxBadge}`));
   assert.match(
     bridge,
-    /if #available\(iOS 16\.0, \*\) \{\s+try\? await UNUserNotificationCenter\.current\(\)\.setBadgeCount\(clamped\)/u,
+    /try await UNUserNotificationCenter\.current\(\)\.setBadgeCount\(clamped\)[\s\S]*?catch \{\s+return \.failure\(\s+Refusal\(reason: "platform_unsupported"/u,
   );
   assert.match(podspec, /'UserNotifications'/u);
   assert.match(config, /\["NSCameraUsageDescription"\]:\s+"[^"]+"/u);
@@ -287,7 +300,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
 void test("only a request the Node refused as a pairing forgets it, and the refusal is read from the error alone", () => {
   assert.match(
     swiftFunction(bridge, "request"),
-    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused \{\s+resetStreams\(\)\s+PairingStore\.forget\(pairing\)\s+\}/u,
+    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused, PairingStore\.forget\(pairing\) \{\s+resetStreams\(notify: true\)\s+\}/u,
   );
   const refuses = swiftFunction(bridge, "refusesPairing");
   [
@@ -299,7 +312,7 @@ void test("only a request the Node refused as a pairing forgets it, and the refu
     assert.ok(refuses.includes(read), `refusesPairing reads ${read}`);
   });
   const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
-  assert.match(store, /guard load\(\) == pairing else \{ return \}/u);
+  assert.match(store, /guard load\(\) == pairing else \{ return false \}/u);
 });
 
 void test("a web content process that dies reloads the page within a bound", () => {

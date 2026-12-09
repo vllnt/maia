@@ -2,15 +2,19 @@ import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   NODE_API_OBSERVATION_HEARTBEAT_MS,
   NODE_API_OBSERVATION_MAX_MISSED_HEARTBEATS,
+  NODE_API_WEBSOCKET_CLOSE_CODES,
 } from "@maiaos/protocol";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Fiber } from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
-import { writeNodeApiObservationControl } from "./write.js";
+import {
+  withObservationWriteIdle,
+  writeNodeApiObservationControl,
+} from "./write.js";
 
 /** Monotonic, so a wall-clock step cannot stretch or skip a heartbeat. */
 export const monotonicMillis = Clock.monotonicTimeNanos.pipe(
@@ -99,3 +103,28 @@ export const heartbeatGuard = (
     ),
   );
 };
+
+/** Stops `observe` between frame writes on `sessionEnded`, then awaits the `4403` close handshake. */
+export const closeWhenSessionEnds = (
+  observe: Effect.Effect<void>,
+  socket: NodeWS.WebSocket,
+  sessionEnded: Effect.Effect<void> | undefined,
+): Effect.Effect<void> =>
+  sessionEnded === undefined
+    ? observe
+    : Effect.scoped(
+        Effect.gen(function* () {
+          const writer = yield* Effect.forkScoped(observe);
+          const ended = yield* Effect.raceFirst(
+            Effect.as(Fiber.join(writer), false),
+            Effect.as(sessionEnded, true),
+          );
+          if (!ended) return;
+          yield* withObservationWriteIdle(socket, Fiber.interrupt(writer));
+          yield* closeSocket(
+            socket,
+            NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+            "policy_revoked",
+          );
+        }),
+      );

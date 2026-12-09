@@ -39,14 +39,18 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
       WKUserScript(source: Self.mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init(appContext: appContext)
-    bridge.deliver = { [weak webView] channelId, event in
-      guard let webView else { return false }
+    bridge.deliver = { [weak self, weak webView] target, event in
+      guard let self, let webView, self.bridge.document == target.document else { return false }
       let delivered = try? await webView.callAsyncJavaScript(
-        "return window.__MAIA_SHELL__?._deliver?.(id, event) === true;",
-        arguments: ["id": channelId, "event": event],
+        "return window.__MAIA_SHELL__?._deliver?.(id, event, documentId) === true;",
+        arguments: [
+          "documentId": target.documentId ?? NSNull(),
+          "event": event,
+          "id": target.id,
+        ],
         in: nil,
         contentWorld: .page)
-      return (delivered as? Bool) == true
+      return self.bridge.document == target.document && (delivered as? Bool) == true
     }
     controller.addScriptMessageHandler(bridge, contentWorld: .page, name: ShellBridge.handlerName)
     webView.navigationDelegate = self
@@ -79,16 +83,16 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     decisionHandler(.cancel)
   }
 
-  /// A new document load or reload releases every stream the page before it opened.
+  /// A new document load or reload advances the document generation and releases prior streams.
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-    bridge.resetStreams()
+    bridge.advanceDocument()
   }
 
   /// WebKit reloads a dead page once on its own, and leaves it blank when it
   /// dies again soon after; the shell reloads it instead. Past the bound it
   /// reloads once more when the oldest reload leaves the window.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-    bridge.resetStreams()
+    bridge.advanceDocument()
     let now = ProcessInfo.processInfo.systemUptime
     reloads = reloads.filter { now - $0 < Self.reloadWindow }
     if reloads.count < Self.reloadsPerMinute {

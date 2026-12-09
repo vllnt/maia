@@ -1,4 +1,5 @@
 export {
+  type PendingPermit,
   takePendingPermit,
   withAdmission,
   withStreamAdmission,

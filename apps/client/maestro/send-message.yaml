@@ -27,4 +27,9 @@ tags:
     timeout: 30000
 - assertNotVisible: "(Not sent|No answer from the Node).*"
 - assertVisible: ${MAIA_SEND_TEXT}
+# On a seeded run, waits for the stand-in Codex driver's streamed reply
+# ("Heard: <words>") inside the 30 s safety poll (SAFETY_EVERY).
+- extendedWaitUntil:
+    visible: ${MAIA_EXPECT_REPLY}
+    timeout: 20000
 - takeScreenshot: send-message

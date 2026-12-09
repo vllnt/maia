@@ -74,6 +74,7 @@ import {
   hasSafeHeaders,
   makeNodeApiHeaderDeadline,
   makeNodeApiPipelineRejectionHandler,
+  type PendingPermit,
   readNodeApiHttpBody,
   rejectNodeApiUpgrade,
   singleHeader,
@@ -85,6 +86,7 @@ import {
 import type { LoopbackPortStore } from "./loopback-port.js";
 import { type BotMcpEndpoint, executeBotMcp } from "./mcp/index.js";
 import {
+  closeWhenSessionEnds,
   makeNodeApiObservationWebSocket,
   type NodeApiObservationInput,
   serveNodeApiObservation,
@@ -1612,15 +1614,7 @@ const observeWebSocket = (
     localCredential: input.localCredential,
     ...(principalId === undefined ? {} : { principalId }),
     ...(role === undefined ? {} : { role }),
-  }).pipe(
-    Effect.ensuring(
-      Effect.sync(() => {
-        runtime.webSockets.delete(socket);
-        if (socket.readyState !== NodeWS.WebSocket.CLOSED) socket.terminate();
-      }),
-    ),
-    Effect.withSpan("maia.node.websocket.observation", { root: true }),
-  );
+  }).pipe(Effect.withSpan("maia.node.websocket.observation", { root: true }));
 };
 
 type UpgradeContext = {
@@ -1636,29 +1630,6 @@ type UpgradeContext = {
   readonly sessionEnded?: Effect.Effect<void>;
 };
 
-/** Closes the socket when its panel session ends, then lets the observation finish on the close. */
-const closeWhenSessionEnds = (
-  observe: Effect.Effect<void>,
-  socket: NodeWS.WebSocket,
-  sessionEnded: Effect.Effect<void> | undefined,
-) =>
-  sessionEnded === undefined
-    ? observe
-    : Effect.raceFirst(
-        observe,
-        sessionEnded.pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              socket.close(
-                NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
-                "policy_revoked",
-              );
-            }),
-          ),
-          Effect.andThen(Effect.never),
-        ),
-      );
-
 const observeUpgrade = (
   context: UpgradeContext,
   upgrade: UpgradeRequest,
@@ -1670,14 +1641,27 @@ const observeUpgrade = (
         observeWebSocket(webSocket, context, admit),
         webSocket,
         context.sessionEnded,
+      ).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            context.runtime.webSockets.delete(webSocket);
+            if (webSocket.readyState !== NodeWS.WebSocket.CLOSED)
+              webSocket.terminate();
+          }),
+        ),
       ),
     ),
   );
 
 /** A pending permit alone until the subscription authenticates, then an established stream's slots. */
-const admitHandshake = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+const admitHandshake = (
+  context: UpgradeContext,
+  upgrade: UpgradeRequest,
+  held?: PendingPermit,
+) =>
   Effect.gen(function* () {
-    const pending = yield* takePendingPermit(context.admission.handshakes);
+    const pending =
+      held ?? (yield* takePendingPermit(context.admission.handshakes));
     if (!pending.held)
       return yield* rejectNodeApiUpgrade(
         upgrade.socket,
@@ -1700,7 +1684,11 @@ const admitHandshake = (context: UpgradeContext, upgrade: UpgradeRequest) =>
   }).pipe(Effect.scoped);
 
 /** Refuses an upgrade while the stream slots are full; a local loopback peer takes them at once. */
-const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) => {
+const admitUpgrade = (
+  context: UpgradeContext,
+  upgrade: UpgradeRequest,
+  held?: PendingPermit,
+) => {
   const refuse = (reason: string) =>
     rejectNodeApiUpgrade(upgrade.socket, 400, reason);
   if (!context.bind.reach)
@@ -1719,7 +1707,7 @@ const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) => {
     (reason) => refuse(reason).pipe(Effect.as(false)),
   ).pipe(
     Effect.flatMap((open) =>
-      open ? admitHandshake(context, upgrade) : Effect.void,
+      open ? admitHandshake(context, upgrade, held) : Effect.void,
     ),
   );
 };
@@ -1733,6 +1721,7 @@ const admitGrantedUpgrade = (
   upgrade: UpgradeRequest,
   outcome: {
     readonly admitted: Option.Option<ResolvedStreamGrant>;
+    readonly held?: PendingPermit;
     readonly reason: string;
   },
 ) =>
@@ -1749,6 +1738,7 @@ const admitGrantedUpgrade = (
           sessionEnded: outcome.admitted.value.sessionEnded,
         },
         upgrade,
+        outcome.held,
       )
     : rejectNodeApiUpgrade(upgrade.socket, 401, outcome.reason);
 
@@ -1780,26 +1770,42 @@ const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
   },
 );
 
+const pairedUpgradeSecret = (request: IncomingMessage) => {
+  const header = singleHeader(request, "authorization") ?? "";
+  return header.startsWith(PAIRING_PREFIX)
+    ? Effect.map(
+        Effect.option(
+          pairingSecret(request, header.slice(PAIRING_PREFIX.length)),
+        ),
+        Option.getOrUndefined,
+      )
+    : Effect.void;
+};
+
 const admitPairedUpgrade = Effect.fn("NodeApiServer.admitPairedUpgrade")(
   function* (context: UpgradeContext, upgrade: UpgradeRequest) {
-    const header = singleHeader(upgrade.request, "authorization") ?? "";
-    const secret = header.startsWith(PAIRING_PREFIX)
-      ? yield* Effect.option(
-          pairingSecret(upgrade.request, header.slice(PAIRING_PREFIX.length)),
-        )
-      : Option.none();
-    const admitted = Option.isSome(secret)
-      ? yield* resolveStreamGrant(
-          context.input.database.observationCommits,
-          context.input.panel,
-          { kind: "pairing", secret: secret.value },
-        )
-      : Option.none();
+    const held = context.bind.reach
+      ? yield* takePendingPermit(context.admission.handshakes)
+      : undefined;
+    if (held !== undefined && !held.held)
+      return yield* rejectNodeApiUpgrade(
+        upgrade.socket,
+        400,
+        "The Node API pending observation limit was reached.",
+      );
+    const secret = yield* pairedUpgradeSecret(upgrade.request);
+    const admitted = yield* resolveStreamGrant(
+      context.input.database.observationCommits,
+      context.input.panel,
+      { kind: "pairing", ...(secret === undefined ? {} : { secret }) },
+    );
     yield* admitGrantedUpgrade(context, upgrade, {
       admitted,
+      ...(held === undefined ? {} : { held }),
       reason: "Node API pairing authentication failed.",
     });
   },
+  Effect.scoped,
 );
 
 const handleUpgrade =

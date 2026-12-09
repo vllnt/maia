@@ -10,6 +10,20 @@ struct Refusal: Error {
   var pairingRefused = false
 }
 
+/// Refuses every HTTP redirect so a paired `Maia-Pairing` header or queued
+/// WebSocket subscribe token never leaves the paired Node's origin.
+private final class NoRedirectSessionDelegate: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession,
+    task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest,
+    completionHandler: @escaping (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 /// The shell side of the page's bridge: the commands `@maiaos/sdk/shell`
 /// names, answered over the `maiaShell` message handler. The shell reaches
 /// one Node, the one it paired with, and holds its credential; the page only
@@ -41,28 +55,36 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     "The pairing credential has expired. Pair this client again.",
   ]
 
-  private let session: URLSession = {
+  private let sessionDelegate = NoRedirectSessionDelegate()
+  private lazy var session: URLSession = {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.urlCache = nil
     configuration.waitsForConnectivity = false
-    return URLSession(configuration: configuration)
+    return URLSession(configuration: configuration, delegate: sessionDelegate, delegateQueue: nil)
   }()
   private var requests: [String: Task<Result<Any, Refusal>, Never>] = [:]
+  private(set) var document: UInt64 = 0
   var deliver: StreamRelay.DeliverFrame = { _, _ in false }
   private lazy var observations = StreamRelay(kind: .observation, session: session) {
-    [weak self] id, event in
-    await self?.deliver(id, event) ?? false
+    [weak self] target, event in
+    await self?.deliver(target, event) ?? false
   }
   private lazy var attachments = StreamRelay(kind: .sessionAttach, session: session) {
-    [weak self] id, event in
-    await self?.deliver(id, event) ?? false
+    [weak self] target, event in
+    await self?.deliver(target, event) ?? false
   }
 
-  /// Ends every open or opening stream when a page reloads, dies or unpairs.
-  func resetStreams() {
-    observations.cancelAll()
-    attachments.cancelAll()
+  /// Advances the document generation on navigation or crash and tears down its streams.
+  func advanceDocument() {
+    document &+= 1
+    resetStreams(notify: false)
+  }
+
+  /// Ends every open or opening stream; `notify` emits terminal close events to a live document.
+  func resetStreams(notify: Bool) {
+    observations.cancelAll(notify: notify)
+    attachments.cancelAll(notify: notify)
   }
 
   func userContentController(
@@ -104,15 +126,15 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     // Sign-out: streams end and the credential leaves the Keychain, so the next
     // lifecycle read is `not_paired` and the page draws the pairing form.
     case "shell_unpair":
-      resetStreams()
+      resetStreams(notify: true)
       return PairingStore.forget()
         ? .success(NSNull())
         : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
     case "node_request": return await request(parameters)
     case "node_cancel": return .success(cancel(parameters))
-    case "observation_subscribe": return await observations.subscribe(parameters)
+    case "observation_subscribe": return await observations.subscribe(parameters, document: document)
     case "observation_cancel": return observations.cancel(parameters)
-    case "session_attach": return await attachments.subscribe(parameters)
+    case "session_attach": return await attachments.subscribe(parameters, document: document)
     case "session_detach": return attachments.cancel(parameters)
     case "shell_badge_set": return await setBadge(parameters)
     default:
@@ -179,11 +201,10 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     let outcome = await task.value
     requests.removeValue(forKey: requestId)
     // A Node that refused the credential itself (revoked, expired or unknown)
-    // will refuse every request: the shell ends its streams and forgets it, so
-    // its next lifecycle read is `not_paired` and the page draws the pairing form.
-    if case .failure(let refusal) = outcome, refusal.pairingRefused {
-      resetStreams()
-      PairingStore.forget(pairing)
+    // will refuse every request: when that pairing is still the one kept, the
+    // shell forgets it and settles its streams, never a newer pairing's.
+    if case .failure(let refusal) = outcome, refusal.pairingRefused, PairingStore.forget(pairing) {
+      resetStreams(notify: true)
     }
     return outcome
   }
@@ -193,10 +214,17 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return .failure(Refusal(reason: "request_denied", message: "The badge count is not valid."))
     }
     let clamped = min(max(count, 0), Self.maximumBadgeCount)
-    if #available(iOS 16.0, *) {
-      try? await UNUserNotificationCenter.current().setBadgeCount(clamped)
+    guard #available(iOS 16.0, *) else {
+      return .failure(
+        Refusal(reason: "platform_unsupported", message: "The shell could not show the app badge."))
     }
-    return .success(NSNull())
+    do {
+      try await UNUserNotificationCenter.current().setBadgeCount(clamped)
+      return .success(NSNull())
+    } catch {
+      return .failure(
+        Refusal(reason: "platform_unsupported", message: "The shell could not show the app badge."))
+    }
   }
 
   private func cancel(_ parameters: [String: Any]) -> Bool {

@@ -1,10 +1,8 @@
+import { nextCompactId } from "@maiaos/client-core/id-generator";
 import type { StreamRelayEvent } from "@maiaos/sdk";
 import { Effect, Exit } from "effect";
 
 import type { ShellBridge } from "../connection";
-
-/** The native message handler a shell that sets `__MAIA_SHELL__` registers for the page. */
-const HANDLER = "maiaShell";
 
 const STREAM_KEYS: Readonly<Record<string, string>> = {
   ["observation_cancel"]: "subscriptionId",
@@ -12,15 +10,11 @@ const STREAM_KEYS: Readonly<Record<string, string>> = {
   ["session_attach"]: "attachId",
   ["session_detach"]: "attachId",
 };
-
 const isRecord = (value: unknown): value is object =>
   typeof value === "object" && value !== null;
-
 const field = (value: unknown, name: string): unknown =>
   isRecord(value) ? Reflect.get(value, name) : undefined;
-
 const unreadable = () => new Error("The shell's answer was unreadable.");
-
 const refusalOf = (error: unknown): Error => {
   const reason = field(error, "reason");
   const message = field(error, "message");
@@ -30,7 +24,6 @@ const refusalOf = (error: unknown): Error => {
       })
     : unreadable();
 };
-
 const decodeReply = (reply: unknown): Effect.Effect<unknown, Error> => {
   const ok = field(reply, "ok");
   if (ok === true) return Effect.succeed(field(reply, "value"));
@@ -38,14 +31,12 @@ const decodeReply = (reply: unknown): Effect.Effect<unknown, Error> => {
     ok === false ? refusalOf(field(reply, "error")) : unreadable(),
   );
 };
-
 export const answerOf = (reply: unknown): Promise<unknown> =>
   Effect.runPromise(decodeReply(reply));
-
 const postEffectOf = (window: object) => {
   const handler = field(
     field(field(window, "webkit"), "messageHandlers"),
-    HANDLER,
+    "maiaShell",
   );
   const post = field(handler, "postMessage");
   return typeof post === "function"
@@ -74,7 +65,26 @@ const streamIdOf = (name: string, parameters: Record<string, unknown>) => {
   return typeof value === "string" ? value : undefined;
 };
 
+const deliverOf =
+  (
+    documentId: string,
+    channels: ReadonlyMap<number, (event: StreamRelayEvent) => void>,
+    drop: (channelId: number) => void,
+  ) =>
+  (id: unknown, raw: unknown, targetDocument?: unknown): boolean => {
+    if (typeof targetDocument === "string" && targetDocument !== documentId)
+      return false;
+    const listener = typeof id === "number" ? channels.get(id) : undefined;
+    const event = listener === undefined ? undefined : decodeRelayEvent(raw);
+    if (listener === undefined || event === undefined) return false;
+    if (event.kind === "closed") drop(id as number);
+    listener(event);
+    return true;
+  };
+
 const makeChannels = (window: object) => {
+  const documentId = Effect.runSync(nextCompactId("renderer"));
+  let epoch = 0;
   let nextId = 0;
   const channels = new Map<number, (event: StreamRelayEvent) => void>();
   const streams = new Map<string, number>();
@@ -85,50 +95,49 @@ const makeChannels = (window: object) => {
     });
   };
   const mark = field(window, "__MAIA_SHELL__");
-  if (isRecord(mark)) {
-    Reflect.set(mark, "_deliver", (id: unknown, raw: unknown): boolean => {
-      const listener = typeof id === "number" ? channels.get(id) : undefined;
-      const event = listener === undefined ? undefined : decodeRelayEvent(raw);
-      if (listener === undefined || event === undefined) return false;
-      if (event.kind === "closed") drop(id as number);
-      listener(event);
-      return true;
-    });
-  }
+  if (isRecord(mark))
+    Reflect.set(mark, "_deliver", deliverOf(documentId, channels, drop));
   const openChannel = (onEvent: (event: StreamRelayEvent) => void) => {
-    nextId += 1;
-    channels.set(nextId, onEvent);
-    return Object.freeze({ channelId: nextId });
+    channels.set(++nextId, onEvent);
+    return Object.freeze({ channelId: nextId, documentId });
   };
-  return { channels, drop, openChannel, streams };
+  const reset = () => {
+    epoch += 1;
+    channels.clear();
+    streams.clear();
+  };
+  return { channels, drop, epoch: () => epoch, openChannel, reset, streams };
 };
-
 const settleChannels = (
   state: ReturnType<typeof makeChannels>,
   name: string,
   sent: Record<string, unknown>,
-) =>
-  Effect.onExit((exit) =>
+) => {
+  const openedAt = state.epoch();
+  return Effect.onExit((exit) =>
     Effect.sync(() => {
       const channelId = channelIdOf(sent);
       const streamId = streamIdOf(name, sent);
-      if (Exit.isSuccess(exit)) {
-        if (name === "shell_unpair") {
-          state.channels.clear();
-          state.streams.clear();
-        } else if (streamId !== undefined && channelId !== undefined)
-          state.streams.set(streamId, channelId);
-      } else if (channelId !== undefined) state.drop(channelId);
-      const cancelling =
-        name === "observation_cancel" || name === "session_detach";
-      if (cancelling && streamId !== undefined) {
+      const live =
+        Exit.isSuccess(exit) &&
+        state.epoch() === openedAt &&
+        channelId !== undefined &&
+        state.channels.has(channelId);
+      if (Exit.isSuccess(exit) && name === "shell_unpair") state.reset();
+      else if (live && streamId !== undefined)
+        state.streams.set(streamId, channelId);
+      else if (channelId !== undefined) state.drop(channelId);
+      if (
+        (name === "observation_cancel" || name === "session_detach") &&
+        streamId !== undefined
+      ) {
         const held = state.streams.get(streamId);
         state.streams.delete(streamId);
         if (held !== undefined) state.channels.delete(held);
       }
     }),
   );
-
+};
 /** The native message-handler shell bridge (D-381) with channel-delivered stream relays. */
 export const messageBridgeOf = (window: object): ShellBridge => {
   const post = postEffectOf(window);

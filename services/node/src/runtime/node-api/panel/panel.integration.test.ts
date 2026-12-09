@@ -1563,12 +1563,12 @@ describe("panel stream roles", () => {
   });
 });
 
-const openPairedSocket = (origin: string, authorization: string) =>
+const openPairedSocket = (origin: string, token: string) =>
   Effect.callback<NodeWS.WebSocket, { readonly status: number }>((resume) => {
     const socket = new NodeWS.WebSocket(
       `${origin.replace(/^http:/u, "ws:")}/api/v1/observations`,
       NODE_API_WEBSOCKET_PROTOCOL,
-      { headers: { authorization } },
+      { headers: { authorization: `${NODE_API_PAIRING_SCHEME} ${token}` } },
     );
     socket.once("open", () => {
       resume(Effect.succeed(socket));
@@ -1603,10 +1603,7 @@ const attachPairedSession = (
   messageId: string,
 ) =>
   Effect.gen(function* () {
-    const socket = yield* openPairedSocket(
-      origin,
-      `${NODE_API_PAIRING_SCHEME} ${credential}`,
-    );
+    const socket = yield* openPairedSocket(origin, credential);
     const first = nextEvent(socket);
     socket.send(
       JSON.stringify({
@@ -1622,35 +1619,33 @@ const attachPairedSession = (
     return { first: yield* Effect.promise(() => first), socket };
   });
 
+const openPairedObservation = (origin: string, credential: string) =>
+  Effect.gen(function* () {
+    const socket = yield* openPairedSocket(origin, credential);
+    const snapshot = nextEvent(socket);
+    subscribe(socket, { credential });
+    expect(yield* Effect.promise(() => snapshot)).toEqual({
+      frame: "snapshot",
+    });
+    return socket;
+  });
+
 describe("paired client observation and attach streams", () => {
   it("refuses an unredeemed code with 401, streams observe.events for a reader, and refuses a reader on session.attach", async () => {
     await runNode((database) =>
       Effect.gen(function* () {
         const node = yield* openNode(database, { attach: true, reach: true });
         const reach = node.reach ?? "";
-        const unredeemed = yield* mintCode(node, "command_paired_ws_code");
-        const codeUpgrade = yield* Effect.flip(
-          openPairedSocket(
-            reach,
-            `${NODE_API_PAIRING_SCHEME} ${unredeemed.code}`,
-          ),
-        );
-        expect(codeUpgrade.status).toBe(401);
+        const unredeemed = yield* mintCode(node, "cmd_ws_code");
+        expect(
+          (yield* Effect.flip(openPairedSocket(reach, unredeemed.code))).status,
+        ).toBe(401);
 
-        const reader = yield* redeemPairedDevice(
-          node,
-          "command_paired_ws_reader",
-          "reader",
-        );
-        const readerObs = yield* openPairedSocket(
+        const reader = yield* redeemPairedDevice(node, "cmd_ws_read", "reader");
+        const readerObs = yield* openPairedObservation(
           reach,
-          `${NODE_API_PAIRING_SCHEME} ${reader.credential}`,
+          reader.credential,
         );
-        const readerSnapshot = nextEvent(readerObs);
-        subscribe(readerObs, { credential: reader.credential });
-        expect(yield* Effect.promise(() => readerSnapshot)).toEqual({
-          frame: "snapshot",
-        });
         readerObs.close(1000, "client_closed");
 
         const denied = yield* attachPairedSession(
@@ -1665,34 +1660,55 @@ describe("paired client observation and attach streams", () => {
     );
   });
 
-  it("attaches an operator on reach and closes the socket with 4403 when the pairing is revoked", async () => {
+  it("attaches an operator on reach and closes an actively streaming socket with 4403 on revoke", async () => {
     await runNode((database) =>
       Effect.gen(function* () {
         const node = yield* openNode(database, { attach: true, reach: true });
         const reach = node.reach ?? "";
-        const operator = yield* redeemPairedDevice(
-          node,
-          "command_paired_ws_operator",
-          "operator",
-        );
+        const op = yield* redeemPairedDevice(node, "cmd_ws_op", "operator");
         const { first, socket } = yield* attachPairedSession(
           reach,
-          operator.credential,
-          "attach_operator_01",
+          op.credential,
+          "attach_op_01",
         );
         expect(first).toEqual({ frame: "attached" });
-        const closedOnRevoke = nextClose(socket);
-        yield* revoke(node, operator.pairingId);
-        expect((yield* Effect.promise(() => closedOnRevoke)).code).toBe(
-          NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+        const stream = yield* openPairedObservation(reach, op.credential);
+        const closedAttach = nextClose(socket);
+        const closedStream = nextClose(stream);
+        const burst = Effect.forEach(
+          [1, 2, 3, 4, 5, 6],
+          (n) => mintCode(node, `cmd_burst_${String(n)}`),
+          { discard: true },
         );
-        const afterRevoke = yield* Effect.flip(
-          openPairedSocket(
-            node.loopback,
-            `${NODE_API_PAIRING_SCHEME} ${operator.credential}`,
-          ),
+        yield* Effect.all([burst, revoke(node, op.pairingId)], {
+          concurrency: "unbounded",
+        });
+        const revoked = NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked;
+        expect((yield* Effect.promise(() => closedAttach)).code).toBe(revoked);
+        expect((yield* Effect.promise(() => closedStream)).code).toBe(revoked);
+        expect(
+          (yield* Effect.flip(openPairedSocket(node.loopback, op.credential)))
+            .status,
+        ).toBe(401);
+      }),
+    );
+  });
+
+  it("shares the reach pending-handshake limit before paired credential lookup", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { reach: true });
+        const reach = node.reach ?? "";
+        const op = yield* redeemPairedDevice(node, "cmd_ws_lim", "operator");
+        const held = yield* Effect.forEach([1, 2, 3, 4], () =>
+          Effect.promise(() => openWebSocket(reach)),
         );
-        expect(afterRevoke.status).toBe(401);
+        expect(
+          (yield* Effect.flip(openPairedSocket(reach, op.credential))).status,
+        ).toBe(400);
+        held.forEach((pending) => {
+          pending.close(1000, "done");
+        });
       }),
     );
   });

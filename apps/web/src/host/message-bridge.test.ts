@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { answerOf, messageBridgeOf } from "./message-bridge";
 
-type Deliver = (id: unknown, event: unknown) => boolean;
+type Deliver = (id: unknown, event: unknown, documentId?: unknown) => boolean;
 
 const noDelivery: Deliver = () => false;
 
@@ -39,7 +39,8 @@ const windowAnswering = (reply: (body: unknown) => unknown) => {
     webkit: { messageHandlers: { maiaShell: { postMessage } } },
   };
   return {
-    deliver: (id: unknown, event: unknown) => mark._deliver(id, event),
+    deliver: (id: unknown, event: unknown, documentId?: unknown) =>
+      mark._deliver(id, event, documentId),
     posted,
     window,
   };
@@ -103,7 +104,7 @@ describe("the bridge over a native message handler", () => {
     ).resolves.toMatchObject(unreadable);
   });
 
-  it("relays live stream frames by channelId and drops the channel on cancel", async () => {
+  it("relays live stream frames bound to the document token and drops the channel on cancel", async () => {
     const shell = windowAnswering(() => ({ ok: true, value: undefined }));
     const bridge = messageBridgeOf(shell.window);
     const relay = createShellStreamRelay(bridge.command, bridge.openChannel);
@@ -111,32 +112,48 @@ describe("the bridge over a native message handler", () => {
     const cancel = await relay(SUBSCRIBE, (event) => {
       events.push(event);
     });
-    expect(shell.posted.at(-1)).toEqual({
+    const last = shell.posted.at(-1) as {
+      parameters: { frames: { channelId: number; documentId: string } };
+    };
+    const { documentId } = last.parameters.frames;
+    expect(last).toEqual({
       command: "observation_subscribe",
       parameters: {
-        frames: { channelId: 1 },
+        frames: { channelId: 1, documentId },
         subscribe: SUBSCRIBE,
         subscriptionId: "observation_1",
       },
     });
-    expect(shell.deliver(1, { kind: "frame", text: '{"seq":1}' })).toBe(true);
-    expect(shell.deliver(1, { kind: "unknown" })).toBe(false);
-    expect(shell.deliver(99, { kind: "frame", text: "other" })).toBe(false);
+    expect(
+      shell.deliver(1, { kind: "frame", text: "stale-doc" }, "renderer_other"),
+    ).toBe(false);
+    expect(
+      shell.deliver(1, { kind: "frame", text: '{"seq":1}' }, documentId),
+    ).toBe(true);
     await cancel();
-    expect(shell.deliver(1, { kind: "frame", text: '{"seq":2}' })).toBe(false);
+    expect(
+      shell.deliver(1, { kind: "frame", text: '{"seq":2}' }, documentId),
+    ).toBe(false);
     expect(events).toEqual([{ kind: "frame", text: '{"seq":1}' }]);
   });
 
-  it("drops a stream channel once it delivers a terminal closed event", async () => {
-    const shell = windowAnswering(() => ({ ok: true, value: undefined }));
+  it("never reinserts a channel closed before subscribe settles", async () => {
+    const events: StreamRelayEvent[] = [];
+    const shell = windowAnswering((body) => {
+      const command = (body as { command?: string }).command;
+      if (command === "observation_subscribe") {
+        shell.deliver(1, { kind: "closed", reason: "closed" });
+      }
+      return { ok: true, value: undefined };
+    });
     const bridge = messageBridgeOf(shell.window);
     const relay = createShellStreamRelay(bridge.command, bridge.openChannel);
-    const events: StreamRelayEvent[] = [];
     await relay(SUBSCRIBE, (event) => {
       events.push(event);
     });
-    expect(shell.deliver(1, { kind: "closed", reason: "closed" })).toBe(true);
-    expect(shell.deliver(1, { kind: "frame", text: "late" })).toBe(false);
+    expect(shell.deliver(1, { kind: "frame", text: "after-close" })).toBe(
+      false,
+    );
     expect(events).toEqual([{ kind: "closed", reason: "closed" }]);
   });
 

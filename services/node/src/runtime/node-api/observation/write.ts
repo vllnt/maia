@@ -3,7 +3,7 @@ import {
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
   NODE_API_OBSERVATION_QUEUE_BYTES,
 } from "@maiaos/protocol";
-import { Cause, Clock, Effect, Exit, Metric, Result } from "effect";
+import { Cause, Clock, Effect, Exit, Metric, Result, Semaphore } from "effect";
 
 import {
   asNodeRuntimeError,
@@ -253,6 +253,17 @@ const writeTimeout = () =>
     ),
   );
 
+const writeLocks = new WeakMap<ObservationSocket, Semaphore.Semaphore>();
+
+export const withObservationWriteIdle = <TValue, TError, TRequirements>(
+  socket: ObservationSocket,
+  effect: Effect.Effect<TValue, TError, TRequirements>,
+): Effect.Effect<TValue, TError, TRequirements> => {
+  const lock = writeLocks.get(socket) ?? Semaphore.makeUnsafe(1);
+  writeLocks.set(socket, lock);
+  return lock.withPermits(1)(effect);
+};
+
 const writeFrame = Effect.fn("NodeApiObservation.writeFrame")(function* (
   socket: ObservationSocket,
   frame: FrameWrite,
@@ -273,6 +284,7 @@ const writeFrame = Effect.fn("NodeApiObservation.writeFrame")(function* (
         yield* recordWrite(sample, writeOutcome(exit), started);
       }),
     ),
+    (write) => withObservationWriteIdle(socket, write),
   );
 });
 

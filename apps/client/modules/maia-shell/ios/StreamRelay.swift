@@ -5,9 +5,15 @@ import Foundation
 /// unauthenticated subscribe message; this relay validates its shape, adds the
 /// paired credential on both the HTTP upgrade (`Authorization: Maia-Pairing`)
 /// and the subscribe message, and delivers bounded text frames on the main
-/// actor to `window.__MAIA_SHELL__._deliver(id, event)`.
+/// actor to `window.__MAIA_SHELL__._deliver(id, event, documentId)`.
 @MainActor
 final class StreamRelay {
+  struct ChannelTarget {
+    let id: Int
+    let document: UInt64
+    let documentId: String?
+  }
+
   enum Kind {
     case observation
     case sessionAttach
@@ -34,7 +40,7 @@ final class StreamRelay {
     }
   }
 
-  typealias DeliverFrame = @MainActor (Int, [String: Any]) async -> Bool
+  typealias DeliverFrame = @MainActor (ChannelTarget, [String: Any]) async -> Bool
 
   static let observationPath = "/api/v1/observations"
   static let observationProtocol = "maia.node.observations.v1"
@@ -56,6 +62,7 @@ final class StreamRelay {
 
   private struct Slot {
     let opening: UInt64
+    let target: ChannelTarget
     let socket: URLSessionWebSocketTask
     var reader: Task<Void, Never>?
 
@@ -77,12 +84,12 @@ final class StreamRelay {
     self.deliver = deliver
   }
 
-  func subscribe(_ parameters: [String: Any]) async -> Result<Any, Refusal> {
+  func subscribe(_ parameters: [String: Any], document: UInt64) async -> Result<Any, Refusal> {
     if parameters["target"] != nil {
       return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
     }
     guard let id = parameters[kind.idKey] as? String, validStreamId(id),
-      let channelId = Self.channelId(of: parameters["frames"]),
+      let target = Self.channelTarget(of: parameters["frames"], document: document),
       let rawSubscribe = parameters["subscribe"] as? [String: Any]
     else {
       return .failure(Refusal(reason: "request_denied", message: "The stream request was not valid."))
@@ -110,10 +117,10 @@ final class StreamRelay {
 
     nextOpening &+= 1
     let opening = nextOpening
-    slots[id] = Slot(opening: opening, socket: socket, reader: nil)
+    slots[id] = Slot(opening: opening, target: target, socket: socket, reader: nil)
     socket.resume()
 
-    let watchdog = Task { @MainActor in
+    let watchdog = Task<Void, Never> { @MainActor in
       try? await Task.sleep(nanoseconds: UInt64(Self.handshakeSeconds * 1_000_000_000))
       guard !Task.isCancelled else { return }
       socket.cancel(with: .normalClosure, reason: nil)
@@ -141,8 +148,9 @@ final class StreamRelay {
         message: "The paired Node stream connection could not be opened."))
     }
 
-    let reader = Task { @MainActor [weak self] in
-      await self?.relayFrames(id: id, opening: opening, channelId: channelId, socket: socket)
+    let reader = Task<Void, Never> { @MainActor [weak self] in
+      guard let self else { return }
+      await self.relayFrames(id: id, opening: opening, target: target, socket: socket)
     }
     slots[id]?.reader = reader
     return .success(NSNull())
@@ -158,17 +166,26 @@ final class StreamRelay {
 
   /// Ends every open or opening stream, advancing the monotonic opening counter
   /// so no in-flight handshake or reader can reclaim a slot or deliver a frame.
-  func cancelAll() {
+  /// When `notify` is true (the document stays alive across sign-out or a
+  /// refused pairing), emits a terminal `closed` event for each active channel.
+  func cancelAll(notify: Bool) {
     nextOpening &+= 1
-    let active = slots.values
+    let active = Array(slots.values)
     slots.removeAll()
     for slot in active { slot.stop() }
+    guard notify, !active.isEmpty else { return }
+    let deliver = self.deliver
+    Task<Void, Never> { @MainActor in
+      for slot in active {
+        _ = await deliver(slot.target, ["kind": "closed", "reason": "closed"])
+      }
+    }
   }
 
   private func relayFrames(
     id: String,
     opening: UInt64,
-    channelId: Int,
+    target: ChannelTarget,
     socket: URLSessionWebSocketTask
   ) async {
     var reason = "closed"
@@ -182,7 +199,7 @@ final class StreamRelay {
             reason = "frame_too_large"
             break
           }
-          let alive = await deliver(channelId, ["kind": "frame", "text": text])
+          let alive = await deliver(target, ["kind": "frame", "text": text])
           if !alive {
             reason = "renderer_closed"
             break
@@ -194,7 +211,7 @@ final class StreamRelay {
           reason = "frame_invalid"
         }
         break
-      } catch let error as URLError where error.code == .messageTooLong {
+      } catch where Self.isFrameTooLarge(error) {
         reason = "frame_too_large"
         break
       } catch {
@@ -205,7 +222,13 @@ final class StreamRelay {
     guard slots[id]?.opening == opening else { return }
     slots.removeValue(forKey: id)
     socket.cancel(with: .normalClosure, reason: nil)
-    _ = await deliver(channelId, ["kind": "closed", "reason": reason])
+    _ = await deliver(target, ["kind": "closed", "reason": reason])
+  }
+
+  private static func isFrameTooLarge(_ error: Error) -> Bool {
+    let nsError = error as NSError
+    return nsError.domain == NSPOSIXErrorDomain
+      && nsError.code == Int(POSIXErrorCode.EMSGSIZE.rawValue)
   }
 
   private func validStreamId(_ id: String) -> Bool {
@@ -273,11 +296,18 @@ final class StreamRelay {
     return true
   }
 
-  private static func channelId(of frames: Any?) -> Int? {
+  private static func channelTarget(of frames: Any?, document: UInt64) -> ChannelTarget? {
     guard let record = frames as? [String: Any],
       let id = wholeNumber(record["channelId"]), id >= 1
     else { return nil }
-    return id
+    var documentId: String?
+    if let raw = record["documentId"] {
+      guard let text = raw as? String, !text.isEmpty, text.utf8.count <= maximumStreamIdBytes else {
+        return nil
+      }
+      documentId = text
+    }
+    return ChannelTarget(id: id, document: document, documentId: documentId)
   }
 
   static func wholeNumber(_ value: Any?) -> Int? {

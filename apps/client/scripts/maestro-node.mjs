@@ -9,14 +9,13 @@ const ROOT = join(import.meta.dirname, "../../..");
 const NODE_BIN = join(ROOT, "services/node/dist/bin/maia-node.mjs");
 const TITLE = "Mobile stream check";
 /**
+ * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {{ confirmPairing: (p: Record<string, unknown>, o: { messageId: string }) => Promise<{ code?: string }>; listWorkspaces: (p: { limit: number; projectId: string }, o: { messageId: string }) => Promise<{ items: ReadonlyArray<{ id: string }> }>; previewPairing: (p: Record<string, unknown>, o: { messageId: string }) => Promise<{ method: string } & Record<string, unknown>>; registerProject: (p: Record<string, unknown>, o: { messageId: string }) => Promise<{ project: { id: string } }> }} SeedClient
  * @typedef {{ client: SeedClient; origin: string; root: string; stop: () => Promise<void> }} SeedNode
  * @typedef {{ authorizeCodex: (c: SeedClient, p: readonly string[]) => Promise<void>; CODEX_DRIVER_SOURCE: string; createFixtureSession: (t: { client: SeedClient; codex: boolean; workspaceId: string }, f: { key: string; project: string; run: { turns: readonly string[] }; title: string }) => Promise<readonly [string, string]>; createRepository: (r: string, n: string) => Promise<string>; sessionWhen: (d: { client: SeedClient; id: string; key: string }, fn: (s: { state: string }) => boolean) => Promise<unknown>; startNode: (o: string, opts: { codexDriver: string; nodeSettings: readonly string[] }) => Promise<SeedNode> }} WebE2e
  */
-/** @param {string} id */
-const request = (id) => ({ messageId: `req_maestro_${id}` });
-/** @param {string} name */
-const urlOf = (name) =>
+const request = (id = "") => ({ messageId: `req_maestro_${id}` });
+const urlOf = (name = "") =>
   pathToFileURL(join(ROOT, "apps/web/e2e", `${name}.ts`)).href;
 /** @param {readonly string[]} argv */
 const parseCommand = (argv) => {
@@ -82,24 +81,44 @@ const node = await e2e.startNode("https://127.0.0.1:4380", {
   codexDriver: e2e.CODEX_DRIVER_SOURCE,
   nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
 });
+/** @type {Promise<unknown> | undefined} */
+let stopped;
+/** @type {ChildProcess | undefined} */
+let child;
+const stopNode = () => (stopped ??= node.stop().catch(Boolean));
+/** @param {"SIGINT" | "SIGTERM"} signal */
+const onSignal = (signal) => {
+  child?.kill(signal);
+  void stopNode().finally(() => {
+    process.exitCode = signal === "SIGINT" ? 130 : 143;
+  });
+};
+process.once("SIGINT", onSignal);
+process.once("SIGTERM", onSignal);
 try {
   await seedSession(e2e, node);
   const code = await mintCode(node.client);
-  process.exitCode = await new Promise((resolve) => {
-    const child = spawn(target.command, target.arguments_, {
-      env: {
-        ...process.env,
-        ["MAIA_NODE_URL"]: node.origin,
-        ["MAIA_PAIR_CODE"]: code,
-        ["MAIA_SEND_TEXT"]: "Live turn check",
-        ["MAIA_SESSION_TITLE"]: TITLE,
-      },
+  if (process.env.CI) process.stdout.write(`::add-mask::${code}\n`);
+  process.exitCode = await new Promise((resolve, reject) => {
+    const environment = {
+      ...process.env,
+      ["MAIA_EXPECT_REPLY"]: "Heard: Live turn check",
+      ["MAIA_NODE_URL"]: node.origin,
+      ["MAIA_PAIR_CODE"]: code,
+      ["MAIA_SEND_TEXT"]: "Live turn check",
+      ["MAIA_SESSION_TITLE"]: TITLE,
+    };
+    child = spawn(target.command, target.arguments_, {
+      env: environment,
       stdio: "inherit",
     });
+    child.once("error", reject);
     child.once("exit", (status) => {
       resolve(status ?? 1);
     });
   });
 } finally {
-  await node.stop();
+  process.off("SIGINT", onSignal);
+  process.off("SIGTERM", onSignal);
+  await stopNode();
 }

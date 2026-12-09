@@ -74,6 +74,8 @@ run_flow() {
     [ "$key" = MAIA_SEND_TEXT ] && [ -n "$value" ] && value="$value #$n"
     [ -n "$value" ] && set -- "$@" -e "$key=$value"
   done
+  [ -n "${MAIA_SEND_TEXT:-}" ] && set -- "$@" -e \
+    "MAIA_EXPECT_REPLY=${MAIA_EXPECT_REPLY:+${MAIA_EXPECT_REPLY} #$n.*}${MAIA_EXPECT_REPLY:-${MAIA_SEND_TEXT} #$n}"
   maestro "$@" "$file"
 }
 
