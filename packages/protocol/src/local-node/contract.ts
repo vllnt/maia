@@ -554,6 +554,8 @@ import type {
   SessionEventsListParameters,
   SessionForkConfirmParameters,
   SessionForkPreviewParameters,
+  SessionGitShipRequest,
+  SessionGitShipResult,
   SessionGitStatusParameters,
   SessionInboxAckParameters,
   SessionInboxCheckParameters,
@@ -1458,6 +1460,7 @@ export type LocalNodeRequestPayload =
   | NodeSnapshotRequestPayload
   | ProjectLinksRequestPayload
   | SessionBackgroundRequestPayload
+  | SessionGitShipRequest
   | SessionTriageRequestPayload;
 
 const localNodeRequestPayloadSchemaInferred = makeEffectRuntimeSchema(
@@ -1721,6 +1724,7 @@ export type LocalNodeSuccessResult =
   | SessionCommandSendResult
   | SessionDetachConfirmResult
   | SessionDetachPreviewResult
+  | SessionGitShipResult
   | SessionHistoryReadResult
   | SessionHistorySearchResult
   | SessionPauseConfirmResult

@@ -33,7 +33,10 @@ import {
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
 import { SecretEntryProvider } from "../../preview-shell/secrets";
-import { SessionTabReaderProvider } from "../../preview-shell/session-tab";
+import {
+  sessionShip,
+  SessionTabReaderProvider,
+} from "../../preview-shell/session-tab";
 import { RunningJobsReaderProvider } from "../../preview-shell/sessions-panel";
 import {
   type AccountActions,
@@ -70,7 +73,11 @@ import {
 } from "../routines";
 import { LiveSessionSearch } from "../search";
 import { useLiveSecretEntry } from "../secret";
-import { useLiveRunningJobs, useLiveSessionTab } from "../session-tab";
+import {
+  useLiveRunningJobs,
+  useLiveSessionShip,
+  useLiveSessionTab,
+} from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -132,19 +139,25 @@ const ShellReaders = ({
           <SessionTabReaderProvider
             {...(live ? { reader: useLiveSessionTab } : {})}
           >
-            <RunningJobsReaderProvider
-              {...(live ? { reader: useLiveRunningJobs } : {})}
+            <sessionShip.Provider
+              {...(live ? { hook: useLiveSessionShip } : {})}
             >
-              <projectLinkChange.Provider
-                {...(live ? { hook: useLiveProjectLinkChange } : {})}
+              <RunningJobsReaderProvider
+                {...(live ? { reader: useLiveRunningJobs } : {})}
               >
-                <LinksReaderProvider
-                  {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                <projectLinkChange.Provider
+                  {...(live ? { hook: useLiveProjectLinkChange } : {})}
                 >
-                  <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
-                </LinksReaderProvider>
-              </projectLinkChange.Provider>
-            </RunningJobsReaderProvider>
+                  <LinksReaderProvider
+                    {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                  >
+                    <LiveSessionSearch live={live}>
+                      {children}
+                    </LiveSessionSearch>
+                  </LinksReaderProvider>
+                </projectLinkChange.Provider>
+              </RunningJobsReaderProvider>
+            </sessionShip.Provider>
           </SessionTabReaderProvider>
         </SecretEntryProvider>
       </ProjectAddProvider>

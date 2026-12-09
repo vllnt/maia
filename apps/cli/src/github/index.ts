@@ -10,3 +10,4 @@ export {
   runPrUnlink,
   runPrWatch,
 } from "./commands.js";
+export { runPrMerge, runSessionShip } from "./ship.js";

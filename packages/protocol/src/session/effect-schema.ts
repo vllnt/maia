@@ -1120,7 +1120,7 @@ export const sessionCreateResultEffectSchema = Schema.Struct({
  * A Session's preview is a proposal: the inbox item a person confirms it
  * from, the digest that person repeats, and its expiry. Nothing ran.
  */
-const sessionChangeProposal = Schema.optional(
+export const sessionChangeProposalEffectSchema = Schema.optional(
   Schema.Struct({
     by: Schema.Literal("person"),
     expiresAt: recordedAtEffectSchema,
@@ -1133,7 +1133,7 @@ export const sessionForkPreviewResultEffectSchema = Schema.Struct({
   ...sessionForkConfirmation,
   method: Schema.Literal("session.fork.preview"),
   path: Schema.Literal("context-handoff"),
-  proposal: sessionChangeProposal,
+  proposal: sessionChangeProposalEffectSchema,
 });
 
 /**
@@ -1161,7 +1161,7 @@ export const sessionSwitchPreviewResultEffectSchema = Schema.Struct({
   ...sessionSwitchConfirmation,
   method: Schema.Literal("session.switch.preview"),
   path: Schema.Literal("context-handoff"),
-  proposal: sessionChangeProposal,
+  proposal: sessionChangeProposalEffectSchema,
 });
 
 /** The successor Session, shaped as a fork's result: the source keeps its binding and its history. */

@@ -68,6 +68,10 @@ import {
   githubResultEffectSchema,
 } from "../github/effect-schema.js";
 import {
+  prMergeRequestEffectSchema,
+  prMergeResultEffectSchema,
+} from "../github/merge/effect-schema.js";
+import {
   goalRequestEffectSchema,
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
@@ -208,6 +212,10 @@ import {
   sessionSearchRequestEffectSchema,
   sessionSearchResultEffectSchema,
 } from "../session/search/effect-schema.js";
+import {
+  shipRequestEffectSchema,
+  shipResultEffectSchema,
+} from "../session/ship/effect-schema.js";
 import {
   sessionReadMarkRequestEffectSchema,
   sessionReadMarkResultEffectSchema,
@@ -385,6 +393,8 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   projectLinksRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
+  shipRequestEffectSchema,
+  prMergeRequestEffectSchema,
   sourceControlRequestEffectSchema,
   teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
@@ -845,6 +855,8 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof projectLinksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
+  typeof shipResultEffectSchema,
+  typeof prMergeResultEffectSchema,
   typeof sourceControlResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
@@ -921,6 +933,8 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     projectLinksResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
+    shipResultEffectSchema,
+    prMergeResultEffectSchema,
     sourceControlResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,

@@ -14,6 +14,9 @@ import {
 
 import { DIALOG, DIALOG_TEXT } from "./parts";
 
+/** A branch name or a path has no break; it wraps anywhere rather than widen the dialog. */
+const WRAP = "min-w-0 [overflow-wrap:anywhere]";
+
 const BUTTON =
   "h-8 rounded-[var(--shell-rail-row-radius)] px-3 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)]";
 
@@ -39,7 +42,7 @@ export const ConfirmDialog = ({
 }) => (
   <AlertDialog onOpenChange={onOpenChange} open={open}>
     <AlertDialogContent className={DIALOG}>
-      <AlertDialogHeader>
+      <AlertDialogHeader className={WRAP}>
         <AlertDialogTitle>{title}</AlertDialogTitle>
         <AlertDialogDescription className={DIALOG_TEXT}>
           {description}

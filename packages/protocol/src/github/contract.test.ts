@@ -631,7 +631,7 @@ describe("github contract", () => {
     expect(tools.get("pr.link")?.inputSchema.type).toBe("object");
   });
 
-  it("has no operation that opens, pushes or merges a pull request; its one write reruns checks", () => {
+  it("writes to a pull request only by a previewed merge or rerun confirmation", () => {
     const methods = LOCAL_NODE_REQUEST_METHODS.filter(
       (method) =>
         method.startsWith("pr.") || method.startsWith("connection.github."),
@@ -644,6 +644,8 @@ describe("github contract", () => {
       "pr.checks.rerun.confirm",
       "pr.checks.rerun.preview",
       "pr.link",
+      "pr.merge.confirm",
+      "pr.merge.preview",
       "pr.status",
       "pr.unlink",
       "pr.watch",

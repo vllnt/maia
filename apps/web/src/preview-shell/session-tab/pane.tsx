@@ -22,6 +22,7 @@ import {
   sessionTabOf,
   type TabLine,
 } from "./model";
+import { sessionShip, ShipButton, ShipOutcome } from "./ship";
 import { useSessionTabRead } from "./slot";
 import { Worktree } from "./worktree";
 
@@ -123,13 +124,44 @@ const Lineage = ({
   );
 };
 
+/** The coding Session's branch, with Ship: commit, push and open or update its pull request after a preview. */
+const Branch = ({
+  lines,
+  sessionId,
+}: {
+  readonly lines: readonly TabLine[];
+  readonly sessionId: string;
+}) => {
+  const flow = sessionShip.useChange();
+  return lines.length === 0 ? null : (
+    <Section
+      action={
+        <ShipButton
+          className={cn(
+            FOCUS_RING,
+            "min-h-11 hover:underline disabled:opacity-50 md:min-h-0",
+          )}
+          flow={flow}
+          sessionId={sessionId}
+        />
+      }
+      title="Branch"
+    >
+      <Lines lines={lines} />
+      <ShipOutcome flow={flow} />
+    </Section>
+  );
+};
+
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
 const TabView = ({
   background,
+  sessionId,
   tab: { branch, changes, details, lineage, node, pullRequests },
   worktree,
 }: {
   readonly background: ReactNode;
+  readonly sessionId: string;
   readonly tab: SessionTab;
   readonly worktree: ReactNode;
 }) => {
@@ -140,7 +172,6 @@ const TabView = ({
         [
           ["Node", node],
           ["Details", details],
-          ["Branch", branch],
         ] as const
       ).map(([title, lines]) =>
         lines.length === 0 ? null : (
@@ -149,6 +180,7 @@ const TabView = ({
           </Section>
         ),
       )}
+      <Branch lines={branch} sessionId={sessionId} />
       {changes.length === 0 ? null : (
         <Section
           action={
@@ -207,6 +239,7 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
             stopJob={read.stopJob}
           />
         }
+        sessionId={sessionId}
         tab={sessionTabOf(read.value, node, prs)}
         worktree={
           path === undefined ? null : (

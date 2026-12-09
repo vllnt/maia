@@ -44,6 +44,7 @@ const SOURCE_PATHS = {
   githubContract: "packages/protocol/src/github/contract.ts",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
   mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
+  mergeContract: "packages/protocol/src/github/merge/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   nodeSnapshotContract: "packages/protocol/src/node-snapshot/contract.ts",
@@ -95,6 +96,7 @@ const SOURCE_PATHS = {
   sessionBackgroundContract:
     "packages/protocol/src/session/background/contract.ts",
   sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
+  shipContract: "packages/protocol/src/session/ship/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
@@ -440,9 +442,11 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   githubContract: RequiredSource;
  *   inventory: RequiredSource;
  *   mcpServersContract: RequiredSource;
+ *   mergeContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
  *   sessionBackgroundContract: RequiredSource;
  *   sessionTriageContract: RequiredSource;
+ *   shipContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
  *   nodeSnapshotContract: RequiredSource;
@@ -2501,12 +2505,14 @@ const loadRegistrySources = (root) => {
     githubContract: read(SOURCE_PATHS.githubContract),
     inventory: read(SOURCE_PATHS.inventory),
     mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
+    mergeContract: read(SOURCE_PATHS.mergeContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
     sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
     sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
+    shipContract: read(SOURCE_PATHS.shipContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2750,9 +2756,11 @@ const parseContractSources = (required) =>
   [
     required.contract,
     required.githubContract,
+    required.mergeContract,
     required.mcpServersContract,
     required.nodeSnapshotContract,
     required.projectLinksContract,
+    required.shipContract,
     required.sessionBackgroundContract,
     required.sessionTriageContract,
   ].flatMap((source) => parseContractMethods(requiredText(source)));

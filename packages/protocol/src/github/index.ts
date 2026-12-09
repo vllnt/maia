@@ -55,3 +55,18 @@ export {
   SESSION_PR_AGGREGATE_TYPE,
 } from "./contract.js";
 export { GITHUB_FEATURE } from "./feature.js";
+export {
+  PR_MERGE_METHODS,
+  type PrMergeConfirmParameters,
+  prMergeConfirmParametersSchema,
+  type PrMergeConfirmResult,
+  prMergeConfirmResultSchema,
+  type PrMergePreviewParameters,
+  prMergePreviewParametersSchema,
+  type PrMergePreviewResult,
+  prMergePreviewResultSchema,
+  type PrMergeRequest,
+  type PrMergeResult,
+  PULL_REQUEST_TARGET_TYPE,
+  pullRequestTargetId,
+} from "./merge/index.js";

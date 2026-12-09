@@ -39,23 +39,32 @@ import {
   type DiffSource,
   listBranchReferences,
   remoteUrls,
+  requireSessionBranch,
   statusSnapshot,
 } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
+import type { ShipWorktree, ShipWorktreeAccess } from "./ship-git.js";
 
 /**
  * Starts the private index from the worktree's own, so Git rehashes the
- * changed files and no others; without one it reads the head instead.
+ * changed files and no others; without one it reads the head instead. The
+ * copy keeps the index's modification time, read first: Git rehashes an
+ * entry as new as its index, and a newer copy would hide a same-size edit.
  */
 const seedIndex = (
   input: SessionWorktreeServiceInput,
   gitDirectory: string,
   indexFile: string,
-): Effect.Effect<boolean> =>
-  input.fileSystem.copyFile(join(gitDirectory, "index"), indexFile).pipe(
+): Effect.Effect<boolean> => {
+  const source = join(gitDirectory, "index");
+  return input.fileSystem.stat(source).pipe(
+    Effect.andThen(({ mtime }) => Effect.fromOption(mtime)),
+    Effect.tap(() => input.fileSystem.copyFile(source, indexFile)),
+    Effect.andThen((time) => input.fileSystem.utimes(indexFile, time, time)),
     Effect.as(true),
     Effect.orElseSucceed(() => false),
   );
+};
 
 /** An active worktree's live source, untracked files included. */
 const liveSource = Effect.fn("SessionWorktree.liveDiffSource")(function* (
@@ -273,3 +282,47 @@ export const showWorkspaceCodeHost = Effect.fn("SessionWorktree.codeHost")(
     });
   },
 );
+
+const archived = () =>
+  makeNodeRuntimeError(
+    "configuration_invalid",
+    "The Session's worktree is archived; restore the Session before shipping it.",
+  );
+
+/** An active coding Session's live worktree, on its own branch, as a ship reads it. */
+const liveShipWorktree = Effect.fn("SessionShip.liveWorktree")(function* (
+  input: SessionWorktreeServiceInput,
+  sessionId: string,
+) {
+  const record = yield* requireRecord(input, sessionId);
+  if (record.state !== "active") return yield* Effect.fail(archived());
+  const worktree = yield* requireLiveWorktree(input, record.workspaceId);
+  const git = gitFor(
+    input,
+    { workspaceId: record.workspaceId },
+    worktree.gitDirectory,
+  );
+  yield* requireSessionBranch(git, {
+    branch: record.branch,
+    rootPath: worktree.rootPath,
+  });
+  return {
+    branch: record.branch,
+    excluded: excludedFromGit(git, worktree.rootPath, record),
+    git,
+    gitDirectory: worktree.gitDirectory,
+    rootPath: worktree.rootPath,
+    workspaceId: record.workspaceId,
+  } satisfies ShipWorktree;
+});
+
+/** A ship's view of the Session worktree service: its live worktree and a private index file. */
+export const shipWorktreeAccess = (
+  input: SessionWorktreeServiceInput,
+): ShipWorktreeAccess => ({
+  index: () =>
+    privateIndexFolder(input).pipe(
+      Effect.map((folder) => join(folder, "index")),
+    ),
+  live: (sessionId) => liveShipWorktree(input, sessionId),
+});
