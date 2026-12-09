@@ -36,11 +36,11 @@ overrides:
   "undici@>=8.0.0 <8.12.2": 8.12.2
   # Expo fingerprint, Pi and typescript-estree before 8.74 ask for
   # minimatch ^10.2.2, and Expo fingerprint for glob ^13.0.0. minimatch
-  # 11.0.8 and glob 14.0.6 fix every advisory open against the older
-  # releases (latest CVE-2026-140006, CVE-2026-144291). They call only
+  # 11.0.10 and glob 14.0.6 fix every advisory open against the older
+  # releases (latest GHSA-3924-r96c-gp9w, CVE-2026-144291). They call only
   # minimatch(), new Minimatch() .match/.negate/.pattern and glob(), which
   # both majors keep. Remove once those packages ask for the fixed releases.
-  "minimatch@>=7.0.0 <11.0.8": 11.0.9
+  "minimatch@>=7.0.0 <11.0.10": 11.0.10
   "glob@>=9.0.0 <14.0.6": 14.0.6
   # skills (the Node's pinned Skills installer, latest 1.10.1 too) asks for
   # tar ^7.5.22; every tar 7 release is affected by the CVE-2026-1402xx

@@ -305,9 +305,31 @@ export const storedBinding = ({
 };
 
 /**
+ * The Sessions whose open cards ask for the name and that have not ended
+ * (stopped, failed or archived): the set answers them. A card whose Session
+ * ended before the answer names no one.
+ */
+const liveAskersOf = (
+  database: DatabaseSync,
+  name: string,
+): readonly string[] =>
+  database
+    .prepare(
+      `SELECT DISTINCT inbox_items.session_id AS sessionId
+         FROM inbox_items JOIN sessions ON sessions.session_id = inbox_items.session_id
+        WHERE inbox_items.kind = 'secret_request' AND inbox_items.state <> 'settled'
+          AND inbox_items.secret_name = ?
+          AND sessions.state NOT IN ('stopped', 'failed') AND sessions.archived_at IS NULL
+        ORDER BY sessionId`,
+    )
+    .all(name)
+    .map((row) => String(row.sessionId));
+
+/**
  * Records that a secret holds a value: one receipt and one event that carry
  * the name and no value. The revision moves from 0 to 1, so a second set is a
  * conflict, and every open request card for the name settles in the same commit.
+ * The receipt names the live Sessions whose cards the set answered.
  */
 export const commitSecretSet = (
   database: DatabaseSync,
@@ -315,6 +337,7 @@ export const commitSecretSet = (
 ): PersistedCommandResult => {
   const { name } = parameters;
   if (readSecretRevision(database, name) !== "0") throw secretAlreadySet(name);
+  const answered = liveAskersOf(database, name);
   return commitCommandWithMutation({
     database,
     input: {
@@ -324,7 +347,11 @@ export const commitSecretSet = (
       eventPayloadJson: JSON.stringify({ actorId, name }),
       eventType: "secret.set",
       expectedRevision: 0n,
-      resultJson: JSON.stringify({ name, ...storedBinding(parameters) }),
+      resultJson: JSON.stringify({
+        name,
+        ...storedBinding(parameters),
+        ...(answered.length === 0 ? {} : { answeredSessionIds: answered }),
+      }),
       targetId: name,
       targetType: SECRET_AGGREGATE_TYPE,
     },
@@ -376,6 +403,36 @@ const bindingOf = (resultJson: string): SecretBinding => {
       ? {}
       : { projectId, workspaceId }),
   };
+};
+
+const answeredSchema = Schema.decodeUnknownSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      answeredSessionIds: Schema.optional(Schema.Array(Schema.String)),
+    }),
+  ),
+);
+
+/**
+ * Whether the set of the name answered a card of this Session while the
+ * Session ran, as the set's receipt records it: the one secret a
+ * host-authority Session may use (D-198, amended).
+ */
+export const readSecretAnswered = (
+  database: DatabaseSync,
+  { name, sessionId }: { readonly name: string; readonly sessionId: string },
+): boolean => {
+  const row = database
+    .prepare(
+      `SELECT result_json AS resultJson FROM command_receipts
+        WHERE method = 'secret.set.confirm' AND target_type = ? AND target_id = ?`,
+    )
+    .get(SECRET_AGGREGATE_TYPE, name);
+  if (row === undefined || typeof row.resultJson !== "string") return false;
+  return (
+    answeredSchema(row.resultJson).answeredSessionIds?.includes(sessionId) ??
+    false
+  );
 };
 
 const scopeRows = Schema.decodeUnknownSync(

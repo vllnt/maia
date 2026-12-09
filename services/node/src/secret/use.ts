@@ -69,7 +69,8 @@ type Bound = { readonly header: string; readonly origin: string };
  * A Session's use of a secret a person set with an origin (SECRET-REQUEST).
  * `reference` hands out an opaque handle that works once, for ten minutes,
  * for the Session that asked, when that Session sits in the Workspace and
- * Project the person set the secret for and has no host authority. `send`
+ * Project the person set the secret for and, with host authority, asked for
+ * this secret itself (D-198, amended). `send`
  * takes that handle back, puts the value in the bound header and sends one
  * HTTPS request to the bound origin. The value reaches the request alone: no
  * result, error, event or receipt carries it.
@@ -127,11 +128,42 @@ const outOfScope = (name: string) =>
     `The secret ${name} is not set for this Session's Workspace and Project. Your user sets it for them with 'maia secret set ${name} --origin <https origin> --workspace <id> --project <id>', or answers this Session's secret_request.`,
   );
 
+const hostRefused = (name: string) =>
+  refused(
+    "secret_session_refused",
+    `This Session has host authority: it runs as the Node's user, so the Node gives it no secret but one it asked for itself with secret_request, and ${name} answers no request of this Session. Ask for it, or use a sandboxed Session.`,
+  );
+
+/**
+ * A host-authority Session uses the one secret whose set answered its own
+ * card while the Session ran (D-198, amended); the Node refuses it every
+ * other secret. A Session without host authority needs no ask.
+ */
+const requireOwnAsk = (
+  context: UseContext,
+  name: string,
+  user: SecretUser & { readonly sessionId: string },
+) =>
+  user.hostAuthority
+    ? context.records
+        .answered(name, user.sessionId)
+        .pipe(
+          Effect.flatMap((answered) =>
+            answered ? Effect.void : hostRefused(name),
+          ),
+        )
+    : Effect.void;
+
 /**
  * The binding, for a Session of the exact Workspace and Project the person
- * set the secret for. A secret set for no Workspace reaches no Session.
+ * set the secret for. A secret set for no Workspace reaches no Session, and
+ * a host-authority Session reaches no secret but one it asked for.
  */
-const boundOf = (context: UseContext, name: string, user: SecretUser) =>
+const boundOf = (
+  context: UseContext,
+  name: string,
+  user: SecretUser & { readonly sessionId: string },
+) =>
   context.records.binding(name).pipe(
     Effect.flatMap((binding) =>
       requireBound(name, binding).pipe(
@@ -143,30 +175,23 @@ const boundOf = (context: UseContext, name: string, user: SecretUser) =>
         ),
       ),
     ),
+    Effect.tap(() => requireOwnAsk(context, name, user)),
   );
 
-const hostRefused = () =>
-  refused(
-    "secret_session_refused",
-    "This Session has host authority: it runs as the Node's user, which can read the Node's secret store itself, so the Node gives it no secret. Use a sandboxed Session.",
-  );
-
-/**
- * The Session that asks, from the Node's own records. The Node refuses a
- * host-authority Session before anything else (D-198), and a Session it
- * does not know.
- */
+/** The Session that asks, from the Node's own records; the Node refuses a Session it does not know. */
 const userOf = (context: UseContext, sessionId: string) =>
-  context.records.user(sessionId).pipe(
-    Effect.flatMap((user) => {
-      if (user === undefined)
-        return refused(
-          "secret_session_refused",
-          "The Node does not know this Session.",
-        );
-      return user.hostAuthority ? hostRefused() : Effect.succeed(user);
-    }),
-  );
+  context.records
+    .user(sessionId)
+    .pipe(
+      Effect.flatMap((user) =>
+        user === undefined
+          ? refused(
+              "secret_session_refused",
+              "The Node does not know this Session.",
+            )
+          : Effect.succeed({ ...user, sessionId }),
+      ),
+    );
 
 const requireStore = (store: SecretStoreService | undefined) =>
   store === undefined
@@ -578,11 +603,7 @@ const send = Effect.fn("SecretUse.send")(function* (
   if (replayed !== undefined)
     return yield* useResult(parameters.commandId, replayed);
   const user = yield* userOf(context, sessionId);
-  const { name, outgoing } = yield* prepare(
-    context,
-    { ...user, sessionId },
-    parameters,
-  );
+  const { name, outgoing } = yield* prepare(context, user, parameters);
   const { persisted, response } = yield* sendAndRecord(context, command, {
     outgoing,
     start: {
