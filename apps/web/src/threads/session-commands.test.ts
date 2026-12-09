@@ -21,6 +21,9 @@ import {
   unarchiveCurrent,
 } from "./session-commands";
 
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
+
 const TARGET: SessionTarget = { revision: "4", sessionId: "session_one" };
 
 /** Runs a command against a Node that refuses it with its own text, and returns the request and the failure text. */
@@ -48,6 +51,113 @@ const refusedRun = async (
     payload: JSON.parse(body) as { payload?: { parameters?: object } },
   };
 };
+
+/** A Session the picker shows at revision 8, which a turn has moved to 12 on the Node. */
+const movedOnPage = (secondWrite: "conflicts" | "lands") => {
+  let writes = 0;
+  return fakePage((sent) => {
+    if (sent.body.includes("session.show"))
+      return succeeded(sent, {
+        method: "session.show",
+        session: sessionRecord("session_one", { revision: "12" }),
+      });
+    const { payload } = JSON.parse(sent.body) as {
+      payload: { parameters: { commandId: string; expectedRevision: string } };
+    };
+    writes += 1;
+    if (
+      payload.parameters.expectedRevision !== "12" ||
+      secondWrite === "conflicts"
+    )
+      return failedWith(sent, {
+        code: "storage_conflict",
+        message: `The session revision changed before the settings change: it is now ${writes === 1 ? "12" : "13"}; retry at that revision with the same command id.`,
+      });
+    const { commandId } = payload.parameters;
+    return succeeded(sent, {
+      delivery: "new",
+      method: "session.settings.set",
+      receipt: {
+        actorId: "actor_local_user",
+        aggregateRevision: "13",
+        commandId,
+        createdAt: "2026-11-23T08:00:00.000Z",
+        eventCursor: "9",
+        method: "session.settings.set",
+        receiptId: `receipt_${commandId}`,
+        schemaVersion: 1,
+        state: "succeeded",
+        target: { id: "session_one", type: "session" },
+        updatedAt: "2026-11-23T08:00:00.000Z",
+      },
+      session: sessionRecord("session_one", {
+        executor: {
+          connectionId: "connection_codex",
+          effort: "high",
+          kind: "codex-cli",
+        },
+        revision: "13",
+      }),
+    });
+  });
+};
+
+/** The `session.settings.set` requests the page sent, in order. */
+const settingsWrites = (page: { readonly sent: readonly { body: string }[] }) =>
+  page.sent
+    .map(
+      ({ body }) =>
+        JSON.parse(body) as {
+          payload: {
+            method: string;
+            parameters: { commandId: string; expectedRevision: string };
+          };
+        },
+    )
+    .filter(({ payload }) => payload.method === "session.settings.set")
+    .map(({ payload }) => payload.parameters);
+
+describe("a pick at the revision the picker shows", () => {
+  it("lands after a turn moved the Session on: once more at the Node's revision, under the same command", async () => {
+    const page = movedOnPage("lands");
+    const result = await Effect.runPromise(
+      settingsCurrent("session_one", {
+        effort: "high",
+        expectedRevision: "8",
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(result.session.executor?.effort).toBe("high");
+    const [first, second] = settingsWrites(page);
+    expect(first?.expectedRevision).toBe("8");
+    expect(second?.expectedRevision).toBe("12");
+    expect(second?.commandId).toBe(first?.commandId);
+  });
+
+  it("says plainly that the Session changed when the second try conflicts too", async () => {
+    const page = movedOnPage("conflicts");
+    const failure = await Effect.runPromise(
+      settingsCurrent("session_one", {
+        effort: "high",
+        expectedRevision: "8",
+      }).pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(settingsWrites(page)).toHaveLength(2);
+    expect(failure.text).toBe(
+      "The Session changed while the model and effort were saved.",
+    );
+    expect(failure.text).not.toMatch(/revision|command id/u);
+    expect(failure.detail).toMatch(/it is now 13/u);
+  });
+});
 
 describe("Session commands", () => {
   it("renames with the title and the revision the page read", async () => {
@@ -150,6 +260,18 @@ describe("Session commands", () => {
       method: "session.settings.set",
       name: "sets the next turn's effort alone",
     },
+    {
+      command: () =>
+        Effect.asVoid(
+          settingsCurrent("session_one", {
+            effort: defaultEffort,
+            model: "plain",
+          }),
+        ),
+      fields: { effort: defaultEffort, model: "plain" },
+      method: "session.settings.set",
+      name: "restores default effort with a model change",
+    },
   ] as const)(
     "$name at the revision the Node holds now and says why the Node refused",
     async ({ command, fields, method }) => {
@@ -182,7 +304,7 @@ describe("Session commands", () => {
         sessionId: "session_one",
         ...fields,
       });
-      expect(failure.text).toBe("The Session moved on.");
+      expect(failure.detail ?? failure.text).toBe("The Session moved on.");
     },
   );
 });

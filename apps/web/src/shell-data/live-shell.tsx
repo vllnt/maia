@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useState,
 } from "react";
 
@@ -14,15 +15,17 @@ import {
   BOARD_TASK_AGGREGATE_TYPE,
   BOARD_THREAD_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
-import { Effect, Option, Stream } from "effect";
+import { Effect, Fiber, Option, Stream } from "effect";
 
 import { runInBrowser } from "../browser-store";
 import {
   type Connection,
+  type ConnectionState,
   type Fault,
   FAULT_MESSAGES,
   followChanges,
   followSession,
+  LOCAL_SHELL_NODE,
   type WriteFailure,
 } from "../connection";
 import {
@@ -33,16 +36,19 @@ import {
   useBootScreen,
   useChannel,
   useCommand,
+  useConnectionState,
   useFollowed,
   useHost,
   useLiveSource,
-  useReconnecting,
+  useRetryNow,
   useSignInState,
   useUnconfirmedSignOut,
+  whenShown,
   windowFocus,
 } from "../host";
 import {
   type AttachmentPort,
+  type BadgeSetter,
   type MenuBinder,
   pathOf,
   type QueuePort,
@@ -56,7 +62,8 @@ import {
   type StartedSession,
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
-import type { SendOptions } from "../preview-shell/conversation";
+import { backgroundNotificationWake } from "../preview-shell/attention";
+import type { SendOptions, SendOutcome } from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
   type GoalSource,
@@ -82,17 +89,22 @@ import {
   type SettingsData,
   SettingsSourceProvider,
 } from "../preview-shell/settings";
-import { hasHistory } from "../stream";
+import { FleetHealthProvider } from "../preview-shell/settings/machines";
+import { canFindHistory, hasHistory } from "../stream";
 import {
   archiveCurrent,
+  markRead,
   pinCurrent,
   renameCurrent,
   settingsCurrent,
+  setUsageLimit,
+  snoozeSession,
   unarchiveCurrent,
 } from "../threads";
 
 import {
   agentEntriesOf,
+  attentionOf,
   type LiveSnapshot,
   type LiveTranscript,
   routineEntriesOf,
@@ -115,9 +127,18 @@ import {
   startGoal,
   stopTurn,
 } from "./commands";
+import { readConfirmation, respondToConfirmation } from "./confirmations";
 import { controlPortOf, type Fork } from "./control";
+import { historyFindOf } from "./conversation";
+import { editorPortOf } from "./editor";
 import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
-import { hostSource, pickerLoadOf } from "./machines";
+import {
+  applyFleetUpdate,
+  EMPTY_FLEET,
+  hostSource,
+  LiveFleetHealth,
+  pickerLoadOf,
+} from "./machines";
 import { LiveNodes, OPEN_PARAMETER } from "./nodes";
 import { missingOf, readOpened, withOpened } from "./opened";
 import { makePickerSource, withThisMachineLoad } from "./picker";
@@ -131,7 +152,6 @@ import {
 import { resultLineOf } from "./rows";
 import {
   changeQueued,
-  type Delivery,
   messageTo,
   queuedText,
   type Retriable,
@@ -144,7 +164,12 @@ import {
   settingsDataOf,
   type SettingsReading,
 } from "./settings";
-import { targetOf, transcriptIdOf, transcriptSessionOf } from "./target";
+import {
+  controlSessionOf,
+  targetOf,
+  transcriptIdOf,
+  transcriptSessionOf,
+} from "./target";
 import { LiveUpdateCard } from "./update-card";
 import { levelUsageOf, LiveUsageScope, type UsageLevels } from "./usage-stats";
 
@@ -156,6 +181,10 @@ const EVERY_CHANGE = followChanges({}, SNAPSHOT_EVERY);
 
 /** The snapshot also reads again when the window regains focus; the stream reaches for the window once a read runs, never before. */
 const SNAPSHOT_WAKE = Stream.merge(windowFocus, EVERY_CHANGE.wake);
+const POLLED_SNAPSHOT_WAKE = Stream.merge(
+  SNAPSHOT_WAKE,
+  backgroundNotificationWake("30 seconds"),
+);
 
 /** How long the shell waits before it reads the open conversation's transcript again, while its stream is down. */
 const TRANSCRIPT_EVERY = "3 seconds";
@@ -174,8 +203,14 @@ const heldBack = (shown: Option.Option<{ readonly fault?: Fault }>) =>
 const NOTHING = Effect.succeed(Option.none());
 
 /** How the Node took a message, for the bubble: a start started a turn. */
-const deliveryOf = (sent: Sent): Delivery =>
-  typeof sent === "string" ? sent : "started";
+const deliveryOf = (
+  sent: Sent,
+): Extract<SendOutcome, { readonly status: "accepted" }> => {
+  if (typeof sent === "string") return { delivery: sent, status: "accepted" };
+  return "delivery" in sent
+    ? { ...sent, status: "accepted" }
+    : { delivery: "started", status: "accepted" };
+};
 
 /** Where the page goes after a message started a Session from a New Session page; nowhere otherwise. */
 const routeAfter = (route: Route, value: unknown): Route | undefined =>
@@ -217,38 +252,22 @@ const useOpened = (
     : undefined;
 };
 
-/**
- * The Node's snapshot at each change the Node commits and when the window
- * regains focus, with the record the address names read by its id when the
- * lists lack it, and the transcript of the conversation `route` shows at
- * each new item of its Session. While a stream is down they read every 10
- * and every 3 seconds, as before the streams.
- */
-const useLiveReads = (
-  signIn: ReturnType<typeof useSignInState>,
-  route: Route | undefined,
+const useHistoryFind = (sessionId: string | undefined, signedIn: boolean) => {
+  const { runtime } = useHost();
+  return useMemo(
+    () =>
+      sessionId === undefined || !signedIn
+        ? undefined
+        : historyFindOf(sessionId, runtime),
+    [runtime, sessionId, signedIn],
+  );
+};
+
+const useTranscriptRead = (
+  transcriptId: string | undefined,
+  history: boolean,
+  cache: ReturnType<typeof makeReadCache>,
 ) => {
-  const signedIn = signIn === "signed-in";
-  const cache = useMemo(() => makeReadCache(), []);
-  const snapshotProgram = useMemo(
-    () => snapshotOf(cache, signedIn),
-    [cache, signedIn],
-  );
-  const snapshot = useFollowed(snapshotProgram, "offline", {
-    ...EVERY_CHANGE,
-    wake: SNAPSHOT_WAKE,
-  });
-  const listed =
-    snapshot.state.status === "ready"
-      ? Option.getOrUndefined(snapshot.state.value)
-      : undefined;
-  const opened = useOpened(route, listed);
-  const live = listed === undefined ? undefined : withOpened(listed, opened);
-  const transcribed = transcriptSessionOf(
-    live === undefined ? live : targetOf(route, live),
-  );
-  const transcriptId = transcribed?.id;
-  const history = transcribed !== undefined && hasHistory(transcribed);
   // The last transcript the Node gave whole: a busy read shows it again, marked busy.
   const transcriptProgram = useMemo(
     () =>
@@ -272,6 +291,55 @@ const useLiveReads = (
     transcriptId,
     history,
   );
+  return { transcript, transcripts };
+};
+
+/**
+ * The Node's snapshot at each change the Node commits and when the window
+ * regains focus, with the record the address names read by its id when the
+ * lists lack it, and the transcript of the conversation `route` shows at
+ * each new item of its Session. While a stream is down they read every 10
+ * and every 3 seconds, as before the streams.
+ */
+const useLiveReads = (
+  signIn: ReturnType<typeof useSignInState>,
+  route: Route | undefined,
+) => {
+  const signedIn = signIn === "signed-in";
+  const { nodes } = useHost();
+  const node = nodes?.current;
+  const polled = node?.live === false;
+  const cache = useMemo(() => makeReadCache(), []);
+  const snapshotProgram = useMemo(
+    () => snapshotOf(cache, signedIn),
+    [cache, signedIn],
+  );
+  const snapshot = useFollowed(snapshotProgram, "offline", {
+    ...EVERY_CHANGE,
+    wake: polled ? POLLED_SNAPSHOT_WAKE : SNAPSHOT_WAKE,
+  });
+  const listed =
+    signedIn && snapshot.state.status === "ready"
+      ? Option.getOrUndefined(snapshot.state.value)
+      : undefined;
+  const opened = useOpened(route, listed);
+  const live = listed === undefined ? undefined : withOpened(listed, opened);
+  const transcribed = transcriptSessionOf(
+    live === undefined ? live : targetOf(route, live),
+  );
+  const transcriptId = transcribed?.id;
+  const history = transcribed !== undefined && hasHistory(transcribed);
+  const historyFind = useHistoryFind(
+    transcribed !== undefined && canFindHistory(transcribed)
+      ? transcriptId
+      : undefined,
+    signedIn,
+  );
+  const { transcript, transcripts } = useTranscriptRead(
+    transcriptId,
+    history,
+    cache,
+  );
   const refresh = () => {
     snapshot.refresh();
     transcript.refresh();
@@ -282,7 +350,9 @@ const useLiveReads = (
     ...(fault === undefined
       ? {}
       : { failure: { retry: refresh, text: FAULT_MESSAGES[fault] } }),
+    historyFind,
     live,
+    nodeKey: node?.key ?? LOCAL_SHELL_NODE.key,
     refresh,
     status: statusOf(signIn, live !== undefined, fault),
     transcripts,
@@ -479,7 +549,9 @@ const goalSourceOf = ({
 type SourceParts = {
   readonly command: Command<unknown>;
   readonly fork: Fork;
+  readonly historyFind?: ShellSource["historyFind"];
   readonly live: LiveSnapshot;
+  readonly nodeKey: string;
   /** The picker's offer from the Node; absent keeps the snapshot's. */
   readonly offer?: PickerOffer;
   readonly refresh: () => void;
@@ -572,7 +644,7 @@ const sendWith =
         }).pipe(
           Effect.tap((sent) =>
             Effect.sync(() => {
-              onOutcome?.({ delivery: deliveryOf(sent), status: "accepted" });
+              onOutcome?.(deliveryOf(sent));
             }),
           ),
         ),
@@ -618,6 +690,7 @@ const attachmentPortOf = (fork: Fork, live: LiveSnapshot): AttachmentPort => ({
 const sourceWithFiles = (parts: SourceParts): ShellSource => ({
   ...sourceOf(parts),
   attachments: attachmentPortOf(parts.fork, parts.live),
+  historyFind: parts.historyFind,
 });
 
 /** The shell's source over one snapshot: each Workspace's data from the Node, and the commands. */
@@ -628,20 +701,23 @@ const stopOf =
     live,
     refresh,
   }: Pick<SourceParts, "command" | "live" | "refresh">): ShellSource["stop"] =>
-  (on, onOutcome) => {
+  (on, turnId, onOutcome) => {
     const id = transcriptIdOf(targetOf(on, live));
     if (id === undefined) {
       onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
       return;
     }
     command.run(
-      tellingFailure(stopTurn(id), ({ text }) => {
+      tellingFailure(stopTurn(id, turnId), ({ text }) => {
         onOutcome?.({ status: "failed", text });
-      }),
-      () => {
-        onOutcome?.({ status: "done" });
-        refresh();
-      },
+      }).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onOutcome?.({ status: "done" });
+            refresh();
+          }),
+        ),
+      ),
     );
   };
 
@@ -670,19 +746,73 @@ const runTelling =
 
 /** Pin, Rename, Restore and the next turn's model and effort, each at the revision the Node holds now. */
 const sessionEditsOf = (
+  { command, fork, refresh }: Pick<SourceParts, "command" | "fork" | "refresh">,
   run: ReturnType<typeof runTelling>,
 ): NonNullable<ShellSource["sessions"]> => ({
   pin: (sessionId, pinned, onFailed) => {
     run(pinCurrent(sessionId, pinned), onFailed);
   },
+  // Its own fiber, off the page's command: a Session in a hidden tab reads
+  // unread until the person sees it, and a refused mark says nothing.
+  read: (sessionId) =>
+    fork(
+      Effect.ignore(Effect.andThen(whenShown, markRead(sessionId))),
+      refresh,
+    ),
   rename: (sessionId, title, onFailed) => {
     run(renameCurrent(sessionId, title), onFailed);
   },
-  settings: (sessionId, change, onFailed) => {
-    run(settingsCurrent(sessionId, change), onFailed);
+  settings: (sessionId, change, { onDone, onFailed }) => {
+    command.run(
+      settingsCurrent(sessionId, change).pipe(
+        Effect.tap(() =>
+          Effect.sync(() => {
+            onDone();
+            refresh();
+          }),
+        ),
+        Effect.tapError(({ text }) =>
+          Effect.sync(() => {
+            onFailed(text);
+            refresh();
+          }),
+        ),
+      ),
+    );
+  },
+  snooze: (sessionId, until, { onDone, onFailed }) => {
+    run(snoozeSession(sessionId, until), onFailed, onDone);
   },
   unarchive: (sessionId, onFailed) => {
     run(unarchiveCurrent(sessionId), onFailed);
+  },
+  usageLimit: ({ action, sessionId, turnId }, onFailed) => {
+    run(setUsageLimit(sessionId, turnId, action), onFailed);
+  },
+});
+
+/**
+ * The Node's Inbox item commands: a bot proposal's read and answer
+ * (`inbox.show`, `inbox.respond`), a must-read text, Done and Snooze.
+ */
+const inboxPortOf = (
+  fork: Fork,
+  run: ReturnType<typeof runTelling>,
+): NonNullable<ShellSource["inbox"]> => ({
+  confirm: (reply, onFailed, onDone) => {
+    run(respondToConfirmation(reply), onFailed, onDone);
+  },
+  confirmation: (itemId, onRead) => {
+    fork(readConfirmation(itemId), onRead);
+  },
+  read: (itemId, onText) => {
+    fork(readMustRead(itemId), onText);
+  },
+  settle: (item, onFailed) => {
+    run(settleInbox(item), onFailed);
+  },
+  snooze: (item, until, onFailed) => {
+    run(snoozeInbox(item, until), onFailed);
   },
 });
 
@@ -690,6 +820,7 @@ const sourceOf = ({
   command,
   fork,
   live,
+  nodeKey,
   offer,
   refresh,
   replace,
@@ -699,14 +830,16 @@ const sourceOf = ({
 }: SourceParts): ShellSource => {
   const executor = executorOf(live.usage);
   const run = runTelling({ command, refresh });
+  const attention = attentionOf(live);
   return {
+    ...(attention === undefined ? {} : { attention }),
     archive: (sessionId, onFailed, onDone) => {
       run(archiveCurrent(sessionId), onFailed, onDone);
     },
     control: controlPortOf({
       fork,
       refresh,
-      sessionOf: (route) => transcriptSessionOf(targetOf(route, live)),
+      sessionOf: (route) => controlSessionOf(targetOf(route, live)),
     }),
     dataOf: (workspaceId) => ({
       ...shellDataOf(
@@ -716,17 +849,9 @@ const sourceOf = ({
       ),
       ...(offer === undefined ? {} : { pickerOptions: offer }),
     }),
-    inbox: {
-      read: (itemId, onText) => {
-        fork(readMustRead(itemId), onText);
-      },
-      settle: (item, onFailed) => {
-        run(settleInbox(item), onFailed);
-      },
-      snooze: (item, until, onFailed) => {
-        run(snoozeInbox(item, until), onFailed);
-      },
-    },
+    editor: editorPortOf(fork),
+    inbox: inboxPortOf(fork, run),
+    nodeKey,
     now: new Date(live.readAt).toISOString(),
     queue: queuePortOf({ command, refresh }),
     refresh,
@@ -742,7 +867,7 @@ const sourceOf = ({
       replace,
       started,
     }),
-    sessions: sessionEditsOf(run),
+    sessions: sessionEditsOf({ command, fork, refresh }, run),
     ...(started.value === undefined
       ? {}
       : { started: { ...started.value, dismiss: started.clear } }),
@@ -759,7 +884,7 @@ const useCommands = () => {
   const { runtime } = useHost();
   const fork = useCallback<Fork>(
     (program, onDone) => {
-      runtime.runFork(
+      const fiber = runtime.runFork(
         program.pipe(
           Effect.flatMap((value) =>
             Effect.sync(() => {
@@ -768,6 +893,9 @@ const useCommands = () => {
           ),
         ),
       );
+      return () => {
+        Effect.runFork(Fiber.interrupt(fiber));
+      };
     },
     [runtime],
   );
@@ -817,22 +945,43 @@ const usageLevelsOf = (live: LiveSnapshot): UsageLevels => {
   return { of: (level) => levelUsageOf(snapshot, level), readAt: live.readAt };
 };
 
-/** The source with the page's reconnecting state on it, while it checks its sign-in again. */
-const withReconnecting = (
-  reconnecting: boolean,
-  source: ShellSource,
-): ShellSource => (reconnecting ? { ...source, reconnecting } : source);
+/** The page's link to its Node and its Retry now, as the connection gives them. */
+type LiveLink = {
+  readonly retryNow: () => void;
+  readonly state: ConnectionState;
+};
 
-/** Hands the shell whether the page checks its sign-in again after a 401: the bar shows "reconnecting" while it does. */
-const LiveReconnecting = ({
-  onReconnecting,
+/**
+ * The source with the page's link on it while the link is not connected:
+ * the bar and the banner over the composer show it, and Retry now ends the
+ * link's waits and reads the Node again.
+ */
+const withLink = (
+  link: LiveLink | undefined,
+  source: ShellSource,
+): ShellSource =>
+  link === undefined || link.state.kind === "connected"
+    ? source
+    : {
+        ...source,
+        link: link.state,
+        retryNow: () => {
+          link.retryNow();
+          source.refresh?.();
+        },
+      };
+
+/** Hands the shell how the page's link to its Node stands (`useConnectionState`), and its Retry now. */
+const LiveLinkState = ({
+  onLink,
 }: {
-  readonly onReconnecting: (reconnecting: boolean) => void;
+  readonly onLink: (link: LiveLink) => void;
 }) => {
-  const reconnecting = useReconnecting();
+  const state = useConnectionState();
+  const retryNow = useRetryNow();
   useEffect(() => {
-    onReconnecting(reconnecting);
-  }, [onReconnecting, reconnecting]);
+    onLink({ retryNow, state });
+  }, [onLink, retryNow, state]);
   return null;
 };
 
@@ -862,8 +1011,11 @@ const LiveBoot = ({
   return null;
 };
 
-/** The build the page runs, and the native menu bar of a shell hosting it. */
-type ShellBuild = PageBuild & { readonly bindMenu?: MenuBinder };
+/** The build the page runs, and the native menu bar and app badge of a shell hosting it. */
+type ShellBuild = PageBuild & {
+  readonly bindMenu?: MenuBinder;
+  readonly setBadge?: BadgeSetter;
+};
 
 /** Hands the shell the release channel the bar badges, a dev Node's checkout, what About names and a shell's menu bar. */
 const LiveChannel = ({
@@ -883,6 +1035,9 @@ const LiveChannel = ({
         : {
             bindMenu: (menus, run) => {
               runtime.runFork(shell.bindMenu(menus, run));
+            },
+            setBadge: (count) => {
+              runtime.runFork(shell.setBadge(count));
             },
           }),
     });
@@ -955,14 +1110,17 @@ const LiveSource = memo(function LiveSource({
   const signIn = useSignInState();
   const segments = useShellSegments();
   const route = routeOfSegments(segments);
-  const { failure, live, refresh, status, transcripts, unreachable } =
-    useLiveReads(signIn, route);
-  const thread = useGoalThread(live, goalIdOf(useShellPath()));
+  const {
+    failure,
+    live: ready,
+    status,
+    ...sourceReads
+  } = useLiveReads(signIn, route);
+  const thread = useGoalThread(ready, goalIdOf(useShellPath()));
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const { command, fork } = useCommands();
   const started = useStarted();
-  const ready = status === "ready" ? live : undefined;
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const goals =
     ready === undefined
@@ -970,9 +1128,9 @@ const LiveSource = memo(function LiveSource({
       : goalSourceOf({
           command,
           live: ready,
-          refresh,
+          refresh: sourceReads.refresh,
           ...(thread === undefined ? {} : { thread }),
-          transcripts,
+          transcripts: sourceReads.transcripts,
         });
   const agents = ready === undefined ? [] : agentEntriesOf(ready, workspaceId);
   const routines =
@@ -985,30 +1143,27 @@ const LiveSource = memo(function LiveSource({
           ...(goals === undefined ? {} : { goals }),
           now: new Date(ready.readAt).toISOString(),
           routines,
-          usage: usageLevelsOf(ready),
-          ...(reading === undefined
-            ? {}
-            : {
-                settings: settingsOf(reading, ready, {
+          settings:
+            reading === undefined
+              ? undefined
+              : settingsOf(reading, ready, {
                   counts: {
                     agents: agents.length,
                     routines: routines.routines.length,
                   },
                   workspaceId,
                 }),
-              }),
           source: sourceWithFiles({
+            ...sourceReads,
             command,
             fork,
             live: ready,
             ...(offer === undefined ? {} : { offer }),
-            refresh,
             replace,
             started,
-            transcripts,
-            unreachable,
           }),
           status,
+          usage: usageLevelsOf(ready),
         };
   // Each read builds new sources; `memo` keeps the shell's renders from rendering this again.
   useEffect(() => {
@@ -1020,6 +1175,24 @@ const LiveSource = memo(function LiveSource({
 });
 
 const STARTING: LiveParts = { status: "starting" };
+
+const ConnectedSettings = ({
+  children,
+  parts,
+}: {
+  readonly children: ReactNode;
+  readonly parts: LiveParts;
+}) => (
+  <SettingsSourceProvider
+    {...(parts.settings === undefined ? {} : { data: parts.settings })}
+  >
+    <LiveUsageScope
+      {...(parts.usage === undefined ? {} : { levels: parts.usage })}
+    >
+      {children}
+    </LiveUsageScope>
+  </SettingsSourceProvider>
+);
 
 /**
  * The shell's data source: the page's one connection to the Node that
@@ -1034,20 +1207,29 @@ export const LiveShellProvider = ({
   readonly children: ReactNode;
 }) => {
   const [parts, setParts] = useState<LiveParts>(STARTING);
-  const [reconnecting, setReconnecting] = useState(false);
+  const [link, setLink] = useState<LiveLink>();
   const [unconfirmed, setUnconfirmed] = useState(false);
   const [boot, setBoot] = useState<ShellBoot>();
   const [build, setBuild] = useState<ShellBuild>(NO_BUILD);
   const [nodes, setNodes] = useState<NodeSwitchView>();
+  const [fleet, updateFleet] = useReducer(applyFleetUpdate, EMPTY_FLEET);
+  const signedOut =
+    parts.status === "starting" || parts.status === "signed-out";
   return (
-    <>
+    <FleetHealthProvider
+      dismissDisk={(id, at) => {
+        updateFleet({ at, id, kind: "dismiss-disk" });
+      }}
+      value={signedOut ? EMPTY_FLEET : fleet}
+    >
       <HostProvider fallback={null}>
         <LiveSource onParts={setParts} />
-        <LiveReconnecting onReconnecting={setReconnecting} />
+        <LiveLinkState onLink={setLink} />
         <LiveUnconfirmedSignOut onUnconfirmed={setUnconfirmed} />
         <LiveBoot onBoot={setBoot} />
         <LiveChannel onChannel={setBuild} />
         <LiveNodes onNodes={setNodes} />
+        <LiveFleetHealth onUpdate={updateFleet} />
         <LiveUpdateCard />
       </HostProvider>
       <ShellSourceProvider
@@ -1055,7 +1237,7 @@ export const LiveShellProvider = ({
         {...build}
         {...(parts.source === undefined
           ? {}
-          : { source: withReconnecting(reconnecting, parts.source) })}
+          : { source: withLink(link, parts.source) })}
         {...(parts.failure === undefined ? {} : { failure: parts.failure })}
         status={parts.status}
         unconfirmedSignOut={unconfirmed}
@@ -1073,28 +1255,18 @@ export const LiveShellProvider = ({
                 : { base: parts.routines })}
             >
               <LiveChanges>
-                <SettingsSourceProvider
-                  {...(parts.settings === undefined
-                    ? {}
-                    : { data: parts.settings })}
-                >
-                  <LiveUsageScope
-                    {...(parts.usage === undefined
-                      ? {}
-                      : { levels: parts.usage })}
+                <ConnectedSettings parts={parts}>
+                  <NodeSwitchProvider
+                    {...(nodes === undefined ? {} : { value: nodes })}
                   >
-                    <NodeSwitchProvider
-                      {...(nodes === undefined ? {} : { value: nodes })}
-                    >
-                      {children}
-                    </NodeSwitchProvider>
-                  </LiveUsageScope>
-                </SettingsSourceProvider>
+                    {children}
+                  </NodeSwitchProvider>
+                </ConnectedSettings>
               </LiveChanges>
             </RoutineBoardProvider>
           </AgentListProvider>
         </GoalSourceProvider>
       </ShellSourceProvider>
-    </>
+    </FleetHealthProvider>
   );
 };

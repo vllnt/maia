@@ -43,6 +43,7 @@ connection.grant.list
 connection.grant.set.confirm
 connection.grant.set.preview
 connection.list
+connection.login.complete
 connection.login.start
 connection.models.list
 connection.pool.list
@@ -65,6 +66,8 @@ container.rename.preview
 container.show
 context.show
 discovery.sessions.list
+editor.list
+editor.open
 events.read
 execution.catalog.get
 execution.checkpoint.create
@@ -84,6 +87,7 @@ execution.worktree.remove.apply
 execution.worktree.remove.plan
 execution.worktree.status
 goal.clear
+goal.list
 goal.mark
 goal.set
 goal.show
@@ -138,6 +142,9 @@ interaction.create
 interaction.list
 interaction.respond
 interaction.show
+mcp.servers.change.confirm
+mcp.servers.change.preview
+mcp.servers.list
 migration.plan.check
 monitor.bootstrap.create
 node.pairing.confirm
@@ -158,6 +165,8 @@ node.remote.register.preview
 node.remote.remove.confirm
 node.remote.remove.preview
 node.shutdown
+node.snapshot.create
+node.snapshot.restore.preview
 node.status
 node.update.apply.confirm
 node.update.apply.preview
@@ -204,11 +213,15 @@ project.knowledge.list
 project.knowledge.remove.confirm
 project.knowledge.remove.preview
 project.knowledge.search
+project.links.change.confirm
+project.links.change.preview
+project.links.list
 project.list
 project.page.archive
 project.page.create
 project.page.history
 project.page.list
+project.page.move
 project.page.patch
 project.page.restore
 project.page.show
@@ -270,6 +283,10 @@ session.adopt.preview
 session.agent-permission.confirm
 session.agent-permission.preview
 session.archive
+session.background.cancel.confirm
+session.background.cancel.preview
+session.background.list
+session.background.mark
 session.command.confirm
 session.command.list
 session.command.preview
@@ -284,6 +301,7 @@ session.fork.confirm
 session.fork.preview
 session.git.status
 session.history.read
+session.history.search
 session.inbox.ack
 session.inbox.check
 session.list
@@ -293,6 +311,7 @@ session.pause.confirm
 session.pause.preview
 session.pin
 session.placement.show
+session.read.mark
 session.rename
 session.resume
 session.search
@@ -300,6 +319,8 @@ session.settings.set
 session.setup.confirm
 session.setup.preview
 session.show
+session.snooze.clear
+session.snooze.set
 session.spawn-caps.confirm
 session.spawn-caps.preview
 session.spawn-caps.show
@@ -310,12 +331,16 @@ session.start
 session.stop
 session.switch.confirm
 session.switch.preview
+session.tools.set.confirm
+session.tools.set.preview
 session.tools.show
 session.unarchive
+session.usage-limit.set
 session.wait
 skills.sync.confirm
 skills.sync.preview
 skills.sync.show
+source-control.repositories.list
 source-control.status
 team-workspace.bootstrap.apply
 team-workspace.bootstrap.preview
@@ -340,6 +365,10 @@ terminal.session.resize
 terminal.session.restart
 terminal.session.signal
 terminal.show
+trigger.cancel
+trigger.create
+trigger.list
+trigger.show
 turn.attachment.policy
 turn.attachment.read
 turn.cancel

@@ -41,6 +41,10 @@ import {
   discoveryResultEffectSchema,
 } from "../discovery/effect-schema.js";
 import {
+  editorRequestEffectSchema,
+  editorResultEffectSchema,
+} from "../editor/effect-schema.js";
+import {
   aggregateRevisionEffectSchema,
   protocolErrorEffectSchema,
   protocolErrorEnvelopeEffectSchema,
@@ -96,9 +100,17 @@ import {
   invocationContextSuccessResultEffectSchema,
 } from "../invocation-context/effect-schema.js";
 import {
+  mcpServersRequestEffectSchema,
+  mcpServersResultEffectSchema,
+} from "../mcp-servers/effect-schema.js";
+import {
   migrationRequestEffectSchema,
   migrationResultEffectSchema,
 } from "../migration/effect-schema.js";
+import {
+  nodeSnapshotRequestEffectSchema,
+  nodeSnapshotResultEffectSchema,
+} from "../node-snapshot/effect-schema.js";
 import {
   nodeUpdateRequestEffectSchema,
   nodeUpdateResultEffectSchema,
@@ -123,6 +135,10 @@ import {
   principalRequestEffectSchema,
   principalResultEffectSchema,
 } from "../principal/effect-schema.js";
+import {
+  projectLinksRequestEffectSchema,
+  projectLinksResultEffectSchema,
+} from "../project-links/effect-schema.js";
 import {
   projectPageRequestEffectSchema,
   projectPageResultEffectSchema,
@@ -165,6 +181,10 @@ import {
   secretOperationResultEffectSchema,
 } from "../secret/effect-schema.js";
 import {
+  sessionBackgroundRequestEffectSchema,
+  sessionBackgroundResultEffectSchema,
+} from "../session/background/effect-schema.js";
+import {
   sessionDefaultsShowRequestEffectSchema,
   sessionDefaultsShowResultEffectSchema,
 } from "../session/defaults/effect-schema.js";
@@ -189,6 +209,14 @@ import {
   sessionSearchResultEffectSchema,
 } from "../session/search/effect-schema.js";
 import {
+  sessionReadMarkRequestEffectSchema,
+  sessionReadMarkResultEffectSchema,
+  sessionSnoozeClearRequestEffectSchema,
+  sessionSnoozeClearResultEffectSchema,
+  sessionSnoozeSetRequestEffectSchema,
+  sessionSnoozeSetResultEffectSchema,
+} from "../session/triage/effect-schema.js";
+import {
   sessionUnarchiveRequestEffectSchema,
   sessionUnarchiveResultEffectSchema,
 } from "../session/unarchive/effect-schema.js";
@@ -210,7 +238,7 @@ import {
 } from "../skills-sync/effect-schema.js";
 import {
   sourceControlRequestEffectSchema,
-  sourceControlStatusResultEffectSchema,
+  sourceControlResultEffectSchema,
 } from "../source-control/effect-schema.js";
 import {
   teamWorkspaceRequestEffectSchema,
@@ -220,6 +248,10 @@ import {
   terminalRequestPayloadEffectSchema,
   terminalSuccessResultEffectSchema,
 } from "../terminal/effect-schema.js";
+import {
+  triggerRequestEffectSchema,
+  triggerResultEffectSchema,
+} from "../trigger/effect-schema.js";
 import {
   turnRequestPayloadEffectSchema,
   turnSuccessResultEffectSchema,
@@ -281,7 +313,9 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   harnessInstallRequestEffectSchema,
   Schema.Struct({
     method: Schema.Literal("node.status"),
-    parameters: emptyParametersEffectSchema,
+    parameters: Schema.Struct({
+      hostHealth: Schema.optional(Schema.Literals([true, "pressure"])),
+    }),
   }),
   Schema.Struct({
     method: Schema.Literal("node.shutdown"),
@@ -310,9 +344,12 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   boardManageRequestEffectSchema,
   boardThreadRequestEffectSchema,
   browserRequestEffectSchema,
+  editorRequestEffectSchema,
+  triggerRequestEffectSchema,
   goalRequestEffectSchema,
   sessionCommandRequestEffectSchema,
   nodeUpdateRequestEffectSchema,
+  nodeSnapshotRequestEffectSchema,
   reachRequestEffectSchema,
   referenceRequestEffectSchema,
   migrationRequestEffectSchema,
@@ -331,6 +368,10 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   sessionSearchRequestEffectSchema,
   sessionDefaultsShowRequestEffectSchema,
   sessionUnarchiveRequestEffectSchema,
+  sessionBackgroundRequestEffectSchema,
+  sessionReadMarkRequestEffectSchema,
+  sessionSnoozeSetRequestEffectSchema,
+  sessionSnoozeClearRequestEffectSchema,
   agentPermissionRequestEffectSchema,
   sessionSpawnCapsRequestEffectSchema,
   sessionSpawnRecordRequestEffectSchema,
@@ -340,6 +381,8 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   inboxRequestEffectSchema,
   agentsRequestEffectSchema,
   webhooksRequestEffectSchema,
+  mcpServersRequestEffectSchema,
+  projectLinksRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
   sourceControlRequestEffectSchema,
@@ -564,6 +607,22 @@ const localNodeProcessResourcesEffectSchema =
  */
 const localNodeExecutorHostEffectSchema = Schema.Struct({
   bubblewrap: Schema.Literals(["found", "missing"]),
+  /**
+   * The coding agent CLI sandbox's `/proc` race mitigation on this host:
+   * `gateway_only` when the host allows it, which a gateway Connection with
+   * its own base URL and an approved CLI version then gets; `withheld` with
+   * the reason, a WSL kernel or an administrator setting, when the host
+   * withholds it from every Connection.
+   */
+  procEnvironMitigation: Schema.optional(
+    Schema.Union([
+      Schema.Struct({ state: Schema.Literal("gateway_only") }),
+      Schema.Struct({
+        reason: Schema.String.check(Schema.isBetweenLength(1, 512)),
+        state: Schema.Literal("withheld"),
+      }),
+    ]),
+  ),
   socat: Schema.Literals(["found", "missing"]),
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });
@@ -583,6 +642,35 @@ const localNodeHostEffectSchema = Schema.Struct({
   loadPerCpu: Schema.Number.check(Schema.isGreaterThanOrEqualTo(0)),
   memoryAvailablePercent: hostPercentEffectSchema,
   observedAt: localNodeTimestampEffectSchema,
+});
+
+const hostAmount = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
+const hostPressureResource = Schema.Literals(["cpu", "memory", "disk"]);
+
+/** Omitted measurements and verdicts mean the Node lacks the readings for them. */
+const localNodeHostHealthEffectSchema = Schema.Struct({
+  cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  diskFreeGib: Schema.optional(hostAmount),
+  diskFreePercent: Schema.optional(hostPercentEffectSchema),
+  diskPressure: Schema.optional(Schema.Literals(["ok", "warn", "overloaded"])),
+  diskTotalGib: Schema.optional(hostAmount),
+  loadPerCpu: Schema.optional(hostAmount),
+  memoryAvailableGib: Schema.optional(hostAmount),
+  memoryAvailablePercent: Schema.optional(hostPercentEffectSchema),
+  memoryTotalGib: Schema.optional(hostAmount),
+  observedAt: localNodeTimestampEffectSchema,
+  pressure: Schema.optional(
+    Schema.Union([
+      Schema.Struct({
+        level: Schema.Literal("ok"),
+        resources: Schema.Tuple([]),
+      }),
+      Schema.Struct({
+        level: Schema.Literals(["busy", "warn", "overloaded"]),
+        resources: Schema.NonEmptyArray(hostPressureResource),
+      }),
+    ]),
+  ),
 });
 
 /** Event journal retention: absent when the storage is unavailable, so it never reports invented zeros. */
@@ -634,6 +722,15 @@ export const localNodeStatusResultEffectSchema = Schema.Struct({
   host: Schema.optional(localNodeHostEffectSchema),
   /** Whether the Node's owner allows host-authority Sessions (D-198); a Node without the mode sends none. */
   hostAuthority: Schema.optional(Schema.Literals(["disabled", "enabled"])),
+  hostHealth: Schema.optional(localNodeHostHealthEffectSchema),
+  /**
+   * The name the Node's host goes by, as its operating system reports it, so
+   * a client names the machine a Session runs on. A host that reports none
+   * sends none.
+   */
+  hostName: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^\P{Cc}{1,253}$/u)),
+  ),
   method: Schema.Literal("node.status"),
   processResources: localNodeProcessResourcesEffectSchema,
   storage: Schema.Struct({
@@ -697,9 +794,12 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof boardManageResultEffectSchema,
   typeof boardThreadResultEffectSchema,
   typeof browserResultEffectSchema,
+  typeof editorResultEffectSchema,
+  typeof triggerResultEffectSchema,
   typeof goalResultEffectSchema,
   typeof sessionCommandResultEffectSchema,
   typeof nodeUpdateResultEffectSchema,
+  typeof nodeSnapshotResultEffectSchema,
   typeof reachResultEffectSchema,
   typeof referenceResultEffectSchema,
   typeof migrationResultEffectSchema,
@@ -718,6 +818,10 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof sessionSearchResultEffectSchema,
   typeof sessionDefaultsShowResultEffectSchema,
   typeof sessionUnarchiveResultEffectSchema,
+  typeof sessionBackgroundResultEffectSchema,
+  typeof sessionReadMarkResultEffectSchema,
+  typeof sessionSnoozeSetResultEffectSchema,
+  typeof sessionSnoozeClearResultEffectSchema,
   typeof agentPermissionResultEffectSchema,
   typeof sessionSpawnCapsResultEffectSchema,
   typeof sessionSpawnRecordResultEffectSchema,
@@ -727,9 +831,11 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof inboxResultEffectSchema,
   typeof agentsResultEffectSchema,
   typeof webhooksResultEffectSchema,
+  typeof mcpServersResultEffectSchema,
+  typeof projectLinksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
-  typeof sourceControlStatusResultEffectSchema,
+  typeof sourceControlResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
   typeof turnSuccessResultEffectSchema,
@@ -764,9 +870,12 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     boardManageResultEffectSchema,
     boardThreadResultEffectSchema,
     browserResultEffectSchema,
+    editorResultEffectSchema,
+    triggerResultEffectSchema,
     goalResultEffectSchema,
     sessionCommandResultEffectSchema,
     nodeUpdateResultEffectSchema,
+    nodeSnapshotResultEffectSchema,
     reachResultEffectSchema,
     referenceResultEffectSchema,
     migrationResultEffectSchema,
@@ -785,6 +894,10 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     sessionSearchResultEffectSchema,
     sessionDefaultsShowResultEffectSchema,
     sessionUnarchiveResultEffectSchema,
+    sessionBackgroundResultEffectSchema,
+    sessionReadMarkResultEffectSchema,
+    sessionSnoozeSetResultEffectSchema,
+    sessionSnoozeClearResultEffectSchema,
     agentPermissionResultEffectSchema,
     sessionSpawnCapsResultEffectSchema,
     sessionSpawnRecordResultEffectSchema,
@@ -794,9 +907,11 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     inboxResultEffectSchema,
     agentsResultEffectSchema,
     webhooksResultEffectSchema,
+    mcpServersResultEffectSchema,
+    projectLinksResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
-    sourceControlStatusResultEffectSchema,
+    sourceControlResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,
     turnSuccessResultEffectSchema,

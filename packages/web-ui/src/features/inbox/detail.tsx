@@ -8,11 +8,23 @@ import { FaultNotice, Loading } from "../../records/index.js";
 import { Meta, type MetaItem, Moment } from "../../screens/index.js";
 
 import { AnswerView } from "./answer.js";
-import { useFocusWhen } from "./focus.js";
+import {
+  decidedBy,
+  RiskNote,
+  useFocusWhen,
+  WaitingLine,
+  WhyAsked,
+} from "./decision/index.js";
 import { respondRun } from "./respond.js";
 import { nameOf, type SessionLabels } from "./session-labels.js";
 import { type ApprovalState, useApproval } from "./use-approval.js";
-import { changedUnderThem, kindLabel, STATUS_LABEL } from "./words.js";
+import {
+  askedLine,
+  changedUnderThem,
+  kindLabel,
+  ruleLine,
+  STATUS_LABEL,
+} from "./words.js";
 
 /** The fact of a request when the Node recorded it, and none when it did not. */
 const recorded = (
@@ -29,11 +41,7 @@ const askedFacts = (
   ["Runs on", approval.executor],
   ["Asked", <Moment iso={approval.createdAt} key="asked" />],
   ["Expires", <Moment iso={approval.expiresAt} key="expires" />],
-  ...recorded("Worker's reason", approval.reason),
 ];
-
-const decidedBy = (actorId: string): string =>
-  actorId === "node" ? "The Node" : actorId;
 
 const resolutionFacts = ({
   resolution,
@@ -56,9 +64,34 @@ const resolutionFacts = ({
       ];
 
 /**
+ * The exact text a person decides on, in monospace: "Waiting for approval"
+ * above it while it waits, and the first line of the rule that asked below it.
+ */
+const Asked = ({ approval }: { readonly approval: Approval }) => (
+  <>
+    <h3>What it asks</h3>
+    {approval.status === "pending" ? (
+      <WaitingLine
+        text={
+          approval.kind === "question"
+            ? "Waiting for your answer"
+            : "Waiting for approval"
+        }
+      />
+    ) : null}
+    <pre className="inbox-request">{approval.summary}</pre>
+    <RiskNote
+      {...(approval.reason === undefined ? {} : { reason: approval.reason })}
+    />
+  </>
+);
+
+/**
  * One request as the Node holds it: its kind and state, who asked and when,
- * the exact text a person decides on, and how it ended once it did.
- * `children` is what a person does with it.
+ * the exact text a person decides on with the first line of the rule that
+ * asked, how it ended once it did, and a disclosure that says why the person
+ * decides: the agent, the kind of request and the whole rule. `children` is
+ * what a person does with it.
  */
 export const DetailView = ({
   approval,
@@ -84,12 +117,12 @@ export const DetailView = ({
         </p>
       </header>
       <Meta items={askedFacts(approval, labels)} />
-      <h3>What it asks</h3>
-      <pre className="inbox-request">{approval.summary}</pre>
+      <Asked approval={approval} />
       {approval.status === "pending" ? null : (
         <Meta items={resolutionFacts(approval)} />
       )}
       {children}
+      <WhyAsked asked={askedLine(approval)} rule={ruleLine(approval.reason)} />
     </section>
   );
 };

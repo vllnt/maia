@@ -1,7 +1,11 @@
 import type { SendMode, TurnState } from "../..";
 
-/** What the composer's send button does now. Stop is a button of its own beside it, while a turn runs. */
-export type ComposerAction = "idle" | "send";
+import { DECLINE_PLACEHOLDER } from "./decline";
+
+export type ComposerBusy = "resuming" | "sending" | "stopping";
+
+export type ComposerAction =
+  "idle" | "limited" | "resume" | "send" | "stop" | ComposerBusy;
 
 /** The part of a key event that decides what Enter means. */
 export type KeyPress = {
@@ -28,13 +32,26 @@ export const RUNNING_PLACEHOLDERS: Readonly<Record<SendMode, string>> = {
 export const otherMode = (mode: SendMode): SendMode =>
   mode === "queue" ? "steer" : "queue";
 
-/**
- * The button sends once there is text, while a turn runs too (a message
- * to a running turn queues or steers). A command that still needs its text,
- * or a message on its way (`blocked`), keeps it idle.
- */
-export const actionOf = (draft: string, blocked = false): ComposerAction =>
-  draft.trim() === "" || blocked ? "idle" : "send";
+/** The draft chooses between Send and the action the Node state offers. */
+export const actionOf = (
+  draft: string,
+  {
+    blocked = false,
+    busy,
+    limited = false,
+    onEmpty,
+  }: {
+    readonly blocked?: boolean;
+    readonly busy?: ComposerBusy;
+    readonly limited?: boolean;
+    readonly onEmpty?: "resume" | "stop";
+  } = {},
+): ComposerAction => {
+  if (busy !== undefined) return busy;
+  if (limited) return "limited";
+  if (textToSend(draft) === "") return onEmpty ?? "idle";
+  return blocked ? "idle" : "send";
+};
 
 /**
  * What Enter does in the field.
@@ -64,11 +81,13 @@ export const enterIntent = (
 /** The text a send delivers: the draft without the blank space around it. */
 export const textToSend = (draft: string): string => draft.trim();
 
-/** A question awaiting an answer, or a running turn, changes what the field invites. */
+/** An approval the text declines (`declining`), a question awaiting an answer, or a running turn, changes what the field invites. */
 export const placeholderOf = (
   turn: TurnState,
   mode: SendMode = "queue",
+  declining = false,
 ): string => {
+  if (declining) return DECLINE_PLACEHOLDER;
   if (turn.kind === "question") return ANSWER_PLACEHOLDER;
   return turn.kind === "working"
     ? RUNNING_PLACEHOLDERS[mode]
@@ -97,3 +116,14 @@ export const leavesComposer = (press: LeavePress): boolean =>
   !press.ctrlKey &&
   !press.metaKey &&
   !press.shiftKey;
+
+/** Escape and Ctrl+C stop a turn, leaving text selection and input methods alone. */
+export const stopsTurn = (press: LeavePress, hasSelection: boolean): boolean =>
+  leavesComposer(press) ||
+  (press.key.toLowerCase() === "c" &&
+    press.ctrlKey &&
+    !press.altKey &&
+    !press.metaKey &&
+    !press.shiftKey &&
+    !press.isComposing &&
+    !hasSelection);

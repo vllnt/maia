@@ -6,7 +6,7 @@
 
 import { agentsOf, type Route } from "../frame";
 import { SECTIONS } from "../settings";
-import { commandOf } from "../topbar";
+import { type CommandId, commandOf, TOOL_IDS } from "../topbar";
 
 import { hasFilters, parseQuery, passes, type SessionFacets } from "./filters";
 
@@ -17,9 +17,10 @@ export type LauncherKind =
 
 /** What picking an item does: open a page, or one of the frame's actions. */
 export type LauncherTarget =
+  /** Runs a command of the table through the frame's command runner. */
+  | { readonly command: CommandId; readonly kind: "command" }
   | { readonly kind: "customise" }
   | { readonly kind: "go"; readonly route: Route }
-  | { readonly kind: "new-goal" }
   /** Opens another Node of the host: at the Session when named, else at its first Workspace. */
   | {
       readonly kind: "open-on-node";
@@ -27,11 +28,11 @@ export type LauncherTarget =
       readonly sessionId?: string;
     }
   | { readonly kind: "pick-project" }
-  | { readonly kind: "show-shortcuts" }
-  | { readonly kind: "toggle-panel" }
   | { readonly kind: "toggle-theme" };
 
 export type LauncherItem = {
+  /** The table command the row answers; its title and keys come from `COMMANDS`. */
+  readonly command?: CommandId;
   /** What the typed filters (`s:`, `a:`, `m:`, `p:`) read of a Session; absent on every other item, which a filter hides. */
   readonly facets?: SessionFacets;
   /** Unique across kinds: `project:pantry:home`, `action:new-session`. */
@@ -223,17 +224,17 @@ const routineItemsOf = (data: PreviewData, workspaceId: string) =>
 const pageItemsOf = (workspaceId: string) => [
   ...(
     [
-      ["inbox", "Inbox", ["needs you", "questions", "approvals"]],
-      ["agents", "Agents", ["teammates", "bots"]],
-      ["routines", "Routines", ["schedules", "automations"]],
+      ["inbox", "go-inbox", ["needs you", "questions", "approvals"]],
+      ["agents", "go-agents", ["teammates", "bots"]],
+      ["routines", "go-routines", ["schedules", "automations"]],
     ] as const
-  ).map(([kind, title, keywords]) =>
-    item({
+  ).map(([kind, command, keywords]) =>
+    commandItem({
+      command,
       id: `page:${kind}`,
       keywords,
       kind: "page",
       target: go({ kind, workspaceId }),
-      title,
     }),
   ),
   ...SECTIONS.map(({ description, id, title }) =>
@@ -261,40 +262,93 @@ const workspaceItemsOf = (data: PreviewData, workspaceId: string) =>
       }),
     );
 
-const goalItemsOf = (workspaceId: string) => [
+/**
+ * A row that answers a table command, named and keyed by the table, so the
+ * launcher, the shortcut sheet and a shell's native menus name it alike. It
+ * runs the command unless `target` says what the row does instead.
+ */
+const commandItem = ({
+  command,
+  id,
+  keywords,
+  kind = "action",
+  target = { command, kind: "command" },
+}: {
+  readonly command: CommandId;
+  readonly id: string;
+  readonly keywords: readonly string[];
+  readonly kind?: LauncherKind;
+  readonly target?: LauncherTarget;
+}): LauncherItem =>
   item({
+    command,
+    id,
+    keywords,
+    kind,
+    shortcut: commandOf(command).keys,
+    target,
+    title: commandOf(command).label,
+  });
+
+const goalItemsOf = (workspaceId: string) => [
+  commandItem({
+    command: "new-goal",
     id: "action:new-goal",
     keywords: ["create", "task"],
-    kind: "action",
-    target: { kind: "new-goal" },
-    title: "New goal",
   }),
-  item({
+  commandItem({
+    command: "go-goals",
     id: "action:goals",
-    keywords: ["org", "tasks", "board"],
-    kind: "action",
+    keywords: ["org", "tasks", "board", "workspace"],
     target: go({ kind: "goals", workspaceId }),
-    title: "Workspace goals",
   }),
 ];
 
-/** Settings, the panel, the theme and the shortcut sheet: the same everywhere. */
+/** Settings, the panel, the theme, the shortcut sheet and About: the same everywhere. */
 const viewItems = [
-  item({
+  commandItem({
+    command: "settings",
     id: "action:settings",
-    keywords: ["preferences", "account"],
-    kind: "action",
-    target: go({ kind: "settings" }),
-    title: "Open Settings",
+    keywords: ["preferences", "account", "open"],
   }),
-  item({
+  commandItem({
+    command: "toggle-rail",
+    id: "action:toggle-rail",
+    keywords: ["show", "hide", "sidebar"],
+  }),
+  commandItem({
+    command: "toggle-panel",
     id: "action:toggle-panel",
     keywords: ["show", "hide"],
-    kind: "action",
-    shortcut: commandOf("toggle-panel").keys,
-    target: { kind: "toggle-panel" },
-    title: "Toggle the right panel",
   }),
+  commandItem({
+    command: "toggle-bottom",
+    id: "action:toggle-bottom",
+    keywords: ["show", "hide", "terminal"],
+  }),
+  commandItem({
+    command: "toggle-session",
+    id: "action:toggle-session",
+    keywords: ["show", "hide", "branch", "lineage", "node", "pull request"],
+  }),
+  commandItem({
+    command: "open-in-editor",
+    id: "action:open-in-editor",
+    keywords: ["editor", "code", "worktree", "folder"],
+  }),
+  commandItem({
+    command: "toggle-maximize",
+    id: "action:toggle-maximize",
+    keywords: ["full", "expand", "restore", "panel"],
+  }),
+  // The Tools menu's tools; Device waits for its pane.
+  ...TOOL_IDS.filter((id) => id !== "tool-device").map((command) =>
+    commandItem({
+      command,
+      id: `action:${command}`,
+      keywords: ["open", "pane", "tool"],
+    }),
+  ),
   item({
     id: "action:customise",
     keywords: ["customize", "appearance", "layout", "sidebar", "widgets"],
@@ -309,33 +363,58 @@ const viewItems = [
     target: { kind: "toggle-theme" },
     title: "Toggle theme",
   }),
-  item({
+  commandItem({
+    command: "shortcuts",
     id: "action:shortcuts",
-    keywords: ["keys", "help"],
-    kind: "action",
-    shortcut: ["?"],
-    target: { kind: "show-shortcuts" },
-    title: "Show keyboard shortcuts",
+    keywords: ["keys", "help", "show"],
+  }),
+  commandItem({
+    command: "about",
+    id: "action:about",
+    keywords: ["version", "channel", "help"],
   }),
 ];
 
+/**
+ * Where the page goes: the next that needs the person, Back and Forward.
+ * The focus moves (the chat, the panel, the Projects, the terminal) have no
+ * row: the launcher hands focus back as it closes, so they keep their keys
+ * and a shell's native menus.
+ */
+const MOVE_ITEMS = (
+  [
+    ["go-needs-you", ["next", "waiting", "attention"]],
+    ["go-back", ["history", "previous"]],
+    ["go-forward", ["history", "next"]],
+  ] as const
+).map(([command, keywords]) =>
+  commandItem({ command, id: `action:${command}`, keywords }),
+);
+
 const actionItemsOf = (data: PreviewData, workspaceId: string) => [
-  item({
+  commandItem({
+    command: "new-session",
     id: "action:new-session",
     keywords: ["start", "create"],
-    kind: "action",
-    shortcut: commandOf("new-session").keys,
     target: { kind: "pick-project" },
-    title: "New Session",
   }),
-  item({
+  commandItem({
+    command: "new-loose-session",
     id: "action:new-loose",
-    keywords: ["scratch", "no project", "start"],
-    kind: "action",
-    target: go({ kind: "new-loose", workspaceId }),
-    title: "New Session without a Project",
+    keywords: ["scratch", "no project", "start", "without"],
   }),
   ...goalItemsOf(workspaceId),
+  ...MOVE_ITEMS,
+  commandItem({
+    command: "new-agent",
+    id: "action:new-agent",
+    keywords: ["create", "add"],
+  }),
+  commandItem({
+    command: "new-routine",
+    id: "action:new-routine",
+    keywords: ["create", "schedule", "add"],
+  }),
   ...workspaceItemsOf(data, workspaceId),
   ...viewItems,
 ];

@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import {
   chmod,
   link,
+  lstat,
   mkdir,
   mkdtemp,
   readdir,
@@ -27,6 +28,11 @@ import {
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  sandboxSocketBytes,
+  sessionTemporaryRoot,
+  UNIX_SOCKET_PATH_BYTES,
+} from "../../runtime/session-temporary/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { gatewayKeyRef } from "../../secret-store/index.js";
 import {
@@ -80,11 +86,6 @@ import {
 import { ClaudeTurns } from "./turns.js";
 
 useSessionFixture();
-
-const rejectedWindow = sdkMessage([
-  ["rate_limit_info", { resetsAt: 1_791_046_697, status: "rejected" }],
-  ["type", "rate_limit_event"],
-]);
 
 /** A `packages` folder under the root, with its identity moved by `skew` to model a swap. */
 const packagesDirectory = async (
@@ -156,6 +157,7 @@ describe("Claude Code Session conversation", () => {
     });
     expect(value.settled).toMatchObject({
       success: {
+        reportedSessionCostUsd: 0.01,
         responseText: "echo: read the README",
         tokenUsage: {
           cachedInputTokens: 4,
@@ -460,7 +462,7 @@ describe("Claude Code Session conversation", () => {
     const turn = (
       conversation: Conversation,
       index: number,
-      settings: { effort?: "high" | "low" | "ultra"; model?: string },
+      settings: NonNullable<Parameters<Conversation["prompt"]>[0]["settings"]>,
     ) =>
       conversation
         .prompt({
@@ -477,7 +479,6 @@ describe("Claude Code Session conversation", () => {
             ...activation(context.root),
             executor: {
               connectionId: "connection_claude",
-              effort: "high",
               kind: "claude-code",
               model: "model-a",
             },
@@ -499,31 +500,33 @@ describe("Claude Code Session conversation", () => {
         }).pipe(
           Effect.flatMap((conversation) =>
             Effect.gen(function* () {
-              yield* turn(conversation, 1, {
-                effort: "high",
-                model: "model-a",
-              });
-              yield* turn(conversation, 2, { effort: "low", model: "model-b" });
-              yield* turn(conversation, 3, { effort: "low", model: "model-b" });
+              yield* turn(conversation, 1, {});
+              yield* turn(conversation, 2, { useDefaultEffort: true });
+              yield* turn(conversation, 3, { useDefaultEffort: true });
+              yield* turn(conversation, 4, { effort: "low", model: "model-b" });
+              yield* turn(conversation, 5, { effort: "low", model: "model-b" });
               // A level Claude Code does not define is never mapped to another.
-              yield* turn(conversation, 4, {
+              yield* turn(conversation, 6, {
                 effort: "ultra",
                 model: "model-b",
               });
-              yield* turn(conversation, 5, {
+              yield* turn(conversation, 7, {
                 effort: "high",
                 model: "model-a",
               });
+              yield* turn(conversation, 8, { model: "model-a" });
             }),
           ),
         ),
       ),
     );
     expect(calls).toEqual([
+      "effort null",
       "model model-b",
       "effort low",
       "model model-a",
       "effort high",
+      "effort null",
     ]);
   });
 
@@ -1032,27 +1035,39 @@ describe("Claude Code Session conversation", () => {
     expect(unrecognised?.message).not.toContain("sk-ant");
   });
 
-  it("keeps a coding Session's sandbox sockets within a Unix socket path, and refuses a runtime folder too long for them", async () => {
+  it("moves a coding Session's temporary folder to the short private per-user folder when the runtime folder is too long for its sockets", async () => {
     const context = await setup({ subscriptionType: "Claude Max" });
-    const open = (runtimeDirectory: string) =>
-      Effect.runPromise(
-        Effect.scoped(
-          openClaudeConversation({
-            activation: {
-              ...activation(context.root),
-              access: "write",
-              runtimeDirectory,
-            },
-            dependencies: { ...context.dependencies, platform: "linux" },
-          }),
-        ),
+    const runtimeDirectory = join(
+      context.root,
+      "s".repeat(80),
+      "maia",
+      "0".repeat(16),
+    );
+    const root = sessionTemporaryRoot(runtimeDirectory);
+    expect(root).toMatch(/^\/tmp\/maia-\d+\/ct-[\da-f]{12}$/u);
+    try {
+      await settleOnce(context, { runtimeDirectory });
+      const temporary = await launchedTemporary(context);
+      expect(temporary?.startsWith(`${root}/`)).toBe(true);
+      expect(
+        sandboxSocketBytes({
+          runtimeDirectory,
+          sessionId: activation(context.root).sessionId,
+        }),
+      ).toBeLessThanOrEqual(UNIX_SOCKET_PATH_BYTES);
+      const folders = await Promise.all(
+        [dirname(root), root, temporary ?? ""].map((folder) => lstat(folder)),
       );
-    await expect(
-      open(join(context.root, "s".repeat(80), "maia", "0".repeat(16))),
-    ).rejects.toMatchObject({
-      code: "configuration_invalid",
-      message: expect.stringContaining("107-byte"),
-    });
+      expect(
+        folders.map((info) => [info.isDirectory(), info.mode & 0o777]),
+      ).toEqual([
+        [true, 0o700],
+        [true, 0o700],
+        [true, 0o700],
+      ]);
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
   });
 
   describe("the Session's temporary folder", () => {
@@ -1109,27 +1124,9 @@ describe("Claude Code Session conversation", () => {
       expect(await readdir(elsewhere)).toEqual([]);
     });
   });
-
-  it("records a rejected subscription window and fails the turn as saturated", async () => {
-    const { limits, value } = await run({
-      script: {
-        beforeResult: [rejectedWindow],
-        failed: true,
-        subscriptionType: "Claude Max",
-      },
-      use: (conversation) => settle(conversation, "work"),
-    });
-    expect(value).toMatchObject({ failure: { code: "saturated" } });
-    expect(limits).toEqual([
-      {
-        connectionId: "connection_claude",
-        limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
-      },
-    ]);
-  });
 });
 
-const GATEWAY_KEY = "gw_claude_key_0123456789";
+const GATEWAY_KEY = `fake${"0a".repeat(10)}`;
 
 /** Every file under a root that holds the text, as paths relative to it. */
 const filesContaining = async (root: string, text: string) => {

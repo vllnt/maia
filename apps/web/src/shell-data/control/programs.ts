@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import { constUndefined } from "effect/Function";
 
 import {
-  type Connection,
+  Connection,
   FAULT_MESSAGES,
   readNode,
   type WriteFailure,
@@ -19,14 +19,38 @@ type OpenGoal = {
 const isOpen = (state: string): state is OpenGoal["state"] =>
   state === "active" || state === "blocked" || state === "paused";
 
+/**
+ * Forgets the answers the page holds for `method` (`goal.show`,
+ * `session.show`) before `read`: every read here either decides what the
+ * Pause bar offers or names the revision a write sends, and a goal or
+ * Session can move inside the answer life of a read from before.
+ */
+const readNow = <TValue, TError>(
+  method: string,
+  read: Effect.Effect<TValue, TError, Connection>,
+) =>
+  Effect.flatMap(Effect.service(Connection), ({ forgetReadsOf }) =>
+    Effect.andThen(forgetReadsOf(method), read),
+  );
+
 /** The Session's open goal, with the revision a pause or a resume names; none for a Session without one. */
 const readGoal = (sessionId: string) =>
-  readNode((client, options) => client.showGoal({ sessionId }, options)).pipe(
+  readNow(
+    "goal.show",
+    readNode((client, options) => client.showGoal({ sessionId }, options)),
+  ).pipe(
     Effect.map(({ goal }): OpenGoal | undefined =>
       goal !== null && isOpen(goal.state)
         ? { revision: goal.revision, state: goal.state }
         : undefined,
     ),
+  );
+
+/** The Session as the Node holds it now, with the revision a resume names. */
+const readSession = (sessionId: string) =>
+  readNow(
+    "session.show",
+    readNode((client, options) => client.showSession({ sessionId }, options)),
   );
 
 /** The goal, or none when the Node does not let this page read it: such a goal offers no Pause and holds no pause to lift. */
@@ -35,14 +59,15 @@ const readGoalOrNone = (sessionId: string) =>
 
 /**
  * Where a Session stands for Pause and Resume: stopped or not, as the page
- * read it, and its open goal (`goal.show`).
+ * read it, and its open goal (`goal.show`). The page reads this again when
+ * the listed goal moves, so it asks the Node rather than reuse a held answer.
  */
 export const readControl = (
   sessionId: string,
   stopped: boolean,
 ): Effect.Effect<SessionControl, never, Connection> =>
   readGoalOrNone(sessionId).pipe(
-    Effect.map((goal) =>
+    Effect.map((goal): SessionControl =>
       goal === undefined ? { stopped } : { goal: goal.state, stopped },
     ),
   );
@@ -156,8 +181,8 @@ const startAgain = (session: {
           },
           options,
         ),
-      ).pipe(Effect.asVoid)
-    : Effect.void;
+      ).pipe(Effect.map(({ session }) => session.revision))
+    : Effect.succeed(session.revision);
 
 /**
  * Resumes a Session: lifts its pause, then starts it again when it
@@ -166,14 +191,10 @@ const startAgain = (session: {
  */
 export const resumeControl = (
   sessionId: string,
-): Effect.Effect<void, WriteFailure, Connection> =>
-  Effect.all(
-    [
-      readGoalOrNone(sessionId),
-      readNode((client, options) => client.showSession({ sessionId }, options)),
-    ],
-    { concurrency: "unbounded" },
-  ).pipe(
+): Effect.Effect<string, WriteFailure, Connection> =>
+  Effect.all([readGoalOrNone(sessionId), readSession(sessionId)], {
+    concurrency: "unbounded",
+  }).pipe(
     Effect.mapError(() => UNREAD),
     Effect.flatMap(([goal, { session }]) =>
       Effect.andThen(liftPause(sessionId, goal), startAgain(session)),
@@ -187,9 +208,8 @@ export const resumeControl = (
 export const retryControl = (
   sessionId: string,
 ): Effect.Effect<void, WriteFailure, Connection> =>
-  readNode((client, options) =>
-    client.showSession({ sessionId }, options),
-  ).pipe(
+  readSession(sessionId).pipe(
     Effect.mapError(() => UNREAD),
     Effect.flatMap(({ session }) => startAgain(session)),
+    Effect.asVoid,
   );

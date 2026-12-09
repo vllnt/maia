@@ -79,6 +79,9 @@ import {
   readNodeApiHttpBody,
   rejectNodeApiUpgrade,
   singleHeader,
+  takePendingPermit,
+  withAdmission,
+  withStreamAdmission,
   writeNodeApiHttpBody,
 } from "./http/index.js";
 import type { LoopbackPortStore } from "./loopback-port.js";
@@ -109,12 +112,14 @@ import {
   admitRequest,
   type AdmittedRequest,
   answeredIn,
+  CallerOperations,
   invalidFrame,
   localNodeCredentialsMatch,
   localNodeErrorResponse,
   type LocalNodeRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
   type OperationAnswer,
+  OPERATOR_CALLER,
   type PairingCredentialRequestExecutor,
   type ParsedRequest,
   protocolIncompatibleResponse,
@@ -134,6 +139,10 @@ const MAX_SOCKETS = MAX_CONNECTIONS + 4;
 // Observations must leave two connection slots for HTTP operations.
 const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
 const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
+// A private-network upgrade holds one of these until its subscription
+// authenticates, and no connection or observation slot: the sockets past
+// MAX_CONNECTIONS.
+const MAX_PENDING_HANDSHAKES = MAX_SOCKETS - MAX_CONNECTIONS;
 const BEARER_PREFIX = "Bearer ";
 const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 const PAIRING_PREFIX = `${NODE_API_PAIRING_SCHEME} `;
@@ -142,8 +151,15 @@ const PAIRING_SECRET_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
 const FEATURE_OPERATIONS: readonly MaiaFeatureOperationDescriptor[] =
   MAIA_FEATURE_OPERATIONS;
 /** The operations a feature descriptor serves on loopback alone (D-230, D-340): access setup and every request that carries a secret value. */
+const LOOPBACK_ONLY = FEATURE_OPERATIONS.filter(
+  ({ projections }) => projections.loopbackOnly,
+);
 const LOOPBACK_ONLY_METHODS: ReadonlySet<string> = new Set(
-  FEATURE_OPERATIONS.filter(({ projections }) => projections.loopbackOnly).map(
+  LOOPBACK_ONLY.map(({ method }) => method),
+);
+/** The loopback operations that act; the configured panel origin may still read. */
+const LOOPBACK_ONLY_ACTIONS: ReadonlySet<string> = new Set(
+  LOOPBACK_ONLY.filter(({ policy }) => policy.risk !== "read").map(
     ({ method }) => method,
   ),
 );
@@ -241,6 +257,7 @@ type RequestAdmission = {
   readonly connections: Semaphore.Semaphore;
   readonly dropPipeline: (request: IncomingMessage, socket: Socket) => void;
   readonly forceTeardown: Effect.Effect<void>;
+  readonly handshakes: Semaphore.Semaphore;
   readonly headers: Effect.Success<typeof makeNodeApiHeaderDeadline>;
   readonly nonControl: Semaphore.Semaphore;
   readonly observations: Semaphore.Semaphore;
@@ -455,13 +472,18 @@ const outcomeStatus = (
       );
 
 type RequestAuthentication =
+  | {
+      /** The panel authority the request matched: the Node's own origin, or the configured one a proxy forwards. */
+      readonly authority: PanelAuthority["kind"];
+      readonly key: string;
+      readonly kind: "panel";
+    }
   | { readonly credential: Uint8Array; readonly kind: "session" }
   | {
       readonly credential?: Uint8Array;
       readonly kind: "operator";
       readonly token: string;
     }
-  | { readonly key: string; readonly kind: "panel" }
   | { readonly kind: "coordinator"; readonly token: string }
   | { readonly kind: "pairing"; readonly secret: string };
 
@@ -614,16 +636,34 @@ const requireOperatorBearerAlone = (request: IncomingMessage) =>
         ),
       );
 
-/** Reach and pairing changes and secret values come from loopback or over SSH: a request that crossed the private network cannot widen where the Node listens, mint access to it or carry a value in. */
-const requireLoopbackForAccess = (bind: ListenerBind, method: string) =>
-  bind.reach && LOOPBACK_ONLY_METHODS.has(method)
+/**
+ * The registry's loopback operations come from the Node's own origin or over
+ * SSH: a request on the reach listener runs none, and one through the panel's
+ * configured origin may read but never widen where the Node listens, mint
+ * access to it, carry a value in or act on its screen.
+ */
+const requireLoopbackForAccess = (
+  bind: ListenerBind,
+  authentication: RequestAuthentication,
+  method: string,
+) => {
+  const refused = bind.reach
+    ? LOOPBACK_ONLY_METHODS.has(method)
+    : authentication.kind === "panel" &&
+      authentication.authority !== "own" &&
+      LOOPBACK_ONLY_ACTIONS.has(method);
+  const where = bind.reach
+    ? "on the private-network listener"
+    : "through the panel's configured origin";
+  return refused
     ? Effect.fail(
         makeNodeRuntimeError(
           SESSION_ROLE_DENIED_ERROR_CODE,
-          `${method} is not served on the private-network listener; run it from loopback or over SSH.`,
+          `${method} is not served ${where}; run it from loopback or over SSH.`,
         ),
       )
     : Effect.void;
+};
 
 const authenticateRequest = Effect.fn("NodeApiServer.authenticate")(function* (
   request: IncomingMessage,
@@ -702,11 +742,9 @@ const executeAuthenticated = (
   request: ParsedRequest,
 ) => {
   if (authentication.kind === "operator")
-    return context.input.executeRequest(
-      request,
-      authentication.token,
-      authentication.credential,
-    );
+    return context.input
+      .executeRequest(request, authentication.token, authentication.credential)
+      .pipe(Effect.provideService(CallerOperations, OPERATOR_CALLER));
   if (authentication.kind === "coordinator")
     return executeCoordinator(context, authentication.token, request);
   if (authentication.kind === "pairing") {
@@ -782,7 +820,11 @@ const answerParsedRequest = (
   admitted: AdmittedRequest,
 ) => {
   const { protocolVersion, request } = admitted;
-  return requireLoopbackForAccess(context.bind, request.payload.method).pipe(
+  return requireLoopbackForAccess(
+    context.bind,
+    authentication,
+    request.payload.method,
+  ).pipe(
     Effect.andThen(dispatchParsedRequest(context, authentication, admitted)),
     Effect.catch((error) => {
       const status = statusCode(error.code);
@@ -1044,10 +1086,15 @@ const panelSignOut = Effect.fn("NodeApiServer.panelSignOut")(function* (
 /** `POST /panel/api/operations`: the operation route's envelope and response, run with the session's role. */
 const panelOperation = Effect.fn("NodeApiServer.panelOperation")(function* (
   context: RequestContext,
+  authority: PanelAuthority,
 ) {
   yield* requireJsonContentType(context.request);
   const key = yield* panelSessionKey(context);
-  yield* executeRequestBody(context, { key, kind: "panel" });
+  yield* executeRequestBody(context, {
+    authority: authority.kind,
+    key,
+    kind: "panel",
+  });
 });
 
 /** `POST /panel/api/observation-ticket`: one ticket for one observation upgrade, within 30 seconds. */
@@ -1355,19 +1402,6 @@ const closeRuntime = Effect.fn("NodeApiServer.close")(function* (
   });
 });
 
-const withAdmission = <TValue, TError>(
-  permits: Semaphore.Semaphore,
-  operation: Effect.Effect<TValue, TError>,
-  saturated: Effect.Effect<TValue, TError>,
-): Effect.Effect<TValue, TError> =>
-  permits
-    .withPermitsIfAvailable(1)(operation)
-    .pipe(
-      Effect.flatMap((result) =>
-        Option.isSome(result) ? Effect.succeed(result.value) : saturated,
-      ),
-    );
-
 type PortResume = (effect: Effect.Effect<number, NodeRuntimeError>) => void;
 
 /**
@@ -1564,19 +1598,24 @@ const trackWebSocket = (
   });
 };
 
+type StreamAdmit = NonNullable<NodeApiObservationInput["admit"]>;
+
 const observeWebSocket = (
   socket: NodeWS.WebSocket,
   context: UpgradeContext,
+  admit: StreamAdmit | undefined,
 ) => {
-  const { input, principalId, runtime } = context;
+  const { input, principalId, role, runtime } = context;
   trackWebSocket(socket, runtime.webSockets);
   return serveNodeApiObservation(socket, {
+    ...(admit === undefined ? {} : { admit }),
     ...(input.attach === undefined ? {} : { attach: input.attach }),
     cursorSigningKey: input.cursorSigningKey,
     database: input.database,
     instanceId: input.instanceId,
     localCredential: input.localCredential,
     ...(principalId === undefined ? {} : { principalId }),
+    ...(role === undefined ? {} : { role }),
   }).pipe(
     Effect.ensuring(
       Effect.sync(() => {
@@ -1594,6 +1633,8 @@ type UpgradeContext = {
   readonly input: NodeApiServerInput;
   /** Whom the socket observes as, when not the operator's bearer: a panel session's own principal. */
   readonly principalId?: string;
+  /** A panel socket's pairing role, which decides the streams it opens; absent, the operator's bearer. */
+  readonly role?: "operator" | "reader";
   readonly runtime: RuntimeServer;
   /** A panel socket's session: when it ends, the socket closes. */
   readonly sessionEnded?: Effect.Effect<void>;
@@ -1622,50 +1663,70 @@ const closeWhenSessionEnds = (
         ),
       );
 
-const observeUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+const observeUpgrade = (
+  context: UpgradeContext,
+  upgrade: UpgradeRequest,
+  admit?: StreamAdmit,
+) =>
   upgradeWebSocket(context.runtime.webSocketServer, upgrade).pipe(
     Effect.flatMap((webSocket) =>
       closeWhenSessionEnds(
-        observeWebSocket(webSocket, context),
+        observeWebSocket(webSocket, context, admit),
         webSocket,
         context.sessionEnded,
       ),
     ),
   );
 
-const admitObservation = (context: UpgradeContext, upgrade: UpgradeRequest) =>
-  withAdmission(
-    context.admission.connections,
-    withAdmission(
-      context.admission.observations,
+/** A pending permit alone until the subscription authenticates, then an established stream's slots. */
+const admitHandshake = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+  Effect.gen(function* () {
+    const pending = yield* takePendingPermit(context.admission.handshakes);
+    if (!pending.held)
+      return yield* rejectNodeApiUpgrade(
+        upgrade.socket,
+        400,
+        "The Node API pending observation limit was reached.",
+      );
+    const admit: StreamAdmit = (stream) =>
+      pending.release.pipe(
+        Effect.andThen(
+          withStreamAdmission(context.admission, Effect.as(stream, true), () =>
+            Effect.succeed(false),
+          ),
+        ),
+      );
+    yield* withOrigin(
+      observeUpgrade(context, upgrade, admit),
+      context.bind,
+      upgrade.request,
+    );
+  }).pipe(Effect.scoped);
+
+/** Refuses an upgrade while the stream slots are full; a local loopback peer takes them at once. */
+const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) => {
+  const refuse = (reason: string) =>
+    rejectNodeApiUpgrade(upgrade.socket, 400, reason);
+  if (!context.bind.reach)
+    return withStreamAdmission(
+      context.admission,
       withOrigin(
         observeUpgrade(context, upgrade),
         context.bind,
         upgrade.request,
       ),
-      rejectNodeApiUpgrade(
-        upgrade.socket,
-        400,
-        "The Node API observation limit was reached.",
-      ),
-    ),
-    rejectNodeApiUpgrade(
-      upgrade.socket,
-      400,
-      "The Node API connection limit was reached.",
-    ),
-  );
-
-const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) =>
-  withAdmission(
-    context.admission.nonControl,
-    admitObservation(context, upgrade),
-    rejectNodeApiUpgrade(
-      upgrade.socket,
-      400,
-      "The Node API non-control limit was reached.",
+      refuse,
+    );
+  return withStreamAdmission(
+    context.admission,
+    Effect.succeed(true),
+    (reason) => refuse(reason).pipe(Effect.as(false)),
+  ).pipe(
+    Effect.flatMap((open) =>
+      open ? admitHandshake(context, upgrade) : Effect.void,
     ),
   );
+};
 
 /** The ticket of a panel upgrade: the one query parameter, a 32-byte secret. */
 const panelTicket = (url: string): string | undefined => {
@@ -1710,10 +1771,11 @@ const panelTicketContext = (context: UpgradeContext, ticket: string) =>
     const key = yield* context.admission.panelTickets.take(ticket);
     if (panel === undefined || key === undefined) return Option.none();
     const live = yield* Effect.option(panel.sessions.resolve(key));
-    return Option.map(live, (): UpgradeContext => ({
+    return Option.map(live, ({ role }): UpgradeContext => ({
       ...context,
       input: { ...context.input, localCredential: ticket },
       principalId: panelPrincipalId(key),
+      role,
       sessionEnded: panelSessionEnded(
         database.observationCommits,
         panel.sessions,
@@ -1833,6 +1895,7 @@ const makeAdmission = Effect.gen(function* () {
     ...workers,
     connections: yield* Semaphore.make(MAX_CONNECTIONS),
     dropPipeline: yield* makeNodeApiPipelineRejectionHandler,
+    handshakes: yield* Semaphore.make(MAX_PENDING_HANDSHAKES),
     headers: yield* makeNodeApiHeaderDeadline,
     nonControl: yield* Semaphore.make(MAX_NON_CONTROL),
     observations: yield* Semaphore.make(MAX_OBSERVATIONS),

@@ -18,6 +18,7 @@ import {
   readSessionStreamItemStarts,
   type SessionStreamRange,
   sessionStreamSessionExists,
+  type SessionStreamSettlement,
   settleDanglingSessionStreams,
 } from "./storage.js";
 
@@ -53,7 +54,7 @@ export type SessionStreamDatabaseOperations = {
   readonly settleDanglingSessionStreams: (input: {
     readonly epoch: string;
     readonly recordedAt: string;
-  }) => Effect.Effect<number, NodeRuntimeError>;
+  }) => Effect.Effect<SessionStreamSettlement, NodeRuntimeError>;
 };
 
 const read = <TValue>(operation: () => TValue) =>

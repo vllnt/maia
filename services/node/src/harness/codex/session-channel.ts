@@ -162,7 +162,7 @@ export class CodexSessionChannel {
 
   constructor(
     private readonly transport: CodexJsonLineTransport,
-    private readonly admittedMcp?: string,
+    private readonly admittedMcp: ReadonlySet<string> = new Set(),
     private readonly allowsUserMcp = false,
   ) {}
 
@@ -201,6 +201,7 @@ export class CodexSessionChannel {
       budget: input.budget ?? codexRequestBudget,
       onFailure: (failure) => Deferred.doneUnsafe(done, failure),
       onRecord: (record) => {
+        if (record.kind === "notification") this.#idleObserver?.(record);
         if (record.kind !== "response" || record.id !== id) return;
         Deferred.doneUnsafe(
           done,

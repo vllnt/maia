@@ -140,8 +140,9 @@ const outcomeRow = Schema.Struct({
 const outcomes = (database: DatabaseSync) =>
   database
     .prepare(
-      `SELECT reason, outcome, COALESCE(refusal_code, '') AS refusalCode
-      FROM subscription_wakes ORDER BY rowid`,
+      `SELECT json_extract(detail_json, '$.reason') AS reason, outcome,
+        COALESCE(refusal_code, '') AS refusalCode
+      FROM trigger_fires ORDER BY rowid`,
     )
     .all()
     .map((row) => Schema.decodeUnknownSync(outcomeRow)(row));

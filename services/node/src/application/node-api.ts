@@ -73,6 +73,7 @@ import {
   executeLocalControlRequest,
   goalSteer,
   type LocalControlCommandContext,
+  sessionBackgroundServices,
 } from "./control-request.js";
 import { githubRequestServicesOf } from "./feature-handlers.js";
 import type { Headrooms } from "./lifecycle-events.js";
@@ -80,6 +81,7 @@ import { configuredStatus, type StatusInput } from "./node-status.js";
 import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
+  sessionToolReads,
 } from "./session-request.js";
 
 export type NodeApiResources = {
@@ -254,13 +256,14 @@ const secretRequests = (
     : { secretUse: resources.secretUse }),
 });
 
-/** A Session's searches of its own Project's knowledge files and Sessions. */
-const projectSearches = (
+/** A Session's own Project: searches of its knowledge files and Sessions, and its Pages. */
+const projectServices = (
   resources: NodeApiResources,
 ): Pick<
   SessionPrincipalServices,
-  "searchProjectKnowledge" | "searchSessions"
+  "pages" | "searchProjectKnowledge" | "searchSessions"
 > => ({
+  pages: resources.database,
   searchProjectKnowledge: resources.database.searchProjectKnowledge,
   searchSessions: resources.database.searchSessions,
 });
@@ -283,8 +286,9 @@ const sessionPrincipalServices = (
 ): SessionPrincipalServices => ({
   ...optionalSessionServices(resources),
   approvals: resources.database.approvals,
+  background: sessionBackgroundServices(controlServices(resources)),
   board: resources.database.board,
-  capsAdmitChild: resources.database.capsAdmitChildOf,
+  ...sessionToolReads(resources.database),
   createChild: (child, creator) =>
     executeChildSessionCreate(controlServices(resources), child, creator).pipe(
       Effect.provideService(RepositoryInspector, resources.inspector),
@@ -297,14 +301,12 @@ const sessionPrincipalServices = (
   ...sessionMailbox(resources),
   portLeases: resources.portLeases,
   ...successorProposals(resources),
-  readLineage: resources.database.readSessionLineage,
   readRoutines: resources.database.executeRoutineRequest,
-  readSubtree: resources.database.readSessionSubtree,
-  ...projectSearches(resources),
+  triggers: resources.database,
+  ...projectServices(resources),
   ...secretRequests(resources),
   sessions: sessionListServices(resources),
   showProjectGuard: resources.database.showProjectGuard,
-  showSession: resources.database.showSession,
   showTurn: resources.database.showTurn,
   steerGoal: goalSteer(controlServices(resources)),
 });

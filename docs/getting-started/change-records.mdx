@@ -54,7 +54,10 @@ A hidden window reads only when a record arrives. Its timed reads pause
 until it shows again: the safety read every 30 seconds, the read at the old
 interval while the change stream is down, and the retry of a read the Node
 answered busy. While they pause, each record that arrives reads instead. A
-hidden window that nothing changes sends the Node nothing.
+hidden window that nothing changes sends the Node nothing, with one
+exception: in the Desktop app, a remote Node sends no change records, so
+a hidden window showing one asks it every 3 seconds instead (see
+[Serve the panel](./serve-the-panel.mdx)).
 
 ## Who receives a record
 

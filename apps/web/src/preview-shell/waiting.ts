@@ -8,12 +8,20 @@
 import { groupOf } from "./groups";
 import type { NodeInboxEntry, PreviewData, SessionRow } from "./model";
 
-/** Whether a Session waits on the person: its row sits in NEEDS YOU. An archived Session waits on no one. */
+/** Whether a Session waits on the person: its row sits in NEEDS YOU. An archived or snoozed Session waits on no one. */
 export const waitsOnYou = ({
   archived,
+  snoozedUntil,
   status,
-}: Pick<SessionRow, "archived" | "status">): boolean =>
-  archived !== true && groupOf(status) === "needs-you";
+  usageLimit,
+}: Pick<
+  SessionRow,
+  "archived" | "snoozedUntil" | "status" | "usageLimit"
+>): boolean =>
+  archived !== true &&
+  snoozedUntil === undefined &&
+  usageLimit?.snoozed !== true &&
+  groupOf(status) === "needs-you";
 
 /** One Session that waits on the person, with the Project it sits in (none for a Session in no Project). */
 export type Waiting = {
@@ -51,7 +59,12 @@ export const nodeOnlyOf = (
   ];
   const covered = new Set(
     sessions
-      .filter((session) => session.archived === true || waitsOnYou(session))
+      .filter(
+        (session) =>
+          session.archived === true ||
+          session.snoozedUntil !== undefined ||
+          waitsOnYou(session),
+      )
       .map(({ id }) => id),
   );
   return (data.inbox ?? []).filter(

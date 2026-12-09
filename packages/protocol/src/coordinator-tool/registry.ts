@@ -13,7 +13,11 @@ import {
 } from "../session-guard/index.js";
 import type { SessionToolGroup } from "../session-tool/index.js";
 
-import { requestParametersEffectSchemas } from "./input-schema.js";
+import {
+  coordinatorToolInputEffectSchemas,
+  requestParametersEffectSchemas,
+  sessionToolInputEffectSchemas,
+} from "./input-schema.js";
 
 type CoordinatorOperationDescriptor = Extract<
   MaiaRegisteredFeatureOperation,
@@ -105,7 +109,8 @@ export const coordinatorToolDefinitions =
   (): readonly CoordinatorToolDefinition[] => {
     const parameters = requestParametersEffectSchemas();
     return COORDINATOR_OPERATIONS.map(({ method, projections }) => {
-      const schema = parameters.get(method);
+      const schema =
+        coordinatorToolInputEffectSchemas.get(method) ?? parameters.get(method);
       if (schema === undefined)
         throw new Error(`No request schema for ${method}.`);
       return {
@@ -202,7 +207,9 @@ const sessionToolDefinition = (
     description: `${description}${session.reach === "children" ? CHILD_REACH : ""}${session.confirmedBy === "person" ? PERSON_CONFIRMS : ""}`,
     destructive:
       session.destructive ?? (coordinator !== false && coordinator.destructive),
-    inputSchema: inputSchemaFor(schema),
+    inputSchema: inputSchemaFor(
+      sessionToolInputEffectSchemas.get(method) ?? schema,
+    ),
     name: coordinatorToolName(method),
     operation: method,
     readOnly:

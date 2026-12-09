@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_LAYOUT, type DockLayout } from "../dock";
+
 import { newGoalPathOf } from "./top-row";
 import { type Overlay, togglesOf, workspaceIdOf } from "./use-frame";
 
@@ -11,12 +13,14 @@ type Call = readonly [string, ...unknown[]];
 const parts = ({
   allowPanel = true,
   bottomOpen = false,
+  layout = DEFAULT_LAYOUT,
   mode,
   overlay,
   rightOpen,
 }: {
   readonly allowPanel?: boolean;
   readonly bottomOpen?: boolean;
+  readonly layout?: DockLayout;
   readonly mode: "desktop" | "mobile" | "tablet";
   readonly overlay?: Overlay;
   readonly rightOpen: boolean;
@@ -25,13 +29,23 @@ const parts = ({
   const toggles = togglesOf({
     allowPanel,
     dock: {
+      close: (pane) => {
+        calls.push(["close", pane]);
+      },
       isOpen: (dock) =>
         (dock === "right" && rightOpen) || (dock === "bottom" && bottomOpen),
+      layout,
+      open: (pane) => {
+        calls.push(["open", pane]);
+      },
       setCollapsed: (dock, collapsed) => {
         calls.push(["setCollapsed", dock, collapsed]);
       },
       toggle: (dock) => {
         calls.push(["toggle", dock]);
+      },
+      toggleMaximized: (dock) => {
+        calls.push(["toggleMaximized", dock]);
       },
     },
     mode,
@@ -86,7 +100,7 @@ describe("togglesOf", () => {
     expect(calls).toEqual([["setOverlay", undefined]]);
   });
 
-  it("reports whether the bottom dock is open, for the menu bar's Hide or Show", () => {
+  it("reports whether the bottom dock is open, for the sidebar button and the command runner", () => {
     const shown = parts({
       bottomOpen: true,
       mode: "desktop",
@@ -106,6 +120,119 @@ describe("togglesOf", () => {
     expect(toggles.panelOpen).toBe(false);
     toggles.togglePanel();
     expect(calls).toEqual([]);
+  });
+
+  it("opens the Session tab in the right dock, as the drawer below desktop width", () => {
+    const desktop = parts({ mode: "desktop", rightOpen: true });
+    desktop.toggles.toggleSession();
+    expect(desktop.calls).toEqual([["open", "session"]]);
+    const phone = parts({ mode: "mobile", rightOpen: false });
+    phone.toggles.toggleSession();
+    expect(phone.calls).toEqual([
+      ["open", "session"],
+      ["setOverlay", "panel-drawer"],
+    ]);
+  });
+
+  it("closes the Session tab while it shows, and opens it where it sits", () => {
+    const shownRight = parts({
+      layout: {
+        ...DEFAULT_LAYOUT,
+        right: { active: "session", collapsed: false, panes: ["session"] },
+      },
+      mode: "desktop",
+      rightOpen: true,
+    });
+    shownRight.toggles.toggleSession();
+    expect(shownRight.calls).toEqual([["close", "session"]]);
+    const below: DockLayout = {
+      ...DEFAULT_LAYOUT,
+      bottom: { active: "session", collapsed: true, panes: ["session"] },
+    };
+    const folded = parts({ layout: below, mode: "desktop", rightOpen: true });
+    folded.toggles.toggleSession();
+    expect(folded.calls).toEqual([["open", "session"]]);
+    const shownBelow = parts({
+      bottomOpen: true,
+      layout: below,
+      mode: "mobile",
+      rightOpen: false,
+    });
+    shownBelow.toggles.toggleSession();
+    expect(shownBelow.calls).toEqual([["close", "session"]]);
+  });
+
+  it("keeps the Session tab shut on a page without the right panel", () => {
+    const { calls, toggles } = parts({
+      allowPanel: false,
+      mode: "desktop",
+      rightOpen: true,
+    });
+    toggles.toggleSession();
+    expect(calls).toEqual([]);
+  });
+
+  it("opens a tool's pane where it sits, as the drawer below desktop width", () => {
+    const desktop = parts({ mode: "desktop", rightOpen: false });
+    desktop.toggles.openTool("browser");
+    desktop.toggles.openTool("terminal");
+    expect(desktop.calls).toEqual([
+      ["open", "browser"],
+      ["open", "terminal"],
+    ]);
+    const tablet = parts({ mode: "tablet", rightOpen: false });
+    tablet.toggles.openTool("linkedPullRequests");
+    expect(tablet.calls).toEqual([
+      ["open", "linkedPullRequests"],
+      ["setOverlay", "panel-drawer"],
+    ]);
+    // A bottom pane shuts the drawer that would cover it.
+    const phone = parts({
+      mode: "mobile",
+      overlay: "panel-drawer",
+      rightOpen: true,
+    });
+    phone.toggles.openTool("terminal");
+    expect(phone.calls).toEqual([
+      ["open", "terminal"],
+      ["setOverlay", undefined],
+    ]);
+  });
+
+  it("opens no drawer over a maximized right dock, which already fills the centre", () => {
+    const { calls, toggles } = parts({
+      layout: { ...DEFAULT_LAYOUT, maximized: "right" },
+      mode: "tablet",
+      rightOpen: true,
+    });
+    toggles.openTool("browser");
+    expect(calls).toEqual([["open", "browser"]]);
+  });
+
+  it("opens a tool where a person moved it, and no right pane on a page without the panel", () => {
+    const moved = parts({
+      allowPanel: false,
+      layout: {
+        ...DEFAULT_LAYOUT,
+        bottom: { active: "files", collapsed: false, panes: ["files"] },
+      },
+      mode: "desktop",
+      rightOpen: false,
+    });
+    moved.toggles.openTool("files");
+    moved.toggles.openTool("browser");
+    expect(moved.calls).toEqual([["open", "files"]]);
+  });
+
+  it("maximizes the right dock beside the page, never on a phone or a page without it", () => {
+    const desktop = parts({ mode: "desktop", rightOpen: true });
+    desktop.toggles.toggleMaximize();
+    expect(desktop.calls).toEqual([["toggleMaximized", "right"]]);
+    const phone = parts({ mode: "mobile", rightOpen: true });
+    phone.toggles.toggleMaximize();
+    const none = parts({ allowPanel: false, mode: "desktop", rightOpen: true });
+    none.toggles.toggleMaximize();
+    expect([...phone.calls, ...none.calls]).toEqual([]);
   });
 
   it("opens the rail as a drawer on phones", () => {

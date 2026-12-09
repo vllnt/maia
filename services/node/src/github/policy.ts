@@ -12,28 +12,40 @@ export const POLL_INTERVAL_SECONDS = 60;
 export const MAX_BACKOFF_INTERVALS = 16;
 
 /**
- * Pull requests the Node polls at once. A poll makes five requests, so
- * sixteen pull requests every minute spend 4,800 requests an hour, inside the
- * 5,000 an App installation may make.
+ * An open pull request's poll reads its timeline for merge queue events on
+ * its first poll and every fifth after, and on the first poll after its head
+ * moved.
  */
-export const MAX_WATCHED_LINKS = 16;
+export const QUEUE_READ_EVERY_POLLS = 5;
+
+/**
+ * Pull requests the Node polls at once. A poll makes five requests, and one
+ * in five adds a timeline read, so 5.2 on average: fifteen pull requests
+ * every minute spend about 4,680 requests an hour, inside the 5,000 an App
+ * installation may make.
+ */
+export const MAX_WATCHED_LINKS = 15;
 
 /**
  * Of those, the pull requests the Node polls through the host's `gh`. The
  * person's sign-in shares its 5,000 requests an hour with everything else they
- * and their agents run, so four pull requests spend about 1,200 of them.
+ * and their agents run, so four pull requests spend about 1,248 of them.
  */
 export const MAX_HOST_WATCHED_LINKS = 4;
 
-/** One poll reads a pull request, its check runs, two comment lists and its reviews, each up to this size. */
+/**
+ * After eight reads of a pull request in a row find nothing or meet a
+ * refusal, every armed `pull_request` trigger on it fails with
+ * `target_unreadable`: eight minutes at one poll a minute.
+ */
+export const MAX_UNREADABLE_READS = 8;
+
+/** One poll reads a pull request, its check runs, two comment lists, its reviews and at times its timeline, each up to this size. */
 export const READ_PAGE_SIZE = 100;
 
 /** The Node cuts a comment it hands to a Session to this length in characters, and to this length in bytes once escaped. */
 export const MAX_COMMENT_CHARS = 2000;
 export const MAX_COMMENT_BYTES = 2048;
-
-/** One wake turn stays under the 16 KiB a turn may carry; events that do not fit wait for the next poll. */
-export const MAX_WAKE_BYTES = 12 * 1024;
 
 /** Each request has a size bound and a time bound. */
 export const MAX_RESPONSE_BYTES = 1024 * 1024;

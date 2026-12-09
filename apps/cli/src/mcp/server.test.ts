@@ -482,7 +482,14 @@ const MAIN: SessionToolFacts = {
   manager: true,
   role: "orchestrator",
 };
-const CORE = ["context_show", "session_tools_show"];
+const DEFAULT = [
+  "context_show",
+  "inbox_post",
+  "secret_http",
+  "secret_reference",
+  "secret_request",
+  "session_tools_show",
+];
 const PROJECT = [
   "project_guard_show",
   "project_knowledge_search",
@@ -527,6 +534,38 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * grows; the lists-once budgets rise to the measured 36,150 B and
  * 55,711 B. A worker reads the turns of a child a person spawned under it,
  * so a lists-once worker starts with `turn_show` too: 36,560 B.
+ * KNOWLEDGE K1's `pages` group sits on demand, so no starting list grows;
+ * the lists-once budgets rise to the measured 42,394 B (a worker's five
+ * Page tools) and 64,464 B (an orchestrator's eight). Of those,
+ * `project_page_patch` alone passes 1.2 KiB: it names who may change
+ * which block, the rule a Session needs before it writes.
+ * CONNECTORS gives `session_create` its optional `tools` and `mcpServers`,
+ * so a Session can start its child with a chosen set; each list that holds
+ * it rises to its measured size: 4,748 B, 7,850 B and 14,510 B, and the
+ * orchestrator's lists-once 64,785 B.
+ * KNOWLEDGE K2's `goal_list` sits in the on-demand `goals` group, so no
+ * starting list grows; with `board_task_list`'s `inProjectId` it raises
+ * the lists-once budgets to the measured 43,293 B and 65,311 B.
+ * Default Sessions now start with inbox and secrets. The wire measures
+ * 4,291 B for workers and capped orchestrators, 7,500 B with spawn,
+ * 10,602 B for a Project's main Session and 17,156 B with a live child.
+ * SESSION-TRIGGERS B's four trigger tools sit in the on-demand `triggers`
+ * group; `session_tools_show` names it in fewer bytes than before, so no
+ * starting list grows. The tools list their IDs as plain text, which the
+ * Node checks, and take the lists-once budgets to the measured 45,708 B
+ * and 67,780 B (+2,415 B and +2,469 B).
+ * BACKGROUND-WORK puts its tools in the on-demand `runtime` and `queue`
+ * groups, so no starting list grows; beside the trigger tools it takes
+ * the lists-once budgets to the measured 46,984 B (a worker's two)
+ * and 70,883 B (an orchestrator's four), +1,276 B and +3,103 B.
+ * The `pull_request` trigger source gives `trigger_create` a link target,
+ * its 13 topic names and `until`, which a Session needs to wait on its
+ * pull request: the lists-once budgets rise by 423 B each; no starting
+ * list grows.
+ * SESSION-TRIAGE's `snoozed` filter on `session_list` takes the main
+ * Session's two lists to the measured 10,645 B and 17,199 B, and the
+ * lists-once budgets to
+ * 47,450 B and 71,349 B (+43 B each, the filter's schema alone).
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -534,38 +573,43 @@ const STARTING_TOOLS: readonly (readonly [
   tools: readonly string[],
   budget: number,
 ])[] = [
-  ["a Session of a Project", LEAF, CORE, 1280],
-  ["a Session with no Project", { ...LEAF, project: false }, CORE, 1280],
+  ["a Session of a Project", LEAF, DEFAULT, 4291],
+  ["a Session with no Project", { ...LEAF, project: false }, DEFAULT, 4291],
   [
     "an orchestrator at the depth limit",
     { ...MAIN, canCreateChild: false, manager: false },
-    CORE,
-    1280,
+    DEFAULT,
+    4291,
   ],
   [
     "an orchestrator with no Project",
     { ...MAIN, project: false },
-    [...CORE, ...SPAWN],
-    4608,
+    [...DEFAULT, ...SPAWN],
+    7500,
   ],
-  ["a Project's main Session", MAIN, [...CORE, ...PROJECT, ...SPAWN], 7709],
+  [
+    "a Project's main Session",
+    MAIN,
+    [...DEFAULT, ...PROJECT, ...SPAWN],
+    10_645,
+  ],
   [
     "a main Session with a live child",
     { ...MAIN, children: 1, liveChildren: 1 },
-    [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN],
-    14_336,
+    [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN],
+    17_199,
   ],
   [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    36_560,
+    47_450,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    55_711,
+    71_349,
   ],
 ];
 
@@ -601,7 +645,7 @@ void test("a Session loads a group: the server says the list changed before the 
         return { hidden, kept, loaded, loading, quiet, start };
       }),
   );
-  assert.deepEqual(seen.start.names, CORE);
+  assert.deepEqual(seen.start.names, DEFAULT);
   assert.match(JSON.stringify(seen.hidden), /node_status/u);
   assert.ok(
     "error" in seen.hidden || resultOf(seen.hidden).isError === true,
@@ -611,12 +655,14 @@ void test("a Session loads a group: the server says the list changed before the 
   assert.deepEqual(
     seen.loaded.names,
     [
-      ...CORE,
+      ...DEFAULT,
       "node_status",
       "port_lease_acquire",
       "port_lease_list",
       "port_lease_release",
       "port_lease_renew",
+      "session_background_list",
+      "session_background_mark",
     ].toSorted(),
   );
   assert.deepEqual(seen.quiet, []);
@@ -631,7 +677,11 @@ void test("a Session loads a group: the server says the list changed before the 
       .map((sent) =>
         Predicate.hasProperty(sent, "parameters") ? sent.parameters : undefined,
       ),
-    [{}, { load: ["runtime"] }, { load: ["runtime"] }],
+    [
+      {},
+      { load: ["inbox", "secrets", "runtime"] },
+      { load: ["inbox", "runtime", "secrets"] },
+    ],
   );
 });
 
@@ -653,12 +703,12 @@ void test("a Session's tools follow its facts: a child's tools appear when it li
   );
   assert.deepEqual(
     seen.before.names,
-    [...CORE, ...PROJECT, ...SPAWN].toSorted(),
+    [...DEFAULT, ...PROJECT, ...SPAWN].toSorted(),
   );
   assert.deepEqual(seen.born, ["notifications/tools/list_changed"]);
   assert.deepEqual(
     seen.live.names,
-    [...CORE, ...PROJECT, ...SPAWN, ...CHILDREN].toSorted(),
+    [...DEFAULT, ...PROJECT, ...SPAWN, ...CHILDREN].toSorted(),
   );
   assert.deepEqual(seen.ended, ["notifications/tools/list_changed"]);
   assert.deepEqual(seen.after.names, seen.before.names);
@@ -904,7 +954,7 @@ void test("the built maia mcp serves over real stdio, reports a missing Node and
           : undefined,
         "maia",
       );
-      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 68);
+      assert.equal(Array.isArray(listed.tools) ? listed.tools.length : 0, 69);
       assert.equal(status.isError, true);
       assert.match(JSON.stringify(status.content), /node_unavailable/u);
       assert.equal(code, 0);

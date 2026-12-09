@@ -9,6 +9,12 @@ import { describe, expect, it } from "vitest";
 import { resolvePairedPersonContext } from "../../../invocation-context/index.js";
 import { makeNodeRuntimeError } from "../../errors/index.js";
 
+import {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
 import { successResponse } from "./executor.js";
 import {
   makePairingCredentialRequestExecutor,
@@ -36,7 +42,7 @@ const write = envelope({
 });
 const shutdown = envelope({ method: "node.shutdown", parameters: {} });
 const INBOX_ITEM = `inbox_${"a".repeat(32)}`;
-/** The person's own row changes a browser makes: Done, Snooze and a Session's pin. */
+/** The person's own row changes a browser makes: Done, Snooze, a Session's pin, read mark and snooze. */
 const rowChanges = [
   envelope({
     method: "inbox.settle",
@@ -71,6 +77,22 @@ const rowChanges = [
       expectedRevision: "1",
       sessionId: "session_01",
     },
+  }),
+  envelope({
+    method: "session.read.mark",
+    parameters: { commandId: "command_01", sessionId: "session_01" },
+  }),
+  envelope({
+    method: "session.snooze.set",
+    parameters: {
+      commandId: "command_01",
+      sessionId: "session_01",
+      until: "2027-02-18T09:00:00.000Z",
+    },
+  }),
+  envelope({
+    method: "session.snooze.clear",
+    parameters: { commandId: "command_01", sessionId: "session_01" },
   }),
 ];
 const redeem = envelope({
@@ -312,6 +334,27 @@ describe("pairing credential request executor", () => {
     await Promise.all(notes);
   });
 
+  it("lets an operator add a vendor account and sign it in with a pasted code, and refuses each to a reader", async () => {
+    const SIGN_IN = [
+      "connection.create",
+      "connection.login.start",
+      "connection.login.complete",
+    ] as const;
+    const operatorRun = fixture(operator);
+    await Promise.all(
+      SIGN_IN.map((method) => operatorRun.run(methodOnly(method))),
+    );
+    expect(operatorRun.calls.delegate).toEqual([...SIGN_IN]);
+    const readerRun = fixture(reader);
+    const errors = await Promise.all(
+      SIGN_IN.map((method) => readerRun.refused(methodOnly(method))),
+    );
+    errors.forEach((error) => {
+      expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
+    });
+    expect(readerRun.calls.delegate).toEqual([]);
+  });
+
   it("redeems the pairing a code names and runs nothing else", async () => {
     const { calls, run } = fixture(code);
     const outcome = await run(redeem);
@@ -343,7 +386,7 @@ describe("pairing credential request executor", () => {
     expect(calls.delegate).toEqual(["node.status", "workspace.context.show"]);
   });
 
-  it("lets an operator mark an Inbox item done, snooze it, pin a Session and restore one, and refuses each to a reader", async () => {
+  it("lets an operator mark an Inbox item done, snooze it, pin, restore, read and snooze a Session, and refuses each to a reader", async () => {
     const operatorRun = fixture(operator);
     await Promise.all(rowChanges.map(operatorRun.run));
     expect(operatorRun.calls.delegate).toEqual([
@@ -351,6 +394,9 @@ describe("pairing credential request executor", () => {
       "inbox.snooze",
       "session.pin",
       "session.unarchive",
+      "session.read.mark",
+      "session.snooze.set",
+      "session.snooze.clear",
     ]);
     const readerRun = fixture(reader);
     const errors = await Promise.all(rowChanges.map(readerRun.refused));
@@ -546,5 +592,42 @@ describe("pairing credential request executor", () => {
       expect(error.message).toBe("The pairing credential was revoked.");
     });
     expect(calls).toEqual({ delegate: [], redeem: [] });
+  });
+});
+
+describe("the operations a paired credential names to the reads it makes", () => {
+  it("names its role's operations to what the delegate runs, so a Page's live blocks read within them", async () => {
+    const seen: CallerGate[] = [];
+    const execute = makePairingCredentialRequestExecutor({
+      delegate: () =>
+        Effect.map(CallerOperations, (gate) => {
+          seen.push(gate);
+          return delegated;
+        }),
+      person: PERSON,
+      redeem: () => Effect.die(new Error("No redeem in this test.")),
+      resolve: () => Effect.succeed(reader),
+    });
+    await Effect.runPromise(
+      execute(
+        envelope({
+          method: "project.page.show",
+          parameters: { projectId: "project_01", slug: "home" },
+        }),
+        "s".repeat(43),
+      ),
+    );
+    const [gate = { kind: "unset" }] = seen;
+    expect(callerAdmits(gate, "project.page.show")).toBe(true);
+    expect(callerAdmits(gate, "goal.list")).toBe(true);
+    expect(callerAdmits(gate, "session.create")).toBe(false);
+  });
+
+  it("leaves the caller gate unset outside an executor, and an unset gate admits nothing", async () => {
+    const gate = await Effect.runPromise(CallerOperations);
+    expect(gate).toEqual({ kind: "unset" });
+    expect(callerAdmits(gate, "project.page.show")).toBe(false);
+    expect(callerAdmits(gate, "goal.list")).toBe(false);
+    expect(callerAdmits(OPERATOR_CALLER, "goal.list")).toBe(true);
   });
 });

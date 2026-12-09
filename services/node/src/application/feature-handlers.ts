@@ -1,9 +1,11 @@
 import { homedir } from "node:os";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import type {
-  LocalNodeRequestPayload,
-  LocalNodeSuccessResult,
+import {
+  EXECUTOR_IDS,
+  type LocalNodeRequestPayload,
+  type LocalNodeSuccessResult,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   MAIA_FEATURE_OPERATIONS,
@@ -27,6 +29,7 @@ import {
   executeDiscoveryRequest,
   requireAdoptedSessionResumable,
 } from "../discovery/index.js";
+import { executeEditorRequest } from "../editor/index.js";
 import {
   executeExecutionRequest,
   type ExecutionRequest,
@@ -36,7 +39,10 @@ import {
   attemptPlacementRequestDigest,
   sessionPlacementRequestDigest,
 } from "../execution/storage/index.js";
-import { readSourceControlStatus } from "../github/host/index.js";
+import {
+  listSourceControlRepositories,
+  readSourceControlStatus,
+} from "../github/host/index.js";
 import {
   executeGithubRequest,
   type GithubRequestServices,
@@ -58,7 +64,9 @@ import {
   type InteractionRequest,
 } from "../interaction/index.js";
 import { showAuthenticatedClientContext } from "../invocation-context/index.js";
+import { executeMcpServersRequest } from "../mcp-servers/index.js";
 import { executeMigrationRequest } from "../migration/index.js";
+import { executeNodeSnapshotRequest } from "../node-snapshot/index.js";
 import { executeOrchestrationRequest } from "../orchestration/index.js";
 import { executePairingRequest } from "../pairing/index.js";
 import { executePortLeaseRequest } from "../port-lease/index.js";
@@ -66,7 +74,11 @@ import { executePresentationRequest } from "../presentation/index.js";
 import { executePrincipalRequest } from "../principal/index.js";
 import { executeProjectInstructionsRequest } from "../project-instructions/index.js";
 import { executeProjectKnowledgeRequest } from "../project-knowledge/index.js";
-import { executeProjectPageRequest } from "../project-page/index.js";
+import { executeProjectLinksRequest } from "../project-links/index.js";
+import {
+  executeProjectPageRequest,
+  withLiveBlocks,
+} from "../project-page/index.js";
 import {
   executeProjectMetadataRequest,
   executeProjectWorkspaceContainerRequest,
@@ -90,14 +102,29 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
+import {
+  callerAdmits,
+  CallerOperations,
+} from "../runtime/node-api/request/index.js";
 import { executeSecretRequest } from "../secret/index.js";
 import {
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
+  isSessionTriageRequest,
+  launchStartDirectory,
+  resumeSessionRequest,
   type SessionMailboxRequest,
   type SessionRequestServices,
+  startSessionRequest,
+  triageSessionRequest,
+  withPersonTriage,
 } from "../session/application/index.js";
+import {
+  executeSessionBackgroundRequest,
+  type SessionBackgroundRequest,
+  type SessionBackgroundServices,
+} from "../session/background/index.js";
 import {
   confirmationOfSentCommand,
   executeSessionCommandRequest,
@@ -121,6 +148,7 @@ import { executeSupervisionRequest } from "../session/supervision/index.js";
 import {
   executeTurnRequest,
   type TurnRequestServices,
+  wakeSessionQueue,
 } from "../session/turn/application/index.js";
 import { executeProjectGuardRequest } from "../session-guard/index.js";
 import { executeSkillsSyncRequest } from "../skills-sync/index.js";
@@ -131,6 +159,7 @@ import {
   executeLiveTerminalRequest,
   executeTerminalRequest,
 } from "../terminal/application/index.js";
+import { executeTriggerRequest } from "../trigger/index.js";
 import { executeVoiceRequest } from "../voice/index.js";
 import { executeWebhooksRequest } from "../webhooks/index.js";
 
@@ -140,6 +169,12 @@ import type {
   LocalControlRequest,
 } from "./control-services.js";
 import { executeNodeUpdateRequest } from "./node-update-request.js";
+import { sendResume, type SessionWake } from "./send-resume/index.js";
+import {
+  sessionToolReads,
+  showSessionToolsAsOperator,
+} from "./session-request.js";
+import { executeSessionTools } from "./session-tools/index.js";
 
 /** The requests one registered handler serves, as the registry names them. */
 export type FeatureControlRequest<THandler extends MaiaFeatureNodeHandler> =
@@ -189,6 +224,69 @@ const sessionFilesOf = (services: ControlServices) => ({
     : { syncedSkills: services.skillsSync.sessionSkills }),
 });
 
+const sessionLaunchDirectory = Effect.fn("Session.settingsLaunchDirectory")(
+  function* (
+    database: ControlServices["database"],
+    inspector: RepositoryInspector["Service"],
+    sessionId: string,
+  ) {
+    const activation = yield* database.readSessionActivation(sessionId);
+    if (activation === undefined) return;
+    const start = yield* launchStartDirectory({ inspector }, activation);
+    return start?.path ?? activation.workingDirectory;
+  },
+);
+
+const openedSessionModel = Effect.fn("Session.settingsOpenedModel")(function* (
+  services: ControlServices,
+  sessionId: string,
+) {
+  if (services.executors === undefined) return;
+  const runtime = yield* services.executors.runtime(EXECUTOR_IDS.codex);
+  if (runtime.openedModelOf === undefined) return;
+  const opened = yield* runtime.openedModelOf(sessionId);
+  if (opened === undefined) return;
+  if (opened.model === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "configuration_invalid",
+        "The running Session did not report its model. Select a model or an explicit effort.",
+      ),
+    );
+  return opened.model;
+});
+
+const sessionModelDefaultsOf = (
+  services: ControlServices,
+  inspector: RepositoryInspector["Service"],
+) => {
+  const verify = services.connectionUsage?.verifyModelDefault;
+  return verify === undefined
+    ? {}
+    : {
+        verifyModelDefault: (
+          connectionId: string,
+          model: string | undefined,
+          sessionId: string,
+        ) =>
+          Effect.gen(function* () {
+            const connection =
+              yield* services.database.readConnection(connectionId);
+            const effectiveModel =
+              model ?? (yield* openedSessionModel(services, sessionId));
+            const cwd =
+              effectiveModel === undefined
+                ? yield* sessionLaunchDirectory(
+                    services.database,
+                    inspector,
+                    sessionId,
+                  )
+                : undefined;
+            yield* verify(connection, effectiveModel, cwd);
+          }),
+      };
+};
+
 export const sessionRequestServices = (
   services: ControlServices,
   inspector: RepositoryInspector["Service"],
@@ -216,11 +314,38 @@ export const sessionRequestServices = (
     : { providerPools: services.providerPools }),
   queueWake: (sessionId) => queueSelfWake(services, sessionId),
   ...sessionFilesOf(services),
+  ...sessionModelDefaultsOf(services, inspector),
 });
 
-type SessionControlRequest = Parameters<typeof executeSessionRequest>[1];
+type SessionControlRequest = FeatureControlRequest<"session">;
 
 /** Resuming an adopted Session first proves its native session idle (D-078). */
+const requireResumable = (services: ControlServices, sessionId: string) =>
+  services.discovery === undefined
+    ? Effect.void
+    : requireAdoptedSessionResumable(
+        { ...services.discovery, database: services.database },
+        sessionId,
+      );
+
+const withWorktreePath = Effect.fn("LocalControl.sessionWorktreePath")(
+  function* (session: SessionRequestServices, request: SessionControlRequest) {
+    if (
+      request.method === "session.show" &&
+      request.parameters.includeWorktreePath === true &&
+      session.worktrees !== undefined
+    ) {
+      const caller = yield* CallerOperations;
+      if (
+        caller.kind === "operator" ||
+        (caller.kind === "role" && caller.role === "operator")
+      )
+        return { ...session, readWorktreePath: session.worktrees.path };
+    }
+    return session;
+  },
+);
+
 export const executeSessionControlRequest = Effect.fn(
   "LocalControl.executeSession",
 )(function* (
@@ -231,17 +356,73 @@ export const executeSessionControlRequest = Effect.fn(
   NodeRuntimeError,
   RepositoryInspector
 > {
-  if (request.method === "session.resume" && services.discovery !== undefined)
-    yield* requireAdoptedSessionResumable(
-      { ...services.discovery, database: services.database },
-      request.parameters.sessionId,
+  if (
+    request.method === "session.tools.set.preview" ||
+    request.method === "session.tools.set.confirm"
+  )
+    return yield* executeSessionTools(services.database, request, (sessionId) =>
+      wakeSessionQueue(turnRequestServices(services), sessionId),
     );
+  if (isSessionTriageRequest(request))
+    return yield* triageSessionRequest(services.database, request);
+  if (request.method === "session.resume")
+    yield* requireResumable(services, request.parameters.sessionId);
   const inspector = yield* RepositoryInspector;
-  return yield* executeSessionRequest(
-    sessionRequestServices(services, inspector),
+  const session = sessionRequestServices(services, inspector);
+  const result = yield* executeSessionRequest(
+    yield* withWorktreePath(session, request),
     request,
   );
+  return yield* withPersonTriage(services.database, result);
 });
+
+/** The resume that precedes a turn, with the Node's own proof for a local orchestrator's child. */
+export const resumeBeforeTurn =
+  (services: ControlServices, sessions: SessionRequestServices) =>
+  (
+    request: Parameters<typeof resumeSessionRequest>[1],
+    actor: Parameters<typeof resumeSessionRequest>[2],
+  ) =>
+    requireResumable(services, request.parameters.sessionId).pipe(
+      Effect.andThen(
+        resumeSessionRequest(
+          { ...sessions, inferResumeParent: true },
+          request,
+          actor,
+        ),
+      ),
+    );
+
+/** The resume or start a send to a Session that does not run makes first. */
+const sessionWake =
+  (
+    services: ControlServices,
+    inspector: RepositoryInspector["Service"],
+  ): SessionWake =>
+  (request, actorId, usageLimitTurnId) => {
+    const sessions = sessionRequestServices(services, inspector);
+    return request.method === "session.resume"
+      ? resumeBeforeTurn(services, sessions)(
+          request,
+          usageLimitTurnId === undefined
+            ? actorId
+            : { actorId, usageLimitTurnId },
+        ).pipe(Effect.asVoid)
+      : Effect.asVoid(startSessionRequest(sessions, request, actorId));
+  };
+
+/** A person's or a parent's turn services: a send resumes a Session that does not run. */
+export const sendingTurnServices = (services: ControlServices) =>
+  Effect.gen(function* () {
+    const inspector = yield* RepositoryInspector;
+    return {
+      ...turnRequestServices(services),
+      resumeForSend: sendResume(
+        services.database,
+        sessionWake(services, inspector),
+      ),
+    } satisfies TurnRequestServices;
+  });
 
 export const turnRequestServices = (
   services: ControlServices,
@@ -353,10 +534,68 @@ export const goalSteer =
       yield* runtime.steerTurnContext?.(input) ?? Effect.void;
     });
 
+/**
+ * A Session's background jobs through the runtime hosting it here: its
+ * executor's, or the Pi runtime of a Session with none.
+ */
+export const sessionBackgroundServices = (
+  services: ControlServices,
+): SessionBackgroundServices => ({
+  database: services.database,
+  runtimeOf: (sessionId) =>
+    services.database
+      .showSession(sessionId)
+      .pipe(
+        Effect.map(({ session }) =>
+          session.executor === undefined
+            ? services.pi
+            : services.executors?.registrations.find(
+                ({ id }) => id === session.executor?.kind,
+              )?.runtime,
+        ),
+      ),
+});
+
+/** The person's actor, which the operator's receipts name. */
+const OPERATOR_ACTOR_ID = "actor_local_user";
+
+/** The operator's background-job requests, as the person. A Session alone marks its own jobs; an Invocation attachment stops none. */
+const executeOperatorBackgroundRequest = (
+  services: ControlServices,
+  request: SessionBackgroundRequest,
+  invocationCredential?: Uint8Array,
+) => {
+  if (request.method === "session.background.mark")
+    return Effect.fail(
+      makeNodeRuntimeError(
+        SESSION_ROLE_DENIED_ERROR_CODE,
+        "Only a Session marks its own background jobs, with its own credential.",
+      ),
+    );
+  if (
+    invocationCredential !== undefined &&
+    request.method !== "session.background.list"
+  )
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "authentication_failed",
+        "Only a person, or a parent Session with its own credential, stops a background job.",
+      ),
+    );
+  return executeSessionBackgroundRequest(
+    sessionBackgroundServices(services),
+    OPERATOR_ACTOR_ID,
+    request,
+  );
+};
+
 const executeTurnControlRequest = (
   services: ControlServices,
   request: FeatureControlRequest<"turn">,
-) => executeTurnRequest(turnRequestServices(services), request);
+) =>
+  Effect.flatMap(sendingTurnServices(services), (turns) =>
+    executeTurnRequest(turns, request),
+  );
 
 const voiceRequestServices = ({
   database,
@@ -845,6 +1084,19 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   container: (services, request) =>
     executeProjectWorkspaceContainerRequest(services.database, request),
   discovery: executeDiscoveryControlRequest,
+  editor: (services, request, context) =>
+    executeEditorRequest(
+      {
+        database: services.database,
+        platform: process.platform,
+        profile: services.profile,
+        ...(services.sessionWorktrees === undefined
+          ? {}
+          : { worktrees: services.sessionWorktrees }),
+      },
+      request,
+      context.invocationCredential,
+    ),
   events: (services, request) =>
     services.database.journalReader.read(request.parameters),
   execution: executeExecutionControlRequest,
@@ -884,6 +1136,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     executeIntegrationControlRequest(services, request, context.commandId),
   interaction: executeInteractionControlRequest,
   invocationContext: executeInvocationContextControlRequest,
+  mcpServers: (services, request, context) =>
+    executeMcpServersRequest(services, request, context.invocationCredential),
   migration: (services, request) =>
     executeMigrationRequest(
       {
@@ -895,6 +1149,8 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
     ),
   monitor: (services) => services.monitor.createBootstrap,
+  nodeSnapshot: (services, request, context) =>
+    executeNodeSnapshotRequest(services, request, context.invocationCredential),
   nodeStatus: executeNodeStatusControlRequest,
   nodeUpdate: (services, request, context) =>
     executeNodeUpdateRequest(services, request, context.invocationCredential),
@@ -931,6 +1187,15 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
+  projectLinks: (services, request, context) =>
+    executeProjectLinksRequest(
+      {
+        client: showAuthenticatedClientContext(services.profile),
+        database: services.database,
+      },
+      request,
+      context.invocationCredential,
+    ).pipe(Effect.provide(NodeFileSystem.layer)),
   projectMetadata: (services, request) =>
     executeProjectMetadataRequest(services.database, request),
   projectPage: (services, request, context) =>
@@ -941,6 +1206,24 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       },
       request,
       context.invocationCredential,
+    ).pipe(
+      Effect.flatMap(
+        withLiveBlocks({
+          read: (bound) =>
+            Effect.flatMap(CallerOperations, (gate) =>
+              callerAdmits(gate, bound.method)
+                ? executeFeatureControlRequest(services, bound, context)
+                : Effect.fail(
+                    makeNodeRuntimeError(
+                      SESSION_ROLE_DENIED_ERROR_CODE,
+                      gate.kind === "unset"
+                        ? `The Node does not know the caller's gate, so it refuses ${bound.method}.`
+                        : `The caller's pairing role does not allow ${bound.method}.`,
+                    ),
+                  ),
+            ),
+        }),
+      ),
     ),
   projectWorkspace: (services, request) =>
     executeProjectWorkspaceRequest(services.database, request),
@@ -967,6 +1250,12 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
     ),
   session: executeSessionControlRequest,
   sessionAgentPermission: executeSessionAgentPermissionControlRequest,
+  sessionBackground: (services, request, context) =>
+    executeOperatorBackgroundRequest(
+      services,
+      request,
+      context.invocationCredential,
+    ),
   sessionCommand: executeSessionCommandControlRequest,
   sessionMailbox: executeSessionMailboxControlRequest,
   sessionSpawnCaps: (services, request, context) =>
@@ -981,25 +1270,29 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
       request,
       context.invocationCredential,
     ),
-  sessionTools: () =>
-    Effect.fail(
-      makeNodeRuntimeError(
-        "command_not_implemented",
-        "A Session reads its tools with its own Session credential; this Node has no operator view of them.",
-      ),
-    ),
+  sessionTools: ({ database }, request) =>
+    showSessionToolsAsOperator(sessionToolReads(database), request.parameters),
   skillsSync: (services, request, context) =>
     executeSkillsSyncRequest(services, request, context.invocationCredential),
-  sourceControl: ({ githubHost }) =>
-    githubHost === undefined
-      ? unavailable("Source-control reads are unavailable on this Node.")
-      : readSourceControlStatus(githubHost),
+  sourceControl: ({ githubHost }, request) => {
+    if (githubHost === undefined)
+      return unavailable("Source-control reads are unavailable on this Node.");
+    return request.method === "source-control.status"
+      ? readSourceControlStatus(githubHost)
+      : listSourceControlRepositories(githubHost, request.parameters);
+  },
   teamWorkspace: (services, request) =>
     executeTeamWorkspaceRequest(services.teamWorkspace, request),
   terminal: executeTerminalControlRequest,
   terminalLive: (services, request) =>
     executeLiveTerminalRequest(services.terminal, request),
   terminalUnavailable: rejectUnavailableTerminalControlRequest,
+  trigger: (services, request, context) =>
+    executeTriggerRequest(
+      { database: services.database, profile: services.profile },
+      request,
+      context.invocationCredential,
+    ),
   turn: executeTurnControlRequest,
   voice: executeVoiceControlRequest,
   webhooks: (services, request, context) =>

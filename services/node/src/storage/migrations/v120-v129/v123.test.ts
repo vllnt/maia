@@ -10,10 +10,21 @@ import {
   sendTurn,
   turnSendRequestDigest,
 } from "../../../session/turn/storage/index.js";
-import { seedSessionTestWorkspace } from "../../../testing/database.js";
+import {
+  seedSessionTestWorkspace,
+  seedTriggersTableSql,
+} from "../../../testing/database.js";
+import { addSessionExecutorSettingsSql } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
-import { migrationOneHundredThirtySixSql } from "../v130-v139/index.js";
+import {
+  migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
+  migrationOneHundredFortySixSql,
+  migrationOneHundredFortySql,
+} from "../v140-v149/index.js";
 
 import { migrationOneHundredTwentyEightSql } from "./v128.js";
 
@@ -235,10 +246,16 @@ describe(`migration ${String(VERSION)} parent wakes for questions and approvals`
     const database = new DatabaseSync(":memory:");
     configureDatabase(database);
     applyMigrations(database, VERSION - 1, now);
-    // Today's Session code reads `pinned_at` (v128) and the executor settings
-    // (v136); v123 leaves those columns alone.
+    // Today's Session code also reads later metadata; v123 leaves it alone.
     database.exec(migrationOneHundredTwentyEightSql);
-    database.exec(migrationOneHundredThirtySixSql);
+    database.exec(addSessionExecutorSettingsSql);
+    database.exec(migrationOneHundredFortySql);
+    database.exec(migrationOneHundredFortyOneSql);
+    database.exec(migrationOneHundredFortyFourSql);
+    database.exec(migrationOneHundredFortySixSql);
+    database.exec(migrationOneHundredFortySevenSql);
+    database.exec(migrationOneHundredFortyNineSql);
+    database.exec(seedTriggersTableSql);
     seedSessionTestWorkspace(database, {
       projectId: "project_01",
       revision: 2n,

@@ -44,7 +44,6 @@ import {
   connectionAccountsDirectory,
   gatewayHttpClientLayer,
   type HarnessInstallerService,
-  makeConnectionUsageService,
   makeGatewayFileSecretStore,
   makeGatewayModelsService,
   makeUpdateAvailability,
@@ -250,6 +249,7 @@ import {
 
 import { startSessionWakes } from "./github-watch.js";
 import {
+  acquireConnectionUsage,
   acquireGithubHost,
   acquireHarnessInstaller,
   acquireVendorCli,
@@ -988,6 +988,7 @@ const acquireSessionStreams = (
   makeSessionStreamHub({
     epoch: input.context.instanceId,
     readFile: readFileInside,
+    stopping: Deferred.isDone(input.context.stopped),
     store: storage.database,
   });
 
@@ -1426,27 +1427,6 @@ const acquireExecutors = (input: RuntimeInput, base: LocalPrerequisites) =>
       })
   ).pipe(Effect.flatMap(makeExecutorRegistry));
 
-/** Account probes and sign-ins run the same approved `codex` as Codex workers. */
-const acquireConnectionUsage = Effect.fn("DesktopNode.acquireConnectionUsage")(
-  function* (input: RuntimeInput, base: LocalPrerequisites) {
-    const database = base.storage.database;
-    const shared = executorBase(input, base);
-    return makeConnectionUsageService({
-      codex: {
-        environment: shared.environment,
-        maiaVersion: shared.maiaVersion,
-        manager: shared.manager,
-        resolveExecutable: authorizedCodexExecutable(() =>
-          database.showCodexIntegrationAuthorization(),
-        ),
-      },
-      nodePrivateRoot: input.paths.stateDirectory,
-      recordUsage: database.recordConnectionUsage,
-      scope: yield* Effect.scope,
-    });
-  },
-);
-
 const acquireVoiceOrchestrator = (
   input: RuntimeInput,
   base: LocalPrerequisites,
@@ -1540,7 +1520,11 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     availability: makeUpdateAvailability().pipe(
       Effect.provide(releaseHttpClientLayer),
     ),
-    connectionUsage: acquireConnectionUsage(input, base),
+    connectionUsage: acquireConnectionUsage({
+      database: base.storage.database,
+      nodePrivateRoot: input.paths.stateDirectory,
+      shared: executorBase(input, base),
+    }),
     discovery: acquireDiscovery(input, base),
     executors: acquireExecutors(input, base),
     gatewayModels: makeGatewayModelsService().pipe(
@@ -1557,6 +1541,7 @@ const acquireVendors = (input: RuntimeInput, base: LocalPrerequisites) =>
     skillsSync: acquireSkillsSync(
       base.storage.database,
       input.paths.stateDirectory,
+      input.executorEnvironment,
     ).pipe(Effect.provide(remotePlatformLayer)),
     vendorCli: acquireVendorCli(hostToolsOf(input)),
   });
@@ -1665,6 +1650,7 @@ const sessionActivationServices = (
       | "discovery"
       | "executors"
       | "inspector"
+      | "sessionStreams"
       | "sessionWorktrees"
       | "skillsSync"
     >,
@@ -1681,6 +1667,7 @@ const sessionActivationServices = (
     runtimeDirectory: input.paths.runtimeDirectory,
     stateDirectory: input.paths.stateDirectory,
   },
+  settleCutStreams: resources.sessionStreams.settleCut,
   syncedSkills: resources.skillsSync.sessionSkills,
   worktrees: resources.sessionWorktrees,
 });
@@ -1697,6 +1684,7 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
         | "inspector"
         | "portLeases"
         | "sessionCredentials"
+        | "sessionStreams"
         | "sessionWorktrees"
         | "skillsSync"
       >,
@@ -1705,6 +1693,8 @@ const reconcileBeforeAccept = Effect.fn("DesktopNode.reconcileBeforeAccept")(
     yield* failClosedTestReconciliationIfRequested();
     // No runtime survived the previous Node, so neither does its credential.
     yield* resources.sessionCredentials.revokeAtStart;
+    // Nor does any background job, so no mark holds a Session working.
+    yield* resources.database.clearBackgroundMarksAtStart;
     yield* reconcileSessionActivations(
       sessionActivationServices(input, resources),
     );

@@ -4,6 +4,12 @@ export {
   withFaultWarning,
 } from "./answer-status.js";
 export {
+  callerAdmits,
+  type CallerGate,
+  CallerOperations,
+  OPERATOR_CALLER,
+} from "./caller-operations.js";
+export {
   type CoordinatorApprovalRequestExecutor,
   makeCoordinatorApprovalRequestExecutor,
   withWorkerRole,
@@ -21,6 +27,7 @@ export {
   makePairingCredentialRequestExecutor,
   type PairingCredentialExecutorInput,
   type PairingCredentialRequestExecutor,
+  pairingRoleOpensStream,
 } from "./pairing-executor.js";
 export {
   admitRequest,

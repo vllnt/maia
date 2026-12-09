@@ -332,12 +332,14 @@ connection layer (`src/connection/nodes`):
   `select`. `HostProvider` and `PageHost` key their tree by the current
   Node, so a pick mounts every read again against that Node. The frame gets
   `NodeSwitchView` (`src/preview-shell/node-switch`), which holds no route:
-  the rail's Node field and New Session's Node field render it, and
+  Workspace Home's Machine field, the failed page's Machine field and New
+  Session's Run on field render it (never the rail), and
   `src/shell-data/nodes` fills it with the list and, while New Session is
   open, `session.placement.show` on the current Node.
 - **Remote Nodes poll.** The shell relays the local Node's changes alone, so
-  a remote Node's change stream fails at once and each read ticks at its old
-  interval (`changes.ts`); the field says so. A remote Node the shell cannot
+  a remote Node's feed opens no stream: one poll wakes every read 3 s apart,
+  shown or hidden, after the Node answers its instance read, which backs off
+  while it does not (`changes.ts`, `UNSTREAMED_EVERY`); the field says so. A remote Node the shell cannot
   reach fails its reads as `offline`, and the frame shows that state.
 - **Not yet.** The pick does not survive a reload, the browser host offers
   no switch, and nothing lists Sessions of every Node at once.

@@ -100,6 +100,36 @@ const toolResultText = (content: unknown): string => {
 };
 
 /**
+ * The vendor sandbox fails a whole command when it cannot cover a host
+ * process's or thread's environment file as it starts, because the process
+ * exited or its `/proc` entry is out of the sandbox's reach. bwrap says
+ * `Can't create file at` or `Can't mkdir parents for`, then
+ * `/proc/<pid>/environ` or `/proc/<pid>/task/<tid>/environ`.
+ */
+const PROC_ENVIRON_RACE =
+  /bwrap: Can't (?:create file at|mkdir parents for) \/proc\/\d+\/(?:task\/\d+\/)?environ/u;
+/** How much of a failed result the race check reads. */
+const RACE_SCAN_CHARACTERS = 4096;
+
+/**
+ * What a coding Session's sandbox decision says when the race strikes:
+ * Maia narrowed it and it still happened, or Maia withheld the mitigation
+ * for the reason the launch recorded.
+ */
+export type SandboxRaceNote =
+  | { readonly kind: "narrowed" }
+  | { readonly kind: "withheld"; readonly reason: string };
+
+const RACE_CAUSE =
+  "The vendor sandbox failed a command because it could not cover a host process's environment file (/proc/<pid>/environ) as it started: the process exited or its /proc entry was out of reach.";
+
+/** The Session's error text for the race: Maia's words plus the recorded reason, and no vendor output. */
+export const sandboxRaceMessage = (note: SandboxRaceNote): string =>
+  note.kind === "narrowed"
+    ? `${RACE_CAUSE} Maia's mitigation narrows this race but cannot remove it: retry the command.`
+    : `${RACE_CAUSE} Maia withheld its mitigation: ${note.reason}. Every command may fail this way; 'maia status' shows the host's side.`;
+
+/**
  * Claude's Bash puts a failed command's status on the first line of its
  * result, as `Exit code N`. A plain number from 0 to 255 counts.
  */
@@ -289,6 +319,12 @@ const claudeContext = (result: ResultMessage, call?: ClaudeModelCall) => {
       };
 };
 
+/** The tokens Claude wrote to its prompt cache, kept apart; none when it reported none. */
+const cacheWrites = (usage: unknown) => {
+  const written = reported(usage, "cache_creation_input_tokens");
+  return written === undefined ? {} : { cacheWriteTokens: written };
+};
+
 /** A turn's tokens, context and model calls from its result; nothing without usage. */
 export const claudeTurnUsage = (
   result: ResultMessage,
@@ -298,6 +334,7 @@ export const claudeTurnUsage = (
   return Predicate.isObject(usage)
     ? {
         ...usageTokens(usage),
+        ...cacheWrites(usage),
         ...modelCalls(result),
         ...claudeContext(result, lastCall),
       }
@@ -440,10 +477,17 @@ export class ClaudeItemStream {
     { readonly item: SessionItem; readonly name: string }
   >();
 
-  /** `model`: the model the Session names, so a refusal of it says which. */
+  #raceReported = false;
+
+  /**
+   * `model`: the model the Session names, so a refusal of it says which.
+   * `raceNote`: what a coding Session says when its sandbox hits the `/proc`
+   * race; none where the race cannot happen.
+   */
   constructor(
     private readonly sink: SessionItemSink,
     private readonly model?: string,
+    private readonly raceNote?: SandboxRaceNote,
   ) {}
 
   /** The Maia guard refused this tool call. */
@@ -634,17 +678,35 @@ export class ClaudeItemStream {
       if (tool === undefined) return;
       this.#tools.delete(block.tool_use_id);
       const status = this.#toolStatus(block.tool_use_id, block.is_error);
+      const output = toolResultText(block.content);
       this.sink.itemCompleted({
         extension: extension("tool_use", { tool: tool.name }),
         item: completedToolItem(tool.item, {
           failed: status === "failed",
-          output: toolResultText(block.content),
+          output,
           structured:
             results.length === 1 ? message.tool_use_result : undefined,
         }),
         key: block.tool_use_id,
         status,
       });
+      if (status === "failed") this.#sandboxRace(output);
+    });
+  }
+
+  /** Says once per Session why its sandbox fails commands on the `/proc` race. */
+  #sandboxRace(output: string): void {
+    if (
+      this.raceNote === undefined ||
+      this.#raceReported ||
+      !PROC_ENVIRON_RACE.test(output.slice(0, RACE_SCAN_CHARACTERS))
+    )
+      return;
+    this.#raceReported = true;
+    this.#once("claude.sandbox_race", {
+      kind: "error",
+      message: sandboxRaceMessage(this.raceNote),
+      retrying: false,
     });
   }
 

@@ -37,10 +37,10 @@ type Held = UndoOffer & {
   readonly id: number;
 };
 
-/** A held action the Node refused after the window: its words, and the same action again. */
+/** A refused action, with the Node's words and an optional retry. */
 export type UndoFailure = {
   readonly label: string;
-  readonly retry: () => void;
+  readonly retry?: () => void;
   readonly text: string;
 };
 
@@ -210,16 +210,18 @@ const FailureToast = ({
 }) => {
   const handleRetry = () => {
     onDismiss();
-    failure.retry();
+    failure.retry?.();
   };
   return (
     <div className={TOAST} popover="manual" ref={showOnTop} role="alert">
       <span className="min-w-0">
         {failure.label}: {failure.text}
       </span>
-      <button className={TOAST_BUTTON} onClick={handleRetry} type="button">
-        Try again
-      </button>
+      {failure.retry === undefined ? null : (
+        <button className={TOAST_BUTTON} onClick={handleRetry} type="button">
+          Try again
+        </button>
+      )}
       <button className={TOAST_BUTTON} onClick={onDismiss} type="button">
         Dismiss
       </button>
@@ -418,10 +420,10 @@ export const useInboxActions = () => {
 };
 
 /**
- * Rename, Pin and Restore for a listed Session, sent at once (each undoes
- * with another action). A refusal tells `onFailed`, so the caller can put
- * its row back, and shows the Node's words with Try again. None where the
- * source cannot.
+ * Rename, Pin, Restore and the next turn's model and effort for a listed
+ * Session, sent at once (each undoes with another action). A refusal tells
+ * `onFailed`, so the caller can put its row back, and shows the Node's
+ * words with Try again. None where the source cannot.
  */
 export const useSessionEdits = () => {
   const { latest, source } = useLatestSource();
@@ -473,19 +475,22 @@ export const useSessionEdits = () => {
     settings: (
       session: { readonly id: string; readonly title: string },
       change: SettingsChange,
-      onFailed?: () => void,
+      onSettled: () => void,
     ) => {
-      sessions.settings(
-        session.id,
-        change,
-        refused(
-          `“${session.title}” kept its model and effort`,
-          () => {
-            edits.settings(session, change, onFailed);
-          },
-          onFailed,
-        ),
-      );
+      const callbacks = {
+        onDone: onSettled,
+        onFailed: (text: string) => {
+          onSettled();
+          undo?.failed(undefined, {
+            label: `“${session.title}” kept its model and effort`,
+            retry: () => {
+              edits.settings(session, change, onSettled);
+            },
+            text,
+          });
+        },
+      };
+      sessions.settings(session.id, change, callbacks);
     },
   };
   return edits;

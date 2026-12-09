@@ -9,7 +9,7 @@ import {
   queueMessage,
 } from "../../composer";
 import {
-  type Connection,
+  Connection,
   readNode,
   type WriteFailure,
   writeNode,
@@ -75,15 +75,26 @@ export const keepingCommand = <TValue>(
 /** How a message reaches a Session whose turn runs: behind the turn (the default), or into it. */
 export type SendMode = "queue" | "steer";
 
-/** What the Node did with a message: started or queued a turn, or steered the running one. */
-export type Delivery = "queued" | "started" | "steered";
+/**
+ * What the Node did with a message: started or queued a turn, steered the
+ * running one, or queued it while it resumes a Session that did not run.
+ */
+export type Delivery =
+  | "queued"
+  | "started"
+  | "steered"
+  | { readonly delivery: "resuming"; readonly turnId: string };
 
-/** The Session's revision now: a retry may follow a change the snapshot has not read yet. */
-const revisionNow = (sessionId: string) =>
-  readNode((client, options) =>
-    client.showSession({ sessionId }, options),
-  ).pipe(
-    Effect.map(({ session }) => session.revision),
+/** Reads the Session without reusing an answer from before the turn changed. */
+const sessionNow = (sessionId: string) =>
+  Effect.gen(function* () {
+    const { forgetReadsOf } = yield* Connection;
+    yield* forgetReadsOf("session.show");
+    const { session } = yield* readNode((client, options) =>
+      client.showSession({ sessionId }, options),
+    );
+    return session;
+  }).pipe(
     Effect.mapError((): WriteFailure => ({
       text: "The Node did not say where the Session stands.",
     })),
@@ -103,6 +114,8 @@ const activeTurnOf = (sessionId: string) =>
 type Message = {
   readonly attachments: readonly MessageFile[];
   readonly commandId: string;
+  /** The Session did not run when the page read it, so the Node resumes it first. */
+  readonly resumes: boolean;
   readonly revision: string;
   readonly sessionId: string;
   readonly text: string;
@@ -127,33 +140,37 @@ const steer = (message: Message) =>
     return "steered" as const;
   });
 
-const sendTurn = ({ commandId, ...message }: Message) =>
+const sendTurn = ({ commandId, resumes, ...message }: Message) =>
   queueMessage(message, commandId).pipe(
-    Effect.map(({ turn }): Delivery =>
-      turn.state === "queued" ? "queued" : "started",
-    ),
+    Effect.map(({ turn }): Delivery => {
+      if (turn.state !== "queued") return "started";
+      return resumes ? { delivery: "resuming", turnId: turn.id } : "queued";
+    }),
   );
 
 /**
- * `turn.send` at the page's revision. A Session's revision can move with
- * nothing a person sees, as when a restarted Node recovers it; the Node
- * then refuses the send as `storage_conflict` and takes nothing. The send
- * goes once more at the revision the Node holds now, under the same command
- * id, as Retry would. A revision that did not move shows the refusal.
+ * If the Session changes between the read and `turn.send`, the Node refuses
+ * the send as `storage_conflict` and takes nothing. Send once more at the
+ * revision the Node holds now under the same command id. If the revision
+ * did not move or the refresh fails, show the original refusal.
  */
 const queue = (message: Message) =>
   sendTurn(message).pipe(
     Effect.catchIf(
       (failure) => failure.code === "storage_conflict",
       (failure) =>
-        revisionNow(message.sessionId).pipe(
-          Effect.orElseSucceed(() => message.revision),
-          Effect.flatMap((revision) =>
-            revision === message.revision
-              ? Effect.fail(failure)
-              : sendTurn({ ...message, revision }),
-          ),
-        ),
+        Effect.gen(function* () {
+          const current = yield* sessionNow(message.sessionId).pipe(
+            Effect.mapError(() => failure),
+          );
+          if (current.revision === message.revision)
+            return yield* Effect.fail(failure);
+          return yield* sendTurn({
+            ...message,
+            resumes: current.state !== "running",
+            revision: current.revision,
+          });
+        }),
     ),
   );
 
@@ -162,7 +179,7 @@ const queue = (message: Message) =>
  * "now"`. The Node takes it into the turn where the executor can, and
  * otherwise interrupts the turn and runs the message next.
  */
-const sendNow = ({ commandId, ...message }: Message) =>
+const sendNow = ({ commandId, resumes: _resumes, ...message }: Message) =>
   queueMessage({ ...message, delivery: "now" }, commandId).pipe(
     Effect.map(({ turn }): Delivery =>
       turn.state === "queued" ? "queued" : "steered",
@@ -172,10 +189,12 @@ const sendNow = ({ commandId, ...message }: Message) =>
 /**
  * Sends a message to a Session under one command id: `turn.send`, which
  * starts a turn or queues behind the running one, or a steer of the running
- * turn. A retry keeps the id and reads the Session's revision again.
+ * turn. A Session that does not run takes it too: the Node resumes it and
+ * queues the turn. The transcript can show a running turn before the Session
+ * list catches up, so read the current revision. A retry keeps the command id.
  */
 export const deliver = (
-  session: Pick<Session, "id" | "revision">,
+  session: Pick<Session, "id" | "revision" | "state">,
   {
     attachments = [],
     mode,
@@ -188,17 +207,20 @@ export const deliver = (
 ) =>
   keepingCommand((commandId, retry) =>
     Effect.gen(function* () {
-      const revision = retry
-        ? yield* revisionNow(session.id)
-        : session.revision;
-      const message = {
+      const read = sessionNow(session.id);
+      const refresh =
+        mode === "queue" && !retry
+          ? read.pipe(Effect.orElseSucceed(() => session))
+          : read;
+      const current = yield* refresh;
+      return yield* (mode === "steer" ? steer : queue)({
         attachments,
         commandId,
-        revision,
+        resumes: current.state !== "running",
+        revision: current.revision,
         sessionId: session.id,
         text,
-      };
-      return yield* mode === "steer" ? steer(message) : queue(message);
+      });
     }),
   );
 

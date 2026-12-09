@@ -3,6 +3,7 @@ import {
   isLoopbackGatewayBaseUrl,
   type LocalNodeRequestEnvelope,
   type LocalNodeRequestPayload,
+  type NodeApiStreamOperationId,
   type PairingRedeemResult,
   SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
@@ -17,6 +18,7 @@ import {
   type NodeRuntimeError,
 } from "../../errors/index.js";
 
+import { CallerOperations } from "./caller-operations.js";
 import { type LocalNodeRequestOutcome, successResponse } from "./executor.js";
 
 type PairingRole = "operator" | "reader";
@@ -84,6 +86,30 @@ const ROLE_OPERATIONS: Readonly<Record<PairingRole, ReadonlySet<string>>> =
       ]),
     };
   })();
+
+/**
+ * The read whose role rule each Node API stream follows: the journal streams
+ * carry what `events.read` reads. No paired read serves a Session's live
+ * items, so `session.attach` opens for the operator role alone.
+ */
+const STREAM_READS: Readonly<
+  Record<NodeApiStreamOperationId, string | undefined>
+> = {
+  "events.watch": "events.read",
+  "observe.events": "events.read",
+  "session.attach": undefined,
+};
+
+/** Whether a pairing role opens a stream, by the rule of the read that serves its data. */
+export const pairingRoleOpensStream = (
+  role: PairingRole,
+  operationId: NodeApiStreamOperationId,
+): boolean => {
+  const read = STREAM_READS[operationId];
+  return read === undefined
+    ? role === "operator"
+    : ROLE_OPERATIONS[role].has(read);
+};
 
 const denied = (message: string) =>
   makeNodeRuntimeError(SESSION_ROLE_DENIED_ERROR_CODE, message);
@@ -155,7 +181,8 @@ const redeemWithCode = (
 
 /**
  * Authenticates a pairing secret, then admits what that secret is for: a code
- * redeems once, a credential runs the operations of its role, and its
+ * redeems once, a credential runs the operations of its role (and names
+ * them as `CallerOperations` to the reads a request makes for it), and its
  * `context.show` names the person who paired it (#539). The resolution,
  * the role gate and the paired refusals change nothing, so a refusal
  * runs before any handler or write to storage.
@@ -178,6 +205,11 @@ export const makePairingCredentialRequestExecutor =
           stop: false,
         } satisfies LocalNodeRequestOutcome;
       return yield* input.delegate(request).pipe(
+        Effect.provideService(CallerOperations, {
+          kind: "role",
+          operations: ROLE_OPERATIONS[principal.role],
+          role: principal.role,
+        }),
         Effect.annotateLogs({
           clientId: principal.clientId,
           pairingId: principal.pairingId,

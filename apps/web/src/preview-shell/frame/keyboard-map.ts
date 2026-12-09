@@ -20,10 +20,19 @@ export type ShortcutAction =
   | "launcher"
   | "new-session"
   | "new-session-pick"
+  | "open-in-editor"
   | "shortcuts"
   | "toggle-bottom"
+  | "toggle-maximize"
   | "toggle-panel"
-  | "toggle-rail";
+  | "toggle-rail"
+  | "toggle-session"
+  | "tool-browser"
+  | "tool-diff"
+  | "tool-files"
+  | "tool-linked-pull-requests"
+  | "tool-pull-request"
+  | "tool-terminal";
 
 /** Every action the frame runs: a command table's other ids stay the menus' own. */
 export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
@@ -39,10 +48,19 @@ export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
   "launcher",
   "new-session",
   "new-session-pick",
+  "open-in-editor",
   "shortcuts",
   "toggle-bottom",
+  "toggle-maximize",
   "toggle-panel",
   "toggle-rail",
+  "toggle-session",
+  "tool-browser",
+  "tool-diff",
+  "tool-files",
+  "tool-linked-pull-requests",
+  "tool-pull-request",
+  "tool-terminal",
 ]);
 
 export const isShortcutAction = (id: string): id is ShortcutAction =>
@@ -71,7 +89,7 @@ export const GO_WINDOW_MS = 1500;
 export type KeyBindings = {
   /** The letter after `G`. */
   readonly go: ReadonlyMap<string, ShortcutAction>;
-  /** The key held with Mod. */
+  /** The key held with Mod; `shift+s` for `Mod Shift S`, and other Mod+Shift keys fall to their Mod key. */
   readonly mod: ReadonlyMap<string, ShortcutAction>;
   /** One key outside a text field. */
   readonly plain: ReadonlyMap<string, ShortcutAction>;
@@ -95,18 +113,25 @@ const MOD_ALIASES: readonly (readonly [string, ShortcutAction])[] = [
   ["n", "new-session"],
 ];
 
+/** `]` still toggles the right panel, as before the table named `Mod \` for it. */
+const PLAIN_ALIASES: readonly (readonly [string, ShortcutAction])[] = [
+  ["]", "toggle-panel"],
+];
+
 const lower = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
 /**
- * The frame's bindings from a command table: `G X` jumps, `Mod X` chords
- * and single keys. Other shapes (Ctrl+`, Mod+Shift+P, the browser's Back)
- * stay with their owners.
+ * The frame's bindings from a command table: `G X` jumps, `Mod X` and
+ * `Mod Shift X` chords and single keys. Other shapes (Ctrl+`, the
+ * browser's Back) stay with their owners.
  */
 export const keyBindingsOf = (commands: Iterable<CommandKeys>): KeyBindings => {
   const rows = [...commands].flatMap(([id, { keys }]) => {
     if (!isShortcutAction(id)) return [];
-    const [first = "", second] = keys;
+    const [first = "", second, third] = keys;
     if (keys.length === 1) return [{ id, key: lower(first), map: "plain" }];
+    if (first === "Mod" && second === "Shift" && third !== undefined)
+      return [{ id, key: `shift+${lower(third)}`, map: "mod" }];
     if (keys.length !== 2 || second === undefined) return [];
     if (first === "G") return [{ id, key: lower(second), map: "go" }];
     if (first === "Shift") return [{ id, key: lower(second), map: "shift" }];
@@ -118,7 +143,7 @@ export const keyBindingsOf = (commands: Iterable<CommandKeys>): KeyBindings => {
       .map(({ id, key }): readonly [string, ShortcutAction] => [key, id]);
   const go = new Map(mapOf("go"));
   const module_ = new Map([...MOD_ALIASES, ...mapOf("mod")]);
-  const plain = new Map(mapOf("plain"));
+  const plain = new Map([...PLAIN_ALIASES, ...mapOf("plain")]);
   const shift = new Map(mapOf("shift"));
   return { go, mod: module_, plain, shift };
 };
@@ -164,7 +189,8 @@ export const resolveKey = (
   const key = lower(press.key);
   const module_ = press.metaKey || press.ctrlKey;
   if (module_ && !press.altKey) {
-    const action = bindings.mod.get(key);
+    const shifted = press.shiftKey === true ? `shift+${key}` : key;
+    const action = bindings.mod.get(shifted) ?? bindings.mod.get(key);
     return action === undefined
       ? { handled: false, state: IDLE }
       : { action, handled: true, state: IDLE };

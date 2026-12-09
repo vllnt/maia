@@ -17,9 +17,13 @@ import {
 } from "../../../storage/journal/index.js";
 import { migrationOneHundredTwentyEightSql } from "../../../storage/migrations/v120-v129/index.js";
 import {
-  migrationOneHundredThirtyNineSql,
-  migrationOneHundredThirtySixSql,
-} from "../../../storage/migrations/v130-v139/index.js";
+  migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
+  migrationOneHundredFortySql,
+} from "../../../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyTwoSql } from "../../../storage/migrations/v150-v159/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -32,11 +36,16 @@ import {
 import {
   makeSessionTestDatabase,
   seedSessionTestWorkspace,
+  seedTriggersTableSql,
 } from "../../../testing/database.js";
 import {
+  addSessionExecutorSettingsSql,
   dropProjectArchivedAtSql,
   dropSessionExecutorSettingsSql,
   dropSessionPinnedAtSql,
+  dropSessionUsageLimitSql,
+  dropTurnResumesSql,
+  dropTurnUsageRecordSql,
 } from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { makePreviewProofs } from "../../preview-proof/index.js";
@@ -100,7 +109,7 @@ const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
     cancelTurn: unexpected,
     checkTurnSend: (parameters) =>
       read(() => {
-        checkTurnSend(database, parameters, AT);
+        checkTurnSend(database, { parameters }, AT);
       }),
     claimPreparedTurnInterrupt: unexpected,
     commit: unexpected,
@@ -314,8 +323,10 @@ const wakeRow = Schema.Struct({
 const wakesOf = (database: DatabaseSync, parent: string) =>
   database
     .prepare(
-      `SELECT outcome, COALESCE(turn_state, '') AS turnState, wake_turn_id AS wakeTurnId
-      FROM subscription_wakes WHERE parent_session_id = ? ORDER BY rowid`,
+      `SELECT outcome,
+        COALESCE(json_extract(detail_json, '$.turnState'), '') AS turnState,
+        wake_turn_id AS wakeTurnId
+      FROM trigger_fires WHERE session_id = ? ORDER BY rowid`,
     )
     .all(parent)
     .map((row) => Schema.decodeUnknownSync(wakeRow)(row));
@@ -561,7 +572,7 @@ describe("parent wake (SELF-3)", () => {
         // The mark the stopped Node never wrote.
         database
           .prepare(
-            "UPDATE subscription_wakes SET outcome = 'pending', wake_turn_id = NULL",
+            "UPDATE trigger_fires SET outcome = 'pending', wake_turn_id = NULL",
           )
           .run();
 
@@ -591,7 +602,7 @@ describe("parent wake (SELF-3)", () => {
         const [first] = turnsOf(database, parent);
         database
           .prepare(
-            "UPDATE subscription_wakes SET outcome = 'pending', wake_turn_id = NULL",
+            "UPDATE trigger_fires SET outcome = 'pending', wake_turn_id = NULL",
           )
           .run();
         ask(database, addChild(database, parent, "_late"), "question");
@@ -710,10 +721,12 @@ describe("parent wake (SELF-3)", () => {
             checkTurnSend(
               database,
               {
-                commandId: "command_probe_limited",
-                expectedRevision: readSession(database, probed).revision,
-                input: { text: "wake", type: "text" },
-                sessionId: probed,
+                parameters: {
+                  commandId: "command_probe_limited",
+                  expectedRevision: readSession(database, probed).revision,
+                  input: { text: "wake", type: "text" },
+                  sessionId: probed,
+                },
               },
               AT,
             );
@@ -884,12 +897,17 @@ const makeStoppedPreSubscriptionStore = () => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, PRE_SUBSCRIPTION_VERSION, AT);
-  // Today's Session code reads `pinned_at`, the executor settings and the
-  // Project archive time; the upgrade drops them again before v128, v136
-  // and v139 add them.
+  // Today's Session code also reads later metadata; the upgrade drops it
+  // again before its migrations add it.
   database.exec(migrationOneHundredTwentyEightSql);
-  database.exec(migrationOneHundredThirtySixSql);
-  database.exec(migrationOneHundredThirtyNineSql);
+  database.exec(addSessionExecutorSettingsSql);
+  database.exec(migrationOneHundredFortySql);
+  database.exec(migrationOneHundredFortyOneSql);
+  database.exec(migrationOneHundredFortyFourSql);
+  database.exec(migrationOneHundredFortySevenSql);
+  database.exec(migrationOneHundredFortyNineSql);
+  database.exec(seedTriggersTableSql);
+  database.exec(migrationOneHundredFiftyTwoSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,
@@ -943,6 +961,14 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
 
         database.exec(dropSessionPinnedAtSql);
         database.exec(dropSessionExecutorSettingsSql);
+        database.exec(dropTurnUsageRecordSql);
+        database.exec(dropTurnResumesSql);
+        database.exec(dropSessionUsageLimitSql);
+        database.exec(`DROP TABLE session_background_marks;
+          DROP TABLE triggers;
+          DROP TABLE session_tool_selections;
+          DROP TABLE mcp_server_previews;
+          DROP TABLE mcp_servers;`);
         database.exec(dropProjectArchivedAtSql);
         applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
         yield* sender(database);

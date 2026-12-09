@@ -1,7 +1,15 @@
-import type { Approval, ApprovalRespondResult, Session } from "@maiaos/sdk";
+import type {
+  Approval,
+  ApprovalRespondResult,
+  InboxItem,
+  InboxRespondResult,
+  InboxShowResult,
+  Session,
+} from "@maiaos/sdk";
 
 import { makeSession } from "../../../testing/fixture-node.js";
 import type { Reply } from "../../../testing/scripted-transport.js";
+import type { Proposal } from "../proposal/index.js";
 
 /** The time of the first fixture request. Each later one comes a minute after the one before it. */
 export const ASKED = "2026-11-23T10:00:00.000Z";
@@ -126,4 +134,123 @@ export const askingSession = (fields: Partial<Session> = {}): Session => ({
 /** What `session.show` answers with a Session. */
 export const sessionReply = (session: Session): Reply => ({
   result: { method: "session.show", session },
+});
+
+/** A text the Session posted for its person (MUSTREAD-1), open, posted at the minute `value` like a request. */
+export const makeMustRead = (
+  value: number,
+  fields: Partial<InboxItem> = {},
+): InboxItem => ({
+  createdAt: askedAt(value),
+  itemId: `inbox_${hex(value)}`,
+  kind: "must_read",
+  principalId: "actor_local_user",
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: SESSION_ID,
+  state: "open",
+  title: `Draft ${String(value)}: release notes`,
+  updatedAt: askedAt(value),
+  ...fields,
+});
+
+/** What `inbox.list` answers with these items. */
+export const inboxReply = (items: readonly InboxItem[]): Reply => ({
+  result: { items, method: "inbox.list" },
+});
+
+/** The bot that proposes the fixture operations, and its name. */
+export const BOT = { id: "principal_bot_one", name: "deploy-bot" } as const;
+
+/** The person who decides a bot's proposal. */
+export const PERSON = "actor_local_user";
+
+/** A bot's proposal (B4) as `inbox.list` lists it, open, at the minute `value` like a request. */
+export const makeProposalItem = (
+  value: number,
+  fields: Partial<InboxItem> = {},
+): InboxItem => ({
+  botName: BOT.name,
+  createdAt: askedAt(value),
+  itemId: `inbox_${hex(value)}`,
+  kind: "confirmation",
+  principalId: PERSON,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  state: "open",
+  updatedAt: askedAt(value),
+  ...fields,
+});
+
+/** The proposal of the item numbered `value`: archive a Session, pending. */
+export const makeProposal = (
+  value: number,
+  fields: Partial<Proposal> = {},
+): Proposal => ({
+  createdAt: askedAt(value),
+  expiresAt: EXPIRES,
+  input: {
+    commandId: "command_proposed",
+    expectedRevision: "3",
+    sessionId: SESSION_ID,
+  },
+  inputDigest: hex(value).repeat(2),
+  itemId: `inbox_${hex(value)}`,
+  operation: "session.archive",
+  principalId: BOT.id,
+  principalName: BOT.name,
+  requestDigest: digestOf(value),
+  revision: "3",
+  status: "pending",
+  targets: [{ id: SESSION_ID, type: "session" }],
+  ...fields,
+});
+
+/** What `inbox.show` answers for a proposal. */
+export const proposalShowReply = (
+  proposal: Proposal,
+  item: InboxItem = makeProposalItem(1, { itemId: proposal.itemId }),
+): { readonly result: InboxShowResult } => ({
+  result: { confirmation: proposal, item, method: "inbox.show" },
+});
+
+/** A proposal once the person decided it, as the Node records it: a confirmed one ran an operation with no receipt of its own. */
+export const decidedProposal = (
+  proposal: Proposal,
+  status: "confirmed" | "denied",
+): Proposal => ({
+  ...proposal,
+  resolution: { actorId: PERSON, resolvedAt: DECIDED },
+  status,
+});
+
+/** What `inbox.respond` answers when the person decided `proposal` under `commandId`. */
+export const proposalRespondResult = (
+  proposal: Proposal,
+  commandId: string,
+): InboxRespondResult => ({
+  commandId,
+  confirmation: proposal,
+  delivery: "new",
+  item: {
+    ...makeProposalItem(1, { itemId: proposal.itemId }),
+    revision: "2",
+    state: "settled",
+    updatedAt: DECIDED,
+  },
+  method: "inbox.respond",
+  receipt: {
+    actorId: PERSON,
+    aggregateRevision: "2",
+    commandId,
+    createdAt: DECIDED,
+    eventCursor: "1",
+    method: "inbox.respond",
+    proposedBy: proposal.principalId,
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: proposal.itemId, type: "inbox_item" },
+    updatedAt: DECIDED,
+  },
 });

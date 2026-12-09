@@ -26,6 +26,7 @@ export {
   runSessionList,
   runSessionMessageSend,
   runSessionObserve,
+  runSessionOpen,
   runSessionPlacementShow,
   runSessionReconcile,
   runSessionResume,
@@ -39,7 +40,12 @@ export {
 export { runSessionGitStatus } from "./git-status.js";
 export {
   runSessionPin,
+  runSessionRead,
   runSessionRename,
   runSessionSettings,
+  runSessionSnooze,
   runSessionUnarchive,
+  runSessionUnsnooze,
+  runSessionUsageLimit,
 } from "./marks/index.js";
+export { runSessionToolsSet, runSessionToolsShow } from "./tool-set.js";

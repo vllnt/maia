@@ -4,7 +4,8 @@ The local web panel of Maia OS: a static single-page build of
 [`@maiaos/web-ui`](../../packages/web-ui/README.md) that a Node serves to a
 browser on the same origin (D-278, local web panel first). It lists the Node's
 Agents, Sessions, Routines and Interactions, the Inbox of requests that wait
-on a person, each approved, denied or answered there, and the skills a
+on a person, each approved, denied or answered there, and of texts Sessions
+posted for them to read, each marked read there, and the skills a
 Workspace pins. A Session shows its branch, its
 live transcript and its goal, and takes a message or a steer of its running
 turn; an Agent's persona is edited through a preview, and Chat opens a Session
@@ -93,10 +94,20 @@ and shows "Sign in again", even when the request fails (offline, a 5xx, no
 answer): the Node's cookie lasts until it expires, but the Node needs the
 cookie and the session value together, and the page holds none.
 
-`PENDING(#389)`: the lists read again on a timer. The Node serves the
-observation ticket (`POST /panel/api/observation-ticket`) and socket
-(`/panel/api/observations`); the screens' reads in `@maiaos/web-ui` do not
-subscribe yet.
+## Live changes
+
+The panel passes `MaiaHost` the SDK's `createBrowserNodeChangeSource` over the
+same origin and session as its transport. Each subscription takes a one-use
+ticket from `POST /panel/api/observation-ticket` and opens the socket at
+`/panel/api/observations`; the operator's bearer never reaches the page. The
+Sessions list reads `session.list` and `board.task.list` again about half a
+second after the Node commits a change of a Session or a board task, and every
+10 seconds as a net. On a test Node, a `session.rename` shows on the list
+within about a second of its receipt (`e2e/served.spec.ts` writes each
+measured latency to `.artifacts/app-2-3x/live-rename-<project>.json`).
+
+`PENDING(#389)`: the other lists, the transcript and the Inbox still read
+again on a timer.
 
 ## Test
 
@@ -133,7 +144,10 @@ expected 401 refusals, and zero axe violations. Screenshots land in
 
 The other specs serve `dist` from a static site with the #389 content policy,
 and Playwright's `page.route` relays each operation envelope the page posts to
-`/panel/api/operations` to the test Node with the test Node's own credential;
+`/panel/api/operations` to the test Node with the test Node's own credential.
+The relay carries no change feed: it answers the ticket request with a
+placeholder and holds the observation socket open without a frame, so those
+screens read on their timers;
 the page starts with a placeholder session value, so it skips the sign-in.
 **The relay is test infrastructure. It is not shipped.** The relay specs
 check each screen's record or truthful state, keyboard and history
@@ -154,8 +168,9 @@ A screen's spec builds on two conventions, so a new area edits no shared file:
   `projectId` and the test Node's temporary `root`, and lists the areas that
   seeded in `Harness.seeded`. `seed-routines.ts` and `seed-sessions.ts` are
   empty stubs for the two areas, and `seed-inbox.ts` is one too: the test Node
-  starts no worker, so it holds no approval, and `inbox.spec.ts` answers the
-  approval methods at the relay with the faked Node of `seed-inbox.ts`.
+  starts no worker, so it holds no approval or must-read text, and
+  `inbox.spec.ts` answers the approval and inbox methods at the relay with the
+  faked Node of `seed-inbox.ts`.
   `notifications.spec.ts` reuses that faked Node and replaces the page's
   `Notification` before the panel loads with one that records what the panel
   asks it to show, so the spec asserts the notification's title, tag and data

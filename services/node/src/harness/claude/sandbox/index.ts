@@ -3,4 +3,9 @@ export {
   type ExecutableVersionReader,
   makeExecutableVersionReader,
 } from "./executable-version.js";
-export { PROC_ENVIRON_ALLOW, procEnvironMitigation } from "./proc-environ.js";
+export {
+  hostWithheldReason,
+  PROC_ENVIRON_ALLOWS,
+  type ProcEnvironDecision,
+  procEnvironMitigation,
+} from "./proc-environ.js";

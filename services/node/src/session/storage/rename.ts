@@ -12,9 +12,15 @@ import {
   type SessionSettingsSetParameters,
   type SessionSettingsSetResult,
   sessionSettingsSetResultSchema,
+  type SessionToolsSetConfirmParameters,
+  type SessionToolsSetConfirmResult,
+  sessionToolsSetConfirmResultSchema,
+  type SessionToolsSetPreviewParameters,
+  type SessionToolsSetPreviewResult,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { canonicalJson, hash } from "../../canonical-json/index.js";
 import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import {
   makeNodeRuntimeError,
@@ -26,6 +32,11 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import {
+  PREVIEW_TTL_MS,
+  previewProofBinding,
+  type PreviewProofs,
+} from "../preview-proof/index.js";
 
 import {
   projectPersistedSession,
@@ -38,6 +49,11 @@ import {
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "./record/index.js";
+import {
+  applyToolChange,
+  toolChangeServers,
+  writeToolChange,
+} from "./tool-selection/index.js";
 
 type EditInput<TParameters> = {
   readonly actorId: string;
@@ -58,19 +74,28 @@ type Edit<TResult> = {
   /** The Session after the edit, before its revision and time move. */
   readonly change: (current: StoredSession) => StoredSession;
   readonly column:
-    | "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, '')"
+    | "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, ''), executor_effort_default = ?"
     | "pinned_at = NULLIF(?, '')"
-    | "title = ?";
+    | "title = ?"
+    | "tool_selection_revision = ?";
   readonly event: {
     readonly data: Readonly<Record<string, unknown>>;
     readonly type:
-      "session.pinned" | "session.renamed" | "session.settings.changed";
+      | "session.pinned"
+      | "session.renamed"
+      | "session.settings.changed"
+      | "session.tools.changed";
   };
-  readonly method: "session.pin" | "session.rename" | "session.settings.set";
+  readonly method:
+    | "session.pin"
+    | "session.rename"
+    | "session.settings.set"
+    | "session.tools.set.confirm";
   /** The edit's name in an error: "rename" or "pin". */
   readonly noun: string;
   readonly parse: (value: unknown) => TResult;
-  readonly values: (next: StoredSession) => readonly string[];
+  readonly values: (next: StoredSession) => readonly (number | string)[];
+  readonly writeRelated?: (database: DatabaseSync, next: StoredSession) => void;
 };
 
 type Target = {
@@ -160,6 +185,7 @@ const commitEdit = <TResult>(step: Step<TResult>): PersistedCommandResult => {
   const { database, edit, input, recordedAt } = step;
   const next = editedSession(step);
   updateRow(step, next);
+  edit.writeRelated?.(database, next);
   return commitCommandInCurrentTransaction(
     database,
     {
@@ -272,15 +298,34 @@ const changedExecutor = (
       `Session ${id} ${executor === undefined ? "has no vendor executor" : `runs ${executor.kind}`}, which takes no new model or effort while it runs: switch to a new Session with 'maia session switch'.`,
     );
   const levels = sessionEffortLevels(executor.kind);
-  if (effort !== undefined && !levels.includes(effort))
+  if (typeof effort === "string" && !levels.includes(effort))
     throw makeNodeRuntimeError(
       "configuration_invalid",
       `Effort '${effort}' is not supported by ${executor.kind}: use ${levels.join(", ")}.`,
     );
+  const { effort: previous, ...rest } = executor;
   return {
-    ...executor,
-    ...(effort === undefined ? {} : { effort }),
+    ...rest,
+    ...(effort === undefined && previous !== undefined
+      ? { effort: previous }
+      : {}),
+    ...(typeof effort === "string" ? { effort } : {}),
     ...(model === undefined ? {} : { model }),
+  };
+};
+
+const applySettings = (
+  current: StoredSession,
+  parameters: SessionSettingsSetParameters,
+): StoredSession => {
+  const { useDefaultEffort, ...session } = current;
+  return {
+    ...session,
+    executor: changedExecutor(current, parameters),
+    ...(parameters.effort === null ||
+    (parameters.effort === undefined && useDefaultEffort === true)
+      ? { useDefaultEffort: true }
+      : {}),
   };
 };
 
@@ -288,11 +333,9 @@ const changedExecutor = (
 const settingsEdit = (
   parameters: SessionSettingsSetParameters,
 ): Edit<SessionSettingsSetResult> => ({
-  change: (current) => ({
-    ...current,
-    executor: changedExecutor(current, parameters),
-  }),
-  column: "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, '')",
+  change: (current) => applySettings(current, parameters),
+  column:
+    "executor_model = NULLIF(?, ''), executor_effort = NULLIF(?, ''), executor_effort_default = ?",
   event: {
     data: {
       ...(parameters.effort === undefined ? {} : { effort: parameters.effort }),
@@ -303,7 +346,11 @@ const settingsEdit = (
   method: "session.settings.set",
   noun: "settings change",
   parse: (value) => sessionSettingsSetResultSchema.parse(value),
-  values: ({ executor }) => [executor?.model ?? "", executor?.effort ?? ""],
+  values: ({ executor, useDefaultEffort }) => [
+    executor?.model ?? "",
+    executor?.effort ?? "",
+    useDefaultEffort === true ? 1 : 0,
+  ],
 });
 
 /**
@@ -323,3 +370,117 @@ export const setSessionSettings = (
     input,
     recordedAt,
   });
+
+type ToolSetTarget = SessionToolsSetPreviewParameters & {
+  readonly expectedRevision: string;
+};
+
+const toolSetDigest = (
+  actorId: string,
+  { change, commandId, expectedRevision, sessionId }: ToolSetTarget,
+) =>
+  hash(
+    canonicalJson({
+      actorId,
+      change,
+      commandId,
+      expectedRevision,
+      method: "session.tools.set.confirm",
+      sessionId,
+    }),
+  );
+
+type ToolSetInput<TParameters> = {
+  readonly actorId: string;
+  readonly parameters: TParameters;
+  readonly proofs: PreviewProofs;
+};
+
+const savedToolsOf = ({ mcpServers, tools }: StoredSession) => ({
+  ...(mcpServers === undefined ? {} : { mcpServers }),
+  ...(tools === undefined ? {} : { tools }),
+});
+
+export const previewSessionTools = (
+  database: DatabaseSync,
+  {
+    actorId,
+    parameters,
+    proofs,
+  }: ToolSetInput<SessionToolsSetPreviewParameters>,
+  recordedAt: string,
+): SessionToolsSetPreviewResult => {
+  const session = readSession(database, parameters.sessionId);
+  const bound = { ...parameters, expectedRevision: session.revision };
+  const inputDigest = toolSetDigest(actorId, bound);
+  const servers = toolChangeServers(database, session, parameters.change);
+  const validUntil = new Date(
+    Date.parse(recordedAt) + PREVIEW_TTL_MS,
+  ).toISOString();
+  return {
+    ...bound,
+    current: savedToolsOf(session),
+    inputDigest,
+    method: "session.tools.set.preview",
+    proof: proofs.seal(
+      previewProofBinding(inputDigest, validUntil, canonicalJson(servers)),
+    ),
+    validUntil,
+  };
+};
+
+const confirmedToolEdit =
+  (
+    database: DatabaseSync,
+    {
+      actorId,
+      parameters,
+      proofs,
+    }: ToolSetInput<SessionToolsSetConfirmParameters>,
+    recordedAt: string,
+  ) =>
+  (current: StoredSession): StoredSession => {
+    const { change, inputDigest, proof, validUntil } = parameters;
+    const digest = toolSetDigest(actorId, parameters);
+    const servers = toolChangeServers(database, current, change);
+    if (
+      digest !== inputDigest ||
+      recordedAt >= validUntil ||
+      !proofs.matches(
+        previewProofBinding(digest, validUntil, canonicalJson(servers)),
+        proof,
+      )
+    )
+      throw conflict(
+        "The tool set confirmation no longer matches its preview. Preview the change again.",
+      );
+    const { mcpServers: _servers, tools: _tools, ...session } = current;
+    return { ...session, ...applyToolChange(savedToolsOf(current), change) };
+  };
+
+export const confirmSessionTools = (
+  database: DatabaseSync,
+  input: ToolSetInput<SessionToolsSetConfirmParameters>,
+  recordedAt: string,
+): SessionToolsSetConfirmResult => {
+  const { actorId, parameters } = input;
+  return editSession({
+    database,
+    edit: {
+      change: confirmedToolEdit(database, input, recordedAt),
+      column: "tool_selection_revision = ?",
+      event: { data: parameters.change, type: "session.tools.changed" },
+      method: "session.tools.set.confirm",
+      noun: "tool set change",
+      parse: sessionToolsSetConfirmResultSchema.parse,
+      values: ({ revision }) => [revision],
+      writeRelated: writeToolChange,
+    },
+    input: {
+      actorId,
+      parameters,
+      requestDigest: hash(canonicalJson(parameters)),
+    },
+    recordedAt,
+  });
+};

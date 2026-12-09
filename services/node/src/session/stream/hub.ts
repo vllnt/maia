@@ -110,6 +110,11 @@ export type SessionStreamHub = {
     sessionId: string,
     worktree?: string,
   ) => Effect.Effect<SessionStreamIngest, NodeRuntimeError, Scope.Scope>;
+  /**
+   * Settles the turns the stop cut that the start did not continue. Call it
+   * once the start has continued the turns it may, before any Session runs.
+   */
+  readonly settleCut: Effect.Effect<void, NodeRuntimeError>;
 };
 
 export type SessionStreamStore = Pick<
@@ -154,6 +159,10 @@ type HubContext = {
   readonly liveWake: Queue.Queue<true>;
   readonly now: () => string;
   readonly pendingLive: Set<Entry>;
+  /** Turns a stop cut whose journal turn stays open: the next start of one is its resume. */
+  readonly resumable: Set<string>;
+  /** Whether the Node is stopping: an ingest it ends leaves its turn open. */
+  readonly stopping: Effect.Effect<boolean>;
   readonly store: SessionStreamStore;
 };
 
@@ -455,11 +464,14 @@ const durableLane = (context: HubContext) =>
     ),
   );
 
-/** At shutdown, publishes what remains and commits every pending record it can. */
+/**
+ * At shutdown, closes open items, leaves the turns the stop cut open for the
+ * next start, publishes what remains and commits every pending record it can.
+ */
 const drainAll = (context: HubContext) =>
   Effect.gen(function* () {
     context.entries.forEach((entry) => {
-      entry.state.close();
+      entry.state.suspend();
       context.pendingLive.add(entry);
     });
     yield* publishPending(context);
@@ -514,6 +526,13 @@ const withEntry = <TValue>(
     });
   });
 
+/** The first start of a turn the stop cut, in this epoch, is its resume. */
+const resumedMark = (
+  context: HubContext,
+  turnId: string,
+): "node_restart" | undefined =>
+  context.resumable.delete(turnId) ? "node_restart" : undefined;
+
 const ingestFor = (context: HubContext, entry: Entry): SessionStreamIngest => {
   const after = (): void => {
     markDirty(context, entry);
@@ -538,7 +557,7 @@ const ingestFor = (context: HubContext, entry: Entry): SessionStreamIngest => {
       after();
     },
     turnStarted: (turnId) => {
-      entry.state.turnStarted(turnId);
+      entry.state.turnStarted(turnId, resumedMark(context, turnId));
       after();
     },
   };
@@ -551,11 +570,14 @@ const openIngest = (context: HubContext, sessionId: string) =>
       return entry;
     }),
     (entry) =>
-      Effect.sync(() => {
-        entry.state.close();
-        entry.ingests -= 1;
-        markDirty(context, entry);
-      }),
+      context.stopping.pipe(
+        Effect.map((stopping) => {
+          if (stopping) entry.state.suspend();
+          else entry.state.close();
+          entry.ingests -= 1;
+          markDirty(context, entry);
+        }),
+      ),
   ).pipe(Effect.map((entry) => ingestFor(context, entry)));
 
 type Captured = {
@@ -718,39 +740,67 @@ const openWithPages =
       ),
     );
 
+/** Settles the cut turns the start left in flight or failed; keeps those that continue. */
+const settleCut = (context: HubContext) =>
+  context.store
+    .settleDanglingSessionStreams({
+      epoch: context.epoch,
+      recordedAt: context.now(),
+    })
+    .pipe(
+      Effect.map(({ kept }) => {
+        [...context.resumable]
+          .filter((turnId) => !kept.includes(turnId))
+          .forEach((turnId) => context.resumable.delete(turnId));
+      }),
+    );
+
 type HubInput = {
   readonly epoch: string;
   /** How the Node reads a file a Session wrote; without it no ingest follows pages. */
   readonly readFile?: SessionFileReader;
+  /** Whether the Node is stopping; without it, every ingest that ends closes its turn. */
+  readonly stopping?: Effect.Effect<boolean>;
   readonly store: SessionStreamStore;
 };
+
+/** Settles what an earlier epoch left open, and keeps the turns that may continue. */
+const makeContext = Effect.fn("SessionStream.makeContext")(function* (
+  input: HubInput,
+): Effect.fn.Return<HubContext, NodeRuntimeError> {
+  const now = yield* recordedNow;
+  const settled = yield* input.store.settleDanglingSessionStreams({
+    epoch: input.epoch,
+    recordedAt: now(),
+  });
+  return {
+    durableWake: yield* Queue.dropping<true>(1),
+    entries: new Map(),
+    epoch: input.epoch,
+    failures: { count: 0 },
+    lastAssigned: new Map(),
+    liveWake: yield* Queue.dropping<true>(1),
+    now,
+    pendingLive: new Set(),
+    resumable: new Set(settled.kept),
+    stopping: input.stopping ?? Effect.succeed(false),
+    store: input.store,
+  };
+});
 
 /**
  * The Node's Session item streams: one writer per Session assigns the owner
  * sequence; a live lane publishes coalesced records to bounded attachment
  * queues, and a durable lane commits finished records in batched transactions.
- * Before any Session streams, it settles what a crashed epoch left open.
+ * Before any Session streams, it settles what an earlier epoch left open but
+ * the turns a stop cut that may continue; `settleCut` settles those the start
+ * does not continue.
  */
 export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
   function* (
     input: HubInput,
   ): Effect.fn.Return<SessionStreamHub, NodeRuntimeError, Scope.Scope> {
-    const now = yield* recordedNow;
-    yield* input.store.settleDanglingSessionStreams({
-      epoch: input.epoch,
-      recordedAt: now(),
-    });
-    const context: HubContext = {
-      durableWake: yield* Queue.dropping<true>(1),
-      entries: new Map(),
-      epoch: input.epoch,
-      failures: { count: 0 },
-      lastAssigned: new Map(),
-      liveWake: yield* Queue.dropping<true>(1),
-      now,
-      pendingLive: new Set(),
-      store: input.store,
-    };
+    const context = yield* makeContext(input);
     yield* Effect.addFinalizer(() => drainAll(context));
     yield* Effect.forkScoped(liveLane(context));
     yield* Effect.forkScoped(durableLane(context));
@@ -758,6 +808,7 @@ export const makeSessionStreamHub = Effect.fn("SessionStream.makeHub")(
       attach: (sessionId) => attach(context, sessionId),
       epoch: input.epoch,
       openIngest: openWithPages(context, input.readFile),
+      settleCut: settleCut(context),
     };
   },
 );

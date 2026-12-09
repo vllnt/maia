@@ -41,7 +41,19 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../storage/migrations/v120-v129/index.js";
 import { migrationOneHundredThirtySixSql } from "../storage/migrations/v130-v139/index.js";
+import {
+  migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySevenSql,
+  migrationOneHundredFortySixSql,
+  migrationOneHundredFortySql,
+  migrationOneHundredFortyThreeSql,
+} from "../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyTwoSql } from "../storage/migrations/v150-v159/index.js";
 import { applyMigrations, configureDatabase } from "../storage/schema/index.js";
+
+import { seedTriggersTableSql } from "./database.js";
 
 /** Removes migration 56's failure columns, for fixtures that restore an older shape. */
 export const dropRuntimeFailureColumnsSql = [
@@ -109,11 +121,40 @@ export const dropSessionWakeOptInSql =
 export const dropSessionPinnedAtSql =
   "ALTER TABLE sessions DROP COLUMN pinned_at;";
 
-/** Removes migration 136's executor settings, for fixtures that restore an older shape. */
-export const dropSessionExecutorSettingsSql =
-  "ALTER TABLE sessions DROP COLUMN executor_model; ALTER TABLE sessions DROP COLUMN executor_effort;";
+/** Gives current Session code its settings columns when seeding a legacy store. */
+export const addSessionExecutorSettingsSql =
+  migrationOneHundredThirtySixSql + migrationOneHundredFortyThreeSql;
 
-/** Removes migration 139's Project archive time, for fixtures that restore an older shape. */
+/** Restores the Session settings shape before migrations 136 and 143. */
+export const dropSessionExecutorSettingsSql = `
+ALTER TABLE sessions DROP COLUMN executor_effort_default;
+ALTER TABLE sessions DROP COLUMN executor_model;
+ALTER TABLE sessions DROP COLUMN executor_effort;
+`;
+
+/** Removes migration 141's usage-limit state and turn retry lineage. */
+export const dropSessionUsageLimitSql = `DROP TABLE session_usage_limits;
+ALTER TABLE session_turns DROP COLUMN usage_limit_retry_snoozed;
+ALTER TABLE session_turns DROP COLUMN usage_limit_retry_count;`;
+
+/** Removes migration 144's turn usage record, for fixtures that restore an older shape. */
+export const dropTurnUsageRecordSql = `DROP INDEX session_turns_state_updated;
+ALTER TABLE session_turns DROP COLUMN reported_session_cost_usd;
+ALTER TABLE session_turns DROP COLUMN reported_cost_usd;
+ALTER TABLE session_turns DROP COLUMN model;
+ALTER TABLE session_turns DROP COLUMN connection_id;
+ALTER TABLE session_turns DROP COLUMN harness;`;
+
+/** Drops what migration 147 adds, for a test that wrote rows with today's turn code before it. */
+export const dropTurnResumesSql = `DROP TABLE session_turn_resumes;
+ALTER TABLE session_turns DROP COLUMN resume_text;`;
+
+/** Removes migration 146's editable tool selection columns. */
+const dropToolSelectionRevisionSql = `
+ALTER TABLE sessions DROP COLUMN in_flight_tool_selection_json;
+ALTER TABLE sessions DROP COLUMN tool_selection_revision;`;
+
+/** Removes migration 152's Project archive time, for fixtures that restore an older shape. */
 export const dropProjectArchivedAtSql =
   "ALTER TABLE projects DROP COLUMN archived_at;";
 
@@ -216,7 +257,15 @@ const writerRelationsSql =
   migrationOneHundredTwentyFourSql +
   migrationOneHundredTwentySevenSql +
   migrationOneHundredTwentyEightSql +
-  migrationOneHundredThirtySixSql;
+  addSessionExecutorSettingsSql +
+  migrationOneHundredFortySql +
+  migrationOneHundredFortyOneSql +
+  migrationOneHundredFortyFourSql +
+  migrationOneHundredFortySixSql +
+  migrationOneHundredFortySevenSql +
+  migrationOneHundredFortyNineSql +
+  seedTriggersTableSql +
+  migrationOneHundredFiftyTwoSql;
 
 export const prepareLegacySessionFixture = (path: string) =>
   upgradeLegacyJournal(path).pipe(
@@ -227,11 +276,16 @@ const dropProjectPagesSql = `DROP TABLE project_page_revisions;
     DROP TABLE project_pages;
     DELETE FROM aggregate_revisions WHERE aggregate_type = 'project_page';`;
 
-// Restore the historical shape so the real startup migrations remain under test.
-const restoreSessionTables = (path: string) =>
-  executeFixtureSql(
-    path,
-    `
+const restoreSessionTablesSql = `
+    ${dropTurnResumesSql}
+    DROP TABLE session_background_marks;
+    ${dropToolSelectionRevisionSql}
+    ${dropTurnUsageRecordSql}
+    ${dropSessionUsageLimitSql}
+    DROP TABLE triggers;
+    DROP TABLE session_tool_selections;
+    DROP TABLE mcp_server_previews;
+    DROP TABLE mcp_servers;
     DROP TABLE session_synced_skills; ${dropProjectPagesSql} DROP TABLE session_agent_definitions;
     DROP TABLE session_executor_bindings;
     DROP TRIGGER projects_container_insert;
@@ -256,8 +310,11 @@ const restoreSessionTables = (path: string) =>
     ${dropSessionTitleColumnSql}
     ${dropSessionStartDirectoryColumnSql}
     ${dropEventRowStateSql} ${dropHostAuthoritySql} ${dropSessionLabelsSql} ${dropSessionArchivedAtSql} ${dropSessionStatusSql} ${dropSessionWakeOptInSql} ${dropSessionPinnedAtSql} ${dropSessionExecutorSettingsSql}
-  `,
-  );
+    ${dropProjectArchivedAtSql}
+  `;
 
+// Restore the historical shape so the real startup migrations remain under test.
 export const restoreLegacySessionFixture = (path: string) =>
-  downgradeLegacyJournal(path).pipe(Effect.andThen(restoreSessionTables(path)));
+  downgradeLegacyJournal(path).pipe(
+    Effect.andThen(executeFixtureSql(path, restoreSessionTablesSql)),
+  );

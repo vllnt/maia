@@ -75,21 +75,36 @@ The person who added the bot reads and answers the proposal from their inbox, as
 ```sh
 maia inbox show inbox_c3b5c9d9288c5140d9e7890c26666f46
 maia inbox approve inbox_c3b5c9d9288c5140d9e7890c26666f46
-maia inbox deny inbox_c3b5c9d9288c5140d9e7890c26666f46
+maia inbox deny inbox_c3b5c9d9288c5140d9e7890c26666f46 --reason "Not now: the docs stay."
 ```
 
-`approve` shows the operation, the bot and the exact input, asks at the terminal, then runs the operation as the person. Two receipts record it: the operation's receipt and the `inbox.respond` receipt. Both name the person as `actorId` and the bot as `proposedBy`, also when the operation answers without a receipt, such as `node.update.pause`: the Node takes the receipt it stored under the proposal's command ID. `deny` runs nothing and writes only the `inbox.respond` receipt. The person decides a proposal once, and the Node refuses a second decision with `approval_closed`.
+The Maia app's Inbox and the Node's local panel at `/panel/` show the same proposal as a card that names the bot, the operation and the exact input, with Approve, and Decline with an optional reason. `maia inbox` lists it as `confirmation from <bot name>`, and `show` and `approve` name the bot as `<bot name> (<principal ID>)`.
+
+`approve` shows the operation, the bot and the exact input, asks at the terminal, then runs the operation as the person. Two receipts record it: the operation's receipt and the `inbox.respond` receipt. Both name the person as `actorId` and the bot as `proposedBy`, also when the operation answers without a receipt, such as `node.update.pause`: the Node takes the receipt it stored under the proposal's command ID. `deny` runs nothing and writes only the `inbox.respond` receipt; its result holds the item, `status: "denied"` and the person's `reason` when they gave one, and `maia inbox show` prints that reason under the decision. The person decides a proposal once, and the Node refuses a second decision with `approval_closed`.
 
 A bot reads a receipt with `receipt_get` only when it is the receipt's `actorId` or its `proposedBy`, such as the two receipts of its own confirmed proposal. Any other receipt, a person's or another bot's, answers `resource_not_found` exactly as an unknown command ID does, so a bot cannot learn that the receipt exists ([D-335](https://maia-os.vllnt.com/en/docs/decisions#d-335)). People and the operator read every receipt, and `receipt.get` names the bot as `proposedBy` when it proposed the command.
 
-No bot decides a proposal. No MCP tool answers an inbox item, a bot token opens no inbox operation, and the Node refuses a decision whose actor is a bot. A proposal from a bot that was revoked since can only be denied.
+No bot decides a proposal. `approval_respond`, like every change tool, only proposes: a bot that calls it on an inbox item gets `confirmation_required`, and a person decides that proposal too. A bot token opens no inbox operation, and the Node refuses a decision whose actor is a bot. A proposal from a bot that was revoked since can only be denied.
 
 ## Connect a client
+
+A complete request, listing the bot's tools:
+
+```sh
+curl -sS http://127.0.0.1:<port>/mcp \
+  -H "Authorization: Bearer $MAIA_BOT_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" \
+  -H "mcp-protocol-version: 2026-07-28" \
+  -H "mcp-method: tools/list" \
+  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+```
 
 The endpoint is `/mcp` on the Node's loopback address, on the same port as the Node API. It speaks the stateless `2026-07-28` MCP revision.
 
 - Send `Authorization: Bearer <token>` with every request. The token is the bot's alone: a request that also carries a Session credential, a coordinator mark or an Invocation attachment is refused, and the Node's own operator token does not work here.
 - Each request is one JSON-RPC message in a POST body, with `Content-Type: application/json`, `Accept: application/json, text/event-stream` and the `mcp-protocol-version: 2026-07-28` and `mcp-method` headers. A `tools/call` also carries `mcp-name`.
+- Each message's `params._meta` carries two keys: `io.modelcontextprotocol/protocolVersion`, equal to the `mcp-protocol-version` header, and `io.modelcontextprotocol/clientCapabilities`, an object (`{}` is enough). The Node answers HTTP 400 without them: JSON-RPC error `-32602` when a key is missing, `-32020` when the version differs from the header. `io.modelcontextprotocol/clientInfo` and `io.modelcontextprotocol/logLevel` are optional.
 - The Node answers each message once. It refuses a batch and `subscriptions/listen`, so a bot holds no stream open, and a GET answers 405.
 
 The private-network listener serves no MCP endpoint ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230): it serves the operator's bearer alone). A bot on another machine reaches the loopback port through a port forward that you run yourself.
@@ -106,11 +121,17 @@ An always-on chat bot holds one `operator` token and drives Maia through `/mcp` 
 | 4. Read                   | `turn_wait`, then `turn_show` for the answer                       | The bot                                  |
 | 5. Ask for a confirmation | Any change, such as `session_stop`                                 | The bot proposes and waits               |
 
-Each proposal answers with `confirmation_required` and a preview, never a receipt. To learn what a confirmed change ran, the bot calls `receipt_get` with the `commandId` from `preview.input`: before the person confirms it fails with `resource_not_found`, and afterwards its `target` names the new Session or turn. A bot that polls `receipt_get` can tell its chat that it is waiting for a person, then go on when the change runs.
+Each proposal answers with `confirmation_required` and a preview, never a receipt. To learn how the person decided, the bot polls `receipt_get` with the `commandId` from `preview.input`:
+
+- **Waiting:** `resource_not_found`. It stays so after `preview.expiresAt` if no one decided.
+- **Approved:** the operation's receipt. Its `method` is the proposed operation and its `target` names the new Session or turn.
+- **Denied:** the person's `inbox.respond` receipt. Its `method` is `inbox.respond`, its `actorId` names the person, and `result` holds `status: "denied"` and the person's `reason` when they gave one. Its `commandId` is the person's, not the proposal's.
+
+A bot that polls `receipt_get` can tell its chat that it is waiting for a person, then go on, or relay the reason, once the person decides. A proposal denied by a Node older than storage version 151 keeps answering `resource_not_found`.
 
 The person confirms each change from their inbox (`maia inbox approve`, or `respondToInboxItem` in the SDK). In this recipe a person is in the loop for every start and every send: the bot role never runs a change itself.
 
-A test runs these five steps against a test Node on every change to the Node: `services/node/src/testing/bot-recipe.integration.test.ts`.
+A test runs these five steps, then a denial with a reason that the bot reads back, against a test Node on every change to the Node: `services/node/src/testing/bot-recipe.integration.test.ts`.
 
 ## Revoke a bot
 

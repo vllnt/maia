@@ -9,6 +9,7 @@ import {
   META_TEXT,
   PAD_X,
 } from "../dock";
+import { useOpenInEditor } from "../editor";
 
 import { useSessionReview } from "./book";
 
@@ -51,6 +52,7 @@ export const LiveChangesPane = ({
   readonly sessionId?: string;
 }) => {
   const { book, review } = useSessionReview(sessionId);
+  const editor = useOpenInEditor(sessionId);
   if (sessionId === undefined)
     return <Note>Open a Session to see what it changed.</Note>;
   const read = review?.changes;
@@ -66,16 +68,26 @@ export const LiveChangesPane = ({
   if (read.status === "failed") return <Note>{read.text}</Note>;
   const { base, branch, files, unlisted } = read.value;
   return (
-    <ChangesPane
-      {...(base === undefined ? {} : { base })}
-      branch={branch}
-      dock={dock}
-      files={files}
-      onSend={(text, onFailure) => {
-        book.send(sessionId, text, onFailure);
-      }}
-      {...(reveal === undefined ? {} : { reveal })}
-      {...(unlisted === undefined ? {} : { unlisted })}
-    />
+    <>
+      {editor?.failure === undefined ? null : <Note>{editor.failure}</Note>}
+      <ChangesPane
+        {...(base === undefined ? {} : { base })}
+        branch={branch}
+        dock={dock}
+        files={files}
+        {...(editor === undefined
+          ? {}
+          : {
+              onOpen: (path: string, line?: number) => {
+                editor.open({ path, ...(line === undefined ? {} : { line }) });
+              },
+            })}
+        onSend={(text, onFailure) => {
+          book.send(sessionId, text, onFailure);
+        }}
+        {...(reveal === undefined ? {} : { reveal })}
+        {...(unlisted === undefined ? {} : { unlisted })}
+      />
+    </>
   );
 };

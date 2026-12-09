@@ -1,6 +1,11 @@
 export { type SessionStart, startsOf } from "./fan-out";
-export { FIELD_CHORDS, fieldStepOf } from "./field-keys";
-export { SessionPicker, type SessionPickerProps } from "./picker";
+export {
+  FIELD_CHORDS,
+  fieldStepOf,
+  type PickerColumn,
+  pickerColumnOf,
+} from "./field-keys";
+export { SessionPicker, type SessionPickerProps, StartProblem } from "./picker";
 export {
   decodeChoice,
   encodeChoice,
@@ -11,7 +16,9 @@ export {
   type Changeable,
   choiceOf,
   choose,
+  DEFAULT_MODEL,
   metaOf,
+  MODEL_DEFAULT_EFFORT,
   MODEL_SHAPE,
   phaseOf,
   type PickerChange,
@@ -27,5 +34,6 @@ export {
   sessionCreateFieldsOf,
   startProblemOf,
   summaryOf,
+  TOOL_GROUPS,
 } from "./rules";
 export { type PickerCheckout, worktreeProblem } from "./worktree";

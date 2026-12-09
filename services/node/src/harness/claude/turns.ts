@@ -1,3 +1,5 @@
+import type { UUID } from "node:crypto";
+
 import type {
   CanUseTool,
   HookCallback,
@@ -9,10 +11,12 @@ import { Deferred, Effect, Predicate, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
+  makeProviderUsageLimitError,
   makeSaturatedError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import {
+  type BackgroundJobSink,
   ConversationActivityTracker,
   type ConversationAttachment,
   type ConversationSettlement,
@@ -26,6 +30,10 @@ import {
 } from "../conversation/index.js";
 
 import {
+  claudeBackgroundEnd,
+  claudeBackgroundStarts,
+} from "./background/index.js";
+import {
   type ClaudeItemStream,
   type ClaudeModelCall,
   claudeModelCall,
@@ -36,7 +44,9 @@ import {
   claudeSignal,
   isPromptReplay,
   rejectedUntil,
+  startedTool,
   turnOutcome,
+  usageLimitSignal,
 } from "./messages.js";
 import {
   editPathChain,
@@ -169,6 +179,7 @@ export type ClaudeGuardInput = {
    * its questions; without this, the guard denies both.
    */
   readonly approvals?: ClaudeApprovals;
+  readonly mcpServerTools?: readonly string[];
   readonly mcpTools?: readonly string[];
   readonly readDenials?: readonly string[];
   readonly realpath: Realpath;
@@ -214,10 +225,13 @@ type ActiveTurn = {
   /** The turn's latest main-thread model call, the context in use. */
   lastCall?: ClaudeModelCall;
   limited: boolean;
+  replayable: boolean;
   /** Absent on a loop Claude started itself until a Maia turn adopts it. */
   requestId?: string;
+  resetAt?: string;
   /** Set on a loop Claude started itself, which a wake turn adopts by it. */
   readonly selfStarted?: string;
+  terminalLimit?: boolean;
   /** The Maia turn, which an approval request names; a loop Claude started gets it from the turn that adopts it. */
   turnId?: string;
 };
@@ -226,6 +240,29 @@ type ActiveTurn = {
 const MAX_UNADOPTED_LOOPS = 8;
 /** The most task notifications one wake names. */
 const MAX_WAKE_TASKS = 4;
+/** The most ended background jobs one wake reports, which bounds what the Node holds for it. */
+const MAX_WAKE_JOBS = 32;
+
+/**
+ * What a turn's first message carries: its files, and the UUID its Maia
+ * turn ID derives, except for a turn that continues after a Node stop,
+ * whose first message Claude's transcript already holds under that UUID.
+ */
+const firstMessage = (input: {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly resumed?: "node_restart";
+  readonly turnId: string;
+}): {
+  readonly attachments?: readonly ConversationAttachment[];
+  readonly uuid?: UUID;
+} => ({
+  ...(input.attachments === undefined
+    ? {}
+    : { attachments: input.attachments }),
+  ...(input.resumed === undefined
+    ? { uuid: claudeTurnMessageId(input.turnId) }
+    : {}),
+});
 
 /** The task a non-ambient task notification names, with how it ended. */
 const endedTask = (message: SDKMessage): string | undefined =>
@@ -318,7 +355,15 @@ const allowedWith = (updatedInput?: Readonly<Record<string, unknown>>) => ({
   },
 });
 
-const turnFailure = (reason: "error" | "interrupted" | "limited") => {
+const turnFailure = (
+  reason: "error" | "interrupted" | "limited",
+  active: ActiveTurn,
+) => {
+  if (reason === "limited" && active.limited)
+    return makeProviderUsageLimitError("claude", {
+      replayable: active.replayable,
+      ...(active.resetAt === undefined ? {} : { resetAt: active.resetAt }),
+    });
   if (reason === "limited")
     return makeSaturatedError(
       "account",
@@ -376,11 +421,18 @@ export class ClaudeTurns {
   readonly #unadopted = new Map<string, ActiveTurn>();
   /** Task notifications Claude reported while no loop ran, which the next loop answers. */
   #endedTasks: string[] = [];
+  /** The background jobs those notifications ended, which the wake of that loop reports. */
+  #endedJobs: string[] = [];
 
   constructor(
     private readonly items?: ClaudeItemStream,
     private readonly signals?: TurnSignalSink,
-    private readonly wakes?: ConversationWakeSink,
+    private readonly sinks: {
+      /** Where the conversation's background jobs go. */
+      readonly background?: BackgroundJobSink;
+      /** Where a loop Claude started itself asks for a wake turn. */
+      readonly wakes?: ConversationWakeSink;
+    } = {},
   ) {}
 
   /** Ends the conversation and fails a turn that was still waiting. */
@@ -389,7 +441,14 @@ export class ClaudeTurns {
     const active = this.#active;
     this.#active = undefined;
     if (active !== undefined)
-      Deferred.doneUnsafe(active.deferred, Effect.fail(error));
+      Deferred.doneUnsafe(
+        active.deferred,
+        Effect.fail(
+          active.terminalLimit && !active.interrupted
+            ? turnFailure("limited", active)
+            : error,
+        ),
+      );
     Deferred.doneUnsafe(this.failure, Effect.fail(error));
   }
 
@@ -576,24 +635,21 @@ export class ClaudeTurns {
   steer(requestId: string, text: string): boolean {
     const active = this.#active;
     if (active?.requestId !== requestId || active.interrupted) return false;
+    active.replayable = false;
     active.awaitedEchoes = this.push(text);
     return true;
   }
 
-  /** Sends one user message, named by its turn when it starts one, and returns the conversation's count of sent messages. */
+  /** Sends one user message, with its UUID when it starts a turn, and returns the conversation's count of sent messages. */
   private push(
     text: string,
-    turn?: {
+    message?: {
       readonly attachments?: readonly ConversationAttachment[];
-      readonly turnId: string;
+      readonly uuid?: UUID;
     },
   ): number {
     this.#sent += 1;
-    this.prompts.push(
-      text,
-      turn?.attachments,
-      turn === undefined ? undefined : claudeTurnMessageId(turn.turnId),
-    );
+    this.prompts.push(text, message?.attachments, message?.uuid);
     this.items?.prompted(text);
     return this.#sent;
   }
@@ -615,15 +671,55 @@ export class ClaudeTurns {
     this.noteModelCall(message);
     this.reportSignal(message);
     if (isPromptReplay(message)) this.#echoed += 1;
+    this.noteBackground(message);
     if (this.#active === undefined) this.noteSelfStart(message);
-    if (message.type === "rate_limit_event") {
-      const limitedUntil = rejectedUntil(message);
-      if (limitedUntil === undefined) return;
-      this.limitedUntil = limitedUntil;
-      if (this.#active !== undefined) this.#active.limited = true;
-      return;
-    }
+    const active = this.#active;
+    const resetAt =
+      message.type === "rate_limit_event" ? rejectedUntil(message) : undefined;
+    if (active !== undefined && !this.echoOwed(active))
+      this.observeUsageLimit(active, message, resetAt);
     if (message.type === "result") this.settle(message);
+  }
+
+  private observeUsageLimit(
+    active: ActiveTurn,
+    message: SDKMessage,
+    resetAt?: string,
+  ): void {
+    if (startedTool(message)) active.replayable = false;
+    const signal = usageLimitSignal(message);
+    if (signal === undefined) return;
+    active.limited = signal !== "cleared";
+    if (signal === "cleared") {
+      active.terminalLimit = false;
+      delete active.resetAt;
+      this.limitedUntil = undefined;
+    } else if (signal === "terminal") {
+      active.terminalLimit = true;
+      if (resetAt !== undefined) {
+        active.resetAt = resetAt;
+        this.limitedUntil = resetAt;
+      }
+    }
+  }
+
+  /**
+   * Reports the background jobs a frame starts or ends. A running turn reads
+   * an ended job's notice itself, so nothing waits on that job any more; with
+   * no turn running, the loop Claude starts to answer the notice reports it
+   * as its wake.
+   */
+  private noteBackground(message: SDKMessage): void {
+    claudeBackgroundStarts(message).forEach((job) => {
+      this.sinks.background?.started(job);
+    });
+    const ended = claudeBackgroundEnd(message);
+    if (ended === undefined) return;
+    this.sinks.background?.ended(ended.nativeId, ended.end);
+    if (this.#active !== undefined)
+      this.sinks.background?.released([ended.nativeId]);
+    else if (this.#endedJobs.length < MAX_WAKE_JOBS)
+      this.#endedJobs.push(ended.nativeId);
   }
 
   /**
@@ -646,6 +742,7 @@ export class ClaudeTurns {
       deferred: Deferred.makeUnsafe(),
       interrupted: false,
       limited: false,
+      replayable: false,
       selfStarted: key,
     };
     this.#active = loop;
@@ -654,8 +751,15 @@ export class ClaudeTurns {
     if (this.#unadopted.size > MAX_UNADOPTED_LOOPS && oldest !== undefined)
       this.#unadopted.delete(oldest);
     const text = claudeBackgroundWakeText(this.#endedTasks);
+    const jobIds = this.#endedJobs;
     this.#endedTasks = [];
-    this.wakes?.({ adopted: true, key, text });
+    this.#endedJobs = [];
+    this.sinks.wakes?.({
+      adopted: true,
+      ...(jobIds.length === 0 ? {} : { jobIds }),
+      key,
+      text,
+    });
   }
 
   /** The loop Claude started itself and no turn adopted yet, while it runs. */
@@ -686,36 +790,46 @@ export class ClaudeTurns {
    * that names a loop Claude started itself takes that loop, running or
    * ended, and sends nothing. A prompt that starts before such a loop takes
    * Claude's notice of the ended tasks itself, so no loop answers them later.
+   * A turn that continues after a Node stop sends its note without the
+   * turn's UUID, as a steer does: Claude's transcript already holds the
+   * turn's first message under that UUID.
    */
   start(input: {
     readonly adopt?: string;
     readonly attachments?: readonly ConversationAttachment[];
     readonly requestId: string;
+    readonly resumed?: "node_restart";
     readonly text: string;
     readonly turnId: string;
   }): Deferred.Deferred<ConversationSettlement, NodeRuntimeError> | undefined {
     const adopted = this.adopt(input);
     if (adopted !== undefined) return adopted;
     if (this.#active !== undefined) return;
-    this.#endedTasks = [];
+    this.limitedUntil = undefined;
+    this.forgetEnded();
     const deferred = Deferred.makeUnsafe<
       ConversationSettlement,
       NodeRuntimeError
     >();
-    const { attachments, requestId, text, turnId } = input;
+    const { requestId, text, turnId } = input;
     this.#active = {
       awaitedEchoes: this.#sent + 1,
       deferred,
       interrupted: false,
       limited: false,
+      replayable: !text.startsWith("/"),
       requestId,
       turnId,
     };
-    this.push(text, {
-      ...(attachments === undefined ? {} : { attachments }),
-      turnId,
-    });
+    this.push(text, firstMessage(input));
     return deferred;
+  }
+
+  /** A prompt that starts takes Claude's notice of every task that ended, and releases their jobs. */
+  private forgetEnded(): void {
+    this.#endedTasks = [];
+    this.sinks.background?.released(this.#endedJobs);
+    this.#endedJobs = [];
   }
 
   /** Gives a wake turn the loop Claude started itself that it names, running or ended. */
@@ -752,10 +866,14 @@ export class ClaudeTurns {
       active.deferred,
       outcome.kind === "completed"
         ? Effect.succeed({
+            ...(active.lastCall === undefined
+              ? {}
+              : { model: active.lastCall.model }),
+            reportedSessionCostUsd: outcome.costUsd,
             responseText: outcome.text,
             ...(tokenUsage === undefined ? {} : { tokenUsage }),
           })
-        : Effect.fail(turnFailure(outcome.reason)),
+        : Effect.fail(turnFailure(outcome.reason, active)),
     );
   }
 }

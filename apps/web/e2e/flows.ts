@@ -237,11 +237,12 @@ export const FLOWS: readonly Flow[] = [
       "connection.detect",
       "connection.list",
       "connection.models.list",
+      "mcp.servers.list",
       "node.remote.list",
     ],
     routeKinds: ["new-session", "new-loose"],
     title:
-      "New Session's picker: executor, model, effort, permission, run in, worktree",
+      "New Session's picker: executor, model, effort, permission, run in, worktree, tools and MCP servers",
     userFlow: "F3",
   }),
   shell({
@@ -256,6 +257,7 @@ export const FLOWS: readonly Flow[] = [
     id: "session-transcript",
     operations: [
       "session.history.read",
+      "session.history.search",
       "session.show",
       "turn.queue.list",
       "turn.show",
@@ -301,6 +303,20 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-resume-on-send",
+    operations: ["turn.send"],
+    routeKinds: ["session"],
+    title: "A message to a stopped Session resumes it and runs, with no error",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-usage-limit",
+    operations: ["session.usage-limit.set"],
+    routeKinds: ["session"],
+    title: "A Session snoozes its usage-limit notice and resumes at reset",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-question",
     operations: ["approval.show"],
     routeKinds: ["session", "project"],
@@ -310,7 +326,7 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "session-answer",
-    operations: ["approval.respond", "approval.show"],
+    operations: ["approval.list", "approval.respond", "approval.show"],
     routeKinds: ["session"],
     title: "A person answers a Session's question",
     userFlow: "F4",
@@ -421,6 +437,45 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "session-tab",
+    operations: [
+      "pr.status",
+      "session.create",
+      "session.diff",
+      "session.git.status",
+      "session.list",
+      "session.placement.show",
+      "session.show",
+    ],
+    routeKinds: ["session"],
+    title:
+      "The Session tab shows a Session's Node, branch, changes, pull requests and sub-sessions, and Mod+Shift+S or the launcher toggles it",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "background-jobs",
+    operations: [
+      "session.background.cancel.confirm",
+      "session.background.cancel.preview",
+      "session.background.list",
+      "session.create",
+      "session.list",
+      "session.show",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "A working Session's row counts its running background jobs, and the Session tab lists them and stops one after a confirmation",
+    userFlow: "F4",
+  }),
+  shell({
+    id: "session-card",
+    operations: ["pr.status", "session.create", "session.list"],
+    routeKinds: ["project"],
+    title:
+      "A Session's card shows its status, Project, harness, activity and pull requests on hover, focus or a long press",
+    userFlow: "F5",
+  }),
+  shell({
     id: "review-pull-request",
     operations: [
       "connection.github.show",
@@ -449,6 +504,18 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["workspace", "project", "settings"],
     title:
       "The repositories the Node found: search, tick, one press adds each as a Project",
+    userFlow: "F5",
+  }),
+  shell({
+    id: "github-projects",
+    operations: [
+      "project.discover",
+      "project.register",
+      "source-control.repositories.list",
+    ],
+    routeKinds: ["workspace", "project", "settings"],
+    title:
+      "New Project from GitHub: search the repositories gh reaches, one press adds the checkout on this machine",
     userFlow: "F5",
   }),
   shell({
@@ -498,6 +565,18 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F5",
   }),
   shell({
+    id: "project-links",
+    operations: [
+      "project.links.change.confirm",
+      "project.links.change.preview",
+      "project.links.list",
+    ],
+    routeKinds: ["project"],
+    title:
+      "Link a repository or a folder on a machine to a Project, and unlink it",
+    userFlow: "F5",
+  }),
+  shell({
     id: "project-github",
     operations: [
       "workspace.code-host.access.show",
@@ -511,10 +590,14 @@ export const FLOWS: readonly Flow[] = [
   }),
   shell({
     id: "project-page",
-    operations: ["project.page.history", "project.page.show"],
+    operations: [
+      "project.page.history",
+      "project.page.list",
+      "project.page.show",
+    ],
     routeKinds: ["project"],
     title:
-      "A Project's Page tab: its Home, who changed it last and its history, updated without a reload",
+      "A Project's Page tab: its pages, the Home first, who changed one last and its history, updated without a reload",
     userFlow: "F5",
   }),
   shell({
@@ -535,6 +618,7 @@ export const FLOWS: readonly Flow[] = [
     operations: [
       "approval.show",
       "inbox.list",
+      "inbox.respond",
       "inbox.settle",
       "inbox.show",
       "inbox.snooze",
@@ -567,6 +651,20 @@ export const FLOWS: readonly Flow[] = [
     routeKinds: ["project", "session"],
     title:
       "Rename, pin, archive and restore a Session from its row, and rename it from its header",
+    userFlow: "F6",
+  }),
+  shell({
+    id: "session-triage",
+    operations: [
+      "session.list",
+      "session.read.mark",
+      "session.show",
+      "session.snooze.clear",
+      "session.snooze.set",
+    ],
+    routeKinds: ["project", "session"],
+    title:
+      "A Session reads bold until a person opens it, and Snooze hides it until its time; every client follows the Node",
     userFlow: "F6",
   }),
   // F7 Goals
@@ -664,6 +762,14 @@ export const FLOWS: readonly Flow[] = [
     title:
       "Every Settings section renders from the Node's reads, and the sidebar lists them",
     userFlow: "F11",
+  }),
+  shell({
+    id: "open-in-editor",
+    operations: ["editor.list", "editor.open"],
+    routeKinds: ["session"],
+    title:
+      "Open a Session's worktree, or one changed file, in an editor on the Node's machine",
+    userFlow: "F4",
   }),
   shell({
     id: "source-control",

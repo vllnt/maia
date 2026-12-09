@@ -17,7 +17,6 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
-import { hasControlCharacter } from "../envelope/index.js";
 import {
   sessionActivityEffectSchema,
   sessionStatusEffectSchema,
@@ -29,14 +28,25 @@ import {
   SESSION_LIST_GOAL_PREVIEW_LENGTH,
 } from "../goal/effect-schema.js";
 import { holdIdentifierEffectSchema } from "../hold/effect-schema.js";
+import { mcpServerNamesEffectSchema } from "../mcp-servers/effect-schema.js";
 import { remoteNodeNameEffectSchema } from "../remote-node/effect-schema.js";
 import { sessionRoleEffectSchema } from "../session-guard/effect-schema.js";
+import { sessionToolSelectionEffectSchema } from "../session-tool/effect-schema.js";
 import { sessionSyncedSkillsEffectSchema } from "../skills-sync/effect-schema.js";
 import {
   turnInputTextEffectSchema,
   turnStateEffectSchema,
 } from "../turn/effect-schema.js";
 
+import {
+  sessionLabelsEffectSchema,
+  sessionPreviewProof,
+  sessionTitleEffectSchema,
+  sessionToolSetChange,
+  sessionToolsSetConfirmParametersEffectSchema,
+  sessionToolsSetPreviewParametersEffectSchema,
+  sessionToolsSetPreviewResultEffectSchema,
+} from "./fields/effect-schema.js";
 import {
   sessionInboxAckParametersEffectSchema,
   sessionInboxAckResultEffectSchema,
@@ -52,13 +62,9 @@ import {
 } from "./observation-effect-schema.js";
 import {
   DEFAULT_SESSION_SPAWN_CAPS,
-  MAX_SESSION_LABEL_KEY_LENGTH,
-  MAX_SESSION_LABEL_VALUE_LENGTH,
-  MAX_SESSION_LABELS,
   MAX_SESSION_SETTLED_IDLE_SECONDS,
   MAX_SESSION_SPAWN_CHILD_COUNT,
   MAX_SESSION_SPAWN_DEPTH,
-  MAX_SESSION_TITLE_LENGTH,
   MAX_SESSION_WAIT_MILLISECONDS,
   MAX_SESSION_WAIT_STATES,
   SESSION_ATTENTION_VALUES,
@@ -74,6 +80,9 @@ import {
 import {
   sessionEventWithPayloadEffectSchema,
   sessionTurnEventEffectSchema,
+  sessionUsageLimitEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
 } from "./turn-event-effect-schema.js";
 import { SESSION_SCHEMA_VERSION } from "./version.js";
 import {
@@ -85,63 +94,19 @@ import {
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
+  sessionShowParametersEffectSchema,
   sessionStartDirectoryEffectSchema,
   sessionTranscriptPathEffectSchema,
   sessionWorktreeCreatedEffectSchema,
   sessionWorktreeEffectSchema,
   sessionWorktreeRemovedEffectSchema,
   sessionWorktreeRequestEffectSchema,
+  shownWorktreeEffectSchema,
 } from "./worktree-effect-schema.js";
 
 const MAX_PAGE_SIZE = 100;
 const MAX_EVENT_PAGE_SIZE = 32;
 const revisionEffectSchema = aggregateRevisionEffectSchema;
-
-/**
- * A person-readable Session name: one line of 1 to 80 characters without
- * surrounding spaces. Titles need not be unique; a reference to one fails
- * when it matches more than one Session.
- */
-export const sessionTitleEffectSchema = Schema.String.check(
-  Schema.isBetweenLength(1, MAX_SESSION_TITLE_LENGTH),
-  Schema.makeFilter(
-    (value) => value.trim() === value && !hasControlCharacter(value),
-    {
-      expected:
-        "a one-line title of 1 to 80 characters without surrounding spaces",
-    },
-  ),
-);
-
-/**
- * Up to 8 labels that tell a person or a bot which lane a Session belongs to
- * (owner, lane, goal). A key is a lower-case name of up to 32 characters; a
- * value is 1 to 64 printable ASCII characters without spaces or commas. A
- * label is not a place for secrets: it shows in every Session list.
- */
-export const sessionLabelsEffectSchema = Schema.Record(
-  Schema.String.check(
-    Schema.isPattern(
-      new RegExp(
-        `^[a-z][a-z0-9_-]{0,${String(MAX_SESSION_LABEL_KEY_LENGTH - 1)}}$`,
-        "u",
-      ),
-    ),
-  ),
-  Schema.String.check(
-    Schema.isPattern(
-      new RegExp(
-        `^[\\x21-\\x2b\\x2d-\\x7e]{1,${String(MAX_SESSION_LABEL_VALUE_LENGTH)}}$`,
-        "u",
-      ),
-    ),
-  ),
-).check(
-  Schema.makeFilter(
-    (value) => Object.keys(value).length <= MAX_SESSION_LABELS,
-    { expected: "at most 8 labels" },
-  ),
-);
 
 /** 1 to 100 items. */
 export const pageSizeEffectSchema = Schema.Int.check(
@@ -262,6 +227,8 @@ export const sessionEffectSchema = Schema.Struct({
   latestTurnId: Schema.optional(protocolIdentifierEffectSchema),
   /** How `latestTurnId` ended or is going; present on `session.list` and `session.show`. */
   latestTurnState: Schema.optional(turnStateEffectSchema),
+  /** The MCP servers the Session started with, fixed at creation; absent when it chose none. */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   /** The Session that spawned or created this one, fixed at creation; absent for a top-level Session. */
   parentSessionId: Schema.optional(protocolIdentifierEffectSchema),
   /** The permission mode a host-authority Session passes to its vendor CLI, fixed at creation; none is the vendor default. */
@@ -288,6 +255,8 @@ export const sessionEffectSchema = Schema.Struct({
   settledReason: Schema.optional(
     Schema.Literals(["failed", "idle", "stopped"]),
   ),
+  /** Until when the reader snoozed it; set on a person's list and show. */
+  snoozedUntil: Schema.optional(recordedAtEffectSchema),
   /** What the Session is doing; present on `session.list` and `session.show`. */
   status: Schema.optional(sessionStatusEffectSchema),
   /**
@@ -297,6 +266,12 @@ export const sessionEffectSchema = Schema.Struct({
   syncedSkills: Schema.optional(sessionSyncedSkillsEffectSchema),
   /** Set at creation or by a rename; otherwise the first line of the first turn. */
   title: Schema.optional(sessionTitleEffectSchema),
+  /** The tool groups the Session started with, fixed at creation; absent when it took the Node's own. */
+  tools: Schema.optional(sessionToolSelectionEffectSchema),
+  /** Something arrived after the reader's read mark; set on a person's list and show. */
+  unread: Schema.optional(Schema.Boolean),
+  /** The provider refused a turn after reaching its usage limit. */
+  usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
   /**
    * Set at creation: when a child's turn ends, the Node queues one turn on
    * this Session naming the child, the turn and how it ended (SELF-3).
@@ -428,6 +403,12 @@ const sessionArchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   sessionArchiveEffectSchema,
 );
 
+const sessionToolsChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.tools.changed",
+    sessionToolSetChange,
+  );
+
 /** A person or coordinator renamed the Session. */
 const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.renamed",
@@ -442,7 +423,7 @@ const sessionSettingsChangedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.settings.changed",
     Schema.Struct({
-      effort: Schema.optional(sessionEffortEffectSchema),
+      effort: Schema.optional(Schema.NullOr(sessionEffortEffectSchema)),
       model: Schema.optional(connectionModelIdEffectSchema),
     }),
   );
@@ -452,6 +433,14 @@ const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.pinned",
   Schema.Struct({ pinned: Schema.Boolean }),
 );
+
+const sessionUsageLimitChangedEventEffectSchema =
+  sessionEventWithPayloadEffectSchema(
+    "session.usage-limit.changed",
+    Schema.Struct({
+      usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
+    }),
+  );
 
 /**
  * A person restored an archived Session; `worktree` says its coding worktree
@@ -482,7 +471,9 @@ export const sessionEventEffectSchema = Schema.Union([
   sessionArchivedEventEffectSchema,
   sessionRenamedEventEffectSchema,
   sessionSettingsChangedEventEffectSchema,
+  sessionToolsChangedEventEffectSchema,
   sessionPinnedEventEffectSchema,
+  sessionUsageLimitChangedEventEffectSchema,
   sessionUnarchivedEventEffectSchema,
   sessionWorktreeRemovedEventEffectSchema,
   sessionTurnEventEffectSchema,
@@ -565,10 +556,22 @@ export const sessionCreateParametersEffectSchema = Schema.Struct({
   goal: Schema.optional(goalSpecEffectSchema),
   hostAuthority: Schema.optional(Schema.Literal(true)),
   labels: Schema.optional(sessionLabelsEffectSchema),
+  /**
+   * The registered MCP servers the Session starts with, by name, in place
+   * of its Agent's; for a Claude Code or Codex Session without host
+   * authority alone.
+   */
+  mcpServers: Schema.optional(mcpServerNamesEffectSchema),
   model: Schema.optional(connectionModelIdEffectSchema),
   permission: Schema.optional(sessionPermissionEffectSchema),
   role: Schema.optional(sessionRoleEffectSchema),
   title: Schema.optional(sessionTitleEffectSchema),
+  /**
+   * The tool groups the Session starts with, in place of its Agent's: the
+   * ones its facts offer, plus `core`. Claude Code may still load the rest;
+   * any other executor holds these alone.
+   */
+  tools: Schema.optional(sessionToolSelectionEffectSchema),
   /**
    * Parent wakes (SELF-3): each time a turn of one of its children ends
    * (completed, failed, interrupted or outcome unknown), the Node queues one
@@ -640,6 +643,8 @@ export const sessionListParametersEffectSchema = Schema.Struct({
   projectId: Schema.optional(protocolIdentifierEffectSchema),
   /** Keeps non-archived Sessions that stopped, failed or sat idle for `idleForSeconds`. */
   settled: Schema.optional(Schema.Literal(true)),
+  /** Lists the reader's snoozed Sessions alone; by default, every Session. */
+  snoozed: Schema.optional(Schema.Literal(true)),
   states: Schema.optional(
     Schema.Array(sessionStateEffectSchema).check(
       Schema.isMinLength(1),
@@ -652,10 +657,6 @@ export const sessionListParametersEffectSchema = Schema.Struct({
     { expected: "an idle time only with the settled filter" },
   ),
 );
-
-export const sessionShowParametersEffectSchema = Schema.Struct({
-  sessionId: protocolIdentifierEffectSchema,
-});
 
 export const sessionWaitParametersEffectSchema = Schema.Struct({
   /** The wait ends when the Session is in any of these activities. */
@@ -702,13 +703,6 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
 /** The command ID leaves room for the `.start` and `.send` IDs a client derives from it. */
 const sessionSuccessorCommandIdEffectSchema =
   protocolIdentifierEffectSchema.check(Schema.isMaxLength(122));
-
-/** What a preview seals and its confirmation repeats: the input digest, its proof and the instant the proof expires. */
-const sessionPreviewProof = {
-  inputDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
-  proof: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{43}$/u)),
-  validUntil: recordedAtEffectSchema,
-};
 
 /**
  * What a person repeats to confirm a fork: the preview's digest and proof,
@@ -1041,6 +1035,22 @@ export const sessionSpawnConfirmParametersEffectSchema = Schema.Struct(
   sessionSpawnConfirmation,
 ).check(sessionSpawnGrantFilter);
 
+export const sessionToolsSetConfirmResultEffectSchema = Schema.Struct({
+  delivery: Schema.Literals(["new", "duplicate"]),
+  method: Schema.Literal("session.tools.set.confirm"),
+  receipt: commandReceiptEffectSchema,
+  session: sessionEffectSchema,
+}).check(
+  Schema.makeFilter(
+    (result) =>
+      result.receipt.method === result.method &&
+      result.receipt.target.type === "session" &&
+      result.receipt.target.id === result.session.id &&
+      result.receipt.aggregateRevision === result.session.revision,
+    { expected: "a Session matching its tool set receipt" },
+  ),
+);
+
 /** A new title at the Session's current revision. */
 export const sessionRenameParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
@@ -1056,7 +1066,8 @@ export const sessionRenameParametersEffectSchema = Schema.Struct({
  */
 export const sessionSettingsSetParametersEffectSchema = Schema.Struct({
   commandId: protocolIdentifierEffectSchema,
-  effort: Schema.optional(sessionEffortEffectSchema),
+  /** Null restores the model's default; omission keeps the current level. */
+  effort: Schema.optional(Schema.NullOr(sessionEffortEffectSchema)),
   expectedRevision: revisionEffectSchema,
   model: Schema.optional(connectionModelIdEffectSchema),
   sessionId: protocolIdentifierEffectSchema,
@@ -1297,6 +1308,14 @@ export const sessionRemoteChildEffectSchema = Schema.Struct({
 /** The most children on other Nodes one parent records: the highest fan-out cap. */
 const MAX_REMOTE_CHILDREN = SESSION_SPAWN_CAP_BOUNDS.fanOut.maximum;
 
+const shownSessionEffectSchema = sessionEffectSchema.mapFields(
+  (fields) => ({
+    ...fields,
+    worktree: Schema.optional(shownWorktreeEffectSchema),
+  }),
+  { unsafePreserveChecks: true },
+);
+
 /** `remoteChildren`: the parent's children on other Nodes this Node recorded, oldest link first; absent when there are none. */
 export const sessionShowResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.show"),
@@ -1305,7 +1324,7 @@ export const sessionShowResultEffectSchema = Schema.Struct({
       Schema.isBetweenLength(1, MAX_REMOTE_CHILDREN),
     ),
   ),
-  session: sessionEffectSchema,
+  session: shownSessionEffectSchema,
 });
 
 /**
@@ -1544,12 +1563,24 @@ export const sessionRequestPayloadEffectSchema = Schema.Union([
     parameters: sessionRenameParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("session.tools.set.preview"),
+    parameters: sessionToolsSetPreviewParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.tools.set.confirm"),
+    parameters: sessionToolsSetConfirmParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("session.settings.set"),
     parameters: sessionSettingsSetParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("session.pin"),
     parameters: sessionPinParametersEffectSchema,
+  }),
+  Schema.Struct({
+    method: Schema.Literal("session.usage-limit.set"),
+    parameters: sessionUsageLimitSetParametersEffectSchema,
   }),
   Schema.Struct({
     method: Schema.Literal("session.fork.preview"),
@@ -1603,7 +1634,10 @@ export const sessionSuccessResultEffectSchema = Schema.Union([
   sessionArchiveResultEffectSchema,
   sessionRenameResultEffectSchema,
   sessionSettingsSetResultEffectSchema,
+  sessionToolsSetConfirmResultEffectSchema,
+  sessionToolsSetPreviewResultEffectSchema,
   sessionPinResultEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
   sessionForkPreviewResultEffectSchema,
   sessionForkConfirmResultEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
@@ -1618,6 +1652,10 @@ export {
   agentPermissionRequestEffectSchema,
   agentPermissionResultEffectSchema,
 } from "./agent-permission-effect-schema.js";
+export {
+  sessionLabelsEffectSchema,
+  sessionTitleEffectSchema,
+} from "./fields/effect-schema.js";
 export {
   sessionDeliveryEffectSchema,
   sessionInboxAckParametersEffectSchema,
@@ -1640,4 +1678,5 @@ export {
   sessionDiffResultEffectSchema,
   sessionGitStatusParametersEffectSchema,
   sessionGitStatusResultEffectSchema,
+  sessionShowParametersEffectSchema,
 } from "./worktree-effect-schema.js";

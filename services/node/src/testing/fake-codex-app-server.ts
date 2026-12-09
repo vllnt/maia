@@ -16,8 +16,9 @@ appendFileSync(log + ".launches", JSON.stringify({ argv, env: Object.keys(proces
 const send = (value) => process.stdout.write(JSON.stringify(value) + "\\n");
 let buffer = "";
 let turns = 0;
+let effort = mode === "effort-reset" ? "high" : undefined;
 const mcpServers = (mode) => mode === "mcp-collision" ? ["maia_worker"] : mode === "mcp-large" ? ["big"] : mode.startsWith("mcp") ? ["railway", "odd.name"] : [];
-const turnId = () => mode === "stale" ? "turn_" + turns : "turn_native";
+const turnId = () => mode === "stale" || mode === "effort-reset" ? "turn_" + turns : "turn_native";
 const backgroundCommand = (status, exitCode) => ({ aggregatedOutput: "BACKGROUND-DONE\\n", command: "sleep 1; echo BACKGROUND-DONE", exitCode, id: "exec_background", source: "unifiedExecStartup", status, type: "commandExecution" });
 process.stdin.setEncoding("utf8");
 process.stdin.on("data", (chunk) => {
@@ -29,7 +30,7 @@ process.stdin.on("data", (chunk) => {
     appendFileSync(log, line + "\\n");
     const complete = () => {
       send({ method: "item/agentMessage/delta", params: { delta: "partial" } });
-      send({ method: "item/completed", params: { item: { id: "item_1", text: "final answer", type: "agentMessage" } } });
+      send({ method: "item/completed", params: { item: { id: "item_1", text: mode === "effort-reset" ? "effort: " + effort : "final answer", type: "agentMessage" } } });
       send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
     };
     if (message.id === "server_1") {
@@ -46,6 +47,12 @@ process.stdin.on("data", (chunk) => {
       // As Codex does: it starts each enabled server and answers with its whole tool catalog.
       const tools = mode === "mcp-large" ? Object.fromEntries(Array.from({ length: 400 }, (_, index) => ["tool_" + index, { description: "x".repeat(3000), inputSchema: { type: "object" }, name: "tool_" + index }])) : {};
       send({ id: message.id, result: { data: mcpServers(mode).map((name) => ({ name, tools })), nextCursor: null } });
+    } else if (message.method === "model/list" && mode === "effort-reset") {
+      const second = message.params.cursor === "page_2";
+      send({ id: message.id, result: { data: second
+        ? [{ id: "another-model", defaultReasoningEffort: "medium" }]
+        : [{ id: "stand-in", defaultReasoningEffort: "low" }],
+        nextCursor: second ? null : "page_2" } });
     } else if (message.method === "config/read") {
       send({ id: message.id, result: { config: { model: "gpt-5.5", ...(mcpServers(mode).length === 0 ? {} : { mcp_servers: Object.fromEntries(mcpServers(mode).map((name) => [name, { command: "node", enabled: true }])) }) }, origins: {} } });
     } else if (mode.startsWith("reject-thread") && (message.method === "thread/start" || message.method === "thread/resume")) {
@@ -54,12 +61,14 @@ process.stdin.on("data", (chunk) => {
         : "unexpected failure\\u0007 with sk-test-1234 and " + "x".repeat(3000);
       send({ id: message.id, error: { code: -32603, message: text, data: { secret: "sk-data-9999" } } });
     } else if (message.method === "thread/start" || message.method === "thread/resume") {
-      send({ id: message.id, result: { ...(message.params.approvalPolicy === undefined ? {} : { approvalPolicy: message.params.approvalPolicy }), sandbox: { type: message.params.sandbox === "danger-full-access" ? "dangerFullAccess" : { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01", ...(mode === "long-history" ? { turns: [{ id: "turn_old", items: [{ type: "agentMessage", text: "h".repeat(600 * 1024) }] }] } : {}) } } });
+      send({ id: message.id, result: { ...(mode === "effort-reset" ? { model: "stand-in", reasoningEffort: effort } : {}), ...(message.params.approvalPolicy === undefined ? {} : { approvalPolicy: message.params.approvalPolicy }), sandbox: { type: message.params.sandbox === "danger-full-access" ? "dangerFullAccess" : { "external-thread": "externalSandbox", "future-thread": "futureSandbox", "unconfined-thread": "dangerFullAccess" }[mode] ?? "readOnly" }, thread: { id: message.params.threadId ?? "thread_01", ...(mode === "long-history" ? { turns: [{ id: "turn_old", items: [{ type: "agentMessage", text: "h".repeat(600 * 1024) }] }] } : {}) } } });
       if (mode === "mcp-worker") send({ method: "mcpServer/startupStatus/updated", params: { name: "maia_worker", status: "ready" } });
       if (mode === "mcp-leak") send({ method: "mcpServer/startupStatus/updated", params: { name: "railway", status: "starting" } });
     } else if (message.method === "turn/start" && mode === "reject-turn") {
       send({ id: message.id, error: { code: -32600, message: "turn refused with sk-turn-0000" } });
     } else if (message.method === "turn/start") {
+      // The app-server only changes the effective effort on a concrete override.
+      if (mode === "effort-reset" && typeof message.params.effort === "string") effort = message.params.effort;
       turns += 1;
       send({ id: message.id, result: { turn: { id: turnId(), status: "inProgress" } } });
       if (mode === "approval") send({ id: "server_1", method: "item/commandExecution/requestApproval", params: {} });
@@ -85,6 +94,9 @@ process.stdin.on("data", (chunk) => {
         const unknown = { codexErrorInfo: "modelNotFound", message: "unknown provider for model gpt-5.5" };
         fail(unknown, false);
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: unknown, id: "turn_native", status: "failed" } } });
+      } else if (mode === "network-failure") {
+        fail(lostRetry, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: lostRetry, id: "turn_native", status: "failed" } } });
       } else if (mode === "unauthorized") {
         const refused = { codexErrorInfo: "other", message: "unexpected status 401 Unauthorized: Incorrect API key provided: sk-test-1234" };
         fail(refused, false);
@@ -122,13 +134,35 @@ process.stdin.on("data", (chunk) => {
         usage(tokens(100, 40), tokens(100, 40));
         usage(tokens(250, 90), tokens(150, 50));
         complete();
+      } else if (mode === "stream") {
+        appendFileSync(log + ".pids", process.pid + "\\n");
+        let chunk = 0;
+        send({ method: "item/started", params: { ...ids, item: { id: "item_stream", text: "", type: "agentMessage" } } });
+        const timer = setInterval(() => {
+          chunk += 1;
+          send({ method: "item/agentMessage/delta", params: { ...ids, delta: "chunk " + chunk + ";", itemId: "item_stream" } });
+          appendFileSync(log + ".emitted", chunk + "\\n");
+          if (chunk < 80) return;
+          clearInterval(timer);
+          send({ method: "item/completed", params: { ...ids, item: { id: "item_stream", text: "streamed " + chunk + " chunks", type: "agentMessage" } } });
+          send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "completed" } } });
+        }, 50);
       } else if (mode === "limit") {
         send({ method: "error", params: { error: { codexErrorInfo: "usageLimitExceeded", message: "limit" }, threadId: "thread_01", turnId: "turn_native", willRetry: false } });
         send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: "turn_native", status: "failed" } } });
+      } else if (mode === "limit-then-network") {
+        fail({ codexErrorInfo: "usageLimitExceeded", message: "limit" }, false);
+        fail(lostRetry, false);
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { id: turnId(), status: "failed" } } });
+      } else if (mode === "terminal-limit") {
+        send({ method: "turn/completed", params: { threadId: "thread_01", turn: { error: { codexErrorInfo: "usageLimitExceeded" }, id: "turn_native", status: "failed" } } });
       } else if (mode === "background") {
+        send({ method: "item/started", params: { item: backgroundCommand("inProgress", null), threadId: "thread_01", turnId: "turn_native" } });
         complete();
         setTimeout(() => send({ method: "item/completed", params: { item: backgroundCommand("completed", 0), threadId: "thread_01", turnId: "turn_native" } }), 50);
-      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask" && mode !== "background-interrupt") {
+      } else if (mode === "background-interrupt") {
+        send({ method: "item/started", params: { item: backgroundCommand("inProgress", null), threadId: "thread_01", turnId: "turn_native" } });
+      } else if (mode !== "interrupt" && mode !== "approval" && !mode.startsWith("ask-") && mode !== "retry-ask") {
         complete();
       }
     } else if (message.method === "review/start") {

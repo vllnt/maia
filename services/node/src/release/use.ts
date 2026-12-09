@@ -1,11 +1,14 @@
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import { Config, DateTime, Effect, FileSystem, Option, Schema } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
+import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
 
+import { scriptNonce } from "../remote/host/index.js";
 import {
   acquireProcessOwnedLock,
   makeNodeRuntimeError,
+  type NodeRuntimeError,
   ProfilePaths,
 } from "../runtime/index.js";
 
@@ -26,6 +29,13 @@ import {
 } from "./layout.js";
 import { type InstallRecord, sha256Hex } from "./records.js";
 import {
+  markRestorePoint,
+  type PlannedRestore,
+  planRestore,
+  restoreBackup,
+  type RunScript,
+} from "./restore/index.js";
+import {
   ensureDirectory,
   ensureHome,
   nonce,
@@ -37,18 +47,14 @@ import {
 } from "./store.js";
 import { retireUpdates } from "./update-record.js";
 
-const PLAN_SCHEMA = "maia.release-plan/v1";
+const PLAN_SCHEMA = "maia.release-plan/v2";
 const STATE_CHECK_DEADLINE = "30 seconds";
-
-/** Why `release use` and `release update` refuse a target that would migrate the profile's data; the updater holds such a release. */
-export const MIGRATES_REFUSAL =
-  "the target would migrate it, and release use does not migrate or restore data yet";
+/** A restore copies and checks the whole database. */
+const RESTORE_DEADLINE = "10 minutes";
 
 const NOT_SWITCHABLE = {
   diverged:
     "its migration history differs from the target's; run the build that wrote it",
-  migrates: MIGRATES_REFUSAL,
-  newer: "it is newer than the target can read",
   unreadable: "the target cannot read it",
 } as const;
 
@@ -77,10 +83,13 @@ export type UsePlan = {
   readonly from?: string;
   readonly interpreter: string;
   readonly profile: string;
+  /** For data newer than the target reads: the migration backup the switch puts back first. */
+  readonly restore?: PlannedRestore;
   readonly state: {
     readonly fingerprint: string;
     readonly schemaVersion?: number;
-    readonly verdict: "absent" | "readable";
+    /** `migrates`: the target migrates the data at its first start, after a backup. `newer`: the switch restores `restore` first. */
+    readonly verdict: "absent" | "migrates" | "newer" | "readable";
   };
   readonly to: string;
   /** True when the selection already is this version and interpreter. */
@@ -89,7 +98,12 @@ export type UsePlan = {
 
 type PlanBody = Omit<UsePlan, "digest" | "unchanged">;
 
-export type UseResult = { readonly applied: boolean; readonly plan: UsePlan };
+export type UseResult = {
+  readonly applied: boolean;
+  readonly plan: UsePlan;
+  /** What the restore before the switch did, when the plan restores a backup. */
+  readonly restored?: string;
+};
 
 const resolveTarget = (target: string, status: ReleaseStatus) =>
   Effect.gen(function* () {
@@ -150,21 +164,28 @@ export const decodeStateCheckOutput = Schema.decodeUnknownEffect(
   Schema.fromJsonString(stateCheckSchema),
 );
 
+const optionalVariable = (name: string) =>
+  Config.option(Config.String(name)).pipe(
+    Effect.orDie,
+    Effect.map(Option.getOrUndefined),
+  );
+
 /**
- * The target's `state check` gets `HOME` and this Maia home alone, so it reads
- * the same `config.toml`, and with it the same `runtime.root`, as this command.
+ * The target's `state check` gets this Maia home and what places the
+ * profile's state for a Node: `HOME`, and `XDG_STATE_HOME` on Linux. It so
+ * reads the same `config.toml` (and `runtime.root`) and the same database as
+ * this command and the Node.
  */
 const childEnvironment = (home: string) =>
-  Config.option(Config.String("HOME")).pipe(
-    Effect.orDie,
-    Effect.map((configured) => ({
-      ...Option.match(configured, {
-        onNone: () => ({}),
-        onSome: (userHome) => ({ ["HOME"]: userHome }),
-      }),
+  Effect.gen(function* () {
+    const userHome = yield* optionalVariable("HOME");
+    const stateHome = yield* optionalVariable("XDG_STATE_HOME");
+    return {
+      ...(userHome === undefined ? {} : { ["HOME"]: userHome }),
+      ...(stateHome === undefined ? {} : { ["XDG_STATE_HOME"]: stateHome }),
       ["MAIA_HOME"]: home,
-    })),
-  );
+    };
+  });
 
 const runTargetStateCheck = (input: PlanInput, version: string) =>
   Effect.gen(function* () {
@@ -214,12 +235,12 @@ const readableDatabase = (
     );
   }
   const { schemaVersion, verdict } = profile.database;
-  return verdict === "absent" || verdict === "readable"
-    ? Effect.succeed({
+  return verdict === "diverged" || verdict === "unreadable"
+    ? Effect.fail(refuseVerdict(verdict, input.profile, version))
+    : Effect.succeed({
         verdict,
         ...(schemaVersion === undefined ? {} : { schemaVersion }),
-      })
-    : Effect.fail(refuseVerdict(verdict, input.profile, version));
+      });
 };
 
 /** Asks the target build, not this one, whether it can read the profile's data. */
@@ -277,11 +298,46 @@ const digestOf = (plan: PlanBody): string =>
       from: plan.from,
       interpreter: plan.interpreter,
       profile: plan.profile,
+      restore: plan.restore,
       schema: PLAN_SCHEMA,
       state: plan.state,
       to: plan.to,
     }),
   );
+
+/** Runs a restore script with `sh -c`, with no environment beyond a fixed `PATH`. */
+const scriptRunner = Effect.map(
+  ChildProcessSpawner,
+  (spawner): RunScript =>
+    (name, script) =>
+      runProcess(
+        `maia-node release ${name}`,
+        ChildProcess.make("/bin/sh", ["-c", script], {
+          env: { ["PATH"]: "/usr/bin:/bin" },
+          extendEnv: false,
+          stderr: "pipe",
+          stdin: "ignore",
+          stdout: "pipe",
+        }),
+        RESTORE_DEADLINE,
+      ).pipe(Effect.provideService(ChildProcessSpawner, spawner)),
+);
+
+/** What a restore script needs of this profile: the home, its state directory and the runtime that reads SQLite. */
+const restoreStep = (
+  input: ProfileInput & {
+    readonly interpreter: string;
+    readonly layout: ReleaseLayout;
+  },
+) =>
+  Effect.gen(function* () {
+    return {
+      home: input.layout.root,
+      nonce: yield* scriptNonce,
+      runtime: input.interpreter,
+      stateDirectory: dirname(yield* locateDatabase(input)),
+    };
+  });
 
 const refuseVerdict = (
   verdict: keyof typeof NOT_SWITCHABLE,
@@ -323,6 +379,20 @@ const artifactsOf = (record: InstallRecord) => ({
   ),
 });
 
+/** For data newer than `to` reads: the backup the switch away from `to` left, or a refusal. */
+const restoreFor = (
+  input: PlanInput,
+  to: string,
+  verdict: UsePlan["state"]["verdict"],
+) =>
+  Effect.gen(function* () {
+    if (verdict !== "newer") return;
+    return yield* planRestore(yield* scriptRunner, {
+      ...(yield* restoreStep(input)),
+      release: to,
+    });
+  });
+
 /** The plan for this switch, computed from the files and the target build as they are now. */
 export const planFor = (input: PlanInput) =>
   Effect.gen(function* () {
@@ -332,11 +402,13 @@ export const planFor = (input: PlanInput) =>
     const to = yield* resolveTarget(input.target, status);
     const record = yield* requireInstalled(status, to);
     const database = yield* readableState(input, to);
+    const restore = yield* restoreFor(input, to, database.verdict);
     const body = {
       artifacts: artifactsOf(record),
       ...(selection === undefined ? {} : { from: selection.current }),
       interpreter: input.interpreter,
       profile: input.profile,
+      ...(restore === undefined ? {} : { restore }),
       state: {
         fingerprint: yield* fingerprintOf(input, database),
         ...database,
@@ -394,21 +466,67 @@ export const nextSelection = (
   };
 };
 
-/** The launchers first, then the selection: the rename of `current` is the commit point. */
-export const commit = (
-  layout: ReleaseLayout,
+/** A switch that fails after its restore says so: the data is already back, and the selection still names the newer build. */
+const afterRestore = (restored: string | undefined, to: string) =>
+  Effect.mapError((error: NodeRuntimeError) =>
+    restored === undefined
+      ? error
+      : makeNodeRuntimeError(
+          error.code,
+          `${restored} The switch to ${to} then failed: ${error.message} Run 'maia-node release use ${to}' again before you start the Node; the selection still names the newer build, which would migrate the data again.`,
+          error.retryable,
+        ),
+  );
+
+/** The restore point of the switch, which a later switch back reads, then the selection. */
+const markAndSelect = (
+  input: ProfileInput & { readonly layout: ReleaseLayout },
   plan: UsePlan,
   selection: Selection | undefined,
 ) =>
   Effect.gen(function* () {
-    yield* sweepTemporaries(layout.pointer);
-    yield* writeLaunchers(layout);
-    if (plan.unchanged) return;
+    yield* markRestorePoint(yield* scriptRunner, {
+      ...(yield* restoreStep({ ...input, interpreter: plan.interpreter })),
+      from: selection?.current ?? "",
+      to: plan.to,
+    });
     yield* replaceAtomically(
-      layout.pointer,
+      input.layout.pointer,
       encodeSelection(nextSelection(plan, selection)),
       0o644,
     );
+  });
+
+/**
+ * Under the install and profile locks: the launchers, the restore the plan
+ * names, the restore point of the switch, which a later switch back reads,
+ * and the selection, whose rename of `current` is the commit point. Returns
+ * what the restore did.
+ */
+export const commit = (
+  input: ProfileInput & { readonly layout: ReleaseLayout },
+  plan: UsePlan,
+  selection: Selection | undefined,
+) =>
+  Effect.gen(function* () {
+    const { layout } = input;
+    yield* sweepTemporaries(layout.pointer);
+    yield* writeLaunchers(layout);
+    if (plan.unchanged) return;
+    const run = yield* scriptRunner;
+    const step = { ...input, interpreter: plan.interpreter };
+    const restored =
+      plan.restore === undefined
+        ? undefined
+        : yield* restoreBackup(run, {
+            ...(yield* restoreStep(step)),
+            planned: plan.restore,
+            release: plan.to,
+          });
+    yield* markAndSelect(input, plan, selection).pipe(
+      afterRestore(restored, plan.to),
+    );
+    return restored;
   });
 
 const acquireProfileLock = (input: ProfileInput) =>
@@ -453,10 +571,33 @@ const confirmed = (confirmation: UseConfirmation, plan: UsePlan) =>
   confirmation.kind === "yes" ||
   (confirmation.kind === "digest" && confirmation.digest === plan.digest);
 
+/** Under both locks: the plan again, the confirmation check, then the commit. */
+const applyLocked = (input: UseInput) =>
+  Effect.gen(function* () {
+    const { plan, selection } = yield* planFor(input);
+    if (!confirmed(input.confirmation, plan)) {
+      return yield* Effect.fail(
+        refuse(
+          "The plan changed since it was previewed (a version, the profile's data or the target's files). Preview it again.",
+        ),
+      );
+    }
+    if (!plan.unchanged) yield* retireUpdates(input.layout);
+    const restored = yield* commit(input, plan, selection);
+    return {
+      applied: !plan.unchanged,
+      plan,
+      ...(restored === undefined ? {} : { restored }),
+    } satisfies UseResult;
+  });
+
 /**
  * Previews, or with a confirmation applies, a switch of the selected version.
- * The target build must read the profile's data without changing it
- * (`absent` or `readable`). Applying takes the install lock and then the
+ * The target build reads the profile's data (`absent` or `readable`), or
+ * migrates it at its first start (`migrates`), after the backup the Node
+ * writes first. For data newer than the target reads (`newer`), the switch
+ * needs the restore point and backup that the switch away from the target
+ * left, and restores that backup first. Applying takes the install lock and then the
  * profile's instance lock, so a running Node stops it, recomputes the plan
  * under both locks, and refuses a confirmation bound to another plan. A
  * switch ends the updates that had not finished, so none of them applies later.
@@ -473,21 +614,6 @@ export const useRelease = (input: UseInput) =>
     yield* ensureHome(input.layout);
     return yield* withInstallLock(
       input.layout,
-      withProfileLock(
-        input,
-        Effect.gen(function* () {
-          const { plan, selection } = yield* planFor(input);
-          if (!confirmed(input.confirmation, plan)) {
-            return yield* Effect.fail(
-              refuse(
-                "The plan changed since it was previewed (a version, the profile's data or the target's files). Preview it again.",
-              ),
-            );
-          }
-          if (!plan.unchanged) yield* retireUpdates(input.layout);
-          yield* commit(input.layout, plan, selection);
-          return { applied: !plan.unchanged, plan } satisfies UseResult;
-        }),
-      ),
+      withProfileLock(input, applyLocked(input)),
     );
   });

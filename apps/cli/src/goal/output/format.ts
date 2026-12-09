@@ -1,5 +1,6 @@
 import type {
   GoalClearResult,
+  GoalListResult,
   GoalMarkResult,
   GoalSetResult,
   GoalShowResult,
@@ -8,10 +9,17 @@ import type {
   SessionGoal,
 } from "@maiaos/sdk";
 
-import { block, fields, tab } from "../../command-line/emit/index.js";
+import {
+  block,
+  cell,
+  fields,
+  formatRows,
+  tab,
+} from "../../command-line/emit/index.js";
 
 export type GoalResult =
   | GoalClearResult
+  | GoalListResult
   | GoalMarkResult
   | GoalSetResult
   | GoalShowResult
@@ -69,8 +77,30 @@ const formatGoal = (goal: SessionGoal): string =>
     ["Set", goal.setAt],
   ])}\n${withEndingLine(block(goal.text))}${goal.dod.map(formatLine).join("")}`;
 
+/** One goal a list names: its Session, state, definition-of-done progress, budget and the start of its text. */
+const formatList = ({ items }: GoalListResult): string =>
+  formatRows(
+    items,
+    (goal) =>
+      tab([
+        goal.sessionId,
+        goal.state,
+        `${String(goal.dod.done)}/${String(goal.dod.total)}`,
+        goal.budget === null
+          ? "-"
+          : `${String(goal.budget.used)}/${String(goal.budget.limit)} ${goal.budget.unit}`,
+        cell(goal.text),
+      ]),
+    {
+      empty: "No goals.",
+      headers: ["SESSION", "STATE", "DONE", "BUDGET", "GOAL"],
+    },
+  );
+
 export const formatGoalResult = ({ result }: CliGoalResult): string => {
   switch (result.method) {
+    case "goal.list":
+      return formatList(result);
     case "goal.clear":
       return `${tab([result.sessionId, "cleared", `revision ${result.revision}`, result.receipt.receiptId, result.delivery])}\n`;
     case "goal.mark":

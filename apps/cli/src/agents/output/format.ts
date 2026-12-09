@@ -53,6 +53,8 @@ const specLines = (spec: AgentSpec): string =>
     `accountable=${spec.accountableActorId}`,
     ...labelled("manager", spec.managerAgentId),
     ...labelled("home", spec.homeSessionId),
+    ...labelled("tools", spec.tools?.join(",")),
+    ...labelled("mcp", spec.mcpServers?.join(",")),
     `placement=${spec.placement}`,
   ])}\n${spec.instruction.split("\n").map(cell).join("\n")}\n`;
 

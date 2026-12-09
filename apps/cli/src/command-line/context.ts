@@ -115,6 +115,8 @@ import type { CliNodeCall, CliNodeEffect } from "../local-node/index.js";
 import type { StartLocalNode } from "../local-node/launch/index.js";
 import type { AgentProviderAccess } from "../login/index.js";
 import type { McpCliDependencies } from "../mcp/index.js";
+import type { McpServersCliDependencies } from "../mcp-servers/index.js";
+import type { NodeSnapshotCliDependencies } from "../node-snapshot/index.js";
 import type { NodeUpdateCliDependencies } from "../node-update/index.js";
 import type { makeOrchestrationClient } from "../orchestration/index.js";
 import type { PairedNodeCliDependencies } from "../paired-node/index.js";
@@ -126,6 +128,7 @@ import type { PrincipalCliDependencies } from "../principal/index.js";
 import type { ProjectGuardCliDependencies } from "../project-guard/index.js";
 import type { ProjectInstructionsCliDependencies } from "../project-instructions/index.js";
 import type { ProjectKnowledgeCliDependencies } from "../project-knowledge/index.js";
+import type { ProjectLinksCliDependencies } from "../project-links/index.js";
 import type { ProjectPageCliDependencies } from "../project-page/index.js";
 import type {
   AttachRepositoryInput,
@@ -178,6 +181,7 @@ import type {
   CreateTerminalInput,
   makeTerminalClient,
 } from "../terminal/index.js";
+import type { TriggerCliDependencies } from "../trigger/index.js";
 import type { WebhooksCliDependencies } from "../webhooks/index.js";
 
 import type { CliIo, CliResolution } from "./emit/index.js";
@@ -202,6 +206,7 @@ export type CliDependencies = Partial<
     IntegrationCliDependencies &
     PresentationCliDependencies &
     McpCliDependencies &
+    NodeSnapshotCliDependencies &
     NodeUpdateCliDependencies &
     InteractionCliDependencies &
     PairedNodeCliDependencies &
@@ -220,6 +225,9 @@ export type CliDependencies = Partial<
     RunLedgerCliDependencies &
     SecretCliDependencies &
     SkillsSyncCliDependencies &
+    TriggerCliDependencies &
+    McpServersCliDependencies &
+    ProjectLinksCliDependencies &
     WebhooksCliDependencies
 > & {
   readonly acknowledgeAttachedSessionDelivery?: (
@@ -378,11 +386,9 @@ export type CliDependencies = Partial<
   readonly readExecutionFile?: (
     input: ReadExecutionFileInput,
   ) => CliNodeEffect<ExecutionFileReadResult>;
-  readonly readStatus: () => Effect.Effect<
-    LocalNodeStatusResult,
-    unknown,
-    SecureRandom.SecureRandom
-  >;
+  readonly readStatus: (
+    includeHostHealth?: true,
+  ) => Effect.Effect<LocalNodeStatusResult, unknown, SecureRandom.SecureRandom>;
   readonly readTerminal: (input: {
     readonly afterChunkCursor: string;
     readonly limit: number;
@@ -438,6 +444,7 @@ export type CliDependencies = Partial<
     input: Parameters<SessionClient["sendAttachedSessionMessage"]>[0],
   ) => CliNodeEffect<SessionMessageSendResult>;
   readonly sendTurn: (input: SendTurnInput) => CliNodeEffect<TurnSendResult>;
+  readonly setSessionUsageLimit?: SessionClient["setSessionUsageLimit"];
   readonly settleRunDispatchTerminal: (
     input: Parameters<OrchestrationClient["settleRunDispatchTerminal"]>[0],
   ) => CliNodeEffect<OrchestrationDispatchSettleTerminalResult>;
@@ -466,7 +473,10 @@ export type CliDependencies = Partial<
   readonly showRun: (
     runId: string,
   ) => CliNodeEffect<OrchestrationRunShowResult>;
-  readonly showSession: (sessionId: string) => CliNodeEffect<SessionShowResult>;
+  readonly showSession: (
+    sessionId: string,
+    includeWorktreePath?: true,
+  ) => CliNodeEffect<SessionShowResult>;
   readonly showTask: (input: {
     readonly runId: string;
     readonly taskId: string;

@@ -18,7 +18,13 @@
  *
  *   node apps/web/e2e/sync/latency.ts [--runs 20] [--state hidden|minimized]
  *     [--gap 10] [--window 15] [--deadline 120] [--idle 0] [--budget 5000]
- *     [--binary <probe build>] [--out run.json]
+ *     [--binary <probe build>] [--out run.json] [--remote]
+ *
+ * `--remote` measures the Desktop app showing a Node other than its own: a
+ * second test Node the first registers as a remote one (`remote.ts`). The
+ * app's Home picks that Node, and the CLI changes it; the run measures the
+ * Home phase alone, in the app alone, as the browser page and the Session
+ * screen stay on the first Node.
  *
  * `--runs` counts per change. Build the Desktop probe first (`node
  * apps/web/e2e/sync/latency.ts --build` builds it and exits; its static
@@ -34,7 +40,7 @@ import { type Browser, chromium, type Page } from "@playwright/test";
 import { webPorts } from "../../scripts/ports.ts";
 import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
 import { startNext } from "../next-server.ts";
-import { runCli } from "../node.ts";
+import { runCli, type TestNode } from "../node.ts";
 import { seedBare } from "../seed.ts";
 import {
   freshCode,
@@ -52,6 +58,7 @@ import {
   PROBE_BINARY,
 } from "./desktop.ts";
 import { recordOf, stampsOf } from "./probe.ts";
+import { REMOTE_KEY, type RemoteNode, startRemote } from "./remote.ts";
 import { type Sample, summaryOf } from "./summary.ts";
 
 const argument = (name: string, fallback: string) => {
@@ -74,6 +81,7 @@ const OPTIONS = {
   gapMs: seconds("--gap", "10"),
   idleMs: seconds("--idle", "0"),
   out: argument("--out", ""),
+  remote: process.argv.includes("--remote"),
   runs: Number(argument("--runs", "20")),
   state: STATE,
   windowMs: seconds("--window", "15"),
@@ -105,10 +113,18 @@ const sessionIdOf = (stdout: string) => {
   return id;
 };
 
-/** The `createdAt` of the first `receipt` in a CLI answer, at any depth. */
+/**
+ * The `createdAt` of the first receipt in a CLI answer, at any depth: its
+ * `receipt`, or the earliest of its `receipts` (`session create` answers
+ * with one receipt per step: create, then start).
+ */
 const receiptAtOf = (value: unknown): unknown => {
   const record = recordOf(value);
-  const at = recordOf(record.receipt).createdAt;
+  const steps = Object.values(recordOf(record.receipts))
+    .map((receipt) => recordOf(receipt).createdAt)
+    .filter((at): at is string => typeof at === "string")
+    .toSorted();
+  const at = recordOf(record.receipt).createdAt ?? steps[0];
   return at ?? Object.values(record).map(receiptAtOf).find(Boolean);
 };
 
@@ -120,7 +136,9 @@ const receiptAtOf = (value: unknown): unknown => {
 const committedAt = (stdout: string) => {
   const at = receiptAtOf(JSON.parse(stdout));
   if (typeof at !== "string" || Number.isNaN(Date.parse(at)))
-    throw new Error("The CLI answer holds no receipt time.");
+    throw new Error(
+      `The CLI answer holds no receipt time: ${stdout.slice(0, 800)}`,
+    );
   return Date.parse(at);
 };
 
@@ -138,7 +156,8 @@ type Cli = (cliArguments: readonly string[], input?: string) => Promise<string>;
 type Run = {
   readonly cli: Cli;
   readonly desktop: DesktopApp;
-  readonly page: Page;
+  /** The browser page; none in the remote case. */
+  readonly page?: Page;
   readonly samples: Sample[];
   /** The stamping script, from the Desktop probe, that the web page runs too. */
   readonly source: string;
@@ -147,10 +166,11 @@ type Run = {
 };
 
 const webSeenAt = async (
-  page: Page,
+  page: Page | undefined,
   text: string,
   until: number,
 ): Promise<number | undefined> => {
+  if (page === undefined) return undefined;
   const seen = await page.evaluate((): unknown => {
     const probe: unknown = Reflect.get(window, "__maiaSyncProbe");
     return typeof probe === "object" && probe !== null
@@ -192,7 +212,7 @@ const desktopSeenAt = async (
 const armNext = async (run: Run) => {
   run.texts.count += 1;
   run.texts.next = `sync-${String(run.texts.count)}-${Date.now().toString(36)}`;
-  await run.page.evaluate(`${run.source}(${JSON.stringify(run.texts.next)})`);
+  await run.page?.evaluate(`${run.source}(${JSON.stringify(run.texts.next)})`);
   await run.desktop.watch(run.texts.next);
   await pause(OPTIONS.gapMs);
 };
@@ -255,9 +275,9 @@ const startStack = async (nextPort: number) =>
   );
 
 const cliOf =
-  (stack: Stack): Cli =>
+  (node: TestNode): Cli =>
   async (cliArguments, input = "") => {
-    const answer = await runCli(stack.node, ["--json", ...cliArguments], input);
+    const answer = await runCli(node, ["--json", ...cliArguments], input);
     if (answer.code !== 0)
       throw new Error(
         `maia ${cliArguments.slice(0, 2).join(" ")}: ${String(answer.code)}`,
@@ -296,7 +316,7 @@ const sendTo = (cli: Cli, anchor: string) => async (text: string) =>
 /** Opens `path` of the Workspace in both pages and lets them settle. */
 const openOf = (run: Run, stack: Stack) => async (path: string) => {
   const { home } = stack.seeded.web;
-  await run.page.goto(workspaceUrl(stack, home, path));
+  await run.page?.goto(workspaceUrl(stack, home, path));
   await run.desktop.go(`/preview/w/${home}${path}`);
   await pause(SETTLE_MS);
 };
@@ -321,9 +341,56 @@ const phases = async (run: Run, stack: Stack) => {
   return idle;
 };
 
+/** Picks the remote Node in the app's Node field, which shows once the Node list loads. */
+const pickRemote = async (
+  desktop: DesktopApp,
+  until = Date.now() + 60_000,
+): Promise<void> => {
+  if (await desktop.pick(REMOTE_KEY)) return;
+  if (Date.now() > until)
+    throw new Error(
+      `The app never offered the Node: ${JSON.stringify(await desktop.text())}`,
+    );
+  await pause(1000);
+  return pickRemote(desktop, until);
+};
+
+/**
+ * The remote case's Home phase: the app's Home picks the remote Node and
+ * lands on one of its Workspaces, whose Project the CLI then changes.
+ */
+const remotePhases = async (run: Run, stack: Stack, remote: RemoteNode) => {
+  await run.desktop.go(`/preview/w/${stack.seeded.web.home}`);
+  await pause(SETTLE_MS);
+  await pickRemote(run.desktop);
+  // The pick shows the page to its own code for 10 s: let it hide again.
+  await pause(2 * SETTLE_MS);
+  const { path, visibility } = recordOf(await run.desktop.text());
+  if (visibility !== "hidden" || typeof path !== "string")
+    throw new Error(`The app's page did not hide again: ${String(visibility)}`);
+  const project = Object.values(remote.seeded).find(({ home }) =>
+    path.includes(home),
+  );
+  if (project === undefined)
+    throw new Error(`The app landed on no seeded Workspace: ${path}`);
+  const create = createIn(run.cli, project.projectId);
+  const anchor = sessionIdOf(await create("sync-anchor"));
+  const idle = await idleOf(run.desktop);
+  await armNext(run);
+  await each(OPTIONS.runs, async (index) => {
+    await measure(run, { index, kind: "session" }, create);
+    await measure(run, { index, kind: "rename" }, renameOf(run.cli, anchor));
+  });
+  return idle;
+};
+
 const report = async (run: Run, idle: unknown) => {
   const summary = {
-    ...summaryOf(run.samples, OPTIONS.state, OPTIONS.budgetMs),
+    ...summaryOf(run.samples, {
+      budgetMs: OPTIONS.budgetMs,
+      state: OPTIONS.state,
+      web: run.page !== undefined,
+    }),
     idle,
   };
   console.info(JSON.stringify(summary, undefined, 2));
@@ -348,12 +415,30 @@ const signedInPage = async (browser: Browser, stack: Stack) => {
 type Opened = {
   browser?: Browser;
   desktop?: DesktopApp;
+  remote?: RemoteNode;
   stack?: Stack;
 };
 
-const measured = async (opened: Opened, nextPort: number) => {
-  const stack = await startStack(nextPort);
-  opened.stack = stack;
+/** The remote case: the second Node, and the app reaching it over the stand-in `ssh`. */
+const remoteRun = async (opened: Opened, stack: Stack): Promise<Run> => {
+  const remote = await startRemote(stack.node);
+  opened.remote = remote;
+  const environment = {
+    ...stack.node.environment,
+    ["MAIA_DESKTOP_SYNC_SSH"]: remote.ssh,
+  };
+  const desktop = await launchDesktop(
+    { ...stack.node, environment },
+    OPTIONS.state,
+    OPTIONS.binary,
+  );
+  opened.desktop = desktop;
+  const source = await desktop.source();
+  const texts = { count: 0, next: "" };
+  return { cli: cliOf(remote.node), desktop, samples: [], source, texts };
+};
+
+const localRun = async (opened: Opened, stack: Stack): Promise<Run> => {
   const browser = await chromium.launch();
   opened.browser = browser;
   const desktop = await launchDesktop(
@@ -365,14 +450,19 @@ const measured = async (opened: Opened, nextPort: number) => {
   const page = await signedInPage(browser, stack);
   const source = await desktop.source();
   const texts = { count: 0, next: "" };
-  const run: Run = {
-    cli: cliOf(stack),
-    desktop,
-    page,
-    samples: [],
-    source,
-    texts,
-  };
+  return { cli: cliOf(stack.node), desktop, page, samples: [], source, texts };
+};
+
+const measured = async (opened: Opened, nextPort: number) => {
+  const stack = await startStack(nextPort);
+  opened.stack = stack;
+  if (OPTIONS.remote) {
+    const run = await remoteRun(opened, stack);
+    if (opened.remote === undefined) return;
+    await report(run, await remotePhases(run, stack, opened.remote));
+    return;
+  }
+  const run = await localRun(opened, stack);
   await report(run, await phases(run, stack));
 };
 
@@ -384,7 +474,7 @@ const main = async () => {
     await measured(opened, nextPort);
   } finally {
     await Promise.allSettled([opened.desktop?.stop(), opened.browser?.close()]);
-    await Promise.allSettled([stopStack(opened.stack)]);
+    await Promise.allSettled([opened.remote?.stop(), stopStack(opened.stack)]);
     next.kill("SIGTERM");
   }
 };

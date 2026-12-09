@@ -25,13 +25,18 @@ export const SESSION_TOOL_GROUPS = {
       "Propose a fork or a switch of this Session or a child; a person confirms it.",
   },
   goals: {
-    summary: "Your child Sessions' goals: set, show, mark, move and clear.",
+    summary:
+      "Goals: list yours; set, show, mark, move and clear your child Sessions'.",
   },
   inbox: {
     summary: "Show your user a text they must read, in their inbox.",
   },
   mailbox: {
     summary: "Messages to and from the Sessions of your Workspace.",
+  },
+  pages: {
+    summary:
+      "Your Project's Pages: list, show and read history; change the blocks you keep or edit.",
   },
   project: {
     summary: "Your Project: its Sessions, knowledge files and guards.",
@@ -42,7 +47,7 @@ export const SESSION_TOOL_GROUPS = {
   },
   queue: {
     summary:
-      "Your child Sessions' queued messages: list, edit, send now and cancel.",
+      "Your child Sessions' queued messages and background jobs: list, edit, send now and stop.",
   },
   routines: {
     summary:
@@ -56,6 +61,10 @@ export const SESSION_TOOL_GROUPS = {
   },
   spawn: {
     summary: "Create a child Session.",
+  },
+  triggers: {
+    summary:
+      "Triggers that wake this Session: on another Session's turn or question, or at a time; list, show and cancel them.",
   },
 } as const satisfies Readonly<
   Record<MaiaFeatureSessionToolGroup, { readonly summary: string }>
@@ -73,6 +82,7 @@ export const SESSION_TOOL_GROUP_IDS = [
   "goals",
   "inbox",
   "mailbox",
+  "pages",
   "project",
   "pulls",
   "queue",
@@ -80,4 +90,5 @@ export const SESSION_TOOL_GROUP_IDS = [
   "runtime",
   "secrets",
   "spawn",
+  "triggers",
 ] as const satisfies readonly SessionToolGroup[];

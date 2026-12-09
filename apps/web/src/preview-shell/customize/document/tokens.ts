@@ -45,6 +45,7 @@ type Variables = Readonly<Record<string, string>>;
 const COMPACT: Variables = {
   ["--shell-rail-project-h"]: "1.75rem",
   ["--shell-rail-session-h"]: "1.375rem",
+  ["--shell-row-h"]: "1.75rem",
   ["--shell-thread-row-h"]: "2.875rem",
 };
 

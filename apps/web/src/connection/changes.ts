@@ -1,14 +1,17 @@
 import type { NodeChange, StreamRelay } from "@maiaos/sdk";
 import type { NodeChangeSource } from "@maiaos/sdk/browser/effect";
 import {
-  type Duration,
+  Duration,
   Effect,
   Queue,
+  Ref,
   Schedule,
   Scope,
   Stream,
   SubscriptionRef,
 } from "effect";
+
+import type { Tries } from "./link-state";
 
 /**
  * How often a read that follows the Node's changes still reads on its own,
@@ -35,6 +38,30 @@ export const RETRY_MOST = "30 seconds";
  * and the stream must not wait on it for good.
  */
 export const INSTANCE_READ_DEADLINE = "10 seconds";
+
+/** The wait after the `attempt`-th failed try in a row: `RETRY_FIRST`, doubling each try, up to `RETRY_MOST`. */
+export const retryWaitOf = (attempt: number): Duration.Duration =>
+  Duration.millis(
+    Math.min(
+      Duration.toMillis(RETRY_FIRST) * 2 ** Math.max(0, attempt - 1),
+      Duration.toMillis(RETRY_MOST),
+    ),
+  );
+
+/** Tries that wait `retryWaitOf` and tell no one. */
+export const quietTries: Tries = {
+  delivered: Effect.void,
+  stopped: Effect.void,
+  wait: (_attempt, wait) => Effect.sleep(wait),
+};
+
+/**
+ * The wait between two polls of a Node no stream carries changes from (a
+ * remote Node in the shell), shown or hidden: a change there shows within
+ * about this long plus the instance read and the read, as SYNC-HIDDEN asks
+ * (p95 5 s).
+ */
+export const UNSTREAMED_EVERY = "3 seconds";
 
 const RETRY = Schedule.min([
   Schedule.exponential(RETRY_FIRST),
@@ -86,6 +113,14 @@ export type FeedInput = {
   /** True while the page holds a sign-in: no stream opens before, or stays open after. */
   readonly signedIn: Stream.Stream<boolean>;
   readonly source: NodeChangeSource;
+  /**
+   * False for a Node whose changes no stream carries (a remote Node in the
+   * shell): every read wakes on one poll, `UNSTREAMED_EVERY` apart, shown
+   * or hidden, while the Node answers. Streams by default.
+   */
+  readonly streams?: boolean;
+  /** The Node changes' tries: how they wait, and who hears of them; `quietTries` when absent. */
+  readonly tries?: Tries;
 };
 
 /**
@@ -220,18 +255,79 @@ const whileDown = (
     fallback,
   );
 
-/** A stream kept open: up at each element, down at a failure of any kind, tried again with backoff; down once it stops. */
+/**
+ * The failures in a row of a kept stream: each failed try counts one, and
+ * the link coming up (a frame, a heartbeat or an element) clears them and
+ * tells `tries` the stream delivers.
+ */
+const failuresOf = (link: Link, tries: Tries) =>
+  Ref.make(0).pipe(
+    Effect.map((failures) => ({
+      cleared: SubscriptionRef.changes(link).pipe(
+        Stream.changes,
+        Stream.filter(Boolean),
+        Stream.tap(() =>
+          Ref.set(failures, 0).pipe(Effect.andThen(tries.delivered)),
+        ),
+        Stream.drain,
+      ),
+      failed: (error: unknown) =>
+        Ref.updateAndGet(failures, (count) => count + 1).pipe(
+          Effect.flatMap((count) =>
+            tries.wait(count, retryWaitOf(count), error),
+          ),
+        ),
+    })),
+  );
+
+/**
+ * The wakes of a Node no stream carries changes from: one `UNSTREAMED_EVERY`
+ * after the last, shown or hidden, each once the Node answers its instance
+ * read. While it does not answer, the read tries again with the stream's
+ * backoff and wakes nothing, so a Node that is unreachable pauses the reads,
+ * and the first answer after it wakes them.
+ */
+const polledOf = (instanceId: FeedInput["instanceId"]): Stream.Stream<Wake> =>
+  Stream.fromSchedule(Schedule.spaced(UNSTREAMED_EVERY)).pipe(
+    Stream.mapEffect(() =>
+      instanceId.pipe(
+        Effect.timeout(INSTANCE_READ_DEADLINE),
+        Effect.retry(RETRY),
+        Effect.orDie,
+        Effect.as(WAKE),
+      ),
+    ),
+  );
+
+/**
+ * A stream kept open: up at each element, down at a failure of any kind,
+ * tried again once `tries` waited; down once it stops. The retries never
+ * end, so no failure passes `Stream.ignore`.
+ */
 const kept = <TValue>(
   stream: Stream.Stream<TValue, unknown>,
   link: Link,
+  tries: Tries = quietTries,
 ): Stream.Stream<TValue> =>
-  stream.pipe(
-    Stream.tap(() => SubscriptionRef.set(link, true)),
-    Stream.tapError(() => SubscriptionRef.set(link, false)),
-    Stream.retry(RETRY),
-    // The retries never end, so no failure gets here.
-    Stream.ignore,
-    Stream.ensuring(SubscriptionRef.set(link, false)),
+  Stream.unwrap(
+    failuresOf(link, tries).pipe(
+      Effect.map(({ cleared, failed }) =>
+        stream.pipe(
+          Stream.tap(() => SubscriptionRef.set(link, true)),
+          Stream.tapError(() => SubscriptionRef.set(link, false)),
+          Stream.retry(
+            Schedule.forever.pipe(Schedule.tap(({ input }) => failed(input))),
+          ),
+          Stream.ignore,
+          Stream.merge(cleared, { haltStrategy: "left" }),
+          Stream.ensuring(
+            SubscriptionRef.set(link, false).pipe(
+              Effect.andThen(tries.stopped),
+            ),
+          ),
+        ),
+      ),
+    ),
   );
 
 /** The stream while the page holds a sign-in; nothing while it has none. */
@@ -249,6 +345,16 @@ const whileSignedIn = <TValue>(
  * first read that follows it and closes after the last. The page's one
  * connection lives as long as the page, so its scope never closes.
  */
+/** `stream` shared by every subscriber: it opens with the first and closes after the last. */
+const sharedOf = <TValue>(
+  stream: Stream.Stream<TValue>,
+): Stream.Stream<TValue> =>
+  Effect.runSync(
+    Stream.share(stream, { capacity: "unbounded" }).pipe(
+      Effect.provideService(Scope.Scope, Effect.runSync(Scope.make())),
+    ),
+  );
+
 const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
   const changes = whileSignedIn(
     input.signedIn,
@@ -262,15 +368,25 @@ const sharedChanges = (input: FeedInput): Stream.Stream<NodeChange> => {
           ),
         ),
         input.link,
+        input.tries,
       ),
     ),
   );
-  return Effect.runSync(
-    Stream.share(changes, { capacity: "unbounded" }).pipe(
-      Effect.provideService(Scope.Scope, Effect.runSync(Scope.make())),
+  return sharedOf(changes);
+};
+
+/**
+ * One poll for every read of a Node no stream carries changes from, while
+ * the page holds a sign-in: one instance read and one forget per wake,
+ * whatever the count of reads.
+ */
+const sharedPoll = (input: FeedInput): Stream.Stream<Wake> =>
+  sharedOf(
+    whileSignedIn(
+      input.signedIn,
+      polledOf(input.instanceId).pipe(Stream.tap(() => input.forget)),
     ),
   );
-};
 
 /** One Session's stream, kept open while the page holds a sign-in and opened fresh at each restore. */
 const sessionStreamOf = (
@@ -329,6 +445,11 @@ const bothUp = (one: Link, other: Link): Stream.Stream<boolean> =>
  * answers first, so the read it wakes asks the Node and not the gate.
  */
 export const makeChangeFeed = (input: FeedInput): ChangeFeed => {
+  if (input.streams === false) {
+    // No stream to open: every read wakes on one poll, shown or hidden.
+    const polled = sharedPoll(input);
+    return { wakeOf: () => polled, wakeOfSession: () => polled };
+  }
   const shared = sharedChanges(input);
   const fresh = (signals: Stream.Stream<unknown>, gap?: Duration.Input) =>
     settled(signals, gap).pipe(Stream.tap(() => input.forget));

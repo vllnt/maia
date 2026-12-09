@@ -12,6 +12,8 @@ import {
   goalClearParametersEffectSchema,
   goalClearResultEffectSchema,
   goalDriftChangedEffectSchema,
+  goalListParametersEffectSchema,
+  goalListResultEffectSchema,
   goalMarkParametersEffectSchema,
   goalMarkResultEffectSchema,
   goalSetParametersEffectSchema,
@@ -26,6 +28,7 @@ import {
   MAX_GOAL_DOD_LINES as maximumDodLines,
   MAX_GOAL_HISTORY as maximumGoalHistory,
   MAX_GOAL_LINE_BYTES as maximumLineBytes,
+  MAX_GOAL_LIST as maximumGoalList,
   MAX_GOAL_TEXT_BYTES as maximumGoalTextBytes,
   MAX_PAUSE_TURNS as maximumPauseTurns,
   OPEN_GOAL_STATES as openStates,
@@ -43,6 +46,8 @@ export const MAX_GOAL_TEXT_BYTES: number = maximumGoalTextBytes;
 export const MAX_GOAL_DOD_LINES: number = maximumDodLines;
 export const MAX_GOAL_HISTORY: number = maximumGoalHistory;
 export const MAX_GOAL_LINE_BYTES: number = maximumLineBytes;
+/** The most goals one `goal.list` returns. */
+export const MAX_GOAL_LIST: number = maximumGoalList;
 export const MAX_GOAL_BUDGET_TURNS: number = maximumBudgetTurns;
 
 /** Where a goal stands; see `GOAL_STATES`. */
@@ -109,6 +114,17 @@ export const goalShowResultSchema = makeEffectRuntimeSchema(
   goalShowResultEffectSchema,
 );
 export type GoalShowResult = InferRuntimeSchema<typeof goalShowResultSchema>;
+
+export const goalListParametersSchema = makeEffectRuntimeSchema(
+  goalListParametersEffectSchema,
+);
+export type GoalListParameters = InferRuntimeSchema<
+  typeof goalListParametersSchema
+>;
+export const goalListResultSchema = makeEffectRuntimeSchema(
+  goalListResultEffectSchema,
+);
+export type GoalListResult = InferRuntimeSchema<typeof goalListResultSchema>;
 
 export const goalUpdateParametersSchema = makeEffectRuntimeSchema(
   goalUpdateParametersEffectSchema,

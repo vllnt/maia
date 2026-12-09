@@ -293,8 +293,8 @@ const seededNode = () => {
 type SeededNode = ReturnType<typeof seededNode>;
 
 /** The rounds without a request or an answer that show the page waits on its clock. */
-/** A hidden Session page's one read pass: each of its sources reads once, through the read gate, and then waits until the page shows. */
-const HIDDEN_FIRST_PASS = 36;
+/** A hidden Session page's one read pass: each of its sources reads once, through the read gate, and then waits until the page shows. The transcript's approval history (`approval.list`) is one of them. */
+const HIDDEN_FIRST_PASS = 38;
 
 const QUIET_ROUNDS = 3;
 
@@ -442,15 +442,19 @@ const PAGES = {
  * The snapshot's fan-out makes up most of it (one read per Project per list,
  * every 10 s, the Routines' too since each Project's count is exact) until
  * the Node pushes changes (G01); Load Project adds one `pr.status` per row
- * with a branch, every 30 s (150 of its 259; latency-gaps L3).
+ * with a branch, every 30 s (150 of its 259; latency-gaps L3). On 6 Dec the
+ * snapshot's MCP server list (`mcp.servers.list`) added one read a pass,
+ * 6 a minute, to every page's budget. On 7 Dec the transcript's approval
+ * history (`approval.list`, read with each transcript read) added about 10
+ * a minute to a Session page's.
  */
 const BUDGET_PER_MINUTE: Readonly<Record<keyof typeof PAGES, number>> = {
-  ["Inbox"]: 165,
-  ["Load Project (106 Sessions)"]: 285,
-  ["Session"]: 210,
-  ["Session without a worktree"]: 130,
-  ["Settings"]: 145,
-  ["Workspace home"]: 125,
+  ["Inbox"]: 171,
+  ["Load Project (106 Sessions)"]: 291,
+  ["Session"]: 232,
+  ["Session without a worktree"]: 136,
+  ["Settings"]: 151,
+  ["Workspace home"]: 131,
 };
 
 const pageNames = Object.keys(PAGES) as (keyof typeof PAGES)[];

@@ -19,6 +19,13 @@ export const GOAL_TREE = {
       { route: "<session-id>", run: [goal, "runGoalShow"] },
     ],
     [
+      "goal list --project <project-id> [--state <state>] [--limit <1..50>]",
+      1,
+      "goal.list",
+      "List the goals of a Project's Sessions.",
+      { route: "--project", run: [goal, "runGoalList"] },
+    ],
+    [
       "goal update <session-id> [--file <path>] [--dod <line>...] [--check <command>...] [--expected-revision <revision>] [--command-id <id>]",
       1,
       "goal.update",

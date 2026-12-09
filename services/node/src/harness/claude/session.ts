@@ -26,6 +26,7 @@ import {
   readClaudeEndpointLaunch,
   readCliConfigFile,
 } from "../../connection/system/index.js";
+import { mcpServerToolPrefix } from "../../mcp-servers/index.js";
 import {
   HOST_INSTRUCTION_FILES,
   readRepositoryInstructions,
@@ -37,12 +38,14 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
+import { sessionTemporaryFolders } from "../../runtime/session-temporary/index.js";
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
 import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
+  type BackgroundJobSink,
   type ConversationAttachment,
   conversationProcessUsage,
   type ConversationPromptRun,
@@ -67,7 +70,7 @@ import {
   type WorkerMcpLaunch,
 } from "../worker-mcp/index.js";
 
-import { ClaudeItemStream } from "./items.js";
+import { ClaudeItemStream, type SandboxRaceNote } from "./items.js";
 import { realLocation } from "./policy.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import {
@@ -78,6 +81,7 @@ import {
 import { claudeTurnMessageId } from "./prompt-queue.js";
 import {
   type ExecutableVersionReader,
+  type ProcEnvironDecision,
   procEnvironMitigation,
 } from "./sandbox/index.js";
 import {
@@ -105,6 +109,9 @@ import {
 import { type ClaudeApprovals, ClaudeTurns } from "./turns.js";
 import { claudeUsageFromResponse } from "./usage.js";
 
+/** The wire value that restores the model default. */
+const defaultEffort = Option.getOrNull(Option.none());
+
 /** The Agent SDK's `query`, injectable so tests drive a scripted Claude. */
 export type ClaudeQueryFunction = (input: {
   readonly options: Options;
@@ -129,6 +136,12 @@ export type ClaudeExecutorDependencies = {
    * refuses up front when it lacks a prerequisite. Absent elsewhere.
    */
   readonly executorHost?: Effect.Effect<ExecutorHost | undefined>;
+  /**
+   * The host files the sandbox's proc mitigation reads: the kernel banner
+   * and the administrator's Claude policy. The Node's own file system when
+   * absent.
+   */
+  readonly hostFiles?: FileSystem.FileSystem;
   /** Ports the Session leases at launch; it never fails a launch. */
   readonly leasedPorts?: (
     sessionId: string,
@@ -177,6 +190,8 @@ export type ClaudeExecutorDependencies = {
 
 type OpenInput = {
   readonly activation: ExecutorSessionActivationInput;
+  /** Where the conversation reports the background jobs Claude runs past a turn. */
+  readonly background?: BackgroundJobSink;
   readonly dependencies: ClaudeExecutorDependencies;
   /** Where the conversation reports its items, when the Node streams them. */
   readonly items?: SessionItemSink;
@@ -270,18 +285,23 @@ const privateFolder = (files: FileSystem.FileSystem, folder: string) =>
     yield* files.chmod(folder, 0o700);
   });
 
-/** The Session's temporary folder and the `ct` folders above it. */
-const sessionTemporaryFolder = (path: string) =>
+/**
+ * The Session's temporary folder and the folders above it, the short
+ * per-user fallback folder included: each must be a private folder of this
+ * user, so a folder another user made first fails the launch and says where.
+ */
+const sessionTemporaryFolder = (activation: OpenInput["activation"]) =>
   fileSystem.pipe(
     Effect.flatMap((files) =>
-      Effect.forEach([dirname(dirname(path)), dirname(path), path], (folder) =>
-        privateFolder(files, folder),
-      ),
-    ),
-    Effect.mapError(() =>
-      makeNodeRuntimeError(
-        "storage_failed",
-        "The Claude Session's temporary folder could not be prepared.",
+      Effect.forEach(sessionTemporaryFolders(activation), (folder) =>
+        privateFolder(files, folder).pipe(
+          Effect.mapError(() =>
+            makeNodeRuntimeError(
+              "storage_failed",
+              `The Session's temporary folder could not be prepared: ${folder} must be a folder of this user, not a link, with mode 0700.`,
+            ),
+          ),
+        ),
       ),
     ),
   );
@@ -355,9 +375,7 @@ const prepareSessionFolders = (
   gateway: GatewayLaunch | undefined,
 ) => {
   const config = configFolder(input, connection, gateway);
-  return sessionTemporaryFolder(
-    claudeSessionTemporaryDirectory(input.activation),
-  ).pipe(
+  return sessionTemporaryFolder(input.activation).pipe(
     Effect.andThen(
       config === undefined
         ? Effect.void
@@ -579,6 +597,20 @@ const deniedLocations = (paths: readonly string[]): readonly string[] => [
 const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
   workerPlugin === undefined ? {} : { workerPlugin };
 
+/** The MCP tools the guard admits: Maia's worker tools, and every tool of each selected server. */
+const mcpToolNames = (
+  activation: OpenInput["activation"],
+  workerMcp: undefined | WorkerMcpLaunch,
+) => ({
+  mcpServerTools: (activation.executor.mcpServers ?? []).map(({ name }) =>
+    mcpServerToolPrefix(name),
+  ),
+  mcpTools:
+    workerMcp === undefined
+      ? []
+      : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
+});
+
 /**
  * Maia's worker profile around the planned environment and the bridge's
  * spawner, with the Skills Maia injected for the guard and the Skill tool.
@@ -595,12 +627,7 @@ const queryOptions = (
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
-      mcpTools:
-        launch.workerMcp === undefined
-          ? []
-          : WORKER_MCP_TOOLS.map(
-              (name) => `mcp__${WORKER_MCP_SERVER}__${name}`,
-            ),
+      ...mcpToolNames(activation, launch.workerMcp),
       readDenials: launch.readDenials,
       realpath,
       skills: workerPlugin?.skills ?? [],
@@ -670,13 +697,27 @@ const workerPluginFor = (input: OpenInput, files: FileSystem.FileSystem) =>
     sessionId: input.activation.sessionId,
   });
 
-const turnsFor = (input: OpenInput) =>
+/** What a coding Session says when its sandbox hits the `/proc` race: that the mitigation narrowed the race without removing it, or why Maia withheld it. */
+const sandboxRaceNote = (
+  decision: ProcEnvironDecision,
+): SandboxRaceNote | undefined => {
+  if (decision.applies) return { kind: "narrowed" };
+  return decision.withheld === undefined
+    ? undefined
+    : { kind: "withheld", reason: decision.withheld };
+};
+
+const turnsFor = (input: OpenInput, raceNote?: SandboxRaceNote) =>
   new ClaudeTurns(
     input.items === undefined
       ? undefined
-      : new ClaudeItemStream(input.items, input.activation.executor.model),
+      : new ClaudeItemStream(
+          input.items,
+          input.activation.executor.model,
+          raceNote,
+        ),
     input.signals,
-    input.wakes,
+    { background: input.background, wakes: input.wakes },
   );
 
 const withMcp = (workerMcp: undefined | WorkerMcpLaunch) =>
@@ -707,9 +748,7 @@ const hostWorkerMcp = Effect.fn("ClaudeSession.hostWorkerMcp")(function* (
 ) {
   if (input.dependencies.sessionCredential === undefined) return;
   const credential = yield* launchCredential(input);
-  yield* sessionTemporaryFolder(
-    claudeSessionTemporaryDirectory(input.activation),
-  );
+  yield* sessionTemporaryFolder(input.activation);
   return yield* workerMcpOf(input, credential);
 });
 
@@ -751,23 +790,26 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   input: OpenInput,
   gateway: GatewayLaunch | undefined,
 ) {
-  const { executableVersion, platform, resolveExecutable } = input.dependencies;
+  const { executableVersion, hostFiles, platform, resolveExecutable } =
+    input.dependencies;
   const { executable, executableSha256 } = yield* resolveExecutable();
   const files = yield* fileSystem;
-  const mitigated =
-    input.activation.access === "write" &&
-    (yield* procEnvironMitigation({
-      executable,
-      files,
-      platform: platform ?? process.platform,
-      ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
-      ...(executableSha256 === undefined ? {} : { executableSha256 }),
-      ...(executableVersion === undefined ? {} : { executableVersion }),
-    }));
+  const decision: ProcEnvironDecision =
+    input.activation.access === "write"
+      ? yield* procEnvironMitigation({
+          executable,
+          files: hostFiles ?? files,
+          platform: platform ?? process.platform,
+          ...(gateway === undefined ? {} : { gatewayBaseUrl: gateway.baseUrl }),
+          ...(executableSha256 === undefined ? {} : { executableSha256 }),
+          ...(executableVersion === undefined ? {} : { executableVersion }),
+        })
+      : { applies: false };
   return {
     executable,
     files,
-    ...(mitigated ? { procEnvironMitigation: true } : {}),
+    ...(decision.applies ? { procEnvironMitigation: true } : {}),
+    turns: turnsFor(input, sandboxRaceNote(decision)),
   };
 });
 
@@ -793,7 +835,6 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         sessionCredentialRoot(input.activation.nodePrivateRoot),
       ]),
       sessionUuid: sessionUuidFor(input.activation),
-      turns: turnsFor(input),
     };
     const workerMcp = yield* workerMcpOf(input, yield* launchCredential(input));
     return { ...launch, ...account, ...withMcp(workerMcp) };
@@ -1014,6 +1055,9 @@ const expectedSpawn = (
     : { sandbox: started.options.sandbox }),
   ...(settingsFile === undefined ? {} : { settingsFile }),
   ...(started.workerMcp === undefined ? {} : { workerMcp: started.workerMcp }),
+  ...(input.activation.executor.mcpServers === undefined
+    ? {}
+    : { mcpServers: input.activation.executor.mcpServers }),
   ...(started.workerPlugin === undefined
     ? {}
     : { pluginDirectory: started.workerPlugin.directory }),
@@ -1164,7 +1208,7 @@ const pump = (query: Query, turns: ClaudeTurns) =>
  * The model and effort the running Claude holds, as the launch set them and
  * each turn since changed them.
  */
-type AppliedSettings = { effort?: string; model?: string };
+type AppliedSettings = { effort?: null | string; model?: string };
 
 type PromptContext = {
   readonly applied: AppliedSettings;
@@ -1205,13 +1249,19 @@ const applySettings = Effect.fn("ClaudeSession.applySettings")(function* (
     });
     applied.model = model;
   }
-  const effort = claudeEffort(settings?.effort);
-  if (effort !== undefined && effort !== applied.effort) {
+  if (settings === undefined) return;
+  const effort = claudeEffort(settings.effort);
+  const inherits =
+    applied.effort === undefined && settings.useDefaultEffort !== true;
+  if (effort === undefined && (settings.effort !== undefined || inherits))
+    return;
+  const level = effort ?? defaultEffort;
+  if (level !== applied.effort) {
     yield* Effect.tryPromise({
-      catch: settingRefused("effort", effort),
-      try: () => started.query.applyFlagSettings({ effortLevel: effort }),
+      catch: settingRefused("effort", effort ?? "default"),
+      try: () => started.query.applyFlagSettings({ effortLevel: level }),
     });
-    applied.effort = effort;
+    applied.effort = level;
   }
 });
 
@@ -1298,18 +1348,27 @@ type PromptRequest = {
   readonly attachments?: readonly ConversationAttachment[];
   readonly message: string;
   readonly requestId: string;
+  readonly resumed?: "node_restart";
   readonly settings?: ConversationTurnSettings;
   readonly turnId: string;
 };
 
 const startClaudeTurn = (
   started: Started,
-  { adopt, attachments, message: text, requestId, turnId }: PromptRequest,
+  {
+    adopt,
+    attachments,
+    message: text,
+    requestId,
+    resumed,
+    turnId,
+  }: PromptRequest,
 ) =>
   started.turns.start({
     ...(adopt === undefined ? {} : { adopt }),
     ...(attachments === undefined ? {} : { attachments }),
     requestId,
+    ...(resumed === undefined ? {} : { resumed }),
     text,
     turnId,
   });
@@ -1332,9 +1391,15 @@ const steerTurn = (
         ),
   );
 
-/** A sent turn's key in the transcript, its person message's UUID; an adopted loop sent none. */
-const nativeTurn = ({ adopt, turnId }: PromptRequest) =>
-  adopt === undefined ? { nativeTurnId: claudeTurnMessageId(turnId) } : {};
+/**
+ * A sent turn's key in the transcript, its person message's UUID. An adopted
+ * loop sent none, and a turn that continues after a Node stop keeps the key
+ * its first message gave it.
+ */
+const nativeTurn = ({ adopt, resumed, turnId }: PromptRequest) =>
+  adopt === undefined && resumed === undefined
+    ? { nativeTurnId: claudeTurnMessageId(turnId) }
+    : {};
 
 /**
  * Runs one turn. A loop Claude started itself runs to its end before another
@@ -1371,6 +1436,20 @@ const prompt = Effect.fn("ClaudeSession.prompt")(function* (
     steer: (message) => steerTurn(context, requestId, message),
   };
 });
+
+/**
+ * Stops one background task through Claude's own per-task stop, which ends
+ * that task's process tree alone; its end arrives as a task notification.
+ */
+const stopTask = (started: Started, taskId: string) =>
+  Effect.tryPromise({
+    catch: () =>
+      makeNodeRuntimeError(
+        "outcome_unknown",
+        "Claude did not acknowledge the stop of the background job.",
+      ),
+    try: () => started.query.stopTask(taskId),
+  });
 
 const closeQuery = (started: Started) =>
   Effect.sync(() => {
@@ -1438,6 +1517,7 @@ export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
         })),
       ),
       prompt: (request) => prompt({ applied, input, started }, request),
+      stopBackgroundJob: (taskId) => stopTask(started, taskId),
     };
   },
 );

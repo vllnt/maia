@@ -51,6 +51,7 @@ const HASHING_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "session.adopt.confirm",
   "session.adopt.preview",
   "session.history.read",
+  "session.history.search",
   "session.resume",
 ] satisfies readonly LocalNodeRequestMethod[]);
 
@@ -74,6 +75,26 @@ const HARNESS_CHANGE_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "harness.update.confirm",
 ] satisfies readonly LocalNodeRequestMethod[]);
 
+/**
+ * Finishing a Claude Code sign-in waits for the CLI to exchange the code and
+ * then asks it for its status, which the Node bounds at 20 s in all
+ * (`services/node/src/connection/usage/claude-login.ts`); the client outlasts
+ * it so the Node answers first. Keep this above it.
+ */
+export const LOGIN_COMPLETE_DEADLINE_MS = 35_000;
+
+/**
+ * A Node snapshot copies the whole database (at most 512 MiB) through SQLite,
+ * rewrites the copy without stored terminal output and hashes it; the
+ * restore preview hashes it again. Each pass over the largest store takes
+ * tens of seconds on a busy host; five minutes leaves room for both.
+ */
+export const SNAPSHOT_DEADLINE_MS = 300_000;
+const SNAPSHOT_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
+  "node.snapshot.create",
+  "node.snapshot.restore.preview",
+] satisfies readonly LocalNodeRequestMethod[]);
+
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -85,8 +106,12 @@ export const requestDeadlineMs = (
       : undefined;
   if (method === ("connection.usage.show" satisfies LocalNodeRequestMethod))
     return USAGE_DEADLINE_MS;
+  if (method === ("connection.login.complete" satisfies LocalNodeRequestMethod))
+    return LOGIN_COMPLETE_DEADLINE_MS;
   if (HARNESS_CHANGE_METHODS.has(method as LocalNodeRequestMethod))
     return HARNESS_CHANGE_DEADLINE_MS;
+  if (SNAPSHOT_METHODS.has(method as LocalNodeRequestMethod))
+    return SNAPSHOT_DEADLINE_MS;
   return HASHING_METHODS.has(method as LocalNodeRequestMethod)
     ? HASHING_DEADLINE_MS
     : DEFAULT_DEADLINE_MS;

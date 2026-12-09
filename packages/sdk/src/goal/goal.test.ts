@@ -337,6 +337,43 @@ void test("a read that answers another Session is an invalid response", async ()
   );
 });
 
+void test("listGoals maps to goal.list and refuses a result of another Project, a longer page or another state", async () => {
+  const item = {
+    budget: NONE,
+    dod: { done: 0, total: 1 },
+    revision: "1",
+    sessionId: "session_01",
+    setAt: AT,
+    state: "active",
+    text: TEXT,
+    version: 1,
+  };
+  const listed = {
+    items: [item],
+    method: "goal.list",
+    projectId: "project_01",
+  };
+  const seen: unknown[] = [];
+  const input = { limit: 1, projectId: "project_01", state: "active" } as const;
+  assert.deepEqual(
+    await clientFor(listed, seen).listGoals(input, options),
+    listed,
+  );
+  assert.deepEqual(seen, [{ method: "goal.list", parameters: input }]);
+  await Promise.all(
+    [
+      { ...listed, projectId: "project_02" },
+      { ...listed, items: [item, { ...item, sessionId: "session_02" }] },
+      { ...listed, items: [{ ...item, state: "done" }] },
+    ].map((answer) =>
+      assert.rejects(
+        clientFor(answer).listGoals(input, options),
+        failsWith("invalid_response"),
+      ),
+    ),
+  );
+});
+
 type RefusingClient = ReturnType<typeof refusedWith>;
 
 void test("a missing Session or goal is resource_not_found, classified not_found", async () => {

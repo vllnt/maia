@@ -20,6 +20,17 @@ In the app, a Project's page shows the same state where you work. Under the Proj
 
 The Inbox page lists only what waits on you. Under **All**, the Sessions whose turn runs follow in a **Working** section of their own: no count takes them, the keys pass them by, and one press opens one. A Session leaves the section when its turn ends, and comes into the list above if it then needs you.
 
+The browser tab counts open approvals, questions, secret requests,
+must-read texts, finished Sessions and failed turns reported by the
+current Node, plus warnings and overloads from connected machines. On
+macOS, Desktop shows the same count on its Dock icon. Turn on browser
+notifications from the Inbox bell or **Settings → Notifications**. The
+browser asks once, from that click. Each new item notifies once. While
+the tab is in the background, any new item notifies; while it is in
+front, only an item from a Session you are not looking at does.
+Clicking a notification opens its Session, or **Settings → Machines**
+for a machine.
+
 ## Answer a request
 
 ```sh
@@ -31,6 +42,8 @@ maia inbox answer inbox_0123456789abcdef0123456789abcdef --option option_2
 The command finds the Node that holds the item, shows you the exact request, asks you to confirm an approval at the terminal and answers with the digest of what you read. If the request changed since you read it, the Node refuses the answer. A script, a pipe or an agent's shell cannot answer: only a person at an interactive terminal can.
 
 Every answer has a command ID. Pass `--command-id` to choose it. Retrying with the same command ID returns the first receipt and does nothing twice. Answering a request that is already answered, with a new command ID, is refused and writes no second receipt. The one receipt lives on the Node that holds the item, and no other Node gets one.
+
+In the app, a request appears as a card in the Session's conversation and in the inbox: the exact command or operation, a one-line note of the rule that asked, **Approve**, **Decline** and **Why am I being asked this?**, which shows the rule, the agent and the kind of request. While a request waits, the message box reads "Send feedback to decline this request": what you send there declines the request, and your words are the reason the agent gets. Claude Code reads the reason with the decline; a Codex, Pi or Maia Agent worker gets it as a message into the same turn right after the decline; an ACP agent gets the decline without it. A decided card stays in the conversation as approved, declined, expired or cancelled, with who decided and when.
 
 ## Answer several questions at once
 
@@ -64,7 +77,7 @@ maia inbox show inbox_0123456789abcdef0123456789abcdef
 maia inbox settle inbox_0123456789abcdef0123456789abcdef
 ```
 
-In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived.
+In the app, the Inbox row reads "wants you to read:" and the title. Open it to read the text, rendered as Markdown; raw HTML in it shows as text. Press **Mark read** (D) to settle it. The item links to its Session, and it stays listed when that Session waits on you or is archived. The Node's local panel at `/panel/` lists it in its Inbox beside the requests, with its title, its Session and when it was posted. Open it to read the text, shown as plain text, and press **Mark read** to settle it.
 
 The text stays on the Node, in the item alone: its event, its receipt and webhooks never carry the title or the text. A Session holds at most 16 unread must-read items; a 17th post is refused with `inbox_post_limit` until you read one. A Session posts with its own credential alone, so neither you nor a bot can post one. A read item keeps its text on the Node: `maia inbox list --state settled` lists it and `maia inbox show` still prints it. Never put a secret in a must-read text.
 
@@ -88,7 +101,9 @@ An item about a Session can archive that Session in one press: hover its row and
 
 ## Act on a Session from its row in the app
 
-Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle and H to snooze its Inbox item; on an archived row, U restores it. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
+Hover a Session row to rename, pin, settle or archive it in one click; a narrow row keeps the actions that do not fit in its **…** menu, which lists them all, with **Snooze**. On a focused row, press R (or F2) to rename, P to pin, E to archive, D to settle its Inbox item and H to snooze the Session until tomorrow, or to end its snooze; on an archived row, U restores it. On a touch screen the **…** menu holds every action. On a Session's own page, press its name, or F2, to rename it.
+
+Rest the pointer on a Session row, in the Sessions panel, on Workspace Home or in the Inbox, or reach the row with the keyboard, and a card shows the Session: its title and status, its Project, the Node it runs on (**This machine** in the app on the Node's own computer, else the name the Node's host goes by, from `node.status`), its harness and model, the tool groups and MCP servers it started with when it chose them, when it last changed, and each linked pull request with its state (open, draft, merged or closed), number and title. On a touch screen, press and hold the row. A line the Node has not reported stays off the card. The CLI reads the same facts: `maia session show <session-id>` prints the Session's `state`, `project`, `harness`, `model`, `effort`, `tools`, `mcp` and `updated` lines, `maia pr status <session-id>` its pull requests, and `maia status` the Node's `host`.
 
 A pinned Session shows under **Pinned**, after what needs you. An archived Session leaves every list for **Archived**, folded at the end of the panel. Its toast offers **Undo** for 5 seconds before the archive is sent, and for 5 seconds more once the Node has archived it. After that, **Restore** on its row in **Archived** brings it back. A restored Session comes back stopped and resumes as before. A coding Session gets its worktree back while the Node still keeps it: once the worktree's prune time has passed, restore is refused, and you start a new Session from the Session's branch instead.
 
@@ -100,14 +115,40 @@ maia session pin session_0123456789abcdef0123456789abcdef --off --expected-revis
 maia session unarchive session_0123456789abcdef0123456789abcdef --expected-revision 4
 ```
 
+## Snooze a Session and see what you have not read
+
+The Node keeps two marks of yours on each Session: whether something arrived since you last read it, and until when you snoozed it. They are yours alone, and every client of the Node shows them the same way, since the Node owns them: a Session you read on your phone reads as read on your laptop at once. Both are a source candidate: built and tested, but not release-qualified.
+
+A Session is **unread** when a new transcript item or a new Inbox item about it, such as a question, an approval or a text to read, arrived after you last read it. In the app its title shows bold. Opening the Session marks it read once its page is on screen; one that runs a turn while it shows reads as read once the turn ends.
+
+A **snoozed** Session leaves your Sessions list, the Needs you counts, the tab and Dock counts, desktop notifications and the app's Inbox until the time you gave; a text it left for you to read stays in the Inbox. It comes back sooner when it needs you: a question, an approval, a secret request, a proposal to confirm or a failed turn after you snoozed it ends the snooze. It never wakes on a timer of its own: the next read after its time lists it again. Snooze moves no revision of the Session and archives nothing.
+
+In the app, open a row's **…** menu, choose **Snooze**, then **1 hour**, **Tonight** (19:00, while that is more than an hour away), **Tomorrow** (9:00) or **Custom time…**. The Session's header has the same choices behind its clock button. The toast offers **Undo**. Snoozed Sessions list under **Snoozed**, folded at the end of the panel before **Archived**; the panel's **Filter → Snoozed** shows them alone. **Unsnooze** on the row or in the header brings one back.
+
+From the CLI, with an exact time or a duration from now, from `1m` to `720h` (30 days), such as `30m` or `2h`:
+
+```sh
+maia session read session_0123456789abcdef0123456789abcdef
+maia session snooze session_0123456789abcdef0123456789abcdef --until 2h
+maia session snooze session_0123456789abcdef0123456789abcdef --until 2026-12-01T09:00:00.000Z
+maia session unsnooze session_0123456789abcdef0123456789abcdef
+maia session list --project project_0123456789abcdef0123456789abcdef --snoozed
+```
+
+Each prints the Session, `awake` or `snoozed until <time>`, and `read` or `unread`; `--json` prints the receipt as well. `session list` prints an `UNREAD` column, leaves your snoozed Sessions out, and lists them alone, with a `SNOOZED UNTIL` column, with `--snoozed`. A time that has passed is refused. A retry with the same `--command-id` and the same time returns the first receipt; a duration counts from each run, so retry with the exact time the first answer printed.
+
+The `session.list` operation itself lists every Session, each with its `snoozedUntil`, so an update's drain or a count of running Sessions never misses a snoozed one; the CLI and the app leave snoozed Sessions out on their side, and an older Node takes the CLI's request as before. With `snoozed: true` it lists the person's snoozed Sessions alone. Agents and Session credentials have no marks, so `snoozed: true` lists nothing for them.
+
 ## See a Session the Node recovers
 
 After the Node restarts, crashes or updates, it launches again each Session that was working. Until the Session runs again, its row stays under Working and reads **Recovering**, where a new Session reads **Starting**; its details show the status `recovering`. `maia session show` and `maia session list` print its state `recovering`.
 
-When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it from the Session's page, whose bar then reads Stopped and offers **Resume**, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
+When the Node stops retrying the launch, the row moves to Needs you, in red, and reads **Recovery stopped**; its tooltip and the Session's own page give the Node's reason. Resume it with **Resume** inside the Session's empty composer, or with **Retry** on its row under Failed on Workspace Home, which opens the Session with no drafted message. Both resume it as `maia session resume <session-id> --expected-revision <revision>` does.
+
+A turn that was running when the Node stopped, for an update or any other reason, continues after the restart as the same turn, within the `auto_resume_limit` [Node setting](./node-settings.mdx). It keeps the output it streamed before the stop, its agent reopens its conversation with a note that starts `Maia Node restarted, turn resumed`, and it completes once; it is never marked failed. `maia session attach` prints `## turn <turn-id> resumed after a Node restart` where it goes on. A turn the Node may not continue ends as `outcome-unknown`, as before.
 
 A question the Session asked before the Node stopped stays open after the restart, and the resume note lists it. If the agent asks it again unchanged, it takes the same request, so you are not asked twice. If it does not ask again, your answer still reaches it: once no turn of the Session runs or waits, the Node sends it as a message to the Session, in the Node's words, with only the request's ID and your answer. A refused message, such as one for a held Project, is tried again later. The Node keeps that answer in memory until it sends it: if the Node stops again first, the request keeps your answer but the Session does not get it. A host-authority Session takes that message too. The Node admits it only while it holds the answer to that Session's own question; it refuses any other prompt from the Node to a host-authority Session, as before. An approval of a command the agent does not ask for again is not sent; it waits for the request until it expires.
 
 ## Fold the Sessions groups in the app
 
-A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.
+A Project's Home lists its Sessions in groups: Needs you, Working, Ready and Finished, or one group per Agent. Press a group's heading, or focus it and press Enter or Space, to fold its rows away; its count stays in view, and another press opens it again. Every group starts open but **Snoozed** and **Archived**, which start folded. The app remembers what you folded in this browser alone, for you on this device: no other person, device or Node sees it.

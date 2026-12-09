@@ -20,23 +20,27 @@ const attach = () =>
 const command = () => import("../command/index.js");
 const goal = () => import("../../goal/index.js");
 const browser = () => import("../browser/index.js");
+const background = () => import("../background/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
 export const SESSION_TREE: TreeFragment = {
   groups: [
-    ["session", "Sessions: workers that run in a Workspace."],
-    ["session browser", "A Session's headless browser, owned by the Node."],
-    ["session events", "A Session's events."],
+    ["session", "Sessions in a Workspace."],
+    ["session background", "Work a Session still runs after its turn."],
+    ["session browser", "Node-owned headless browser."],
+    ["session events", "Session events."],
     ["session git", "A coding Session's Git state."],
     ["session history", "Session transcripts."],
     ["session placement", "Where a Session can run."],
-    ["session defaults", "What a Session create takes when it names none."],
-    ["session inbox", "This Session's inbox."],
+    ["session defaults", "Session creation defaults."],
+    ["session inbox", "Session inbox."],
     ["session message", "Messages between Sessions."],
     ["session agent-permission", "Agent permission grants."],
-    ["session setup", "Project setup scripts of Session worktrees."],
+    ["session setup", "Worktree setup scripts."],
+    ["session tools", "A Session's tools."],
     ["session spawn-caps", "Child spawn caps."],
     ["session turn", "Turns sent to a Session."],
+    ["session usage-limit", "Usage-limit recovery."],
     ["session command", "Native slash commands."],
     ["session approval", "What a worker waits on a person for."],
     ["inbox", "What waits for you: approvals, questions and results."],
@@ -45,10 +49,10 @@ export const SESSION_TREE: TreeFragment = {
   ],
   leaves: [
     [
-      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]",
+      "session create (--workspace <workspace-id> | --project <project-id>) [--command-id <id>] [--role <worker|orchestrator>] [--connection <connection-id> [--harness <executor-id>] | --harness <executor-id> | --agent <agent-id> | --agent-definition <key> --agent-definition-version <version> --agent-definition-digest <sha256>] [--model <id>] [--effort <low|medium|high|xhigh|max|ultra>] [--base <branch-tag-or-commit> [--branch <maia/name>] | --host-authority [--permission <mode>]] [--cwd <path>] [--title <text> | --name <text>] [--label <key=value>...] [--wake-on-child-settle | --no-wake-on-child-settle] [--tools <groups>] [--mcp <servers>] [--goal <text>] [--dod <line>...] [--check <command>...] [--text <text> | --prompt-stdin | --from-file <path>]",
       0,
       "session.create",
-      "Create a Session, optionally starting it with a first message.",
+      "Create a Session with optional first text.",
       {
         example:
           "maia --json session create --harness codex-cli --base HEAD --text 'Fix the build'",
@@ -57,10 +61,10 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--limit <1..100>] [--after <cursor>]",
+      "session list (--project <project-id> | --all | --all-nodes) [--state <state>[,<state>...]] [--label <key=value>...] [--parent <session-id>] [--attention] [--settled [--idle-for <duration>]] [--snoozed] [--limit <1..100>] [--after <cursor>]",
       0,
       "session.list",
-      "List Sessions of a Project, or all of them.",
+      "List Project, Node or fleet Sessions.",
       {
         example: "maia --json session list --all-nodes --attention",
         route: "--project",
@@ -71,11 +75,23 @@ export const SESSION_TREE: TreeFragment = {
       "session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]",
       1,
       "session.search",
-      "Search Sessions by title and message text.",
+      "Search Session titles and messages.",
       {
         example: "maia --json session search deploy node",
         route: "--project",
         run: [session, "runSessionSearch"],
+      },
+    ],
+    [
+      "session open <session-id>",
+      0,
+      "session.show",
+      "Open a local worktree or print its remote path.",
+      {
+        example: "maia session open session_1",
+        kind: "shortcut",
+        route: "<session-id>",
+        run: [session, "runSessionOpen"],
       },
     ],
     [
@@ -93,7 +109,7 @@ export const SESSION_TREE: TreeFragment = {
       "session wait <session-id> [--until <state>[,<state>...]] [--activity <activity>[,<activity>...]] [--timeout <duration>]",
       1,
       "session.wait",
-      "Wait for a state or activity; exits 74 on timeout.",
+      "Wait for state or activity; exit 74 on timeout.",
       {
         example:
           "maia --json session wait session_1 --activity idle,waiting_approval,stopped --timeout 10m",
@@ -123,6 +139,28 @@ export const SESSION_TREE: TreeFragment = {
         kind: "two-phase",
         route: "<session-id>",
         run: [setup, "runSessionSetupApply"],
+      },
+    ],
+    [
+      "session tools show <session-id>",
+      0,
+      ["session.tools.show", "session.show"],
+      "Show a Session's tools: its saved groups or the Node's defaults.",
+      {
+        kind: "composite",
+        route: "<session-id>",
+        run: [session, "runSessionToolsShow"],
+      },
+    ],
+    [
+      "session tools set (<session-id> [--tools <groups|core|defaults>] [--mcp <servers> | --clear-mcp] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.tools.set.preview", "session.tools.set.confirm"],
+      "Change the tool set for the next turn.",
+      {
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [session, "runSessionToolsSet"],
       },
     ],
     [
@@ -199,7 +237,7 @@ export const SESSION_TREE: TreeFragment = {
       "session reconcile <session-id>",
       1,
       "session.spawn.record",
-      "Stop what still runs below an ended Session and reconcile its orphans.",
+      "Stop and reconcile an ended Session's descendants.",
       {
         example: "maia --json session reconcile session_1",
         route: "<session-id>",
@@ -309,6 +347,18 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session usage-limit set <session-id> <at-reset|resume-now|snooze> --expected-revision <revision> [--command-id <id>]",
+      1,
+      "session.usage-limit.set",
+      "Change when a usage-limited Session resumes or snooze its attention.",
+      {
+        example:
+          "maia --json session usage-limit set session_1 resume-now --expected-revision 2",
+        route: "<session-id>",
+        run: [session, "runSessionUsageLimit"],
+      },
+    ],
+    [
       "session rename <session-id> --title <text> --expected-revision <revision> [--command-id <id>]",
       1,
       "session.rename",
@@ -321,7 +371,7 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session set <session-id> [--model <id>] [--effort <level>] --expected-revision <revision> [--command-id <id>]",
+      "session set <session-id> [--model <id>] [--effort <level|default>] --expected-revision <revision> [--command-id <id>]",
       1,
       "session.settings.set",
       "Set the model or effort of a Session's next turn.",
@@ -347,7 +397,7 @@ export const SESSION_TREE: TreeFragment = {
       "session stop <session-id> --expected-revision <revision> [--command-id <id>] [--children]",
       1,
       "session.stop",
-      "Stop a Session; --children also stops every Session below it.",
+      "Stop a Session and optionally its descendants.",
       {
         example:
           "maia --json session stop session_1 --expected-revision 2 --command-id stop-1",
@@ -391,10 +441,43 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session read <session-id> [--command-id <id>]",
+      1,
+      "session.read.mark",
+      "Mark a Session read for you.",
+      {
+        example: "maia --json session read session_1",
+        route: "<session-id>",
+        run: [session, "runSessionRead"],
+      },
+    ],
+    [
+      "session snooze <session-id> --until <time|duration> [--command-id <id>]",
+      1,
+      "session.snooze.set",
+      "Hide a Session from your list until then.",
+      {
+        example: "maia --json session snooze session_1 --until 1h",
+        route: "<session-id>",
+        run: [session, "runSessionSnooze"],
+      },
+    ],
+    [
+      "session unsnooze <session-id> [--command-id <id>]",
+      1,
+      "session.snooze.clear",
+      "Show a snoozed Session again.",
+      {
+        example: "maia --json session unsnooze session_1",
+        route: "<session-id>",
+        run: [session, "runSessionUnsnooze"],
+      },
+    ],
+    [
       "session move <session-id> --to-node <name> [--project <id> | --workspace <id>] [--expected-revision <revision>] [--summary <text> | --summary-stdin] [--no-start] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]",
       1,
       "session.archive",
-      "Start a Session on another Node from a summary, not history or code.",
+      "Start a Session on another Node from its summary alone.",
       {
         example:
           "maia session move session_1 --to-node worker-2 --project project_2 --dry-run",
@@ -426,6 +509,33 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session background list --session <session-id>",
+      1,
+      "session.background.list",
+      "List the jobs a Session runs after its turn, and those ended lately.",
+      {
+        example: "maia --json session background list --session session_1",
+        route: "--session",
+        run: [background, "runSessionBackgroundList"],
+      },
+    ],
+    [
+      "session background stop (<job-id> --session <session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      [
+        "session.background.cancel.preview",
+        "session.background.cancel.confirm",
+      ],
+      "Stop one background job of a Session after a preview.",
+      {
+        example:
+          "maia --json session background stop task_1 --session session_1 --dry-run",
+        kind: "two-phase",
+        route: "--session",
+        run: [background, "runSessionBackgroundStop"],
+      },
+    ],
+    [
       "session observe [<session-id>...] [--stall-after <duration>]",
       0,
       "session.observe",
@@ -439,7 +549,7 @@ export const SESSION_TREE: TreeFragment = {
       "session attach (<session-id> [--after <epoch>:<sequence>] [--no-follow] | --runtime <executor-id> --external-id <id> [--cwd <dir>] [--workspace <workspace-id>] [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.attach", "session.adopt.preview", "session.adopt.confirm"],
-      "Follow a Session's items, or attach a native session in place.",
+      "Follow Session items or attach a native session.",
       {
         example: "maia session attach session_1",
         kind: "composite",
@@ -477,6 +587,17 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
+      "session history search <session-id> <text> [--offset <n>] [--limit <1..50>]",
+      1,
+      "session.history.search",
+      "Find literal text in a Session's history.",
+      {
+        example: 'maia session history search session_1 "build failed"',
+        route: "<session-id>",
+        run: [discovery, "runHistorySearch"],
+      },
+    ],
+    [
       "session adopt (<claude|codex>:<native-id> --workspace <workspace-id> [--attest-ended] [--host-authority [--permission <mode>]] [--role <worker|orchestrator>] [--label <key=value>...] [--title <title>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
@@ -492,7 +613,7 @@ export const SESSION_TREE: TreeFragment = {
       "session import (--from <file> [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.adopt.preview", "session.adopt.confirm"],
-      "Adopt the sessions a file lists after one preview.",
+      "Preview and import sessions listed in a file.",
       {
         example: "maia --json session import --from sessions.json --dry-run",
         kind: "composite",
@@ -531,7 +652,7 @@ export const SESSION_TREE: TreeFragment = {
       "session turn send --session <session-id> --prompt-stdin [--now | --queue] [--expected-revision <revision>] [--attach <path>...] [--wait] [--command-id <id>]",
       1,
       "turn.send",
-      "Send a turn from stdin; it queues unless --now. --attach adds images.",
+      "Send stdin; resume if stopped. Queue unless --now; --attach adds images.",
       {
         example:
           "printf %s 'Explain this chart' | maia --json session turn send --session session_1 --prompt-stdin --attach chart.png",

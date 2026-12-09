@@ -17,6 +17,7 @@ import {
 import {
   declareCapabilities,
   type ExecutorCommands,
+  unavailableUnless,
 } from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
 
@@ -99,15 +100,8 @@ export const makeCodexExecutorRuntime = (
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "codex-app-server",
-      openConversation: ({ activation, items, preparation, signals, wakes }) =>
-        openCodexConversation({
-          activation,
-          dependencies,
-          ...(items === undefined ? {} : { items }),
-          ...(preparation === undefined ? {} : { preparation }),
-          ...(signals === undefined ? {} : { signals }),
-          ...(wakes === undefined ? {} : { wakes }),
-        }),
+      openConversation: (input) =>
+        openCodexConversation({ ...input, dependencies }),
       requireUsable: usableAt(dependencies),
       runtimeName: "codex_session",
     },
@@ -168,7 +162,15 @@ export const codexCliRegistration = (
   runtime,
 });
 
-/** The Codex runtime with the registration the Node adds to its registry. */
+/**
+ * The Codex runtime with the registration the Node adds to its registry,
+ * which reports why it cannot run a Session: no approved binary, or one
+ * fenced.
+ */
 export const makeCodexExecutorRegistration = (
   ...parameters: Parameters<typeof makeCodexExecutorRuntime>
-) => Effect.map(makeCodexExecutorRuntime(...parameters), codexCliRegistration);
+) =>
+  Effect.map(makeCodexExecutorRuntime(...parameters), (runtime) => ({
+    ...codexCliRegistration(runtime),
+    unavailable: unavailableUnless(parameters[0].resolveExecutable),
+  }));

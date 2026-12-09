@@ -5,19 +5,19 @@ import {
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
+import { metricStates } from "./metrics.js";
 import type {
   ProjectPageRequestOf,
   ProjectPageResult,
   ProjectPageStoreContext,
 } from "./stored/index.js";
 import {
-  listPageRows,
+  currentPageOf,
   listRevisionRows,
-  pageOf,
-  type PageRow,
+  namedActor,
+  pageSummaries,
   readPageRow,
   readPageRowBySlug,
-  readRevisionRow,
 } from "./stored/index.js";
 import { requireReach } from "./stored/index.js";
 
@@ -29,27 +29,16 @@ const missing = (page: string) =>
     `The Project has no Page ${page}.`,
   );
 
-/** The Page as its current revision leaves it. */
-const currentPageOf = (context: ProjectPageStoreContext, row: PageRow) => {
-  const revision = readRevisionRow(context.database, row.pageId, row.revision);
-  if (revision === undefined) throw missing(row.pageId);
-  return pageOf(row, revision);
-};
-
 /** Each Page as its current revision leaves it, active ones first in order. */
 export const listPages = (
   context: ProjectPageStoreContext,
   parameters: ProjectPageRequestOf<"project.page.list">,
 ): ProjectPageResult => {
   requireReach(context, parameters.projectId);
-  const pages = listPageRows(context.database, parameters.projectId)
-    .filter(
-      ({ state }) => parameters.includeArchived === true || state === "active",
-    )
-    .map((row) => {
-      const { blocks: _blocks, ...summary } = currentPageOf(context, row);
-      return summary;
-    });
+  const pages = pageSummaries(context, parameters).map((page) => ({
+    ...page,
+    updatedBy: namedActor(context.database, page.updatedBy),
+  }));
   return {
     method: "project.page.list",
     pages,
@@ -80,14 +69,21 @@ const shownRow = (
   return row;
 };
 
+/** The Page and its metrics' freshness at the Node's clock; the caller's reader evaluates its `live` blocks. */
 export const showPage = (
   context: ProjectPageStoreContext,
   parameters: ProjectPageRequestOf<"project.page.show">,
 ): ProjectPageResult => {
   requireReach(context, parameters.projectId);
-  const page = currentPageOf(context, shownRow(context, parameters));
+  const stored = currentPageOf(context, shownRow(context, parameters));
+  const page = {
+    ...stored,
+    updatedBy: namedActor(context.database, stored.updatedBy),
+  };
   return {
+    live: {},
     method: "project.page.show",
+    metrics: metricStates(page, context.now),
     page,
     schema: PROJECT_PAGE_SCHEMA_VERSION,
     summary: summaryOf(page),
@@ -112,9 +108,10 @@ export const pageHistory = (
   });
   const oldest = rows.at(-1)?.revision;
   return {
-    entries: rows.map(
-      ({ pageId: _pageId, snapshot: _snapshot, ...entry }) => entry,
-    ),
+    entries: rows.map(({ pageId: _pageId, snapshot: _snapshot, ...entry }) => ({
+      ...entry,
+      actor: namedActor(context.database, entry.actor),
+    })),
     method: "project.page.history",
     ...(rows.length === limit && oldest !== undefined && oldest !== "1"
       ? { nextBeforeRevision: oldest }

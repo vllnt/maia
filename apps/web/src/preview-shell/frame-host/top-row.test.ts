@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 
 import { pathOf, type Route } from "../frame";
 import { inboxBadgeOf, inboxPath } from "../inbox";
+import { launcherItemsOf } from "../launcher";
 import { principalOf } from "../people";
 import { inboxMockOf } from "../testing/inbox";
 import { rosterOf } from "../testing/roster";
+import { PREVIEW_DATA } from "../testing/workspace";
 import { goIds, NATIVE_MENU_IDS } from "../topbar";
 
 import {
@@ -12,6 +14,7 @@ import {
   bellRowsOf,
   commandPathOf,
   newGoalPathOf,
+  nodeStateOf,
   titleOf,
 } from "./top-row";
 
@@ -82,9 +85,12 @@ describe("commandPathOf", () => {
   it("gives no page to a command that is not one", () => {
     expect(commandPathOf("go-back", PROJECT, "studio")).toBeUndefined();
     expect(commandPathOf("launcher", PROJECT, "studio")).toBeUndefined();
-    expect(
-      commandPathOf("new-loose-session", PROJECT, "studio"),
-    ).toBeUndefined();
+  });
+
+  it("opens a scratch Session for New Session (no Project), as the launcher's row does", () => {
+    expect(commandPathOf("new-loose-session", PROJECT, "studio")).toBe(
+      pathOf({ kind: "new-loose", workspaceId: "studio" }),
+    );
   });
 });
 
@@ -106,7 +112,7 @@ describe("titleOf", () => {
 describe("bellRowsOf", () => {
   it("carries the Inbox counter and sends every row to the Inbox page", () => {
     const items = inboxMockOf("maia-labs");
-    const rows = bellRowsOf("maia-labs", items, rosterOf("maia-labs"));
+    const rows = bellRowsOf("maia-labs", items);
     expect(rows.filter(({ read }) => !read)).toHaveLength(inboxBadgeOf(items));
     expect(rows.every(({ href }) => href === inboxPath("maia-labs"))).toBe(
       true,
@@ -116,7 +122,7 @@ describe("bellRowsOf", () => {
   it("names each actor from the Workspace's roster", () => {
     const roster = rosterOf("maia-labs");
     const titles = new Map(
-      bellRowsOf("maia-labs", inboxMockOf("maia-labs"), roster).map(
+      bellRowsOf("maia-labs", inboxMockOf("maia-labs"), { roster }).map(
         ({ id, title }) => [id, title] as const,
       ),
     );
@@ -131,6 +137,39 @@ describe("bellRowsOf", () => {
       expected.map(([id]) => [id, titles.get(id ?? "")]),
     );
   });
+
+  it("orders machine pressure and Inbox rows by when they arrived", () => {
+    const workspaceId = "maia-labs";
+    const items = inboxMockOf(workspaceId).filter(
+      (item) => item.state === "open",
+    );
+    const times = items.map((item) => Date.parse(item.at));
+    const earlier = Math.min(...times) - 1;
+    const later = Math.max(...times) + 1;
+    const notifications = bellRowsOf(workspaceId, items, {
+      fleet: {
+        active: new Map(),
+        diskIncidents: new Map(),
+        hosts: [],
+        now: later,
+        transitions: [
+          { at: later, id: "remote:node-b", name: "node-b" },
+          {
+            at: earlier,
+            id: "remote:node-b",
+            name: "node-b",
+            pressure: { level: "overloaded", resources: ["disk"] },
+          },
+        ],
+      },
+    });
+    expect(notifications[0]?.title).toBe("node-b recovered");
+    expect(notifications.slice(1, -1)).toHaveLength(items.length);
+    expect(notifications.at(-1)).toMatchObject({
+      detail: "disk",
+      title: "node-b is overloaded",
+    });
+  });
 });
 
 describe("answersCommand", () => {
@@ -140,5 +179,44 @@ describe("answersCommand", () => {
       ...goIds(),
     ].filter((id) => !answersCommand(id, PROJECT, "studio"));
     expect(unanswered).toEqual([]);
+  });
+
+  it("answers every command a launcher row runs, on any page", () => {
+    const run = launcherItemsOf(PREVIEW_DATA, "maia-labs").flatMap(
+      ({ target }) => (target.kind === "command" ? [target.command] : []),
+    );
+    expect(run.length).toBeGreaterThan(0);
+    expect(
+      run.filter((id) => !answersCommand(id, undefined, "maia-labs")),
+    ).toEqual([]);
+  });
+});
+
+describe("nodeStateOf", () => {
+  it("reads reconnecting from the connection, whatever the last read found", () => {
+    expect(
+      nodeStateOf("ready", { state: "reconnecting", unreachable: true }),
+    ).toBe("reconnecting");
+  });
+
+  it("reads offline while the connection calls the Node offline or the sign-in expired", () => {
+    expect(nodeStateOf("ready", { state: "offline", unreachable: false })).toBe(
+      "offline",
+    );
+    expect(
+      nodeStateOf("ready", { state: "authExpired", unreachable: false }),
+    ).toBe("offline");
+  });
+
+  it("reads the last read while the connection is connected", () => {
+    expect(
+      nodeStateOf("ready", { state: "connected", unreachable: false }),
+    ).toBe("connected");
+    expect(
+      nodeStateOf("ready", { state: "connected", unreachable: true }),
+    ).toBe("offline");
+    expect(
+      nodeStateOf("starting", { state: "connected", unreachable: false }),
+    ).toBe("offline");
   });
 });

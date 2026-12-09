@@ -11,6 +11,9 @@ import {
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchParametersSchema,
+  type SessionHistorySearchResult,
 } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
@@ -50,6 +53,27 @@ const makeConfirmClient = (node: CliNodeOperations) => ({
     ),
 });
 
+const makeHistoryClient = (node: CliNodeOperations) => ({
+  readSessionHistory: (
+    input: SessionHistoryReadParameters,
+  ): CliNodeEffect<SessionHistoryReadResult> =>
+    node.runValidatedNodeOperation(
+      input,
+      sessionHistoryReadParametersSchema,
+      (client, parameters, options) =>
+        client.readSessionHistory(parameters, options),
+    ),
+  searchSessionHistory: (
+    input: SessionHistorySearchParameters,
+  ): CliNodeEffect<SessionHistorySearchResult> =>
+    node.runValidatedNodeOperation(
+      input,
+      sessionHistorySearchParametersSchema,
+      (client, parameters, options) =>
+        client.searchSessionHistory(parameters, options),
+    ),
+});
+
 /** Session discovery, history and adoption through the public SDK. */
 export const makeDiscoveryClient = (node: CliNodeOperations) => ({
   ...makePreviewClient(node),
@@ -63,15 +87,7 @@ export const makeDiscoveryClient = (node: CliNodeOperations) => ({
       (client, parameters, options) =>
         client.listDiscoveredSessions(parameters, options),
     ),
-  readSessionHistory: (
-    input: SessionHistoryReadParameters,
-  ): CliNodeEffect<SessionHistoryReadResult> =>
-    node.runValidatedNodeOperation(
-      input,
-      sessionHistoryReadParametersSchema,
-      (client, parameters, options) =>
-        client.readSessionHistory(parameters, options),
-    ),
+  ...makeHistoryClient(node),
 });
 
 export type DiscoveryCliDependencies = ReturnType<typeof makeDiscoveryClient>;

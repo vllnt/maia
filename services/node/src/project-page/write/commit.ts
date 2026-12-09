@@ -21,6 +21,7 @@ import {
 } from "../stored/index.js";
 import {
   insertRevisionRow,
+  namedActor,
   pageOf,
   type PageRow,
   type PageSnapshot,
@@ -60,7 +61,7 @@ export const priorCommand = (
 ): PersistedCommandResult | undefined =>
   findPersistedCommand(context.database, identity);
 
-/** The Page as a committed command left it, for a new write and a replay alike. */
+/** The Page as a committed command left it, for a new write and a replay alike, its author named as a read names it. */
 export const writtenPage = (
   context: ProjectPageStoreContext,
   persisted: PersistedCommandResult,
@@ -76,7 +77,11 @@ export const writtenPage = (
       "storage_corrupt",
       "The Page a receipt names is missing.",
     );
-  return { entry: revision, page: pageOf(row, revision) };
+  const actor = namedActor(context.database, revision.actor);
+  return {
+    entry: { ...revision, actor },
+    page: { ...pageOf(row, revision), updatedBy: actor },
+  };
 };
 
 export const receiptFields = (
@@ -95,6 +100,33 @@ export const requireStateSize = (snapshot: PageSnapshot): void => {
     throw makeNodeRuntimeError(
       "page_limit_exceeded",
       `A Page stays within ${String(MAX_PROJECT_PAGE_STATE_BYTES)} bytes.`,
+    );
+};
+
+/**
+ * Refuses a create, patch or restore that leaves a `live` block it names
+ * bound to a Project other than the Page's: a binding reads its own Page's
+ * Project alone. No stored revision holds such a block, so a restore never
+ * brings one back: before KNOWLEDGE K2 a binding's `params` took no
+ * `projectId`, and since then every write passes here. A show still refuses
+ * the read of one, should a block ever name another Project.
+ */
+const requireProjectBindings = (
+  write: PageRevisionWrite,
+  projectId: string,
+): void => {
+  const named = new Set(write.blockIds);
+  const foreign = write.snapshot.blocks.find(
+    (block) =>
+      named.has(block.id) &&
+      block.type === "live" &&
+      block.body.params?.projectId !== undefined &&
+      block.body.params.projectId !== projectId,
+  );
+  if (foreign !== undefined)
+    throw makeNodeRuntimeError(
+      "frame_invalid",
+      `The live block ${foreign.id} names another Project; a binding reads its Page's Project.`,
     );
 };
 
@@ -203,6 +235,7 @@ export const commitPageRevision = (
   const { target, write } = input;
   requireStateSize(write.snapshot);
   const plan = planOf(input);
+  requireProjectBindings(write, plan.projectId);
   return commitCommandWithMutation({
     database: context.database,
     input: journalInput(plan),

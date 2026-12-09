@@ -277,6 +277,78 @@ describe("Codex app-server Session conversation", () => {
     expect(effortOnly?.params).not.toHaveProperty("model");
   });
 
+  it("restores the model's effective effort on the same thread after clearing an override", async () => {
+    const { value } = await withConversation("effort-reset", (conversation) =>
+      Effect.gen(function* () {
+        const first = yield* conversation.prompt({
+          message: "First turn",
+          requestId: "effort.override",
+          settings: { effort: "high", model: "stand-in" },
+          turnId: "turn_1",
+        });
+        const before = yield* first.settled;
+        const cleared = yield* conversation.prompt({
+          message: "Second turn",
+          requestId: "effort.clear",
+          settings: { model: "stand-in", useDefaultEffort: true },
+          turnId: "turn_2",
+        });
+        const after = yield* cleared.settled;
+        const changed = yield* conversation.prompt({
+          message: "Third turn",
+          requestId: "effort.model",
+          settings: { model: "another-model", useDefaultEffort: true },
+          turnId: "turn_3",
+        });
+        return [before, after, yield* changed.settled];
+      }),
+    );
+    expect(value.map(({ responseText }) => responseText)).toEqual([
+      "effort: high",
+      "effort: low",
+      "effort: medium",
+    ]);
+  });
+
+  it("restores the default before the first turn on a fresh native thread", async () => {
+    const { value } = await withConversation("effort-reset", (conversation) =>
+      conversation
+        .prompt({
+          message: "Use the model default",
+          requestId: "effort.clear-first",
+          settings: { useDefaultEffort: true },
+          turnId: "turn_1",
+        })
+        .pipe(Effect.flatMap((run) => run.settled)),
+    );
+    expect(value.responseText).toBe("effort: low");
+  });
+
+  it("keeps the native effort on a resumed thread until a Session explicitly clears its effort", async () => {
+    const { harness, value } = await withConversation(
+      "effort-reset",
+      (conversation) =>
+        conversation
+          .prompt({
+            message: "Resume with the account's effort",
+            requestId: "effort.resume",
+            settings: {},
+            turnId: "turn_1",
+          })
+          .pipe(Effect.flatMap((run) => run.settled)),
+      {
+        request: {
+          kind: "resume",
+          runtimeSessionId: "thread_01",
+          runtimeThreadId: "thread_01",
+        },
+      },
+    );
+    expect(value.responseText).toBe("effort: high");
+    const requests = await received(harness.log);
+    expect(requests.map(({ method }) => method)).not.toContain("model/list");
+  });
+
   it("disables every configured MCP server by name and the out-of-profile capabilities", async () => {
     const { harness } = await withConversation("mcp", () => Effect.void);
     const launch = JSON.parse(
@@ -487,23 +559,52 @@ describe("Codex app-server Session conversation", () => {
     ).rejects.toMatchObject({ code: "configuration_invalid" });
   });
 
-  it("records a vendor usage limit on the account and fails the turn", async () => {
-    const { harness, value } = await withConversation("limit", (conversation) =>
+  it.each(["limit", "terminal-limit"])(
+    "records a usage limit from the app-server contract (%s)",
+    async (mode) => {
+      const { harness, value } = await withConversation(mode, (conversation) =>
+        conversation
+          .prompt({
+            message: "work",
+            requestId: "codex.turn.2",
+            turnId: "turn_2",
+          })
+          .pipe(Effect.flatMap(failureOf)),
+      );
+      expect(value).toMatchObject({
+        code: "saturated",
+        usageLimit: {
+          replayable: true,
+          resetAt: new Date(1_791_046_697 * 1000).toISOString(),
+        },
+      });
+      expect(harness.limits).toEqual([
+        {
+          connectionId: "connection_01",
+          limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    ["unauthorized", "authentication_failed"],
+    ["network-failure", "connection_failed"],
+    ["limit-then-network", "connection_failed"],
+    ["unknown-model", "model_rejected"],
+  ])("does not treat %s as a usage limit", async (mode, code) => {
+    const { harness, value } = await withConversation(mode, (conversation) =>
       conversation
         .prompt({
           message: "work",
-          requestId: "codex.turn.2",
-          turnId: "turn_2",
+          requestId: "codex.turn.negative",
+          turnId: "turn_1",
         })
-        .pipe(Effect.flatMap(settledCode)),
+        .pipe(Effect.flatMap(failureOf)),
     );
-    expect(value).toBe("saturated");
-    expect(harness.limits).toEqual([
-      {
-        connectionId: "connection_01",
-        limitedUntil: new Date(1_791_046_697 * 1000).toISOString(),
-      },
-    ]);
+    expect(value.failure?.code).toBe(code);
+    expect(value.usageLimit).toBeUndefined();
+    expect(harness.limits).toEqual([]);
   });
 
   it("fails a turn Codex refused with a reason that never repeats the provider's text", async () => {
@@ -1446,7 +1547,10 @@ describe("Codex Session on a gateway Connection", () => {
           Effect.provide(scan.logs),
         ),
       );
-      expect(settled).toEqual({ responseText: "from gateway" });
+      expect(settled).toEqual({
+        model: "openai/gpt-5",
+        responseText: "from gateway",
+      });
       expect(
         fake.requests.map(({ authorization, method, path }) => ({
           authorization,
@@ -1651,25 +1755,28 @@ const replaceMaps = (_key: string, value: unknown): unknown =>
   value instanceof Map ? Object.fromEntries(value) : value;
 
 describe("Codex rejecting a request", () => {
-  it("logs the cause class but no vendor text and stores a Maia-written failure that names the sandbox helper", async () => {
+  it("logs the cause class and a redacted excerpt and stores a failure that names the sandbox helper and quotes the excerpt", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-sandbox",
     );
     expect(rejections).toBe(1);
-    expect(failureDetailOf(error)).toEqual({
-      code: "codex_thread_start_rejected",
-      message:
-        "Codex rejected thread/start. Its sandbox helper (bubblewrap) failed on this host: check that bwrap is installed and allowed to create user namespaces, and that Maia is up to date.",
-    });
+    const failure = failureDetailOf(error);
+    expect(failure?.code).toBe("codex_thread_start_rejected");
+    expect(failure?.message).toMatch(
+      /^Codex rejected thread\/start: its sandbox helper failed \('maia status' checks the host\)\. It said: "fs sandbox helper failed: bwrap: Failed to make \/ slave: Operation not permitted \(execvp of codex failed\) api_key=\[redacted\] Authorization: \[redacted\]/u,
+    );
     expect(logged).toContain("maia.node.codex_request_rejected");
     expect(logged).toContain('"method":"thread/start"');
     expect(logged).toContain('"vendorCode":"-32603"');
     expect(logged).toContain('"cause":"sandbox_helper"');
     expect(logged).toContain('"vendorMessageLength":177');
-    expect(logged).not.toMatch(/bwrap|sk-|abcdef0123|abc\.def|\\u001b|\\n/u);
+    expect(logged).toContain("bwrap: Failed to make / slave");
+    [logged, JSON.stringify(failure)].forEach((written) => {
+      expect(written).not.toMatch(/sk-|abcdef0123|abc\.def|\\u001b|\[31m|\\n/u);
+    });
   });
 
-  it("points an unrecognised rejection of a resume to maia doctor and logs none of its text", async () => {
+  it("points an unrecognised rejection of a resume to maia doctor and keeps only a redacted excerpt", async () => {
     const { error, logged, rejections } = await rejectedOpen(
       "reject-thread-other",
       {
@@ -1682,11 +1789,11 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_thread_resume_rejected",
       message:
-        "Codex rejected thread/resume for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
+        "Codex rejected thread/resume ('maia doctor' checks its account, executable and worker). It said: \"unexpected failure with [redacted] and [redacted]\"",
     });
     expect(logged).toContain('"cause":"unrecognised"');
     expect(logged).toContain('"vendorMessageLength":3042');
-    expect(logged).not.toMatch(/unexpected|sk-test|sk-data|x{40}|\\u0007/u);
+    expect(logged).not.toMatch(/sk-test|sk-data|x{40}|\\u0007/u);
   });
 
   it("does the same for a turn Codex refuses to start", async () => {
@@ -1703,10 +1810,10 @@ describe("Codex rejecting a request", () => {
     expect(failureDetailOf(error)).toEqual({
       code: "codex_turn_start_rejected",
       message:
-        "Codex rejected turn/start for a reason Maia does not recognise, and Maia keeps no copy of Codex's message: run 'maia doctor' to check Codex's account, executable and worker.",
+        "Codex rejected turn/start ('maia doctor' checks its account, executable and worker). It said: \"turn refused with [redacted]\"",
     });
     expect(logged).toContain('"vendorCode":"-32600"');
-    expect(logged).not.toMatch(/refused|sk-turn/u);
+    expect(logged).not.toMatch(/sk-turn/u);
     expect(rejections).toBe(1);
   });
 });

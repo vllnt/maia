@@ -73,6 +73,14 @@ const planResult = {
   },
 } as const;
 
+const withOwnerKinds = (ownerKinds: readonly string[]) => ({
+  ...planResult,
+  plan: {
+    ...planResult.plan,
+    target: { ...planResult.plan.target, ownerKinds },
+  },
+});
+
 describe("Claude Code integration authorization protocol", () => {
   it("accepts the four operations with a session-only owner", () => {
     expect(
@@ -120,6 +128,17 @@ describe("Claude Code integration authorization protocol", () => {
     ).toBe(true);
   });
 
+  it("accepts a sign-in owner beside the Session owner, and an earlier approval without it", () => {
+    expect(
+      [["claude-code-session"], ["claude-code-login", "claude-code-session"]]
+        .map(withOwnerKinds)
+        .map(
+          (value) =>
+            integrationPlanClaudeCodeResultSchema.safeParse(value).success,
+        ),
+    ).toEqual([true, true]);
+  });
+
   it("rejects Codex owner kinds, a Codex adapter and a mislabelled integration", () => {
     const withTarget = (patch: Record<string, unknown>) => ({
       ...planResult,
@@ -131,6 +150,8 @@ describe("Claude Code integration authorization protocol", () => {
     const invalid = [
       withTarget({ ownerKinds: ["codex-session"] }),
       withTarget({ ownerKinds: ["claude-code-session", "codex-probe"] }),
+      withTarget({ ownerKinds: ["claude-code-login"] }),
+      withTarget({ ownerKinds: ["claude-code-session", "claude-code-login"] }),
       withTarget({ adapter: "codex" }),
       { ...planResult, integration: "codex" },
       { ...planResult, method: "integration.plan.codex" },

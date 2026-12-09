@@ -19,9 +19,11 @@ import { CLAUDE_CODE_COMMANDS } from "../../harness/claude/index.js";
 import { CODEX_COMMANDS } from "../../harness/codex/index.js";
 import type {
   ActivationPreparation,
+  ExecutorRegistry,
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../../harness/conversation/index.js";
+import type { PiManagedRuntimeService } from "../../harness/pi-managed/index.js";
 import { makeExecutorRegistry } from "../../harness/registry/index.js";
 import {
   makePortLeaseService,
@@ -43,6 +45,7 @@ import {
   type NodeDatabaseResource,
 } from "../../storage/database/index.js";
 import { grantConnectionToProject } from "../../testing/connection-access.js";
+import { fixtureControlServices } from "../../testing/control-services.js";
 import {
   steerUnsupported,
   testRegistration,
@@ -54,8 +57,12 @@ import {
   executeChildSessionDrive,
   executeLocalControlRequest,
   goalSteer,
+  sessionBackgroundServices,
 } from "../control-request.js";
-import { githubRequestServicesOf } from "../feature-handlers.js";
+import {
+  githubRequestServicesOf,
+  sendingTurnServices,
+} from "../feature-handlers.js";
 import {
   executeRoutinePrincipalRequest,
   type RoutineScheduledRequest,
@@ -64,10 +71,6 @@ import {
   executeSessionPrincipalRequest,
   type SessionPrincipalServices,
 } from "../session-request.js";
-
-const inaccessible = (): never => {
-  throw new Error("Session principal dispatch touched an unrelated service.");
-};
 
 const freePorts: PortProbe = {
   free: () => Effect.succeed(true),
@@ -243,6 +246,7 @@ const UNUSED_WORKTREE_OPERATIONS = {
   codeHost: unused,
   diff: unused,
   gitStatus: unused,
+  path: unused,
   reviewSetup: unused,
   snapshot: unused,
 } as const;
@@ -278,42 +282,27 @@ export type FixtureGithub = Required<
   Pick<ControlServices, "codeHostListing" | "githubHost">
 >;
 
-const controlServices = (
-  database: NodeDatabaseResource,
-  root: string,
-  provided: Pick<
-    ControlServices,
-    "executors" | "headroom" | "portLeases" | "secrets" | "sessionWorktrees"
-  > &
-    Partial<FixtureGithub>,
-): ControlServices => ({
-  ...provided,
-  get codex(): never {
-    return inaccessible();
-  },
-  database,
-  get execution(): never {
-    return inaccessible();
-  },
-  get installedHarnesses(): never {
-    return inaccessible();
-  },
-  maiaVersion: "0.0.0-test",
-  get monitor(): never {
-    return inaccessible();
-  },
-  profile: "test",
-  runtimeDirectory: root,
-  get terminal(): never {
-    return inaccessible();
-  },
-});
+type ProvidedServices = Pick<
+  ControlServices,
+  | "executors"
+  | "headroom"
+  | "memoryHeadroom"
+  | "pi"
+  | "portLeases"
+  | "secrets"
+  | "sessionWorktrees"
+> &
+  Partial<FixtureGithub>;
 
 /** The control services over the fake vendor runtime and worktrees, with what each recorded. */
 /** What a test may set on the fixture: the vendor version a launch reports, the host's GitHub reads, and the Node's secret store (a memory store that holds every scope when absent). */
 type FixtureOptions = {
+  readonly beforeHistoryRead?: Effect.Effect<void, NodeRuntimeError>;
   readonly executableVersion?: string;
+  readonly executors?: ExecutorRegistry;
   readonly github?: FixtureGithub;
+  readonly memoryHeadroom?: Effect.Effect<void, NodeRuntimeError>;
+  readonly pi?: PiManagedRuntimeService;
   readonly secrets?: SecretStoreService;
 };
 
@@ -329,24 +318,43 @@ type FakeServicesInput = FixtureOptions & {
 const githubServices = ({ github, root }: FakeServicesInput) =>
   github === undefined ? {} : { ...github, stateDirectory: root };
 
+const fixtureProvidedServices = (
+  input: FakeServicesInput,
+  defaults: Pick<
+    ProvidedServices,
+    "executors" | "secrets" | "sessionWorktrees"
+  >,
+): ProvidedServices => ({
+  ...githubServices(input),
+  executors: input.executors ?? defaults.executors,
+  headroom: input.headroom,
+  ...(input.memoryHeadroom === undefined
+    ? {}
+    : { memoryHeadroom: input.memoryHeadroom }),
+  ...(input.pi === undefined ? {} : { pi: input.pi }),
+  portLeases: input.portLeases,
+  secrets: defaults.secrets,
+  sessionWorktrees: defaults.sessionWorktrees,
+});
+
 const makeFakeServices = (input: FakeServicesInput) => {
   const { executors, ...recorded } = makeFakeExecutors(
     input.executableVersion ?? TEST_HARNESS_VERSION,
   );
   const worktrees = makeFakeWorktrees(input.workspaceId);
   const secrets = input.secrets ?? makeMemorySecretStore();
-  const services = controlServices(input.database, input.root, {
-    ...githubServices(input),
+  const provided = fixtureProvidedServices(input, {
     executors,
-    headroom: input.headroom,
-    portLeases: input.portLeases,
     secrets,
     sessionWorktrees: worktrees.service,
   });
+  const servicesOn = (database: NodeDatabaseResource) =>
+    fixtureControlServices(database, input.root, provided);
   return {
     executors: recorded,
     secrets,
-    services,
+    services: servicesOn(historyDatabase(input)),
+    servicesOn,
     worktrees: {
       created: worktrees.created,
       discarded: worktrees.discarded,
@@ -354,6 +362,14 @@ const makeFakeServices = (input: FakeServicesInput) => {
     },
   };
 };
+
+const historyDatabase = (input: FakeServicesInput): NodeDatabaseResource => ({
+  ...input.database,
+  listCompletedTurns: (parameters) =>
+    (input.beforeHistoryRead ?? Effect.void).pipe(
+      Effect.andThen(input.database.listCompletedTurns(parameters)),
+    ),
+});
 
 const status = localNodeStatusResultSchema.parse({
   instanceId: "instance_s18",
@@ -473,11 +489,17 @@ const secretRequests = (
     : { secretStore: input.services.secrets }),
 });
 
-const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
-  ...optionalGithub(input.services),
-  approvals: input.database.approvals,
-  board: input.database.board,
-  capsAdmitChild: input.database.capsAdmitChildOf,
+/** A Session's lineage, subtree and tool selection, as the Node reads them. */
+const lineageReads = (database: NodeDatabaseResource) => ({
+  readLineage: database.readSessionLineage,
+  readSubtree: database.readSessionSubtree,
+  readToolSelection: database.readSessionWorkerToolSelection,
+});
+
+/** Creating and driving a child Session, against the test repository inspector. */
+const childDrivers = (
+  input: ExecutorInput,
+): Pick<SessionPrincipalServices, "createChild" | "driveChild"> => ({
   createChild: (child, creator) =>
     executeChildSessionCreate(input.services, child, creator).pipe(
       Effect.provideService(RepositoryInspector, inspector),
@@ -486,15 +508,25 @@ const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
     executeChildSessionDrive(input.services, child, actorId).pipe(
       Effect.provideService(RepositoryInspector, inspector),
     ),
+});
+
+const principalServices = (input: ExecutorInput): SessionPrincipalServices => ({
+  ...optionalGithub(input.services),
+  approvals: input.database.approvals,
+  background: sessionBackgroundServices(input.services),
+  board: input.database.board,
+  capsAdmitChild: input.database.capsAdmitChildOf,
+  ...childDrivers(input),
   goals: input.database,
   mailbox: input.database,
+  pages: input.database,
   portLeases: input.portLeases,
   ...successorProposals(input),
-  readLineage: input.database.readSessionLineage,
+  ...lineageReads(input.database),
   readRoutines: input.database.executeRoutineRequest,
-  readSubtree: input.database.readSessionSubtree,
   searchProjectKnowledge: input.database.searchProjectKnowledge,
   searchSessions: input.database.searchSessions,
+  triggers: input.database,
   ...secretRequests(input),
   sessions: sessionListReads(input.database),
   showProjectGuard: input.database.showProjectGuard,
@@ -696,6 +728,13 @@ const acquirePrincipalContext = Effect.gen(function* () {
   };
 });
 
+const fixtureTurnServices =
+  (servicesOn: (database: NodeDatabaseResource) => ControlServices) =>
+  (database: NodeDatabaseResource) =>
+    sendingTurnServices(servicesOn(database)).pipe(
+      Effect.provideService(RepositoryInspector, inspector),
+    );
+
 /**
  * A real Node database, credentials and lease service, with the operator's
  * control dispatch and the Session executor the Node API uses. `run` moves
@@ -712,24 +751,25 @@ export const sessionPrincipalFixtureWithHeadroom = (
   Effect.gen(function* () {
     const context = yield* acquirePrincipalContext;
     const { database, projectId, raw, root } = context;
-    const { executors, secrets, services, worktrees } = makeFakeServices({
-      ...context,
-      ...options,
-      headroom,
-    });
+    const { executors, secrets, services, servicesOn, worktrees } =
+      makeFakeServices({
+        ...context,
+        ...options,
+        headroom,
+      });
     const access = yield* fixtureAccess(database, root, secrets);
-    const { active, credentials, secretHttp } = access;
     const execute = sessionExecutor({ ...context, ...access, services });
     return {
-      ...sessionHelpers({ active, credentials, execute, raw }),
+      ...sessionHelpers({ ...access, execute, raw }),
       ...operatorHelpers(database, services, projectId),
       ...context,
-      credentials,
+      credentials: access.credentials,
       executors,
       restart: restartFrom(raw, root),
-      secretHttp,
+      secretHttp: access.secretHttp,
       secrets,
       sessionExecutor: execute,
+      turnsOn: fixtureTurnServices(servicesOn),
       worktrees,
     };
   }).pipe(Effect.provide(NodeDatabase.layer));

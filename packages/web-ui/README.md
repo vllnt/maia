@@ -42,6 +42,15 @@ a check against it refuses.
 `references` holds the issue numbers a host tracks each missing Node request
 under. The package holds none.
 
+`changes` is optional: the Node's change feed over the host's own relay, any
+value with `watchNodeChanges(instanceId)` (the `NodeChanges` type), such as the
+SDK's `createBrowserNodeChangeSource` or `createShellNodeChangeSource`. With
+it, the Sessions list reads again about half a second (`CHANGE_SETTLE`) after
+the Node commits a change of a Session or a board task, and its 10 second
+timer stays only as a net. It follows the instance `node.status` names and
+opens the feed again with backoff after a failure. Without it, the list reads
+on its timer alone.
+
 `AppShell` takes one optional prop, `signOut: () => Promise<void>`. With it the
 header shows a `Sign out` control that runs it once through `useCommand` and
 stays disabled while it runs; without it the header shows none, so a host with
@@ -251,16 +260,24 @@ archived or missing target follow row F's contract in one widened type
 ## Inbox screen
 
 `src/features/inbox/` adds the `inbox` screen: the requests that workers hold
-open for a person, newest first, and the answer to each.
+open for a person and the texts Sessions posted for them to read
+(MUSTREAD-1), newest first, and the answer or Mark read of each.
 
-| Screen | What a person does                                                                                                                                                                                                              |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Inbox  | Reads each waiting request (its kind, the exact text it asks, who asked, where it runs, when it was asked and expires), then approves it, approves it for the Session, denies it with an optional reason, or answers a question |
+| Screen | What a person does                                                                                                                                                                                                                                                           |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Inbox  | Reads each waiting request (its kind, the exact text it asks, who asked, where it runs, when it was asked and expires), then approves it, approves it for the Session, denies it with an optional reason, or answers a question; reads each must-read text and marks it read |
 
 - The list reads `approval.list` (waiting requests, up to 50, newest first)
   every 10 seconds and at once after an answer. The Session that asked shows
   by its title (`session.show`), or by its identifier when the Node does not
   show it. A full page says the Node may hold more.
+- Beside it, the list reads `inbox.list` (open items, up to 50) and keeps the
+  `must_read` ones: a row shows the title, the Session that posted it and when.
+  Opening one reads its Markdown with `inbox.show` and shows it as text, never
+  as HTML. **Mark read** is `inbox.settle` through `useCommand`, at the
+  revision read: the Node refuses it when the item changed or was already
+  read, and the screen says so, turns Mark read off and reads the list again.
+  A failed `inbox.list` keeps the requests and says the texts may be missing.
 - `AppShell` mounts `InboxWatch` around every screen. It reads `approval.list`
   once for the whole panel, so the Inbox and the notifications below share one
   read, and a new request notifies while any screen is open.

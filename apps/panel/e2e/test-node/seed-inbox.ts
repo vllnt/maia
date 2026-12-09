@@ -1,4 +1,12 @@
-import type { Approval, ApprovalRespondResult, Session } from "@maiaos/sdk";
+import type {
+  Approval,
+  ApprovalRespondResult,
+  InboxItem,
+  InboxRespondResult,
+  InboxSettleResult,
+  InboxShowResult,
+  Session,
+} from "@maiaos/sdk";
 import type { Page } from "@playwright/test";
 
 import type { AreaSeed } from "./areas.js";
@@ -312,5 +320,283 @@ export const fakeInbox = (initial: readonly Approval[], session: Session) => {
         status: "denied",
       });
     },
+  };
+};
+
+/** The must-read text of the specs (MUSTREAD-1): what a Session posted for its person. */
+export const MUST_READ = {
+  itemId: `inbox_${"a".repeat(32)}`,
+  markdown: "# Release notes\n\n- The panel lists must-read texts.",
+  title: "Draft: release notes",
+} as const;
+
+/** The must-read item, open, posted between the file change and the question. */
+const mustReadItem = (): InboxItem => ({
+  createdAt: "2026-11-23T08:02:30.000Z",
+  itemId: MUST_READ.itemId,
+  kind: "must_read",
+  principalId: PERSON,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  sessionId: SESSION_ID,
+  state: "open",
+  title: MUST_READ.title,
+  updatedAt: "2026-11-23T08:02:30.000Z",
+});
+
+const settledResult = (
+  item: InboxItem,
+  commandId: string,
+  delivery: InboxSettleResult["delivery"],
+): InboxSettleResult => ({
+  commandId,
+  delivery,
+  item,
+  method: "inbox.settle",
+  receipt: {
+    actorId: PERSON,
+    aggregateRevision: item.revision,
+    commandId,
+    createdAt: DECIDED,
+    eventCursor: "10",
+    method: "inbox.settle",
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: item.itemId, type: "inbox_item" },
+    updatedAt: DECIDED,
+  },
+});
+
+/** What the faked must-read item holds, and what the page sent it. */
+type MustReadKept = {
+  readonly commands: Set<string>;
+  item: InboxItem;
+  /** The parameters of each `inbox.settle` the page sent, in order. */
+  readonly settles: unknown[];
+};
+
+/** Answers `inbox.settle` as the Node's inbox does. */
+const settleMustRead = (kept: MustReadKept, parameters: unknown): Override => {
+  kept.settles.push(parameters);
+  const commandId = String(field(parameters, "commandId"));
+  if (kept.commands.has(commandId))
+    return { result: settledResult(kept.item, commandId, "duplicate") };
+  if (kept.item.state === "settled") return { refusal: "approval_closed" };
+  if (field(parameters, "expectedRevision") !== kept.item.revision)
+    return { refusal: "storage_conflict" };
+  kept.item = {
+    ...kept.item,
+    revision: "2",
+    state: "settled",
+    updatedAt: DECIDED,
+  };
+  kept.commands.add(commandId);
+  return { result: settledResult(kept.item, commandId, "new") };
+};
+
+const serveMustRead = async (page: Page, kept: MustReadKept) => {
+  await overrideMethod(page, "inbox.list", () => ({
+    result: {
+      items: kept.item.state === "open" ? [kept.item] : [],
+      method: "inbox.list",
+    },
+  }));
+  await overrideMethod(page, "inbox.show", () => ({
+    result: {
+      item: kept.item,
+      markdown: MUST_READ.markdown,
+      method: "inbox.show",
+    },
+  }));
+  await overrideMethod(page, "inbox.settle", (parameters) =>
+    settleMustRead(kept, parameters),
+  );
+};
+
+/**
+ * One must-read item at the relay, answered as the Node's inbox does:
+ * `inbox.list` lists it while open, `inbox.show` gives its text, and
+ * `inbox.settle` marks it read once at the revision the person read; the same
+ * command ID again replays it, and a settled item gives `approval_closed`.
+ */
+export const fakeMustRead = () => {
+  const kept: MustReadKept = {
+    commands: new Set(),
+    item: mustReadItem(),
+    settles: [],
+  };
+  return {
+    serve: (page: Page) => serveMustRead(page, kept),
+    settles: kept.settles,
+  };
+};
+
+/** A bot's proposal (B4): the operation and input a person decides on. */
+type Proposal = NonNullable<InboxShowResult["confirmation"]>;
+
+/** The bot's proposal of the specs: what a bot outside the Node asked over `/mcp`. */
+export const PROPOSAL = {
+  bot: "deploy-bot",
+  botId: "principal_deploy_bot",
+  digest: digestOf("7"),
+  itemId: `inbox_${"b".repeat(32)}`,
+  operation: "session.archive",
+} as const;
+
+/** The input the bot proposes, as the Node stores it. */
+export const PROPOSED_INPUT = {
+  commandId: "command_bot_archive",
+  expectedRevision: "3",
+  sessionId: SESSION_ID,
+} as const;
+
+const PROPOSED_AT = "2026-11-23T08:05:00.000Z";
+
+const proposalItem = (): InboxItem => ({
+  botName: PROPOSAL.bot,
+  createdAt: PROPOSED_AT,
+  itemId: PROPOSAL.itemId,
+  kind: "confirmation",
+  principalId: PERSON,
+  revision: "1",
+  schemaVersion: "maia.inbox/v1",
+  state: "open",
+  updatedAt: PROPOSED_AT,
+});
+
+const proposalOf = (): Proposal => ({
+  createdAt: PROPOSED_AT,
+  expiresAt: EXPIRES,
+  input: { ...PROPOSED_INPUT },
+  inputDigest: "c".repeat(64),
+  itemId: PROPOSAL.itemId,
+  operation: PROPOSAL.operation,
+  principalId: PROPOSAL.botId,
+  principalName: PROPOSAL.bot,
+  requestDigest: PROPOSAL.digest,
+  revision: "3",
+  status: "pending",
+  targets: [{ id: SESSION_ID, type: "session" }],
+});
+
+/** What the faked proposal holds, and what the page sent it. */
+type ProposalKept = {
+  /** The parameters of each `inbox.respond` the page sent, in order. */
+  readonly answers: unknown[];
+  readonly commands: Set<string>;
+  item: InboxItem;
+  proposal: Proposal;
+};
+
+const decidedResult = (
+  kept: ProposalKept,
+  commandId: string,
+  delivery: InboxRespondResult["delivery"],
+): InboxRespondResult => ({
+  commandId,
+  confirmation: kept.proposal,
+  delivery,
+  item: kept.item,
+  method: "inbox.respond",
+  receipt: {
+    actorId: PERSON,
+    aggregateRevision: kept.item.revision,
+    commandId,
+    createdAt: DECIDED,
+    eventCursor: "11",
+    method: "inbox.respond",
+    proposedBy: PROPOSAL.botId,
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: kept.item.itemId, type: "inbox_item" },
+    updatedAt: DECIDED,
+  },
+});
+
+/** Why the Node refuses a decision on the proposal as it stands, if it does. */
+const refusalOf = (kept: ProposalKept, parameters: unknown) => {
+  const { requestDigest, status } = kept.proposal;
+  if (status === "confirmed" || status === "denied") return "approval_closed";
+  if (status === "expired") return "approval_expired";
+  if (field(parameters, "requestDigest") !== requestDigest)
+    return "approval_request_changed";
+  const decision = field(parameters, "decision");
+  return decision === "approve" || decision === "deny"
+    ? undefined
+    : "frame_invalid";
+};
+
+/** Answers `inbox.respond` as the Node's `decideProposal` does: it runs nothing. */
+const decide = (kept: ProposalKept, parameters: unknown): Override => {
+  kept.answers.push(parameters);
+  const commandId = String(field(parameters, "commandId"));
+  if (kept.commands.has(commandId))
+    return { result: decidedResult(kept, commandId, "duplicate") };
+  const refusal = refusalOf(kept, parameters);
+  if (refusal !== undefined) return { refusal };
+  const reason = field(parameters, "reason");
+  kept.proposal = {
+    ...kept.proposal,
+    resolution: {
+      actorId: PERSON,
+      ...(typeof reason === "string" ? { reason } : {}),
+      resolvedAt: DECIDED,
+    },
+    status:
+      field(parameters, "decision") === "approve" ? "confirmed" : "denied",
+  };
+  kept.item = {
+    ...kept.item,
+    revision: "2",
+    state: "settled",
+    updatedAt: DECIDED,
+  };
+  kept.commands.add(commandId);
+  return { result: decidedResult(kept, commandId, "new") };
+};
+
+const serveProposal = async (page: Page, kept: ProposalKept) => {
+  await overrideMethod(page, "inbox.list", () => ({
+    result: {
+      items: kept.item.state === "open" ? [kept.item] : [],
+      method: "inbox.list",
+    },
+  }));
+  await overrideMethod(page, "inbox.show", () => ({
+    result: {
+      confirmation: kept.proposal,
+      item: kept.item,
+      method: "inbox.show",
+    },
+  }));
+  await overrideMethod(page, "inbox.respond", (parameters) =>
+    decide(kept, parameters),
+  );
+};
+
+/**
+ * One bot's proposal at the relay, answered as the Node's inbox does:
+ * `inbox.list` lists its `confirmation` item while open, `inbox.show` gives
+ * the proposal, and `inbox.respond` records one approve or deny bound to the
+ * digest read; the same command ID again replays it, a decided proposal gives
+ * `approval_closed` and an expired one `approval_expired`. `expire` is the
+ * proposal's expiry passing while the page shows it.
+ */
+export const fakeProposal = () => {
+  const kept: ProposalKept = {
+    answers: [],
+    commands: new Set(),
+    item: proposalItem(),
+    proposal: proposalOf(),
+  };
+  return {
+    /** The parameters of each `inbox.respond` the page sent, in order. */
+    answers: kept.answers,
+    expire: () => {
+      kept.proposal = { ...kept.proposal, status: "expired" };
+    },
+    serve: (page: Page) => serveProposal(page, kept),
   };
 };

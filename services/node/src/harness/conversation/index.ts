@@ -4,10 +4,20 @@ export type {
   WorkerApprovals,
 } from "./approvals.js";
 export {
+  declineFeedbackMessage,
   firstQuestionFields,
   questionHeaderOf,
   questionOptionsOf,
 } from "./approvals.js";
+export {
+  type BackgroundJob,
+  type BackgroundJobEnd,
+  backgroundJobId,
+  type BackgroundJobKind,
+  BackgroundJobs,
+  type BackgroundJobSink,
+  type BackgroundJobStart,
+} from "./background/index.js";
 export {
   type ExecutorEffort,
   type ExecutorKind,
@@ -16,7 +26,6 @@ export {
   type ExecutorRuntimeService,
   type ExecutorSelection,
   type ExecutorSessionActivationInput,
-  injectsWorkerSkill,
 } from "./executor.js";
 export {
   type ConversationActivity,
@@ -37,7 +46,12 @@ export {
   makeConversationRuntimeService,
   type SessionConversation,
 } from "./scheduler.js";
-export { type TurnSignalReport, type TurnSignalSink } from "./signal.js";
+export {
+  makeTurnSignalSink,
+  type TurnCompaction,
+  type TurnSignalReport,
+  type TurnSignalSink,
+} from "./signal.js";
 export {
   type ConversationWake,
   type ConversationWakeSink,

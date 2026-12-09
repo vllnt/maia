@@ -30,7 +30,11 @@ export const RequestCard = ({
       forSession={request.forSession}
       onReply={onReply}
       summary={request.summary}
+      {...(request.asker === undefined ? {} : { asker: request.asker })}
       {...(request.detail === undefined ? {} : { detail: request.detail })}
+      {...(request.requestKind === undefined
+        ? {}
+        : { requestKind: request.requestKind })}
     />
   ) : request.questions === undefined ? (
     <AnswerCard

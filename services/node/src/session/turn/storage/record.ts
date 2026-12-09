@@ -1,6 +1,7 @@
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import {
+  connectionModelIdSchema,
   type FailureDetail,
   protocolErrorCodeSchema,
   type Turn,
@@ -22,9 +23,14 @@ const turnRowSchema = Schema.Struct({
   failureCode: Schema.NullOr(Schema.String),
   failureMessage: Schema.NullOr(Schema.String),
   failureReason: Schema.NullOr(Schema.String),
+  harness: Schema.NullOr(Schema.String),
   id: Schema.String,
   inputText: Schema.String,
+  model: Schema.NullOr(Schema.String),
+  reportedCostUsd: Schema.NullOr(Schema.Number),
   responseText: Schema.NullOr(Schema.String),
+  /** What the runtime gets instead of the input when the turn continues after a Node stop cut it. */
+  resumeText: Schema.NullOr(Schema.String),
   revision: Schema.BigInt,
   runtimeTurnId: Schema.NullOr(Schema.String),
   sequence: Schema.BigInt,
@@ -52,7 +58,9 @@ export const turnSelect = `SELECT sequence, turn_id AS id,
   session_id AS sessionId, command_id AS commandId, state, input_text AS inputText,
   runtime_turn_id AS runtimeTurnId, response_text AS responseText,
   token_usage_json AS tokenUsageJson, failure_reason AS failureReason,
+  resume_text AS resumeText,
   failure_code AS failureCode, failure_message AS failureMessage,
+  harness, model, reported_cost_usd AS reportedCostUsd,
   revision, session_revision AS sessionRevision, created_at AS createdAt,
   updated_at AS updatedAt FROM session_turns`;
 
@@ -73,9 +81,23 @@ const turnBaseFromRow = (row: TurnRow) =>
     updatedAt: row.updatedAt,
   }) as const;
 
+/**
+ * A stored model the protocol can carry. A Session model an older Node kept
+ * under looser checks reads as none, so the turn itself stays readable.
+ */
+const readableModel = (model: null | string) =>
+  model !== null && connectionModelIdSchema.safeParse(model).success
+    ? { model }
+    : {};
+
 const completedTurnFromRow = (row: TurnRow): Turn =>
   turnSchema.parse({
     ...turnBaseFromRow(row),
+    ...(row.harness === null ? {} : { harness: row.harness }),
+    ...readableModel(row.model),
+    ...(row.reportedCostUsd === null
+      ? {}
+      : { reportedCostUsd: row.reportedCostUsd }),
     responseText: row.responseText,
     state: row.state,
     ...(row.tokenUsageJson === null

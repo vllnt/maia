@@ -1,4 +1,8 @@
-import type { PausePreview, SessionControl } from "../../frame";
+import type {
+  ControlSnapshot,
+  PausePreview,
+  SessionControl,
+} from "../../frame";
 
 /** A pause the Node previewed, which the person confirms or cancels. */
 export type ReadyPause = Extract<PausePreview, { readonly status: "ready" }>;
@@ -7,7 +11,12 @@ export type ReadyPause = Extract<PausePreview, { readonly status: "ready" }>;
 export type ControlPhase =
   | { readonly kind: "busy" }
   | { readonly kind: "confirm"; readonly preview: ReadyPause }
-  | { readonly kind: "idle" };
+  | { readonly kind: "idle" }
+  | {
+      readonly kind: "resuming";
+      readonly revision?: string;
+      readonly sessionId: string;
+    };
 
 /** What the page holds for the bar: the Node's last answer, the phase, and the Node's words when it refused. */
 export type ControlHeld = {
@@ -26,9 +35,25 @@ export type ControlView = {
   readonly confirm?: number;
   readonly label?: ControlLabel;
   readonly problem?: string;
+  readonly resuming?: true;
+  readonly stopping?: true;
 };
 
 export const IDLE: ControlHeld = { phase: { kind: "idle" } };
+
+/** Release Send when its page snapshot has caught up and the Node has finished starting. */
+export const phaseAt = (
+  phase: ControlPhase,
+  snapshot: ControlSnapshot | undefined,
+): ControlPhase => {
+  if (phase.kind !== "resuming") return phase;
+  if (snapshot?.sessionId !== phase.sessionId) return IDLE.phase;
+  return phase.revision !== undefined &&
+    !snapshot.starting &&
+    BigInt(snapshot.revision) >= BigInt(phase.revision)
+    ? IDLE.phase
+    : phase;
+};
 
 const labelOf = (
   control: SessionControl | undefined,
@@ -62,15 +87,19 @@ export const controlViewOf = (
     label === undefined &&
     action === undefined &&
     confirm === undefined &&
-    problem === undefined
+    problem === undefined &&
+    control?.stopping !== true &&
+    phase.kind !== "resuming"
   )
     return undefined;
   return {
     ...(action === undefined ? {} : { action }),
-    busy: phase.kind === "busy",
+    busy: phase.kind === "busy" || phase.kind === "resuming",
     ...(confirm === undefined ? {} : { confirm }),
     ...(label === undefined ? {} : { label }),
     ...(problem === undefined ? {} : { problem }),
+    ...(phase.kind === "resuming" ? { resuming: true } : {}),
+    ...(control?.stopping === true ? { stopping: true } : {}),
   };
 };
 

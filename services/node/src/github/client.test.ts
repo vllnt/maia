@@ -195,6 +195,92 @@ describe("reading a pull request as the App's installation", () => {
   );
 });
 
+/** The timeline reads among the requests the host saw. */
+const timelinePaths = (seen: readonly { readonly path: string }[]) =>
+  seen.filter(({ path }) => path.endsWith("/timeline"));
+
+describe("the merge state and the merge queue", () => {
+  it.effect(
+    "decodes the merge state, and reads no timeline unless the target asks",
+    () =>
+      Effect.gen(function* () {
+        const { client, host, input } = yield* setup;
+        host.state.pull = pullPayload({ mergeableState: "behind" });
+        const reading = yield* client.readPullRequest(input);
+        expect(reading.mergeableState).toBe("behind");
+        expect(reading).not.toHaveProperty("queueRemovedId");
+        expect(timelinePaths(host.seen)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "names the merge queue's last removal from the timeline's first page, and nothing after a re-add",
+    () =>
+      Effect.gen(function* () {
+        const { client, host, input } = yield* setup;
+        const queued = { ...input, queue: { due: true } };
+        host.state.timeline = [
+          { event: "labeled", id: 1 },
+          { event: "committed", sha: "abc" },
+          {
+            ["created_at"]: "2026-11-20T10:02:00Z",
+            event: "added_to_merge_queue",
+            id: 9001,
+          },
+          {
+            ["created_at"]: "2026-11-20T10:03:00Z",
+            event: "removed_from_merge_queue",
+            id: 9002,
+          },
+        ];
+        expect((yield* client.readPullRequest(queued)).queueRemovedId).toBe(
+          9002,
+        );
+        expect(timelinePaths(host.seen)).toEqual([
+          expect.objectContaining({
+            path: `/repos/${REPOSITORY}/issues/${String(PULL_NUMBER)}/timeline`,
+            query: "per_page=100",
+          }),
+        ]);
+        host.state.timeline = [
+          ...host.state.timeline,
+          {
+            ["created_at"]: "2026-11-20T10:04:00Z",
+            event: "added_to_merge_queue",
+            id: 9003,
+          },
+        ];
+        expect(yield* client.readPullRequest(queued)).not.toHaveProperty(
+          "queueRemovedId",
+        );
+      }),
+  );
+
+  it.effect(
+    "reads the timeline on a due poll or a new head, and never for a merged or closed pull request",
+    () =>
+      Effect.gen(function* () {
+        const { client, host, input } = yield* setup;
+        const head = pullPayload().head.sha;
+        yield* client.readPullRequest({
+          ...input,
+          queue: { due: false, lastHeadSha: head },
+        });
+        expect(timelinePaths(host.seen)).toHaveLength(0);
+        yield* client.readPullRequest({
+          ...input,
+          queue: { due: false, lastHeadSha: "f".repeat(40) },
+        });
+        expect(timelinePaths(host.seen)).toHaveLength(1);
+        host.state.pull = pullPayload({ merged: true, state: "closed" });
+        yield* client.readPullRequest({ ...input, queue: { due: true } });
+        host.state.pull = pullPayload({ state: "closed" });
+        yield* client.readPullRequest({ ...input, queue: { due: true } });
+        expect(timelinePaths(host.seen)).toHaveLength(1);
+      }),
+  );
+});
+
 describe("the pull request's address", () => {
   it.effect("is the one GitHub gave, never one built from the link", () =>
     Effect.gen(function* () {

@@ -23,6 +23,7 @@ import {
   patch,
   SESSION_OF_PROJECT_01,
   SESSION_OF_PROJECT_02,
+  setEditors,
   setText,
   showHome,
 } from "./testing/store-fixture.js";
@@ -160,7 +161,7 @@ describe("Project Pages store", () => {
         expect(conflict.conflicts).toEqual([
           {
             blockId: "blk_about",
-            changedBy: OPERATOR.actor,
+            changedBy: { ...OPERATOR.actor, name: "Operator" },
             current: blockOf(winner.page, "blk_about"),
             diff: ["body.text"],
             expectedRevision: "1",
@@ -347,14 +348,20 @@ describe("Project Pages store", () => {
           ),
         );
         expect(write).toMatchObject({ code: "role_denied" });
+        yield* store.run(
+          patch("command_grant", [
+            setEditors("blk_about", "About.", ["agent:builder"]),
+          ]),
+        );
         const own = applied(
           yield* store.run(
-            patch("command_own", [setText("blk_about", "By a Session.")]),
+            patch("command_own", [setText("blk_about", "By a Session.", "2")]),
             SESSION_OF_PROJECT_01,
           ),
         );
         expect(own.page.updatedBy).toEqual({
           agent: "builder",
+          name: "Agent builder",
           parentChain: ["session_parent"],
           principal: { id: "actor_local_user", kind: "person" },
           sessionId: "session_child",
@@ -533,7 +540,14 @@ describe("Project Pages store", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* makePageTestStore;
-        const change = patch("command_shared", [setText("blk_about", "Mine.")]);
+        yield* store.run(
+          patch("command_grant", [
+            setEditors("blk_about", "About.", ["session:session_child"]),
+          ]),
+        );
+        const change = patch("command_shared", [
+          setText("blk_about", "Mine.", "2"),
+        ]);
         yield* store.run(change, SESSION_OF_PROJECT_01);
         const create = createRelease("command_create_shared");
         yield* store.run(create, SESSION_OF_PROJECT_01);

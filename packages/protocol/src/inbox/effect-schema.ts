@@ -67,17 +67,23 @@ export const inboxConfirmationPreviewFields = {
     Schema.isMaxLength(MAX_BOT_CONFIRMATION_TARGETS),
   ),
 };
+/** A bot's name: lowercase letters, digits and hyphens, starting with a letter. */
+export const botNameEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,31}$/u),
+);
 export const botProposalOperationEffectSchema = Schema.String.check(
   Schema.isBetweenLength(1, 128),
 );
 
 /**
  * What a bot proposes and its person decides (B4, D-180): the exact operation
- * and input, the input's digest, the bot that asked (`principalId`), the
- * revision and targets the input names, and the expiry. `requestDigest` binds
+ * and input, the input's digest, the bot that asked (`principalId`, with
+ * its name while the Node still knows the bot), the revision and targets the
+ * input names, and the expiry. `requestDigest` binds
  * them all; a person repeats it to confirm, so a confirmation fits this
  * proposal alone. A pending proposal past `expiresAt` reads `expired`. The
- * resolution names the person who decided, never the bot.
+ * resolution names the person who decided, never the bot, and the reason
+ * they gave for a denial.
  */
 export const inboxConfirmationEffectSchema = Schema.Struct({
   ...inboxConfirmationPreviewFields,
@@ -85,11 +91,14 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
   itemId: inboxItemIdEffectSchema,
   operation: botProposalOperationEffectSchema,
   principalId: id,
+  principalName: Schema.optional(botNameEffectSchema),
   resolution: Schema.optional(
     Schema.Struct({
       actorId: id,
       /** The receipt of the operation that ran, for a confirmed proposal. */
       executedReceiptId: Schema.optional(id),
+      /** Why the person denied it, when they said; the bot reads it on its receipt. */
+      reason: approvalDecisionFieldsEffectSchema.reason,
       resolvedAt: at,
     }),
   ),
@@ -102,10 +111,11 @@ export const inboxConfirmationEffectSchema = Schema.Struct({
         (value.resolution !== undefined) &&
       value.resolution?.actorId !== value.principalId &&
       (value.resolution?.executedReceiptId === undefined ||
-        value.status === "confirmed"),
+        value.status === "confirmed") &&
+      (value.resolution?.reason === undefined || value.status === "denied"),
     {
       expected:
-        "a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied",
+        "a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone",
     },
   ),
 );
@@ -173,6 +183,8 @@ const isPrompt = (kind: string): boolean =>
  */
 export const inboxItemEffectSchema = Schema.Struct({
   approvalId: Schema.optional(id),
+  /** The name of the bot whose proposal a `confirmation` item holds, while the Node still knows the bot. */
+  botName: Schema.optional(botNameEffectSchema),
   createdAt: at,
   itemId: inboxItemIdEffectSchema,
   kind: inboxKindEffectSchema,
@@ -200,6 +212,7 @@ export const inboxItemEffectSchema = Schema.Struct({
         ? value.secretName !== undefined && value.sessionId !== undefined
         : value.secretName === undefined) &&
       (value.kind === "must_read") === (value.title !== undefined) &&
+      (value.botName === undefined || value.kind === "confirmation") &&
       Date.parse(value.createdAt) <= Date.parse(value.updatedAt),
     { expected: "a consistent inbox item" },
   ),

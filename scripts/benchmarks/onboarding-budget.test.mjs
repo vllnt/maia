@@ -6,6 +6,7 @@ import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
+import { CODEX_DRIVER_MODELS } from "../../apps/web/e2e/codex-driver.ts";
 import { runRepositoryGit } from "../lib/process.mjs";
 import { baseVariable } from "../quality/change-scope.mjs";
 
@@ -279,6 +280,7 @@ void test("the drive's stand-in opens a host-authority thread with the posture i
       id: 1,
       result: {
         approvalPolicy: "on-request",
+        model: CODEX_DRIVER_MODELS[0],
         sandbox: { type: "dangerFullAccess" },
         thread: { id: "thread_0001" },
       },

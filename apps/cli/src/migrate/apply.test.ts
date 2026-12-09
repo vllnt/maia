@@ -8,6 +8,7 @@ import {
   type Changing,
   classOf,
   commandOf,
+  DIGEST,
   EMPTY,
   field,
   fileOf,
@@ -205,6 +206,28 @@ void test("skips an agent whose home Session the plan skips, and writes nothing 
   assert.deepEqual(sent(run, "goal.set"), []);
 });
 
+void test("applies a routine that targets a session of the file: its prompt goes into that Session, and a second apply finds it", async () => {
+  const { agent: _agent, ...unrun } = DIGEST;
+  const box: Changing = { held: EMPTY };
+  const path = await fileOf({
+    ...MIGRATION,
+    routines: [{ ...unrun, session: { sourceId: "session-41" } }],
+  });
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stdout);
+  assert.ok(outcomes(run).includes("routines routine-digest applied"));
+  const [preview] = sent(run, "routine.create.preview");
+  assert.deepEqual(field(preview, "template"), {
+    mode: "continue",
+    projectId: field(field(preview, "template"), "projectId"),
+    prompt: DIGEST.prompt,
+    sessionId: SESSION_ID,
+  });
+  const again = await migrate(["apply", path], box, [["--yes"]]);
+  assert.deepEqual(writesOf(again), []);
+  assert.ok(outcomes(again).includes("routines routine-digest exists"));
+});
+
 void test("an agent whose home Session this run did not apply is not attempted, and sets no goal", async () => {
   const box: Changing = { held: EMPTY, refuses: "session.adopt.preview" };
   const run = await migrate(["apply", await fileOf(MANAGED)], box, [
@@ -216,4 +239,80 @@ void test("an agent whose home Session this run did not apply is not attempted, 
     "agents agent-reviewer dependency_not_applied",
   ]);
   assert.deepEqual(sent(run, "goal.set"), []);
+});
+
+/** The Node's interval check, as `migration.plan.check` answers it: the Node refuses an interval under 5 minutes. */
+const intervalCheck = (entry: unknown): object | undefined => {
+  const minutes = field(field(entry, "schedule"), "everyMinutes");
+  return typeof minutes === "number" && minutes < 5
+    ? {
+        code: "routine_interval_too_short",
+        fix: "Fire the routine at most once every 5 minutes.",
+        forecast: "refuse",
+        reason: "The routine fires every 3 minutes.",
+      }
+    : undefined;
+};
+
+const EVERY_THREE = {
+  ...DIGEST,
+  schedule: { everyMinutes: 3, startsAt: "2030-01-01T00:00:00.000Z" },
+};
+const CLAMPED = { everyMinutes: { from: 3, to: 5 } };
+
+/** The routine item of an apply's result. */
+const routineOf = (run: Run): unknown => {
+  const items = field(reported(run), "items");
+  return Array.isArray(items)
+    ? items.find((entry: unknown) => field(entry, "class") === "routines")
+    : undefined;
+};
+
+void test("clamps an interval under the Node's minimum: the plan shows it, the apply creates the routine at the minimum and names the clamp, and verify finds it", async () => {
+  const document = { ...MIGRATION, routines: [EVERY_THREE] };
+  const box: Changing = { held: { ...EMPTY, forecast: intervalCheck } };
+  const forecast = await plan(document, {
+    flags: ACCOUNTABLE,
+    held: box.held,
+  });
+  const items = field(classOf(forecast, "routines"), "items");
+  assert.ok(Array.isArray(items));
+  assert.deepEqual(
+    [field(items[0], "action"), field(items[0], "clamped")],
+    ["create", CLAMPED],
+  );
+  const path = await fileOf(document);
+  const dry = await migrate(["apply", path], box, [
+    ["--dry-run", ...ACCOUNTABLE],
+  ]);
+  assert.deepEqual(field(routineOf(dry), "clamped"), CLAMPED);
+  const run = await migrate(["apply", path], box, [["--yes", ...ACCOUNTABLE]]);
+  assert.equal(run.code, 0, run.stdout);
+  const [preview] = sent(run, "routine.create.preview");
+  assert.equal(field(field(preview, "schedule"), "everyMinutes"), 5);
+  const applied = routineOf(run);
+  assert.deepEqual(
+    [
+      field(applied, "outcome"),
+      field(applied, "clamped"),
+      typeof field(applied, "receiptId"),
+    ],
+    ["applied", CLAMPED, "string"],
+  );
+  const again = await migrate(["apply", path], box, [["--yes"]]);
+  assert.deepEqual(writesOf(again), []);
+  const verified = await migrate(["verify", path], box);
+  assert.equal(verified.code, 0, verified.stdout);
+});
+
+void test("the text plan names the clamp on the routine's line", async () => {
+  const run = await plan(
+    { ...MIGRATION, routines: [EVERY_THREE] },
+    { flags: ACCOUNTABLE, held: EMPTY, text: true },
+  );
+  assert.equal(run.code, 0, run.stderr);
+  assert.match(
+    run.stdout,
+    /create\troutine-digest\t.*\teveryMinutes clamped from 3 to the minimum 5\n/u,
+  );
 });

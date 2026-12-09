@@ -6,17 +6,68 @@ import type { SessionCreateParameters } from "@maiaos/protocol";
 
 import type { Route } from "./routes";
 
-import type { PreviewData, SendMode, SettingsChange } from "..";
+import type {
+  AttentionItem,
+  ConversationMessage,
+  PreviewData,
+  SendMode,
+  SettingsChange,
+} from "..";
+
+/** One occurrence the Node found: its message, its offset there and its excerpt. */
+export type HistoryMatch = {
+  readonly after: string;
+  readonly before: string;
+  readonly match: string;
+  readonly messageIndex: number;
+  readonly start: number;
+};
+
+/** A page of occurrences, `offset` of them before it, out of `total`. */
+export type HistoryMatchPage = {
+  readonly matches: readonly HistoryMatch[];
+  readonly offset: number;
+  readonly total: number;
+};
+
+/** What the find bar shows of one read: loading, failed, or its value. */
+export type FindLoaded<TValue> =
+  | { readonly fault: string; readonly status: "failed" }
+  | {
+      readonly refreshFault?: string;
+      readonly status: "ready";
+      readonly value: TValue;
+    }
+  | { readonly status: "loading" };
+
+/** One read the find bar subscribes to with `useSyncExternalStore`. */
+export type FindRead<TValue> = {
+  readonly current: () => FindLoaded<TValue>;
+  readonly refresh: () => void;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+export type HistoryFindReader = {
+  readonly around: (offset: number) => FindRead<readonly ConversationMessage[]>;
+  readonly search: (
+    query: string,
+    offset: number,
+  ) => FindRead<HistoryMatchPage>;
+  readonly sessionId: string;
+};
 
 /**
  * How the Node took a message this page sent: accepted (a turn started, it
- * queued behind the running one, or it steered that turn), or refused with
- * the Node's words and a Retry that sends it again under the same command id.
+ * queued behind the running one, it steered that turn, or it waits while the
+ * Node resumes the Session), or refused with the Node's words and a Retry
+ * that sends it again under the same command id.
  */
 export type SendOutcome =
   | {
-      readonly delivery: "queued" | "started" | "steered";
+      readonly delivery: "queued" | "resuming" | "started" | "steered";
       readonly status: "accepted";
+      /** The accepted queued turn, used to reconcile a resuming bubble. */
+      readonly turnId?: string;
     }
   | {
       readonly retry: () => void;
@@ -32,8 +83,10 @@ export type SessionCreateFields = {
   readonly effort?: NonNullable<SessionCreateParameters["effort"]>;
   readonly executor?: string;
   readonly hostAuthority?: true;
+  readonly mcpServers?: readonly string[];
   readonly model?: string;
   readonly permission?: NonNullable<SessionCreateParameters["permission"]>;
+  readonly tools?: NonNullable<SessionCreateParameters["tools"]>;
   readonly worktree?: { readonly baseRef: string; readonly branch?: string };
 };
 
@@ -87,6 +140,25 @@ export type ReadFiles = {
 /** A must-read item's Markdown, as the Node returned it, or why the page cannot show it. */
 export type MustReadText =
   | { readonly markdown: string; readonly status: "ready" }
+  | { readonly status: "failed"; readonly text: string };
+
+/**
+ * A bot's proposal a `confirmation` Inbox item holds (`inbox.show`): the bot
+ * that asks (its id, and its name when the page knows it), the operation and
+ * its input as pretty JSON, the digest a reply repeats, and where it stands.
+ */
+export type BotConfirmation = {
+  readonly botId: string;
+  readonly botName?: string;
+  readonly digest: string;
+  readonly input: string;
+  readonly operation: string;
+  readonly status: "confirmed" | "denied" | "expired" | "pending";
+};
+
+/** A bot's proposal as the page read it, or why it cannot show it. */
+export type ConfirmationRead =
+  | { readonly confirmation: BotConfirmation; readonly status: "ready" }
   | { readonly status: "failed"; readonly text: string };
 
 /** A page or drawing a turn carried, as the Node returned it, or why the page cannot show it. */
@@ -164,6 +236,7 @@ export type SessionControl = {
   /** Absent for a Session with no open goal: it has no Pause. */
   readonly goal?: "active" | "blocked" | "paused";
   readonly stopped: boolean;
+  readonly stopping?: true;
 };
 
 /** What pausing a Session would stop, with its one confirmation; or why the Node will not pause it. */
@@ -175,6 +248,52 @@ export type PausePreview =
       readonly turns: number;
     }
   | { readonly status: "failed"; readonly text: string };
+
+/** The editors this machine's Node can open (`editor.list`), the default first in mind, or why the page cannot say. */
+export type EditorChoices =
+  | {
+      readonly defaultEditorId?: string;
+      readonly editors: readonly {
+        readonly id: string;
+        readonly label: string;
+      }[];
+      readonly status: "ready";
+    }
+  | { readonly status: "failed"; readonly text: string };
+
+/** What an open names: a Session's worktree, or one file in it at a line, and the editor (the Node's default when none). */
+export type EditorOpenAsk = {
+  readonly editorId?: string;
+  readonly line?: number;
+  readonly path?: string;
+  readonly sessionId: string;
+};
+
+/** How a page lists the editors and opens a Session's worktree in one (`editor.open`) on the Node's machine. */
+export type EditorPort = {
+  readonly list: (onList: (choices: EditorChoices) => void) => void;
+  readonly open: (
+    ask: EditorOpenAsk,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
+};
+
+/** A resume reports the Session revision the Node saw or accepted. */
+export type ResumeOutcome =
+  | Extract<WriteOutcome, { readonly status: "failed" }>
+  | { readonly revision: string; readonly status: "done" };
+
+/** The Session snapshot the composer uses for sending. */
+export type ControlSnapshot = {
+  /**
+   * The open goal's state as the page's Session list holds it. A goal moves
+   * without the Session's revision, so its change reads the bar again.
+   */
+  readonly goal?: SessionControl["goal"];
+  readonly revision: string;
+  readonly sessionId: string;
+  readonly starting: boolean;
+};
 
 /** How a page reads whether a pause holds a route's Session or it stopped, pauses it, resumes it and retries it. */
 export type ControlPort = {
@@ -189,15 +308,14 @@ export type ControlPort = {
   ) => void;
   readonly resume: (
     route: Route,
-    onOutcome: (outcome: WriteOutcome) => void,
+    onOutcome: (outcome: ResumeOutcome) => void,
   ) => void;
   /** Starts a Session whose runtime failed again; its goal keeps its state. */
   readonly retry: (
     route: Route,
     onOutcome: (outcome: WriteOutcome) => void,
   ) => void;
-  /** Changes each time the route's Session moves on the Node, so the page reads it again. */
-  readonly stampOf: (route: Route) => string | undefined;
+  readonly snapshotOf: (route: Route) => ControlSnapshot | undefined;
 };
 
 /**
@@ -267,6 +385,8 @@ export type ShellSource = {
   ) => void;
   /** Reads what a Session takes and the files a person picks; absent where no message can carry files. */
   readonly attachments?: AttachmentPort;
+  /** The open attention items returned by this Node's Inbox. Missing before a read. */
+  readonly attention?: readonly AttentionItem[];
   /** Pauses and resumes a route's Session; absent where nothing can. */
   readonly control?: ControlPort;
   /**
@@ -275,6 +395,10 @@ export type ShellSource = {
    * the Node's first Workspace.
    */
   readonly dataOf: (workspaceId?: string) => PreviewData;
+  /** Lists the editors on the Node's machine and opens a Session's worktree in one; absent where the page cannot. */
+  readonly editor?: EditorPort;
+  /** Finds text and loads match context for the Session shown by this source. */
+  readonly historyFind?: HistoryFindReader;
   /**
    * The Node's Inbox item commands, each at the revision the page read:
    * Done (`inbox.settle`) and Snooze until a time (`inbox.snooze`). They
@@ -282,6 +406,21 @@ export type ShellSource = {
    * where nothing can change an item.
    */
   readonly inbox?: {
+    /** Approves or denies a bot's proposal (`inbox.respond`), bound to the digest the person read. */
+    readonly confirm?: (
+      reply: {
+        readonly approve: boolean;
+        readonly digest: string;
+        readonly itemId: string;
+      },
+      onFailed: (text: string) => void,
+      onDone: () => void,
+    ) => void;
+    /** Reads the bot's proposal a confirmation item holds (`inbox.show`), by the Node's item ID. */
+    readonly confirmation?: (
+      itemId: string,
+      onRead: (read: ConfirmationRead) => void,
+    ) => void;
     /** Reads the text a must-read item holds (`inbox.show`), by the Node's item ID. */
     readonly read: (
       itemId: string,
@@ -297,16 +436,20 @@ export type ShellSource = {
       onFailed: (text: string) => void,
     ) => void;
   };
+  /** How the page's link to its Node stands, when not connected: the bar and the banner over the composer show it. */
+  readonly link?: NodeLink;
+  /** The connection that supplied this snapshot, keyed like the fleet readings. */
+  readonly nodeKey?: string;
   /** What the last command left to say: a refusal or a step that failed. */
   readonly notice?: string;
   /** The clock of the Node's last read (ISO): ages count from it. */
   readonly now: string;
   /** Removes, sends now or edits a message waiting behind the running turn; absent where nothing can. */
   readonly queue?: QueuePort;
-  /** True while the page checks its sign-in again after the Node refused it once (a restart): the bar shows "reconnecting". */
-  readonly reconnecting?: boolean;
   /** Reads the Node again now, for a Retry after a read that failed. */
   readonly refresh?: () => void;
+  /** Ends every wait of the link to the Node and reads it again now: the banner's Retry now. */
+  readonly retryNow?: () => void;
   /**
    * Sends a message on a route; `false` when the route reaches nothing the
    * Node holds. `options` picks queue or steer for a running turn, hears how
@@ -316,8 +459,8 @@ export type ShellSource = {
   readonly send: (route: Route, text: string, options?: SendOptions) => boolean;
   /**
    * Renames (`session.rename`), pins or unpins (`session.pin`) and restores
-   * (`session.unarchive`) a Session at the revision the Node holds now;
-   * absent where nothing can. `onFailed` hears the Node's words, so the
+   * (`session.unarchive`) a Session at the revision the Node holds now, and
+   * marks it read or snoozes it for the person; absent where nothing can. `onFailed` hears the Node's words, so the
    * caller can put its row back.
    */
   readonly sessions?: {
@@ -326,6 +469,8 @@ export type ShellSource = {
       pinned: boolean,
       onFailed: (text: string) => void,
     ) => void;
+    /** Marks the Session read for the person (`session.read.mark`) once the page shows; the function it returns stops a mark not sent yet. */
+    readonly read: (sessionId: string) => () => void;
     readonly rename: (
       sessionId: string,
       title: string,
@@ -335,23 +480,62 @@ export type ShellSource = {
     readonly settings: (
       sessionId: string,
       change: SettingsChange,
-      onFailed: (text: string) => void,
+      callbacks: {
+        readonly onDone: () => void;
+        readonly onFailed: (text: string) => void;
+      },
+    ) => void;
+    /** Hides the Session from the person's list until an exact time (`session.snooze.set`); no time ends the snooze (`session.snooze.clear`). `onDone` hears the Node took it. */
+    readonly snooze: (
+      sessionId: string,
+      until: string | undefined,
+      callbacks: {
+        readonly onDone?: () => void;
+        readonly onFailed: (text: string) => void;
+      },
     ) => void;
     readonly unarchive: (
       sessionId: string,
       onFailed: (text: string) => void,
     ) => void;
+    readonly usageLimit?: (
+      change: {
+        readonly action: "at-reset" | "snooze";
+        readonly sessionId: string;
+        readonly turnId: string;
+      },
+      onFailed: (text: string) => void,
+    ) => void;
   };
   /** The last Session a background start opened; none before one. */
   readonly started?: StartedSession;
-  /** Stops the running turn of the conversation a route shows; `onOutcome` hears whether the Node stopped it. */
+  /** Stops the turn the conversation showed; a later turn keeps running. */
   readonly stop: (
     route: Route,
+    turnId: string,
     onOutcome?: (outcome: WriteOutcome) => void,
   ) => void;
   /** True while the Node's last read failed after it had answered: the page keeps that answer, and the bar shows the Node offline. */
   readonly unreachable?: boolean;
 };
+
+/**
+ * How the page's link to its Node stands, as the connection says it: the
+ * tries that failed in a row and when the next goes while it reconnects,
+ * the reason while offline, or that the Node ended the session.
+ */
+export type NodeLink =
+  | {
+      /** The tries that failed in a row. */
+      readonly attempt: number;
+      readonly kind: "reconnecting";
+      /** When the next try goes, in epoch milliseconds. */
+      readonly nextAt: number;
+      readonly reason: string;
+    }
+  | { readonly kind: "authExpired" }
+  | { readonly kind: "connected" }
+  | { readonly kind: "offline"; readonly reason: string };
 
 const SourceContext = createContext<ShellSource | undefined>(undefined);
 const StatusContext = createContext<ShellStatus>("starting");
@@ -398,6 +582,11 @@ export type MenuBinder = (
 
 const MenuBinderContext = createContext<MenuBinder | undefined>(undefined);
 
+/** Shows the number of items that need the person on a shell's app icon; zero clears it. */
+export type BadgeSetter = (count: number) => void;
+
+const BadgeContext = createContext<BadgeSetter | undefined>(undefined);
+
 const NO_BUILD: BuildFacts = {};
 
 /** Gives the shell its data source and where it stands; no source shows nothing. */
@@ -409,6 +598,7 @@ export const ShellSourceProvider = ({
   checkout,
   children,
   failure,
+  setBadge,
   source,
   status = source === undefined ? "starting" : "ready",
   unconfirmedSignOut = false,
@@ -426,6 +616,8 @@ export const ShellSourceProvider = ({
   readonly children: ReactNode;
   /** Why the first read failed, while `status` is `failed`. */
   readonly failure?: ShellFailure;
+  /** A shell's app icon badge; none in a browser. */
+  readonly setBadge?: BadgeSetter;
   readonly source?: ShellSource;
   readonly status?: ShellStatus;
   /**
@@ -442,7 +634,9 @@ export const ShellSourceProvider = ({
             <FailureContext value={failure}>
               <UnconfirmedSignOutContext value={unconfirmedSignOut}>
                 <MenuBinderContext value={bindMenu}>
-                  <SourceContext value={source}>{children}</SourceContext>
+                  <BadgeContext value={setBadge}>
+                    <SourceContext value={source}>{children}</SourceContext>
+                  </BadgeContext>
                 </MenuBinderContext>
               </UnconfirmedSignOutContext>
             </FailureContext>
@@ -461,6 +655,9 @@ export const useShellChannel = () => use(ChannelContext);
 
 /** A shell's native menu bar; none in a browser. */
 export const useShellMenuBinder = () => use(MenuBinderContext);
+
+/** A shell's app icon badge; none in a browser. */
+export const useShellBadge = () => use(BadgeContext);
 
 /** The checkout a dev Node runs from; none on any other build. */
 export const useShellCheckout = () => use(CheckoutContext);

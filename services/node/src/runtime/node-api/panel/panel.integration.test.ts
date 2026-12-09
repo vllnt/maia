@@ -8,10 +8,12 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
+  NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
   type NodeApiObservationFrame,
   PAIRING_AGGREGATE_TYPE,
+  SESSION_ROLE_DENIED_ERROR_CODE,
 } from "@maiaos/protocol";
 import {
   Effect,
@@ -34,8 +36,15 @@ import {
   makePairingDatabaseOperations,
   makePanelSessions,
 } from "../../../pairing/index.js";
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+} from "../../../session/stream/index.js";
 import { makeObservationCommitSignal } from "../../../storage/journal/index.js";
-import { makeSessionTestDatabase } from "../../../testing/database.js";
+import {
+  makeSessionTestDatabase,
+  sessionTestRecordedAt,
+} from "../../../testing/database.js";
 import {
   freePort,
   listenersSince,
@@ -185,6 +194,30 @@ const operate = (
 
 type Database = ReturnType<typeof makeSessionTestDatabase>;
 
+const ATTACHED_SESSION = "session_panel_attach";
+
+/** One stored Session and the real item streams over it, for `session.attach`. */
+const attachInput = (database: Database) =>
+  Effect.gen(function* () {
+    database
+      .prepare(
+        `INSERT INTO sessions(
+          session_id, workspace_id, workspace_revision, runtime, profile,
+          state, revision, created_at, updated_at
+        ) VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
+      )
+      .run(ATTACHED_SESSION, sessionTestRecordedAt, sessionTestRecordedAt);
+    const store = makeSessionStreamDatabaseOperations(
+      database,
+      yield* Semaphore.make(1),
+    );
+    const hub = yield* makeSessionStreamHub({
+      epoch: "instance_panel_attach",
+      store,
+    });
+    return { hub, sessionExists: store.sessionStreamSessionExists };
+  });
+
 /** What the executor of a panel operation sees of its request: the authority kind on its span and on its log annotations. */
 type Seen = { readonly annotation: unknown; readonly attribute: unknown };
 
@@ -205,6 +238,7 @@ const seeing = <TValue, TError, TRequirements>(
 const openNode = (
   database: Database,
   options: {
+    readonly attach?: boolean;
     readonly origin?: string;
     readonly panel?: boolean;
     readonly reach?: boolean;
@@ -220,6 +254,9 @@ const openNode = (
     const base = input();
     const serverInput = {
       ...base,
+      ...(options.attach === true
+        ? { attach: yield* attachInput(database) }
+        : {}),
       database: {
         listObservationRecords: (page: {
           readonly afterCursor: string;
@@ -762,9 +799,13 @@ const SECURE_COOKIE =
   /^maia-panel=[A-Za-z0-9_-]{43}; HttpOnly; SameSite=Strict; Path=\/panel\/; Secure; Max-Age=43200$/u;
 
 /** A sign-in through the configured origin: its session and the cookie the Node set. */
-const signedInRemote = (node: Node, commandId = "command_pair_remote") =>
+const signedInRemote = (
+  node: Node,
+  commandId = "command_pair_remote",
+  role: "operator" | "reader" = "operator",
+) =>
   Effect.gen(function* () {
-    const { code, pairingId } = yield* mintCode(node, commandId);
+    const { code, pairingId } = yield* mintCode(node, commandId, role);
     const reply = yield* signInVia(node.loopback, code, viaRemote());
     expect(reply.status).toBe(200);
     const setCookie = String(reply.headers["set-cookie"]);
@@ -1461,6 +1502,135 @@ describe("panel change records (OBS-1)", () => {
             ({ aggregateId }) => aggregateId,
           ),
         ).toEqual([session.pairingId]);
+      }),
+    );
+  });
+});
+
+/** The first thing a socket does next: a frame's kind, or its close code. */
+const nextEvent = (socket: NodeWS.WebSocket) =>
+  new Promise<{ readonly close: number } | { readonly frame: string }>(
+    (resolve) => {
+      socket.once("message", (data) => {
+        resolve({
+          frame: String(
+            (JSON.parse(String(data)) as { readonly kind: unknown }).kind,
+          ),
+        });
+      });
+      socket.once("close", (code) => {
+        resolve({ close: code });
+      });
+    },
+  );
+
+/** Opens a panel socket for `session` and asks to attach to the stored Session. */
+const attachThroughPanel = (node: Node, session: Session) =>
+  Effect.gen(function* () {
+    const issued = yield* ticket(node.loopback, session);
+    const socket = yield* openPanelSocket(node.loopback, issued.ticket);
+    const event = nextEvent(socket);
+    socket.send(
+      JSON.stringify({
+        authentication: { scheme: "maia.node.bearer/v1", token: issued.ticket },
+        kind: "subscribe",
+        messageId: "attach_request_01",
+        operationId: "session.attach",
+        parameters: { sessionId: ATTACHED_SESSION },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+        schemaVersion: NODE_API_SCHEMA_VERSION,
+      }),
+    );
+    return yield* Effect.promise(() => event);
+  });
+
+describe("panel stream roles", () => {
+  it("refuses a reader's Session attachment before any item, and attaches an operator's", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { attach: true });
+        const reader = yield* signedIn(node, "command_pair_1", "reader");
+        expect(yield* attachThroughPanel(node, reader)).toEqual({
+          close: NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+        });
+        const operator = yield* signedIn(node, "command_pair_2", "operator");
+        expect(yield* attachThroughPanel(node, operator)).toEqual({
+          frame: "attached",
+        });
+      }),
+    );
+  });
+});
+
+const editorList = { method: "editor.list", parameters: {} };
+const editorOpen = {
+  method: "editor.open",
+  parameters: { commandId: "command_editor_open", sessionId: "session_01" },
+};
+
+/** Posts one operation with `headers`: a session's factors, and the configured origin's Host and Origin when they say so. */
+const postOperation = (
+  node: Node,
+  payload: object,
+  headers: readonly Header[],
+) =>
+  send(node.loopback, {
+    body: JSON.stringify({
+      kind: "request",
+      messageId: "request_panel_loopback",
+      payload,
+      protocolVersion: MAIA_PROTOCOL_VERSION,
+    }),
+    headers: [JSON_CONTENT, ...headers],
+    method: "POST",
+    path: "/panel/api/operations",
+  });
+
+const ROLE_DENIED = {
+  payload: { error: { code: SESSION_ROLE_DENIED_ERROR_CODE }, ok: false },
+};
+
+describe("panel remote origin: loopback-only operations", () => {
+  it("refuses a loopback-only action through the configured origin before it runs, serves an operator its loopback-only reads there, and runs the action from the Node's own origin", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const seen: Seen[] = [];
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN, seen });
+        const remote = [
+          ...viaRemote(),
+          ...factors(yield* signedInRemote(node)),
+        ];
+        const refused = yield* postOperation(node, editorOpen, remote);
+        expect(JSON.parse(refused.body)).toMatchObject(ROLE_DENIED);
+        expect(seen).toEqual([]);
+        const read = yield* postOperation(node, editorList, remote);
+        expect(read.status).toBe(200);
+        expect(seen).toHaveLength(1);
+        const local = factors(yield* signedIn(node, "command_pair_local"));
+        expect((yield* postOperation(node, editorOpen, local)).status).toBe(
+          200,
+        );
+        expect(seen).toHaveLength(2);
+      }),
+    );
+  });
+
+  it("refuses a reader's loopback-only read through the configured origin", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const seen: Seen[] = [];
+        const node = yield* openNode(database, { origin: REMOTE_ORIGIN, seen });
+        const reader = yield* signedInRemote(
+          node,
+          "command_pair_reader",
+          "reader",
+        );
+        const refused = yield* postOperation(node, editorList, [
+          ...viaRemote(),
+          ...factors(reader),
+        ]);
+        expect(JSON.parse(refused.body)).toMatchObject(ROLE_DENIED);
+        expect(seen).toEqual([]);
       }),
     );
   });

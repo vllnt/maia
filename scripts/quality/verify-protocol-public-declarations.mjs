@@ -32,12 +32,39 @@ const maximumDeclarationBytes = 256 * 1024;
  * classes and whose result names what a refused item needs, measures
  * 2,257,944 B together with the must-read text (MUSTREAD-1).
  * The source-control scope (SOURCE-CONTROL) on top of it measures 2,263,651 B.
- * Project archive and restore (PROJECT-LIFECYCLE) take it to 2,276,573 B:
- * four preview and confirm schemas with their descriptors, and the optional
- * archive time every Project result now expands.
+ * Finishing a Claude Code sign-in with a pasted code (`connection.login.complete`
+ * and its result) and the sign-in owner kind, which every Claude Code
+ * authorization result names, bring it to 2,273,854 B.
+ * Project Pages (KNOWLEDGE K1) and each harness's copy of the Maia skills
+ * (`maiaSkills` in the skills sync result) bring it to 2,282,058 B.
+ * The MCP server registry scope and the per-Session tool and server
+ * selection on Agents and `session.create` (T3 row 24) bring it to
+ * 2,302,127 B.
+ * `goal.list`, `board.task.list`'s `inProjectId` and a Page show's
+ * evaluated live blocks, whose `projectPageLiveSchema` names the six bound
+ * reads' results (KNOWLEDGE K2), on top of it, bring it to 2,327,281 B.
+ * Open in editor (WORKBENCH E1: `editor.list` and `editor.open`) brings it
+ * to 2,335,949 B.
+ * A routine's target `sessionId` on its template and `routine.update` bring
+ * it to 2,344,935 B.
+ * Session triggers (SESSION-TRIGGERS A: `trigger.create`, `list`, `show`
+ * and `cancel`, the `waiting` status and the `trigger.*` events) bring it to
+ * 2,370,912 B.
+ * The saved Session tool-set edit (`session.tools.*`, #316) and find in a
+ * Session's history (`session.history.search`) each fit the headroom alone;
+ * landed together they bring it to 2,381,188 B.
+ * The Project links scope (PROJECT-LINKS) brings it to 2,394,387 B.
+ * The Node snapshot scope (`node.snapshot.create` and
+ * `node.snapshot.restore.preview` with the manifest) beside it brings it
+ * to 2,407,127 B.
+ * A Session's background jobs (`session.background.list`, `.mark` and
+ * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
+ * A person's Session triage (`session.read.mark`, `session.snooze.set` and
+ * `clear`, with `unread` and `snoozedUntil`) beside it brings it to
+ * 2,438,160 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_276_573 + 8 * 1024;
+const maximumGraphBytes = 2_438_160 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -153,21 +180,37 @@ const maximumGraphBytes = 2_276_573 + 8 * 1024;
  * (248 and 214). The migration scope (entry, contract, policy and
  * descriptor of `migration.plan.check`) adds four more to both, and the
  * source-control scope (entry, contract and descriptor) three more,
- * measured (255 and 221). The scope success results leave the local Node
- * contract for its own file, so the Project archive and restore requests
- * fit under the contract's size limit: one more file on the package entry,
- * measured (256 and 221).
+ * measured (255 and 221). The Node API endpoint schemas leave the local
+ * Node contract at its size limit for the repository list, one more file
+ * on the package entry, measured (256 and 221).
+ * The MCP server registry scope (entry, contract and descriptor) adds
+ * three more to both, measured (259 and 224).
+ * The editor scope (entry, contract, policy and descriptor) adds four more
+ * to both, measured (263 and 228).
+ * The trigger scope (entry, contract, policy, sources and descriptor) adds
+ * five more to both, measured (268 and 233).
+ * The Node lifecycle, status and shutdown schemas leave the local Node
+ * contract at its size limit for the Session tool-set edit, one more file
+ * on the package entry, measured (269 and 233).
+ * The Project links scope (entry, contract and descriptor) adds three
+ * more to both, measured (272 and 236).
+ * The Node snapshot scope (entry, contract, format and descriptor) adds
+ * four more to both, measured (276 and 240).
+ * The Session background-job sub-scope (entry, contract and schemas) adds
+ * two more to both, measured (278 and 242).
+ * The Session triage scope (entry and contract) adds two more to both,
+ * measured (280 and 244).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 256,
+      ["."]: 280,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 221,
+      ["./feature-registry"]: 244,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

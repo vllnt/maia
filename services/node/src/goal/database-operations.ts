@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import type { GoalListParameters, GoalListResult } from "@maiaos/protocol";
 import { Effect, type Semaphore } from "effect";
 
 import {
@@ -11,7 +12,9 @@ import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import { type GoalBudgetSpend, spendGoalBudget } from "./budget.js";
 import type { GoalRequest, GoalResult } from "./contract.js";
+import { type GoalListReader, listGoals } from "./list.js";
 import { pendingPauseInterrupts } from "./pause.js";
+import { requirePersonWhilePaused } from "./paused.js";
 import {
   type GoalRecord,
   type ListedGoal,
@@ -27,6 +30,11 @@ export type GoalDatabaseOperations = {
     request: GoalRequest,
     actingSessionId?: string,
   ) => Effect.Effect<GoalResult, NodeRuntimeError>;
+  /** The goals of a Project a Session's own credential reaches, by its role; see `listGoals`. */
+  readonly listSessionGoals: (
+    reader: Extract<GoalListReader, { readonly kind: "session" }>,
+    parameters: GoalListParameters,
+  ) => Effect.Effect<GoalListResult, NodeRuntimeError>;
   /** The turn interrupts a confirmed pause still owes; see `pendingPauseInterrupts`. */
   readonly pendingPauseInterrupts: (
     input: Parameters<typeof pendingPauseInterrupts>[1],
@@ -42,6 +50,10 @@ export type GoalDatabaseOperations = {
   readonly readSessionGoal: (
     sessionId: string,
   ) => Effect.Effect<GoalRecord | undefined, NodeRuntimeError>;
+  /** Refuses an agent's new work while a person's pause holds the Session or one above it; see `requirePersonWhilePaused`. */
+  readonly requirePersonWhilePaused: (
+    input: Parameters<typeof requirePersonWhilePaused>[1],
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** Counts one new turn against the Session's goal budget; see `spendGoalBudget`. */
   readonly spendGoalBudget: (
     sessionId: string,
@@ -80,11 +92,17 @@ export const makeGoalDatabaseOperations = ({
         request,
       ),
     ),
+  listSessionGoals: (reader, parameters) =>
+    wrapStoreRead(() => listGoals(database, reader, parameters)),
   pendingPauseInterrupts: (input) =>
     wrapStoreRead(() => pendingPauseInterrupts(database, input)),
   readOpenGoals: (sessionIds) =>
     wrapStoreRead(() => readOpenGoals(database, sessionIds)),
   readSessionGoal: readSessionGoalOf(database),
+  requirePersonWhilePaused: (input) =>
+    wrapStoreRead(() => {
+      requirePersonWhilePaused(database, input);
+    }),
   spendGoalBudget: (sessionId) =>
     wrapStoreWrite(semaphore, Effect.void, (now) =>
       spendGoalBudget(database, sessionId, now),

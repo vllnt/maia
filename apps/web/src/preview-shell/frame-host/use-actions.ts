@@ -23,9 +23,10 @@ import {
 } from "../launcher";
 import { useNavigate } from "../navigation";
 import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
+import { type CommandId, isTool, type Tool, TOOL_PANES } from "../topbar";
 
 import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
-import { newGoalPathOf } from "./top-row";
+import { useCommandRunner } from "./top-row";
 import {
   type togglesOf,
   type useOverlay,
@@ -98,6 +99,16 @@ const goToPersonal = (
     go(pathOf({ kind: "workspace", workspaceId: personal.id }));
 };
 
+/**
+ * Mod+Shift+O presses the Session header's Open in editor, so the shortcut
+ * opens the editor picked last and shows a refusal where the button does;
+ * nothing where the page shows no Session.
+ */
+const pressOpenInEditor = () => {
+  const button = document.querySelector(`#${CENTRE_ID} [data-open-in-editor]`);
+  if (button instanceof HTMLElement) button.click();
+};
+
 /** Mod+K closes an open launcher and opens a closed one. */
 const flipLauncher = (launcher: FrameParts["launcher"]) => {
   if (launcher.open) launcher.setOpen(false);
@@ -106,7 +117,7 @@ const flipLauncher = (launcher: FrameParts["launcher"]) => {
 
 type Jump = Extract<ShortcutAction, `go-${string}`>;
 type Toggle = Extract<ShortcutAction, `toggle-${string}`>;
-type Opener = Exclude<ShortcutAction, Jump | Toggle>;
+type Opener = Exclude<ShortcutAction, Jump | Toggle | Tool>;
 
 type FocusJump = Extract<Jump, "go-composer" | "go-projects" | "go-sessions">;
 const FOCUS_JUMPS: ReadonlySet<Jump> = new Set<FocusJump>([
@@ -193,6 +204,9 @@ const runOpener = (
 ) => {
   const { launcher, overlay } = parts;
   switch (opener) {
+    case "open-in-editor":
+      pressOpenInEditor();
+      return;
     case "launcher":
       flipLauncher(launcher);
       return;
@@ -212,13 +226,24 @@ const runToggle = (toggle: Toggle, toggles: FrameParts["toggles"]) => {
     case "toggle-bottom":
       toggles.toggleBottom();
       return;
+    case "toggle-maximize":
+      toggles.toggleMaximize();
+      return;
     case "toggle-panel":
       toggles.togglePanel();
       return;
     case "toggle-rail":
       toggles.toggleRail();
+      return;
+    case "toggle-session":
+      toggles.toggleSession();
   }
 };
+
+const isJump = (action: ShortcutAction): action is Jump =>
+  action.startsWith("go-");
+const isToggle = (action: ShortcutAction): action is Toggle =>
+  action.startsWith("toggle-");
 
 /** Runs one global shortcut in this frame. */
 const runShortcut = (
@@ -226,63 +251,40 @@ const runShortcut = (
   parts: FrameParts,
   go: (path: string) => void,
 ) => {
-  switch (action) {
-    case "go-agents":
-    case "go-composer":
-    case "go-goals":
-    case "go-inbox":
-    case "go-needs-you":
-    case "go-personal":
-    case "go-projects":
-    case "go-routines":
-    case "go-sessions":
-      runJump(action, parts.store, go);
-      return;
-    case "launcher":
-    case "new-session":
-    case "new-session-pick":
-    case "shortcuts":
-      runOpener(action, parts, go);
-      return;
-    case "toggle-bottom":
-    case "toggle-panel":
-    case "toggle-rail":
-      runToggle(action, parts.toggles);
-  }
+  if (isTool(action)) parts.toggles.openTool(TOOL_PANES[action]);
+  else if (isToggle(action)) runToggle(action, parts.toggles);
+  else if (isJump(action)) runJump(action, parts.store, go);
+  else runOpener(action, parts, go);
 };
 
 type PickContext = FrameParts & {
   readonly go: (path: string) => void;
   /** Opens another Node of the host; nothing where the host reaches one Node. */
   readonly openOnNode: (nodeKey: string, sessionId?: string) => void;
+  /** The frame's command runner (`useCommandRunner`). */
+  readonly runCommand: (id: CommandId) => void;
   readonly toggleTheme: () => void;
   readonly workspaceId: string;
 };
 
 /** What a launcher item's target does. */
 const runTarget = (target: LauncherTarget, context: PickContext) => {
-  const { go, launcher, overlay, toggles, toggleTheme, workspaceId } = context;
+  const { go, launcher, toggleTheme } = context;
   switch (target.kind) {
+    case "command":
+      context.runCommand(target.command);
+      return;
     case "customise":
       openCustomise();
       return;
     case "go":
       go(pathOf(target.route));
       return;
-    case "new-goal":
-      go(newGoalPathOf(workspaceId));
-      return;
     case "open-on-node":
       context.openOnNode(target.nodeKey, target.sessionId);
       return;
     case "pick-project":
       launcher.openLauncher("pick-project");
-      return;
-    case "show-shortcuts":
-      overlay.setOverlay("shortcuts");
-      return;
-    case "toggle-panel":
-      toggles.togglePanel();
       return;
     case "toggle-theme":
       toggleTheme();
@@ -314,11 +316,41 @@ const useToggleTheme = () => {
   };
 };
 
+/** The launcher's rows: each Project to start a Session in, or everything. */
+const launcherItemsFor = (
+  mode: LauncherMode,
+  data: PreviewStore["data"],
+  workspaceId: string,
+) =>
+  mode === "pick-project"
+    ? projectPickItemsOf(data, workspaceId)
+    : launcherItemsOf(data, workspaceId);
+
+/** The frame's command runner, wired to its panes, its shortcuts and its About dialog. */
+const useFrameCommands = (
+  { overlay, store, toggles }: FrameParts & { readonly store: PreviewStore },
+  onShortcut: (action: ShortcutAction) => void,
+) =>
+  useCommandRunner({
+    onAbout: () => {
+      overlay.setOverlay("about");
+    },
+    onShortcut,
+    shown: {
+      bottom: toggles.bottomOpen,
+      panel: toggles.panelOpen,
+      rail: toggles.railOpen,
+    },
+    store,
+  });
+
 /**
  * The launcher's items and what a pick does, and the global shortcuts.
  * Every navigation goes through the router, so the URL stays the truth.
  */
-export const useFrameActions = (parts: FrameParts) => {
+export const useFrameActions = (
+  parts: FrameParts & { readonly store: PreviewStore },
+) => {
   const navigate = useNavigate();
   const toggleTheme = useToggleTheme();
   const openOnNode = openOnNodeOf(useNodeSwitch());
@@ -331,15 +363,15 @@ export const useFrameActions = (parts: FrameParts) => {
     runShortcut(action, parts, go);
   };
   useShortcuts(handleShortcut);
+  const runCommand = useFrameCommands(parts, handleShortcut);
+  const context = { ...parts, go, openOnNode, runCommand, toggleTheme };
   return {
     go,
     handlePick: (item: LauncherItem) => {
-      pickItem(item, { ...parts, go, openOnNode, toggleTheme, workspaceId });
+      pickItem(item, { ...context, workspaceId });
     },
     handleShortcut,
-    launcherItems:
-      launcher.mode === "pick-project"
-        ? projectPickItemsOf(store.data, workspaceId)
-        : launcherItemsOf(store.data, workspaceId),
+    launcherItems: launcherItemsFor(launcher.mode, store.data, workspaceId),
+    runCommand,
   };
 };

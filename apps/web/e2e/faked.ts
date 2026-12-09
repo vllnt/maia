@@ -504,6 +504,35 @@ export const fakeSourceControl = async (
 };
 
 /**
+ * Answers every `source-control.repositories.list` read with what
+ * `resultOf` returns for its text: the test Node runs no `gh`. It records
+ * the text of each read that reached it; any other request reaches the Node
+ * unchanged.
+ */
+export const fakeGithubRepositories = async (
+  page: Page,
+  resultOf: (query: string | undefined) => Json,
+): Promise<{ readonly queries: () => readonly (string | undefined)[] }> => {
+  const queries: (string | undefined)[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "source-control.repositories.list") {
+      await route.fallback();
+      return;
+    }
+    const query = fieldOf(operation.parameters, "query");
+    const text = typeof query === "string" ? query : undefined;
+    queries.push(text);
+    await answer(route, operation.messageId, {
+      method: operation.method,
+      provider: "github",
+      ...resultOf(text),
+    });
+  });
+  return { queries: () => queries };
+};
+
+/**
  * Lays `fields` over one Session in each `session.list` answer, for a state
  * the test Node does not hold on its own, such as a recovery. Every other
  * request reaches the Node unchanged.
@@ -551,6 +580,34 @@ export const layNodeStatus = (page: Page, fields: Json) =>
       return;
     }
     await answer(route, operation.messageId, { ...result, ...fields });
+  });
+
+/**
+ * Keeps one Session's items alone in each `inbox.list` answer, so a test
+ * counts that Session's items on the shared Node, whatever other tests left
+ * open. Every other request reaches the Node unchanged.
+ */
+export const keepInboxOf = (page: Page, sessionId: string) =>
+  page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method !== "inbox.list") {
+      await route.fallback();
+      return;
+    }
+    const response = await route.fetch();
+    const body: unknown = await response.json();
+    const result = fieldOf(fieldOf(body, "payload"), "result");
+    const items = fieldOf(result, "items");
+    if (!isRecord(result) || !Array.isArray(items)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await answer(route, operation.messageId, {
+      ...result,
+      items: items.filter(
+        (item: unknown) => fieldOf(item, "sessionId") === sessionId,
+      ),
+    });
   });
 
 /**
@@ -628,4 +685,85 @@ export const fakeSessionCommands = async (
         }));
   });
   return { calls: () => calls };
+};
+
+const EDITORS = {
+  defaultEditorId: "configured",
+  editors: [
+    {
+      available: true,
+      id: "configured",
+      label: "my-editor",
+      source: "configured",
+    },
+    {
+      available: true,
+      id: "com.example.editor",
+      label: "Example Editor",
+      source: "detected",
+    },
+  ],
+  method: "editor.list",
+};
+
+/** The Node's answer to an open, its receipt on the Session the request named. */
+const openedFor = (parameters: Json, count: number): Json => {
+  const commandId = String(parameters.commandId);
+  const sessionId = String(parameters.sessionId);
+  const at = new Date().toISOString();
+  return {
+    commandId,
+    delivery: "new",
+    editor: {
+      id: String(parameters.editorId ?? "configured"),
+      label: "my-editor",
+    },
+    method: "editor.open",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: String(count),
+      commandId,
+      createdAt: at,
+      eventCursor: String(count),
+      method: "editor.open",
+      receiptId: `receipt_editor_${String(count)}`,
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: sessionId, type: "editor" },
+      updatedAt: at,
+    },
+    target: { id: sessionId, kind: "session" },
+  };
+};
+
+/**
+ * Answers `editor.list` with two editors and records each `editor.open`,
+ * answering it with its receipt: the test Node opens no window on the
+ * machine that runs the suite. Any other request reaches the Node unchanged.
+ */
+export const fakeEditor = async (
+  page: Page,
+): Promise<{ readonly opens: () => readonly Json[] }> => {
+  const opens: Json[] = [];
+  await page.route(OPERATIONS, async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method === "editor.list") {
+      await answer(route, operation.messageId, EDITORS);
+      return;
+    }
+    if (operation?.method !== "editor.open") {
+      await route.fallback();
+      return;
+    }
+    const parameters = isRecord(operation.parameters)
+      ? operation.parameters
+      : {};
+    opens.push(parameters);
+    await answer(
+      route,
+      operation.messageId,
+      openedFor(parameters, opens.length),
+    );
+  });
+  return { opens: () => opens };
 };

@@ -66,6 +66,7 @@ export type ConversationSubject = {
   readonly targetId?: string;
   readonly title: string;
   readonly turn: TurnState;
+  readonly usageLimit?: NonNullable<SessionRow["usageLimit"]>;
   /** Up to three Sessions that wait on the person, shown under an empty Project chat. */
   readonly waiting: readonly WaitingSession[];
 };
@@ -87,7 +88,8 @@ const agentMark = (agent: AgentRow): HeaderMark => ({
   kind: "initial",
 });
 
-const sessionIn = (
+/** The listed Session of an id: a Project's or an Agent's; none when the data lists no such Session. */
+export const sessionIn = (
   data: PreviewData,
   sessionId: string,
 ): SessionRow | undefined =>
@@ -125,6 +127,14 @@ const liveOf = (data: PreviewData, id: string) => {
 
 const pickerOf = (data: PreviewData, id: string): Picker =>
   data.pickers?.[id] ?? data.picker;
+
+const usageLimitOf = (data: PreviewData, sessionId: string | undefined) => {
+  const usageLimit =
+    sessionId === undefined
+      ? undefined
+      : sessionIn(data, sessionId)?.usageLimit;
+  return usageLimit === undefined ? {} : { usageLimit };
+};
 
 /**
  * An Agent's chat picker: its home Session's once the page read it, else
@@ -229,6 +239,7 @@ const projectSubject = (
     ...(fresh ? { target: project.name, targetId: project.id } : {}),
     title: project.name,
     ...turnPartsOf(data, project.id, fresh),
+    ...usageLimitOf(data, fresh ? undefined : project.managerSessionId),
     waiting: waitingIn(project),
   };
 };
@@ -283,6 +294,7 @@ const sessionSubject = (
   target: session.title,
   title: session.title,
   ...liveOf(data, session.id),
+  ...usageLimitOf(data, session.id),
   waiting: NO_WAITING,
 });
 
@@ -310,6 +322,7 @@ const agentSubject = (
     suggestions: agent.suggestions ?? NO_SUGGESTIONS,
     title: agent.name,
     ...liveOf(data, home),
+    ...usageLimitOf(data, agent.homeSessionId),
     waiting: NO_WAITING,
   };
 };

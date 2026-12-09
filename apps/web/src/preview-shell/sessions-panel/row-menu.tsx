@@ -8,10 +8,14 @@ import {
   DropdownMenuItem,
   DropdownMenuSeparator,
   DropdownMenuShortcut,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@vllnt/ui";
 import {
   AlarmClock,
+  AlarmClockOff,
   Archive,
   ArchiveRestore,
   Check,
@@ -23,16 +27,24 @@ import {
   PinOff,
 } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
+import { type Point, usePointAnchor } from "../session-card";
+
 import type { RowActionId } from "./session-row";
 
 /** One thing a person does to a Session row: its words, its key and the call. */
 export type RowAction = {
+  /** The menu offers these in a submenu (Snooze: 1 hour, Tonight…); the key runs `run`. */
+  readonly choices?: readonly {
+    readonly label: string;
+    readonly run: () => void;
+  }[];
   readonly id: RowActionId;
   /** The key on a focused row: `R`, `P`, `E`, `D`, `H`, `U`. */
   readonly key: string;
   /** The words of its menu item and tooltip: "Rename", "Unpin". */
   readonly label: string;
-  /** The action undoes a state the row holds now (Unpin). */
+  /** The action undoes a state the row holds now (Unpin, Unsnooze). */
   readonly on?: true;
   readonly run: () => void;
 };
@@ -45,14 +57,18 @@ export type RowMenuProps = {
   readonly onOpen: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
+  /** Where a right-click opened the menu; absent, it opens under the "…" button. */
+  readonly point?: Point;
   /** The Session's title, for the buttons' names. */
   readonly title: string;
 };
 
 const ITEM = "gap-x-2 text-[length:var(--shell-fs-row)]";
 const ICON = "h-3.5 w-3.5";
-const BUTTON =
-  "h-6 w-6 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-border)/0.5)] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:text-[oklch(var(--shell-text-primary))]";
+const BUTTON = cn(
+  TOUCH_TARGET,
+  "h-6 w-6 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-composer-border)/0.5)] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:text-[oklch(var(--shell-text-primary))]",
+);
 
 /** An action's icon: Unpin shows the pin crossed out. */
 const ActionIcon = ({ action }: { readonly action: RowAction }) => {
@@ -72,7 +88,11 @@ const ActionIcon = ({ action }: { readonly action: RowAction }) => {
     case "restore":
       return <ArchiveRestore aria-hidden="true" className={ICON} />;
     case "snooze":
-      return <AlarmClock aria-hidden="true" className={ICON} />;
+      return action.on === true ? (
+        <AlarmClockOff aria-hidden="true" className={ICON} />
+      ) : (
+        <AlarmClock aria-hidden="true" className={ICON} />
+      );
   }
 };
 
@@ -121,9 +141,34 @@ const ActionButton = ({
   );
 };
 
+/** An action with choices as a submenu: its words open them, and the key still runs it. */
+const ActionSub = ({
+  action,
+  choices,
+}: {
+  readonly action: RowAction;
+  readonly choices: NonNullable<RowAction["choices"]>;
+}) => (
+  <DropdownMenuSub>
+    <DropdownMenuSubTrigger className={ITEM}>
+      <ActionIcon action={action} />
+      {action.label}
+    </DropdownMenuSubTrigger>
+    <DropdownMenuSubContent className="min-w-40 font-[family-name:var(--shell-font-sans)]">
+      {choices.map(({ label, run }) => (
+        <DropdownMenuItem className={ITEM} key={label} onSelect={run}>
+          {label}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuSubContent>
+  </DropdownMenuSub>
+);
+
 /** One action in the "…" menu, with its key. */
 const ActionItem = ({ action }: { readonly action: RowAction }) => {
   const handleSelect = action.run;
+  if (action.choices !== undefined)
+    return <ActionSub action={action} choices={action.choices} />;
   return (
     <DropdownMenuItem className={ITEM} onSelect={handleSelect}>
       <ActionIcon action={action} />
@@ -159,8 +204,9 @@ const OpenItems = ({ href, onOpen }: Pick<RowMenuProps, "href" | "onOpen">) => (
 /**
  * The row's actions: the ones that fit the row's width as buttons, then the
  * "…" button and its menu with Open, Open in new tab and every action with
- * its key. The row opens the same menu on right-click, the menu key or
- * Shift+F10, so the row holds the menu's open state.
+ * its key. The row opens the same menu on right-click, at the pointer, and
+ * on the menu key or Shift+F10, under the "…" button, so the row holds the
+ * menu's open state and where it opened.
  */
 export const RowMenu = ({
   actions,
@@ -168,39 +214,58 @@ export const RowMenu = ({
   onOpen,
   onOpenChange,
   open,
+  point,
   title,
-}: RowMenuProps) => (
-  <span className="flex items-center gap-x-0.5">
-    {INLINE.flatMap(({ fits, id }) => {
-      const action = actions.find((each) => each.id === id);
-      return action === undefined
-        ? []
-        : [<ActionButton action={action} fits={fits} key={id} title={title} />];
-    })}
-    <DropdownMenu onOpenChange={onOpenChange} open={open}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          aria-label={`More for ${title}`}
-          className={BUTTON}
-          size="icon"
-          // The list stays one Tab stop: the keyboard opens this menu with the menu key or Shift+F10 on the row.
-          tabIndex={-1}
-          type="button"
-          variant="ghost"
+}: RowMenuProps) => {
+  const at = usePointAnchor(point);
+  return (
+    <span className="flex items-center gap-x-0.5">
+      {INLINE.flatMap(({ fits, id }) => {
+        const action = actions.find((each) => each.id === id);
+        return action === undefined
+          ? []
+          : [
+              <ActionButton
+                action={action}
+                fits={fits}
+                key={id}
+                title={title}
+              />,
+            ];
+      })}
+      <DropdownMenu onOpenChange={onOpenChange} open={open}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label={`More for ${title}`}
+            className={BUTTON}
+            size="icon"
+            // The list stays one Tab stop: the keyboard opens this menu with the menu key or Shift+F10 on the row.
+            tabIndex={-1}
+            type="button"
+            variant="ghost"
+          >
+            <Ellipsis
+              aria-hidden="true"
+              className="h-4 w-4"
+              strokeWidth={1.5}
+            />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          className="min-w-52 font-[family-name:var(--shell-font-sans)]"
+          // At the pointer the menu opens below and right of it; the placement flips it near an edge.
+          {...(at.anchor === undefined
+            ? { align: "end" as const }
+            : { align: "start" as const, anchor: at.anchor, sideOffset: 2 })}
         >
-          <Ellipsis aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="min-w-52 font-[family-name:var(--shell-font-sans)]"
-      >
-        <OpenItems href={href} onOpen={onOpen} />
-        {actions.length === 0 ? null : <DropdownMenuSeparator />}
-        {actions.map((action) => (
-          <ActionItem action={action} key={action.id} />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  </span>
-);
+          <OpenItems href={href} onOpen={onOpen} />
+          {actions.length === 0 ? null : <DropdownMenuSeparator />}
+          {actions.map((action) => (
+            <ActionItem action={action} key={action.id} />
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {at.mark}
+    </span>
+  );
+};

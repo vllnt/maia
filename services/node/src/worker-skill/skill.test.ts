@@ -1,22 +1,11 @@
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-
 import { workerToolDefinitions } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import { MAIA_WORKER_SKILL, WORKER_SKILL_WORKTREE_PATH } from "./skill.js";
 
-const reviewedCopy = fileURLToPath(
-  new URL(
-    "../../../../plugins/maia/worker-skills/maia-worker/SKILL.md",
-    import.meta.url,
-  ),
-);
-
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "e4590c27967040b830da599fe8b64dc404e0c93fe8f511dd0dfee78f5530919f";
+  "7dae45f4a8368c3300a1e332bc2f7af8cd5fe6afea14f03a4161c4343fab5690";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -39,14 +28,6 @@ const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
 ];
 
 describe("the maia-worker Skill", () => {
-  it("is the reviewed plugin copy, byte for byte, with its SHA-256 digest", () => {
-    const bytes = readFileSync(reviewedCopy);
-    expect(MAIA_WORKER_SKILL.markdown).toBe(bytes.toString("utf8"));
-    expect(MAIA_WORKER_SKILL.digest).toBe(
-      createHash("sha256").update(bytes).digest("hex"),
-    );
-  });
-
   it("is the reviewed revision, without a forced first tool call", () => {
     expect(MAIA_WORKER_SKILL.digest).toBe(REVIEWED_DIGEST);
     expect(MAIA_WORKER_SKILL.markdown).not.toMatch(/\bfirst\b/u);

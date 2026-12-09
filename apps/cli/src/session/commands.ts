@@ -59,11 +59,13 @@ import {
   readSessionRole,
   readSessionTitle,
   readWaitTimeoutSeconds,
+  reportError,
   requireOneLabelPerOption,
   requirePositionals,
   writeNodeResult,
   writeSuccess,
 } from "../command-line/index.js";
+import { runEditorOpen } from "../editor/index.js";
 import { freshnessOf } from "../fleet/index.js";
 import { takeDodLines } from "../goal/index.js";
 import {
@@ -122,6 +124,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--goal",
   "--harness",
   "--label",
+  "--mcp",
   "--model",
   "--name",
   "--permission",
@@ -130,6 +133,7 @@ const SESSION_CREATE_OPTIONS = new Set([
   "--agent-definition-digest",
   "--role",
   "--title",
+  "--tools",
 ]);
 
 const summarizeSessionCreation = (result: SessionCreateResult) => ({
@@ -348,6 +352,7 @@ const readSessionSelection = (
     ...(executor === undefined ? {} : { executor }),
     ...(model === undefined ? {} : { model }),
     ...readLabels(options.get("--label")),
+    ...readToolSelection(options),
     ...readSessionRole(options.get("--role")),
     ...(title === undefined ? {} : { title }),
     ...readHostAuthority({ flags, options }),
@@ -355,6 +360,36 @@ const readSessionSelection = (
     workspaceId,
   };
   return { ...selection, ...readWorktreeOptions(options) };
+};
+
+/** The tool groups `--tools` names, checked against `session.create`'s own schema before any request. */
+const readToolGroups = (value: string): CreateSessionInput["tools"] => {
+  const checked = sessionCreateParametersSchema.safeParse({
+    commandId: "command_cli",
+    expectedRevision: "0",
+    tools: value.split(","),
+    workspaceId: "workspace_cli",
+  });
+  if (!checked.success || checked.data.tools === undefined)
+    throw new CliArgumentError(
+      "Option '--tools' takes distinct tool group IDs, comma-separated, such as 'board,mailbox'.",
+    );
+  return checked.data.tools;
+};
+
+/**
+ * The groups and servers a Session starts with, each comma-separated, such
+ * as `--tools board,mailbox --mcp docs`; the Node checks each server name.
+ */
+const readToolSelection = (
+  options: ParsedOptions["options"],
+): Pick<CreateSessionInput, "mcpServers" | "tools"> => {
+  const tools = options.get("--tools");
+  const servers = options.get("--mcp");
+  return {
+    ...(servers === undefined ? {} : { mcpServers: servers.split(",") }),
+    ...(tools === undefined ? {} : { tools: readToolGroups(tools) }),
+  };
 };
 
 /** The permission the schema accepts for the executor, or undefined when no vendor defines it. */
@@ -683,6 +718,42 @@ const readParent = (
   return parentSessionId === undefined ? {} : { parentSessionId };
 };
 
+/** The `--attention` and `--snoozed` filters as the list takes them. */
+const readListFlags = (flags: ReadonlySet<string>) => ({
+  ...(flags.has("--attention") ? { attention: true as const } : {}),
+  ...(flags.has("--snoozed") ? { snoozed: true as const } : {}),
+});
+
+/**
+ * The person's list without the Sessions they snoozed, unless `--snoozed`
+ * asked for those alone. It leaves them out here, from `snoozedUntil`, so a
+ * Node of an older release still takes the request it knows.
+ */
+const keptOf =
+  (input: { readonly snoozed?: true }) =>
+  (
+    result: CliNodeResult<SessionListResult>,
+  ): CliNodeResult<SessionListResult> =>
+    input.snoozed === true || !result.ok
+      ? result
+      : {
+          ...result,
+          value: {
+            ...result.value,
+            items: result.value.items.filter(
+              ({ snoozedUntil }) => snoozedUntil === undefined,
+            ),
+          },
+        };
+
+const SESSION_LIST_FLAGS = new Set([
+  "--all",
+  "--all-nodes",
+  "--attention",
+  "--settled",
+  "--snoozed",
+]);
+
 /** One Project with `--project`, or the whole Node with `--all` (or `--all-nodes`), filtered. */
 const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
   requireOneLabelPerOption(tokens);
@@ -696,7 +767,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
       "--project",
       "--state",
     ]),
-    allowedFlags: new Set(["--all", "--all-nodes", "--attention", "--settled"]),
+    allowedFlags: SESSION_LIST_FLAGS,
     repeatable: LABEL_OPTION,
   });
   requirePositionals(parsed.positionals, 0);
@@ -710,7 +781,7 @@ const readSessionList = (tokens: readonly string[]): ListSessionsInput => {
     ...readLabels(parsed.options.get("--label")),
     ...readParent(parsed.options),
     ...(projectId === undefined ? {} : { projectId }),
-    ...(parsed.flags.has("--attention") ? { attention: true } : {}),
+    ...readListFlags(parsed.flags),
     ...(states === undefined ? {} : { states }),
   };
 };
@@ -735,15 +806,17 @@ export const runSessionList = (
 ): CommandEffect =>
   Effect.gen(function* () {
     const input = readSessionList(tokens);
+    const kept = keptOf(input);
     if (input.projectId !== undefined)
       return writeSessionList(
-        yield* context.dependencies.listSessions(input),
+        kept(yield* context.dependencies.listSessions(input)),
         context,
       );
     return yield* listEach<SessionListResult>(context, {
       merged: (answers) => writeMergedSessions(context, answers),
       paged: input.afterCursor !== "0",
-      read: (dependencies) => dependencies.listSessions(input),
+      read: (dependencies) =>
+        Effect.map(dependencies.listSessions(input), kept),
       sole: (result) => writeSessionList(result, context),
     });
   });
@@ -1037,6 +1110,39 @@ export const runSessionShow = (
       command: "session.show",
       result: value,
     }));
+  });
+
+const NO_WORKTREE_PATH = {
+  code: "resource_not_found",
+  message: "The Session has no available worktree path on this Node.",
+  retryable: false,
+} as const;
+
+export const runSessionOpen = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const { positionals } = parseOptions(tokens, new Set());
+    requirePositionals(positionals, 1);
+    const sessionId = positionals[0];
+    if (sessionId === undefined)
+      throw new CliArgumentError("The session identifier is missing.");
+    const shown = yield* context.dependencies.showSession(sessionId, true);
+    if (!shown.ok) return reportError(shown.error, context);
+    const path = shown.value.session.worktree?.path;
+    if (path === undefined) return reportError(NO_WORKTREE_PATH, context);
+    if (context.node === undefined || context.node === LOCAL_NODE)
+      return yield* runEditorOpen(
+        ["--session", shown.value.session.id],
+        context,
+      );
+    writeSuccess(
+      { command: "session.open", opened: false, path },
+      context,
+      (output) => output.path,
+    );
+    return 0;
   });
 
 const readWaitInput = (tokens: readonly string[]) => {

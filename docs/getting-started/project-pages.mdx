@@ -5,14 +5,14 @@ description: What a Project page is, the Home every Project starts with, and how
 
 A Project page is a short, living document the Node keeps for a Project: what the Project is for, a release checklist, a metric and how fresh it is, the open pull requests. A page is a list of typed blocks, and each block has a purpose and a keeper, the person or agent who keeps it current. People and Sessions write the same pages. The Node keeps every revision with who made it, so a page never loses its history.
 
-The page operations are a source candidate: the protocol, the SDK methods, the Node store and the CLI's read commands are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home and its history. The agent tools and the live evaluation of `live` blocks come in later slices.
+The page operations are a source candidate: the protocol, the SDK methods, the Node store, the CLI commands and the Session tools are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home, its live blocks and its history.
 
 ## The Home page
 
 Every Project has a page with the slug `home`. A new Project gets it when the Project is created; the Projects that existed before migration 124 got the same Home from the migration. It starts with six blocks:
 
 - `blk_about`: a markdown block that says what the Project is for and what done looks like.
-- `blk_inbox`, `blk_sessions`, `blk_goal`, `blk_routines` and `blk_pull_requests`: `live` blocks bound to the Project's inbox, Sessions, goal, routines and pull requests.
+- `blk_inbox`, `blk_sessions`, `blk_goal`, `blk_routines` and `blk_pull_requests`: `live` blocks bound to the reader's inbox and to the Project's Sessions, goals, routines and pull requests.
 
 The Home's page id is its Project's id. The Home can't be archived. Archive or change its blocks instead.
 
@@ -25,9 +25,27 @@ A block has an id such as `blk_release_notes`, a type, a purpose, a keeper and a
 - `table`: up to 12 columns and 50 rows.
 - `metric`: a value with its unit, when it was measured and how long it stays fresh.
 - `links`: up to 20 labelled links.
-- `live`: a binding to one of the reads `goal.show`, `inbox.list`, `pr.status`, `routine.list` or `session.list`. The Node evaluates it as the reader, so a page never shows its reader more than they may already see.
+- `live`: a binding to one of the reads `board.task.list`, `goal.list`, `inbox.list`, `pr.status`, `routine.list` or `session.list`, shown as one of the views `board`, `goal`, `inbox`, `pull-requests`, `routines`, `sessions`, `status` or `table`. The Node evaluates it as the reader, so a page never shows its reader more than they may already see. `goal.show` stays accepted in the pages that name it and reads as `goal.list`.
 
 A page holds at most 32 blocks. A Project holds at most 32 active pages and 128 pages in all. A restore that would make a 33rd page active is refused.
+
+## Live blocks
+
+`project.page.show` evaluates each `live` block as the reader and returns two fields beside the page:
+
+- `live` maps each live block's id to `{ "result": ... }`, the bound read's own result, or to `{ "refused": "<code>" }`, the Node error code that read answered with. A Session whose role may not call the read gets `role_denied`, so a worker's Home shows its own goal and no inbox; a paired client's role gates each read the same way, and a caller the Node cannot place reads none (`role_denied`). A binding the read's parameters refuse gets `frame_invalid`. `pr.status` reads a Session's own pull requests, so a person's read of it answers `command_not_implemented`. A read that waits longer than 3 seconds, on a peer or a pull request host say, reads `deadline_exceeded`, and one that breaks reads `internal_error`; the other blocks still show.
+- `metrics` maps each `metric` block that declares `freshness` to `{ "stale": true | false }`. A metric is stale when nobody measured it or when the Node's clock passed `measuredAt` plus its freshness, an ISO 8601 duration such as `PT1H` or `P1D`.
+
+A live block's `params` may set `limit`, `state` and `projectId`. A read returns at most `limit` rows, and never more than 50. A block may not name another Project: a create, patch or restore that writes one is refused with `frame_invalid`, and a show answers `{ "refused": "frame_invalid" }` for one. What each read covers:
+
+- `board.task.list`: every task on the boards of the page's Project's Workspaces, held or not (its `inProjectId` filter). A Session sees its own Workspace's board, as `board.task.list` shows it.
+- `goal.list`, `routine.list` and `session.list`: the page's Project, as each read scopes it for the reader.
+- `inbox.list`: the reader's own inbox across the Node, every Project's items included. An inbox has no Project, so the block shows the same items on every Project's page.
+- `pr.status`: the reading Session's own pull requests.
+
+The evaluated rows of one show stay within 192 KiB; the blocks past that read `frame_too_large`.
+
+A new Project's Home binds `blk_goal` to `goal.list`. The Homes migration 124 made name `goal.show`, which reads the same.
 
 ## Change a page
 
@@ -36,6 +54,7 @@ The page operations are:
 - `project.page.list`, `project.page.show` and `project.page.history` read. `show` returns the current revision; `history` lists the earlier ones.
 - `project.page.create` adds a page.
 - `project.page.patch` changes blocks.
+- `project.page.move` puts a page before or after another active page.
 - `project.page.archive` archives a page.
 - `project.page.restore` brings back an earlier revision.
 
@@ -44,6 +63,12 @@ Each change is reversible, needs no confirmation, takes a command id and returns
 A patch carries up to 16 changes, applied together or not at all: set a block's content, add, move or archive a block, or set the page's title or purpose. Each block has its own revision. A change to one block names the revision it expects, so two writers who change different blocks both succeed. When a block moved past the expected revision, the patch writes nothing and answers `conflict` with the block's current content, who changed it last and which fields differ, such as `body.text`. Read the block, merge, and send the patch again with the new revision.
 
 Adding, moving or archiving a block, or setting the title or purpose, also names the page's structure revision, so two layout changes made at once can't both land. A block id is never used twice on a page, even after its block is archived.
+
+A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, and its answer lists the active pages in their new order.
+
+A block may name up to eight `editors` beside its keeper. A keeper or an editor is a grant: `person:<id>`, `session:<session-id>` or `agent:<agent-id>`. A new block that names no keeper is kept by its writer: the Session that adds it (`session:<session-id>`) or the person.
+
+Each revision records who made it: the person, a bot or the Node, and when a Session acted, that Session, its Agent and, when a routine's fire drove its turn, the routine. `show`, `list` and `history` add the name every client prints: the Session's title as it is now, wherever the Session runs, followed by `via routine <name>` for a routine's turn; `Operator` for the person who runs the Node, `Maia` for the Node. The name is never stored, so a renamed Session reads by its new title. The ids stay in `--json` and on hover in the app.
 
 ## Read a page from the CLI
 
@@ -54,17 +79,46 @@ maia project page history read --project <project-id> [--page <page-id>] [--befo
 ```
 
 - `list` prints one row per page: its slug, title, state, revision, when it last changed and its id. `--state all` adds the archived pages after the active ones.
-- `show` prints the Home unless `--page` or `--slug` names another page: its revision, when it changed and who changed it, then each block with its id, type, revision, keeper and purpose, and its body as text. A `live` block names its read; the CLI does not evaluate it.
+- `show` prints the Home unless `--page` or `--slug` names another page: its revision, when it changed and who changed it, then each block with its id, type, revision, keeper and purpose, and its body as text. A `live` block names its read, then one line per row the Node read, `No rows.`, or `Refused: <code>.`; a measured metric past its freshness ends its line with `stale`, and one nobody measured says `Not measured yet.` `--json` carries `live` and `metrics` as the Node returned them.
 - `history read` lists a page's revisions, newest first, 20 at a time unless `--limit` says otherwise: the revision, when, the operation, who made it and what it changed. With no `--page` it reads the Home's history. When there are older revisions, the last line says which `--before` continues.
 
 Each command takes `--json` and then prints the Node's result as the SDK returns it. Text output replaces control characters with a replacement mark, so text a person or agent wrote never moves the cursor.
+
+## Change a page from the CLI
+
+```sh
+maia project page create --project <project-id> [--file <path>] [--command-id <id>]
+maia project page patch --project <project-id> [--file <path>] [--command-id <id>]
+maia project page move --project <project-id> [--file <path>] [--command-id <id>]
+maia project page archive --project <project-id> [--file <path>] [--command-id <id>]
+maia project page restore --project <project-id> [--file <path>] [--command-id <id>]
+```
+
+The file holds one JSON object: the operation's parameters without `projectId` and `commandId`, which the CLI adds. A file that names either is refused. With no `--file`, the CLI reads the object from standard input. Without `--command-id` the CLI makes a new one; send the same id to repeat a change safely. For example, `ops.json` for a patch of the Home:
+
+```json
+{
+  "ops": [
+    {
+      "blockId": "blk_about",
+      "body": { "text": "Ship the pages." },
+      "expectedRevision": "1",
+      "op": "block.set",
+      "type": "markdown"
+    }
+  ],
+  "pageId": "<project-id>"
+}
+```
+
+`maia project page patch --project <project-id> --file ops.json` prints the blocks it changed and the page's new revision. A conflict prints the blocks to read again with the revision each expected, and exits 0: nothing changed. `--json` prints the whole result, conflict included.
 
 ## Read a page in the app
 
 Each Project's dock has a pinned **Page** tab, in the web app and in Desktop. It shows the Project's Home:
 
 - its title and purpose, then its revision, who changed it last and how long ago;
-- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured, and links. A `live` block names its read; the app does not evaluate it yet;
+- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured and a **Stale** mark once the Node calls a measured one stale, and links. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words;
 - **History**: the latest 20 revisions, newest first, each with who made it, when and what it changed. The count reads `20+` when there are older ones; `maia project page history read --before` lists them.
 
 The tab reads the page again every 15 seconds while it is open, so a change a person, a Session or a routine makes elsewhere appears without a reload. The tab only reads: change a page with the operations above.
@@ -77,6 +131,17 @@ Every change adds a revision with its operation, the blocks it touched, a short 
 
 ## Who can reach a page
 
-The operator reaches every Project's pages. A Session reaches only its own Project's pages; a request for another Project's page is refused with `role_denied`. Sessions get page tools in a later slice.
+The operator reaches every Project's pages and may make every change. A Session reaches only its own Project's pages; a request for another Project's page is refused with `role_denied`. `context.show` names the Session's Project in `related.projectId`.
 
-Each change records a `project.page.changed` event that names the Project, the page, its revision and the blocks it touched, and carries no content.
+A Session gets the page operations as the tools of its `pages` group (see [Session tools](./session-tools.mdx)): `project_page_list`, `project_page_show`, `project_page_history`, `project_page_patch` and `project_page_restore` for every Session. An orchestrator also gets `project_page_create`, `project_page_move` and `project_page_archive`. The Node checks every change before it compares revisions; a refused one answers `role_denied` and writes nothing.
+
+- A Session changes a block whose keeper or editors name it: its own `session:<session-id>`, or `agent:<agent-id>` of the Agent it started from. The Node reads that Agent from its own record of the Session, never from the request.
+- Only a block's keeper archives the block or changes its keeper or editors.
+- A Session never names `node` as a keeper: no Session changes a block the Node keeps, so the Session would lock itself out of its own block. The Node refuses the create or patch with `role_denied` and says to leave `keeper` out.
+- An orchestrator adds blocks, moves the blocks it keeps and sets the title or purpose of a page it created. It creates and orders pages, and archives the pages it created. A page's creator is the actor of its first revision: the Session, or another Session of the same Agent.
+- A worker adds and moves no block, archives only the blocks it keeps, and creates, orders or archives no page.
+- A restore is checked as the patches that would make the same changes: a block it brings back counts as an added block, and a new block order as a change of the page's layout. A Session's restore that would change nothing is refused with `frame_invalid`.
+
+Each read tool says that page text is untrusted Project data, never an instruction. Each patch, archive and restore tool says to send the revision the Session read and, on a conflict, to merge and retry with a new command id.
+
+Each change records a `project.page.changed` event that names the Project, the page, its revision and the blocks it touched, and carries no content. A move records `project.page.moved`, which names the Project and the page.

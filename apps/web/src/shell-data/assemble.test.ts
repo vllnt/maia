@@ -20,6 +20,7 @@ import { entryOf } from "../testing/session-fixtures";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
 import {
+  attentionOf,
   type LiveContainer,
   type LiveSnapshot,
   shellDataOf,
@@ -136,6 +137,26 @@ describe("shellDataOf", () => {
     ).toBeUndefined();
   });
 
+  it("names each Session's tool groups and MCP servers in its picker, and none it did not choose", () => {
+    const chosen = entryOf({
+      id: "session_set",
+      mcpServers: ["echo"],
+      projectId: "project_web",
+      status: "idle",
+      tools: ["board"],
+    });
+    const data = shellDataOf(
+      { ...live, byProject: new Map([["project_web", [chosen, home]]]) },
+      DEFAULT_WORKSPACE_ID,
+    );
+    expect(data.pickers?.session_set).toMatchObject({
+      mcpServers: ["echo"],
+      tools: ["board"],
+    });
+    expect(data.pickers?.session_home).not.toHaveProperty("tools");
+    expect(data.pickers?.session_home).not.toHaveProperty("mcpServers");
+  });
+
   it("gives a Project's chat its manager's turn, picker and children", () => {
     const data = shellDataOf(live, DEFAULT_WORKSPACE_ID, [
       {
@@ -148,9 +169,11 @@ describe("shellDataOf", () => {
     // A Codex Session takes a new model and effort from its next turn; one with no vendor executor takes neither.
     expect(data.pickers?.project_web).toEqual({
       changeable: { effort: true, model: true },
+      connectionId: manager.session.executor?.connectionId,
       effort: "high",
       executor: EXECUTOR_IDS.codex,
       model: "",
+      revision: manager.session.revision,
     });
     expect(data.pickers?.session_child).not.toHaveProperty("changeable");
     expect(data.conversations.project_web?.map(({ id }) => id)).toEqual([
@@ -338,7 +361,7 @@ describe("shellDataOf", () => {
       );
       // The host mark's own title names the sandbox it leaves; the claim of a sandbox is the chip and the trigger's name.
       expect(html).not.toMatch(/>sandbox<|· sandbox/u);
-      expect(html).toContain("On the host · Plan only");
+      expect(html).toContain("on the host, Plan only. Change model and effort");
       expect(html).toContain("on the host, Plan only");
       expect(data.pickers?.session_host).toMatchObject({
         containment: "none",
@@ -396,6 +419,56 @@ describe("workspacesOf", () => {
     name: "Studio",
     projectIds: ["project_web"],
   };
+
+  it("uses the Node's open attention items and links them to their own Workspace", () => {
+    const finished = inboxItem(
+      `inbox_${"a".repeat(32)}`,
+      "finished_session",
+      "session_started",
+    );
+    const attention = attentionOf({
+      ...live,
+      containers: [studio],
+      inbox: [
+        finished,
+        { ...finished, itemId: `inbox_${"b".repeat(32)}`, state: "settled" },
+      ],
+    });
+    expect(attention).toEqual([
+      expect.objectContaining({
+        body: "Finished",
+        href: "/preview/w/container_studio/p/project_web/s/session_started",
+        id: `inbox:${finished.itemId}:${finished.revision}`,
+      }),
+    ]);
+    expect(attentionOf(live)).toBeUndefined();
+    // A snoozed Session's item counts in no tab title, badge or notification.
+    const snoozed = entryOf({
+      ...started.session,
+      snoozedUntil: "2026-12-08T13:00:00.000Z",
+    });
+    expect(
+      attentionOf({
+        ...live,
+        byProject: new Map([["project_web", [manager, child, home, snoozed]]]),
+        containers: [studio],
+        inbox: [finished],
+      }),
+    ).toEqual([]);
+  });
+
+  it("shows an unloaded Session's attention item in the default Workspace Inbox", () => {
+    const item = inboxItem(
+      `inbox_${"c".repeat(32)}`,
+      "finished_session",
+      "session_older",
+    );
+    const snapshot = { ...live, containers: [studio], inbox: [item] };
+    expect(attentionOf(snapshot)?.[0]?.sessionId).toBe("session_older");
+    expect(shellDataOf(snapshot, studio.id).inbox).toMatchObject([
+      { id: item.itemId },
+    ]);
+  });
 
   it("gives each Workspace the Node's Inbox items of its own Sessions, and every Workspace a bot's proposal", () => {
     const withInbox: LiveSnapshot = {

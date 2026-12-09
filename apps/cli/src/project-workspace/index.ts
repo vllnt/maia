@@ -66,3 +66,4 @@ export {
   runProjectRename,
   runProjectRestore,
 } from "./metadata-commands.js";
+export { runProjectPropose } from "./propose.js";

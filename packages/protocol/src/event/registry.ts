@@ -1,7 +1,10 @@
 import { sessionAttachmentChangedSchema } from "../discovery/index.js";
 import { goalChangedSchema, goalDriftChangedSchema } from "../goal/index.js";
 import { inboxMustReadPostedSchema } from "../inbox/index.js";
-import { projectPageChangedSchema } from "../project-page/index.js";
+import {
+  projectPageChangedSchema,
+  projectPageMovedSchema,
+} from "../project-page/index.js";
 import {
   projectInstructionsChangedSchema,
   projectKnowledgeChangedSchema,
@@ -12,6 +15,7 @@ import {
   secretSetSchema,
   secretUsedSchema,
 } from "../secret/index.js";
+import { triggerChangedSchema } from "../trigger/index.js";
 
 import { MAX_EVENT_PAYLOAD_BYTES } from "./format.js";
 import {
@@ -83,6 +87,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
   ],
   ["approval", ["requested", "resolved"]],
   ["browser", ["acted", "closed", "navigated", "opened", "screenshot.taken"]],
+  ["editor", ["opened"]],
+  ["trigger", ["cancelled", "created", "expired", "failed", "fired"]],
   [
     "connection",
     [
@@ -91,6 +97,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "capacity.changed",
       "limit.recorded",
       "login.started",
+      "login.completed",
       "grant.changed",
       "pool.changed",
       "github.created",
@@ -156,6 +163,8 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     ],
   ],
   ["interaction", ["created", "answered", "cancelled"]],
+  ["mcp-server", ["added", "removed"]],
+  ["project-link", ["linked", "unlinked"]],
   [
     "port",
     [
@@ -179,6 +188,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "instructions.changed",
       "knowledge.changed",
       "page.changed",
+      "page.moved",
     ],
   ],
   ["pr", ["linked", "status.changed", "unlinked", "watch.changed"]],
@@ -227,6 +237,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "renamed",
       "pinned",
       "settings.changed",
+      "tools.changed",
       "stopped",
       "archived",
       "unarchived",
@@ -249,9 +260,16 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "child.reconciled",
       "activity.changed",
       "status.changed",
+      "usage-limit.changed",
+      "background.marked",
+      "background.cancelled",
       // A Session's claim on a native session (D-426), with strict payloads.
       "attached",
       "detached",
+      // One person's read mark and snooze of a Session, on the
+      // `session-triage` subject, so the Session's revision stays.
+      "read.marked",
+      "snooze.changed",
     ],
   ],
   ["skills", ["sync.changed"]],
@@ -291,6 +309,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "promoted",
       "promote.lost",
       "edited",
+      "compacted",
     ],
   ],
   [
@@ -334,6 +353,8 @@ const SECRET_PAYLOAD_BYTES = 512;
 const MUST_READ_PAYLOAD_BYTES = 256;
 const WAITING_PAYLOAD_BYTES = 512;
 const KNOWLEDGE_PAYLOAD_BYTES = 512;
+/** A Session, a state, a topic and up to 16 trigger ids. */
+const TRIGGER_PAYLOAD_BYTES = 1024;
 /** Ids and a revision: a Page, its Project and up to 32 block ids. */
 const PAGE_PAYLOAD_BYTES = 3072;
 
@@ -452,6 +473,13 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "project.page.moved",
+    {
+      maxPayloadBytes: PAGE_PAYLOAD_BYTES,
+      payloadSchema: projectPageMovedSchema,
+    },
+  ],
+  [
     "secret.requested",
     {
       maxPayloadBytes: SECRET_PAYLOAD_BYTES,
@@ -495,6 +523,41 @@ const OWN_PAYLOADS: ReadonlyMap<
     },
   ],
   [
+    "trigger.cancelled",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.created",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.expired",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.failed",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
+    "trigger.fired",
+    {
+      maxPayloadBytes: TRIGGER_PAYLOAD_BYTES,
+      payloadSchema: triggerChangedSchema,
+    },
+  ],
+  [
     "update.done",
     { maxPayloadBytes: UPDATE_PAYLOAD_BYTES, payloadSchema: updateDoneSchema },
   ],
@@ -530,6 +593,11 @@ const PUBLIC_KINDS: ReadonlySet<string> = new Set([
   "node.stopping",
   "session.activity.changed",
   "session.status.changed",
+  "trigger.cancelled",
+  "trigger.created",
+  "trigger.expired",
+  "trigger.failed",
+  "trigger.fired",
 ]);
 
 /** A kind's registration: the journal's defaults, tightened for a kind with its own schema. */

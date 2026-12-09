@@ -1,3 +1,4 @@
+export { CHANGE_SETTLE, type NodeChanges, watchChanges } from "./changes.js";
 export type {
   HostClient,
   HostOperation,

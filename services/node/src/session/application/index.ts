@@ -1,4 +1,5 @@
 export {
+  launchStartDirectory,
   reconcileSessionActivations,
   scheduleNewSessionActivation,
   type SessionActivationServices,
@@ -30,3 +31,8 @@ export {
   startSessionRequest,
   stopSessionRequest,
 } from "./requests.js";
+export {
+  isSessionTriageRequest,
+  triageSessionRequest,
+  withPersonTriage,
+} from "./triage/index.js";

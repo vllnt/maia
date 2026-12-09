@@ -110,7 +110,8 @@
   /* Right panel (Threads) */
   --shell-thread-pad-x: 1.375rem; /* 22px: Group header inset. */
   --shell-thread-row-pad-x: 0.625rem; /* 10px: Row inset inside the list inset: the dot sits 32px from the pane edge. */
-  --shell-thread-row-h: 3.375rem; /* 54px: Session row height (title plus status line). */
+  --shell-row-h: 2.25rem; /* 36px: List row height with one line (every list's rows, src/rows). */
+  --shell-thread-row-h: 3.375rem; /* 54px: List row height with a title over a muted line (src/rows). */
   --shell-thread-group-head-h: 1.875rem; /* 30px: Group header block, caps centred. */
   --shell-thread-group-gap: 0.75rem; /* 12px: Space above every group (also above the first). */
   --shell-thread-dot: 0.5rem; /* 8px: Status dot or ring. */
@@ -246,7 +247,7 @@
   white-space: pre;
 }
 .ascii-run {
-  width: 1ch;
+  min-width: 1ch;
 }
 .ascii-run::before {
   content: "⠋";
@@ -327,4 +328,14 @@
   .ascii::before {
     animation: none;
   }
+}
+
+::highlight(maia-find) {
+  background-color: oklch(0.88 0.13 92);
+  color: oklch(0.23 0.02 75);
+}
+
+::highlight(maia-find-active) {
+  background-color: oklch(0.78 0.17 65);
+  color: oklch(0.23 0.02 75);
 }

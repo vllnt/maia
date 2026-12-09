@@ -11,7 +11,9 @@ const LATER = "2026-12-05T10:15:00.000Z";
 const person = { principal: { id: "person_owner", kind: "person" } } as const;
 const agent = {
   agent: "release-keeper",
+  name: "Release notes via routine Nightly digest",
   principal: { id: "person_owner", kind: "person" },
+  routineId: "routine_nightly",
   sessionId: "session_keeper",
 } as const;
 
@@ -99,7 +101,9 @@ export const HOME: ProjectPage = {
 };
 
 export const SHOWN: ProjectPageShowResult = {
+  live: { ["blk_sessions"]: { refused: "role_denied" } },
   method: "project.page.show",
+  metrics: { ["blk_coverage"]: { stale: false } },
   page: HOME,
   schema: "maia.page/v1",
   summary: "The Home page of the Project.",

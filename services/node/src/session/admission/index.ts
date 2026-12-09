@@ -1,5 +1,6 @@
 export { type HostPlacement, requireHostHeadroom } from "./gate.js";
 export { makeHeadroom, makeSessionHeadroom } from "./headroom.js";
+export { readHostStatus } from "./health.js";
 export {
   HostCapacity,
   type HostCapacityFacts,

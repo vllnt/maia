@@ -2,6 +2,9 @@ import {
   EXECUTOR_IDS,
   type FailureDetail,
   HOLD_ADMISSION_ERROR_CODE,
+  isVendorExecutorId,
+  type Session,
+  type Turn,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -10,6 +13,7 @@ import { goalDeliveryFor } from "../../goal/index.js";
 import type {
   ActivationPreparation,
   ExecutorRegistry,
+  ExecutorSessionActivationInput,
   QueueConversationWake,
 } from "../../harness/conversation/index.js";
 import type {
@@ -46,6 +50,7 @@ import {
 } from "../../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
+import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../handoff/index.js";
 import {
   type HostAuthoritySetting,
   requireHostAuthorityEnabled,
@@ -96,6 +101,8 @@ export type SessionActivationServices = {
   /** How a Session's own background work queues its wake turn; absent means it takes none. */
   readonly queueWake?: (sessionId: string) => QueueConversationWake;
   readonly runtime: SessionActivationRuntime;
+  /** Settles the journal turns of cut turns the start did not continue; absent without a stream hub. */
+  readonly settleCutStreams?: Effect.Effect<void, NodeRuntimeError>;
   /** The synced Skills a Session launching now gets; absent without a skills sync. */
   readonly syncedSkills?: Effect.Effect<SessionSkills, NodeRuntimeError>;
   readonly worktrees?: SessionWorktreePreparation;
@@ -106,6 +113,7 @@ type PiActivationRequest = Parameters<
 >[0]["request"];
 
 const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
+  database: NodeDatabaseResource,
   activation: SessionRuntimeActivation,
   attempt: number,
 ) {
@@ -120,9 +128,13 @@ const resumeRequest = Effect.fn("Session.resumeRequest")(function* (
       ),
     );
   }
+  // A cut turn that continues as itself reached the conversation it reopens.
+  const empty =
+    activation.empty === true &&
+    !(yield* database.holdsContinuedTurn(activation.sessionId));
   return {
     ...(attempt > 1 ? { attempt } : {}),
-    ...(activation.empty === true ? { empty: true as const } : {}),
+    ...(empty ? { empty: true as const } : {}),
     kind: "resume" as const,
     runtimeSessionId: activation.runtimeSessionId,
     runtimeThreadId: activation.runtimeThreadId,
@@ -222,6 +234,21 @@ const makeActivationExhaustedCallback =
       message: `Resuming stopped after ${String(RESUME_ATTEMPTS)} tries; the last failed with ${cause.code}. Run: maia session resume ${activation.sessionId}`,
     });
 
+/** The adapter proved its failed resume closed; restart this recovery cycle. */
+const makeResumeUnavailableCallback = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+): Effect.Effect<void, NodeRuntimeError> =>
+  services.database
+    .queueSessionRestart(activation)
+    .pipe(
+      Effect.flatMap((queued) =>
+        queued
+          ? scheduleNewSessionActivation(services, activation.sessionId)
+          : Effect.void,
+      ),
+    );
+
 /** How a runtime reports the end of an activation back to its Session. */
 const activationCallbacks = (
   services: SessionActivationServices,
@@ -230,17 +257,39 @@ const activationCallbacks = (
   onExhausted: makeActivationExhaustedCallback(services, activation),
   onFailed: makeActivationFailureCallback(services, activation),
   onRecovering: makeActivationRecoveringCallback(services, activation),
+  onResumeUnavailable: makeResumeUnavailableCallback(services, activation),
   onStarted: makeActivationStartedCallback(services, activation),
   onUnavailable: makeActivationUnavailableCallback(services, activation),
 });
+
+const turnSettingsOf = ({
+  executor,
+  useDefaultEffort,
+}: {
+  readonly executor?: Session["executor"];
+  readonly useDefaultEffort?: true;
+}) =>
+  executor === undefined
+    ? undefined
+    : {
+        ...(executor.effort === undefined ? {} : { effort: executor.effort }),
+        ...(executor.model === undefined ? {} : { model: executor.model }),
+        ...(useDefaultEffort === true ? { useDefaultEffort } : {}),
+      };
 
 const makePiTurnOperations = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
 ): PiManagedTurnOperations => ({
   beforeDispatch: () => revalidateActivationRepository(services, activation),
-  claimNext: (refuseWhen) =>
-    services.database.claimNextQueuedTurn(activation.sessionId, refuseWhen),
+  claimNext: (refuseWhen, adoptedTurnId) =>
+    services.database.claimNextQueuedTurn(
+      activation.sessionId,
+      refuseWhen,
+      adoptedTurnId,
+    ),
+  onCompacted: (input) =>
+    services.database.recordTurnCompaction(input).pipe(Effect.asVoid),
   onCompleted: (input) =>
     services.database.completeTurn(input).pipe(Effect.asVoid),
   onFailed: (input) => services.database.failTurn(input).pipe(Effect.asVoid),
@@ -251,18 +300,120 @@ const makePiTurnOperations = (
   onStarted: (input) =>
     services.database.markTurnRunning(input).pipe(Effect.asVoid),
   readAttachments: (turnId) => services.database.readTurnAttachments(turnId),
-  readSettings: services.database.showSession(activation.sessionId).pipe(
-    Effect.map(({ session: { executor } }) =>
-      executor === undefined
-        ? undefined
-        : {
-            ...(executor.effort === undefined
-              ? {}
-              : { effort: executor.effort }),
-            ...(executor.model === undefined ? {} : { model: executor.model }),
-          },
+  readSettings: services.database
+    .readSessionRuntimeSettings(activation.sessionId)
+    .pipe(Effect.map(turnSettingsOf)),
+});
+
+const activationCommand =
+  (services: SessionActivationServices, activation: SessionRuntimeActivation) =>
+  (text: string) =>
+    isDeclaredCommandLine(services.executors, activation.executor?.kind, text);
+
+/** Until an ordinary turn starts, a fresh runtime receives bounded history; storage keeps the user's text. */
+const restartTurn = Effect.fn("Session.restartTurn")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  turn: Turn | undefined,
+) {
+  if (turn === undefined) return turn;
+  const isDeclaredCommand = activationCommand(services, activation);
+  if (isDeclaredCommand(turn.input.text)) return turn;
+  const handoff = yield* services.database.readSessionRestartHandoff({
+    isDeclaredCommand,
+    sessionId: activation.sessionId,
+  });
+  if (handoff === undefined) return turn;
+  const history = yield* services.database.listCompletedTurns({
+    ...handoff,
+    end: { beforeTurnId: turn.id },
+    limit: FORK_HANDOFF_TURN_LIMIT + 1,
+    sessionId: activation.sessionId,
+  });
+  return {
+    ...turn,
+    input: {
+      ...turn.input,
+      text: forkHandoff(activation.sessionId, history, turn.input.text),
+    },
+  };
+});
+
+const refuseStaleTools = (
+  services: SessionActivationServices,
+  {
+    revision,
+    sessionId,
+  }: { readonly revision: string; readonly sessionId: string },
+  refuseWhen: Effect.Effect<boolean, NodeRuntimeError> = Effect.succeed(false),
+) =>
+  refuseWhen.pipe(
+    Effect.flatMap((refused) =>
+      refused
+        ? Effect.succeed(true)
+        : services.database
+            .readSessionToolSelectionRevision(sessionId)
+            .pipe(Effect.map((current) => current !== revision)),
     ),
-  ),
+  );
+
+const makeActivationTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  toolRevision?: string,
+): PiManagedTurnOperations => {
+  const turns = makePiTurnOperations(services, activation);
+  return {
+    ...turns,
+    claimNext: (refuseWhen, adoptedTurnId) =>
+      turns
+        .claimNext(
+          toolRevision === undefined || adoptedTurnId !== undefined
+            ? refuseWhen
+            : refuseStaleTools(
+                services,
+                { revision: toolRevision, sessionId: activation.sessionId },
+                refuseWhen,
+              ),
+          adoptedTurnId,
+        )
+        .pipe(
+          Effect.flatMap((turn) =>
+            adoptedTurnId === undefined
+              ? restartTurn(services, activation, turn)
+              : Effect.succeed(turn),
+          ),
+        ),
+  } satisfies PiManagedTurnOperations;
+};
+
+/** Refresh an owned vendor conversation between turns, after its old scope closes. */
+const toolRefreshOf = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  toolSelectionRevision: string,
+): Pick<
+  ExecutorSessionActivationInput,
+  "onToolsRefreshed" | "refreshTools"
+> => ({
+  onToolsRefreshed: Effect.gen(function* () {
+    const current = yield* services.database.readSessionActivation(
+      activation.sessionId,
+    );
+    if (
+      current?.status === "recovering" &&
+      current.stopRevision === activation.stopRevision
+    )
+      yield* scheduleRecoverableActivation(services, current, 1);
+  }),
+  refreshTools: (refuseWhen) =>
+    services.database
+      .claimSessionToolRefresh(activation.sessionId, {
+        ...stopRevisionOf(activation),
+        refuseWhen,
+        toolSelectionRevision,
+      })
+      .pipe(Effect.map((claimed) => claimed !== undefined)),
 });
 
 const revalidateActivationRepository = (
@@ -397,7 +548,10 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     sessionId: activation.sessionId,
     stillWanted: launchStillWanted(services, activation),
     turnContext: makeProjectTurnContext(services, activation.sessionId),
-    turns: makePiTurnOperations(services, activation),
+    turns:
+      pi.restoresHistory === true
+        ? makePiTurnOperations(services, activation)
+        : makeActivationTurnOperations(services, activation),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
   });
@@ -419,7 +573,8 @@ const workerSkillOnly: ActivationPreparation = {
  * with the synced Skills of a Codex worktree; a Node without the worktree
  * service fails it closed rather than launching a writer on an unprepared
  * tree. A reading Session of either role gets the worker Skill alone
- * (D-480); a host-authority launch ignores it.
+ * (D-480); a host-authority launch gets the worker Skill whatever its
+ * preparation says.
  */
 const basePreparation = (
   services: SessionActivationServices,
@@ -510,7 +665,20 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
   const { role } = yield* services.database.readSessionLineage(
     activation.sessionId,
   );
-  return { prepare: prepareLaunch(services, activation), role };
+  const { sessionId, stopRevision = "0", toolSelection } = activation;
+  return {
+    prepare: prepareLaunch(services, activation).pipe(
+      Effect.tap(() =>
+        toolSelection === undefined
+          ? Effect.void
+          : services.database.holdSessionWorkerToolSelection(sessionId, {
+              selection: toolSelection,
+              stopRevision,
+            }),
+      ),
+    ),
+    role,
+  };
 });
 
 /**
@@ -520,11 +688,11 @@ const launchPreparation = Effect.fn("Session.launchPreparation")(function* (
  * queue still fails, so the start can retry.
  */
 const isRepositoryCheckout = (
-  services: SessionActivationServices,
+  { inspector }: Pick<SessionActivationServices, "inspector">,
   activation: SessionRuntimeActivation,
   path: string,
 ) =>
-  services.inspector
+  inspector
     .inspect({
       owner: {
         commandId: activation.commandId,
@@ -553,9 +721,9 @@ const isRepositoryCheckout = (
  * start in another checkout of its repository, such as a Git worktree kept
  * outside the root (SELF-FU4).
  */
-const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
+export const launchStartDirectory = Effect.fn("Session.launchStartDirectory")(
   function* (
-    services: SessionActivationServices,
+    services: Pick<SessionActivationServices, "inspector">,
     activation: SessionRuntimeActivation,
   ) {
     const requested = activation.startDirectory;
@@ -696,14 +864,33 @@ const executorInstructionsInput = Effect.fn(
   };
 });
 
-/** The Session's own wake sender, when the Node gives one. */
-const queueWakeField = (
+/** The Session's own wake sender, when the Node gives one, and how its background-job marks settle. */
+const wakeFields = (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-) =>
-  services.queueWake === undefined
+) => ({
+  keepBackgroundMarks: (jobIds: readonly string[]) =>
+    services.database.keepBackgroundMarks(activation.sessionId, jobIds),
+  ...(services.queueWake === undefined
     ? {}
-    : { queueWake: services.queueWake(activation.sessionId) };
+    : { queueWake: services.queueWake(activation.sessionId) }),
+});
+
+const executorTurnOperations = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  executorKind: string,
+) => {
+  const revision = isVendorExecutorId(executorKind)
+    ? activation.toolSelectionRevision
+    : undefined;
+  return {
+    ...(revision === undefined
+      ? {}
+      : toolRefreshOf(services, activation, revision)),
+    turns: makeActivationTurnOperations(services, activation, revision),
+  };
+};
 
 const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
   function* (
@@ -726,12 +913,12 @@ const activateExecutorSession = Effect.fn("Session.activateExecutorSession")(
       ...activationCallbacks(services, activation),
       ...(yield* launchPreparation(services, activation)),
       ...(yield* executorInstructionsInput(services, activation, request)),
-      ...queueWakeField(services, activation),
+      ...wakeFields(services, activation),
       request,
       sessionId: activation.sessionId,
       ...(startDirectory === undefined ? {} : { startDirectory }),
       stillWanted: launchStillWanted(services, activation),
-      turns: makePiTurnOperations(services, activation),
+      ...executorTurnOperations(services, activation, executor.kind),
       workingDirectory: activation.workingDirectory,
       workspaceId: activation.workspaceId,
     });
@@ -764,7 +951,7 @@ const activateValidatedSession = Effect.fn("Session.activateValidatedSession")(
     const request =
       activation.status === "launching"
         ? ({ kind: "start" } as const)
-        : yield* resumeRequest(activation, attempt);
+        : yield* resumeRequest(services.database, activation, attempt);
     return activation.runtime === EXECUTOR_IDS.pi
       ? yield* activatePiSession(services, activation, request)
       : yield* activateExecutorSession(services, activation, request);
@@ -1155,9 +1342,10 @@ const scheduleQueuedActivations = Effect.fn(
 });
 
 /**
- * Settles cut turns and launches, takes back the resumable Sessions, settles
- * the open requests of the Sessions that go on, then starts the workers, so a
- * worker that asks again finds its open request.
+ * Settles cut launches, continues the cut turns that may resume as the same
+ * turns, settles the rest as cut, settles the open requests of the Sessions
+ * that go on, then starts the workers, so a worker that asks again finds its
+ * open request.
  */
 export const reconcileSessionActivations = Effect.fn(
   "Session.reconcileActivations",
@@ -1165,9 +1353,10 @@ export const reconcileSessionActivations = Effect.fn(
   services: SessionActivationServices,
 ): Effect.fn.Return<void, NodeRuntimeError> {
   const resume = yield* planAutoResume();
-  yield* failUncertainTurns(services.database);
   yield* failUncertainLaunches(services.database);
   const kept = yield* resumeSessionsCut(services.database, resume);
+  yield* failUncertainTurns(services.database);
+  if (services.settleCutStreams !== undefined) yield* services.settleCutStreams;
   yield* services.database.approvals.reconcileAtStart(
     kept.continuing,
     kept.waiting,

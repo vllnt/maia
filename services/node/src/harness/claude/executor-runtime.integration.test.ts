@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
 import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import { sdkArguments } from "../../testing/claude-sdk-arguments.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import { ownWorkerCli } from "../worker-mcp/index.js";
 
@@ -23,7 +24,7 @@ import type {
   ClaudeQueryFunction,
 } from "./session.js";
 import { DRIVER_SOURCE } from "./testing/driver-sources.js";
-import { sdkArguments } from "./testing/session-fixture.js";
+import { removeTestFolder } from "./testing/session-fixture.js";
 
 let directory = "";
 let driverPath = "";
@@ -37,7 +38,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(directory, { force: true, recursive: true });
+  await removeTestFolder(directory);
 });
 
 /** SDK messages use snake_case fields, so these fixtures come from entries. */

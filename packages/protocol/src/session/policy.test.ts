@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { protocolErrorSchema } from "../envelope/index.js";
 import { EXECUTOR_IDS, VENDOR_EXECUTOR_IDS } from "../executor/index.js";
 
 import {
@@ -10,6 +11,7 @@ import {
   goalBudgetWithin,
   SESSION_PERMISSION_MODES,
   SESSION_PERMISSION_TIERS,
+  SESSION_RESUME_REFUSED_ERROR_CODES,
   type SessionGrant,
   sessionGrantWithin,
 } from "./policy.js";
@@ -173,5 +175,31 @@ describe("a spawn request's budget and caps (D-363)", () => {
     expect(asked.map((result) => result.success)).toEqual(
       Array.from({ length: 6 }).fill(false),
     );
+  });
+});
+
+describe("a send's resume refusals", () => {
+  it("name the two reasons no resume can happen, as protocol error codes", () => {
+    expect(SESSION_RESUME_REFUSED_ERROR_CODES).toEqual({
+      archived: "session_archived",
+      harness: "session_harness_unavailable",
+    });
+    expect(
+      Object.values(SESSION_RESUME_REFUSED_ERROR_CODES).map(
+        (code) =>
+          protocolErrorSchema.safeParse({
+            code,
+            message: "The send cannot resume the Session.",
+            retryable: false,
+          }).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      protocolErrorSchema.safeParse({
+        code: "Session Archived",
+        message: "The send cannot resume the Session.",
+        retryable: false,
+      }).success,
+    ).toBe(false);
   });
 });

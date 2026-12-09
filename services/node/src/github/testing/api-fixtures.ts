@@ -33,6 +33,8 @@ export const pullPayload = (
     /** What the host gives as the address; a test sets one a broken or hostile host would give. */
     readonly htmlUrl?: unknown;
     readonly mergeable?: boolean;
+    /** GitHub's merge state; `clean` unless a test sets another. */
+    readonly mergeableState?: string;
     readonly merged?: boolean;
     readonly state?: "closed" | "open";
   } = {},
@@ -43,7 +45,7 @@ export const pullPayload = (
   id: 5001,
   mergeable:
     overrides.computing === true ? NOT_YET : (overrides.mergeable ?? true),
-  ["mergeable_state"]: "clean",
+  ["mergeable_state"]: overrides.mergeableState ?? "clean",
   merged: overrides.merged ?? false,
   number: PULL_NUMBER,
   state: overrides.state ?? "open",

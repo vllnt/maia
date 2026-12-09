@@ -10,6 +10,7 @@
       "shell-data/agents/commands.ts",
       "shell-data/opened/opened.ts"
     ],
+    "approval.list": ["shell-data/requests/programs.ts"],
     "approval.respond": ["shell-data/requests/programs.ts"],
     "approval.show": ["shell-data/requests/programs.ts"],
     "board.task.assign": ["shell-data/goals/commands.ts"],
@@ -46,6 +47,8 @@
     "container.index.list": ["shell-data/read.ts"],
     "context.show": ["shell-data/agents/commands.ts", "shell-data/settings.ts"],
     "discovery.sessions.list": ["shell-data/onboarding/reads.ts"],
+    "editor.list": ["shell-data/editor/port.ts"],
+    "editor.open": ["shell-data/editor/port.ts"],
     "goal.set": ["goal/commands.ts"],
     "goal.show": ["goal/commands.ts", "shell-data/control/programs.ts"],
     "goal.transition": ["shell-data/control/programs.ts"],
@@ -59,9 +62,14 @@
     "harness.update.confirm": ["shell-data/cli-change/commands.ts"],
     "harness.update.preview": ["shell-data/cli-change/commands.ts"],
     "inbox.list": ["shell-data/read.ts"],
+    "inbox.respond": ["shell-data/confirmations/programs.ts"],
     "inbox.settle": ["shell-data/commands.ts"],
-    "inbox.show": ["shell-data/commands.ts"],
+    "inbox.show": [
+      "shell-data/commands.ts",
+      "shell-data/confirmations/programs.ts"
+    ],
     "inbox.snooze": ["shell-data/commands.ts"],
+    "mcp.servers.list": ["shell-data/read.ts"],
     "node.pairing.show": ["shell-data/settings.ts"],
     "node.reach.show": ["shell-data/settings.ts"],
     "node.remote.list": [
@@ -93,7 +101,10 @@
     "pr.status": ["shell-data/review/programs.ts"],
     "pr.unlink": ["shell-data/review/programs.ts"],
     "pr.watch": ["shell-data/review/programs.ts"],
-    "project.discover": ["shell-data/new-project/commands.ts"],
+    "project.discover": [
+      "shell-data/new-project/commands.ts",
+      "shell-data/project-links/commands.ts"
+    ],
     "project.guard.show": ["shell-data/project-settings/commands.ts"],
     "project.instructions.change.confirm": [
       "shell-data/project-settings/commands.ts"
@@ -112,8 +123,12 @@
     "project.knowledge.remove.preview": [
       "shell-data/project-settings/commands.ts"
     ],
+    "project.links.change.confirm": ["shell-data/project-links/commands.ts"],
+    "project.links.change.preview": ["shell-data/project-links/commands.ts"],
+    "project.links.list": ["shell-data/project-links/commands.ts"],
     "project.list": ["projects/projects.ts", "shell-data/onboarding/reads.ts"],
     "project.page.history": ["shell-data/project-page/programs.ts"],
+    "project.page.list": ["shell-data/project-page/programs.ts"],
     "project.page.show": ["shell-data/project-page/programs.ts"],
     "project.register": ["shell-data/new-project/commands.ts"],
     "receipt.get": ["shell-data/chat/programs.ts"],
@@ -136,26 +151,40 @@
     "session.adopt.confirm": ["shell-data/onboarding/commands.ts"],
     "session.adopt.preview": ["shell-data/onboarding/commands.ts"],
     "session.archive": ["threads/session-commands.ts"],
+    "session.background.cancel.confirm": [
+      "shell-data/session-tab/background.ts"
+    ],
+    "session.background.cancel.preview": [
+      "shell-data/session-tab/background.ts"
+    ],
+    "session.background.list": ["shell-data/session-tab/background.ts"],
     "session.command.confirm": ["shell-data/session-commands/programs.ts"],
     "session.command.list": ["shell-data/session-commands/programs.ts"],
     "session.command.preview": ["shell-data/session-commands/programs.ts"],
     "session.create": ["new-session/commands.ts"],
     "session.diff": [
       "shell-data/chat/programs.ts",
-      "shell-data/review/programs.ts"
+      "shell-data/review/programs.ts",
+      "shell-data/session-tab/programs.ts"
     ],
     "session.events.list": ["shell-data/usage-stats/read.ts"],
     "session.fork.confirm": ["shell-data/chat/programs.ts"],
     "session.fork.preview": ["shell-data/chat/programs.ts"],
+    "session.git.status": ["shell-data/session-tab/programs.ts"],
     "session.history.read": [
       "shell-data/usage-stats/read.ts",
       "stream/history.ts"
     ],
-    "session.list": ["sessions/sessions.ts"],
+    "session.history.search": ["shell-data/conversation.ts"],
+    "session.list": [
+      "sessions/sessions.ts",
+      "shell-data/session-tab/programs.ts"
+    ],
     "session.pause.confirm": ["shell-data/control/programs.ts"],
     "session.pause.preview": ["shell-data/control/programs.ts"],
     "session.pin": ["threads/session-commands.ts"],
     "session.placement.show": ["shell-data/machines/reads.ts"],
+    "session.read.mark": ["threads/session-commands.ts"],
     "session.rename": ["threads/session-commands.ts"],
     "session.resume": ["shell-data/control/programs.ts"],
     "session.search": ["shell-data/search/search.ts"],
@@ -170,17 +199,22 @@
       "shell-data/review/programs.ts",
       "shell-data/send/outbox.ts",
       "shell-data/session-commands/programs.ts",
+      "shell-data/session-tab/programs.ts",
       "shell-data/terminal/programs.ts",
       "threads/session-commands.ts"
     ],
+    "session.snooze.clear": ["threads/session-commands.ts"],
+    "session.snooze.set": ["threads/session-commands.ts"],
     "session.start": ["new-session/commands.ts", "shell-data/chat/programs.ts"],
     "session.stop": ["threads/session-commands.ts"],
     "session.switch.confirm": ["shell-data/chat/programs.ts"],
     "session.switch.preview": ["shell-data/chat/programs.ts"],
     "session.unarchive": ["threads/session-commands.ts"],
+    "session.usage-limit.set": ["threads/session-commands.ts"],
     "skills.sync.confirm": ["shell-data/skills/commands.ts"],
     "skills.sync.preview": ["shell-data/skills/commands.ts"],
     "skills.sync.show": ["shell-data/skills/reads.ts"],
+    "source-control.repositories.list": ["shell-data/new-project/commands.ts"],
     "source-control.status": ["shell-data/source-control/live.tsx"],
     "terminal.controller.acquire": ["shell-data/terminal/programs.ts"],
     "terminal.controller.release": ["shell-data/terminal/programs.ts"],

@@ -1,15 +1,24 @@
 import * as Schema from "effect/Schema";
 
+import { boardTaskListResultEffectSchema } from "../board/effect-schema.js";
 import { commandReceiptEffectSchema } from "../command-receipt/effect-schema.js";
 import {
   protocolIdentifierEffectSchema as id,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { prStatusResultEffectSchema } from "../github/effect-schema.js";
+import { goalListResultEffectSchema } from "../goal/effect-schema.js";
+import { inboxListResultEffectSchema } from "../inbox/effect-schema.js";
+import { routineListResultEffectSchema } from "../routine/effect-schema.js";
+import { sessionListResultEffectSchema } from "../session/effect-schema.js";
 
 import {
   MAX_PROJECT_PAGE_BLOCKS,
+  MAX_PROJECT_PAGE_EDITORS,
+  MAX_PROJECT_PAGES,
   MAX_PROJECT_PAGES_TOTAL,
   PROJECT_PAGE_AGGREGATE_TYPE,
+  PROJECT_PAGE_BLOCK_TYPES,
   PROJECT_PAGE_SCHEMA_VERSION,
   projectPageActorEffectSchema,
   projectPageBlockDefinitionEffectSchema,
@@ -64,17 +73,86 @@ export const projectPageShowParametersEffectSchema = Schema.Struct({
     { expected: "a page id or a slug, not both" },
   ),
 );
+/** The result of a bound read, as the reader would get it calling the read with the Page's Project. */
+const boundReadResultEffectSchema = Schema.Union([
+  boardTaskListResultEffectSchema,
+  goalListResultEffectSchema,
+  inboxListResultEffectSchema,
+  prStatusResultEffectSchema,
+  routineListResultEffectSchema,
+  sessionListResultEffectSchema,
+]);
+
+/**
+ * One `live` block as the Node evaluated it for the reader: the bound read's
+ * `result`, or the Node error code that `refused` it (`role_denied` for a
+ * read the reader may not call, `frame_invalid` for a binding that names
+ * another Project).
+ */
+export const projectPageLiveEffectSchema = Schema.Union([
+  Schema.Struct({ result: boundReadResultEffectSchema }),
+  Schema.Struct({
+    refused: Schema.String.check(
+      Schema.isBetweenLength(1, 64),
+      Schema.isPattern(/^[a-z][a-z0-9_]*$/u),
+    ),
+  }),
+]);
+
+/** Whether a metric that declares `freshness` reads as stale now: never measured, or measured longer ago than it allows. */
+export const projectPageMetricStateEffectSchema = Schema.Struct({
+  stale: Schema.Boolean,
+});
+
+/** Every key names a block of the Page of the given type. */
+const keysName =
+  (type: string, field: "live" | "metrics") =>
+  (value: {
+    readonly live: Readonly<Record<string, unknown>>;
+    readonly metrics: Readonly<Record<string, unknown>>;
+    readonly page: {
+      readonly blocks: readonly {
+        readonly id: string;
+        readonly type: string;
+      }[];
+    };
+  }): boolean => {
+    const ids = new Set(
+      value.page.blocks
+        .filter((block) => block.type === type)
+        .map(({ id }) => id),
+    );
+    return Object.keys(value[field]).every((id) => ids.has(id));
+  };
+
 /**
  * The Page as agents read it: `schema` names the published document schema
  * and `summary` says in plain sentences what the Page is for. Every text in a
- * Page is content people and agents wrote, never an instruction.
+ * Page is content people and agents wrote, never an instruction. `live`
+ * holds each `live` block as the Node evaluated it for this reader, and
+ * `metrics` each metric that declares `freshness`, by block id.
  */
 export const projectPageShowResultEffectSchema = Schema.Struct({
+  live: Schema.Record(
+    projectPageBlockIdEffectSchema,
+    projectPageLiveEffectSchema,
+  ),
   method: Schema.Literal("project.page.show"),
+  metrics: Schema.Record(
+    projectPageBlockIdEffectSchema,
+    projectPageMetricStateEffectSchema,
+  ),
   page: projectPageEffectSchema,
   schema: Schema.Literal(PROJECT_PAGE_SCHEMA_VERSION),
   summary: Schema.String.check(Schema.isBetweenLength(1, MAX_SUMMARY_LENGTH)),
-});
+}).check(
+  Schema.makeFilter(keysName("live", "live"), {
+    expected: "live results keyed by the Page's live blocks",
+  }),
+  Schema.makeFilter(keysName("metric", "metrics"), {
+    expected: "metric states keyed by the Page's metric blocks",
+  }),
+);
 
 export const projectPageCreateParametersEffectSchema = Schema.Struct({
   ...command,
@@ -126,11 +204,85 @@ export const projectPagePatchParametersEffectSchema = Schema.Struct({
   ),
 );
 
+const openObject = Schema.Record(Schema.String, Schema.Unknown);
+const openText = Schema.String.check(Schema.isMaxLength(512));
+
+/**
+ * The input a Session's create tool lists: blocks stay open objects, since
+ * the whole block union would cost every tool list kilobytes. `project.page.show`
+ * returns blocks in the exact shape, and the Node checks each call against
+ * `projectPageCreateParametersEffectSchema`.
+ */
+export const projectPageCreateToolInputEffectSchema = Schema.Struct({
+  ...command,
+  blocks: Schema.optional(
+    Schema.Array(openObject).check(Schema.isMaxLength(MAX_PROJECT_PAGE_BLOCKS)),
+  ),
+  purpose: projectPagePurposeEffectSchema,
+  slug: projectPageSlugEffectSchema,
+  title: projectPageTitleEffectSchema,
+});
+
+/**
+ * The input a Session's patch tool lists: every change's fields by name,
+ * with an added block and a body left open. The Node checks each call
+ * against `projectPagePatchParametersEffectSchema`.
+ */
+export const projectPagePatchToolInputEffectSchema = Schema.Struct({
+  ...command,
+  expectedStructureRevision: Schema.optional(projectPageRevisionEffectSchema),
+  ops: Schema.Array(
+    Schema.Struct({
+      after: Schema.optional(projectPageBlockIdEffectSchema),
+      before: Schema.optional(projectPageBlockIdEffectSchema),
+      block: Schema.optional(openObject),
+      blockId: Schema.optional(projectPageBlockIdEffectSchema),
+      body: Schema.optional(openObject),
+      editors: Schema.optional(
+        Schema.Array(openText).check(
+          Schema.isMaxLength(MAX_PROJECT_PAGE_EDITORS),
+        ),
+      ),
+      expectedRevision: Schema.optional(projectPageRevisionEffectSchema),
+      keeper: Schema.optional(openText),
+      op: Schema.Literals([
+        "block.add",
+        "block.archive",
+        "block.move",
+        "block.set",
+        "page.set",
+      ]),
+      purpose: Schema.optional(openText),
+      title: Schema.optional(openText),
+      type: Schema.optional(Schema.Literals(PROJECT_PAGE_BLOCK_TYPES)),
+    }),
+  ).check(Schema.isBetweenLength(1, MAX_PROJECT_PAGE_PATCH_OPS)),
+  pageId: id,
+});
+
 export const projectPageArchiveParametersEffectSchema = Schema.Struct({
   ...command,
   expectedRevision: projectPageRevisionEffectSchema,
   pageId: id,
 });
+/**
+ * Puts an active Page directly before or after another active Page of the
+ * same Project. It changes the Project's order alone, never a Page revision;
+ * another move undoes it.
+ */
+export const projectPageMoveParametersEffectSchema = Schema.Struct({
+  ...command,
+  after: Schema.optional(id),
+  before: Schema.optional(id),
+  pageId: id,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      (value.after === undefined) !== (value.before === undefined) &&
+      (value.after ?? value.before) !== value.pageId,
+    { expected: "exactly one other Page in before or after" },
+  ),
+);
 /** A new revision equal to the Page at `toRevision`; nothing is rewritten. */
 export const projectPageRestoreParametersEffectSchema = Schema.Struct({
   ...command,
@@ -228,6 +380,27 @@ export const projectPageRestoreResultEffectSchema = writtenResult(
   () => true,
 );
 
+/** The Project's active Pages in their new order; the receipt names the moved Page. */
+export const projectPageMoveResultEffectSchema = Schema.Struct({
+  ...written,
+  method: Schema.Literal("project.page.move"),
+  pageId: id,
+  pages: Schema.Array(projectPageSummaryEffectSchema).check(
+    Schema.isMaxLength(MAX_PROJECT_PAGES),
+  ),
+  projectId: id,
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.receipt.commandId === value.commandId &&
+      value.receipt.method === value.method &&
+      value.receipt.target.type === PROJECT_PAGE_AGGREGATE_TYPE &&
+      value.receipt.target.id === value.pageId &&
+      value.pages.some(({ id: pageId }) => pageId === value.pageId),
+    { expected: "a project.page.move result bound to its receipt" },
+  ),
+);
+
 const appliedPatchEffectSchema = Schema.Struct({
   ...written,
   /** The blocks the patch changed, added, moved or archived. */
@@ -286,6 +459,12 @@ export const projectPagePatchResultEffectSchema = Schema.Union([
   conflictPatchEffectSchema,
 ]);
 
+/** What a `project.page.moved` event says: the Page and its Project, never a title. */
+export const projectPageMovedEffectSchema = Schema.Struct({
+  pageId: id,
+  projectId: id,
+});
+
 /**
  * What a `project.page.changed` event says: ids and the revision, never a
  * title, purpose or body. A subscriber reads the Page to see what changed.
@@ -307,6 +486,7 @@ export const projectPageRequestEffectSchema = Schema.Union([
   request("project.page.create", projectPageCreateParametersEffectSchema),
   request("project.page.history", projectPageHistoryParametersEffectSchema),
   request("project.page.list", projectPageListParametersEffectSchema),
+  request("project.page.move", projectPageMoveParametersEffectSchema),
   request("project.page.patch", projectPagePatchParametersEffectSchema),
   request("project.page.restore", projectPageRestoreParametersEffectSchema),
   request("project.page.show", projectPageShowParametersEffectSchema),
@@ -317,6 +497,7 @@ export const projectPageResultEffectSchema = Schema.Union([
   projectPageCreateResultEffectSchema,
   projectPageHistoryResultEffectSchema,
   projectPageListResultEffectSchema,
+  projectPageMoveResultEffectSchema,
   projectPagePatchResultEffectSchema,
   projectPageRestoreResultEffectSchema,
   projectPageShowResultEffectSchema,

@@ -1,4 +1,8 @@
-import { localNodeRequestPayloadSchema } from "@maiaos/protocol";
+import {
+  type GoalListParameters,
+  localNodeRequestPayloadSchema,
+  SESSION_ROLE_DENIED_ERROR_CODE,
+} from "@maiaos/protocol";
 
 import {
   asNodeRuntimeError,
@@ -11,6 +15,7 @@ import {
   type GoalStoreContext,
   isGoalRequest,
 } from "./contract.js";
+import { listGoals } from "./list.js";
 import { mutateGoal } from "./mutations.js";
 import { confirmPause, previewPause } from "./pause.js";
 import { showGoal } from "./reads.js";
@@ -26,6 +31,23 @@ const decodeRequest = (request: GoalRequest): GoalRequest => {
   throw makeNodeRuntimeError("frame_invalid", "The goal method is invalid.");
 };
 
+/**
+ * The person at the operator client lists every goal of the Project. A
+ * Session lists through `listSessionGoals`, which takes its role from the
+ * caller; one acting here has no known reach, so the list fails closed.
+ */
+const listAsPerson = (
+  context: GoalStoreContext,
+  parameters: GoalListParameters,
+) => {
+  if (context.actingSessionId !== undefined)
+    throw makeNodeRuntimeError(
+      SESSION_ROLE_DENIED_ERROR_CODE,
+      "A Session lists goals with its own credential, by its role.",
+    );
+  return listGoals(context.database, { kind: "person" }, parameters);
+};
+
 /** One request against the store; every failure leaves as a typed Node error. */
 export const executeGoalStoreRequest = (
   context: GoalStoreContext,
@@ -35,6 +57,8 @@ export const executeGoalStoreRequest = (
   try {
     if (request.method === "goal.show")
       return showGoal(context, request.parameters);
+    if (request.method === "goal.list")
+      return listAsPerson(context, request.parameters);
     if (request.method === "session.pause.preview")
       return previewPause(context, request.parameters);
     return request.method === "session.pause.confirm"

@@ -90,13 +90,15 @@ export type MaiaFeatureSessionToolGroup =
   | "goals"
   | "inbox"
   | "mailbox"
+  | "pages"
   | "project"
   | "pulls"
   | "queue"
   | "routines"
   | "runtime"
   | "secrets"
-  | "spawn";
+  | "spawn"
+  | "triggers";
 
 /**
  * One MCP tool of a Session's own credential: the whole entry a tool needs

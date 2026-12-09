@@ -13,11 +13,13 @@ import { failureDetailOf } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
-import type {
-  ConversationPromptRun,
-  ConversationWake,
-  ExecutorSessionActivationInput,
-  TurnSignalReport,
+import {
+  backgroundJobId,
+  BackgroundJobs,
+  type ConversationPromptRun,
+  type ConversationWake,
+  type ExecutorSessionActivationInput,
+  type TurnSignalReport,
 } from "../conversation/index.js";
 import { ownWorkerCli } from "../worker-mcp/index.js";
 
@@ -33,6 +35,7 @@ import {
 import {
   activation,
   directory,
+  loggedRequest,
   received,
   receivedMethods,
   settledCode,
@@ -418,10 +421,9 @@ describe("Codex native commands", () => {
         params: { threadId: "thread_01" },
       },
     ]);
-    expect(compacted.signals).toContainEqual({
-      clear: "compacting",
-      compacted: true,
-    });
+    expect(compacted.signals.filter((report) => "compacted" in report)).toEqual(
+      [{ clear: "compacting", compacted: { trigger: "manual" } }],
+    );
   });
 
   it("refuses instructions after /compact, which Codex does not take, and starts nothing", async () => {
@@ -677,6 +679,39 @@ describe("Codex host-authority approvals", () => {
     });
   });
 
+  it("steers a person's decline feedback into the turn after the decline", async () => {
+    const asking = await hostAsking("ask-command");
+    await askedTurn(asking, (pending) =>
+      asking.approvals
+        .respond("actor_local_user", {
+          approvalId: pending.approvalId,
+          commandId: "command_deny_feedback",
+          decision: "deny",
+          reason: "Write it under the worktree instead.",
+          requestDigest: pending.requestDigest,
+        })
+        .pipe(Effect.andThen(loggedRequest(asking.harness.log, "turn/steer"))),
+    );
+    const sent = await received(asking.harness.log);
+    const reply = sent.findIndex(
+      (message) => (message as { id?: unknown }).id === "server_1",
+    );
+    const steer = sent.findIndex((message) => message.method === "turn/steer");
+    expect(sent[reply]).toEqual({
+      id: "server_1",
+      result: { decision: "decline" },
+    });
+    expect(steer).toBeGreaterThan(reply);
+    expect(sent[steer]?.params).toMatchObject({
+      input: [
+        {
+          text: "I declined that request. My feedback: Write it under the worktree instead.",
+          type: "text",
+        },
+      ],
+    });
+  });
+
   it("brings its question to a person, its launch turning the question tool on", async () => {
     const asking = await hostAsking("ask-question-default");
     const { approval } = await askedTurn(asking, (pending) =>
@@ -696,15 +731,21 @@ describe("Codex host-authority approvals", () => {
   });
 });
 
-/** Runs one turn of a fake mode whose command ends after the turn, and returns every wake the conversation reported. */
-const backgroundWakes = (mode: string, interrupt: boolean) =>
+/**
+ * Runs one turn of a fake mode whose command ends after the turn, and returns
+ * every wake the conversation reported with the background jobs it tracked:
+ * after the turn ended, and after the command ended.
+ */
+const backgroundRun = (mode: string, interrupt: boolean) =>
   setup(mode).then(({ dependencies, harness }) =>
     Effect.runPromise(
       Effect.scoped(
         Effect.gen(function* () {
           const wakes: ConversationWake[] = [];
+          const jobs = new BackgroundJobs(constVoid);
           const conversation = yield* openCodexConversation({
             activation: activation(harness.root),
+            background: jobs.sink,
             dependencies,
             wakes: (wake) => {
               wakes.push(wake);
@@ -717,6 +758,7 @@ const backgroundWakes = (mode: string, interrupt: boolean) =>
           });
           if (interrupt) yield* prompted.interrupt ?? Effect.void;
           yield* Effect.result(prompted.settled);
+          const afterTurn = jobs.list();
           const observe =
             conversation.observe ??
             Effect.die(new Error("Codex must be observable."));
@@ -731,7 +773,7 @@ const backgroundWakes = (mode: string, interrupt: boolean) =>
               )
               .toBe("item/completed:commandExecution"),
           );
-          return wakes;
+          return { afterTurn, held: jobs.held(), jobs: jobs.list(), wakes };
         }),
       ),
     ),
@@ -739,17 +781,41 @@ const backgroundWakes = (mode: string, interrupt: boolean) =>
 
 describe("Codex background wake", () => {
   it("wakes the Session when a command ends after its turn, and not after a person's interrupt", async () => {
-    const woken = await backgroundWakes("background", false);
+    const { wakes: woken } = await backgroundRun("background", false);
     expect(woken).toEqual([
       {
         adopted: false,
+        jobIds: ["turn_native:exec_background"],
         key: "codex:turn_native:exec_background",
         text: expect.stringContaining("Exit code: 0"),
       },
     ]);
     expect(woken[0]?.text).toContain("BACKGROUND-DONE");
     expect(woken[0]?.text.startsWith("[Maia background wake]")).toBe(true);
-    expect(await backgroundWakes("background-interrupt", true)).toEqual([]);
+    const interrupted = await backgroundRun("background-interrupt", true);
+    expect(interrupted.wakes).toEqual([]);
+  });
+
+  it("lists a command that outlived its turn as a running shell job until its end, which the wake holds", async () => {
+    const id = backgroundJobId("turn_native:exec_background");
+    const run = await backgroundRun("background", false);
+    expect(run.afterTurn).toEqual([
+      expect.objectContaining({
+        id,
+        kind: "shell",
+        label: "sleep 1; echo BACKGROUND-DONE",
+        state: "running",
+      }),
+    ]);
+    expect(run.jobs).toEqual([
+      expect.objectContaining({ id, state: "completed" }),
+    ]);
+    expect(run.held).toEqual([id]);
+    const stopped = await backgroundRun("background-interrupt", true);
+    expect(stopped.jobs).toEqual([
+      expect.objectContaining({ id, state: "stopped" }),
+    ]);
+    expect(stopped.held).toEqual([]);
   });
 });
 

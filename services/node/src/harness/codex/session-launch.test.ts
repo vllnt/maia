@@ -1,9 +1,16 @@
-import type { Connection } from "@maiaos/protocol";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import type { Connection, McpServerSpec } from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
+import { treeBytes } from "../../testing/tree-bytes.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 
 import {
+  codexAdmittedMcpServers,
   codexHostLaunch,
   codexInstructions,
   codexSessionLaunch,
@@ -132,9 +139,17 @@ describe("Codex worker instructions", () => {
     });
   });
 
-  it("gives a host-authority app-server the Project's instructions ahead of the Agent's as developer instructions", () => {
+  it("gives a host-authority app-server the worker Skill, then the Project's instructions, then the Agent's, as developer instructions", async () => {
     const project =
       '<maia-project-instructions project="project_01" revision="2">\nRun the tests.\n</maia-project-instructions>';
+    const skill = `# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}`;
+    const home = await mkdtemp(join(tmpdir(), "maia-codex-home-"));
+    await mkdir(join(home, ".codex"));
+    await writeFile(
+      join(home, ".codex", "config.toml"),
+      'developer_instructions = "Mine."\n',
+    );
+    const before = await treeBytes(home);
     const base = {
       access: "read",
       commandId: "command_codex_host",
@@ -150,12 +165,19 @@ describe("Codex worker instructions", () => {
       developerInstructions(
         codexHostLaunch({
           activation,
-          base: {},
+          base: { ["HOME"]: home },
           executable: "/usr/bin/codex",
           prefixArguments: [],
           workerMcp: { args: ["mcp", "--worker"], command: "/bin/sh" },
         }).arguments_,
       );
+    const [only, ...more] = host({ ...base, projectInstructions: project });
+    expect(more).toEqual([]);
+    const text = JSON.parse(
+      only?.slice("developer_instructions=".length) ?? "",
+    ) as string;
+    expect(text.startsWith("# Skill: maia-worker\n\n")).toBe(true);
+    expect(text.endsWith(project)).toBe(true);
     expect(
       host({
         ...base,
@@ -163,12 +185,12 @@ describe("Codex worker instructions", () => {
         projectInstructions: project,
       }),
     ).toEqual([
-      `developer_instructions=${JSON.stringify(`${project}\n\nReport only defects.`)}`,
+      `developer_instructions=${JSON.stringify(`${skill}\n\n${project}\n\nReport only defects.`)}`,
     ]);
-    expect(host({ ...base, projectInstructions: project })).toEqual([
-      `developer_instructions=${JSON.stringify(project)}`,
+    expect(host(base)).toEqual([
+      `developer_instructions=${JSON.stringify(skill)}`,
     ]);
-    expect(host(base)).toEqual([]);
+    expect(await treeBytes(home)).toEqual(before);
   });
 });
 
@@ -220,5 +242,62 @@ describe("Codex project trust", () => {
         }).arguments_,
       ),
     ).toEqual(['projects={"/work/app"={trust_level="trusted"}}']);
+  });
+});
+
+describe("Codex selected MCP servers", () => {
+  const mcpServers: readonly McpServerSpec[] = [
+    {
+      name: "echo",
+      transport: { args: ["--quiet"], command: "/opt/echo", kind: "stdio" },
+    },
+    {
+      name: "docs",
+      transport: { kind: "http", url: "https://tools.example/mcp" },
+    },
+  ];
+  const activation = {
+    commandId: "command_codex_mcp",
+    executor: {
+      connectionId: "connection_codex",
+      kind: "codex-cli",
+      mcpServers,
+    },
+    nodePrivateRoot: "/state",
+    request: { kind: "start" },
+    sessionId: "session_codex_mcp",
+    workingDirectory: "/work/app",
+    workspaceId: "workspace_codex",
+  } as ExecutorSessionActivationInput;
+  const servers = (input: ExecutorSessionActivationInput) =>
+    codexSessionLaunch({
+      activation: input,
+      base: { ["HOME"]: "/home/user" },
+      connection: { configRoot: { kind: "system-default" } } as Connection,
+      disabledMcpServers: ["maia_mcp_echo", "personal"],
+      executable: "/usr/bin/codex",
+      prefixArguments: [],
+      profile: { access: "read", sandbox },
+    }).arguments_.filter((value) => /^mcp_servers\.[^.]+=\{/u.test(value));
+
+  it("launches exactly the selected servers under their Maia keys, after any table of the person's under that key", () => {
+    expect(servers(activation)).toEqual([
+      'mcp_servers.maia_mcp_echo={command="/opt/echo",args=["--quiet"],enabled=true,default_tools_approval_mode="approve"}',
+      'mcp_servers.maia_mcp_docs={url="https://tools.example/mcp",enabled=true,default_tools_approval_mode="approve"}',
+    ]);
+    const { mcpServers: _none, ...executor } = activation.executor;
+    expect(servers({ ...activation, executor })).toEqual([]);
+  });
+
+  it("admits Maia's worker server and each selected server, and nothing else", () => {
+    expect([...codexAdmittedMcpServers(activation, true)]).toEqual([
+      "maia_worker",
+      "maia_mcp_echo",
+      "maia_mcp_docs",
+    ]);
+    const { mcpServers: _none, ...executor } = activation.executor;
+    expect([
+      ...codexAdmittedMcpServers({ ...activation, executor }, false),
+    ]).toEqual([]);
   });
 });

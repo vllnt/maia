@@ -9,6 +9,9 @@ import {
   scriptedCall,
 } from "../../testing/scripted-node.js";
 
+/** The wire value that restores the model default. */
+const defaultEffort: null = JSON.parse("null");
+
 const at = "2026-10-03T12:00:00.000Z";
 const changed = {
   delivery: "new",
@@ -181,4 +184,33 @@ void test("session set reports the Node's refusal of an executor that takes no c
   );
   assert.notEqual(refused.code, 0);
   assert.match(refused.stderr, /maia session switch/u);
+});
+
+void test("session set restores the model default effort through the Node", async () => {
+  const result = await run(
+    [
+      "session",
+      "set",
+      "session_1",
+      "--effort",
+      "default",
+      "--expected-revision",
+      "2",
+      "--command-id",
+      "command_settings",
+    ],
+    { ok: true, result: changed },
+  );
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.seen, [
+    {
+      method: "session.settings.set",
+      parameters: {
+        commandId: "command_settings",
+        effort: defaultEffort,
+        expectedRevision: "2",
+        sessionId: "session_1",
+      },
+    },
+  ]);
 });

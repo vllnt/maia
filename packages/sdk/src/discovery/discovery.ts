@@ -7,6 +7,8 @@ import type {
   SessionAdoptPreviewParameters,
   SessionHistoryReadParameters,
   SessionHistoryReadResult,
+  SessionHistorySearchParameters,
+  SessionHistorySearchResult,
 } from "@maiaos/protocol";
 
 import { fromPromiseRequester, toPromiseClient } from "../request/effect.js";
@@ -34,6 +36,10 @@ export type DiscoveryClient = {
     parameters: SessionHistoryReadParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<SessionHistoryReadResult>;
+  readonly searchSessionHistory: (
+    parameters: SessionHistorySearchParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<SessionHistorySearchResult>;
 };
 
 export const makeDiscoveryClient = (
@@ -68,5 +74,8 @@ export {
   type SessionHistoryReadParameters,
   sessionHistoryReadParametersSchema,
   type SessionHistoryReadResult,
+  type SessionHistorySearchParameters,
+  sessionHistorySearchParametersSchema,
+  type SessionHistorySearchResult,
   type SessionWriter,
 } from "@maiaos/protocol";

@@ -33,6 +33,7 @@ connection grant list
 connection grant set
 connection install
 connection list
+connection login complete
 connection login start
 connection models list
 connection pool list
@@ -71,6 +72,7 @@ executors detect
 executors list
 executors show
 goal clear
+goal list
 goal mark
 goal set
 goal show
@@ -114,6 +116,9 @@ integration status pi
 login
 login gateway
 mcp
+mcp server add
+mcp server list
+mcp server remove
 migrate apply
 migrate plan
 migrate verify
@@ -162,14 +167,23 @@ project instructions show
 project knowledge add
 project knowledge list
 project knowledge rm
+project link
+project links list
 project list
+project page archive
+project page create
 project page history read
 project page list
+project page move
+project page patch
+project page restore
 project page show
+project propose
 project register
 project rename
 project restore
 project show
+project unlink
 provider pool list
 receipt list
 receipt show
@@ -217,6 +231,8 @@ session approval list
 session approval show
 session archive
 session attach
+session background list
+session background stop
 session browser act
 session browser close
 session browser navigate
@@ -233,6 +249,7 @@ session events list
 session fork
 session git status
 session history read
+session history search
 session import
 session inbox ack
 session inbox check
@@ -245,9 +262,11 @@ session list
 session message send
 session move
 session observe
+session open
 session pause
 session pin
 session placement show
+session read
 session reconcile
 session rename
 session resume
@@ -255,12 +274,15 @@ session search
 session set
 session setup apply
 session show
+session snooze
 session spawn
 session spawn-caps set
 session spawn-caps show
 session start
 session stop
 session switch
+session tools set
+session tools show
 session turn cancel
 session turn check
 session turn interrupt
@@ -275,6 +297,8 @@ session turn show
 session turn steer
 session turn wait
 session unarchive
+session unsnooze
+session usage-limit set
 session wait
 setup
 source-control status
@@ -292,6 +316,10 @@ terminal read
 terminal resize
 terminal show
 terminal signal
+trigger cancel
+trigger create
+trigger list
+trigger show
 webhooks add
 webhooks deliveries
 webhooks list

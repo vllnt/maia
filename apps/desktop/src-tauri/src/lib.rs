@@ -1,3 +1,4 @@
+mod app_badge;
 mod desktop_ready;
 mod dictation_bridge;
 mod folder_picker;
@@ -145,6 +146,7 @@ pub fn run() {
             shell_update::page_busy_set,
             shell_update::shell_update_apply,
             shell_menu::shell_menu_bind,
+            app_badge::shell_badge_set,
             desktop_ready::shell_ready
         ])
         .build(context)

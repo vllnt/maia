@@ -3,7 +3,10 @@ import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vitest";
 
 import { MAIA_FEATURE_OPERATIONS } from "../feature/index.js";
-import { inputSchemaFor } from "../runtime-schema/effect-schema.js";
+import {
+  inputSchemaFor,
+  makeEffectRuntimeSchema,
+} from "../runtime-schema/effect-schema.js";
 
 import {
   MAX_PROJECT_PAGE_BLOCKS,
@@ -15,10 +18,13 @@ import {
   projectPageChangedSchema,
   projectPageCreateParametersSchema,
   projectPageJsonSchema,
+  projectPageMoveParametersSchema,
+  projectPageMoveResultSchema,
   projectPagePatchParametersSchema,
   projectPagePatchResultSchema,
   projectPageSchema,
   projectPageShowParametersSchema,
+  projectPageShowResultSchema,
 } from "./contract.js";
 import * as pageEffectSchemas from "./effect-schema.js";
 import { PROJECT_PAGE_FEATURE_OPERATIONS } from "./feature.js";
@@ -174,14 +180,25 @@ describe("project page documents", () => {
     ).toBe(true);
   });
 
-  it("refuses a binding that names a scope, a write or an unknown read", () => {
-    const binding = (body: unknown) =>
-      accepts(projectPageBlockDefinitionSchema, { ...live, body });
+  it("refuses a binding that names a Workspace or Session, a write or an unknown read", () => {
     const { revision: _revision, ...definition } = live;
+    const binding = (body: unknown) =>
+      accepts(projectPageBlockDefinitionSchema, { ...definition, body });
     expect(accepts(projectPageBlockDefinitionSchema, definition)).toBe(true);
+    // A Project the schema admits; the Node refuses one other than the Page's.
     expect(binding({ ...live.body, params: { projectId: "project_02" } })).toBe(
+      true,
+    );
+    expect(
+      binding({ ...live.body, params: { workspaceId: "workspace_02" } }),
+    ).toBe(false);
+    expect(binding({ ...live.body, params: { sessionId: "session_02" } })).toBe(
       false,
     );
+    expect(
+      binding({ operation: "board.task.list", view: "board" }) &&
+        binding({ operation: "goal.list", view: "goal" }),
+    ).toBe(true);
     expect(binding({ ...live.body, operation: "session.stop" })).toBe(false);
     expect(binding({ ...live.body, view: "html" })).toBe(false);
   });
@@ -292,7 +309,7 @@ describe("project page requests", () => {
     ).toBe(false);
   });
 
-  it("creates a Page with unique block ids and no editor grants yet", () => {
+  it("creates a Page with unique block ids and at most eight editor grants", () => {
     const { revision: _revision, ...definition } = markdown;
     const create = {
       blocks: [definition],
@@ -315,16 +332,147 @@ describe("project page requests", () => {
         slug: "Release",
       }),
     ).toBe(false);
-    expect(
+    const withEditors = (editors: readonly string[]) =>
       accepts(projectPageCreateParametersSchema, {
         ...create,
-        blocks: [{ ...definition, editors: ["agent:release-manager"] }],
-      }),
+        blocks: [{ ...definition, editors }],
+      });
+    expect(
+      withEditors([
+        "agent:agent_0123456789abcdef0123456789abcdef",
+        "session:session_01",
+      ]),
+    ).toBe(true);
+    expect(withEditors(["everyone"])).toBe(false);
+    expect(
+      withEditors(Array.from({ length: 9 }, (_, n) => `session:s${String(n)}`)),
     ).toBe(false);
+  });
+
+  it("moves a Page before or after exactly one other Page", () => {
+    const move = {
+      after: "page_02",
+      commandId: "command_01",
+      pageId: "page_01",
+      projectId: "project_01",
+    };
+    expect(accepts(projectPageMoveParametersSchema, move)).toBe(true);
+    expect(
+      accepts(projectPageMoveParametersSchema, { ...move, before: "page_03" }),
+    ).toBe(false);
+    expect(
+      accepts(projectPageMoveParametersSchema, { ...move, after: "page_01" }),
+    ).toBe(false);
+    const { after: _after, ...nowhere } = move;
+    expect(accepts(projectPageMoveParametersSchema, nowhere)).toBe(false);
+  });
+
+  it("lists Session tool inputs that admit every valid create and patch", () => {
+    const { revision: _revision, ...definition } = markdown;
+    const create = {
+      blocks: [{ ...definition, editors: ["session:session_01"] }],
+      commandId: "command_01",
+      projectId: "project_01",
+      purpose: "Track the release.",
+      slug: "release",
+      title: "Release",
+    };
+    const patch = {
+      commandId: "command_02",
+      expectedStructureRevision: "3",
+      ops: [
+        {
+          blockId: "blk_intro",
+          body: { text: "Ships Pages v2." },
+          editors: ["agent:agent_0123456789abcdef0123456789abcdef"],
+          expectedRevision: "2",
+          op: "block.set",
+          type: "markdown",
+        },
+        {
+          after: "blk_intro",
+          block: { ...definition, id: "blk_notes" },
+          op: "block.add",
+        },
+        { before: "blk_intro", blockId: "blk_issues", op: "block.move" },
+        { blockId: "blk_waiting", expectedRevision: "1", op: "block.archive" },
+        { op: "page.set", title: "Release 2" },
+      ],
+      pageId: "page_01",
+      projectId: "project_01",
+    };
+    const createInput = makeEffectRuntimeSchema(
+      pageEffectSchemas.projectPageCreateToolInputEffectSchema,
+    );
+    const patchInput = makeEffectRuntimeSchema(
+      pageEffectSchemas.projectPagePatchToolInputEffectSchema,
+    );
+    expect(accepts(projectPageCreateParametersSchema, create)).toBe(true);
+    expect(accepts(createInput, create)).toBe(true);
+    expect(accepts(projectPagePatchParametersSchema, patch)).toBe(true);
+    expect(accepts(patchInput, patch)).toBe(true);
   });
 });
 
 describe("project page results", () => {
+  it("carries each live block's result or refusal and each fresh metric's state, by block id", () => {
+    const shown = {
+      live: {
+        ["blk_waiting"]: { result: { items: [], method: "inbox.list" } },
+      },
+      method: "project.page.show",
+      metrics: { ["blk_issues"]: { stale: true } },
+      page,
+      schema: "maia.page/v1",
+      summary: "Release: what ships next.",
+    };
+    expect(projectPageShowResultSchema.parse(shown)).toEqual(shown);
+    const refused = {
+      ...shown,
+      live: { ["blk_waiting"]: { refused: "role_denied" } },
+    };
+    expect(projectPageShowResultSchema.parse(refused)).toEqual(refused);
+    expect(
+      accepts(projectPageShowResultSchema, {
+        ...shown,
+        live: { ["blk_intro"]: { refused: "role_denied" } },
+      }),
+    ).toBe(false);
+    expect(
+      accepts(projectPageShowResultSchema, {
+        ...shown,
+        metrics: { ["blk_waiting"]: { stale: false } },
+      }),
+    ).toBe(false);
+    expect(
+      accepts(projectPageShowResultSchema, {
+        ...shown,
+        live: { ["blk_waiting"]: { refused: "Role Denied" } },
+      }),
+    ).toBe(false);
+  });
+
+  it("binds a move to its receipt and the moved Page", () => {
+    const { blocks: _blocks, ...summary } = page;
+    const moved = {
+      commandId: "command_01",
+      delivery: "new",
+      method: "project.page.move",
+      pageId: "page_01",
+      pages: [summary],
+      projectId: "project_01",
+      receipt: {
+        ...receipt,
+        aggregateRevision: "2",
+        method: "project.page.move",
+      },
+    };
+    expect(projectPageMoveResultSchema.parse(moved)).toEqual(moved);
+    expect(accepts(projectPageMoveResultSchema, { ...moved, pages: [] })).toBe(
+      false,
+    );
+  });
+
   it("binds an applied patch to its receipt", () => {
     const applied = {
       blockIds: ["blk_issues"],
@@ -396,18 +544,22 @@ describe("project page results", () => {
 });
 
 describe("project page policy", () => {
-  it("binds only reads", () => {
-    const risks = PAGE_BINDABLE_READS.map(
-      (method) =>
-        [
-          method,
-          MAIA_FEATURE_OPERATIONS.find(
-            (operation) => operation.method === method,
-          )?.policy.risk,
-        ] as const,
-    );
-    expect(risks).toEqual(
-      PAGE_BINDABLE_READS.map((method) => [method, "read"]),
+  it("binds only reads a paired reader may call, none operator-only", () => {
+    const policies = PAGE_BINDABLE_READS.map((method) => {
+      const operation = MAIA_FEATURE_OPERATIONS.find(
+        (candidate) => candidate.method === method,
+      );
+      return [
+        method,
+        operation?.policy.risk,
+        operation?.projections.paired,
+        operation !== undefined &&
+          "operatorOnly" in operation.projections &&
+          operation.projections.operatorOnly,
+      ] as const;
+    });
+    expect(policies).toEqual(
+      PAGE_BINDABLE_READS.map((method) => [method, "read", true, false]),
     );
   });
 
@@ -418,6 +570,7 @@ describe("project page policy", () => {
     expect(writes.map(({ method }) => method)).toEqual([
       "project.page.create",
       "project.page.patch",
+      "project.page.move",
       "project.page.archive",
       "project.page.restore",
     ]);
@@ -486,9 +639,12 @@ describe("project page schemas hold no unbounded field", () => {
   });
 
   it("gives every string a maximum length and every array a maximum count", () => {
-    const findings = schemas.flatMap(([name, schema]) =>
-      unbounded(inputSchemaFor(schema as Schema.Top), name),
-    );
+    // A bound read's result is that read's own schema, which its module bounds.
+    const findings = schemas
+      .flatMap(([name, schema]) =>
+        unbounded(inputSchemaFor(schema as Schema.Top), name),
+      )
+      .filter((finding) => !finding.includes(".live.additionalProperties."));
     expect(findings).toEqual([]);
   });
 });

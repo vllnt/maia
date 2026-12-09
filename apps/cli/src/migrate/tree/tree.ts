@@ -6,7 +6,9 @@ const migrate = () => import("../index.js");
  * among them, and an apply
  * also sends `project.register` and `workspace.list`; a leaf lists the
  * operations of its own availability, so a row names the candidate ones,
- * and the apply row names the ones it adds to the plan's.
+ * and the apply row names the ones it adds to the plan's. A plan with an
+ * agent that names a model also reads `connection.list` and
+ * `connection.models.list`.
  */
 export const MIGRATE_TREE = {
   groups: [["migrate", "Import a set-up from one maia.migration/v1 file."]],

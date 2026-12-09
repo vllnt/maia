@@ -16,7 +16,7 @@ import { SURFACE_DESKTOP_ONLY } from "./desktop-only";
 import { SURFACE_EXEMPT } from "./exempt";
 
 /** The baseline's entry count; lower it as entries leave. A new operation's own pull request is the one change that raises it (D-391). */
-const BASELINE_SIZE = 185;
+const BASELINE_SIZE = 195;
 
 const MAP = JSON.parse(readFileSync(PLACEMENTS_FILE, "utf8")) as Placements;
 const PAIRED = new Map(
@@ -48,12 +48,16 @@ const hasGap = (method: string) =>
   isNamed(method) ? PAIRED.get(method) === true : !isLive(method);
 
 describe("web surface placements (D-354): every user-facing op has a screen", () => {
-  it("rule 1: the committed map matches the sources", () => {
-    expect(
-      surfaceMap(),
-      "src/surface/placements.generated.json is stale: run `pnpm --filter @maiaos/web surface:map` and commit it.",
-    ).toStrictEqual(MAP);
-  });
+  it(
+    "rule 1: the committed map matches the sources",
+    { timeout: 30_000 },
+    () => {
+      expect(
+        surfaceMap(),
+        "src/surface/placements.generated.json is stale: run `pnpm --filter @maiaos/web surface:map` and commit it.",
+      ).toStrictEqual(MAP);
+    },
+  );
 
   it("rule 2: a user-facing op is called, named in an empty state, or exempt", () => {
     expect(

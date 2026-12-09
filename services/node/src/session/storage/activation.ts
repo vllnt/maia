@@ -5,6 +5,7 @@ export {
 export {
   listSessionActivations,
   readSessionActivation,
+  readSessionStopRevision,
   type SessionActivationFailureReason,
   type SessionActivationStatus,
   type SessionPiProviderSelection,
@@ -13,10 +14,12 @@ export {
 export {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
+  claimSessionToolRefresh,
   completeSessionActivation,
   failSessionActivation,
   failSessionActivationRejectingTurns,
   isStaleActivationAttempt,
+  queueSessionRestart,
   recordSyncedSkills,
   setRecoveryExhausted,
 } from "./activation-state.js";

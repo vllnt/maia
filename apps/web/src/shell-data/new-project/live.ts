@@ -1,5 +1,7 @@
 "use client";
 
+import { useMemo, useState } from "react";
+
 import { Effect, Option } from "effect";
 
 import {
@@ -15,11 +17,18 @@ import type {
   AddedProject,
   AddState,
   Found,
+  GithubList,
+  GithubSearch,
   ProjectAdd,
   ProjectFind,
 } from "../../preview-shell/new-project";
 
-import { addProject, addProjects, discoverRepositories } from "./commands";
+import {
+  addProject,
+  addProjects,
+  discoverRepositories,
+  listGithubRepositories,
+} from "./commands";
 
 /** The command's state as the sheet shows it. */
 const addStateOf = (state: CommandState<AddedProject>): AddState => {
@@ -111,4 +120,54 @@ export const useLiveProjectFind = (): ProjectFind => {
     found: foundOf(discovered.state),
     ...(machine === undefined ? {} : { machine }),
   };
+};
+
+type Listed = Effect.Success<ReturnType<typeof listGithubRepositories>>;
+
+/** How long typing rests before the sheet asks GitHub, so one pause makes one read. */
+const SEARCH_PAUSE = "300 millis";
+
+/** The list read as the sheet shows it: a Node that cannot list (an older one, or a refusal) shows nothing. */
+const githubListOf = (
+  state: Loaded<
+    Listed,
+    Effect.Error<ReturnType<typeof listGithubRepositories>>
+  >,
+): GithubList => {
+  if (state.status === "loading") return { status: "loading" };
+  if (state.status === "failed") return { status: "none" };
+  const { limited, repositories, state: listState } = state.value;
+  return listState === "ready"
+    ? { limited, repositories, status: "ready" }
+    : { state: listState, status: "blocked" };
+};
+
+/**
+ * The GitHub repositories for the text the person types. A new text waits
+ * one pause before it asks the Node, and a newer text replaces the read
+ * still waiting; each ready answer stays for the sheet's life, so going
+ * back to a text shows it at once.
+ */
+export const useLiveGithubSearch = (): GithubSearch => {
+  const [query, setQuery] = useState("");
+  const answers = useMemo(() => new Map<string, Listed>(), []);
+  const text = query.trim();
+  const program = useMemo(
+    () =>
+      Effect.suspend(() => {
+        const known = answers.get(text);
+        if (known !== undefined) return Effect.succeed(known);
+        return Effect.sleep(text === "" ? 0 : SEARCH_PAUSE).pipe(
+          Effect.andThen(listGithubRepositories(text)),
+          Effect.tap((answer) =>
+            Effect.sync(() => {
+              if (answer.state === "ready") answers.set(text, answer);
+            }),
+          ),
+        );
+      }),
+    [answers, text],
+  );
+  const { state } = useFollowed(program, "offline");
+  return { list: githubListOf(state), query, search: setQuery };
 };

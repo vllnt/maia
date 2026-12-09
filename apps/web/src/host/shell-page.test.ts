@@ -144,6 +144,8 @@ describe("the page of a window a shell hosts", () => {
     const page = await pageOf(store);
     await settle();
     expect(page.shell?.capabilities).toEqual(NO_CAPABILITIES);
+    expect(page.connection.status.current()).toBe("signed-in");
+    expect(page.ownNode).toBeUndefined();
     expect(shell.calls.filter((call) => call === "shell_capabilities")).toEqual(
       ["shell_capabilities"],
     );
@@ -179,6 +181,7 @@ describe("the page of a window a shell hosts", () => {
     );
     const page = await pageOf(makeShellPageStore(Effect.succeed(shell.bridge)));
     await settle();
+    expect(page.ownNode).toBeUndefined();
     expect(page.connection.status.current()).toBe("signed-in");
     await page.runtime.runPromise(page.connection.signOut);
     await settle();
@@ -251,7 +254,9 @@ describe("the page of a window a shell hosts", () => {
 
   it("gives a picked Node its own page: its reads name that Node, the list still asks the local one", async () => {
     const shell = fakeShell();
-    const store = makeShellPageStore(Effect.succeed(shell.bridge));
+    const store = makeShellPageStore(
+      Effect.succeed({ ...shell.bridge, localOperator: true }),
+    );
     const local = await pageOf(store);
     const listed = await listOf(local);
     const nodeB = listed.find(({ key }) => key === "remote:node-b");
@@ -264,6 +269,8 @@ describe("the page of a window a shell hosts", () => {
     if (nodeB !== undefined) local.nodes?.select(nodeB);
     expect(told).toBeGreaterThan(before);
     const remote = store.current();
+    expect(local.ownNode).toBe(true);
+    expect(remote?.ownNode).toBeUndefined();
     expect(remote?.nodes?.current.key).toBe("remote:node-b");
     expect(remote?.connection).not.toBe(local.connection);
     expect(remote?.connection.status.current()).toBe("signed-in");

@@ -7,7 +7,7 @@ import { forkHandoff } from "../../session/handoff/index.js";
 import type { CodexConfigRoot, CodexThreadItem } from "../sources/index.js";
 import type { SessionAccount, SessionTurnKey } from "../storage/index.js";
 
-import { readSessionHistory } from "./history-read.js";
+import { readSessionHistory, searchSessionHistory } from "./history-read.js";
 
 const text = (content: string) => ({ content, role: "user" });
 
@@ -34,17 +34,22 @@ const services = (
     claude: {
       messages: (
         _sessionId: string,
-        _page: unknown,
+        {
+          limit,
+          offset = 0,
+        }: { readonly limit?: number; readonly offset?: number },
         configRoot: CodexConfigRoot,
       ) => {
         roots.push(configRoot);
         return Effect.succeed(
-          (history.entries ?? []).map((entry) => ({
-            ...entry,
-            ["parent_agent_id"]: JSON.parse("null"),
-            ["parent_tool_use_id"]: JSON.parse("null"),
-            ["session_id"]: "native_1",
-          })),
+          (history.entries ?? [])
+            .slice(offset, limit === undefined ? undefined : offset + limit)
+            .map((entry) => ({
+              ...entry,
+              ["parent_agent_id"]: JSON.parse("null"),
+              ["parent_tool_use_id"]: JSON.parse("null"),
+              ["session_id"]: "native_1",
+            })),
         );
       },
     },
@@ -304,6 +309,92 @@ describe("the account a Session's history is read from", () => {
             "History reads support Claude Code and Codex Sessions; this Session runs pi.",
         });
         expect(node.roots).toEqual([]);
+      }),
+  );
+});
+
+describe("find in a Session's history", () => {
+  it.effect.each(executors)(
+    "reads one %s snapshot, counts literal occurrences and returns exact jump indexes",
+    (executor) =>
+      Effect.gen(function* () {
+        const words = [
+          "Find A+B, then a+b.",
+          ...Array.from({ length: 51 }, () => "aab"),
+          "Last A+b",
+        ];
+        const node = services(executor, {
+          account: managed,
+          entries: words.map((content, position) => ({
+            message: text(content),
+            type: "user",
+            uuid: uuid(String(position)),
+          })),
+          items: words.map((content, position) =>
+            userItem(content, String(position)),
+          ),
+          turns: [],
+        });
+        const result = yield* searchSessionHistory(node, {
+          limit: 2,
+          offset: 1,
+          query: "a+b",
+          sessionId: session.sessionId,
+        });
+        expect(node.roots).toEqual([managed]);
+        expect(result).toEqual({
+          matches: [
+            {
+              after: ".",
+              before: "Find A+B, then ",
+              match: "a+b",
+              messageIndex: 0,
+              start: 15,
+            },
+            {
+              after: "",
+              before: "Last ",
+              match: "A+b",
+              messageIndex: 52,
+              start: 5,
+            },
+          ],
+          method: "session.history.search",
+          offset: 1,
+          sessionId: session.sessionId,
+          total: 3,
+        });
+        const page = yield* readSessionHistory(node, {
+          limit: 1,
+          offset: 52,
+          target: session,
+        });
+        expect(page.messages).toMatchObject([{ index: 52, text: "Last A+b" }]);
+      }),
+  );
+
+  it.effect(
+    "keeps native indexes across skipped entries and hides compaction summaries",
+    () =>
+      Effect.gen(function* () {
+        const node = services("codex-cli", {
+          items: [
+            { item: { content: ["hit"], type: "reasoning" }, turnId: "first" },
+            {
+              item: { summary: "hit", type: "contextCompaction" },
+              turnId: "first",
+            },
+            userItem("Last hit", "second"),
+          ],
+          turns: [],
+        });
+        const result = yield* searchSessionHistory(node, {
+          limit: 1,
+          query: "hit",
+          sessionId: session.sessionId,
+        });
+        expect(result.total).toBe(1);
+        expect(result.matches).toMatchObject([{ messageIndex: 2, start: 5 }]);
       }),
   );
 });

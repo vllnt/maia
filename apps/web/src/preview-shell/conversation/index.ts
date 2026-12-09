@@ -15,10 +15,12 @@ export {
   prefillNewSessionDraft,
 } from "./drafts";
 export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
+export { HEADER_BUTTON, HEADER_ICON } from "./header";
 export {
   type ConversationRef,
   conversationSessionOf,
   type ConversationSubject,
+  sessionIn,
   subjectOf,
   type WaitingSession,
 } from "./lookup";
@@ -34,6 +36,7 @@ export {
   type PickerChoice,
   type SessionCreateFields,
   type SessionStart,
+  TOOL_GROUPS,
 } from "./picker";
 export { Transcript, type TranscriptProps } from "./transcript";
 export { ConversationView, type ConversationViewProps } from "./view";

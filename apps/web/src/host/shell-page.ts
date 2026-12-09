@@ -3,6 +3,7 @@ import type { SignInStatus } from "@maiaos/sdk/browser/effect";
 import {
   bindShellMenu,
   pickShellFolder,
+  setShellBadge,
   type ShellCapabilities,
   type ShellMenus,
 } from "@maiaos/sdk/shell";
@@ -61,6 +62,8 @@ export type ShellParts = {
   readonly capabilities: ShellCapabilities;
   /** Tells the shell the page mounted: the first run reports, every later run does nothing. */
   readonly reportReady: Effect.Effect<void>;
+  /** Shows the number of items that need the person on the app icon; a shell without a badge shows nothing. */
+  readonly setBadge: (count: number) => Effect.Effect<void>;
   /** The update card's program, which runs for the window's life. */
   readonly update: ShellUpdate;
 };
@@ -75,11 +78,11 @@ export type NodeChoice = {
   readonly current: NodeEntry;
   /** Read through the Node that lists them, whichever Node the page shows. */
   readonly list: Effect.Effect<readonly NodeEntry[], Fault>;
-  /** Runs `read` on `entry`'s Node over that Node's own connection, whichever Node the page shows. */
-  readonly readOn: <TValue>(
+  /** Runs `program` (a read or a write) on `entry`'s Node over that Node's own connection, whichever Node the page shows. */
+  readonly runOn: <TValue, TError>(
     entry: NodeEntry,
-    read: Effect.Effect<TValue, Fault, Connection>,
-  ) => Effect.Effect<TValue, Fault>;
+    program: Effect.Effect<TValue, TError, Connection>,
+  ) => Effect.Effect<TValue, TError>;
   readonly select: (entry: NodeEntry) => void;
 };
 
@@ -87,6 +90,8 @@ export type NodeChoice = {
 export type HostPage = PageConnection & {
   /** Present where the host reaches more than one Node. */
   readonly nodes?: NodeChoice;
+  /** The shell holds the operator credential for this machine's Node. */
+  readonly ownNode?: true;
   /**
    * The host's folder chooser, on the page of the Node on the host's own
    * machine alone: a folder chosen here means nothing to another machine's
@@ -127,6 +132,20 @@ const menuBinderOf =
         run,
       ),
     ).pipe(Effect.ignore);
+
+/** The shell's app icon badge as a page program; a shell that refuses it changes nothing. */
+const badgeSetterOf =
+  (bridge: ShellBridge): ShellParts["setBadge"] =>
+  (count) =>
+    Effect.tryPromise(() => setShellBadge(bridge.command, count)).pipe(
+      Effect.ignore,
+    );
+
+/** The shell's own chrome the page drives: its native menu bar and app badge. */
+const chromeOf = (bridge: ShellBridge) => ({
+  bindMenu: menuBinderOf(bridge),
+  setBadge: badgeSetterOf(bridge),
+});
 
 /** A connection and the runtime every program of its page runs in. */
 const pageOf = (connection: ConnectionService): PageConnection => ({
@@ -193,16 +212,21 @@ const remoteConnectionOf = (bridge: ShellBridge, entry: NodeEntry) => {
   return connection;
 };
 
-/** Runs a read on a Node over its own page's connection, which the first read or pick of that Node makes. */
-const readOnOf =
-  (nodes: NodeSwitch<HostPage>): NodeChoice["readOn"] =>
-  (entry, read) =>
+/** Runs a program on a Node over its own page's connection, which the first run or pick of that Node makes. */
+const runOnOf =
+  (nodes: NodeSwitch<HostPage>): NodeChoice["runOn"] =>
+  (entry, program) =>
     Effect.suspend(() =>
-      Effect.provideService(read, Connection, nodes.pageOf(entry).connection),
+      Effect.provideService(
+        program,
+        Connection,
+        nodes.pageOf(entry).connection,
+      ),
     );
 
 /** What the shell offers on its own machine's Node page alone. */
 const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
+  ...(bridge.localOperator ? { ownNode: true as const } : {}),
   ...(capabilities.folderPicker ? { pickFolder: folderChooserOf(bridge) } : {}),
   ...(capabilities.secretEntry ? { secretEntry: true as const } : {}),
 });
@@ -226,7 +250,7 @@ const shellPagesOf = (
       const choice: NodeChoice = {
         current: entry,
         list,
-        readOn: readOnOf(nodes),
+        runOn: runOnOf(nodes),
         select: nodes.select,
       };
       return {
@@ -256,7 +280,6 @@ export const makeShellPage = (
     const boot = yield* makeBoot(lifecycle);
     const reportReady = yield* Effect.cached(Effect.ignore(lifecycle.ready));
     const local = localPageOf(bridge, capabilities, boot);
-    const bindMenu = menuBinderOf(bridge);
     const update = yield* makeShellUpdate(
       shellUpdateCallsOf(bridge.command),
       nodeIdleOf(local.connection),
@@ -273,7 +296,7 @@ export const makeShellPage = (
     );
     return shellPagesOf(
       bridge,
-      { bindMenu, boot, capabilities, reportReady, update },
+      { ...chromeOf(bridge), boot, capabilities, reportReady, update },
       local,
     );
   });

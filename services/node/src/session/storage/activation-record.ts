@@ -1,11 +1,22 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { EXECUTOR_IDS, SESSION_EFFORT_LEVELS } from "@maiaos/protocol";
+import {
+  EXECUTOR_IDS,
+  isVendorExecutorId,
+  type McpServerSpec,
+  SESSION_EFFORT_LEVELS,
+} from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { activeServersNamed } from "../../mcp-servers/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 
 import type { SessionEffort } from "./executor/index.js";
+import {
+  readToolSelection,
+  readToolSelectionRevision,
+  type SessionToolSelection,
+} from "./tool-selection/index.js";
 
 export type SessionActivationFailureReason =
   "activation_failed" | "activation_outcome_unknown" | "runtime_exited";
@@ -41,6 +52,8 @@ export type SessionRuntimeActivation = {
     /** The instruction of the Agent revision the Session started from. */
     readonly instruction?: string;
     readonly kind: string;
+    /** The selected MCP servers still active in the Node's registry, read at each launch. */
+    readonly mcpServers?: readonly McpServerSpec[];
     /** The model a gateway Session fixed at creation. */
     readonly model?: string;
   };
@@ -68,6 +81,9 @@ export type SessionRuntimeActivation = {
    * moves the revision and makes the writes of this attempt stale.
    */
   readonly stopRevision?: string;
+  /** The tool selection acquired with this launch's executor configuration. */
+  readonly toolSelection?: SessionToolSelection;
+  readonly toolSelectionRevision?: string;
   readonly updatedAt: string;
   readonly workingDirectory: string;
   readonly workspaceId: string;
@@ -345,6 +361,65 @@ const withAgentInstruction = (
       };
 };
 
+/**
+ * Adds the MCP servers the Session selected that the registry still holds
+ * active; this launch drops one removed since creation. It reads the revision
+ * with the selection, so a later edit is newer than this launch.
+ */
+const activeToolSelection = (database: DatabaseSync, sessionId: string) => {
+  const { mcpServers, ...selection } =
+    readToolSelection(database, sessionId) ?? {};
+  const servers =
+    mcpServers === undefined
+      ? undefined
+      : activeServersNamed(database, mcpServers).map(({ name, transport }) => ({
+          name,
+          transport,
+        }));
+  return {
+    revision: readToolSelectionRevision(database, sessionId),
+    selection,
+    servers,
+  };
+};
+
+const withMcpServers = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation => {
+  if (
+    activation.executor === undefined ||
+    !isVendorExecutorId(activation.executor.kind)
+  )
+    return activation;
+  const { revision, selection, servers } = activeToolSelection(
+    database,
+    activation.sessionId,
+  );
+  return {
+    ...activation,
+    executor: {
+      ...activation.executor,
+      ...(servers === undefined || servers.length === 0
+        ? {}
+        : { mcpServers: servers }),
+    },
+    toolSelection: {
+      ...selection,
+      ...(servers === undefined
+        ? {}
+        : { mcpServers: servers.map(({ name }) => name) }),
+    },
+    toolSelectionRevision: revision,
+  };
+};
+
+const withExecutorInputs = (
+  database: DatabaseSync,
+  activation: SessionRuntimeActivation,
+): SessionRuntimeActivation =>
+  withMcpServers(database, withAgentInstruction(database, activation));
+
 export const readSessionActivation = (
   database: DatabaseSync,
   sessionId: string,
@@ -354,7 +429,25 @@ export const readSessionActivation = (
     .get(sessionId);
   return row === undefined
     ? undefined
-    : withAgentInstruction(database, activationFromRow(row));
+    : withExecutorInputs(database, activationFromRow(row));
+};
+
+/** A stop fences sends and launches even before the Session has an activation. */
+export const readSessionStopRevision = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT CAST(COALESCE(stop_revision, 0) AS TEXT) AS stopRevision
+       FROM sessions WHERE session_id = ?`,
+    )
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : Schema.decodeUnknownSync(Schema.Struct({ stopRevision: Schema.String }))(
+        row,
+      ).stopRevision;
 };
 
 export const listSessionActivations = (
@@ -368,7 +461,7 @@ export const listSessionActivations = (
        ORDER BY activation.created_at LIMIT ?`,
     )
     .all(status, limit)
-    .map((row) => withAgentInstruction(database, activationFromRow(row)));
+    .map((row) => withExecutorInputs(database, activationFromRow(row)));
 
 /**
  * The value every write of an activation row gives `updated_at`: the record

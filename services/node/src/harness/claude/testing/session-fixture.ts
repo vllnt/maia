@@ -1,4 +1,4 @@
-import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -14,6 +14,8 @@ import { Effect } from "effect";
 import { afterAll, beforeAll } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
+import { sessionTemporaryRoot } from "../../../runtime/session-temporary/index.js";
+import { sdkArguments } from "../../../testing/claude-sdk-arguments.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
 import { ownWorkerCli } from "../../worker-mcp/index.js";
 import {
@@ -52,6 +54,23 @@ const createFolders = async (): Promise<void> => {
   directory = await realpath(await mkdtemp(join(tmpdir(), "maia-claude-")));
 };
 
+/**
+ * Removes a test folder and, for each Session root in it, the short per-user
+ * temporary root a launch moved outside it because the path was too long for
+ * sandbox sockets, as under a long `TMPDIR`.
+ * @param folder The test folder whose children are Session roots.
+ */
+export const removeTestFolder = async (folder: string): Promise<void> => {
+  const roots = await readdir(folder).catch((): string[] => []);
+  await Promise.all(
+    roots
+      .map((root) => sessionTemporaryRoot(join(folder, root, "0".repeat(16))))
+      .filter((temporary) => !temporary.startsWith(`${folder}/`))
+      .map((temporary) => rm(temporary, { force: true, recursive: true })),
+  );
+  await rm(folder, { force: true, recursive: true });
+};
+
 /** Creates the fixture folders and drivers before the file's tests and removes them after. */
 export const useSessionFixture = (): void => {
   beforeAll(async () => {
@@ -72,7 +91,7 @@ export const useSessionFixture = (): void => {
   });
 
   afterAll(async () => {
-    await rm(directory, { force: true, recursive: true });
+    await removeTestFolder(directory);
   });
 };
 
@@ -231,53 +250,6 @@ const echoReply =
   };
 
 type QueryOptions = Parameters<ClaudeQueryFunction>[0]["options"];
-
-/** The MCP and plugin flags, as the Agent SDK writes them. */
-const toolingArguments = (options: QueryOptions): string[] => [
-  ...(Object.keys(options.mcpServers ?? {}).length === 0
-    ? []
-    : ["--mcp-config", JSON.stringify({ mcpServers: options.mcpServers })]),
-  ...(options.plugins ?? []).flatMap((plugin) => [
-    plugin.skipMcpDiscovery === true ? "--plugin-dir-no-mcp" : "--plugin-dir",
-    plugin.path,
-  ]),
-];
-
-/** The settings and permission flags, as the Agent SDK writes them. */
-const settingsArguments = (options: QueryOptions): string[] => [
-  ...(options.sandbox === undefined
-    ? []
-    : ["--settings", JSON.stringify({ sandbox: options.sandbox })]),
-  `--setting-sources=${(options.settingSources ?? []).join(",")}`,
-  ...(options.permissionMode === undefined
-    ? []
-    : ["--permission-mode", options.permissionMode]),
-  // The Agent SDK adds the stdio permission tool when a callback exists.
-  ...(options.canUseTool === undefined
-    ? []
-    : ["--permission-prompt-tool", "stdio"]),
-];
-
-/** The session and tool-list flags, as the Agent SDK writes them. */
-const sessionArguments = (options: QueryOptions): string[] => [
-  ...(options.resume === undefined ? [] : [`--resume=${options.resume}`]),
-  ...(options.sessionId === undefined
-    ? []
-    : [`--session-id=${options.sessionId}`]),
-  ...(options.disallowedTools === undefined
-    ? []
-    : ["--disallowedTools", options.disallowedTools.join(",")]),
-  ...Object.entries(options.extraArgs ?? {}).flatMap(([name, value]) =>
-    typeof value === "string" ? [`--${name}`, value] : [`--${name}`],
-  ),
-];
-
-/** Every flag the Agent SDK writes from its options, after the leading ones. */
-export const sdkArguments = (options: QueryOptions): string[] => [
-  ...toolingArguments(options),
-  ...settingsArguments(options),
-  ...sessionArguments(options),
-];
 
 /** Asks for the Claude process synchronously, as the Agent SDK does. */
 const spawnScripted = (script: Script, options: QueryOptions) => {

@@ -24,10 +24,13 @@
 - [Send a Session a message now or queue it](docs/getting-started/session-messages.mdx): Queue a message behind the running turn or send it now, then list, promote, edit or cancel what waits, from the maia command, the SDK or the Node API.
 - [Send a Session a native command](docs/getting-started/session-commands.mdx): List the slash commands a Session's executor declares, send one from the maia command or a coordinator tool, and what the Node refuses.
 - [The tools a Session starts with](docs/getting-started/session-tools.mdx): Which Maia tools a Session sees at start, how it loads a group, how the list follows the Session's facts, and how to add a tool.
+- [Make a Session wait on a trigger](docs/getting-started/session-triggers.mdx): Arm a trigger that fires on another Session's turn or question, a pull request's checks, reviews or merge, or a time, and read the status it gives.
+- [See and stop a Session's background jobs](docs/getting-started/session-background-jobs.mdx): The Node lists the jobs a Session's harness still runs after its turn, keeps a Session working while it waits on one, and stops exactly one job after a preview.
 - [Search Sessions](docs/getting-started/search-sessions.mdx): Find a Session by a word of its title or messages, from the maia command or the web sidebar, and how hits rank and page.
 - [Spawn a child Session](docs/getting-started/spawn-a-child.mdx): Start a child Session on another executor and another Node, bound by its parent's permissions and the Node's spawn caps, and stop the children with the parent.
 - [Give a Project instructions](docs/getting-started/project-instructions.mdx): Set and show the one instructions document every Session of a Project receives ahead of the Agent's prompt, from the maia command or the SDK.
 - [Give a Project knowledge files](docs/getting-started/project-knowledge.mdx): Add, list and remove the text files a Project keeps on the Node, and how a Session of that Project reads and searches them.
+- [Link repositories and folders to a Project](docs/getting-started/project-links.mdx): Link a Project to repositories on a code host and to folders on any of your machines, from the CLI or the Project's Settings, and read the links for `@` tags.
 - [Keep a Project's pages](docs/getting-started/project-pages.mdx): What a Project page is, the Home every Project starts with, and how people and Sessions change pages block by block without overwriting each other.
 - [Run each Session in its own worktree](docs/getting-started/session-worktrees.mdx): A coding Session works in its own Git worktree. Its setup script runs contained and only after a person confirms it, and unsaved work is kept.
 - [Fire a Routine from a signed webhook call](docs/getting-started/triggers.mdx): Add a signed inbound trigger to a Routine, sign each call, and know which calls the Node refuses.
@@ -36,6 +39,7 @@
 - [Answer what waits for you](docs/getting-started/inbox.mdx): Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 - [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set it on the Node for one https origin, and the agent uses it through a one-use reference it never sees.
 - [Give a Session a browser](docs/getting-started/session-browser.mdx): The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.
+- [Open a Session in your editor](docs/getting-started/open-in-editor.mdx): Open a Session's worktree, a Project's folder or one changed file in an editor on the Node's machine, from the CLI or the web app.
 - [Post, claim and settle tasks on the agent work board](docs/getting-started/board.mdx): Post threads and tasks to a Workspace's board, claim a task on a lease, settle it, and read why the Node refused a change.
 - [Sync skills across Nodes](docs/getting-started/sync-skills.mdx): Preview, confirm and apply one digest-pinned skills set on each Node you name, with one receipt per Node, then roll every Node back.
 - [Give a bot access over MCP](docs/getting-started/bots.mdx): Add a bot principal with one role and its own token, connect an MCP client to the Node over Streamable HTTP, and revoke the bot when it is done.
@@ -58,6 +62,7 @@
 ## Operations
 
 - [Run Maia beside another session manager](docs/operations/coexistence.mdx): Driving the same harness sessions from Maia and from another session manager, one writer at a time, with its limits and commands.
+- [Back up a Node and preview a restore](docs/operations/backup-and-restore.mdx): Take a snapshot of a Node's store while it runs, then check a snapshot file and see what a restore would replace, without writing a byte.
 
 ## Contributing
 

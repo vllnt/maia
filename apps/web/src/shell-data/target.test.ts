@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 
+import type { Route } from "../preview-shell";
 import { entryOf } from "../testing/session-fixtures";
 
 import type { LiveSnapshot } from "./assemble";
 import { OWNER_LABEL } from "./project";
-import { targetOf, transcriptIdOf } from "./target";
+import { controlSessionOf, targetOf, transcriptIdOf } from "./target";
 import { agentRecordOf } from "./testing/records";
 
 const manager = entryOf({
@@ -100,5 +101,43 @@ describe("targetOf", () => {
       targetOf({ agentId: "agent-budget", kind: "agent", workspaceId }, live),
     ).toBeUndefined();
     expect(targetOf(undefined, live)).toBeUndefined();
+  });
+});
+
+describe("controlSessionOf", () => {
+  const route: Route = {
+    kind: "session",
+    projectId: "project_web",
+    sessionId: "session_other",
+    workspaceId,
+  };
+
+  it("carries the open goal the Session list holds, so a goal set elsewhere moves the bar's snapshot", () => {
+    const listed = (goal?: "active" | "paused") => ({
+      ...live,
+      byProject: new Map([
+        [
+          "project_web",
+          [
+            manager,
+            goal === undefined
+              ? other
+              : { ...other, goal: { state: goal, text: "Tidy" } },
+          ],
+        ],
+      ]),
+    });
+    const before = controlSessionOf(targetOf(route, listed()));
+    const after = controlSessionOf(targetOf(route, listed("active")));
+    expect(before).toEqual(other.session);
+    expect(after).toEqual({ ...other.session, goal: "active" });
+    // The goal moved; the Session's revision did not.
+    expect(after?.revision).toBe(before?.revision);
+  });
+
+  it("has no Session for a route the Node holds none for", () => {
+    expect(
+      controlSessionOf(targetOf({ ...route, sessionId: "session_gone" }, live)),
+    ).toBeUndefined();
   });
 });

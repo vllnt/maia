@@ -6,6 +6,8 @@ import {
   type PrLink,
   prLinkSchema,
   SESSION_PR_AGGREGATE_TYPE,
+  TRIGGER_LIMIT_ERROR_CODE,
+  TRIGGER_TARGET_ERROR_CODE,
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
@@ -13,6 +15,7 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 
 import type { PrEvent } from "./events.js";
+import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 
 const connectionRowSchema = Schema.Struct({
   appId: Schema.Number,
@@ -75,10 +78,44 @@ export const toConnection = (stored: unknown): GithubConnection => {
 const allowedAuthorsFromJson = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Array(Schema.String)),
 );
-/** The last reading as stored; the status result schema validates its shape. */
-export const observationFromJson = Schema.decodeUnknownSync(
+const decodeObservation = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Unknown),
 );
+
+/**
+ * The last reading as `pr status` shows it, which the status result schema
+ * validates: the Node's own note of when it first read the head stays out.
+ */
+export const observationFromJson = (json: string): unknown => {
+  const stored = decodeObservation(json);
+  if (typeof stored !== "object" || stored === null) return stored;
+  const { headSeenAt: _kept, ...shown } = stored as Record<string, unknown>;
+  return shown;
+};
+
+const decodeLastHead = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      headSeenAt: Schema.optional(Schema.String),
+      headSha: Schema.String,
+      observedAt: Schema.String,
+    }),
+  ),
+);
+
+/** The head the last reading saw and when the Node first read it; a reading stored before that note counts from its own time. */
+const lastHeadOf = (json: null | string): Pick<WatchedLink, "lastHead"> => {
+  if (json === null) return {};
+  const stored = decodeLastHead(json);
+  return stored._tag === "None"
+    ? {}
+    : {
+        lastHead: {
+          headSeenAt: stored.value.headSeenAt ?? stored.value.observedAt,
+          headSha: stored.value.headSha,
+        },
+      };
+};
 
 const storedLinkOf = (row: typeof linkRowSchema.Type): StoredLink => ({
   link: prLinkSchema.parse({
@@ -154,6 +191,8 @@ export type WatchedLink = {
     readonly connectionId: string;
     readonly installationId: number;
   };
+  /** The head the last reading saw, and when the Node first read it. */
+  readonly lastHead?: { readonly headSeenAt: string; readonly headSha: string };
   readonly link: PrLink;
 };
 
@@ -166,7 +205,116 @@ const decodeWatchedRow = Schema.decodeUnknownSync(watchedRowSchema, {
   onExcessProperty: "error",
 });
 
-/** The links a poll reads: watching, through the host or an active Connection, oldest first. */
+/**
+ * A link a poll reads: live, and watched by a person or waited on by an
+ * armed `pull_request` trigger. It names the `pr_links` table unaliased.
+ */
+const POLLED_LINK_SQL = `pr_links.unlinked_at IS NULL AND (pr_links.watching = 1
+  OR EXISTS (SELECT 1 FROM triggers t WHERE t.source = 'pull_request'
+    AND t.target_key = pr_links.link_id AND t.state = 'armed'
+    AND t.origin <> 'default'))`;
+
+/**
+ * Whether a link may join the links a poll reads: `ok` when it already does
+ * or there is room, `full` past the Node's cap and `host_full` past the
+ * host `gh`'s. A link polls once a minute whatever the count of triggers
+ * that wait on it.
+ */
+export const pollRoomOf = (
+  database: DatabaseSync,
+  linkId: string,
+): "full" | "host_full" | "ok" => {
+  const polled = (where: string, ...values: readonly string[]) =>
+    Number(
+      database
+        .prepare(
+          `SELECT count(*) AS n FROM pr_links WHERE ${POLLED_LINK_SQL}${where}`,
+        )
+        .get(...values)?.n ?? 0,
+    );
+  if (polled(" AND link_id = ?", linkId) > 0) return "ok";
+  if (polled("") >= MAX_WATCHED_LINKS) return "full";
+  const host = database
+    .prepare(
+      "SELECT count(*) AS n FROM pr_links WHERE link_id = ? AND connection_id IS NULL",
+    )
+    .get(linkId)?.n;
+  return Number(host ?? 0) > 0 &&
+    polled(" AND pr_links.connection_id IS NULL") >= MAX_HOST_WATCHED_LINKS
+    ? "host_full"
+    : "ok";
+};
+
+const targetRowSchema = Schema.Struct({
+  projectId: Schema.NullOr(Schema.String),
+  sessionId: Schema.String,
+  unlinkedAt: Schema.NullOr(Schema.String),
+});
+const decodeTargetRow = Schema.decodeUnknownSync(targetRowSchema);
+
+const pollsFull = (message: string) =>
+  makeNodeRuntimeError(TRIGGER_LIMIT_ERROR_CODE, message);
+
+/** Whether a live link belongs to the owner's Session or its Project. */
+const isOwnLiveLink = (
+  database: DatabaseSync,
+  input: {
+    readonly linkId: string;
+    readonly ownerProjectId: null | string;
+    readonly ownerSessionId: string;
+  },
+): boolean => {
+  const row = database
+    .prepare(
+      `SELECT l.session_id AS sessionId, l.unlinked_at AS unlinkedAt,
+        w.project_id AS projectId
+      FROM pr_links l JOIN sessions s ON s.session_id = l.session_id
+        JOIN workspaces w ON w.workspace_id = s.workspace_id
+      WHERE l.link_id = ?`,
+    )
+    .get(input.linkId);
+  if (row === undefined) return false;
+  const link = decodeTargetRow(row);
+  return (
+    link.unlinkedAt === null &&
+    (link.sessionId === input.ownerSessionId ||
+      (input.ownerProjectId !== null &&
+        link.projectId === input.ownerProjectId))
+  );
+};
+
+/**
+ * A Session may arm a `pull_request` trigger on a live link of its own or
+ * of another Session of its Project on this Node; the Node refuses an
+ * unknown link, an unlinked one and another Project's alike, so a refusal
+ * reveals no link outside the Project. A link no one polls yet needs room
+ * among the links the Node polls.
+ */
+export const requirePullRequestTarget = (
+  database: DatabaseSync,
+  input: {
+    readonly linkId: string;
+    readonly ownerProjectId: null | string;
+    readonly ownerSessionId: string;
+  },
+): void => {
+  if (!isOwnLiveLink(database, input))
+    throw makeNodeRuntimeError(
+      TRIGGER_TARGET_ERROR_CODE,
+      "A pull_request trigger watches a live pull request link of its own Session's Project on this Node.",
+    );
+  const room = pollRoomOf(database, input.linkId);
+  if (room === "full")
+    throw pollsFull(
+      `The Node polls at most ${String(MAX_WATCHED_LINKS)} pull requests; cancel a trigger on one or stop watching one first.`,
+    );
+  if (room === "host_full")
+    throw pollsFull(
+      `The Node polls at most ${String(MAX_HOST_WATCHED_LINKS)} pull requests through the host's gh; cancel a trigger on one or stop watching one first, or link through a GitHub App Connection.`,
+    );
+};
+
+/** The links a poll reads, through the host or an active Connection, oldest first. */
 export const listWatchedLinks = (
   database: DatabaseSync,
   limit: number,
@@ -179,7 +327,7 @@ export const listWatchedLinks = (
          (SELECT installation_id FROM github_connections AS owner
            WHERE owner.connection_id = pr_links.connection_id) AS installationId
        FROM pr_links
-       WHERE watching = 1 AND (connection_id IS NULL OR connection_id IN (
+       WHERE ${POLLED_LINK_SQL} AND (connection_id IS NULL OR connection_id IN (
          SELECT connection_id FROM github_connections WHERE state = 'active'
        ))
        ORDER BY created_at, link_id LIMIT ?`,
@@ -187,11 +335,12 @@ export const listWatchedLinks = (
     .all(limit)
     .map((stored) => {
       const row = decodeWatchedRow(stored);
-      const { appId, connectionId, installationId } = row;
+      const { appId, connectionId, installationId, observationJson } = row;
       return {
         ...(connectionId === null || appId === null || installationId === null
           ? {}
           : { app: { appId, connectionId, installationId } }),
+        ...lastHeadOf(observationJson),
         link: storedLinkOf(row).link,
       };
     });

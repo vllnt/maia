@@ -42,8 +42,13 @@ const SOURCE_PATHS = {
   contract: "packages/protocol/src/local-node/contract.ts",
   desktopBridge: "apps/desktop/src-tauri/src/node_methods.rs",
   inventory: "apps/cli/src/testing/node-operation-registry.ts",
+  mcpServersContract: "packages/protocol/src/mcp-servers/contract.ts",
   methods: "packages/protocol/src/local-node/node-api/methods.ts",
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
+  nodeSnapshotContract: "packages/protocol/src/node-snapshot/contract.ts",
+  projectLinksContract: "packages/protocol/src/project-links/contract.ts",
+  projectWorkspaceContract:
+    "packages/protocol/src/project-workspace/contract.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkAgents: "packages/sdk/src/agents/agents.ts",
@@ -59,6 +64,8 @@ const SOURCE_PATHS = {
   sdkHold: "packages/sdk/src/hold/hold.ts",
   sdkInbox: "packages/sdk/src/inbox/inbox.ts",
   sdkInteraction: "packages/sdk/src/interaction/interaction.ts",
+  sdkMcpServers: "packages/sdk/src/mcp-servers/mcp-servers.ts",
+  sdkNodeSnapshot: "packages/sdk/src/node-snapshot/node-snapshot.ts",
   sdkNodeUpdate: "packages/sdk/src/node-update/node-update.ts",
   sdkPairing: "packages/sdk/src/pairing/pairing.ts",
   sdkPortLease: "packages/sdk/src/port-lease/port-lease.ts",
@@ -67,6 +74,7 @@ const SOURCE_PATHS = {
   sdkProjectGuard: "packages/sdk/src/project-guard/project-guard.ts",
   sdkProjectKnowledge:
     "packages/sdk/src/project-knowledge/project-knowledge.ts",
+  sdkProjectLinks: "packages/sdk/src/project-links/project-links.ts",
   sdkProjectPage: "packages/sdk/src/project-page/project-page.ts",
   sdkProjectWorkspace:
     "packages/sdk/src/project-workspace/project-workspace.ts",
@@ -80,10 +88,14 @@ const SOURCE_PATHS = {
   sdkSessionMailbox: "packages/sdk/src/session/mailbox.ts",
   sdkSkillsSync: "packages/sdk/src/skills-sync/skills-sync.ts",
   sdkTeamWorkspace: "packages/sdk/src/team-workspace/team-workspace.ts",
+  sdkTrigger: "packages/sdk/src/trigger/trigger.ts",
   sdkVoiceManagedTurn: "packages/sdk/src/voice/managed-turn.ts",
   sdkVoiceOrchestrator: "packages/sdk/src/voice/orchestrator.ts",
   sdkVoicePiRelay: "packages/sdk/src/voice/pi-relay.ts",
   sdkWebhooks: "packages/sdk/src/webhooks/webhooks.ts",
+  sessionBackgroundContract:
+    "packages/protocol/src/session/background/contract.ts",
+  sessionTriageContract: "packages/protocol/src/session/triage/contract.ts",
   surfaceGaps: "packages/protocol/src/feature/testing/surface-gaps.ts",
   voicePolicy: "packages/protocol/src/voice/policy.ts",
 };
@@ -122,6 +134,9 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/agents/feature.ts",
   "packages/protocol/src/event/feature.ts",
   "packages/protocol/src/webhooks/feature.ts",
+  "packages/protocol/src/mcp-servers/feature.ts",
+  "packages/protocol/src/editor/feature.ts",
+  "packages/protocol/src/project-links/feature.ts",
   "packages/protocol/src/reach/feature.ts",
   "packages/protocol/src/pairing/feature.ts",
   "packages/protocol/src/principal/feature.ts",
@@ -138,6 +153,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/goal/feature.ts",
   "packages/protocol/src/inbox/feature.ts",
   "packages/protocol/src/secret/feature.ts",
+  "packages/protocol/src/node-snapshot/feature.ts",
   "packages/protocol/src/node-update/feature.ts",
   "packages/protocol/src/skills-sync/feature.ts",
   "packages/protocol/src/session-command/feature.ts",
@@ -145,6 +161,7 @@ export const FEATURE_SOURCE_PATHS = [
   "packages/protocol/src/session-tool/feature.ts",
   "packages/protocol/src/browser/feature.ts",
   "packages/protocol/src/source-control/feature.ts",
+  "packages/protocol/src/trigger/feature.ts",
 ];
 
 const EXPECTED_COMPACT_FILES = [
@@ -422,8 +439,14 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   desktopBridge: RequiredSource;
  *   features: ReadonlyArray<RequiredSource>;
  *   inventory: RequiredSource;
+ *   mcpServersContract: RequiredSource;
+ *   projectLinksContract: RequiredSource;
+ *   projectWorkspaceContract: RequiredSource;
+ *   sessionBackgroundContract: RequiredSource;
+ *   sessionTriageContract: RequiredSource;
  *   methods: RequiredSource;
  *   nodeFeatureHandlers: RequiredSource;
+ *   nodeSnapshotContract: RequiredSource;
  *   sdk: RequiredSource;
  *   sdkAgentPermission: RequiredSource;
  *   sdkAgents: RequiredSource;
@@ -453,6 +476,8 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkVoiceOrchestrator: RequiredSource;
  *   sdkVoicePiRelay: RequiredSource;
  *   sdkWebhooks: RequiredSource;
+ *   sdkMcpServers: RequiredSource;
+ *   sdkProjectLinks: RequiredSource;
  *   sdkBoard: RequiredSource;
  *   sdkProjectPage: RequiredSource;
  *   sdkGithub: RequiredSource;
@@ -460,7 +485,9 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   sdkPairing: RequiredSource;
  *   sdkPrincipal: RequiredSource;
  *   sdkSkillsSync: RequiredSource;
+ *   sdkTrigger: RequiredSource;
  *   sdkReach: RequiredSource;
+ *   sdkNodeSnapshot: RequiredSource;
  *   sdkNodeUpdate: RequiredSource;
  *   surfaceGaps: RequiredSource;
  *   tree: ReadonlyArray<RequiredSource>;
@@ -587,11 +614,16 @@ export const parseProtocolMethods = (source) => {
 };
 
 /**
+ * The methods of a request payload union: its `LocalNodeRequest<"<method>", ...>`
+ * rows, or a feature union's `readonly method: "<method>"` rows.
  * @param {string} source
  * @returns {ReadonlyArray<string>}
  */
 export const parseContractMethods = (source) =>
-  quotedMatches(source, /LocalNodeRequest<\s*"([a-z][a-z0-9.-]*)"/gu);
+  quotedMatches(
+    source,
+    /(?:LocalNodeRequest<\s*|readonly method:\s*)"([a-z][a-z0-9.-]*)"/gu,
+  );
 
 /**
  * A tree usage as a person types it; the global options are the same for
@@ -1812,6 +1844,11 @@ const GRAMMAR_POLICY_EXEMPTIONS = new Set([
   "approval.respond",
   "connection.login.start",
   "inbox.respond",
+  // `project page <verb> --file` reads the revisions a change expects from
+  // its file: a patch names one per op, which no single flag can (K1).
+  "project.page.archive",
+  "project.page.patch",
+  "project.page.restore",
   "run.create",
   // `session reconcile` records each orphaned child under its own command ID;
   // a rerun lists no child it already reconciled (D-SPAWN).
@@ -2383,12 +2420,16 @@ const loadFeatureSdkSources = (read) => ({
   sdkGithub: read(SOURCE_PATHS.sdkGithub),
   sdkGoal: read(SOURCE_PATHS.sdkGoal),
   sdkHarnessChange: read(SOURCE_PATHS.sdkHarnessChange),
+  sdkMcpServers: read(SOURCE_PATHS.sdkMcpServers),
+  sdkNodeSnapshot: read(SOURCE_PATHS.sdkNodeSnapshot),
   sdkNodeUpdate: read(SOURCE_PATHS.sdkNodeUpdate),
   sdkPairing: read(SOURCE_PATHS.sdkPairing),
   sdkPrincipal: read(SOURCE_PATHS.sdkPrincipal),
+  sdkProjectLinks: read(SOURCE_PATHS.sdkProjectLinks),
   sdkProjectPage: read(SOURCE_PATHS.sdkProjectPage),
   sdkReach: read(SOURCE_PATHS.sdkReach),
   sdkSkillsSync: read(SOURCE_PATHS.sdkSkillsSync),
+  sdkTrigger: read(SOURCE_PATHS.sdkTrigger),
 });
 
 /** @param {(path: string) => RequiredSource} read */
@@ -2459,8 +2500,14 @@ const loadRegistrySources = (root) => {
     desktopBridge: read(SOURCE_PATHS.desktopBridge),
     features: FEATURE_SOURCE_PATHS.map(read),
     inventory: read(SOURCE_PATHS.inventory),
+    mcpServersContract: read(SOURCE_PATHS.mcpServersContract),
     methods: read(SOURCE_PATHS.methods),
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
+    nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
+    projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
+    projectWorkspaceContract: read(SOURCE_PATHS.projectWorkspaceContract),
+    sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
+    sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     surfaceGaps: read(SOURCE_PATHS.surfaceGaps),
     ...loadTreeSources(root, read),
     voicePolicy: read(SOURCE_PATHS.voicePolicy),
@@ -2508,6 +2555,8 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkVoiceOrchestrator",
   "sdkVoicePiRelay",
   "sdkWebhooks",
+  "sdkMcpServers",
+  "sdkProjectLinks",
   "sdkBoard",
   "sdkProjectPage",
   "sdkGithub",
@@ -2515,8 +2564,10 @@ const SDK_SOURCE_KEYS = /** @type {const} */ ([
   "sdkPairing",
   "sdkPrincipal",
   "sdkReach",
+  "sdkNodeSnapshot",
   "sdkNodeUpdate",
   "sdkSkillsSync",
+  "sdkTrigger",
 ]);
 
 /** @param {RegistrySources} sources */
@@ -2616,12 +2667,16 @@ const featureSdkClients = (required) => [
   [required.sdkGithub, "GithubClient"],
   [required.sdkGoal, "GoalClient"],
   [required.sdkHarnessChange, "HarnessChangeClient"],
+  [required.sdkMcpServers, "McpServersClient"],
+  [required.sdkProjectLinks, "ProjectLinksClient"],
   [required.sdkPairing, "PairingClient"],
   [required.sdkPrincipal, "PrincipalClient"],
   [required.sdkReach, "ReachClient"],
   [required.sdkSecret, "SecretClient"],
+  [required.sdkNodeSnapshot, "NodeSnapshotClient"],
   [required.sdkNodeUpdate, "NodeUpdateClient"],
   [required.sdkSkillsSync, "SkillsSyncClient"],
+  [required.sdkTrigger, "TriggerClient"],
 ];
 
 /**
@@ -2691,11 +2746,24 @@ const parseCliSources = (required) => {
   };
 };
 
+/** The local Node contract and each scope contract that declares a request payload union. */
+const CONTRACT_SOURCE_KEYS = /** @type {const} */ ([
+  "contract",
+  "mcpServersContract",
+  "nodeSnapshotContract",
+  "projectLinksContract",
+  "projectWorkspaceContract",
+  "sessionBackgroundContract",
+  "sessionTriageContract",
+]);
+
 /** @param {RegistrySources} required @returns {ParsedSources} */
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
-  contractMethods: parseContractMethods(requiredText(required.contract)),
+  contractMethods: CONTRACT_SOURCE_KEYS.flatMap((key) =>
+    parseContractMethods(requiredText(required[key])),
+  ),
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),

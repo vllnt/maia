@@ -1,12 +1,16 @@
 import type { FailureDetail, Turn, TurnTokenUsage } from "@maiaos/protocol";
 import type { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import type {
+  NodeRuntimeError,
+  ProviderUsageLimit,
+} from "../../runtime/errors/index.js";
 import type { TurnSignalChange } from "../../session/activity/index.js";
 import type {
   ConversationAttachment,
   ConversationTurnSettings,
   RuntimeSessionObservation,
+  TurnCompaction,
 } from "../conversation/index.js";
 import type { TurnContextSource } from "../turn-context/index.js";
 
@@ -16,13 +20,35 @@ export type PiManagedSessionBinding = {
   readonly runtimeThreadId: string;
 };
 
+/**
+ * A turn as its runtime gets it from a claim. `resumed` marks a turn a Node
+ * stop cut that continues as itself: its runtime already holds the turn's
+ * first message, so the note goes as a new one.
+ */
+export type ClaimedTurn = Turn & { readonly resumed?: "node_restart" };
+
 export type PiManagedTurnOperations = {
   readonly beforeDispatch: () => Effect.Effect<void, NodeRuntimeError>;
   /** Claims nothing when `refuseWhen` reads true, read inside the claim's lock. */
   readonly claimNext: (
-    refuseWhen?: Effect.Effect<boolean>,
-  ) => Effect.Effect<Turn | undefined, NodeRuntimeError>;
+    refuseWhen?: Effect.Effect<boolean, NodeRuntimeError>,
+    adoptedTurnId?: string,
+  ) => Effect.Effect<ClaimedTurn | undefined, NodeRuntimeError>;
+  /**
+   * Records one compaction the executor reported for the running turn as a
+   * `turn.compacted` event. A runtime that reports none leaves it out.
+   */
+  readonly onCompacted?: (
+    input: TurnCompaction & { readonly turnId: string },
+  ) => Effect.Effect<void, NodeRuntimeError>;
   readonly onCompleted: (input: {
+    /** The model that answered, when the runtime reported it. */
+    readonly model?: string;
+    /**
+     * The vendor's running cost of its native session in US dollars after
+     * this turn, when it reports one; the Node derives the turn's own cost.
+     */
+    readonly reportedSessionCostUsd?: number;
     readonly responseText: string;
     readonly tokenUsage?: TurnTokenUsage;
     readonly turnId: string;
@@ -38,6 +64,7 @@ export type PiManagedTurnOperations = {
       | "turn_rejected";
     readonly state: "failed" | "outcome-unknown";
     readonly turnId: string;
+    readonly usageLimit?: ProviderUsageLimit;
   }) => Effect.Effect<void, NodeRuntimeError>;
   readonly onInterrupted: (
     turnId: string,
@@ -158,6 +185,8 @@ export type PiManagedRuntimeService = {
   readonly observeSessions?: Effect.Effect<
     readonly RuntimeSessionObservation[]
   >;
+  /** This runtime hydrates bounded durable history itself before claiming a turn. */
+  readonly restoresHistory?: true;
   /**
    * Ends the live runtime of one Session and answers whether it ended within
    * the stop deadline; absent where the runtime cannot stop one Session. It

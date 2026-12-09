@@ -4,7 +4,8 @@ import type { Approval, ApprovalRespondResult } from "@maiaos/sdk";
 
 import type { CommandState } from "../../command/index.js";
 
-import { answering, type Decision, denial } from "./respond.js";
+import { DenyForm } from "./decision/index.js";
+import { answering, type Decision } from "./respond.js";
 import { failureText, STATUS_LABEL } from "./words.js";
 
 type Choose = (decision: Decision) => void;
@@ -20,6 +21,7 @@ const ApproveButtons = ({
 }) => (
   <div className="inbox-actions">
     <button
+      className="inbox-primary"
       disabled={busy}
       onClick={() => {
         onChoose({ decision: "approve" });
@@ -119,43 +121,6 @@ const QuestionForm = ({
   );
 };
 
-const DenyForm = ({
-  busy,
-  onChoose,
-}: {
-  readonly busy: boolean;
-  readonly onChoose: Choose;
-}) => {
-  const id = useId();
-  const [reason, setReason] = useState("");
-  return (
-    <form
-      className="inbox-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onChoose(denial(reason));
-      }}
-    >
-      <div className="inbox-field">
-        <label htmlFor={id}>Reason for denying (optional)</label>
-        <input
-          id={id}
-          onChange={(event) => {
-            setReason(event.currentTarget.value);
-          }}
-          type="text"
-          value={reason}
-        />
-      </div>
-      <div className="inbox-actions">
-        <button disabled={busy} type="submit">
-          Deny
-        </button>
-      </div>
-    </form>
-  );
-};
-
 const statusOf = (state: CommandState<ApprovalRespondResult>): string => {
   switch (state.status) {
     case "done":
@@ -174,8 +139,9 @@ const statusOf = (state: CommandState<ApprovalRespondResult>): string => {
 };
 
 /**
- * What a person does with a request: approve it, answer it when it asks a
- * question, or deny it, and what came of the last answer. A request that is
+ * What a person does with a request: approve it (the primary choice), answer
+ * it when it asks a question, or decline it with the reason the worker
+ * receives, and what came of the last answer. A request that is
  * no longer waiting offers no decision. Every control is off while an answer
  * is in flight, and a retry follows an answer the Node did not acknowledge.
  */

@@ -1,12 +1,15 @@
 export {
   claimQueuedSessionActivation,
   claimReadySessionRecovery,
+  claimSessionToolRefresh,
   completeSessionActivation,
   failSessionActivation,
   failSessionActivationRejectingTurns,
   isStaleActivationAttempt,
   listSessionActivations,
+  queueSessionRestart,
   readSessionActivation,
+  readSessionStopRevision,
   recordSyncedSkills,
   type SessionActivationFailureReason,
   type SessionPiProviderSelection,
@@ -75,8 +78,21 @@ export {
   settledUnreviewedSql,
   showSession,
   statementWithBigInts,
+  usageLimitSnoozedSql,
 } from "./record/index.js";
+export { readSessionRestartHandoff } from "./restart-handoff.js";
 export { searchSessions } from "./search/index.js";
+export {
+  makeToolSelectionDatabaseOperations,
+  readToolSelection,
+  type SessionToolSelection,
+  successorToolSelection,
+  type ToolSelectionDatabaseOperations,
+} from "./tool-selection/index.js";
+export {
+  makeSessionTriageDatabaseOperations,
+  type SessionTriageDatabaseOperations,
+} from "./triage/index.js";
 export {
   type ArchiveSessionInput,
   type InjectedSkill,

@@ -99,11 +99,18 @@ export type HealthRow = {
 export const healthRows = ({ health }: Machine): readonly HealthRow[] =>
   health === undefined
     ? []
-    : [
-        { id: "load", label: "CPU", meter: meterOf(health.load) },
-        { id: "memory", label: "RAM", meter: meterOf(health.memory) },
-        { id: "disk", label: "Disk", meter: meterOf(health.disk) },
-      ];
+    : (
+        [
+          ["load", "CPU"],
+          ["memory", "RAM"],
+          ["disk", "Disk"],
+        ] as const
+      ).flatMap(([id, label]) => {
+        const measured = health[id];
+        return measured === undefined
+          ? []
+          : [{ id, label, meter: meterOf(measured) }];
+      });
 
 /** The word for a reading the Node could not take: never a zero. */
 export const UNKNOWN = "unknown";
@@ -121,7 +128,10 @@ export const usageParts = (machine: Machine): readonly UsagePart[] => {
   return (["load", "memory", "disk"] as const).map((id) => {
     const row = rows.find((entry) => entry.id === id);
     return {
-      figure: row?.meter.figure ?? UNKNOWN,
+      figure:
+        id === "load" && machine.health?.load !== undefined
+          ? `${machine.health.load.toFixed(2)} load/core`
+          : (row?.meter.figure ?? UNKNOWN),
       id,
       label: { disk: "Disk", load: "CPU", memory: "RAM" }[id],
       tone: row?.meter.tone ?? "off",
@@ -206,14 +216,14 @@ export const updateText = ({ update }: Machine): string => {
   return "Up to date as far as the updater knows";
 };
 
-/** The head of the list: the machine count, and what this page cannot know about the others. */
+/** The head of the list: the machine count. */
 export const summaryText = (machines: readonly Machine[]): string => {
   const others = machines.filter(
     ({ isThis, state }) => !isThis && state !== "removed",
   ).length;
   return others === 0
     ? "Only this machine so far. Add another to run Sessions on it."
-    : `This machine and ${countText(others, "other", "others")}. Whether another machine answers now, and its load, are not reported yet.`;
+    : `This machine and ${countText(others, "other", "others")}.`;
 };
 
 export type SessionView = {

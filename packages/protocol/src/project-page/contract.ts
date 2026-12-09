@@ -9,8 +9,12 @@ import {
 } from "../runtime-schema/index.js";
 
 import {
+  MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH as maximumAuthorNameLength,
+  MAX_PROJECT_PAGE_BINDING_ROWS as maximumBindingRows,
   MAX_PROJECT_PAGE_BLOCKS as maximumBlocks,
+  MAX_PROJECT_PAGE_EDITORS as maximumEditors,
   MAX_PROJECT_PAGE_MARKDOWN_BYTES as maximumMarkdownBytes,
+  MAX_PROJECT_PAGE_PARENT_CHAIN as maximumParentChain,
   MAX_PROJECT_PAGES as maximumPages,
   MAX_PROJECT_PAGES_TOTAL as maximumPagesTotal,
   PAGE_BINDABLE_READS as bindableReads,
@@ -48,6 +52,11 @@ import {
   projectPageHistoryResultEffectSchema,
   projectPageListParametersEffectSchema,
   projectPageListResultEffectSchema,
+  projectPageLiveEffectSchema,
+  projectPageMetricStateEffectSchema,
+  projectPageMovedEffectSchema,
+  projectPageMoveParametersEffectSchema,
+  projectPageMoveResultEffectSchema,
   projectPagePatchParametersEffectSchema,
   projectPagePatchResultEffectSchema,
   projectPageRestoreParametersEffectSchema,
@@ -88,7 +97,7 @@ export const projectPageBlockContentSchema = make(
 export type ProjectPageBlockContent = InferRuntimeSchema<
   typeof projectPageBlockContentSchema
 >;
-/** A block's id, purpose and keeper. */
+/** A block's id, purpose, keeper and editors. */
 export const projectPageBlockFieldsSchema = make(
   projectPageBlockFieldsEffectSchema,
 );
@@ -112,6 +121,7 @@ export const projectPageBlockDefinitionSchema =
     make(projectPageBlockDefinitionEffectSchema),
   );
 export type ProjectPageBlock = ProjectPageBlockDefinition & {
+  readonly keeper: string;
   readonly revision: string;
 };
 export const projectPageBlockSchema = named<ProjectPageBlock>()(
@@ -185,8 +195,23 @@ export const projectPageShowParametersSchema = make(
 export type ProjectPageShowParameters = InferRuntimeSchema<
   typeof projectPageShowParametersSchema
 >;
+/**
+ * One `live` block as the Node evaluated it for the reader: the bound read's
+ * result, or the Node error code that refused it.
+ */
+export const projectPageLiveSchema = make(projectPageLiveEffectSchema);
+export type ProjectPageLive = InferRuntimeSchema<typeof projectPageLiveSchema>;
+/** Whether a metric that declares `freshness` reads as stale now. */
+export const projectPageMetricStateSchema = make(
+  projectPageMetricStateEffectSchema,
+);
+export type ProjectPageMetricState = InferRuntimeSchema<
+  typeof projectPageMetricStateSchema
+>;
 export type ProjectPageShowResult = {
+  readonly live: Readonly<Record<string, ProjectPageLive>>;
   readonly method: "project.page.show";
+  readonly metrics: Readonly<Record<string, ProjectPageMetricState>>;
   readonly page: ProjectPage;
   readonly schema: "maia.page/v1";
   readonly summary: string;
@@ -224,6 +249,12 @@ export const projectPageArchiveParametersSchema = make(
 export type ProjectPageArchiveParameters = InferRuntimeSchema<
   typeof projectPageArchiveParametersSchema
 >;
+export const projectPageMoveParametersSchema = make(
+  projectPageMoveParametersEffectSchema,
+);
+export type ProjectPageMoveParameters = InferRuntimeSchema<
+  typeof projectPageMoveParametersSchema
+>;
 export const projectPageRestoreParametersSchema = make(
   projectPageRestoreParametersEffectSchema,
 );
@@ -259,6 +290,15 @@ export type ProjectPageRestoreResult = PageWritten<"project.page.restore">;
 export const projectPageRestoreResultSchema = named<ProjectPageRestoreResult>()(
   make(projectPageRestoreResultEffectSchema),
 );
+export type ProjectPageMoveResult = Written & {
+  readonly method: "project.page.move";
+  readonly pageId: string;
+  readonly pages: readonly ProjectPageSummary[];
+  readonly projectId: string;
+};
+export const projectPageMoveResultSchema = named<ProjectPageMoveResult>()(
+  make(projectPageMoveResultEffectSchema),
+);
 export type ProjectPagePatchResult =
   | (PageWritten<"project.page.patch"> & {
       readonly blockIds: readonly string[];
@@ -286,7 +326,21 @@ export type ProjectPageHistoryResult = {
 export const projectPageHistoryResultSchema = named<ProjectPageHistoryResult>()(
   make(projectPageHistoryResultEffectSchema),
 );
+/** Every Page operation's result, as the Node answers it. */
+export type ProjectPageOperationResult =
+  | ProjectPageArchiveResult
+  | ProjectPageCreateResult
+  | ProjectPageHistoryResult
+  | ProjectPageListResult
+  | ProjectPageMoveResult
+  | ProjectPagePatchResult
+  | ProjectPageRestoreResult
+  | ProjectPageShowResult;
 export const projectPageChangedSchema = make(projectPageChangedEffectSchema);
+export const projectPageMovedSchema = make(projectPageMovedEffectSchema);
+export type ProjectPageMoved = InferRuntimeSchema<
+  typeof projectPageMovedSchema
+>;
 export type ProjectPageChanged = InferRuntimeSchema<
   typeof projectPageChangedSchema
 >;
@@ -304,10 +358,20 @@ export const projectPageJsonSchema = (): Readonly<Record<string, unknown>> => ({
 export const MAX_PROJECT_PAGES: number = maximumPages;
 export const MAX_PROJECT_PAGES_TOTAL: number = maximumPagesTotal;
 export const MAX_PROJECT_PAGE_BLOCKS: number = maximumBlocks;
+/** The longest author name a read returns. */
+export const MAX_PROJECT_PAGE_AUTHOR_NAME_LENGTH: number =
+  maximumAuthorNameLength;
+/** The rows one `live` block's bound read returns at most. */
+export const MAX_PROJECT_PAGE_BINDING_ROWS: number = maximumBindingRows;
+export const MAX_PROJECT_PAGE_EDITORS: number = maximumEditors;
 export const MAX_PROJECT_PAGE_HISTORY_PAGE: number = maximumHistoryPage;
 export const MAX_PROJECT_PAGE_MARKDOWN_BYTES: number = maximumMarkdownBytes;
 export const MAX_PROJECT_PAGE_PATCH_OPS: number = maximumPatchOps;
+/** The Sessions an actor's parent chain names, nearest parent first. */
+export const MAX_PROJECT_PAGE_PARENT_CHAIN: number = maximumParentChain;
 export const PAGE_BINDABLE_READS: readonly [
+  "board.task.list",
+  "goal.list",
   "goal.show",
   "inbox.list",
   "pr.status",
@@ -325,6 +389,7 @@ export const PROJECT_PAGE_BLOCK_TYPES: readonly [
 ] = blockTypes;
 export const PROJECT_PAGE_HOME_SLUG: "home" = homeSlug;
 export const PROJECT_PAGE_LIVE_VIEWS: readonly [
+  "board",
   "goal",
   "inbox",
   "pull-requests",

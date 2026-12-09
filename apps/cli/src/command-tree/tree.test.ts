@@ -32,12 +32,16 @@ import {
 const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
   "agents.change.confirm",
   "agents.change.preview",
+  "mcp.servers.change.confirm",
+  "mcp.servers.change.preview",
   "node.pairing.confirm",
   "node.pairing.preview",
   "node.principal.confirm",
   "node.principal.preview",
   "node.reach.confirm",
   "node.reach.preview",
+  "project.links.change.confirm",
+  "project.links.change.preview",
   "skills.sync.confirm",
   "skills.sync.preview",
   "webhooks.change.confirm",
@@ -50,6 +54,7 @@ const SHARED_TWO_PHASE: ReadonlySet<string> = new Set([
 const LEAVES_WITH_SUBCOMMANDS = [
   "agent",
   "login",
+  "mcp",
   "node pair",
   "session turn queue",
 ] as const;
@@ -116,6 +121,7 @@ const LEAF_VERBS = new Set([
   "observe",
   "open",
   "pair",
+  "patch",
   "pause",
   "pi",
   "pin",
@@ -123,6 +129,7 @@ const LEAF_VERBS = new Set([
   "plan",
   "post",
   "promote",
+  "propose",
   "queue",
   "read",
   "reconcile",
@@ -135,6 +142,7 @@ const LEAF_VERBS = new Set([
   "rename",
   "renew",
   "reopen",
+  "restore",
   "reply",
   "request",
   "resize",
@@ -170,6 +178,7 @@ const LEAF_VERBS = new Set([
   "transition",
   "unarchive",
   "unlink",
+  "unsnooze",
   "update",
   "verify",
   "wait",
@@ -197,6 +206,7 @@ const SCOPE_FLAGS = new Set([
   "--all-nodes",
   "--connection",
   "--container",
+  "--in-project",
   "--instance",
   "--project",
   "--routine",
@@ -224,6 +234,7 @@ const LIST_FILTERS = new Set([
   "--refresh",
   "--settled",
   "--since",
+  "--snoozed",
   "--state",
   "--status",
   "--until",
@@ -665,4 +676,26 @@ void test("the grammar lint reads exactly the usages of the tree and finds none 
   const linted = runGrammarLint();
   assert.equal(linted.status, 0, linted.stderr);
   assert.equal(linted.stderr, "");
+});
+
+void test("each MCP server change goes through a preview and a confirmation, and the list reads only", () => {
+  assert.deepEqual(
+    TREE_FRAGMENTS.flatMap(({ leaves }) => leaves)
+      .filter(([usage]) => usage.startsWith("mcp server "))
+      .map(([usage, , operations]) => [
+        usage.split(" ").slice(0, 3).join(" "),
+        operations,
+      ]),
+    [
+      ["mcp server list", "mcp.servers.list"],
+      [
+        "mcp server add",
+        ["mcp.servers.change.preview", "mcp.servers.change.confirm"],
+      ],
+      [
+        "mcp server remove",
+        ["mcp.servers.change.preview", "mcp.servers.change.confirm"],
+      ],
+    ],
+  );
 });

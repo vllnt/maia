@@ -16,6 +16,7 @@ import {
   markActivationFailed,
   markActivationReady,
   markActivationRecovering,
+  markActivationRestartQueued,
   markRecoveryReason,
 } from "./activation-mutations.js";
 import {
@@ -105,6 +106,52 @@ const appendActivationEvent = (input: ActivationEvent): void => {
     recordedAt: input.recordedAt,
   });
 };
+
+const appendRestartEvent = (
+  input: Pick<
+    ActivationEvent,
+    "activation" | "database" | "recordedAt" | "session"
+  >,
+): void => {
+  const { database, recordedAt, session } = input;
+  appendActivationEvent({
+    ...input,
+    eventPayload: sessionRuntimeProfile(session),
+    eventType: "session.start.requested",
+    mutate: () => {
+      markActivationRestartQueued({
+        database,
+        recordedAt,
+        revision: advanceSignedSqliteInteger(session.revision),
+        sessionId: session.id,
+      });
+    },
+  });
+};
+
+/** The same live recovery cycle may replace a definitively unavailable resume. */
+export const queueSessionRestart = (
+  database: DatabaseSync,
+  expected: Pick<
+    SessionRuntimeActivation,
+    "sessionId" | "stopRevision" | "updatedAt"
+  >,
+  recordedAt: string,
+): boolean =>
+  inTransaction(database, () => {
+    const activation = readSessionActivation(database, expected.sessionId);
+    const session = readSession(database, expected.sessionId);
+    if (
+      activation?.status !== "recovering" ||
+      session.state !== "recovering" ||
+      activation.updatedAt !== expected.updatedAt ||
+      activation.stopRevision !== expected.stopRevision ||
+      session.archivedAt !== undefined
+    )
+      return false;
+    appendRestartEvent({ activation, database, recordedAt, session });
+    return true;
+  });
 
 const requireActiveActivation = (
   database: DatabaseSync,
@@ -245,27 +292,76 @@ const appendRecoveryEvent = (input: {
   });
 };
 
+type ToolRefresh = {
+  readonly refuseWhen?: () => boolean;
+  readonly stopRevision?: string;
+  readonly toolSelectionRevision: string;
+};
+
+/** A refresh has no work while the live turn owns its selection, or after a stop. */
+const canRefreshTools = (
+  database: DatabaseSync,
+  sessionId: string,
+  refresh: ToolRefresh,
+): boolean =>
+  database
+    .prepare(
+      `SELECT 1 FROM sessions
+    WHERE session_id = ?
+      AND tool_selection_revision <> ?
+      AND COALESCE(stop_revision, 0) = ?
+      AND NOT EXISTS (
+        SELECT 1 FROM session_turns WHERE session_id = sessions.session_id
+          AND state IN ('dispatching', 'running')
+      )`,
+    )
+    .get(
+      sessionId,
+      BigInt(refresh.toolSelectionRevision),
+      BigInt(refresh.stopRevision ?? "0"),
+    ) !== undefined;
+
 export const claimReadySessionRecovery = (
   database: DatabaseSync,
   sessionId: string,
   recordedAt: string,
-): SessionRuntimeActivation | undefined => {
-  return inTransaction(database, () => {
-    const activation = readSessionActivation(database, sessionId);
-    if (activation?.status !== "ready") return;
-    // A turn the runtime never registered would block the queue after the
-    // resume. It settles in the transaction that records the recovery.
-    failSessionInFlightTurns(database, sessionId, recordedAt);
-    const session = readSession(database, sessionId);
-    if (session.state !== "running") {
-      throw makeNodeRuntimeError(
-        "storage_corrupt",
-        "The ready runtime session state is invalid.",
-      );
-    }
-    appendRecoveryEvent({ activation, database, recordedAt, session });
-    return readSessionActivation(database, sessionId);
-  });
+): SessionRuntimeActivation | undefined =>
+  inTransaction(database, () =>
+    writeRecoveryClaim(database, sessionId, recordedAt),
+  );
+
+/** Claim the replacement when the tool set is stale and the runtime is between turns. */
+export const claimSessionToolRefresh = (
+  database: DatabaseSync,
+  sessionId: string,
+  refresh: ToolRefresh & { readonly recordedAt: string },
+): SessionRuntimeActivation | undefined =>
+  inTransaction(database, () =>
+    refresh.refuseWhen?.() !== true &&
+    canRefreshTools(database, sessionId, refresh)
+      ? writeRecoveryClaim(database, sessionId, refresh.recordedAt)
+      : undefined,
+  );
+
+const writeRecoveryClaim = (
+  database: DatabaseSync,
+  sessionId: string,
+  recordedAt: string,
+) => {
+  const activation = readSessionActivation(database, sessionId);
+  if (activation?.status !== "ready") return;
+  // A turn the runtime never registered would block the queue after the
+  // resume. It settles in the transaction that records the recovery.
+  failSessionInFlightTurns(database, sessionId, recordedAt);
+  const session = readSession(database, sessionId);
+  if (session.state !== "running") {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The ready runtime session state is invalid.",
+    );
+  }
+  appendRecoveryEvent({ activation, database, recordedAt, session });
+  return readSessionActivation(database, sessionId);
 };
 
 /**

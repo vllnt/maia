@@ -63,12 +63,19 @@ import {
   sessionWakeOnChildSettleColumnSql,
 } from "../../storage/migrations/v120-v129/index.js";
 import {
-  migrationOneHundredThirtyNineSql,
-  migrationOneHundredThirtySixSql,
-} from "../../storage/migrations/v130-v139/index.js";
-import { seedSessionTestPrimaryCheckout } from "../../testing/database.js";
+  migrationOneHundredFortyFourSql,
+  migrationOneHundredFortyNineSql,
+  migrationOneHundredFortyOneSql,
+  migrationOneHundredFortySql,
+} from "../../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyTwoSql } from "../../storage/migrations/v150-v159/index.js";
+import {
+  seedSessionTestPrimaryCheckout,
+  seedTriggersTableSql,
+} from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
+  addSessionExecutorSettingsSql,
   addSessionStatusColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
@@ -82,7 +89,9 @@ import {
   dropSessionStartDirectoryColumnSql,
   dropSessionStatusSql,
   dropSessionTitleColumnSql,
+  dropSessionUsageLimitSql,
   dropSessionWakeOptInSql,
+  dropTurnUsageRecordSql,
 } from "../../testing/legacy-session.js";
 import {
   sessionCreateRequestDigest,
@@ -539,8 +548,13 @@ describe("session activation application recovery", () => {
               migrationOneHundredOneSql +
               sessionWakeOnChildSettleColumnSql +
               migrationOneHundredTwentyEightSql +
-              migrationOneHundredThirtySixSql +
-              migrationOneHundredThirtyNineSql,
+              addSessionExecutorSettingsSql +
+              migrationOneHundredFortySql +
+              migrationOneHundredFortyOneSql +
+              migrationOneHundredFortyFourSql +
+              migrationOneHundredFortyNineSql +
+              seedTriggersTableSql +
+              migrationOneHundredFiftyTwoSql,
           );
         } finally {
           fixtureSchema.close();
@@ -575,6 +589,10 @@ describe("session activation application recovery", () => {
     await Effect.runPromise(downgradeLegacyJournal(paths.databasePath));
     const raw = new DatabaseSync(paths.databasePath);
     raw.exec(`
+      DROP TABLE session_background_marks;
+      ${dropTurnUsageRecordSql}
+      ${dropSessionUsageLimitSql}
+      DROP TABLE triggers;
       DROP TABLE session_agent_definitions;
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;
@@ -588,6 +606,9 @@ describe("session activation application recovery", () => {
       DROP TABLE session_lineage;
       DROP TABLE session_spawns;
       DROP TABLE session_credentials;
+      DROP TABLE session_tool_selections;
+      DROP TABLE mcp_server_previews;
+      DROP TABLE mcp_servers;
       ${dropRuntimeFailureColumnsSql}
       ${dropSessionTitleColumnSql}
       ${dropSessionStartDirectoryColumnSql}
@@ -1445,7 +1466,7 @@ const HANDOFF_BUDGET = "100 millis";
 
 describe("session activation turn handoff across a restart", () => {
   it(
-    "hands the resume note, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
+    "hands the cut turn, which continues as itself, then 7 queued turns, to the resumed runtime once each, in send order, with no clock wait past 100 ms",
     { timeout: HANDOFF_HANG_GUARD_MS },
     async () => {
       if (database === undefined || paths === undefined)
@@ -1542,25 +1563,15 @@ describe("session activation turn handoff across a restart", () => {
           reopened.showTurn(turnId).pipe(Effect.map(({ turn }) => turn.state)),
         ),
       );
-      // The start's resume note for the cut turn goes ahead of the queue.
-      const note = events[0]?.replace("dispatched:", "") ?? "";
-      const { turn: noteTurn } = await Effect.runPromise(
-        reopened.showTurn(note),
-      );
+      // The cut turn continues as itself, ahead of the queue.
       expect(Option.isSome(handedOff)).toBe(true);
-      expect(noteTurn.input).toMatchObject({
-        text: expect.stringMatching(/^Maia automatic resume 1 of/u),
-      });
       expect(events).toEqual(
-        [note, ...queued].flatMap((turnId) => [
+        [running, ...queued].flatMap((turnId) => [
           `dispatched:${turnId}`,
           `completed:${turnId}`,
         ]),
       );
-      expect(states).toEqual([
-        "outcome-unknown",
-        ...queued.map(() => "completed"),
-      ]);
+      expect(states).toEqual(["completed", ...queued.map(() => "completed")]);
     },
   );
 });

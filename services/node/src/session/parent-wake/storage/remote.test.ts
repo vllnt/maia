@@ -114,7 +114,7 @@ describe("wakes of children on other Nodes", () => {
     ]);
     const outcomes = database
       .prepare(
-        "SELECT wake_key AS key, outcome FROM subscription_wakes ORDER BY rowid",
+        "SELECT event_key AS key, outcome FROM trigger_fires ORDER BY rowid",
       )
       .all();
     expect(outcomes).toEqual([

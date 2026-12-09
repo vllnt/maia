@@ -10,6 +10,7 @@ import type { ShellBridge } from "../connection";
  */
 export const shellBridge: ShellBridge = {
   command: invoke,
+  localOperator: true,
   openChannel: (onEvent) => new Channel<StreamRelayEvent>(onEvent),
   request: invoke,
 };

@@ -13,9 +13,14 @@ import { commitCommand } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 import { makeSessionTestDatabase } from "../testing/database.js";
 
-import { proposeBotChange, requireDecidable } from "./confirmation.js";
+import {
+  deniedProposalDecision,
+  proposeBotChange,
+  readConfirmation,
+  requireDecidable,
+} from "./confirmation.js";
 import { makeInboxService } from "./service.js";
-import { INBOX_PERSON_PRINCIPAL } from "./store.js";
+import { INBOX_PERSON_PRINCIPAL, readInboxItem } from "./store.js";
 
 // B4: a bot's change waits for the person who added the bot. These tests run
 // the store and the inbox service over a migrated in-memory database; the
@@ -189,6 +194,15 @@ describe("bot proposals (B4)", () => {
           },
         ]);
         expect(receipts(database)).toEqual([]);
+        expect(
+          readConfirmation(database, required.confirmation.itemId, NOW),
+        ).toMatchObject({
+          principalId: bot.principalId,
+          principalName: "front-desk",
+        });
+        expect(
+          readInboxItem(database, required.confirmation.itemId, NOW),
+        ).toMatchObject({ botName: "front-desk", kind: "confirmation" });
       }),
   );
 
@@ -419,6 +433,112 @@ describe("bot proposals (B4)", () => {
           receipt: { actorId: PERSON, proposedBy: bot.principalId },
         });
         expect(denied).not.toHaveProperty("executed");
+      }),
+  );
+
+  it.effect(
+    "keeps a person's reason for a denial on the proposal and its receipt, and leads the proposal's command ID to that decision",
+    () =>
+      Effect.gen(function* () {
+        const { bot, database, inbox } = yield* setup;
+        const { confirmation, preview } = propose(database, bot);
+        const proposalCommand = String(preview.input.commandId);
+        const reason = "Not now: the docs stay.";
+        const { ran, run } = makeRun(database);
+        const denied = yield* inbox.respond(
+          PERSON,
+          {
+            commandId: "command_person_deny",
+            decision: "deny",
+            itemId: confirmation.itemId,
+            reason,
+            requestDigest: preview.requestDigest,
+          },
+          run,
+        );
+        expect(ran).toEqual([]);
+        expect(denied).toMatchObject({
+          confirmation: {
+            resolution: { actorId: PERSON, reason },
+            status: "denied",
+          },
+        });
+        expect(
+          readConfirmation(database, confirmation.itemId, NOW)?.resolution,
+        ).toMatchObject({ actorId: PERSON, reason });
+        const decision = deniedProposalDecision(database, proposalCommand);
+        expect(decision).toMatchObject({
+          commandId: "command_person_deny",
+          result: {
+            actorId: PERSON,
+            method: "inbox.respond",
+            proposedBy: bot.principalId,
+            targetId: confirmation.itemId,
+          },
+        });
+        expect(JSON.parse(decision?.result.resultJson ?? "{}")).toEqual({
+          itemId: confirmation.itemId,
+          reason,
+          status: "denied",
+        });
+        // A command ID no proposal derived, or a person's own, leads nowhere.
+        expect(deniedProposalDecision(database, "command_person_deny")).toBe(
+          undefined,
+        );
+        expect(
+          deniedProposalDecision(database, `command_${"0".repeat(32)}`),
+        ).toBe(undefined);
+      }),
+  );
+
+  it.effect(
+    "leads a confirmed proposal's command ID to no denial, and keeps no reason without one",
+    () =>
+      Effect.gen(function* () {
+        const { bot, database, inbox } = yield* setup;
+        const first = propose(database, bot);
+        const proposalCommand = String(first.preview.input.commandId);
+        // While it waits, the proposal's command ID leads nowhere: no decision exists.
+        expect(deniedProposalDecision(database, proposalCommand)).toBe(
+          undefined,
+        );
+        const { run } = makeRun(database);
+        yield* inbox.respond(
+          PERSON,
+          {
+            commandId: "command_person_approve",
+            decision: "approve",
+            itemId: first.confirmation.itemId,
+            requestDigest: first.preview.requestDigest,
+          },
+          run,
+        );
+        expect(deniedProposalDecision(database, proposalCommand)).toBe(
+          undefined,
+        );
+        const second = propose(database, bot, {
+          parameters: { ...ARCHIVE, commandId: "command_bot_archive_2" },
+        });
+        yield* inbox.respond(
+          PERSON,
+          {
+            commandId: "command_person_deny_2",
+            decision: "deny",
+            itemId: second.confirmation.itemId,
+            requestDigest: second.preview.requestDigest,
+          },
+          run,
+        );
+        expect(
+          readConfirmation(database, second.confirmation.itemId, NOW)
+            ?.resolution,
+        ).not.toHaveProperty("reason");
+        expect(
+          deniedProposalDecision(
+            database,
+            String(second.preview.input.commandId),
+          )?.commandId,
+        ).toBe("command_person_deny_2");
       }),
   );
 

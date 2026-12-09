@@ -1,10 +1,10 @@
 import { dirname, join } from "node:path";
 
 import { layer } from "@effect/vitest";
-import { Effect, Exit, FileSystem, type Layer } from "effect";
+import { ConfigProvider, Effect, Exit, FileSystem, type Layer } from "effect";
 import * as ChildProcess from "effect/process/ChildProcess";
 import type { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
-import { expect, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 
 import { type NodeCliIo, runNodeCli } from "../command-line/index.js";
 import { acquireProcessOwnedLock, ProfilePaths } from "../runtime/index.js";
@@ -14,6 +14,7 @@ import {
   futureMigration,
   leavingUntouched,
   migratedTo,
+  scopedConnection,
   writeDatabase,
 } from "../testing/database-files.js";
 import {
@@ -315,6 +316,7 @@ layer(platformLayer)("maia-node release use", (it) => {
   const readable = [
     ["absent", undefined],
     ["readable", LATEST_SCHEMA_VERSION],
+    ["migrates", LATEST_SCHEMA_VERSION - 1],
   ] as const;
   readable.forEach(([verdict, schemaVersion]) => {
     it.effect(`allows a profile that is ${verdict}`, () =>
@@ -330,12 +332,7 @@ layer(platformLayer)("maia-node release use", (it) => {
     );
   });
 
-  const refusedVerdicts = [
-    "migrates",
-    "newer",
-    "diverged",
-    "unreadable",
-  ] as const;
+  const refusedVerdicts = ["newer", "diverged", "unreadable"] as const;
   refusedVerdicts.forEach((verdict) => {
     it.effect(
       `refuses a profile that ${verdict} for the target, names the verdict and changes nothing`,
@@ -784,4 +781,180 @@ layer(platformLayer)("the state check contract", (it) => {
         }),
     );
   });
+});
+
+/** The schema version of the database at `path`, read without writing. */
+const schemaOf = (path: string) =>
+  Effect.scoped(
+    Effect.map(scopedConnection(path, { readOnly: true }), (database) =>
+      Number(database.prepare("PRAGMA user_version").get()?.user_version),
+    ),
+  );
+
+const BEFORE = LATEST_SCHEMA_VERSION - 1;
+const BACKUP = `migration-v${String(BEFORE)}-${"a".repeat(32)}.sqlite`;
+
+/**
+ * A profile at `BEFORE` that ran NIGHTLY_1 and switched to NIGHTLY_2, which
+ * migrates it: the switch takes a restore point, and NIGHTLY_2's first start
+ * backs the data up and migrates it to the latest schema, as a Node does.
+ */
+const migratedByNightly2 = (backup: boolean) =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const world = yield* seeded();
+    const database = yield* databasePathOf(world);
+    yield* fileSystem.makeDirectory(
+      join(dirname(database), "migration-backups"),
+      {
+        mode: 0o700,
+        recursive: true,
+      },
+    );
+    yield* writeDatabase(database, migratedTo(BEFORE));
+    yield* setVerdict(world, "readable", BEFORE);
+    yield* use(world, NIGHTLY_1);
+    yield* setVerdict(world, "migrates", BEFORE);
+    const forward = yield* use(world, NIGHTLY_2);
+    if (backup) {
+      yield* fileSystem.copyFile(
+        database,
+        join(dirname(database), "migration-backups", BACKUP),
+      );
+    }
+    yield* writeDatabase(database, migratedTo(LATEST_SCHEMA_VERSION));
+    yield* setVerdict(world, "newer", LATEST_SCHEMA_VERSION);
+    return { database, forward, world };
+  });
+
+layer(platformLayer)("release use across a migration", (it) => {
+  describe("a switch to a release that migrates", () => {
+    it.effect(
+      "selects it and records the restore point: the release it came from and the schema version of the data",
+      () =>
+        Effect.gen(function* () {
+          const { forward, world } = yield* migratedByNightly2(true);
+
+          expect(forward.plan.state.verdict).toBe("migrates");
+          expect((yield* selectionOf(world))?.current).toBe(NIGHTLY_2);
+          const marker = yield* FileSystem.FileSystem.use((fileSystem) =>
+            fileSystem.readFileString(join(world.home, ".restore-point")),
+          );
+          expect(marker.split("\n")).toEqual([
+            "databases=1",
+            `version=${String(BEFORE)}`,
+            `release=${NIGHTLY_1}`,
+            `to=${NIGHTLY_2}`,
+            `state=${dirname(yield* databasePathOf(world))}`,
+            "end",
+            "",
+          ]);
+        }),
+    );
+  });
+
+  describe("release use previous on data the newer build migrated", () => {
+    it.effect(
+      "plans the backup in the preview, restores it, keeps the migrated data and switches back",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const { database, world } = yield* migratedByNightly2(true);
+
+          const preview = yield* use(world, "previous", none);
+          expect(preview.plan.restore).toEqual({
+            backup: BACKUP,
+            schemaVersion: BEFORE,
+          });
+          expect(yield* schemaOf(database)).toBe(LATEST_SCHEMA_VERSION);
+
+          const back = yield* use(world, "previous");
+
+          const sidecars = (folder: string) =>
+            Effect.map(fileSystem.readDirectory(folder), (found) =>
+              found.filter((name) => /-(?:shm|wal)$/u.test(name)).sort(),
+            );
+          const backups = join(dirname(database), "migration-backups");
+          const kept = (yield* fileSystem.readDirectory(backups)).find((name) =>
+            name.startsWith("rolled-back-"),
+          );
+          const keptFolder = join(backups, kept ?? "missing");
+          const liveWal = `${database}-wal`;
+          expect(
+            (yield* fileSystem.exists(liveWal))
+              ? Number((yield* fileSystem.stat(liveWal)).size)
+              : 0,
+          ).toBe(0);
+          expect(yield* sidecars(keptFolder)).toEqual([
+            "maia.sqlite-shm",
+            "maia.sqlite-wal",
+          ]);
+          expect(back.plan.to).toBe(NIGHTLY_1);
+          expect(back.restored).toContain(`migration-backups/${BACKUP}`);
+          expect(back.restored).toContain(`migration-backups/${kept ?? ""}`);
+          expect((yield* selectionOf(world))?.current).toBe(NIGHTLY_1);
+          expect(yield* schemaOf(database)).toBe(BEFORE);
+          expect(yield* schemaOf(join(keptFolder, "maia.sqlite"))).toBe(
+            LATEST_SCHEMA_VERSION,
+          );
+        }),
+    );
+
+    it.effect("refuses without the backup, says why, and changes nothing", () =>
+      Effect.gen(function* () {
+        const { database, world } = yield* migratedByNightly2(false);
+        const pointer = yield* pointerOf(world);
+
+        const error = yield* refusalOf(use(world, "previous"));
+
+        expect(error).toMatchObject({ code: "release_refused" });
+        expect(error.message).toContain("cannot restore it");
+        expect(error.message).toContain("backup");
+        expect(error.message).toContain("Nothing was changed");
+        expect(yield* pointerOf(world)).toBe(pointer);
+        expect(yield* schemaOf(database)).toBe(LATEST_SCHEMA_VERSION);
+      }),
+    );
+  });
+
+  it.effect(
+    "gives the target's state check the state location the Node uses, XDG_STATE_HOME included",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const world = yield* seeded();
+        const stateHome = join(world.ambientHome, "xdg-state");
+        yield* fileSystem.makeDirectory(stateHome, { recursive: true });
+        yield* fileSystem.writeFileString(
+          join(stateHome, "verdict"),
+          "diverged 7\n",
+        );
+
+        const error = yield* refusalOf(
+          useRelease({
+            confirmation: yes,
+            interpreter: process.execPath,
+            layout: world.layout,
+            profile: PROFILE,
+            runtimeRootOverride: world.runtimeRoot,
+            target: NIGHTLY_1,
+          }).pipe(
+            Effect.provide(platformLayer),
+            Effect.provide(
+              ConfigProvider.layer(
+                ConfigProvider.fromEnv({
+                  env: {
+                    ["HOME"]: world.ambientHome,
+                    ["XDG_STATE_HOME"]: stateHome,
+                  },
+                }),
+              ),
+            ),
+          ),
+        );
+
+        expect(error.message).toContain("diverged");
+        expect(yield* selectionOf(world)).toBeUndefined();
+      }),
+  );
 });

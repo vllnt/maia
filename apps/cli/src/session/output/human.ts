@@ -297,6 +297,36 @@ const formatRemoteChild = ({
       : []),
   ])}\n`;
 
+/** What a Session runs on: its harness, the model and effort it names, and the tool groups and MCP servers it started with. */
+const runFields = ({
+  executor,
+  mcpServers,
+  tools,
+}: SessionShowResult["session"]): [string, string | undefined][] => [
+  ["harness", executor?.kind],
+  ["model", executor?.model],
+  ["effort", executor?.effort],
+  ["tools", tools === undefined ? undefined : tools.join(",") || "core only"],
+  [
+    "mcp",
+    mcpServers === undefined ? undefined : mcpServers.join(",") || "none",
+  ],
+];
+
+const usageLimitFields = (
+  limit: SessionShowResult["session"]["usageLimit"],
+): [string, string | undefined][] =>
+  limit === undefined
+    ? []
+    : [
+        ["usage-limit", "Usage limit reached"],
+        ["usage-limit-reset", limit.resetAt],
+        ["usage-limit-snoozed", limit.snoozed ? "yes" : undefined],
+      ];
+
+const sessionLabels = (session: SessionShowResult["session"]) =>
+  session.labels === undefined ? undefined : labelCells(session.labels);
+
 export const formatSessionShow = ({
   remoteChildren = [],
   session,
@@ -314,16 +344,16 @@ export const formatSessionShow = ({
       ? []
       : [["latest-turn", session.latestTurnState] as [string, string]]),
     ["revision", session.revision],
+    ["project", session.projectId],
     ["workspace", session.workspaceId],
+    ...runFields(session),
     ["containment", session.containment],
     ["access", accessLabel(session)],
     ["permission", session.permission],
-    [
-      "labels",
-      session.labels === undefined ? undefined : labelCells(session.labels),
-    ],
+    ["labels", sessionLabels(session)],
     ["updated", session.updatedAt],
     ["held-tasks", session.heldTaskCount?.toString()],
+    ...usageLimitFields(session.usageLimit),
   ])}${formatHeldTasks([session])}${formatPrompt(session.prompt)}${formatFailure(session.failure)}${formatFailure(session.recovery, "recovering")}${remoteChildren.map(formatRemoteChild).join("")}`;
 
 /** One child that `session stop --children` reached: its Node and state, or the reason it has not stopped. */

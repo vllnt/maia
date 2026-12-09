@@ -26,7 +26,7 @@ import { autoUpdatePass } from "./auto-update.js";
 import type { HarnessChangeServices } from "./change.js";
 import { confirmChange, previewChange } from "./change.js";
 import type { HarnessInstallerService, NpmInstall } from "./npm.js";
-import { makeChangeLock, npmEnvironment } from "./npm.js";
+import { makeChangeLock, npmEnvironment, npmInstallArguments } from "./npm.js";
 import type { ChangeKind } from "./plan.js";
 
 const CODEX: ConnectionExecutor = "codex-cli";
@@ -62,22 +62,49 @@ type Machine = {
 };
 
 const userPrefix = (fakes: VendorFakes) => join(fakes.home, ".local");
-const packageBin = (fakes: VendorFakes) =>
-  join(userPrefix(fakes), "lib", "node_modules", "@openai", "codex", "bin");
 
-/** Lays the Codex fake out as `npm install --global --prefix` does: a link in `bin` to the package. */
-const npmLayout = (fakes: VendorFakes, version: string) =>
+/** Each CLI's binary, package folder and version banner. */
+const PACKAGES = {
+  ["claude-code"]: {
+    binary: "claude",
+    folder: ["@anthropic-ai", "claude-code"],
+    version: (version: string) => `${version} (Claude Code)`,
+  },
+  ["codex-cli"]: {
+    binary: "codex",
+    folder: ["@openai", "codex"],
+    version: (version: string) => `codex-cli ${version}`,
+  },
+} as const;
+
+/** Lays a CLI's fake out as `npm install --global --prefix` does: a link in `bin` to the package. */
+const npmLayout = (
+  fakes: VendorFakes,
+  version: string,
+  executor: ConnectionExecutor = CODEX,
+) =>
   Effect.gen(function* () {
-    const target = yield* writeFake(fakes, "codex", {
-      directory: packageBin(fakes),
+    const {
+      binary,
+      folder,
+      version: banner,
+    } = PACKAGES[executor === CLAUDE ? "claude-code" : "codex-cli"];
+    const target = yield* writeFake(fakes, binary, {
+      directory: join(
+        userPrefix(fakes),
+        "lib",
+        "node_modules",
+        ...folder,
+        "bin",
+      ),
       state: "signed-in",
-      version: `codex-cli ${version}`,
+      version: banner(version),
     });
     yield* Effect.promise(async () => {
       const bin = join(userPrefix(fakes), "bin");
       await mkdir(bin, { recursive: true });
-      await rm(join(bin, "codex"), { force: true });
-      await symlink(target, join(bin, "codex"));
+      await rm(join(bin, binary), { force: true });
+      await symlink(target, join(bin, binary));
     });
   });
 
@@ -96,7 +123,11 @@ const fakeInstall =
           )
         : Effect.andThen(
             Ref.update(installs, (all) => [...all, input]),
-            npmLayout(fakes, fake.answers ?? input.version),
+            npmLayout(
+              fakes,
+              fake.answers ?? input.version,
+              input.package === "@anthropic-ai/claude-code" ? CLAUDE : CODEX,
+            ),
           ),
     );
 
@@ -404,7 +435,86 @@ describe("harness install and update", () => {
           "not-auto",
           "unchanged",
         ]);
-        expect(yield* Ref.get(target.installs)).toHaveLength(1);
+        expect(yield* Ref.get(target.installs)).toEqual([
+          {
+            ignoreScripts: true,
+            package: "@openai/codex",
+            prefix: userPrefix(target.fakes),
+            version: "0.160.0",
+          },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "runs no install script unattended: a CLI that needs one keeps its update for a person, whose install runs it",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        yield* npmLayout(target.fakes, "0.150.0", CLAUDE);
+        const services = {
+          ...target.services,
+          upkeep: {
+            state: (executor: ConnectionExecutor) =>
+              Effect.succeed(
+                executor === CLAUDE ? { policy: "auto" } : undefined,
+              ),
+          },
+        };
+        expect(yield* autoUpdatePass(services)).toEqual([
+          "notified",
+          "not-auto",
+        ]);
+        expect(yield* Ref.get(target.installs)).toEqual([]);
+        const previewed = yield* preview(target, "update", {
+          commandId: "command_person_update",
+          executor: CLAUDE,
+        });
+        if (previewed.state !== "ready")
+          return yield* Effect.die(`blocked: ${previewed.reason}`);
+        expect(previewed.plan.command).not.toContain("--ignore-scripts");
+        yield* confirmChange(target.services, ACTOR, {
+          kind: "update",
+          parameters: {
+            commandId: "command_person_update",
+            executor: CLAUDE,
+            inputDigest: previewed.inputDigest,
+            proof: previewed.proof,
+          },
+        });
+        expect(yield* Ref.get(target.installs)).toEqual([
+          {
+            package: "@anthropic-ai/claude-code",
+            prefix: userPrefix(target.fakes),
+            version: "0.160.0",
+          },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "refuses a confirmation whose mode differs from its preview's, so an unattended plan never installs with scripts",
+    () =>
+      Effect.gen(function* () {
+        const target = yield* machine();
+        yield* npmLayout(target.fakes, "0.150.0", CLAUDE);
+        const parameters = { commandId: "command_mode", executor: CLAUDE };
+        const previewed = yield* previewChange(target.services, ACTOR, {
+          kind: "update",
+          mode: "unattended",
+          parameters,
+        });
+        if (previewed.state !== "ready")
+          return yield* Effect.die(`blocked: ${previewed.reason}`);
+        const { inputDigest, proof } = previewed;
+        const code = yield* refusal(
+          confirmChange(target.services, ACTOR, {
+            kind: "update",
+            parameters: { ...parameters, inputDigest, proof },
+          }),
+        );
+        expect(code).toBe("storage_conflict");
+        expect(yield* Ref.get(target.installs)).toEqual([]);
       }).pipe(Effect.scoped),
   );
 
@@ -484,6 +594,20 @@ describe("harness install and update", () => {
       expect(yield* Ref.get(target.installs)).toHaveLength(1);
     }).pipe(Effect.scoped),
   );
+});
+
+describe("npm install arguments", () => {
+  it("adds --ignore-scripts only to an unattended install", () => {
+    const install = {
+      package: "@openai/codex",
+      prefix: "/home/user/.local",
+      version: "0.160.0",
+    };
+    expect(npmInstallArguments(install)).not.toContain("--ignore-scripts");
+    expect(
+      npmInstallArguments({ ...install, ignoreScripts: true }).slice(-2),
+    ).toEqual(["--ignore-scripts", "@openai/codex@0.160.0"]);
+  });
 });
 
 describe("npm environment", () => {

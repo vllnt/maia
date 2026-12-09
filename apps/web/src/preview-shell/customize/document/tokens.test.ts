@@ -57,7 +57,7 @@ describe("the theme's tables", () => {
         },
       }),
     ).toBe(
-      ":root:root{--shell-rail-project-h:1.75rem;--shell-rail-session-h:1.375rem;--shell-thread-row-h:2.875rem;--radius:0;--radius-control:0;--radius-surface:0;--status-ring:0.546 0.215 262.88;}" +
+      ":root:root{--shell-rail-project-h:1.75rem;--shell-rail-session-h:1.375rem;--shell-row-h:1.75rem;--shell-thread-row-h:2.875rem;--radius:0;--radius-control:0;--radius-surface:0;--status-ring:0.546 0.215 262.88;}" +
         ":root:root.dark{--status-ring:0.623 0.188 259.81;}",
     );
   });

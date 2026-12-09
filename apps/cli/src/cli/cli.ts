@@ -5,7 +5,7 @@ import * as References from "effect/References";
 import type * as Scope from "effect/Scope";
 
 import {
-  argumentsAreBounded,
+  argumentLimitBreach,
   CliArgumentError,
   type CliDependencies,
   type CliIo,
@@ -91,7 +91,11 @@ type ParsedInvocation =
 
 const invalidInvocation = (
   message: string,
-  output: { readonly io: CliIo; readonly json: boolean },
+  output: {
+    readonly hint?: string;
+    readonly io: CliIo;
+    readonly json: boolean;
+  },
 ): ParsedInvocation => ({
   exitCode: reportError(createArgumentError(message), output),
   ok: false,
@@ -99,8 +103,9 @@ const invalidInvocation = (
 
 const parseInvocation = (input: CliInvocation): ParsedInvocation => {
   const output = { io: input.io, json: input.arguments_.includes("--json") };
-  if (!argumentsAreBounded(input.arguments_))
-    return invalidInvocation("Command arguments exceed the limit.", output);
+  const breach = argumentLimitBreach(input.arguments_);
+  if (breach !== undefined)
+    return invalidInvocation(breach.message, { ...output, hint: breach.hint });
   try {
     const parsed = parseArguments(input.arguments_);
     return parsed.jsonFlagCount > 1
@@ -582,11 +587,15 @@ const loadProjectKnowledge = () => import("../project-knowledge/index.js");
 const loadProjectPage = () => import("../project-page/index.js");
 const loadAgents = () => import("../agents/index.js");
 const loadWebhooks = () => import("../webhooks/index.js");
+const loadMcpServers = () => import("../mcp-servers/index.js");
+const loadProjectLinks = () => import("../project-links/index.js");
 const loadGithub = () => import("../github/index.js");
 const loadGoal = () => import("../goal/index.js");
+const loadTrigger = () => import("../trigger/index.js");
 const loadPairing = () => import("../pairing/index.js");
 const loadPairedNode = () => import("../paired-node/index.js");
 const loadPrincipal = () => import("../principal/index.js");
+const loadNodeSnapshot = () => import("../node-snapshot/index.js");
 const loadNodeUpdate = () => import("../node-update/index.js");
 const loadSkillsSync = () => import("../skills-sync/index.js");
 const loadPanel = () => import("../panel/index.js");
@@ -721,6 +730,7 @@ const makeDefaultCliDependencies = (
         "setConnectionCapacity",
         "setConnectionState",
         "startConnectionLogin",
+        "completeConnectionLogin",
         "detectConnections",
         "previewSystemConnections",
         "confirmSystemConnections",
@@ -772,6 +782,7 @@ const makeDefaultCliDependencies = (
       names: [
         "listDiscoveredSessions",
         "readSessionHistory",
+        "searchSessionHistory",
         "previewSessionAdopt",
         "confirmSessionAdopt",
       ],
@@ -921,6 +932,7 @@ const makeDefaultCliDependencies = (
         "resumeSession",
         "runSessions",
         "sendAttachedSessionMessage",
+        "setSessionUsageLimit",
         "showExecutionRelocation",
         "showSession",
         "waitSession",
@@ -1073,7 +1085,16 @@ const makeDefaultCliDependencies = (
     (module, node) => module.makeProjectPageClient(node),
     {
       ...binding,
-      names: ["listProjectPageHistory", "listProjectPages", "showProjectPage"],
+      names: [
+        "archiveProjectPage",
+        "createProjectPage",
+        "listProjectPageHistory",
+        "listProjectPages",
+        "moveProjectPage",
+        "patchProjectPage",
+        "restoreProjectPage",
+        "showProjectPage",
+      ],
     },
   ),
   ...lazyDependencies(
@@ -1125,6 +1146,30 @@ const makeDefaultCliDependencies = (
     },
   ),
   ...lazyDependencies(
+    loadMcpServers,
+    (module, node) => module.makeMcpServersClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmMcpServerChange",
+        "listMcpServers",
+        "previewMcpServerChange",
+      ],
+    },
+  ),
+  ...lazyDependencies(
+    loadProjectLinks,
+    (module, node) => module.makeProjectLinksClient(node),
+    {
+      ...binding,
+      names: [
+        "confirmProjectLinkChange",
+        "listProjectLinks",
+        "previewProjectLinkChange",
+      ],
+    },
+  ),
+  ...lazyDependencies(
     loadGithub,
     (module, node) => module.makeGithubCliClient(node),
     {
@@ -1135,6 +1180,7 @@ const makeDefaultCliDependencies = (
         "revokeGithubConnection",
         "showGithubConnections",
         "showPullRequestStatus",
+        "showWatchedSession",
         "unlinkPullRequest",
         "watchPullRequest",
       ],
@@ -1147,12 +1193,21 @@ const makeDefaultCliDependencies = (
       ...binding,
       names: [
         "clearGoal",
+        "listGoals",
         "markGoal",
         "setGoal",
         "showGoal",
         "transitionGoal",
         "updateGoal",
       ],
+    },
+  ),
+  ...lazyDependencies(
+    loadTrigger,
+    (module, node) => module.makeTriggerCliClient(node),
+    {
+      ...binding,
+      names: ["cancelTriggers", "createTrigger", "listTriggers", "showTrigger"],
     },
   ),
   ...lazyDependencies(
@@ -1174,6 +1229,14 @@ const makeDefaultCliDependencies = (
     {
       ...binding,
       names: ["confirmPrincipal", "previewPrincipal", "showPrincipals"],
+    },
+  ),
+  ...lazyDependencies(
+    loadNodeSnapshot,
+    (module, node) => module.makeNodeSnapshotClient(node),
+    {
+      ...binding,
+      names: ["createNodeSnapshot", "previewNodeSnapshotRestore"],
     },
   ),
   ...lazyDependencies(

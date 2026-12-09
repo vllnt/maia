@@ -4,6 +4,7 @@ import {
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
   MANAGER_EXISTS_ERROR_CODE,
   PROTOCOL_INCOMPATIBLE_ERROR_CODE,
+  ROUTINE_ERROR_CODES,
   SESSION_COMMAND_REFUSED_ERROR_CODE,
   SESSION_DEFAULT_STALE_ERROR_CODE,
   SESSION_DETACHED_ERROR_CODE,
@@ -11,6 +12,7 @@ import {
   SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE,
   SESSION_PAUSED_ERROR_CODE,
   SESSION_READ_ONLY_ERROR_CODE,
+  SESSION_RESUME_REFUSED_ERROR_CODES,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_WIDER_ERROR_CODE,
@@ -21,6 +23,25 @@ import { Cause, Clock, Effect } from "effect";
 import type { NodeRuntimeError } from "../../errors/index.js";
 
 import type { ParsedRequest } from "./parse.js";
+
+/**
+ * The status of each typed refusal of a routine create, edit or run: an
+ * answer, never a server fault. A new routine code must name its status here.
+ */
+const ROUTINE_STATUS: Readonly<
+  Record<(typeof ROUTINE_ERROR_CODES)[number], number>
+> = {
+  ["agent_disabled"]: 409,
+  ["connection_disabled"]: 409,
+  ["home_session_unavailable"]: 409,
+  ["routine_busy"]: 429,
+  ["routine_event_unknown"]: 422,
+  ["routine_interval_too_short"]: 422,
+  ["routine_limit_reached"]: 429,
+  ["routine_not_active"]: 409,
+  ["routine_schedule_invalid"]: 422,
+  ["routine_trigger_limit_reached"]: 429,
+};
 
 /**
  * The HTTP status of each error an operation can answer with. A code
@@ -48,8 +69,6 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   ["frame_too_large", 413],
   ["inbox_post_limit", 429],
   ["resource_not_found", 404],
-  ["routine_busy", 429],
-  ["routine_not_active", 409],
   ["saturated", 429],
   ["secret_already_set", 409],
   ["secret_answer_refused", 422],
@@ -80,12 +99,15 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [SESSION_MESSAGE_CROSS_PROJECT_ERROR_CODE, 403],
   [SESSION_PAUSED_ERROR_CODE, 409],
   [SESSION_READ_ONLY_ERROR_CODE, 409],
+  [SESSION_RESUME_REFUSED_ERROR_CODES.archived, 409],
+  [SESSION_RESUME_REFUSED_ERROR_CODES.harness, 409],
   [SESSION_ROLE_DENIED_ERROR_CODE, 403],
   [SESSION_SPAWN_CAP_ERROR_CODES.concurrency, 429],
   [SESSION_SPAWN_CAP_ERROR_CODES.depth, 429],
   [SESSION_SPAWN_CAP_ERROR_CODES.fanOut, 429],
   [SESSION_SPAWN_WIDER_ERROR_CODE, 403],
   [TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, 403],
+  ...ROUTINE_ERROR_CODES.map((code) => [code, ROUTINE_STATUS[code]] as const),
 ]);
 
 export const statusCode = (code: NodeRuntimeError["code"]): number =>

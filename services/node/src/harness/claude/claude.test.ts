@@ -17,13 +17,15 @@ import { dirname, join } from "node:path";
 
 import type { Options, Query } from "@anthropic-ai/claude-agent-sdk";
 import type { Connection } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, FileSystem, Option } from "effect";
+import { PlatformError, SystemError } from "effect/PlatformError";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { passedVariables } from "../../testing/launcher-environment.js";
 import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
+import { treeBytes } from "../../testing/tree-bytes.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
@@ -36,11 +38,13 @@ import {
   claudeCodeRegistration,
   makeClaudeExecutorRuntime,
 } from "./executor-runtime.js";
+import { hostWithheldReason } from "./sandbox/index.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
   openClaudeConversation,
 } from "./session.js";
+import { removeTestFolder } from "./testing/session-fixture.js";
 
 const DRIVER_SOURCE = `
 import { readFileSync, statSync, writeFileSync } from "node:fs";
@@ -73,7 +77,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(directory, { force: true, recursive: true });
+  await removeTestFolder(directory);
 });
 
 /** The flags the Agent SDK writes for a host-authority Session's options. */
@@ -247,6 +251,8 @@ type HostRun = {
   readonly dependencies?: Partial<ClaudeExecutorDependencies>;
   /** The custom endpoint `maia setup` recorded from the CLI's own settings. */
   readonly endpoint?: NonNullable<Connection["endpoint"]>;
+  /** The approved binary's digest, which lets the launch read its version. */
+  readonly executableSha256?: string;
   /** What Claude answers to initialize; a Max subscription when absent. */
   readonly initialization?: () => Promise<unknown>;
   /** What the launch's preparation gave it. */
@@ -288,7 +294,13 @@ const launchHost = async (input: HostRun = {}): Promise<LaunchLog> => {
         ...(input.endpoint === undefined ? {} : { endpoint: input.endpoint }),
       }),
     recordLimit: () => Effect.void,
-    resolveExecutable: () => Effect.succeed({ executable: claude }),
+    resolveExecutable: () =>
+      Effect.succeed({
+        executable: claude,
+        ...(input.executableSha256 === undefined
+          ? {}
+          : { executableSha256: input.executableSha256 }),
+      }),
     ...input.dependencies,
   };
   return Effect.runPromise(
@@ -474,9 +486,9 @@ describe("Claude Code host-authority Session", () => {
         "--tools",
         "--allowedTools",
         "--disallowedTools",
-        "--plugin-dir-no-mcp",
       ].filter((forbidden) => argv.includes(forbidden)),
     ).toEqual([]);
+    expect(argv).toContain("--plugin-dir-no-mcp");
   });
 
   it("refuses a Maia-managed Connection: a host Session runs on the user's own Claude configuration", async () => {
@@ -733,17 +745,63 @@ describe("Claude Code synced Skills (D-234)", () => {
     );
   });
 
-  it("gives a host Session each synced Skill in Maia's plugin beside the user's own, and no worker Skill", async () => {
-    const { argv } = await launchHost({ preparation: await prepared() });
+  it("gives a host Session the worker Skill and each synced Skill in Maia's plugin beside the user's own, leaving the user's config as it was", async () => {
+    const home = await mkdtemp(join(directory, "home-"));
+    await mkdir(join(home, ".claude", "skills", "mine"), { recursive: true });
+    await writeFile(join(home, ".claude", "settings.json"), "{}\n");
+    await writeFile(
+      join(home, ".claude", "skills", "mine", "SKILL.md"),
+      "# mine\n",
+    );
+    const before = await treeBytes(home);
+    const { argv } = await launchHost({
+      dependencies: {
+        environment: Object.fromEntries([
+          ...Object.entries(nodeEnvironment),
+          ["HOME", home],
+        ]),
+      },
+      preparation: await prepared(),
+    });
     expect(argv).toContain("--setting-sources=user,project,local");
     expect(pluginOf(argv)).toMatch(OWN_PLUGIN);
     expect(await inPlugin(argv, "skills/team-notes/SKILL.md")).toBe(
       "# notes\n",
     );
-    await expect(
-      inPlugin(argv, "skills/maia-worker/SKILL.md"),
-    ).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await inPlugin(argv, "skills/maia-worker/SKILL.md")).toBe(
+      MAIA_WORKER_SKILL.markdown,
+    );
+    expect(await treeBytes(home)).toEqual(before);
   });
+
+  it("gives a host Session the worker Skill even when its preparation injected none", async () => {
+    const { argv } = await launchHost();
+    expect(await inPlugin(argv, "skills/maia-worker/SKILL.md")).toBe(
+      MAIA_WORKER_SKILL.markdown,
+    );
+  });
+});
+
+const notFound = (path: string) =>
+  new PlatformError(
+    new SystemError({
+      _tag: "NotFound",
+      method: "read",
+      module: "FileSystem",
+      pathOrDescriptor: path,
+    }),
+  );
+
+/**
+ * A Linux host with nothing that withholds the allow: a plain kernel
+ * banner, and no administrator file or drop-in folder.
+ */
+const cleanHost = FileSystem.makeNoop({
+  readDirectory: (path) => Effect.fail(notFound(path)),
+  readFileString: (path) =>
+    path.startsWith("/proc/")
+      ? Effect.succeed("Linux version 6.8.0 (builder)")
+      : Effect.fail(notFound(path)),
 });
 
 describe("Claude Code worker on an account adopted from the CLI's settings", () => {
@@ -851,6 +909,31 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       expect(await presence(dirname(file))).toBe("removed");
     },
   );
+
+  it("keeps the /proc environment files denied for a coding worker whose CLI names its own base URL, on a host that would allow them", async () => {
+    const { environment } = await cliHome();
+    const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
+    const launch = await launchHost({
+      activation: { runtimeDirectory: join(socketRoom, "r") },
+      dependencies: {
+        environment,
+        executableVersion: () => Effect.succeed(Option.some("2.1.325")),
+        hostFiles: cleanHost,
+        platform: "linux",
+        sessionCredential: launchCredential,
+        workerCli: ownWorkerCli(process.execPath),
+      },
+      endpoint: recorded,
+      executableSha256: "a".repeat(64),
+      initialization: () => Promise.resolve({ account: {} }),
+      worker: "write",
+    }).finally(() => rm(socketRoom, { force: true, recursive: true }));
+    expect(launch.flagSettings).toHaveProperty("sandbox");
+    expect(JSON.stringify(launch.flagSettings)).not.toContain("/environ");
+    expect(
+      await Effect.runPromise(hostWithheldReason(cleanHost)),
+    ).toStrictEqual(Option.none());
+  });
 
   /**
    * The refusal of a coding worker whose launch must fail before Maia

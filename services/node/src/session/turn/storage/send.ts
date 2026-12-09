@@ -41,6 +41,10 @@ import {
   SESSION_AGGREGATE_TYPE,
   sessionRuntimeProfile,
 } from "../../storage/record/index.js";
+import {
+  consumeUsageLimit,
+  dueUsageLimitReset,
+} from "../../usage-limit/index.js";
 
 import {
   insertTurnAttachments,
@@ -60,8 +64,16 @@ type SendTurnInput = {
   readonly interruptRunning?: boolean;
   readonly parameters: TurnSendParameters;
   readonly requestDigest: string;
+  /**
+   * This send resumed or started the Session itself (`session.resume` or
+   * `session.start` under its derived command ID): it holds at the revision
+   * the Session reached since, within this stop generation.
+   */
+  readonly resumeStopRevision?: string;
   /** A declared command line, which runs alone: a Session that holds its source's turns keeps them for the next message. */
   readonly runsCommand?: boolean;
+  /** The recovery worker sets this to the turn that hit the limit. */
+  readonly usageLimitTurnId?: string;
 };
 
 /** How a stored send reads back: the bare turn, or the turn beside the path it took. */
@@ -79,27 +91,61 @@ const decodeCountRow = Schema.decodeUnknownSync(countRowSchema);
 
 const newTurnId = (): string => `turn_${randomUUID().replaceAll("-", "")}`;
 
-/** What makes a Session that is not running take a turn. */
+/**
+ * A Session takes a turn while it runs, and while it starts or recovers: the
+ * turn waits in its queue until it runs. A send through a client resumes or
+ * starts any other Session first (`resumeForSend`); this refuses the rest.
+ */
+const SENDABLE_STATES: ReadonlySet<StoredSession["state"]> = new Set([
+  "recovering",
+  "running",
+  "starting",
+]);
+
+/** What makes a Session that takes no turn take one, where no send resumed it. */
 const notRunningStep = (state: StoredSession["state"]): string => {
   if (state === "idle") return "start it, then send the turn";
-  return state === "failed" || state === "stopped"
-    ? "resume it, then send the turn"
-    : "send the turn once it runs";
+  return state === "stopping"
+    ? "send the turn again once it stopped"
+    : "resume it, then send the turn";
 };
 
-const requireRunningSession = (
+/** What a send's checks read: its parameters, and whether the send resumed the Session. */
+type SendCheck = Pick<
+  SendTurnInput,
+  "parameters" | "resumeStopRevision" | "usageLimitTurnId"
+>;
+
+const sameStopRevision = (
   database: DatabaseSync,
-  parameters: TurnSendParameters,
+  sessionId: string,
+  stopRevision: string | undefined,
+): boolean =>
+  stopRevision !== undefined &&
+  database
+    .prepare(
+      `SELECT 1 FROM sessions WHERE session_id = ?
+   AND CAST(COALESCE(stop_revision, 0) AS TEXT) = ?`,
+    )
+    .get(sessionId, stopRevision) !== undefined;
+
+const requireSendableSession = (
+  database: DatabaseSync,
+  { parameters, resumeStopRevision }: SendCheck,
 ): StoredSession => {
   const session = readSession(database, parameters.sessionId);
-  if (session.state !== "running") {
+  if (!SENDABLE_STATES.has(session.state)) {
     throw makeNodeRuntimeError(
       "storage_conflict",
       `The session is ${session.state}, not running: ${notRunningStep(session.state)}.`,
       true,
     );
   }
-  if (session.revision !== parameters.expectedRevision) {
+  const resumed = sameStopRevision(database, session.id, resumeStopRevision);
+  if (
+    (resumeStopRevision !== undefined && !resumed) ||
+    (!resumed && session.revision !== parameters.expectedRevision)
+  ) {
     throw makeNodeRuntimeError(
       "storage_conflict",
       `The session revision changed before the turn was accepted: it is now ${session.revision}; retry at that revision with the same command id.`,
@@ -134,14 +180,24 @@ const requireReadyActivation = (
 const requireAvailableAccount = (
   database: DatabaseSync,
   session: StoredSession,
-  recordedAt: string,
+  {
+    earlyProbeReset,
+    recordedAt,
+  }: {
+    readonly earlyProbeReset?: string;
+    readonly recordedAt: string;
+  },
 ): void => {
   if (session.executor === undefined) return;
   const { limitedUntil } = readStoredConnection(
     database,
     session.executor.connectionId,
   );
-  if (limitedUntil !== null && limitedUntil > recordedAt)
+  if (
+    limitedUntil !== null &&
+    limitedUntil > recordedAt &&
+    limitedUntil !== earlyProbeReset
+  )
     throw makeSaturatedError(
       "account",
       `The Session's account is limited until ${limitedUntil}.`,
@@ -150,19 +206,62 @@ const requireAvailableAccount = (
 
 const requireReadySession = (
   database: DatabaseSync,
-  parameters: TurnSendParameters,
+  check: SendCheck,
   recordedAt: string,
 ): StoredSession => {
-  const session = requireRunningSession(database, parameters);
+  const session = requireSendableSession(database, check);
+  const earlyProbeReset =
+    check.usageLimitTurnId === undefined
+      ? undefined
+      : dueUsageLimitReset(
+          database,
+          { sessionId: session.id, turnId: check.usageLimitTurnId },
+          recordedAt,
+        );
   requireSessionAdmission(database, session);
-  requireReadyActivation(database, session.id);
-  requireAvailableAccount(database, session, recordedAt);
+  if (session.state === "running") requireReadyActivation(database, session.id);
+  requireAvailableAccount(database, session, {
+    ...(earlyProbeReset === undefined ? {} : { earlyProbeReset }),
+    recordedAt,
+  });
   return session;
+};
+
+/**
+ * The checks a send makes of its Session, for a turn a Node stop cut that
+ * continues as `actorId`'s own: the Session can take a turn, its runtime is
+ * ready, its account is not limited, and a pause a person confirmed admits
+ * that person alone. A refusal throws the Node's error, as a send's does.
+ */
+export const requireContinuableSession = (
+  database: DatabaseSync,
+  input: {
+    readonly actorId: string;
+    readonly recordedAt: string;
+    readonly sessionId: string;
+  },
+): void => {
+  const session = readSession(database, input.sessionId);
+  if (!SENDABLE_STATES.has(session.state)) {
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      `The session is ${session.state}, not running: ${notRunningStep(session.state)}.`,
+      true,
+    );
+  }
+  requireSessionAdmission(database, session);
+  if (session.state === "running") requireReadyActivation(database, session.id);
+  requireAvailableAccount(database, session, { recordedAt: input.recordedAt });
+  requirePersonWhilePaused(database, {
+    actorId: input.actorId,
+    sessionId: session.id,
+  });
 };
 
 const requirePendingCapacity = (
   database: DatabaseSync,
   sessionId: string,
+  usageLimitTurnId?: string,
 ): void => {
   const count = decodeCountRow(
     database
@@ -172,10 +271,20 @@ const requirePendingCapacity = (
       )
       .get(sessionId),
   ).value;
-  if (count >= sessionRuntimePolicy.maximumPendingTurnsPerSession) {
+  const reserve =
+    usageLimitTurnId === undefined &&
+    database
+      .prepare(
+        "SELECT 1 FROM session_usage_limits WHERE session_id = ? AND retry_at IS NOT NULL",
+      )
+      .get(sessionId) !== undefined
+      ? 1
+      : 0;
+  const maximum = sessionRuntimePolicy.maximumPendingTurnsPerSession - reserve;
+  if (count >= maximum) {
     throw makeNodeRuntimeError(
       "turn_queue_full",
-      `The Session already holds ${String(sessionRuntimePolicy.maximumPendingTurnsPerSession)} pending turns (running plus queued): wait for one to finish, or cancel a queued turn.`,
+      `The Session already holds ${String(maximum)} pending turns (running plus queued): wait for one to finish, or cancel a queued turn.`,
     );
   }
 };
@@ -356,7 +465,8 @@ const advanceSessionRevision = (
   const result = database
     .prepare(
       `UPDATE sessions SET revision = ?, updated_at = ?
-       WHERE session_id = ? AND state = 'running' AND revision = ?`,
+       WHERE session_id = ? AND state IN ('recovering', 'running', 'starting')
+         AND revision = ?`,
     )
     .run(
       BigInt(turn.sessionRevision),
@@ -427,19 +537,30 @@ type CommitTurnSendContext = {
  * A turn sent with `delivery: "now"` then goes first in the queue.
  */
 const insertQueuedTurn = (context: CommitTurnSendContext): void => {
-  requireReadySession(
-    context.database,
-    context.input.parameters,
-    context.recordedAt,
-  );
-  requirePendingCapacity(context.database, context.session.id);
+  const sourceTurnId = context.input.usageLimitTurnId;
+  requireReadySession(context.database, context.input, context.recordedAt);
+  requirePendingCapacity(context.database, context.session.id, sourceTurnId);
   insertTurn(context.database, context.turn, {
     actorId: context.input.actorId,
     commandId: context.input.parameters.commandId,
   });
   insertTurnAttachments(context.database, context.turn, context.files);
+  if (sourceTurnId === undefined) {
+    context.database
+      .prepare(
+        "DELETE FROM session_usage_limits WHERE session_id = ? AND retry_at IS NULL",
+      )
+      .run(context.session.id);
+  } else {
+    consumeUsageLimit(context.database, {
+      now: context.recordedAt,
+      sessionId: context.session.id,
+      sourceTurnId,
+      turnId: context.turn.id,
+    });
+  }
   advanceSessionRevision(context.database, context.session, context.turn);
-  if (context.input.parameters.delivery === "now")
+  if (context.input.parameters.delivery === "now" || sourceTurnId !== undefined)
     moveTurnToQueueFront(context.database, context.turn.id);
 };
 
@@ -502,6 +623,18 @@ const prepareSentFiles = (input: SendTurnInput) =>
     input.parameters.attachments,
   );
 
+/** A send that resumed its Session commits at the revision it reads now; its digest still binds the revision the client sent. */
+const atSessionRevision = (
+  input: SendTurnInput,
+  session: StoredSession,
+): SendTurnInput =>
+  input.resumeStopRevision === undefined
+    ? input
+    : {
+        ...input,
+        parameters: { ...input.parameters, expectedRevision: session.revision },
+      };
+
 const sendTurnStored = (
   database: DatabaseSync,
   rawInput: SendTurnInput,
@@ -516,14 +649,14 @@ const sendTurnStored = (
     return existing;
   }
   const files = prepareSentFiles(input);
-  const session = requireReadySession(database, parameters, recordedAt);
-  requirePendingCapacity(database, session.id);
+  const session = requireReadySession(database, input, recordedAt);
+  requirePendingCapacity(database, session.id, input.usageLimitTurnId);
   const turn = queuedTurn(database, input, { files, recordedAt, session });
   const result = commitTurnSend({
     authorize: consume,
     database,
     files,
-    input,
+    input: atSessionRevision(input, session),
     recordedAt,
     session,
     turn,
@@ -533,18 +666,18 @@ const sendTurnStored = (
 };
 
 /**
- * Raises the refusal `sendTurn` would give before it writes (not running,
+ * Raises the refusal `sendTurn` would give before it writes (not sendable,
  * stale revision, hold, runtime not ready, limited account, full queue),
  * and writes nothing. A turn checked here first spends no goal budget when
  * the queue would refuse it.
  */
 export const checkTurnSend = (
   database: DatabaseSync,
-  parameters: TurnSendParameters,
+  check: SendCheck,
   recordedAt: string,
 ): void => {
-  const session = requireReadySession(database, parameters, recordedAt);
-  requirePendingCapacity(database, session.id);
+  const session = requireReadySession(database, check, recordedAt);
+  requirePendingCapacity(database, session.id, check.usageLimitTurnId);
 };
 
 export const sendTurn = (
@@ -568,7 +701,7 @@ export const queueTurnInCurrentTransaction = (
 ): Turn => {
   const parameters = turnSendParametersSchema.parse(rawInput.parameters);
   const input = { ...rawInput, parameters };
-  const session = requireReadySession(database, parameters, recordedAt);
+  const session = requireReadySession(database, input, recordedAt);
   requirePendingCapacity(database, session.id);
   const turn = queuedTurn(database, input, { recordedAt, session });
   const result = commitCommandInCurrentTransaction(

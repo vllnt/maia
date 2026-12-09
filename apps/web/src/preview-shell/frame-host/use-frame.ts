@@ -8,7 +8,12 @@ import {
 } from "react";
 
 import type { SendOptions } from "../conversation";
-import type { DockApi } from "../dock";
+import {
+  type DockApi,
+  type DockLayout,
+  HOME_DOCK,
+  type PaneKind,
+} from "../dock";
 import {
   type FrameMode,
   frameModeOf,
@@ -102,7 +107,8 @@ export const useLocalData = (route: Route | undefined) => {
   };
 };
 
-export type Overlay = "panel-drawer" | "rail-drawer" | "shortcuts" | undefined;
+export type Overlay =
+  "about" | "panel-drawer" | "rail-drawer" | "shortcuts" | undefined;
 
 /** Which drawer or sheet is open; a navigation closes the drawers. */
 export const useOverlay = () => {
@@ -145,7 +151,16 @@ export const useFrontSheet = (now: SheetsOpen) => {
 type ToggleParts = {
   /** The page has the right panel (`hasProjectPanel`); without it the panel stays shut. */
   readonly allowPanel: boolean;
-  readonly dock: Pick<DockApi, "isOpen" | "setCollapsed" | "toggle">;
+  readonly dock: Pick<
+    DockApi,
+    | "close"
+    | "isOpen"
+    | "layout"
+    | "open"
+    | "setCollapsed"
+    | "toggle"
+    | "toggleMaximized"
+  >;
   readonly mode: FrameMode;
   readonly overlay: ReturnType<typeof useOverlay>;
   readonly row: Pick<PaneGroup, "collapsed" | "toggle">;
@@ -169,6 +184,45 @@ const flipPanel = ({
   }
 };
 
+/** Closes the Session tab while it shows, else opens it in its dock: the right one (the drawer below desktop width) on a page that has it. */
+const sessionToggleOf =
+  ({ allowPanel, dock, mode, overlay }: ToggleParts, panelOpen: boolean) =>
+  () => {
+    const right = !dock.layout.bottom.panes.includes("session");
+    const shown = right ? panelOpen : dock.isOpen("bottom");
+    const active = dock.layout[right ? "right" : "bottom"].active;
+    if (shown && active === "session") dock.close("session");
+    else if (!right || allowPanel) {
+      dock.open("session");
+      if (right && mode !== "desktop") overlay.setOverlay("panel-drawer");
+    }
+  };
+
+/** The dock a pane sits in, else the one it opens in. */
+const dockOfPane = (layout: DockLayout, pane: PaneKind) => {
+  if (layout.right.panes.includes(pane)) return "right";
+  if (layout.bottom.panes.includes(pane)) return "bottom";
+  return HOME_DOCK[pane];
+};
+
+/**
+ * Opens or focuses a tool's pane where it sits (the Tools menu and its
+ * keys). Below desktop width a right pane shows in the drawer, and a bottom
+ * pane shuts the drawer that would cover it; a maximized right dock already
+ * fills the centre, so it needs no drawer. A page without the right panel
+ * opens no right pane.
+ */
+const toolOpenerOf =
+  ({ allowPanel, dock, mode, overlay }: ToggleParts) =>
+  (pane: PaneKind) => {
+    const right = dockOfPane(dock.layout, pane) === "right";
+    if (right && !allowPanel) return;
+    dock.open(pane);
+    if (mode === "desktop") return;
+    const maximized = right && dock.layout.maximized === "right";
+    if (!maximized) overlay.setOverlay(right ? "panel-drawer" : undefined);
+  };
+
 /** The right panel shows when the page has one and its dock (a drawer below desktop width) is open. */
 const panelOpenOf = ({
   allowPanel,
@@ -181,17 +235,14 @@ const panelOpenOf = ({
   (mode === "desktop" || overlay.overlay === "panel-drawer");
 
 /**
- * The frame's three toggles. The rail is a pane (a drawer on phones); the
- * docks keep their own open state, and below desktop width the right dock
- * shows in a drawer, open while both the drawer and the dock are open.
+ * The frame's toggles: the rail, both docks, maximizing the right one, the
+ * Session tab and the tools' panes. The rail
+ * is a pane (a drawer on phones); the docks keep their own open state, and
+ * below desktop width the right dock shows in a drawer, open while both the
+ * drawer and the dock are open.
  */
-export const togglesOf = ({
-  allowPanel,
-  dock,
-  mode,
-  overlay,
-  row,
-}: ToggleParts) => {
+export const togglesOf = (parts: ToggleParts) => {
+  const { allowPanel, dock, mode, overlay, row } = parts;
   const { setOverlay } = overlay;
   const panelOpen = panelOpenOf({ allowPanel, dock, mode, overlay });
   const railOpen =
@@ -200,10 +251,15 @@ export const togglesOf = ({
       : !row.collapsed("rail");
   return {
     bottomOpen: dock.isOpen("bottom"),
+    openTool: toolOpenerOf(parts),
     panelOpen,
     railOpen,
     toggleBottom: () => {
       dock.toggle("bottom");
+    },
+    // The right dock fills the centre; a phone has no room beside it to give back.
+    toggleMaximize: () => {
+      if (allowPanel && mode !== "mobile") dock.toggleMaximized("right");
     },
     togglePanel: () => {
       if (allowPanel) flipPanel({ dock, mode, panelOpen, setOverlay });
@@ -212,6 +268,7 @@ export const togglesOf = ({
       if (mode === "mobile") setOverlay(railOpen ? undefined : "rail-drawer");
       else row.toggle("rail");
     },
+    toggleSession: sessionToggleOf(parts, panelOpen),
   };
 };
 

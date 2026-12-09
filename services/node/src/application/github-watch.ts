@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import { Effect } from "effect";
 
 import { gatewayHttpClientLayer } from "../connection/index.js";
@@ -15,57 +13,94 @@ import {
   sendTurnRequest,
   type TurnRequestServices,
 } from "../session/turn/application/index.js";
+import {
+  startTriggerClock,
+  startTriggerWakes,
+  type TriggerWakeSend,
+} from "../trigger/index.js";
 
 import type { ControlServices } from "./control-services.js";
 import {
+  sendingTurnServices,
   startConnectionUpkeep,
   startKeptAnswerDelivery,
   startParentWake,
-  turnRequestServices,
 } from "./feature-handlers.js";
 import { controlServices, type NodeApiResources } from "./node-api.js";
 import { executeRoutinePrincipalRequest } from "./routine-request.js";
-
-/** One command per Session state and event set, so a retried wake never sends the same request twice. */
-const wakeCommandId = (
-  linkId: string,
-  eventKeys: readonly string[],
-  sessionRevision: string,
-): string =>
-  `prwake_${createHash("sha256")
-    .update(JSON.stringify([linkId, eventKeys, sessionRevision]))
-    .digest("hex")
-    .slice(0, 48)}`;
+import { startUsageLimitRecovery } from "./usage-limit/index.js";
 
 /**
  * Sends the wake as a turn on the linked Session, as the watcher and not the
  * operator: holds, guards, the queue bound and the Session's revision apply
- * as for any client, and the receipt names the watcher. A Session that is not
- * running hears nothing now; the event stays unmarked for a later poll.
+ * as for any client. With a person's send services, the send resumes or
+ * starts a Session that does not run first, so an idle Session hears the
+ * event too.
+ * The batch and the Session's revision name the command, so a retry at the
+ * same revision replays, and one after a stop runs its own resume.
  */
 export const makePrWake =
   (services: TurnRequestServices): PrWake =>
-  (input) =>
+  ({ commandIdAt, linkId, sessionId, text }) =>
     Effect.gen(function* () {
-      const { eventKeys, linkId, sessionId, text } = input;
       const { session } = yield* services.database.showSession(sessionId);
-      if (session.state !== "running") return "not_running" as const;
-      const { revision } = session;
-      yield* sendTurnRequest(
+      const commandId = commandIdAt(session.revision);
+      const sent = yield* sendTurnRequest(
         services,
         {
           method: "turn.send",
           parameters: {
-            commandId: wakeCommandId(linkId, eventKeys, revision),
-            expectedRevision: revision,
+            commandId,
+            expectedRevision: session.revision,
             input: { text, type: "text" },
             sessionId,
           },
         },
         nodeAutomationActorId("pr-watcher", linkId),
       );
-      return "delivered" as const;
+      return sent.turn.id;
     });
+
+/**
+ * Sends a fired trigger's wake as a turn on its Session, as the Node for
+ * that trigger, under the command and Session revision the batch's claim
+ * named: holds, guards, the queue bound and the revision apply as for any
+ * client, and a retry replays. A trigger that asks to steer goes into the
+ * running turn; any other waits in the queue. With a person's send
+ * services, a batch with a person's trigger resumes a stopped Session; a
+ * batch of the Session's own triggers never does, so a person's stop wins.
+ */
+export const makeTriggerWake =
+  ({ resumeForSend, ...held }: TurnRequestServices): TriggerWakeSend =>
+  (wake) =>
+    sendTurnRequest(
+      wake.resume && resumeForSend !== undefined
+        ? { ...held, resumeForSend }
+        : held,
+      {
+        method: "turn.send",
+        parameters: {
+          commandId: wake.commandId,
+          ...(wake.delivery === "now" ? { delivery: wake.delivery } : {}),
+          expectedRevision: wake.expectedRevision,
+          input: { text: wake.text, type: "text" },
+          sessionId: wake.sessionId,
+        },
+      },
+      nodeAutomationActorId("trigger", wake.triggerId),
+    ).pipe(Effect.map((sent) => sent.turn.id));
+
+/** Delivers fired triggers' wakes, which resume a stopped Session as a person's send does. */
+const startNodeTriggerWakes = (resources: NodeApiResources) =>
+  sendingTurnServices(controlServices(resources)).pipe(
+    Effect.provideService(RepositoryInspector, resources.inspector),
+    Effect.flatMap((turns) =>
+      startTriggerWakes({
+        send: makeTriggerWake(turns),
+        store: resources.database,
+      }),
+    ),
+  );
 
 /**
  * Polls watched pull requests for the life of the caller's scope: a link
@@ -78,6 +113,7 @@ export const startGithubWatcher = (services: ControlServices) => {
   const { database, githubHost, secrets } = services;
   if (githubHost === undefined && secrets === undefined) return Effect.void;
   return Effect.gen(function* () {
+    const turns = yield* sendingTurnServices(services);
     const app =
       secrets === undefined
         ? undefined
@@ -91,12 +127,18 @@ export const startGithubWatcher = (services: ControlServices) => {
       ...(app === undefined ? {} : { app }),
       ...(githubHost === undefined ? {} : { host: githubHost }),
       store: database,
-      wake: makePrWake(turnRequestServices(services)),
+      wake: makePrWake(turns),
     });
   });
 };
 
-/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent, kept answers arrive. */
+/** The Node's watcher, whose wakes resume or start a Session as a person's send does. */
+const startNodeGithubWatcher = (resources: NodeApiResources) =>
+  startGithubWatcher(controlServices(resources)).pipe(
+    Effect.provideService(RepositoryInspector, resources.inspector),
+  );
+
+/** Sessions wake without a person once the Node accepts requests: Routines fire, watched PRs send events, child turns wake a parent, triggers fire, kept answers arrive. */
 export const startSessionWakes = (resources: NodeApiResources) =>
   startRoutineScheduler({
     attachSession: resources.database.attachRoutineFireSession,
@@ -112,8 +154,18 @@ export const startSessionWakes = (resources: NodeApiResources) =>
       : { precheck: resources.routinePrecheck.run }),
     store: resources.database,
   }).pipe(
-    Effect.andThen(startGithubWatcher(controlServices(resources))),
+    Effect.andThen(startNodeGithubWatcher(resources)),
     Effect.andThen(startParentWake(controlServices(resources))),
+    Effect.andThen(startTriggerClock(resources.database)),
+    Effect.andThen(startNodeTriggerWakes(resources)),
     Effect.andThen(startKeptAnswerDelivery(controlServices(resources))),
     Effect.andThen(startConnectionUpkeep(controlServices(resources))),
+    Effect.andThen(
+      sendingTurnServices(controlServices(resources)).pipe(
+        Effect.provideService(RepositoryInspector, resources.inspector),
+        Effect.flatMap((turns) =>
+          startUsageLimitRecovery(resources.database, turns),
+        ),
+      ),
+    ),
   );

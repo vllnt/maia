@@ -37,7 +37,7 @@ const REMOTE_LEAVES = treeNodes().filter(
 );
 /** Leaves whose generated example stops at input or confirmation before the Node: stdin, a person, a file to read, or a cross-field rule. */
 const GATED_LEAVES = {
-  confirmation: 21,
+  confirmation: 24,
   file: 2,
   input: 17,
   person: 6,
@@ -101,6 +101,7 @@ const EXAMPLES = new Map<string, string>([
     "run inbox check --run run_1 --owner run --owner-id run_1 --coordinator-epoch 1",
   ],
   ["session history read", "session history read claude:native-1"],
+  ["session history search", "session history search session_1 build failed"],
 ]);
 
 const exampleArguments = (leaf: TreeNode): readonly string[] =>
@@ -555,6 +556,7 @@ const SUCCEEDING_LEAVES = [
   "inbox list",
   "session approval list",
   "routine list",
+  "trigger list",
   "project list",
   "container list",
   "container index list",
@@ -565,6 +567,7 @@ const SUCCEEDING_LEAVES = [
   "node status",
   "hold list",
   "receipt list",
+  "mcp server list",
 ];
 
 /** One `ok:true` JSON line on stdout and nothing on stderr. */

@@ -1,6 +1,8 @@
 import {
   type GoalClearParameters,
   goalClearParametersSchema,
+  type GoalListParameters,
+  goalListParametersSchema,
   type GoalMarkParameters,
   goalMarkParametersSchema,
   type GoalSetParameters,
@@ -18,6 +20,11 @@ import type { CliNodeOperations } from "../local-node/index.js";
 /** A move as the person typed it; the SDK schema checks the state before the request leaves. */
 type GoalTransitionInput = Omit<GoalTransitionParameters, "state"> & {
   readonly state: string;
+};
+
+/** A list as the person typed it; the SDK schema checks the state before the request leaves. */
+type GoalListInput = Omit<GoalListParameters, "state"> & {
+  readonly state?: string;
 };
 
 /**
@@ -43,8 +50,25 @@ const makeGoalProgressClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** The reads: one Session's goal, or the goals of a Project the caller may read. */
+const makeGoalReadClient = (node: CliNodeOperations) => ({
+  listGoals: (input: GoalListInput) =>
+    node.runValidatedNodeOperation(
+      input,
+      goalListParametersSchema,
+      (client, parameters, options) => client.listGoals(parameters, options),
+    ),
+  showGoal: (input: GoalShowParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      goalShowParametersSchema,
+      (client, parameters, options) => client.showGoal(parameters, options),
+    ),
+});
+
 export const makeGoalCliClient = (node: CliNodeOperations) => ({
   ...makeGoalProgressClient(node),
+  ...makeGoalReadClient(node),
   clearGoal: (input: GoalClearParameters) =>
     node.runValidatedNodeOperation(
       input,
@@ -58,12 +82,6 @@ export const makeGoalCliClient = (node: CliNodeOperations) => ({
       goalSetParametersSchema,
       (client, parameters, options) => client.setGoal(parameters, options),
       { commandId: input.commandId },
-    ),
-  showGoal: (input: GoalShowParameters) =>
-    node.runValidatedNodeOperation(
-      input,
-      goalShowParametersSchema,
-      (client, parameters, options) => client.showGoal(parameters, options),
     ),
   updateGoal: (input: GoalUpdateParameters) =>
     node.runValidatedNodeOperation(

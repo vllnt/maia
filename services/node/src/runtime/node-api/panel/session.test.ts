@@ -98,7 +98,10 @@ describe("panel session end", () => {
           resolve: () =>
             Effect.flatMap(Ref.get(live), (isLive) =>
               isLive
-                ? Effect.succeed({ expiresAt: "1970-01-02T00:00:00.000Z" })
+                ? Effect.succeed({
+                    expiresAt: "1970-01-02T00:00:00.000Z",
+                    role: "operator" as const,
+                  })
                 : Effect.fail(
                     makeNodeRuntimeError("authentication_failed", "revoked"),
                   ),
@@ -125,7 +128,10 @@ describe("panel session end", () => {
             resolve: () =>
               Effect.flatMap(Clock.currentTimeMillis, (now) =>
                 now < 60_000
-                  ? Effect.succeed({ expiresAt: "1970-01-01T00:01:00.000Z" })
+                  ? Effect.succeed({
+                      expiresAt: "1970-01-01T00:01:00.000Z",
+                      role: "operator" as const,
+                    })
                   : Effect.fail(
                       makeNodeRuntimeError("authentication_failed", "expired"),
                     ),

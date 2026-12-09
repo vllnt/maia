@@ -702,12 +702,14 @@ const proposal = {
   itemId: proposalItemId,
   operation: "session.archive",
   principalId: botId,
+  principalName: "front-desk",
   requestDigest: proposalDigest,
   revision: "3",
   status: "pending",
   targets: [{ id: `session_${"f".repeat(32)}`, type: "session" }],
 } as const;
 const proposalItem = {
+  botName: "front-desk",
   createdAt: at,
   itemId: proposalItemId,
   kind: "confirmation",
@@ -733,7 +735,11 @@ const proposalNode = () => {
             commandId: input.commandId,
             confirmation: {
               ...proposal,
-              resolution: { actorId: principalId, resolvedAt: later },
+              resolution: {
+                actorId: principalId,
+                ...(input.reason === undefined ? {} : { reason: input.reason }),
+                resolvedAt: later,
+              },
               status,
             },
             delivery: "new",
@@ -788,7 +794,7 @@ void test("inbox approve on a bot's proposal shows it, asks the person, and conf
   ]);
   assert.match(
     output.stderr,
-    /session\.archive\tpending\tproposed by principal_front_desk/u,
+    /session\.archive\tpending\tproposed by front-desk \(principal_front_desk\)/u,
   );
   assert.match(output.stderr, /done\\u202E\\u009B/u);
   assert.doesNotMatch(output.stderr, /[\u202E\u009B]/u);
@@ -841,4 +847,37 @@ void test("inbox deny on a bot's proposal refuses it without a prompt", async ()
       requestDigest: proposalDigest,
     },
   ]);
+});
+
+void test("inbox deny on a bot's proposal sends the person's reason and prints it with the decision", async () => {
+  const { answers, resolver } = proposalNode();
+  const reason = "Not now: the docs stay.";
+  const output = await invoke(
+    resolver,
+    [
+      "inbox",
+      "deny",
+      proposalItemId,
+      "--reason",
+      reason,
+      "--command-id",
+      "command_no",
+    ],
+    "n",
+  );
+  assert.equal(output.code, 0, output.stderr);
+  assert.deepEqual(answers, [
+    {
+      commandId: "command_no",
+      decision: "deny",
+      itemId: proposalItemId,
+      reason,
+      requestDigest: proposalDigest,
+    },
+  ]);
+  assert.match(
+    output.stdout,
+    /session\.archive\tdenied\tproposed by front-desk/u,
+  );
+  assert.match(output.stdout, /\n {2}reason: Not now: the docs stay\.\n/u);
 });

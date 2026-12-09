@@ -55,7 +55,7 @@ describe("the Node's Inbox", () => {
 const row = (
   id: string,
   status: "done" | "failed" | "needs-you" | "running",
-  marks: { readonly archived?: true } = {},
+  marks: { readonly archived?: true; readonly snoozedUntil?: string } = {},
 ) => ({
   age: "1h",
   executor: "beta" as const,
@@ -136,6 +136,17 @@ describe("the Node's own Inbox items", () => {
     expect(inboxBadgeOf(items)).toBe(4);
   });
 
+  it("names the bot behind a proposal when the Node knows its name", () => {
+    const named = {
+      ...data,
+      inbox: [{ ...entry("inbox_c", "confirmation"), botName: "release-bot" }],
+    };
+    expect(inboxItemsOf(named, "node").map(({ actorId }) => actorId)).toEqual([
+      "Title s1",
+      "release-bot",
+    ]);
+  });
+
   it("counts the same items on the rail's Inbox badge", () => {
     expect(withWaitingCounts({ ...data, inboxUnread: 0 }).inboxUnread).toBe(4);
   });
@@ -207,6 +218,25 @@ describe("the Inbox's Working section", () => {
     ]);
     expect(inboxItemsOf(running, "node")).toEqual(inboxItemsOf(data, "node"));
     expect(runningOf(data)).toEqual([]);
+  });
+});
+
+describe("a snoozed Session", () => {
+  it("waits on no one and runs out of sight until it wakes", () => {
+    const snoozedUntil = "2026-12-09T09:00:00.000Z";
+    const snoozed = {
+      ...data,
+      projects: data.projects.map((project) => ({
+        ...project,
+        sessions: [
+          ...project.sessions,
+          row("s7", "needs-you", { snoozedUntil }),
+          row("s8", "running", { snoozedUntil }),
+        ],
+      })),
+    };
+    expect(inboxItemsOf(snoozed, "node")).toEqual(inboxItemsOf(data, "node"));
+    expect(runningOf(snoozed)).toEqual([]);
   });
 });
 

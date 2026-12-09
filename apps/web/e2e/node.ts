@@ -322,7 +322,7 @@ export const nodeClientOf = async (root: string): Promise<LocalNodeClient> => {
  * already over stays as the Node left it (`stopUnlessEnded`). A test Node runs at most 8 stand-in Sessions at
  * once for its one integration authorization and the seed holds most of
  * them, so a started Session left running takes the place of the next one
- * a test starts. A retry keeps the command id, as the Node asks.
+ * a test starts. A retry at the same revision keeps the command id.
  */
 export const stopSession = async (root: string, sessionId: string) => {
   const client = await nodeClientOf(root);
@@ -337,7 +337,7 @@ export const stopSession = async (root: string, sessionId: string) => {
     stop: async (revision, attempt) =>
       client.stopSession(
         {
-          commandId: `command_web_stop_${sessionId}`,
+          commandId: `command_web_stop_${sessionId}_${revision}`,
           expectedRevision: revision,
           sessionId,
         },

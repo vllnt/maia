@@ -11,10 +11,12 @@ import {
 import type { Fault } from "../connection";
 import type { QueuedMessage, TranscriptRead } from "../preview-shell";
 import {
+  type AttentionItem,
   type ConversationMessage,
   DEFAULT_WORKSPACE_ID,
   DEFAULT_WORKSPACE_NAME,
   EMPTY_DATA,
+  pathOf,
   type Picker,
   type PreviewData,
   type SessionRow,
@@ -24,8 +26,10 @@ import {
   type Workspace,
 } from "../preview-shell";
 import type { AgentEntry } from "../preview-shell/agents";
+import { sessionAttentionOf } from "../preview-shell/attention";
+import { inboxPath } from "../preview-shell/inbox";
 import type { RoutineBoard } from "../preview-shell/routines";
-import type { SessionEntry } from "../session-state";
+import { type SessionEntry, titleOf } from "../session-state";
 
 import { agentRowOf, lastFiresOf, meterOf, routineRowOf } from "./catalog";
 import { conversationOf, turnOf } from "./conversation";
@@ -33,6 +37,7 @@ import { agentEntryOf, routineBoardOf } from "./entries";
 import type { ProjectBoard } from "./goals";
 import { type ModelLists, pickerOptionsOf } from "./models";
 import { managerOf, projectOf, type TurnWords } from "./project";
+import { type ApprovalRecord, withSettled } from "./requests";
 import { runningChildrenOf, sessionRowOf, withRunningChildren } from "./rows";
 
 /** One Workspace of the Node (`container.index.list`) and the Projects it groups. */
@@ -65,6 +70,8 @@ export type LiveSnapshot = {
   readonly containers?: readonly LiveContainer[];
   /** The person's open Inbox items (`inbox.list`); absent when the Node refused the read. */
   readonly inbox?: readonly InboxItem[];
+  /** The names of the MCP servers the Node registered; absent when the Node refused the read. */
+  readonly mcpServers?: readonly string[];
   /** The models each gateway account listed, by connection id. */
   readonly models?: ModelLists;
   /** The lists that hold more than the shell read; absent when it read every list whole. */
@@ -84,6 +91,8 @@ export type LiveSnapshot = {
 export type LiveTranscript = {
   /** The turn that runs now, by id: a Stop holds for that turn alone. */
   readonly activeTurnId?: string;
+  /** The Session's latest approvals, settled ones too (`approval.list`): the transcript keeps the settled ones. */
+  readonly approvals?: readonly ApprovalRecord[];
   /** Why the Node gave no transcript (`busy`: the page keeps the one it shows and reads again). */
   readonly fault?: Fault;
   readonly messages: readonly SessionHistoryMessage[];
@@ -146,11 +155,19 @@ const pickerOf = ({ session }: SessionEntry): Picker => ({
   effort: session.executor?.effort ?? "",
   ...(session.executor === undefined
     ? {}
-    : { executor: session.executor.kind }),
+    : {
+        connectionId: session.executor.connectionId,
+        executor: session.executor.kind,
+      }),
   model: session.executor?.model ?? "",
+  revision: session.revision,
   ...(session.permission === undefined
     ? {}
     : { permission: session.permission }),
+  ...(session.mcpServers === undefined
+    ? {}
+    : { mcpServers: session.mcpServers }),
+  ...(session.tools === undefined ? {} : { tools: session.tools }),
 });
 
 const allEntries = (live: LiveSnapshot): readonly SessionEntry[] =>
@@ -240,6 +257,21 @@ const sessionStates = (
 };
 
 /**
+ * A transcript as its conversation shows it (`conversationOf`), with each
+ * settled approval of the Session after the turn that asked (`withSettled`).
+ */
+const conversationIn =
+  (
+    entries: readonly SessionEntry[],
+    sourceTitle: (sessionId: string) => string | undefined,
+  ) =>
+  ({ approvals, messages, sessionId }: LiveTranscript) =>
+    withSettled(
+      conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
+      approvals,
+    );
+
+/**
  * The turn, picker and transcript of every Session the page read, by Session
  * id, and each Project's manager's under the Project id too: the Project's
  * chat is its manager's conversation.
@@ -255,9 +287,9 @@ const perSession = (
     entries.find(({ session }) => session.id === sessionId)?.session.title;
   const conversations: ById<readonly ConversationMessage[]> =
     Object.fromEntries(
-      transcripts.map(({ messages, sessionId }) => [
-        sessionId,
-        conversationOf(messages, childrenOf(entries, sessionId), sourceTitle),
+      transcripts.map((transcript) => [
+        transcript.sessionId,
+        conversationIn(entries, sourceTitle)(transcript),
       ]),
     );
   live.projects.forEach(({ id }) => {
@@ -324,6 +356,7 @@ const projectRowsOf = (
 
 /** One Node item as the page lists it: its IDs, title and revision, never its text. */
 const entryOf = ({
+  botName,
   itemId,
   kind,
   revision,
@@ -333,6 +366,7 @@ const entryOf = ({
   updatedAt,
 }: InboxItem): NonNullable<PreviewData["inbox"]>[number] => ({
   at: updatedAt,
+  ...(botName === undefined ? {} : { botName }),
   id: itemId,
   kind,
   revision,
@@ -341,14 +375,63 @@ const entryOf = ({
   ...(title === undefined ? {} : { title }),
 });
 
+const firstWorkspace = (live: LiveSnapshot) =>
+  workspacesOf(live)[0]?.id ?? DEFAULT_WORKSPACE_ID;
+
+const attentionHref = (
+  entry: SessionEntry | undefined,
+  workspaceOf: ReadonlyMap<string, string>,
+  fallback: string,
+) => {
+  if (entry === undefined) return fallback;
+  const { id: sessionId, projectId } = entry.session;
+  const workspaceId = workspaceOf.get(projectId);
+  return workspaceId === undefined
+    ? fallback
+    : pathOf({ kind: "session", projectId, sessionId, workspaceId });
+};
+
+/** Open Inbox items, including items whose Sessions are outside the loaded list; none of an archived or snoozed Session. */
+export const attentionOf = (
+  live: LiveSnapshot,
+): readonly AttentionItem[] | undefined => {
+  if (live.inbox === undefined) return;
+  const workspaceOf = new Map(
+    workspacesOf(live).flatMap(({ id, projectIds }) =>
+      projectIds.map((projectId) => [projectId, id] as const),
+    ),
+  );
+  const entries = new Map(
+    allEntries(live).map((entry) => [entry.session.id, entry]),
+  );
+  const fallback = inboxPath(firstWorkspace(live));
+  return live.inbox.flatMap((item) => {
+    if (item.sessionId === undefined || item.state !== "open") return [];
+    const entry = entries.get(item.sessionId);
+    if (
+      entry?.session.archivedAt !== undefined ||
+      entry?.session.snoozedUntil !== undefined ||
+      entry?.session.usageLimit?.snoozed === true
+    )
+      return [];
+    const notice = sessionAttentionOf(entryOf(item), {
+      href: attentionHref(entry, workspaceOf, fallback),
+      title: entry === undefined ? "A Session" : titleOf(entry),
+    });
+    return notice === undefined ? [] : [notice];
+  });
+};
+
 /**
  * The person's open Inbox items of the Projects `ids`: those whose Session
  * runs there, and those that name no Session (a bot's proposal), which every
- * Workspace shows. Absent when the Node gave no list.
+ * Workspace shows. The first Workspace also shows items for unloaded Sessions.
+ * Absent when the Node gave no list.
  */
 const inboxIn = (
   live: LiveSnapshot,
   ids: ReadonlySet<string>,
+  showUnassigned: boolean,
 ): PreviewData["inbox"] => {
   if (live.inbox === undefined) return undefined;
   const sessions = new Set(
@@ -356,9 +439,15 @@ const inboxIn = (
       (live.byProject.get(id) ?? []).map(({ session }) => session.id),
     ),
   );
+  const known = showUnassigned
+    ? new Set(allEntries(live).map(({ session }) => session.id))
+    : undefined;
   return live.inbox
     .filter(
-      ({ sessionId }) => sessionId === undefined || sessions.has(sessionId),
+      ({ sessionId }) =>
+        sessionId === undefined ||
+        sessions.has(sessionId) ||
+        known?.has(sessionId) === false,
     )
     .map(entryOf);
 };
@@ -443,14 +532,14 @@ export const shellDataOf = (
   workspaceId: string,
   transcripts: readonly LiveTranscript[] = [],
 ): PreviewData => {
-  const { models, usage } = live;
+  const { mcpServers, models, usage } = live;
   const projects = projectsIn(live, workspaceId);
   const ids = new Set(projects.map(({ id }) => id));
   const agents = agentsIn(live, ids);
-  const pickerOptions = pickerOptionsOf(usage, models);
+  const pickerOptions = pickerOptionsOf(usage, models, mcpServers);
   const rows = projectRowsOf(live, projects, agents);
   const more = moreOf(live, ids);
-  const inbox = inboxIn(live, ids);
+  const inbox = inboxIn(live, ids, workspaceId === firstWorkspace(live));
   return withWaitingCounts({
     ...EMPTY_DATA,
     ...(inbox === undefined ? {} : { inbox }),

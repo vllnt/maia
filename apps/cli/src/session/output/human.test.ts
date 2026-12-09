@@ -216,3 +216,60 @@ void test("marks a child on another Node whose Node the parent's Node cannot rea
   );
   assert.match(show({}), /^child\tlaptop\tsession_child\trunning$/mu);
 });
+
+void test("names the Session's Project, harness, model and effort in the human session show, and no line it lacks", () => {
+  const session = {
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: "maia.session.v1",
+    state: "idle",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+  } as const;
+  const show = (extra: object) =>
+    formatSessionShow({ session: { ...session, ...extra } as never });
+  const text = show({
+    executor: {
+      connectionId: "connection_01",
+      effort: "high",
+      kind: "codex-cli",
+      model: "model-large",
+    },
+  });
+  assert.match(text, /project:\s+project_01\n/u);
+  assert.match(
+    text,
+    /harness:\s+codex-cli\nmodel:\s+model-large\neffort:\s+high\n/u,
+  );
+  assert.doesNotMatch(show({}), /harness|model|effort/u);
+});
+
+void test("names the tool groups and MCP servers a Session started with in the human session show, and no line it lacks", () => {
+  const session = {
+    createdAt: "2026-11-03T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: 4,
+    state: "idle",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+  const show = (
+    extra: Pick<
+      Parameters<typeof formatSessionShow>[0]["session"],
+      "mcpServers" | "tools"
+    >,
+  ) => formatSessionShow({ session: { ...session, ...extra } });
+  assert.match(
+    show({ mcpServers: ["echo", "docs"], tools: ["board", "mailbox"] }),
+    /tools:\s+board,mailbox\nmcp:\s+echo,docs\n/u,
+  );
+  assert.match(
+    show({ mcpServers: [], tools: [] }),
+    /tools:\s+core only\nmcp:\s+none\n/u,
+  );
+  assert.doesNotMatch(show({}), /tools:|mcp:/u);
+});

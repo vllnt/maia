@@ -11,7 +11,12 @@ import {
   ASKS,
   CHANGED_DIGEST,
   fakeInbox,
+  fakeMustRead,
+  fakeProposal,
+  MUST_READ,
   OPTIONS,
+  PROPOSAL,
+  PROPOSED_INPUT,
   requestOf,
   REQUESTS,
   requestsOf,
@@ -135,7 +140,23 @@ const approve = (page: Page) =>
   detailOf(page).getByRole("button", { exact: true, name: "Approve" });
 
 const deny = (page: Page) =>
-  detailOf(page).getByRole("button", { exact: true, name: "Deny" });
+  detailOf(page).getByRole("button", { exact: true, name: "Decline" });
+
+/** The region of the open bot's proposal. */
+const proposalOf = (page: Page) =>
+  page.getByRole("region", { exact: true, name: "Proposal" });
+
+const openProposal = async (page: Page) => {
+  await requestList(page)
+    .getByRole("button", { name: /Bot proposal/u })
+    .click();
+  await expect(
+    proposalOf(page).getByRole("heading", { level: 2, name: "Bot proposal" }),
+  ).toBeFocused();
+};
+
+const decideProposal = (page: Page, name: "Approve" | "Decline") =>
+  proposalOf(page).getByRole("button", { exact: true, name }).click();
 
 const TITLE = "Fix the flaky panel test";
 
@@ -198,11 +219,21 @@ test.describe("the Inbox screen on a test Node", () => {
     await expect(detail).toContainText(/Runs on\s*claude-code/u);
     await expect(detail).toContainText(/Asked\s*2026-11-23 08:01 UTC/u);
     await expect(detail).toContainText(/Expires\s*2026-11-23 09:00 UTC/u);
-    await expect(detail).toContainText(
-      /Worker's reason\s*Run the panel tests after the fix\./u,
-    );
     await expect(
       detail.getByRole("heading", { level: 3, name: "What it asks" }),
+    ).toBeVisible();
+    await expect(detail.getByText("Waiting for approval")).toBeVisible();
+    await expect(detail.locator("[data-risk-note]")).toHaveText(
+      "Run the panel tests after the fix.",
+    );
+    await detail.getByText("Why am I being asked this?").click();
+    await expect(
+      detail.getByText("claude-code asks to run a command."),
+    ).toBeVisible();
+    await expect(
+      detail.getByText(
+        "The rule that asked: Run the panel tests after the fix.",
+      ),
     ).toBeVisible();
     await expect(approve(page)).toBeEnabled();
     await expect(
@@ -218,6 +249,178 @@ test.describe("the Inbox screen on a test Node", () => {
       await expect(
         requestList(page).getByRole("button", { name: /pnpm --filter/u }),
       ).toBeFocused();
+  });
+
+  test("lists a must-read text beside the requests, shows it and marks it read (MUSTREAD-1)", async ({
+    page,
+  }, testInfo) => {
+    await serveInbox(page);
+    const mustRead = fakeMustRead();
+    await mustRead.serve(page);
+    await openInbox(page);
+
+    const rows = requestList(page).getByRole("listitem");
+    await expect(rows).toHaveCount(5);
+    await expect(rows).toContainText([
+      ASKS.push,
+      ASKS.question,
+      MUST_READ.title,
+      ASKS.edit,
+      ASKS.tests,
+    ]);
+    await expect(rows.nth(2)).toContainText("Must read");
+    await expect(rows.nth(2)).toContainText(`From ${TITLE}`);
+    await expect(rows.nth(2)).toContainText("2026-11-23 08:02 UTC");
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-must-read-list", testInfo.project.name);
+
+    await requestList(page)
+      .getByRole("button", { name: new RegExp(MUST_READ.title, "u") })
+      .click();
+    const detail = page.getByRole("region", { exact: true, name: "Must read" });
+    await expect(
+      detail.getByRole("heading", { level: 2, name: MUST_READ.title }),
+    ).toBeFocused();
+    await expect(detail).toContainText(/From\s*Fix the flaky panel test/u);
+    const text = detail.getByRole("region", { name: "The text to read" });
+    await expect(
+      text.getByRole("heading", { level: 3, name: "Release notes" }),
+    ).toBeVisible();
+    await expect(text.getByRole("listitem")).toHaveText(
+      "The panel lists must-read texts.",
+    );
+    await expect(text).not.toContainText("# Release notes");
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-must-read-detail", testInfo.project.name);
+
+    await detail
+      .getByRole("button", { exact: true, name: "Mark read" })
+      .click();
+    await expect(detail.getByRole("status")).toHaveText(
+      "Marked read. The Inbox no longer lists it.",
+    );
+    expect(mustRead.settles).toEqual([
+      {
+        commandId: expect.stringMatching(COMMAND_ID),
+        expectedRevision: "1",
+        itemId: MUST_READ.itemId,
+      },
+    ]);
+    await backToInbox(page);
+    await expect(rows).toHaveCount(4);
+    await expect(requestList(page)).not.toContainText(MUST_READ.title);
+  });
+
+  test("lists a bot's proposal with the bot's name, shows its operation and input, and approves it (B4)", async ({
+    page,
+  }, testInfo) => {
+    const proposal = fakeProposal();
+    await proposal.serve(page);
+    await openInbox(page);
+
+    const row = requestList(page).getByRole("listitem");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Bot proposal");
+    await expect(row).toContainText(`From ${PROPOSAL.bot}`);
+    await expect(row).toContainText("2026-11-23 08:05 UTC");
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-proposal-list", testInfo.project.name);
+
+    await openProposal(page);
+    const detail = proposalOf(page);
+    await expect(detail).toContainText(
+      new RegExp(`From\\s*${PROPOSAL.bot}`, "u"),
+    );
+    await expect(detail).toContainText(/Targets\s*session /u);
+    await expect(detail).toContainText(/Expires\s*2026-11-23 09:00 UTC/u);
+    await expect(detail.getByText("Waiting for approval")).toBeVisible();
+    await expect(detail.getByLabel("Operation")).toHaveText(PROPOSAL.operation);
+    await expect(detail.getByLabel("Input")).toHaveText(
+      JSON.stringify(PROPOSED_INPUT, undefined, 2),
+    );
+    await detail.getByText("Why am I being asked this?").click();
+    await expect(
+      detail.getByText(
+        `${PROPOSAL.bot} asks to run an operation on this Node.`,
+      ),
+    ).toBeVisible();
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-proposal-detail", testInfo.project.name);
+
+    await decideProposal(page, "Approve");
+    await expect(detail.getByRole("status")).toHaveText("Approved.");
+    await expect(detail).toContainText(/Outcome\s*Approved/u);
+    await expect(
+      detail.getByRole("button", { exact: true, name: "Approve" }),
+    ).toHaveCount(0);
+    expect(proposal.answers).toEqual([
+      {
+        commandId: expect.stringMatching(COMMAND_ID),
+        decision: "approve",
+        itemId: PROPOSAL.itemId,
+        requestDigest: PROPOSAL.digest,
+      },
+    ]);
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-proposal-approved", testInfo.project.name);
+
+    await backToInbox(page);
+    await expect(page.getByText("Nothing waiting.")).toBeVisible();
+  });
+
+  test("declines a bot's proposal with a reason the bot reads back, and the list drops it (B4)", async ({
+    page,
+  }, testInfo) => {
+    const proposal = fakeProposal();
+    await proposal.serve(page);
+    await openInbox(page);
+    await openProposal(page);
+    await proposalOf(page)
+      .getByLabel("Reason for declining (optional)")
+      .fill("  Not now: the docs stay.  ");
+    await decideProposal(page, "Decline");
+
+    const detail = proposalOf(page);
+    await expect(detail.getByRole("status")).toHaveText("Denied.");
+    await expect(detail).toContainText(/Outcome\s*Denied/u);
+    await expect(detail).toContainText(/Decided by\s*You/u);
+    await expect(detail).toContainText(/Reason\s*Not now: the docs stay\./u);
+    expect(proposal.answers).toEqual([
+      {
+        commandId: expect.stringMatching(COMMAND_ID),
+        decision: "deny",
+        itemId: PROPOSAL.itemId,
+        reason: "Not now: the docs stay.",
+        requestDigest: PROPOSAL.digest,
+      },
+    ]);
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-proposal-declined", testInfo.project.name);
+    await backToInbox(page);
+    await expect(requestList(page)).toHaveCount(0);
+  });
+
+  test("shows in words that the Node refused a decision on a proposal that expired, and reads it again (B4)", async ({
+    page,
+  }, testInfo) => {
+    const proposal = fakeProposal();
+    await proposal.serve(page);
+    await openInbox(page);
+    await openProposal(page);
+    proposal.expire();
+    await decideProposal(page, "Approve");
+
+    const detail = proposalOf(page);
+    await expect(detail.getByRole("status")).toHaveText(
+      "This proposal expired, so your decision was not recorded. Ask the bot to propose it again.",
+    );
+    await expect(detail.locator(".inbox-state")).toHaveText("Expired");
+    await expect(
+      detail.getByRole("button", { exact: true, name: "Approve" }),
+    ).toHaveCount(0);
+    expect(proposal.answers).toHaveLength(1);
+    await expectNoViolations(page);
+    await screenshot(page, "inbox-proposal-refused", testInfo.project.name);
   });
 
   test("offers approving for the Session only where the worker offered it", async ({
@@ -243,7 +446,7 @@ test.describe("the Inbox screen on a test Node", () => {
     await expect(statusOf(page)).toHaveText("Approved.");
     const detail = detailOf(page);
     await expect(detail).toContainText(/Outcome\s*Approved/u);
-    await expect(detail).toContainText(/Decided by\s*actor_local_user/u);
+    await expect(detail).toContainText(/Decided by\s*You/u);
     await expect(detail.getByRole("button")).toHaveCount(0);
     expect(node.answers).toHaveLength(1);
     expect(node.answers[0]).toMatchObject({
@@ -287,7 +490,7 @@ test.describe("the Inbox screen on a test Node", () => {
     await openInbox(page);
     await openRequest(page, ASKS.push);
     await detailOf(page)
-      .getByLabel("Reason for denying (optional)")
+      .getByLabel("Reason for declining (optional)")
       .fill("Not before the review.");
     await deny(page).click();
 

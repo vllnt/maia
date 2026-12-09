@@ -26,7 +26,25 @@ const manager: SessionToolFacts = {
 };
 
 const CORE = ["context_show", "session_tools_show"];
+const DEFAULT = [
+  ...CORE,
+  "inbox_post",
+  "secret_http",
+  "secret_reference",
+  "secret_request",
+].toSorted();
 const PROJECT = ["project_knowledge_search", "session_list", "session_search"];
+/** The Page tools an orchestrator holds; a worker holds every one but archive, create and move. */
+const PAGES = [
+  "project_page_archive",
+  "project_page_create",
+  "project_page_history",
+  "project_page_list",
+  "project_page_move",
+  "project_page_patch",
+  "project_page_restore",
+  "project_page_show",
+];
 const SPAWN = ["session_create"];
 const CHILDREN = [
   "approval_list",
@@ -46,26 +64,41 @@ const offered = (facts: SessionToolFacts) =>
   showSessionTools(facts).offered.map(({ group }) => group);
 
 describe("the tools the Node shows each kind of Session", () => {
-  it("starts a Session of a Project with its core tools and offers the rest", () => {
-    expect(shown(worker)).toEqual(CORE);
+  it("starts a Session of a Project with inbox and secrets loaded alongside core", () => {
+    expect(shown(worker)).toEqual(DEFAULT);
     expect(offered(worker)).toEqual([
       "board",
       "browser",
       "fork",
-      "inbox",
+      "goals",
       "mailbox",
+      "pages",
       "project",
       "pulls",
       "routines",
       "runtime",
-      "secrets",
+      "triggers",
     ]);
+  });
+
+  it("offers every Session of a Project its own goal through goal_list, a worker that tool alone, and none without a Project before a child", () => {
+    expect(
+      showSessionTools(worker).offered.find(({ group }) => group === "goals")
+        ?.tools,
+    ).toEqual(["goal_list"]);
+    expect(offered({ ...worker, project: false })).not.toContain("goals");
+    const lead = { ...manager, canCreateChild: false, relists: true };
+    expect(
+      showSessionTools(lead).offered.find(({ group }) => group === "goals")
+        ?.tools,
+    ).toContain("goal_list");
+    expect(offered({ ...lead, project: false })).not.toContain("goals");
   });
 
   it("shows a worker the turns of a child a person spawned under it, and nothing that steers one", () => {
     expect(offered(worker)).not.toContain("children");
     const parent = { ...worker, children: 1, liveChildren: 1 };
-    expect(shown(parent)).toEqual([...CORE, "turn_show"]);
+    expect(shown(parent)).toEqual([...DEFAULT, "turn_show"]);
     expect(showSessionTools({ ...worker, relists: false }).tools).toContain(
       "turn_show",
     );
@@ -73,36 +106,36 @@ describe("the tools the Node shows each kind of Session", () => {
 
   it("offers no Project tools to a Session that belongs to no Project", () => {
     const facts = { ...worker, project: false };
-    expect(shown(facts)).toEqual(CORE);
+    expect(shown(facts)).toEqual(DEFAULT);
     expect(offered(facts)).toEqual([
       "board",
       "browser",
       "fork",
-      "inbox",
       "mailbox",
       "pulls",
       "runtime",
-      "secrets",
+      "triggers",
     ]);
     expect(
-      showSessionTools(facts, ["project", "routines"]).unavailable,
-    ).toEqual(["project", "routines"]);
+      showSessionTools(facts, ["pages", "project", "routines"]).unavailable,
+    ).toEqual(["pages", "project", "routines"]);
   });
 
   it("shows a Project's main Session its Project and how to create a child", () => {
     expect(shown(manager)).toEqual(
-      sorted([...CORE, ...PROJECT, "project_guard_show", ...SPAWN]),
+      sorted([...DEFAULT, ...PROJECT, "project_guard_show", ...SPAWN]),
     );
     expect(offered(manager)).toEqual([
       "board",
       "browser",
       "fork",
-      "inbox",
+      "goals",
       "mailbox",
+      "pages",
       "pulls",
       "routines",
       "runtime",
-      "secrets",
+      "triggers",
     ]);
   });
 
@@ -110,7 +143,7 @@ describe("the tools the Node shows each kind of Session", () => {
     const facts = { ...manager, children: 1, liveChildren: 1 };
     expect(shown(facts)).toEqual(
       sorted([
-        ...CORE,
+        ...DEFAULT,
         ...PROJECT,
         "project_guard_show",
         ...SPAWN,
@@ -131,6 +164,12 @@ describe("the tools the Node shows each kind of Session", () => {
         "turn_queue_promote",
       ]),
     );
+    expect(showSessionTools(facts, ["queue"]).tools).toEqual(
+      expect.arrayContaining([
+        "session_background_cancel_confirm",
+        "session_background_cancel_preview",
+      ]),
+    );
   });
 
   it("drops the child tools once every child ended and keeps them offered", () => {
@@ -142,58 +181,62 @@ describe("the tools the Node shows each kind of Session", () => {
       "children",
       "fork",
       "goals",
-      "inbox",
       "mailbox",
+      "pages",
       "pulls",
       "queue",
       "routines",
       "runtime",
-      "secrets",
+      "triggers",
     ]);
   });
 
   it("never shows or offers child creation to an orchestrator at the depth limit", () => {
     const facts = { ...manager, canCreateChild: false, manager: false };
-    expect(shown(facts)).toEqual(CORE);
+    expect(shown(facts)).toEqual(DEFAULT);
     expect(offered(facts)).toEqual([
       "board",
       "browser",
       "fork",
-      "inbox",
+      "goals",
       "mailbox",
+      "pages",
       "project",
       "pulls",
       "routines",
       "runtime",
-      "secrets",
+      "triggers",
     ]);
-    const asked = showSessionTools(facts, ["spawn", "children", "goals"]);
-    expect(asked.unavailable).toEqual(["children", "goals", "spawn"]);
-    expect(sorted(asked.tools)).toEqual(CORE);
+    const asked = showSessionTools(facts, ["spawn", "children"]);
+    expect(asked.unavailable).toEqual(["children", "spawn"]);
+    expect(sorted(asked.tools)).toEqual(DEFAULT);
   });
 
   it("shows an orchestrator with no Project how to create a child and no Project tools", () => {
     const facts = { ...manager, project: false };
-    expect(shown(facts)).toEqual(sorted([...CORE, ...SPAWN]));
+    expect(shown(facts)).toEqual(sorted([...DEFAULT, ...SPAWN]));
     expect(offered(facts)).not.toContain("project");
+    expect(offered(facts)).not.toContain("pages");
   });
 });
 
 describe("loading a group", () => {
   it("adds the group's tools and stops offering it", () => {
     const loaded = showSessionTools(worker, ["board", "secrets"]);
-    expect(loaded.loaded).toEqual(["board", "secrets"]);
+    expect(loaded.loaded).toEqual(["board", "inbox", "secrets"]);
     expect(loaded.offered.map(({ group }) => group)).toEqual([
       "browser",
       "fork",
-      "inbox",
+      "goals",
       "mailbox",
+      "pages",
       "project",
       "pulls",
       "routines",
       "runtime",
+      "triggers",
     ]);
-    expect(loaded.tools).toHaveLength(CORE.length + 12 + 3);
+    expect(loaded.tools).toHaveLength(DEFAULT.length + 12);
     expect(loaded.tools).toEqual(
       expect.arrayContaining([
         "board_task_claim",
@@ -219,10 +262,25 @@ describe("loading a group", () => {
     expect(groups.find(({ group }) => group === "project")?.tools).toEqual(
       PROJECT,
     );
+    expect(groups.find(({ group }) => group === "pages")?.tools).toEqual(
+      PAGES.filter((name) => !/_(archive|create|move)$/u.test(name)),
+    );
+    expect(
+      sorted(
+        showSessionTools(manager).offered.find(({ group }) => group === "pages")
+          ?.tools ?? [],
+      ),
+    ).toEqual(PAGES);
     expect(groups.find(({ group }) => group === "pulls")?.tools).toEqual([
       "pr_link",
       "pr_status",
       "pr_unlink",
+    ]);
+    expect(groups.find(({ group }) => group === "triggers")?.tools).toEqual([
+      "trigger_cancel",
+      "trigger_create",
+      "trigger_list",
+      "trigger_show",
     ]);
   });
 
@@ -267,7 +325,7 @@ describe("an executor that lists tools once", () => {
     });
     expect(leaf.tools).not.toContain("session_create");
     expect(leaf.tools).not.toContain("turn_send");
-    expect(leaf.tools).not.toContain("goal_set");
+    expect(leaf.tools).toContain("goal_list");
     expect(leaf.tools).toContain("project_guard_show");
     expect(
       showSessionTools({ ...worker, project: false, relists: false }).tools,
@@ -300,5 +358,48 @@ describe("showing is not granting", () => {
         sorted(workerToolDefinitions(role).map(({ name }) => name)),
       );
     });
+  });
+});
+
+describe("a Session started with a selection of groups", () => {
+  it("starts a relisting executor with the chosen groups and core, and keeps the rest to load", () => {
+    const facts = { ...manager, chosen: ["board", "project"] as const };
+    const answer = showSessionTools(facts);
+    expect(answer.loaded).toEqual(["board", "core", "project"]);
+    expect(answer.tools).toContain("context_show");
+    expect(answer.tools).toContain("session_search");
+    expect(answer.tools).not.toContain("session_create");
+    expect(offered(facts)).toContain("spawn");
+    expect(offered(facts)).toContain("browser");
+    const later = showSessionTools(facts, ["spawn"]);
+    expect(later.loaded).toContain("spawn");
+    expect(later.tools).toContain("session_create");
+  });
+
+  it("holds a non-relisting executor to exactly the chosen groups and core", () => {
+    const facts = {
+      ...manager,
+      chosen: ["board"] as const,
+      relists: false,
+    };
+    const answer = showSessionTools(facts, ["spawn"]);
+    expect(answer.loaded).toEqual(["board", "core"]);
+    expect(answer.offered).toEqual([]);
+    expect(answer.tools).not.toContain("session_create");
+    expect(answer.unavailable).toEqual(["spawn"]);
+  });
+
+  it("never adds a group the facts withhold, and never drops core", () => {
+    const facts = {
+      ...worker,
+      chosen: ["spawn", "children"] as const,
+      project: false,
+    };
+    const answer = showSessionTools(facts);
+    expect(answer.loaded).toEqual(["core"]);
+    expect(sorted(answer.tools)).toEqual(CORE);
+    expect(
+      showSessionTools({ ...facts, chosen: [], relists: false }).tools,
+    ).toEqual(showSessionTools({ ...worker, chosen: [] }).tools);
   });
 });

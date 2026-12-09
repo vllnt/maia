@@ -1,6 +1,6 @@
 /**
- * What changed in the Sessions since a person last looked: the one diff the
- * "While you were away" recap and the OS notifications both read. A mark
+ * What changed in the Sessions since a person last looked for the
+ * "While you were away" recap. A mark
  * keeps the two fields a change shows in, the status and the time of the
  * Session's last change; a person's last look is the marks as they stood.
  */
@@ -118,7 +118,12 @@ export const changesSince = (
 ): readonly Change[] =>
   watched
     .flatMap((each): readonly Change[] => {
-      const kind = changeOf(seen[each.session.id], each.session);
+      const snoozed =
+        each.session.usageLimit?.snoozed === true ||
+        each.session.snoozedUntil !== undefined;
+      const kind = snoozed
+        ? undefined
+        : changeOf(seen[each.session.id], each.session);
       return kind === undefined ? [] : [{ kind, watched: each }];
     })
     .toSorted(

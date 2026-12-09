@@ -138,14 +138,35 @@ const executorOf = ({
   ...(executor === undefined ? {} : { executorId: executor.kind }),
 });
 
-/** A person's marks on the Session, as a spread: archived, pinned. */
+/** A person's marks on the Session, as a spread: archived, pinned, unread, snoozed. */
 const marksOf = ({
   archivedAt,
   pinnedAt,
-}: SessionEntry["session"]): Pick<SessionRow, "archived" | "pinned"> => ({
+  snoozedUntil,
+  unread,
+}: SessionEntry["session"]): Pick<
+  SessionRow,
+  "archived" | "pinned" | "snoozedUntil" | "unread"
+> => ({
   ...(archivedAt === undefined ? {} : { archived: true }),
   ...(pinnedAt === undefined ? {} : { pinned: true }),
+  ...(snoozedUntil === undefined ? {} : { snoozedUntil }),
+  ...(unread === true ? { unread: true } : {}),
 });
+
+const usageLimitOf = (
+  limit: SessionEntry["session"]["usageLimit"],
+): Pick<SessionRow, "usageLimit"> =>
+  limit === undefined
+    ? {}
+    : {
+        usageLimit: {
+          canResume: limit.replayable,
+          ...(limit.resetAt === undefined ? {} : { resetAt: limit.resetAt }),
+          snoozed: limit.snoozed,
+          turnId: limit.turnId,
+        },
+      };
 
 /**
  * One listed Session as a row of the rail and the Sessions panel. `result`
@@ -178,6 +199,7 @@ export const sessionRowOf = (
     statusLine: statusLineOf(entry),
     title: titleOf(entry),
     updatedAt: session.updatedAt,
+    ...usageLimitOf(session.usageLimit),
     ...(waitsFor === undefined ? {} : { waitsFor }),
     when: whenText(session.updatedAt, now),
   };

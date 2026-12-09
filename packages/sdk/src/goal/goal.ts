@@ -1,6 +1,8 @@
 import type {
   GoalClearParameters,
   GoalClearResult,
+  GoalListParameters,
+  GoalListResult,
   GoalMarkParameters,
   GoalMarkResult,
   GoalSetParameters,
@@ -20,6 +22,11 @@ export type GoalClient = {
     parameters: GoalClearParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<GoalClearResult>;
+  /** The goals of a Project the caller may read: a person every one, a Session its own and its children's. */
+  readonly listGoals: (
+    parameters: GoalListParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<GoalListResult>;
   readonly markGoal: (
     parameters: GoalMarkParameters,
     options: LocalNodeRequestOptions,

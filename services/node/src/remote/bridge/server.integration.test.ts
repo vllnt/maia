@@ -85,11 +85,13 @@ describe("SSH stdio bridge against a real Node", () => {
         lifecycle: "ready",
         profile: BRIDGE_TEST_PROFILE,
       });
+      expect(bridge.hello.status.hostHealth).toBeUndefined();
       const client = createLocalNodeClient(bridge.transport);
       const status = yield* call((signal) =>
         client.status({ messageId: "bridge_status_1", signal }),
       );
       expect(status.instanceId).toBe(bridge.hello.status.instanceId);
+      expect(status.hostHealth).toBeUndefined();
       const parameters = {
         commandId: "bridge_lease_1",
         purpose: "bridge-test",
@@ -130,6 +132,14 @@ describe("SSH stdio bridge against a real Node", () => {
           .listRemoteNodes({}, { messageId: "bridge_coordinator_remote" })
           .pipe(Effect.flip);
         expect(refused).toMatchObject({ remoteError: { code: "role_denied" } });
+        const status = yield* bridge.coordinator.status({
+          hostHealth: "pressure",
+          messageId: "bridge_coordinator_health",
+        });
+        expect(status.hostHealth).toMatchObject({
+          diskPressure: expect.stringMatching(/^(ok|overloaded|warn)$/u),
+          observedAt: expect.any(String),
+        });
         const leases = yield* bridge.coordinator.listPortLeases(
           { limit: 10 },
           { messageId: "bridge_coordinator_leases" },

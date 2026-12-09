@@ -1,5 +1,10 @@
 export { type PaneAction, type PaneActionId, paneActionsOf } from "./actions";
-export { DockArea, type DockAreaProps } from "./area";
+export {
+  DockArea,
+  type DockAreaProps,
+  type ToolsMenuRow,
+  type ToolsMenuRows,
+} from "./area";
 export { DOCK_LABEL, PANE_INFO } from "./catalog";
 export type {
   AgentView,
@@ -46,6 +51,7 @@ export {
   type ChangesReveal,
   DIVIDER,
   FOCUS_RING,
+  HOVER,
   LiveTerminalPane,
   MERGE,
   META_TEXT,
@@ -53,6 +59,7 @@ export {
   PAD_X,
   PRIMARY,
   ROW_TEXT,
+  SELECTED,
   type SendComments,
   STATE,
   StatusGlyph,

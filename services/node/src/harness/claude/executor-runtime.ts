@@ -17,6 +17,7 @@ import {
 import {
   declareCapabilities,
   type ExecutorCommands,
+  unavailableUnless,
 } from "../registry/index.js";
 import { requireExecutorHost } from "../sandbox-host/index.js";
 
@@ -35,6 +36,7 @@ type ShownAuthorization =
       readonly authorization: {
         readonly executablePath: string;
         readonly executableSha256?: string;
+        readonly ownerKinds?: readonly string[];
         readonly state: string;
       };
     };
@@ -65,6 +67,29 @@ export const authorizedClaudeExecutable = (
         ? {}
         : { executableSha256: shown.authorization.executableSha256 }),
     };
+  });
+
+/**
+ * A new account's `claude auth login` runs the same approved binary, once
+ * the approval names the sign-in owner. An approval from before it covers
+ * Sessions alone: Maia never widens it, and the owner applies it again.
+ */
+export const authorizedClaudeLoginExecutable = (
+  show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
+): ClaudeExecutorDependencies["resolveExecutable"] =>
+  Effect.fn("ClaudeExecutor.resolveLoginExecutable")(function* () {
+    const shown = yield* show();
+    const resolved = yield* authorizedClaudeExecutable(() =>
+      Effect.succeed(shown),
+    )();
+    if (shown?.authorization.ownerKinds?.includes("claude-code-login") !== true)
+      return yield* Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "Claude Code's approval on this node predates sign-in from Maia. Run 'maia integration plan claude-code' and 'maia integration apply claude-code --plan <plan-id>', then start sign-in again.",
+        ),
+      );
+    return resolved;
   });
 
 /**
@@ -101,15 +126,8 @@ const claudeConversations = (
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
       executableVersion: "claude-code",
-      openConversation: ({ activation, items, preparation, signals, wakes }) =>
-        openClaudeConversation({
-          activation,
-          dependencies,
-          ...(items === undefined ? {} : { items }),
-          ...(preparation === undefined ? {} : { preparation }),
-          ...(signals === undefined ? {} : { signals }),
-          ...(wakes === undefined ? {} : { wakes }),
-        }),
+      openConversation: (input) =>
+        openClaudeConversation({ ...input, dependencies }),
       requireUsable: usableAt(dependencies),
       runtimeName: "claude_session",
     },
@@ -189,8 +207,15 @@ export const claudeCodeRegistration = (
   runtime,
 });
 
-/** The Claude Code runtime with the registration the Node adds to its registry. */
+/**
+ * The Claude Code runtime with the registration the Node adds to its
+ * registry, which reports why it cannot run a Session: no approved binary,
+ * or one fenced.
+ */
 export const makeClaudeExecutorRegistration = (
   ...parameters: Parameters<typeof makeClaudeExecutorRuntime>
 ) =>
-  Effect.map(makeClaudeExecutorRuntime(...parameters), claudeCodeRegistration);
+  Effect.map(makeClaudeExecutorRuntime(...parameters), (runtime) => ({
+    ...claudeCodeRegistration(runtime),
+    unavailable: unavailableUnless(parameters[0].resolveExecutable),
+  }));

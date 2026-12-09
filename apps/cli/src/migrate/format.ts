@@ -1,4 +1,5 @@
 import {
+  connectionModelIdSchema,
   EXECUTOR_IDS,
   goalSetParametersSchema,
   protocolIdentifierSchema,
@@ -162,12 +163,22 @@ const goal = Schema.String.check(
  */
 const effort = Schema.Literals(SESSION_EFFORT_LEVELS[EXECUTOR_IDS.codex]);
 
+/**
+ * A model id as a Connection lists it. The plan checks it against the model
+ * catalogue of the executor's system-default Connection, which serves it.
+ */
+const model = Schema.String.check(
+  Schema.isMinLength(1),
+  taken(connectionModelIdSchema),
+);
+
 const agent = Schema.Struct({
   effort: Schema.optionalKey(effort),
   executor: Schema.optionalKey(text(64)),
   goal: Schema.optionalKey(goal),
   instructions: text(16_384),
   memory: list(memory),
+  model: Schema.optionalKey(model),
   name,
   project: Schema.optionalKey(sourceId),
   session: Schema.optionalKey(sessionReference),
@@ -175,7 +186,7 @@ const agent = Schema.Struct({
 }).pipe(
   Schema.annotate({
     description:
-      "An agent or persona: its instructions, the project it works in, the executor that runs it at an optional effort, its home Session and the goal set on it, and what it remembers.",
+      "An agent or persona: its instructions, the project it works in, the executor that runs it at an optional effort and model, its home Session and the goal set on it, and what it remembers.",
   }),
 );
 
@@ -206,11 +217,12 @@ const routine = Schema.Struct({
   project: sourceId,
   prompt: text(65_536),
   schedule,
+  session: Schema.optionalKey(sessionReference),
   sourceId,
 }).pipe(
   Schema.annotate({
     description:
-      "A scheduled prompt in a project, run by an agent of this file or by an executor.",
+      "A scheduled prompt in a project, run by an agent of this file or by an executor, or sent into the exact Session `session` names.",
   }),
 );
 
@@ -295,6 +307,7 @@ export const migrationFile = Schema.Struct({
 export type MigrationFile = typeof migrationFile.Type;
 type Agent = NonNullable<MigrationFile["agents"]>[number];
 type Session = NonNullable<MigrationFile["sessions"]>[number];
+type Routine = NonNullable<MigrationFile["routines"]>[number];
 
 /** The JSON Schema (draft 2020-12) of the migration file, generated from `migrationFile`. */
 export const migrationJsonSchema = (): Readonly<Record<string, unknown>> => ({
@@ -363,6 +376,21 @@ const repeated = ({
 const projectOf = ({ project: reference }: { readonly project?: string }) =>
   reference;
 
+/** The `sourceId` of the file's session an item names; an existing Session's id names none. */
+const sessionOf = ({ session: reference }: Pick<Agent, "session">) =>
+  reference !== undefined && "sourceId" in reference
+    ? reference.sourceId
+    : undefined;
+
+/** Whether a session of this file that an item names works in another project. */
+const elsewhere = (
+  item: Pick<Agent, "project" | "session">,
+  sessions: readonly Session[],
+): boolean => {
+  const target = sessions.find(({ sourceId: id }) => id === sessionOf(item));
+  return target !== undefined && target.project !== item.project;
+};
+
 /** References that resolve to an item of the file. */
 const unresolved = ({
   agents = [],
@@ -378,13 +406,8 @@ const unresolved = ({
     routines.map(({ agent: reference }) => reference),
     agents,
   ),
-  ...dangling(
-    ["agents", "session"],
-    agents.map(({ session: home }) =>
-      home !== undefined && "sourceId" in home ? home.sourceId : undefined,
-    ),
-    sessions,
-  ),
+  ...dangling(["agents", "session"], agents.map(sessionOf), sessions),
+  ...dangling(["routines", "session"], routines.map(sessionOf), sessions),
 ];
 
 /**
@@ -403,11 +426,38 @@ const homeProblems = (
       : [
           `${where} goal needs session: name the agent's home Session, a session sourceId of this file or an existing Session id, that holds the goal`,
         ];
-  if (!("sourceId" in reference)) return [];
-  const target = sessions.find(({ sourceId: id }) => id === reference.sourceId);
-  return target === undefined || target.project === home
+  return elsewhere({ project: home, session: reference }, sessions)
+    ? [`${where} session works in another project`]
+    : [];
+};
+
+/**
+ * A routine runs through one route: its agent, its executor, or the Session
+ * it targets with or without its agent. An agent and a Session of this file
+ * work in the routine's own project.
+ */
+const routineProblems = (
+  item: Routine,
+  index: number,
+  {
+    agents,
+    sessions,
+  }: {
+    readonly agents: readonly Agent[];
+    readonly sessions: readonly Session[];
+  },
+): readonly string[] => {
+  const where = `routines ${String(index)}`;
+  if (item.executor !== undefined && item.agent !== undefined)
+    return [`${where} gives agent and executor: give one`];
+  if (item.executor !== undefined && item.session !== undefined)
+    return [`${where} gives session and executor: give one`];
+  if (elsewhere(item, sessions))
+    return [`${where} session works in another project`];
+  const home = agents.find(({ sourceId: id }) => id === item.agent)?.project;
+  return home === undefined || home === item.project
     ? []
-    : [`${where} session works in another project`];
+    : [`${where} agent works in another project`];
 };
 
 /** One place per project and one runner per routine; an agent runs the routines of its own project. */
@@ -423,15 +473,9 @@ const incomplete = ({
       ? [`projects ${String(index)} needs path or remote`]
       : [],
   ),
-  ...routines.flatMap((item, index) => {
-    if (item.agent === undefined) return [];
-    if (item.executor !== undefined)
-      return [`routines ${String(index)} gives agent and executor: give one`];
-    const home = agents.find(({ sourceId: id }) => id === item.agent)?.project;
-    return home === undefined || home === item.project
-      ? []
-      : [`routines ${String(index)} agent works in another project`];
-  }),
+  ...routines.flatMap((item, index) =>
+    routineProblems(item, index, { agents, sessions }),
+  ),
 ];
 
 /** Longest problem a refusal prints: a field's name comes from the file, and a refusal stays one short line. */

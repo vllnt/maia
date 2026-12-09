@@ -22,7 +22,9 @@ import {
   PageReaderProvider,
 } from "../../preview-shell/project-page";
 import {
+  LinksReaderProvider,
   projectChange,
+  projectLinkChange,
   ProjectReaderProvider,
 } from "../../preview-shell/project-settings";
 import {
@@ -31,6 +33,8 @@ import {
   RoutineReaderProvider,
 } from "../../preview-shell/routines";
 import { SecretEntryProvider } from "../../preview-shell/secrets";
+import { SessionTabReaderProvider } from "../../preview-shell/session-tab";
+import { RunningJobsReaderProvider } from "../../preview-shell/sessions-panel";
 import {
   type AccountActions,
   AccountActionsProvider,
@@ -39,14 +43,23 @@ import { useLiveAgentChange } from "../agents";
 import { useLiveCliChange } from "../cli-change";
 import { useLiveCliSignIn } from "../cli-sign-in";
 import { liveGatewayAddOf } from "../gateway-add";
-import { useLiveProjectAdd, useLiveProjectFind } from "../new-project";
+import {
+  useLiveGithubSearch,
+  useLiveProjectAdd,
+  useLiveProjectFind,
+} from "../new-project";
 import {
   useLiveGithubAccess,
   useLiveGithubList,
   useLiveGithubNow,
   useLiveGithubWorkspace,
 } from "../project-github";
-import { useLivePageNow, useLiveProjectPage } from "../project-page";
+import { LIVE_LINKS_READER, useLiveProjectLinkChange } from "../project-links";
+import {
+  useLivePageNow,
+  useLiveProjectPage,
+  useLiveProjectPages,
+} from "../project-page";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
 import {
   useLiveRoutineChange,
@@ -55,6 +68,7 @@ import {
 } from "../routines";
 import { LiveSessionSearch } from "../search";
 import { useLiveSecretEntry } from "../secret";
+import { useLiveRunningJobs, useLiveSessionTab } from "../session-tab";
 import { useLiveTerminalRead, useLiveTerminalWrite } from "../terminal";
 
 /** The GitHub tab's reads of the Node. */
@@ -69,6 +83,7 @@ const GITHUB_READER: GithubReader = {
 const PAGE_READER: PageReader = {
   useNow: useLivePageNow,
   usePage: useLiveProjectPage,
+  usePages: useLiveProjectPages,
 };
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
@@ -82,9 +97,10 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
- * The GitHub and Page tabs' reads, Add Project's search, the launcher's
- * search of what Sessions say, and setting a secret where the page may take
- * its value.
+ * The GitHub, Page and Session tabs' reads, the Session rows' background
+ * jobs, Add Project's search, the launcher's search of what Sessions say,
+ * setting a secret where the page may take its value, and the Project's
+ * links on every machine.
  */
 const ShellReaders = ({
   children,
@@ -98,12 +114,34 @@ const ShellReaders = ({
   <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
     <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
       <ProjectAddProvider
-        {...(live ? { find: useLiveProjectFind, hook: useLiveProjectAdd } : {})}
+        {...(live
+          ? {
+              find: useLiveProjectFind,
+              github: useLiveGithubSearch,
+              hook: useLiveProjectAdd,
+            }
+          : {})}
       >
         <SecretEntryProvider
           {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
         >
-          <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+          <SessionTabReaderProvider
+            {...(live ? { reader: useLiveSessionTab } : {})}
+          >
+            <RunningJobsReaderProvider
+              {...(live ? { reader: useLiveRunningJobs } : {})}
+            >
+              <projectLinkChange.Provider
+                {...(live ? { hook: useLiveProjectLinkChange } : {})}
+              >
+                <LinksReaderProvider
+                  {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                >
+                  <LiveSessionSearch live={live}>{children}</LiveSessionSearch>
+                </LinksReaderProvider>
+              </projectLinkChange.Provider>
+            </RunningJobsReaderProvider>
+          </SessionTabReaderProvider>
         </SecretEntryProvider>
       </ProjectAddProvider>
     </PageReaderProvider>

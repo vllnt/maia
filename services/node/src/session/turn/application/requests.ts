@@ -8,6 +8,7 @@ import type {
   TurnQueueEditResult,
   TurnQueuePromoteResult,
   TurnResult,
+  TurnSendParameters,
   TurnSendResult,
   TurnSteerConfirmResult,
   TurnSteerPreviewResult,
@@ -107,6 +108,7 @@ type TurnRequestDatabase = Pick<
       | "launches"
       | "readSessionAttachment"
       | "readSessionIdentity"
+      | "requirePersonWhilePaused"
       | "spendGoalBudget"
       | "stopSessionByNode"
       | "turnAttachmentLimits"
@@ -130,7 +132,23 @@ export type TurnRequestServices = {
     PiManagedRuntimeService,
     "interruptRunningTurn" | "wakeSession"
   >;
+  /** Brings back a Session a send finds not running; without it the Node refuses such a send. */
+  readonly resumeForSend?: ResumeForSend;
 };
+
+/**
+ * Resumes or starts a Session that does not run before a send queues its
+ * turn, once `requireHarness` holds. Returns its stop revision, now or on an
+ * earlier try, so a later stop fences the send's wake proof.
+ */
+export type ResumeForSend = (
+  parameters: TurnSendParameters,
+  options: {
+    readonly actorId: string;
+    readonly requireHarness: Effect.Effect<unknown, NodeRuntimeError>;
+    readonly usageLimitTurnId?: string;
+  },
+) => Effect.Effect<string | undefined, NodeRuntimeError>;
 
 type SelectedTurnRuntime = {
   readonly interruptRunningTurn: TurnInterruptRuntime["interruptRunningTurn"];
@@ -261,10 +279,13 @@ export const findPersistedTurnSend = Effect.fn("Turn.findPersistedSend")(
 type Sender = {
   readonly actorId: string;
   readonly interruptRunning: boolean;
+  /** The stop revision at which this send woke its Session (`ResumeForSend`). */
+  readonly resumeStopRevision?: string;
   /** The text is a declared command line, which runs alone. */
   readonly runsCommand?: boolean;
   /** `false` for a turn that does no work toward the goal: the Node's mirror of a person's goal change. */
   readonly spendsGoalBudget?: false;
+  readonly usageLimitTurnId?: string;
 };
 
 const persistOrReplayTurn = Effect.fn("Turn.persistOrReplay")(function* (
@@ -347,8 +368,10 @@ const checkTurnLine = Effect.fn("Turn.checkText")(function* (
 export const sendTurnRequest = Effect.fn("Turn.send")(function* (
   services: TurnRequestServices,
   request: SendRequest,
-  actorId: string = LOCAL_USER_ACTOR_ID,
+  actor:
+    Pick<Sender, "actorId" | "usageLimitTurnId"> | string = LOCAL_USER_ACTOR_ID,
 ): Effect.fn.Return<TurnSendResult, NodeRuntimeError> {
+  const sender = typeof actor === "string" ? { actorId: actor } : actor;
   const { delivery, input, sessionId } = request.parameters;
   const text = yield* checkTurnLine(
     services,
@@ -363,8 +386,11 @@ export const sendTurnRequest = Effect.fn("Turn.send")(function* (
     parameters: { ...request.parameters, input: { ...input, text } },
   };
   return delivery === "now"
-    ? yield* sendNowRequest(services, checked, actorId)
-    : yield* queueTurnRequest(services, checked, actorId);
+    ? yield* sendNowRequest(services, checked, sender.actorId)
+    : yield* queueCheckedTurn(services, checked, {
+        ...sender,
+        interruptRunning: false,
+      });
 });
 
 /** The Session states a stop ends; a stopped or archived Session has nothing to end. */
@@ -428,6 +454,34 @@ export const admitGoalBudget = Effect.fn("Turn.admitGoalBudget")(function* (
 });
 
 /**
+ * Brings a Session that does not run back first, then selects the runtime
+ * that runs the turn and checks the queue's refusals, writing no turn.
+ */
+const admitSend = Effect.fn("Turn.admitSend")(function* (
+  services: TurnRequestServices,
+  request: CheckedSendRequest,
+  { actorId, usageLimitTurnId }: Pick<Sender, "actorId" | "usageLimitTurnId">,
+) {
+  const { sessionId } = request.parameters;
+  const resumeStopRevision =
+    services.resumeForSend === undefined
+      ? undefined
+      : yield* services.resumeForSend(request.parameters, {
+          actorId,
+          requireHarness: selectTurnRuntime(services, sessionId),
+          ...(usageLimitTurnId === undefined ? {} : { usageLimitTurnId }),
+        });
+  const runtime = yield* selectTurnRuntime(services, sessionId);
+  yield* services.memoryHeadroom ?? Effect.void;
+  yield* services.database.checkTurnSend?.(
+    request.parameters,
+    resumeStopRevision,
+    usageLimitTurnId,
+  ) ?? Effect.void;
+  return { resumeStopRevision, runtime };
+});
+
+/**
  * Queues a turn whose text the guard checked, or replays the one its command
  * ID recorded. `interruptRunning` belongs to a `delivery: "now"` send whose
  * turn the Node then interrupts. It checks the queue's refusals before the
@@ -450,12 +504,17 @@ const queueCheckedTurn = Effect.fn("Turn.queueChecked")(function* (
   if (replayed !== undefined) return replayed;
   if (attachments !== undefined)
     yield* requireAttachmentSupport(services, sessionId);
-  const runtime = yield* selectTurnRuntime(services, sessionId);
-  yield* services.memoryHeadroom ?? Effect.void;
-  yield* services.database.checkTurnSend?.(request.parameters) ?? Effect.void;
+  const { resumeStopRevision, runtime } = yield* admitSend(
+    services,
+    request,
+    sender,
+  );
   if (spendsGoalBudget !== false)
     yield* admitGoalBudget(services, sessionId, actorId);
-  const result = yield* persistOrReplayTurn(services.database, request, sender);
+  const result = yield* persistOrReplayTurn(services.database, request, {
+    ...sender,
+    resumeStopRevision,
+  });
   yield* wakeQueuedTurn(runtime, sessionId);
   return result;
 });
@@ -1139,11 +1198,22 @@ const interruptForNow = Effect.fn("Turn.interruptForNow")(function* (
   );
 });
 
+/** A person's pause on the Session or one above it refuses an agent's new work, a steer included (D-364). */
+const requireUnpaused = (
+  services: TurnRequestServices,
+  actorId: string,
+  sessionId: string,
+) =>
+  services.database.requirePersonWhilePaused?.({ actorId, sessionId }) ??
+  Effect.void;
+
 /**
  * Hands a `delivery: "now"` send to the running turn through its executor and
  * records the send's receipt. The send makes no turn: its result names the
- * running one. The executor remembers the command IDs the live turn took, so
- * a retry after a failed commit reaches it again and delivers nothing twice.
+ * running one. A person's pause on the Session or one above it refuses an
+ * agent's steer before the executor sees it, as it refuses the agent's turn
+ * (D-364). The executor remembers the command IDs the live turn took, so a
+ * retry after a failed commit reaches it again and delivers nothing twice.
  */
 const steerNowRequest = Effect.fn("Turn.steerNow")(function* (
   services: TurnRequestServices,
@@ -1153,6 +1223,7 @@ const steerNowRequest = Effect.fn("Turn.steerNow")(function* (
   const { commandId, input } = request.parameters;
   const { executor, runtimeTurnId, session, turn } = sender.target;
   yield* requireSteerRevision(session, request.parameters);
+  yield* requireUnpaused(services, sender.actorId, session.id);
   yield* executor.steerRunningTurn({
     commandId,
     message: input.text,

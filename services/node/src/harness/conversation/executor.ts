@@ -1,4 +1,4 @@
-import type { Session, SessionRole } from "@maiaos/protocol";
+import type { McpServerSpec, Session, SessionRole } from "@maiaos/protocol";
 
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import type {
@@ -26,6 +26,8 @@ export type ExecutorSelection = {
   /** The instruction of the Agent revision the Session started from. */
   readonly instruction?: string;
   readonly kind: ExecutorKind;
+  /** The registered MCP servers the Session selected, still active at this launch. */
+  readonly mcpServers?: readonly McpServerSpec[];
   /** The model a Session on a gateway Connection fixed at creation. */
   readonly model?: string;
 };
@@ -59,16 +61,6 @@ export type ExecutorSessionActivationInput = ConversationActivation & {
    */
   readonly startDirectory?: LaunchDirectory;
 };
-
-/**
- * Maia's worker MCP server goes to every executor Session, host-authority
- * ones included, with the Session's own credential, whatever its access or
- * role (D-480): the role table bounds the tools it lists. The worker Skill
- * describes the sandbox, so it goes to sandboxed Sessions alone.
- */
-export const injectsWorkerSkill = (
-  activation: Pick<ExecutorSessionActivationInput, "hostAuthority">,
-): boolean => activation.hostAuthority === undefined;
 
 export type ExecutorRuntimeService =
   ConversationRuntimeService<ExecutorSessionActivationInput>;

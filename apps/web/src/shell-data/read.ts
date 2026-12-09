@@ -18,6 +18,7 @@ import type {
 import type { GoalThread, ProjectBoard } from "./goals";
 import { gatewaysOf, type ModelLists } from "./models";
 import type { TurnWords } from "./project";
+import { readApprovalHistory } from "./requests";
 import { resultLineOf, showsLatestAnswer, viewStatusOf } from "./rows";
 
 /** The largest page the Node serves for a list. */
@@ -118,6 +119,11 @@ const listRoutines = (projectIds: readonly string[]) =>
       ),
     })),
   );
+
+/** The names of the MCP servers the Node registered (`mcp.servers.list`), which a new Session may start with. */
+const listMcpServers = readNode((client, options) =>
+  client.listMcpServers({}, options),
+).pipe(Effect.map(({ items }) => items.map(({ name }) => name)));
 
 /** The person's open Inbox items (`inbox.list`): the newest page the Node serves. */
 const listInbox = readNode((client, options) =>
@@ -306,16 +312,17 @@ const readResults = (cache: ResultCache, entries: readonly SessionEntry[]) =>
 /** The Sessions of the Projects `ids`, and the parts the Node may refuse on their own. */
 const readParts = (ids: readonly string[]) =>
   Effect.all(
-    [
-      listProjectSessions(ids),
-      optional(listAgents(ids)),
-      optional(listRoutines(ids)),
-      optional(readUsage),
-      optional(listBoards(ids)),
-      optional(listRuns),
-      optional(listContainers),
-      optional(listInbox),
-    ],
+    {
+      agents: optional(listAgents(ids)),
+      boards: optional(listBoards(ids)),
+      containers: optional(listContainers),
+      inbox: optional(listInbox),
+      mcpServers: optional(listMcpServers),
+      routines: optional(listRoutines(ids)),
+      runs: optional(listRuns),
+      sessions: listProjectSessions(ids),
+      usage: optional(readUsage),
+    },
     { concurrency: 4 },
   );
 
@@ -340,32 +347,18 @@ const moreOf = (
 /** The snapshot's parts from the lists: each absent when the Node refused it, `HELD` when its read failed for a moment. */
 const listedParts = (ids: readonly string[]) =>
   readParts(ids).pipe(
-    Effect.map(
-      ([
-        sessions,
-        agents,
-        routines,
-        usage,
-        boards,
-        runs,
-        containers,
-        inbox,
-      ]) => ({
-        agents: partOf(agents, ({ items }) => items),
-        boards,
-        byProject: sessions.byProject,
-        containers,
-        inbox,
-        more: moreOf(
-          sessions.more,
-          answeredOf(agents),
-          answeredOf(routines)?.past,
-        ),
-        routines: partOf(routines, ({ items }) => items),
-        runs,
-        usage: partOf(usage, ({ results }) => results),
-      }),
-    ),
+    Effect.map(({ agents, routines, sessions, usage, ...rest }) => ({
+      ...rest,
+      agents: partOf(agents, ({ items }) => items),
+      byProject: sessions.byProject,
+      more: moreOf(
+        sessions.more,
+        answeredOf(agents),
+        answeredOf(routines)?.past,
+      ),
+      routines: partOf(routines, ({ items }) => items),
+      usage: partOf(usage, ({ results }) => results),
+    })),
   );
 
 /** The lists of one snapshot, each its answer, absent, or `HELD`. */
@@ -391,6 +384,7 @@ const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
   boards: kept(lists.boards, last.boards),
   containers: kept(lists.containers, last.containers),
   inbox: kept(lists.inbox, last.inbox),
+  mcpServers: kept(lists.mcpServers, last.mcpServers),
   routines: kept(lists.routines, last.routines),
   runs: kept(lists.runs, last.runs),
   usage: kept(lists.usage, last.usage),
@@ -500,6 +494,20 @@ export const shownTranscripts = (
 };
 
 /**
+ * A Session's stream read beside its approval history (`approval.list`),
+ * which a Session with no history yet has none of.
+ */
+const withApprovals = <TStream, TError, TNeeds>(
+  sessionId: string,
+  history: boolean,
+  stream: Effect.Effect<TStream, TError, TNeeds>,
+) =>
+  Effect.all(
+    [stream, history ? readApprovalHistory(sessionId) : Effect.succeed([])],
+    { concurrency: 2 },
+  );
+
+/**
  * The transcript of one Session and whether a turn runs on it now; `history`
  * as `hasHistory` reads the Session. The page's `histories` hold what it read,
  * so the next read asks for the newer messages alone. A busy Node fails the read,
@@ -510,10 +518,18 @@ export const readTranscript = (
   history: boolean,
   histories?: HeldHistories,
 ) =>
-  readStream(sessionId, history, histories).pipe(
+  withApprovals(
+    sessionId,
+    history,
+    readStream(sessionId, history, histories),
+  ).pipe(
     Effect.map(
-      ({ activeTurn, earlier, fault, messages, queue }): ReadTranscript => ({
+      ([
+        { activeTurn, earlier, fault, messages, queue },
+        approvals,
+      ]): ReadTranscript => ({
         ...(activeTurn === undefined ? {} : { activeTurnId: activeTurn.id }),
+        ...(approvals.length === 0 ? {} : { approvals }),
         ...(earlier === undefined || earlier === 0 ? {} : { earlier }),
         ...(fault === undefined ? {} : { fault }),
         messages,

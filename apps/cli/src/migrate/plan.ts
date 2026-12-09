@@ -23,6 +23,7 @@ import {
   type Read,
   unsupported,
 } from "./item.js";
+import { routeAgents } from "./route.js";
 
 /** The classes of a plan, in the order an apply takes them: an item follows what it refers to. */
 export const PLAN_CLASSES = [
@@ -145,11 +146,11 @@ const readPlans = (scope: PlanScope, file: MigrationFile) =>
     const planned = {
       agents: yield* planAgents(scope, agents, { projects, sessions }),
       projects,
+      sessions,
     };
     return {
       ...planned,
       routines: yield* planRoutines(scope, routines, planned),
-      sessions,
     };
   });
 
@@ -161,7 +162,9 @@ const classesOf = (
 ): Read<MigrationPlan["classes"]> =>
   Effect.gen(function* () {
     const scope = { ...context, origin: file.origin };
-    const plans = yield* readPlans(scope, file);
+    const read = yield* readPlans(scope, file);
+    const agents = yield* routeAgents(context, file, read.agents);
+    const plans = { ...read, agents };
     const checked = yield* checkCreates(context, accountable, { file, plans });
     return {
       ...unsupportedOf(file),

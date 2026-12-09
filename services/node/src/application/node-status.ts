@@ -1,24 +1,37 @@
+import { hostname } from "node:os";
+
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
-import { Clock, Config, DateTime, Effect } from "effect";
+import { Clock, Config, Effect, FileSystem, Option } from "effect";
 import type { StateValue } from "xstate";
 
 import {
   type AdmissionCaps,
   defaultAdmissionCaps,
 } from "../configuration/index.js";
+import { hostWithheldReason } from "../harness/claude/index.js";
 import {
   type ExecutorHost,
   readExecutorHost,
 } from "../harness/sandbox-host/index.js";
 import { describeNodeLifecycle } from "../lifecycle/index.js";
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
-import { HostCapacity, hostFactsOf } from "../session/admission/index.js";
+import { readHostStatus } from "../session/admission/index.js";
 import type { HostAuthoritySetting } from "../session/host-authority/index.js";
 import type {
   DatabaseHealth,
   NodeDatabaseResource,
 } from "../storage/database/index.js";
+
+/** Whether this host withholds the coding sandbox's `/proc` mitigation from every Connection, and why. */
+const procEnvironMitigationOnHost = FileSystem.FileSystem.pipe(
+  Effect.flatMap(hostWithheldReason),
+  Effect.map((reason): NonNullable<ExecutorHost["procEnvironMitigation"]> =>
+    Option.isSome(reason)
+      ? { reason: reason.value.slice(0, 512), state: "withheld" }
+      : { state: "gateway_only" },
+  ),
+);
 
 /**
  * What this Linux host gives the vendor executors' own sandboxes, read on
@@ -29,30 +42,37 @@ export const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
     ? Config.String("PATH").pipe(
         Config.withDefault(""),
         Effect.orElseSucceed(() => ""),
-        Effect.flatMap((path) => readExecutorHost({ path })),
+        Effect.flatMap((path) =>
+          Effect.all([readExecutorHost({ path }), procEnvironMitigationOnHost]),
+        ),
+        Effect.map(([host, procEnvironMitigation]): ExecutorHost => ({
+          ...host,
+          procEnvironMitigation,
+        })),
         Effect.provide(NodeFileSystem.layer),
       )
     : Effect.undefined;
 
+/** The longest host name `node.status` sends, the most a DNS name holds. */
+const HOST_NAME_LIMIT = 253;
+
 /**
- * The host's CPU load, memory and state disk, read now and stamped with the
- * time. A host that cannot read one of them, or reads one that is not a
- * number, gives none: the fleet view shows it as unknown, never as zero.
+ * The name the operating system gives the host, trimmed, without control
+ * characters; none when it gives none or one longer than a DNS name.
+ * @param name - the host name as the operating system reports it
+ * @returns the name `node.status` sends, or none
  */
-const readHost = (stateDirectory: string | undefined) =>
-  stateDirectory === undefined
-    ? Effect.undefined
-    : Effect.gen(function* () {
-        const { read } = yield* HostCapacity;
-        const facts = hostFactsOf(yield* read);
-        return Object.values(facts).every(Number.isFinite)
-          ? { ...facts, observedAt: DateTime.formatIso(yield* DateTime.now) }
-          : undefined;
-      }).pipe(
-        Effect.provide(HostCapacity.layer(stateDirectory)),
-        Effect.provide(NodeFileSystem.layer),
-        Effect.catch(() => Effect.undefined),
-      );
+export const hostNameOf = (name: string): string | undefined => {
+  const trimmed = name.replaceAll(/\p{Cc}/gu, "").trim();
+  return trimmed === "" || trimmed.length > HOST_NAME_LIMIT
+    ? undefined
+    : trimmed;
+};
+
+/** The host's name, read on each status; a host that cannot give one gives none. */
+const readHostName = Effect.sync(() => hostNameOf(hostname())).pipe(
+  Effect.catchDefect(() => Effect.undefined),
+);
 
 /** The source checkout a development Node runs from. */
 export type NodeCheckout = NonNullable<LocalNodeStatusResult["checkout"]>;
@@ -129,30 +149,41 @@ const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
   ...(version === undefined ? {} : { version }),
 });
 
+const statusOfHost = (
+  stateDirectory: string | undefined,
+  hostHealthDetail?: "pressure" | true,
+) =>
+  stateDirectory === undefined
+    ? Effect.succeed<Pick<LocalNodeStatusResult, "host" | "hostHealth">>({})
+    : readHostStatus(stateDirectory, hostHealthDetail).pipe(
+        Effect.provide(NodeFileSystem.layer),
+      );
+
 /** Builds `node.status`; each run reads storage health and the host again. */
 export const createStatus = (
   input: StatusInput,
   readHealth: (nowMs: number) => DatabaseHealth,
   manager: Pick<ProcessResourceManager["Service"], "health">,
 ) =>
-  Effect.fn("DesktopNode.status")(function* () {
+  Effect.fn("DesktopNode.status")(function* (detail?: "pressure" | true) {
     const processResources = yield* manager.health;
     const executorHost = yield* nodeExecutorHost;
-    const { profile, stateDirectory } = input.paths;
-    const host = yield* readHost(stateDirectory);
+    const host = yield* statusOfHost(input.paths.stateDirectory, detail);
+    const hostName = yield* readHostName;
     return {
       admissionCaps: input.admissionCaps ?? defaultAdmissionCaps,
       ...buildFacts(input.options),
       ...(executorHost === undefined ? {} : { executorHost }),
       headlessApprovals: input.options?.headlessApprovals ?? "on",
-      ...(host === undefined ? {} : { host }),
+      ...host,
+      ...(hostName === undefined ? {} : { hostName }),
       hostAuthority: input.options?.hostAuthority ?? "disabled",
       instanceId: input.context.instanceId,
       lifecycle: describeNodeLifecycle(input.context.actor.getSnapshot().value),
       method: "node.status",
       pid: process.pid,
       processResources,
-      profile,
+      profile: input.paths.profile,
       startedAt: input.startedAt,
       storage: readHealth(yield* Clock.currentTimeMillis),
     } satisfies LocalNodeStatusResult;

@@ -55,10 +55,10 @@ export type ClaudeSessionStore = {
   readonly list: (
     window: ListingWindow,
   ) => Effect.Effect<ClaudeSessionListing, NodeRuntimeError>;
-  /** One page of a session's messages, read from the account folder it runs on. */
+  /** A page, or the whole native snapshot when the caller omits the limit. */
   readonly messages: (
     sessionId: string,
-    page: { readonly limit: number; readonly offset: number },
+    page: { readonly limit?: number; readonly offset?: number },
     configRoot: ClaudeConfigRoot,
   ) => Effect.Effect<readonly SessionMessage[], NodeRuntimeError>;
 };

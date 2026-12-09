@@ -39,15 +39,20 @@ export const liveExecutorSessions = (
 export const requireExecutorCapacity = (
   database: DatabaseSync,
   executor: SessionExecutor,
-  recordedAt: string,
+  window: { readonly earlyProbeReset?: string; readonly recordedAt: string },
 ): void => {
+  const { earlyProbeReset, recordedAt } = window;
   const connection = readStoredConnection(database, executor.connectionId);
   if (connection.state !== "enabled")
     throw makeNodeRuntimeError(
       "configuration_invalid",
       "The executor connection is disabled. Enable the connection or choose another one.",
     );
-  if (connection.limitedUntil !== null && connection.limitedUntil > recordedAt)
+  if (
+    connection.limitedUntil !== null &&
+    connection.limitedUntil > recordedAt &&
+    connection.limitedUntil !== earlyProbeReset
+  )
     throw makeSaturatedError(
       "account",
       `The executor connection is limited until ${connection.limitedUntil}.`,

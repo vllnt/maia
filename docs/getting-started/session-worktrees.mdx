@@ -17,7 +17,22 @@ maia session create --harness codex-cli --base HEAD --text 'Fix the build'
 
 A child never gets more access than its parent ([D-480](https://maia-os.vllnt.com/en/docs/decisions#d-480)). A reading Session creates reading children; when it asks for a child with a worktree, the Node refuses with `session_spawn_wider` and names the next step. To have children that write, start a coding Session yourself with `--base` and let it create them. A coding or host-authority Session may create both kinds.
 
-Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only.
+Every sandboxed Session, reading or coding, gets Maia's worker tools. The Node runs them from its own Node.js runtime and its own Maia CLI, by absolute path, never from `PATH`. The CLI must be one no other user and no Session can change, and the runtime one the Session cannot reach. Otherwise the Node refuses the Session with `configuration_invalid` and a message that names the file and the fix. Before D-480 this applied to coding Sessions and orchestrators only. Sandboxed and host-authority Sessions alike get the `maia-worker` Skill, which tells a Session how to use those tools.
+
+## Open a Session's worktree in your editor
+
+The **Worktree** section of the Session tab shows the verified worktree
+path and the Node that holds it. Use **Copy path** to copy the path on
+that Node. The section appears when the Node verifies that the
+worktree still belongs to the Session and the viewer has operator
+access.
+
+On Desktop's local Node page, choose **Open in editor** to open that
+worktree using the same [Node editor settings](./open-in-editor.mdx)
+as the Session header. From the terminal,
+`maia session open <session-id>` uses the Node's default editor.
+`maia --node <name> session open <session-id>` prints the path on the
+named Node.
 
 ## Name a setup script
 
@@ -146,6 +161,8 @@ Add `--json` before the command for the Node's result.
 - **`session git status`** (`session.git.status`) reads the coding Session's worktree: its branch (absent on a detached head), head revision, the number of changed files and whether the worktree is dirty, the commits ahead of and behind what the base ref names now, and, when the branch tracks one, its upstream with ahead and behind counts. A count the Node cannot read, such as against a base ref that no longer names a commit, is absent, never `0`. A Session without its own worktree is refused with `configuration_invalid`, which the Node API answers with HTTP `409`; `session diff` (`session.diff`) is refused the same way.
 - **`workspace branches list`** (`workspace.branches.list`) lists the local and remote-tracking branches of the Workspace's checkout, local ones first, each group sorted by name. Each branch shows its name, whether it is the checked-out one, its head revision, the upstream it tracks and the committer date of its tip. `--query` keeps the names that contain the text, ignoring case. A page holds at most 100 branches; pass its `nextCursor` back with `--after` for the next page.
 - **`workspace code-host show`** (`workspace.code-host.show`) names the code host of the remote the current branch's upstream uses, else `origin`: its kind, host, repository path and remote name. The kind is `github` for `github.com` and `unknown` for any other host, including a self-hosted one. The Node reads the host and path from the remote URL in the scp-like, `ssh://`, `https://` and `git://` forms, with or without `.git` and a port, and never returns the user name, password or token a URL holds. A checkout with neither remote answers `unknown` alone.
+
+In the app, the **Session** tab of the right panel shows the focused Session at a glance and only reads. Open it from the launcher (**Toggle Session tab**) or with ⌘⇧S (Ctrl+Shift+S elsewhere); the same keys close it, and on a phone it opens as the panel's sheet. The Session header's **Show Session details** button opens the same sheet. Some browsers keep Ctrl+Shift+S or ⌘⇧S for themselves; there, the launcher entry opens the tab. It lists the Node the Session runs on and how many Sessions that Node runs against its limit (`session.placement.show`), the branch, head commit and the ahead and behind counts above (`session.git.status`), the line totals and file count of its changes (`session.diff` with `stat`) with a link to the Changes tab, each linked pull request with its state and the glyph of its checks (`pr.status`) with a link to the Pull request tab, and the Session's running sub-sessions with their age. **N earlier** opens the sub-sessions that no longer run, ten to a page. Both come from `session.list` with `parentSessionId` and a `states` filter, so a long history never hides a running sub-session. A line the Node refused or does not offer stays out of the tab; while the Node is busy or does not answer, the tab keeps its last reading. The Desktop app reads the Git status through its reviewed Node bridge, as it reads the diff.
 
 ## Read the repository's pull requests and issues
 

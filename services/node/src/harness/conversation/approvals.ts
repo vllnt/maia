@@ -27,7 +27,24 @@ export type WorkerApprovalOutcome =
       readonly decision: "answer";
     }
   | { readonly decision: "approve"; readonly forSession: boolean }
-  | { readonly decision: "deny"; readonly reason: string };
+  | {
+      readonly decision: "deny";
+      /** The words the person who declined wrote for the agent, when they wrote any. */
+      readonly feedback?: string;
+      readonly reason: string;
+    };
+
+/**
+ * The message that hands a person's decline feedback to the running turn,
+ * for an executor whose reply to the request carries no text of its own;
+ * none when the outcome is no decline with feedback.
+ */
+export const declineFeedbackMessage = (
+  outcome: undefined | WorkerApprovalOutcome,
+): string | undefined =>
+  outcome?.decision === "deny" && outcome.feedback !== undefined
+    ? `I declined that request. My feedback: ${outcome.feedback}`
+    : undefined;
 
 /**
  * The Node's hold on worker requests: `ask` records the request, shows it as

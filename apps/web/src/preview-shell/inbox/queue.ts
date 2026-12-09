@@ -115,7 +115,7 @@ const placesOf = (data: Pick<PreviewData, "looseSessions" | "projects">) =>
     ...(data.looseSessions ?? []).map((row) => [row.id, { row }] as const),
   ]);
 
-/** One Node item as an Inbox item: its Session's title stands as the actor; a bot's proposal names none. */
+/** One Node item as an Inbox item: its Session's title stands as the actor; a bot's proposal names the bot when the Node knows its name. */
 const nodeItemOf = (
   entry: NodeInboxEntry,
   place: ReturnType<typeof placesOf>,
@@ -125,7 +125,9 @@ const nodeItemOf = (
     entry.sessionId === undefined ? undefined : place.get(entry.sessionId);
   return {
     actorId:
-      at?.row.title ?? (entry.sessionId === undefined ? "A bot" : "A Session"),
+      at?.row.title ??
+      entry.botName ??
+      (entry.sessionId === undefined ? "A bot" : "A Session"),
     at: entry.at,
     id: `inbox:${entry.id}`,
     ...nodeAskOf(entry),
@@ -143,9 +145,11 @@ const nodeItemOf = (
   };
 };
 
-/** Whether a Session's turn runs: an archived Session runs no turn. */
-const runs = ({ archived, status }: SessionRow) =>
-  archived !== true && groupOf(status) === "working";
+/** Whether a Session's turn runs: an archived Session runs no turn, and a snoozed one stays out of sight. */
+const runs = ({ archived, snoozedUntil, status }: SessionRow) =>
+  archived !== true &&
+  snoozedUntil === undefined &&
+  groupOf(status) === "working";
 
 /**
  * The Sessions a turn runs in, for the Inbox's Working section: each Project's,

@@ -334,6 +334,36 @@ void test("status lists each vendor sandbox prerequisite of a Linux Node with it
     }),
     /user namespaces: restricted \(refuses Codex and coding Claude Code Sessions\); next step: the owner sets kernel\.apparmor_restrict_unprivileged_userns=0\n/u,
   );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: {
+          ...linux.executorHost,
+          procEnvironMitigation: { state: "gateway_only" },
+        },
+      },
+    }),
+    /\n {2}sandbox \/proc mitigation: gateway Connections only \(coding Claude Code Sessions on other Connections may fail commands on the \/proc race\)\n/u,
+  );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: {
+          ...linux.executorHost,
+          procEnvironMitigation: {
+            reason:
+              "/etc/claude-code/managed-settings.json sets 'env', which Maia does not check",
+            state: "withheld",
+          },
+        },
+      },
+    }),
+    /\n {2}sandbox \/proc mitigation: withheld \(\/etc\/claude-code\/managed-settings\.json sets 'env', which Maia does not check\); next step: the owner removes that setting or narrows it to hooks and permissions\n/u,
+  );
   // Other platforms send no host, and show no such line.
   assert.doesNotMatch(
     formatHumanStatus({ command: "status", node: NODE_STATUS }),
@@ -603,4 +633,18 @@ void test("status shows whether the Node's owner enabled host-authority Sessions
     );
     assert.equal(projectStatusResult(node).hostAuthority, hostAuthority);
   });
+});
+
+void test("status names the Node's host, for humans and JSON, and no line for a Node that names none", () => {
+  const named = { ...NODE_STATUS, hostName: "build-box" };
+  assert.match(
+    formatHumanStatus({ command: "status", node: named }),
+    /\n {2}host: build-box\n/u,
+  );
+  assert.doesNotMatch(
+    formatHumanStatus({ command: "status", node: NODE_STATUS }),
+    /host:/u,
+  );
+  assert.equal(projectStatusResult(named).hostName, "build-box");
+  assert.equal("hostName" in projectStatusResult(NODE_STATUS), false);
 });

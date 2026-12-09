@@ -637,8 +637,10 @@ const launchedOnLinux = async (request: ProcessResourceLaunchRequest) => {
   return { launches, logged, spawned };
 };
 
+const WORKER_SKILL_TEXT = `# Skill: maia-worker\n\n${MAIA_WORKER_SKILL.instructions}`;
+
 describe("host-authority Codex launch", () => {
-  it("starts the app-server with the user's configuration plus Maia's worker MCP server, and a thread at full access", async () => {
+  it("starts the app-server with the user's configuration plus Maia's worker Skill and MCP server, and a thread at full access", async () => {
     const { argv, requests } = await launchHost();
     expect(argv).toEqual([
       "app-server",
@@ -647,6 +649,8 @@ describe("host-authority Codex launch", () => {
       `projects={${JSON.stringify(directory)}={trust_level="trusted"}}`,
       "--enable",
       "default_mode_request_user_input",
+      "-c",
+      `developer_instructions=${JSON.stringify(WORKER_SKILL_TEXT)}`,
       "-c",
       expect.stringMatching(/^mcp_servers\.maia_worker=\{command="\/bin\/sh"/u),
     ]);
@@ -856,13 +860,15 @@ describe("host-authority Codex launch", () => {
     expect(launches).toHaveLength(1);
     expect(launch?.request).not.toHaveProperty("readDenials");
     expect(launch?.request).not.toHaveProperty("filesystem");
-    expect(launch?.request.arguments_.slice(-6)).toEqual([
+    expect(launch?.request.arguments_.slice(-8)).toEqual([
       "app-server",
       "--stdio",
       "-c",
       'projects={"/home/user/checkout"={trust_level="trusted"}}',
       "--enable",
       "default_mode_request_user_input",
+      "-c",
+      `developer_instructions=${JSON.stringify(WORKER_SKILL_TEXT)}`,
     ]);
     expect(launch?.request.owner).toMatchObject({ kind: "codex-session" });
     expect(

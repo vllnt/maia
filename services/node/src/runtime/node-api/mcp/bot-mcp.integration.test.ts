@@ -136,6 +136,15 @@ const messageOf = (method: string, parameters: object) =>
     params: { ...parameters, _meta: META },
   });
 
+/** A `tools/list` message with the request metadata given, or none. */
+const bare = (meta?: object) =>
+  JSON.stringify({
+    id: 1,
+    jsonrpc: "2.0",
+    method: "tools/list",
+    params: meta === undefined ? {} : { _meta: meta },
+  });
+
 /** An empty bearer sends no Authorization header. */
 const headersOf = (
   bearer: string,
@@ -414,6 +423,38 @@ describe.skipIf(process.platform !== "linux")(
                 .all()
                 .map((row) => ({ ...row })),
             ).toEqual([{ kind: "confirmation", state: "open" }]);
+          }),
+        ),
+      ));
+
+    it("names the required fields a call leaves out, and runs nothing", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const reader = yield* node.addBot("reader", "front-desk");
+            const answer = yield* node.send(
+              node.loopback,
+              reader.token,
+              toolCall(READ_TOOL, {}),
+            );
+            expect(answer.status).toBe(200);
+            expect(toolText(answer)).toMatchObject({
+              error: {
+                code: "frame_invalid",
+                message: "The project_list input misses limit.",
+              },
+            });
+            // A field of the wrong type keeps the general refusal.
+            const wrong = yield* node.send(
+              node.loopback,
+              reader.token,
+              toolCall(READ_TOOL, { limit: "ten" }),
+            );
+            expect(toolText(wrong)).toMatchObject({
+              error: { code: "frame_invalid" },
+            });
+            expect(wrong.text).not.toContain("misses");
+            expect(node.delegated).toEqual([]);
           }),
         ),
       ));
@@ -700,6 +741,47 @@ describe.skipIf(process.platform !== "linux")(
               }),
             );
             expect(get.status).toBe(405);
+            expect(node.delegated).toEqual([]);
+          }),
+        ),
+      ));
+
+    it("refuses a request without the request metadata the bots guide names", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const bot = yield* node.addBot("operator", "front-desk");
+            const refusals = yield* Effect.forEach(
+              [
+                bare(),
+                bare({
+                  "io.modelcontextprotocol/protocolVersion": PROTOCOL_VERSION,
+                }),
+                bare({
+                  "io.modelcontextprotocol/clientCapabilities": {},
+                  "io.modelcontextprotocol/protocolVersion": "2025-06-18",
+                }),
+              ],
+              (raw) =>
+                node.send(node.loopback, bot.token, {
+                  method: "tools/list",
+                  raw,
+                }),
+            );
+            expect(
+              refusals.map(({ body, status }) => [
+                status,
+                (body.error as undefined | { readonly code?: unknown })?.code,
+              ]),
+            ).toEqual([
+              [400, -32_602],
+              [400, -32_602],
+              [400, -32_020],
+            ]);
+            const listed = yield* node.send(node.loopback, bot.token, {
+              method: "tools/list",
+            });
+            expect(listed.status).toBe(200);
             expect(node.delegated).toEqual([]);
           }),
         ),

@@ -11,6 +11,38 @@ import {
 import { projectStatusResult, sumObservationWarningTrees } from "./compact.js";
 import { formatHumanStatus } from "./human.js";
 
+void test("status projects the Node's warning and leaves unreported RAM unknown", () => {
+  const hostHealth = {
+    cpuCores: 8,
+    diskFreeGib: 4,
+    diskFreePercent: 8,
+    diskTotalGib: 50,
+    loadPerCpu: 0.25,
+    observedAt: "2026-12-07T12:00:00.000Z",
+    pressure: { level: "warn", resources: ["disk"] },
+  } as const;
+  const node = { ...NODE_STATUS, hostHealth };
+  assert.deepEqual(projectStatusResult(node).hostHealth, hostHealth);
+  assert.equal(projectStatusResult(NODE_STATUS).hostHealth, undefined);
+  const text = formatHumanStatus({ command: "status", node });
+  assert.match(text, /host pressure: warn \(disk\)/u);
+  assert.match(text, /CPU: 0\.25 load\/core, 8 cores/u);
+  assert.match(text, /RAM available: unknown, unknown of unknown/u);
+  assert.match(text, /State disk free: 8%, 4\.0 GiB of 50\.0 GiB/u);
+});
+
+void test("compact status keeps legacy readings when pressure detail is unavailable", () => {
+  const host = {
+    diskFreePercent: 18,
+    loadPerCpu: 0.5,
+    memoryAvailablePercent: 25,
+    observedAt: "2026-12-07T12:00:00.000Z",
+  };
+  const status = projectStatusResult({ ...NODE_STATUS, host });
+  assert.deepEqual(status.host, host);
+  assert.equal(status.hostHealth, undefined);
+});
+
 void test("aggregates observation warningTrees without inventing samples", () => {
   const node = twoTreeStatus(
     {

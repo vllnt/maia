@@ -76,6 +76,7 @@ fn main() {
             "page_busy_set",
             "shell_update_apply",
             "shell_menu_bind",
+            "shell_badge_set",
             "shell_ready",
         ]),
     ))

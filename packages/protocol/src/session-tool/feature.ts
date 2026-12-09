@@ -6,8 +6,9 @@ import {
 
 /**
  * The tools the Node shows one Session (TS-1): a Session reads the groups
- * the Node offers it and loads them. Showing is not granting; the role gate
- * answers every call.
+ * the Node offers it and loads them, and an operator reads what a named
+ * Session starts with. Showing is not granting; the role gate answers every
+ * call.
  */
 export const SESSION_TOOL_FEATURE_OPERATIONS = [
   {
@@ -30,14 +31,14 @@ export const SESSION_TOOL_FEATURE_OPERATIONS = [
         reason:
           "Agent definitions may not request tool listings; a Session reads its own through its credential.",
       },
-      cli: false,
+      cli: true,
       coordinator: false,
       desktop: false,
       mobile: false,
       paired: false,
       session: {
         description:
-          "Load more Maia tools. Your tool list starts small; the rest come in groups: board (tasks, threads), browser, fork, inbox (must-read texts for your user), mailbox (Session messages), project (Sessions, knowledge), pulls (linked pull requests), routines (your Project's routines), runtime (ports, Node status), secrets, and for child Sessions spawn, children, goals and queue. Pass load: [group, ...] and those tools join your tool list at once. With no load it lists the groups this Session is offered and the tools in each.",
+          "Load Maia tool groups: board (tasks, threads), browser, fork, inbox (must-read texts), mailbox (Session messages), pages, project (Sessions, knowledge), pulls (linked pull requests), routines, runtime (ports, Node status), secrets, triggers, and spawn, children, goals and queue for child Sessions. Pass load: [group, ...] to add them; omit it to list groups and tools.",
         group: "core",
         readOnly: true,
       },

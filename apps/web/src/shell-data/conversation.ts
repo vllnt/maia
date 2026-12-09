@@ -1,6 +1,11 @@
-import type { SessionHistoryMessage } from "@maiaos/sdk";
+import { classifyClientError, type SessionHistoryMessage } from "@maiaos/sdk";
+import { Effect } from "effect";
 
+import { attemptNode, FAULT_MESSAGES, faultOf } from "../connection";
+import { type HostPage, makeResource } from "../host";
 import type { ConversationMessage, TurnState } from "../preview-shell";
+import { MATCH_PAGE } from "../preview-shell/conversation/find";
+import type { HistoryFindReader } from "../preview-shell/frame";
 import {
   failureDetailOf,
   markOf,
@@ -9,6 +14,7 @@ import {
   statusOf,
   titleOf,
 } from "../session-state";
+import { readPage } from "../stream";
 
 import { glyphOf, viewStatusOf, waitOf } from "./rows";
 
@@ -179,3 +185,43 @@ export const turnOf = (entry: SessionEntry, seen: TurnSeen = {}): TurnState => {
   }
   return { kind: "idle" };
 };
+
+const findFault = (error: unknown): string => {
+  const { code, kind } = classifyClientError(error, { mutation: false });
+  if (code === "configuration_invalid")
+    return "This Session’s history is unavailable.";
+  if (kind === "not_found") return "This Session has no readable history yet.";
+  if (code === "deadline_exceeded") return "The history read timed out.";
+  const fault = faultOf(error);
+  return fault === "busy"
+    ? "The Node is busy. Try again."
+    : FAULT_MESSAGES[fault];
+};
+
+/** Reads independently of the live tail, so a jump cannot replace or bloat its cache. */
+export const historyFindOf = (
+  sessionId: string,
+  runtime: HostPage["runtime"],
+): HistoryFindReader => ({
+  around: (offset) =>
+    makeResource(
+      runtime,
+      readPage(sessionId, offset).pipe(
+        Effect.map(({ messages }) => conversationOf(messages)),
+        Effect.mapError(findFault),
+      ),
+      { onDefect: FAULT_MESSAGES.offline },
+    ),
+  search: (query, offset) =>
+    makeResource(
+      runtime,
+      attemptNode((client, options) =>
+        client.searchSessionHistory(
+          { limit: MATCH_PAGE, offset, query, sessionId },
+          options,
+        ),
+      ).pipe(Effect.delay("200 millis"), Effect.mapError(findFault)),
+      { onDefect: FAULT_MESSAGES.offline },
+    ),
+  sessionId,
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, PanelRight, X } from "lucide-react";
+import { ArrowLeft, Info, PanelRight, X } from "lucide-react";
 
 import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
 import {
@@ -13,10 +13,14 @@ import {
   Conversation,
   type ConversationProps,
   conversationSessionOf,
+  HEADER_BUTTON,
+  HEADER_ICON,
+  sessionIn,
   subjectOf,
   useSessionChips,
 } from "../conversation";
 import { useDock } from "../dock";
+import { OpenInEditorButton } from "../editor";
 import {
   type CentreChat,
   centreChatOf,
@@ -25,6 +29,7 @@ import {
   draftRouteOf,
   NO_PROJECT_ID,
   pathOf,
+  type PreviewStore,
   type Route,
   sessionRouteOf,
   type StartedSession,
@@ -33,6 +38,7 @@ import {
 } from "../frame";
 import { ShellLink as Link, useNavigate, useReturnTo } from "../navigation";
 import { SessionGitChips } from "../review";
+import { SnoozeButton, useReadOnView } from "../snooze";
 
 import { useChatCommands } from "./chat-commands";
 import { ViewPlaceholder } from "./placeholders";
@@ -74,16 +80,34 @@ const ProjectsHome = ({
 );
 
 /** Shows the right panel while it stays closed. */
-const ShowPanel = ({ onShow }: { readonly onShow: () => void }) => (
-  <button
-    aria-label="Show the panel"
-    className={ICON_LINK}
-    onClick={onShow}
-    title="Panel ]"
-    type="button"
-  >
-    <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-  </button>
+const ShowPanel = ({
+  onSession,
+  onShow,
+}: {
+  readonly onSession?: () => void;
+  readonly onShow: () => void;
+}) => (
+  <>
+    {onSession === undefined ? null : (
+      <button
+        aria-label="Show Session details"
+        className={`${ICON_LINK} min-h-11 min-w-11 md:hidden`}
+        onClick={onSession}
+        type="button"
+      >
+        <Info aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+      </button>
+    )}
+    <button
+      aria-label="Show the panel"
+      className={`${ICON_LINK}${onSession === undefined ? "" : " max-md:hidden"}`}
+      onClick={onShow}
+      title="Panel ]"
+      type="button"
+    >
+      <PanelRight aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
+    </button>
+  </>
 );
 
 /**
@@ -212,31 +236,49 @@ const useSettingsOf = (chat: CentreChat | undefined, route: Route) => {
   if (sessionId === undefined) return {};
   const title = subjectOf(conversation, chat.show)?.title ?? "";
   return {
-    onSettings: (change: SettingsChange, onFailed: () => void) => {
-      edits.settings({ id: sessionId, title }, change, onFailed);
+    onSettings: (change: SettingsChange, onSettled: () => void) => {
+      edits.settings({ id: sessionId, title }, change, onSettled);
     },
   };
 };
 
 /**
- * Archive and Rename in a Session's header: Archive (`session.archive`,
- * with Undo) goes back where the Session came from; Rename
- * (`session.rename`) keeps the page. A refusal shows the Node's words.
- * Nothing for any other conversation.
+ * Archive, Snooze and Rename in a Session's header: Archive
+ * (`session.archive`, with Undo) goes back where the Session came from;
+ * Snooze and Rename (`session.rename`) keep the page. A Session on screen
+ * reads as read. A refusal shows the Node's words. Nothing for any other
+ * conversation.
  */
 const useSessionHeader = (chat: CentreChat | undefined, route: Route) => {
   const returnTo = useReturnTo();
   const archive = useArchiveSession();
   const edits = useSessionEdits();
   const { data } = usePreviewStore();
+  useReadOnView(
+    chat?.show.kind === "session"
+      ? sessionIn(data, chat.show.sessionId)
+      : undefined,
+  );
   if (chat?.show.kind !== "session" || route.kind === "settings") return {};
   const { sessionId } = chat.show;
   const title = subjectOf(conversationDataOf(data), chat.show)?.title ?? "";
+  const snoozedUntil = sessionIn(data, sessionId)?.snoozedUntil;
   const back = chat.back?.route ?? {
     kind: "workspace" as const,
     workspaceId: route.workspaceId,
   };
   return {
+    headerSessionActions: (
+      <SnoozeButton
+        className={HEADER_BUTTON}
+        iconClassName={HEADER_ICON}
+        session={{
+          id: sessionId,
+          title,
+          ...(snoozedUntil === undefined ? {} : { snoozedUntil }),
+        }}
+      />
+    ),
     ...(archive === undefined
       ? {}
       : {
@@ -266,7 +308,7 @@ const controlOn = (
   route: Route,
 ): Pick<ConversationProps, "control"> => {
   if (control === undefined) return {};
-  const stamp = control.stampOf(route);
+  const snapshot = control.snapshotOf(route);
   return {
     control: {
       pause: (onPreview) => {
@@ -278,7 +320,7 @@ const controlOn = (
       resume: (onOutcome) => {
         control.resume(route, onOutcome);
       },
-      ...(stamp === undefined ? {} : { stamp }),
+      ...(snapshot === undefined ? {} : { snapshot }),
     },
   };
 };
@@ -324,22 +366,46 @@ const useNodeActions = (route: Route): NodeActions => {
     ...(stop === undefined
       ? {}
       : {
-          onStop: (onOutcome) => {
-            stop(route, onOutcome);
+          onStop: (turnId, onOutcome) => {
+            stop(route, turnId, onOutcome);
           },
         }),
   };
 };
 
-/**
- * The centre's conversation for a route: a Project's chat, a Session full
- * page with a way back, an Agent's chat or a new Session whose first message
- * starts it. A "show panel" button sits in the header while the right panel
- * stays closed.
- */
+/** The header's Git chips and panel opener, with the Session sheet on phones. */
+const headerEndOf = (
+  chat: CentreChat,
+  {
+    panelOpen,
+    togglePanel: onShow,
+    toggleSession: onSession,
+  }: Pick<PreviewStore, "panelOpen" | "togglePanel" | "toggleSession">,
+) => (
+  <>
+    {chat.show.kind === "session" ? (
+      <>
+        <SessionGitChips sessionId={chat.show.sessionId} />
+        <OpenInEditorButton
+          key={chat.show.sessionId}
+          sessionId={chat.show.sessionId}
+        />
+      </>
+    ) : null}
+    {panelOpen ? null : (
+      <ShowPanel
+        {...(chat.show.kind === "session" ? { onSession } : {})}
+        onShow={onShow}
+      />
+    )}
+  </>
+);
+
+/** The route's conversation, with its header controls and links to other Sessions. */
 const ChatBody = ({ route }: { readonly route: Route }) => {
   const navigate = useNavigate();
-  const { data, drafts, panelOpen, togglePanel } = usePreviewStore();
+  const { data, drafts, panelOpen, togglePanel, toggleSession } =
+    usePreviewStore();
   const nodeActions = useNodeActions(route);
   const chat = centreChatOf(data, route);
   const sessionTools = useSessionTools(
@@ -347,12 +413,13 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
   );
   const sessionHeader = useSessionHeader(chat, route);
   const settings = useSettingsOf(chat, route);
+  const usageLimit = useShellSource()?.sessions?.usageLimit;
   // Every chat a Session holds shows its chips: a Session's page, an Agent's chat and the Project chat.
-  const chips = useSessionChips(
+  const sessionId =
     chat === undefined
       ? undefined
-      : conversationSessionOf(conversationDataOf(data), chat.show),
-  );
+      : conversationSessionOf(conversationDataOf(data), chat.show);
+  const chips = useSessionChips(sessionId);
   const commands = useChatCommands(route, (href) => {
     navigate(href);
   });
@@ -381,14 +448,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         chips={chips}
         data={conversationDataOf(data)}
         drafts={drafts}
-        headerEnd={
-          <>
-            {chat.show.kind === "session" ? (
-              <SessionGitChips sessionId={chat.show.sessionId} />
-            ) : null}
-            {panelOpen ? null : <ShowPanel onShow={togglePanel} />}
-          </>
-        }
+        headerEnd={headerEndOf(chat, { panelOpen, togglePanel, toggleSession })}
         headerStart={
           chat.back === undefined ? undefined : <BackLink back={chat.back} />
         }
@@ -397,6 +457,13 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
           if (href !== undefined) navigate(href);
         }}
         {...nodeActions}
+        {...(sessionId === undefined || usageLimit === undefined
+          ? {}
+          : ({
+              onUsageLimit: (turnId, action, onFailed) => {
+                usageLimit({ action, sessionId, turnId }, onFailed);
+              },
+            } satisfies Pick<ConversationProps, "onUsageLimit">))}
         show={chat.show}
         {...projectSwitchOf(data, route, (href) => {
           navigate(href);

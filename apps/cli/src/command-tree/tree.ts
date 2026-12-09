@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { AGENTS_TREE } from "../agents/tree/index.js";
 import { BOARD_TREE } from "../board/tree/index.js";
 import { CONNECTION_TREE } from "../connection/tree/index.js";
+import { EDITOR_TREE } from "../editor/tree/index.js";
 import { EVENTS_TREE } from "../events/tree/index.js";
 import { EXECUTION_TREE } from "../execution/tree/index.js";
 import { PR_TREE } from "../github/tree/index.js";
@@ -21,6 +22,7 @@ import { SESSION_TREE } from "../session/tree/index.js";
 import { SKILLS_SYNC_TREE } from "../skills-sync/tree/index.js";
 import { SOURCE_CONTROL_TREE } from "../source-control/tree/index.js";
 import { TERMINAL_TREE } from "../terminal/tree/index.js";
+import { TRIGGER_TREE } from "../trigger/tree/index.js";
 import { WEBHOOKS_TREE } from "../webhooks/tree/index.js";
 
 import { LOCAL_TREE } from "./local.js";
@@ -83,9 +85,11 @@ export const TREE_FRAGMENTS: readonly TreeFragment[] = [
   WEBHOOKS_TREE,
   PR_TREE,
   GOAL_TREE,
+  TRIGGER_TREE,
   PANEL_TREE,
   SKILLS_SYNC_TREE,
   SOURCE_CONTROL_TREE,
+  EDITOR_TREE,
   PRINCIPAL_TREE,
   MIGRATE_TREE,
   LOCAL_TREE,
@@ -96,7 +100,17 @@ export const TREE_SECTIONS = [
   ["Start and sign in", ["setup", "login", "status", "migrate"]],
   [
     "Work",
-    ["inbox", "session", "run", "board", "routine", "pr", "goal", "import"],
+    [
+      "inbox",
+      "session",
+      "run",
+      "board",
+      "routine",
+      "pr",
+      "goal",
+      "trigger",
+      "import",
+    ],
   ],
   [
     "Resources",
@@ -133,6 +147,7 @@ export const TREE_SECTIONS = [
       "mcp",
       "dashboard",
       "panel",
+      "editor",
       "agent",
       "help",
       "version",

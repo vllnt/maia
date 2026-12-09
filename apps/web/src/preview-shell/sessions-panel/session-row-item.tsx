@@ -11,6 +11,7 @@ import {
 
 import { cn } from "@vllnt/ui";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import { hoverTextOf } from "../../words";
 import {
   useArchiveSession,
@@ -20,13 +21,20 @@ import {
 import { type Answer, NameField } from "../conversation";
 import { ExecutorIcon } from "../executor-icon";
 import { useFrameData, useShellNow } from "../frame";
-import { snoozeUntilOf } from "../inbox";
 import { requestLineOf, useOpenRequest } from "../requests";
 import { SessionPullRequestBadge } from "../review";
+import {
+  contextPointOf,
+  isLongPress,
+  type Point,
+  SessionHoverCard,
+} from "../session-card";
 import { SessionMarks } from "../session-marks";
+import { snoozeChoicesOf, useCustomSnooze, useSessionSnooze } from "../snooze";
 
 import { InlineAnswer } from "./inline-answer";
 import { type RowAction, RowMenu } from "./row-menu";
+import { useRunningJobs } from "./running-jobs";
 import {
   dotOf,
   isPlainClick,
@@ -53,16 +61,13 @@ export type SessionRowItemProps = {
   readonly tabStop: boolean;
 };
 
-const WRAP =
-  "rounded-[var(--shell-rail-row-radius)] hover:bg-[oklch(var(--shell-row-hover))]";
-const ROW =
-  "flex w-full gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] pl-[var(--shell-thread-row-pad-x)] pr-[calc(var(--shell-thread-row-pad-x)+1px)] text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring [@media(hover:none)]:pr-9";
-const COMFORTABLE = "min-h-[var(--shell-thread-row-h)] py-2";
-const COMPACT = "min-h-9 py-1";
-const SELECTED =
-  "bg-[oklch(var(--shell-bubble-bg))] ring-1 ring-inset ring-[oklch(var(--shell-composer-border))]";
-const META =
-  "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
+/**
+ * A touch screen keeps the 44 px "…" button after the age, so the row
+ * leaves it room: the button and its slot's inset from the row's end.
+ */
+const TOUCH_ROOM = "[@media(hover:none)]:pr-[3.25rem]";
+/** The row keeps its hover fill while the pointer is on its actions, which sit beside it. */
+const ROW_HOVER = "group-hover/row:bg-[oklch(var(--shell-row-hover))]";
 
 /** An archived row's one action: Restore (`session.unarchive`). */
 const restoreOf = (
@@ -83,18 +88,59 @@ const restoreOf = (
       ];
 
 /**
+ * The row's Snooze: 1 hour, Tonight, Tomorrow or a custom time in its
+ * submenu, Tomorrow on its key; Unsnooze while the person snoozed it.
+ */
+const useSnoozeAction = (
+  session: SessionRowData,
+  onCustom: () => void,
+): readonly RowAction[] => {
+  const snooze = useSessionSnooze();
+  const now = useShellNow();
+  if (snooze === undefined) return [];
+  if (session.snoozedUntil !== undefined)
+    return [
+      {
+        id: "snooze",
+        key: "H",
+        label: "Unsnooze",
+        on: true,
+        run: () => {
+          snooze.wake(session);
+        },
+      },
+    ];
+  const choices = snoozeChoicesOf(now).map(({ label, until }) => ({
+    label,
+    run: () => {
+      snooze.snooze(session, until);
+    },
+  }));
+  return [
+    {
+      choices: [...choices, { label: "Custom time…", run: onCustom }],
+      id: "snooze",
+      key: "H",
+      label: "Snooze",
+      run: choices.at(-1)?.run ?? onCustom,
+    },
+  ];
+};
+
+/**
  * What a person can do to the row, in menu order: Rename, Pin or Unpin,
- * Done and Snooze where the Node holds an Inbox item for the Session, and
- * Archive (with Undo). An archived Session offers Restore.
+ * Done where the Node holds an Inbox item for the Session, Snooze or
+ * Unsnooze, and Archive (with Undo). An archived Session offers Restore.
  */
 const useRowActions = (
   session: SessionRowData,
   onRename: () => void,
+  onCustomSnooze: () => void,
 ): readonly RowAction[] => {
   const archive = useArchiveSession();
   const edits = useSessionEdits();
   const inbox = useInboxActions();
-  const now = useShellNow();
+  const snooze = useSnoozeAction(session, onCustomSnooze);
   const data = useFrameData();
   if (session.archived === true) return restoreOf(session, edits);
   const item =
@@ -132,15 +178,8 @@ const useRowActions = (
               inbox.settle(held);
             },
           } as const,
-          {
-            id: "snooze",
-            key: "H",
-            label: "Snooze until tomorrow",
-            run: () => {
-              inbox.snooze(held, snoozeUntilOf(now));
-            },
-          } as const,
         ]),
+    ...snooze,
     ...(archive === undefined
       ? []
       : [
@@ -165,21 +204,34 @@ const onRow = (event: KeyboardEvent<HTMLElement>): boolean =>
 const peeksOn = (event: KeyboardEvent<HTMLElement>): boolean =>
   event.key === " " && onRow(event);
 
-/** The status in words under the title, then the machine; a failed Session leads with the red Error pill. */
-const StatusLine = ({ session }: { readonly session: SessionRowData }) => {
-  const text = statusTextOf(session);
-  return (
-    <span className="flex min-w-0 items-center gap-x-1.5">
-      {session.status === "failed" ? <ErrorPill /> : null}
-      {/* The line can be the latest reply, cut to the row: the title keeps the whole line, then the Node's own words for a failure. */}
-      <span
-        className={cn("truncate", META)}
-        title={hoverTextOf(text, session.detail)}
-      >
+/**
+ * The line under the title: the question a needs-you Session asks, else its
+ * status in words with the machine, a failed Session leading with the red
+ * Error pill, and a working Session's running background jobs. The row
+ * cuts the line; hover shows the whole line, then
+ * the Node's own words for a failure.
+ */
+const subtitleOf = (
+  session: SessionRowData,
+  question?: string,
+  runningJobs?: number,
+) => {
+  if (question !== undefined)
+    return { subtitle: question, subtitleText: question };
+  const text = statusTextOf(session, runningJobs);
+  return {
+    subtitle: (
+      <>
+        {session.status === "failed" ? (
+          <span className="mr-1.5 inline-flex align-middle">
+            <ErrorPill />
+          </span>
+        ) : null}
         {text}
-      </span>
-    </span>
-  );
+      </>
+    ),
+    subtitleText: hoverTextOf(text, session.detail),
+  };
 };
 
 type RowLinkProps = Pick<
@@ -194,9 +246,9 @@ type RowLinkProps = Pick<
 > & {
   /** The "…" menu is open: the age gives its place to the button. */
   readonly menuOpen: boolean;
-  /** Right-click or the menu key on the row opens the row menu. */
-  readonly onMenu: () => void;
-  /** The question shows under the title, so the marks line up with the title, not the middle. */
+  /** Right-click (at the pointer) or the menu key (at the row) on the row opens the row menu. */
+  readonly onMenu: (point?: Point) => void;
+  /** The question a needs-you Session asks, shown under the title in place of its status. */
   readonly question?: string;
 };
 
@@ -227,8 +279,10 @@ const RowTarget = ({
     className,
     "data-session-row": "",
     onContextMenu: (event: MouseEvent) => {
+      // A long press on a touch screen shows the Session's card; the "…" button keeps the menu.
+      if (isLongPress(event.nativeEvent)) return;
       event.preventDefault();
-      onMenu();
+      onMenu(contextPointOf(event));
     },
     onFocus: () => {
       onFocus(session.id);
@@ -262,6 +316,17 @@ const RowTarget = ({
   );
 };
 
+/** A Session's title; an unread one says so to a screen reader. */
+const RowTitle = ({ session }: { readonly session: SessionRowData }) =>
+  session.unread === true ? (
+    <>
+      <span className="sr-only">Unread: </span>
+      {session.title}
+    </>
+  ) : (
+    session.title
+  );
+
 /** The row itself: dot, executor logo, title over one line, and the age. */
 const RowLink = ({
   compact,
@@ -270,62 +335,43 @@ const RowLink = ({
   session,
   ...target
 }: RowLinkProps) => {
-  const grown = question !== undefined;
-  const align = grown ? "self-start" : "self-center";
+  // A working row of two lines alone reads its background jobs.
+  const runningJobs = useRunningJobs(
+    !compact && session.status === "running" ? session.id : undefined,
+  );
   return (
     <RowTarget
       {...target}
       className={cn(
-        ROW,
-        compact ? COMPACT : COMFORTABLE,
-        grown ? "items-start" : "items-center",
+        listRowClass({ selected: target.selected, twoLines: !compact }),
+        !target.selected && ROW_HOVER,
+        TOUCH_ROOM,
       )}
       session={session}
     >
-      <span className={cn(align, grown && "mt-[5px]")}>
-        <StatusDot dot={dotOf(session.status)} />
-      </span>
-      <span className={cn("flex", align, grown && "mt-0.5")}>
-        <ExecutorIcon
-          className="h-[var(--shell-thread-icon)] w-[var(--shell-thread-icon)]"
-          decorative
-          executorId={session.executorId ?? ""}
-          size={14}
-        />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="flex min-w-0 items-center gap-x-1.5">
-          <SessionMarks session={session} />
-          <span
-            className="truncate text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]"
-            title={session.title}
-          >
-            {session.title}
-          </span>
-          <SessionPullRequestBadge sessionId={session.id} />
-        </span>
-        {compact ? null : question === undefined ? (
-          <StatusLine session={session} />
-        ) : (
-          <span className={cn("line-clamp-2 whitespace-pre-line", META)}>
-            {question}
-          </span>
-        )}
-      </span>
-      <span
-        className={cn(
-          "ml-[calc(var(--shell-thread-age-gap)-var(--shell-thread-col-gap))] shrink-0 whitespace-nowrap tabular-nums",
-          META,
-          align,
-          grown && "mt-px",
-          // The "…" button takes the age's place on hover, focus and while its menu is open.
+      <ListRowBody
+        icon={
+          <ExecutorIcon
+            decorative
+            executorId={session.executorId ?? ""}
+            size={14}
+          />
+        }
+        lead={<SessionMarks session={session} />}
+        marks={<SessionPullRequestBadge sessionId={session.id} />}
+        status={<StatusDot dot={dotOf(session.status)} />}
+        strong={session.unread === true}
+        time={session.when}
+        // The "…" button takes the age's place on hover, focus and while its menu is open.
+        timeClassName={
           menuOpen
             ? "invisible [@media(hover:none)]:visible"
-            : "group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible",
-        )}
-      >
-        {session.when}
-      </span>
+            : "group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible"
+        }
+        title={<RowTitle session={session} />}
+        titleText={session.title}
+        {...(compact ? {} : subtitleOf(session, question, runningJobs))}
+      />
     </RowTarget>
   );
 };
@@ -337,23 +383,19 @@ const RowLink = ({
  */
 const MenuSlot = ({
   children,
-  grown,
   menuOpen,
   selected,
 }: {
   readonly children: ReactNode;
-  /** The row shows a question under its title, so the buttons sit at the top. */
-  readonly grown: boolean;
   readonly menuOpen: boolean;
   readonly selected: boolean;
 }) => (
   <span
     className={cn(
-      "absolute right-[calc(var(--shell-thread-row-pad-x)-0.25rem)] rounded-[var(--shell-rail-row-radius)] pl-1",
+      "absolute right-[calc(var(--shell-thread-row-pad-x)-0.25rem)] top-1/2 -translate-y-1/2 rounded-[var(--shell-rail-row-radius)] pl-1",
       selected
-        ? "bg-[oklch(var(--shell-bubble-bg))]"
+        ? "bg-[oklch(var(--shell-rail-row-active))]"
         : "bg-[oklch(var(--shell-row-hover))]",
-      grown ? "top-1" : "top-1/2 -translate-y-1/2",
       "[@media(hover:none)]:bg-transparent [@media(hover:none)]:opacity-100",
       menuOpen
         ? "opacity-100"
@@ -364,10 +406,10 @@ const MenuSlot = ({
   </span>
 );
 
-const FIELD =
-  "min-w-0 flex-1 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]";
+/** The name field fills the title's line and takes its type. */
+const FIELD = "w-full min-w-0";
 
-/** The row as a name field for Rename, keeping its dot and executor mark. */
+/** The row as a name field for Rename, keeping its dot, executor mark and height. */
 const RenameField = ({
   compact,
   onDone,
@@ -377,15 +419,20 @@ const RenameField = ({
   readonly onDone: (title?: string) => void;
   readonly session: SessionRowData;
 }) => (
-  <div className={cn(ROW, compact ? COMPACT : COMFORTABLE, "items-center")}>
-    <StatusDot dot={dotOf(session.status)} />
-    <ExecutorIcon
-      className="h-[var(--shell-thread-icon)] w-[var(--shell-thread-icon)]"
-      decorative
-      executorId={session.executorId ?? ""}
-      size={14}
+  <div className={listRowClass({ twoLines: !compact })}>
+    <ListRowBody
+      icon={
+        <ExecutorIcon
+          decorative
+          executorId={session.executorId ?? ""}
+          size={14}
+        />
+      }
+      status={<StatusDot dot={dotOf(session.status)} />}
+      title={
+        <NameField className={FIELD} name={session.title} onDone={onDone} />
+      }
     />
-    <NameField className={FIELD} name={session.title} onDone={onDone} />
   </div>
 );
 
@@ -468,6 +515,9 @@ const usePeek = (session: SessionRowData, compact: boolean) => {
   };
 };
 
+/** The row menu's state: open, and the pointer's place when a right-click opened it. */
+type MenuState = { readonly open: boolean; readonly point?: Point };
+
 /** The row and its actions, the "…" menu's open state with them. */
 const RowBody = ({
   actions,
@@ -477,35 +527,35 @@ const RowBody = ({
 }: Omit<RowLinkProps, "menuOpen" | "onMenu"> & {
   readonly actions: readonly RowAction[];
 }) => {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menu, setMenu] = useState<MenuState>({ open: false });
   return (
-    <>
+    <SessionHoverCard session={row.session}>
       <RowLink
         {...row}
-        menuOpen={menuOpen}
-        onMenu={() => {
-          setMenuOpen(true);
+        menuOpen={menu.open}
+        onMenu={(point) => {
+          setMenu(point === undefined ? { open: true } : { open: true, point });
         }}
         {...(href === undefined ? {} : { href })}
         {...(question === undefined ? {} : { question })}
       />
-      <MenuSlot
-        grown={question !== undefined}
-        menuOpen={menuOpen}
-        selected={row.selected}
-      >
+      <MenuSlot menuOpen={menu.open} selected={row.selected}>
         <RowMenu
           actions={actions}
           onOpen={() => {
             row.onSelect(row.session.id);
           }}
-          onOpenChange={setMenuOpen}
-          open={menuOpen}
+          // The "…" button opens it under itself; closing keeps the point, so the menu fades out in place.
+          onOpenChange={(open) => {
+            setMenu((was) => (open ? { open } : { ...was, open }));
+          }}
+          open={menu.open}
           title={row.session.title}
+          {...(menu.point === undefined ? {} : { point: menu.point })}
           {...(href === undefined ? {} : { href })}
         />
       </MenuSlot>
-    </>
+    </SessionHoverCard>
   );
 };
 
@@ -529,7 +579,8 @@ export const SessionRowItem = ({
   tabStop,
 }: SessionRowItemProps) => {
   const rename = useRename(session);
-  const actions = useRowActions(session, rename.start);
+  const customSnooze = useCustomSnooze(session);
+  const actions = useRowActions(session, rename.start, customSnooze.open);
   const peek = usePeek(session, compact);
   const shown = peek.open ? undefined : peek.question;
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -545,7 +596,6 @@ export const SessionRowItem = ({
   const handleRenameDone = rename.done;
   return (
     <div
-      className={cn(WRAP, selected && SELECTED)}
       data-session-id={session.id}
       onKeyDown={handleKeyDown}
       role="presentation"
@@ -584,6 +634,7 @@ export const SessionRowItem = ({
           {...(peek.question === undefined ? {} : { question: peek.question })}
         />
       ) : null}
+      {customSnooze.dialog}
     </div>
   );
 };

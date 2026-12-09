@@ -5,7 +5,7 @@ import { treeNodes } from "../../command-tree/index.js";
 
 import { GOAL_TREE } from "./tree.js";
 
-void test("offers exactly set, show, update, mark, transition and clear, each for one Session by its ID", () => {
+void test("offers set, show, update, mark, transition and clear for one Session by its ID, and list for one Project", () => {
   const goal = treeNodes().filter(({ path }) => path[0] === "goal");
   assert.deepEqual(
     goal.map(({ path }) => path.join(" ")),
@@ -13,6 +13,7 @@ void test("offers exactly set, show, update, mark, transition and clear, each fo
       "goal",
       "goal set",
       "goal show",
+      "goal list",
       "goal update",
       "goal mark",
       "goal transition",
@@ -21,6 +22,7 @@ void test("offers exactly set, show, update, mark, transition and clear, each fo
   );
   assert.deepEqual(goal.flatMap(({ operations }) => operations).toSorted(), [
     "goal.clear",
+    "goal.list",
     "goal.mark",
     "goal.set",
     "goal.show",
@@ -30,7 +32,7 @@ void test("offers exactly set, show, update, mark, transition and clear, each fo
   assert.deepEqual(
     GOAL_TREE.leaves
       .filter((row) => row[4].route !== "<session-id>")
-      .map(([usage]) => usage),
-    [],
+      .map((row) => [row[2], row[4].route]),
+    [["goal.list", "--project"]],
   );
 });

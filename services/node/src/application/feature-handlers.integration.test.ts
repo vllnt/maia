@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -8,28 +8,23 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
   botConfirmationRequiredSchema,
-  DEFAULT_SESSION_SPAWN_CAPS,
   NODE_API_MCP_PATH,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
-  SESSION_ROLE_OPERATIONS,
-  type SessionToolsShowResult,
-  workerToolDefinitions,
 } from "@maiaos/protocol";
-import type { MaiaClientError } from "@maiaos/sdk";
 import { createNodeApiClient } from "@maiaos/sdk/node";
+import { connectSessionNodeApiEffect } from "@maiaos/sdk/node/effect";
 import { Deferred, Effect, Fiber, Layer, Redacted, Schema } from "effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect } from "vitest";
 
 import { makeGatewayFileSecretStore } from "../connection/index.js";
 import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { namedSecretRef } from "../secret-store/index.js";
-import {
-  sessionCreateRequestDigest,
-  sessionStartRequestDigest,
-} from "../session/storage/record/index.js";
 import { turnSendRequestDigest } from "../session/turn/storage/index.js";
+import { digestSessionCredential } from "../session-credential/index.js";
+import { insertSessionLineage } from "../session-guard/index.js";
 import {
   buildHookBody,
   projectFleetHookEvent,
@@ -37,138 +32,28 @@ import {
 } from "../webhooks/index.js";
 
 import { errorOf, launchedWorker } from "./testing/board-session.js";
-import { driver, sessionOf, setGuards } from "./testing/orchestrator.js";
+import {
+  bearer,
+  callOverHttp,
+  seedListedSessions,
+  serve,
+} from "./testing/session-http.js";
 import {
   sessionPrincipalFixture,
   sessionPrincipalFixtureWithHeadroom,
 } from "./testing/session-principal.js";
-
-const actorId = "actor_local_user";
-const operatorToken = randomBytes(32).toString("base64url");
-/** A hang guard for real SQLite and loopback HTTP, never the assertion. */
-const HANG_GUARD_MS = 30_000;
-
-type Fixture = Effect.Success<typeof sessionPrincipalFixture>;
-
-/** The SDK client of a real Node API server over the fixture's SQLite database. */
-const serveClient = (fixture: Fixture) =>
-  Effect.gen(function* () {
-    const server = yield* NodeApiServer;
-    const resource = yield* server.acquire({
-      cursorSigningKey: randomBytes(32),
-      database: fixture.database,
-      executeRequest: makeLocalNodeRequestExecutor({
-        executeControlRequest: (request) => fixture.operator(request),
-        localCredential: operatorToken,
-        status: () => Effect.die("The status path is not under test."),
-      }),
-      executeSessionRequest: fixture.sessionExecutor,
-      instanceId: "instance_turn_queue",
-      localCredential: operatorToken,
-      requestForce: Effect.void,
-      requestStop: Effect.void,
-    });
-    return createNodeApiClient({
-      credential: operatorToken,
-      endpoint: {
-        observationPath: NODE_API_OBSERVATION_PATH,
-        operationPath: NODE_API_OPERATION_PATH,
-        origin: resource.origin,
-        transport: "http-websocket",
-      },
-    });
-  }).pipe(Effect.provide(NodeApiServer.layer));
-
-/** A Session with a ready activation, as a launched runtime would leave it. */
-const seedReadySession = (fixture: Fixture) =>
-  Effect.gen(function* () {
-    const { database, workspaceId } = fixture;
-    const create = {
-      commandId: "command_queue_create",
-      expectedRevision: "0" as const,
-      workspaceId,
-    };
-    const { session } = yield* database.createSession({
-      actorId,
-      parameters: create,
-      requestDigest: sessionCreateRequestDigest(create),
-    });
-    const start = {
-      commandId: "command_queue_start",
-      expectedRevision: session.revision,
-      sessionId: session.id,
-    };
-    yield* database.startSession({
-      actorId,
-      parameters: start,
-      provider: {
-        model: "openai-codex/gpt-5.5",
-        poolId: "pool_default",
-        providerId: "openai-codex",
-      },
-      requestDigest: sessionStartRequestDigest(start),
-    });
-    yield* database.claimQueuedSessionActivation(session.id);
-    yield* database.completeSessionActivation({
-      executableVersion: "0.147.0",
-      runtimeSessionId: "runtime_session_queue",
-      runtimeThreadId: "runtime_thread_queue",
-      sessionId: session.id,
-    });
-    return session.id;
-  });
-
-/** Sends turns through the database path `turn.send` uses and leaves them queued. */
-const seedQueuedTurns = (fixture: Fixture, sessionId: string, count: number) =>
-  Effect.forEach(
-    Array.from({ length: count }, (_, index) => index),
-    (index) => {
-      const parameters = {
-        commandId: `command_queue_send_${String(index)}`,
-        expectedRevision: String(3 + index),
-        input: { text: `Prompt ${String(index)}`, type: "text" as const },
-        sessionId,
-      };
-      return fixture.database
-        .sendTurn({
-          actorId,
-          parameters,
-          requestDigest: turnSendRequestDigest(parameters),
-        })
-        .pipe(Effect.map(({ turn }) => turn.id));
-    },
-  );
-
-/** The same turns with the first one running. */
-const seedRunningTurnWithQueue = (
-  fixture: Fixture,
-  sessionId: string,
-  count: number,
-) =>
-  Effect.gen(function* () {
-    const ids = yield* seedQueuedTurns(fixture, sessionId, count);
-    yield* fixture.database.claimNextQueuedTurn(sessionId);
-    yield* fixture.database.markTurnRunning({
-      runtimeTurnId: "runtime_turn_queue",
-      turnId: ids[0] ?? "",
-    });
-    return ids;
-  });
-
-let messages = 0;
-const options = () => {
-  messages += 1;
-  return { messageId: `request_turn_queue_${String(messages)}` };
-};
-
-/** The SDK error a Node refusal reaches the caller as. */
-const refusal = (attempt: () => Promise<unknown>) =>
-  Effect.flip(
-    Effect.tryPromise({
-      catch: (error) => error as MaiaClientError,
-      try: attempt,
-    }),
-  );
+import {
+  actorId,
+  type Fixture,
+  HANG_GUARD_MS,
+  operatorToken,
+  options,
+  refusal,
+  seedQueuedTurns,
+  seedReadySession,
+  seedRunningTurnWithQueue,
+  serveClient,
+} from "./testing/session-turn-fixture.js";
 
 it.effect(
   "lists, cancels, refuses a stale revision and replays a cancel through the SDK client over the Node API",
@@ -1153,326 +1038,284 @@ it.effect(
   HANG_GUARD_MS,
 );
 
-const CORE = ["context_show", "session_tools_show"];
-const CHILD_TOOLS = [
-  "session_show",
-  "session_start",
-  "session_stop",
-  "turn_send",
-  "turn_show",
-];
+// A person's Session triage reaches the Session handler, and a Session's own list never sees it.
 
-type Launch = {
-  readonly connectionId: string;
-  readonly role?: "orchestrator";
-};
+const TRIAGE_UNTIL = "2099-01-01T00:00:00.000Z";
 
-/** A launched Session bound to a Connection of the executor, created by the operator: a worker unless it names the orchestrator role. */
-const launchedOn = (
+type TriageServed = Effect.Success<typeof serve>;
+
+const personCall = (
+  { origin }: TriageServed,
+  method: string,
+  parameters: object,
+): Effect.Effect<Record<string, unknown>> =>
+  callOverHttp(origin, [bearer], { method, parameters }).pipe(
+    Effect.flatMap((payload) =>
+      payload.ok
+        ? Effect.succeed(payload.result as Record<string, unknown>)
+        : Effect.die(`${method} failed: ${JSON.stringify(payload)}`),
+    ),
+  );
+
+const personList = (served: TriageServed, parameters: object = {}) =>
+  personCall(served, "session.list", parameters).pipe(
+    Effect.map((result) =>
+      (
+        result.items as readonly {
+          id: string;
+          snoozedUntil?: string;
+          unread?: boolean;
+        }[]
+      ).map(({ id, snoozedUntil, unread }) => ({ id, snoozedUntil, unread })),
+    ),
+  );
+
+const sessionRevision = ({ fixture }: TriageServed, sessionId: string) =>
+  fixture.raw
+    .prepare("SELECT revision FROM sessions WHERE session_id = ?")
+    .get(sessionId)?.revision;
+
+it.effect(
+  "a person snoozes, reads and unsnoozes a Session over the Node API, and its revision stays",
+  () =>
+    Effect.gen(function* () {
+      const served = yield* serve;
+      seedListedSessions(served.fixture);
+      const before = sessionRevision(served, "session_beta");
+
+      const snoozed = yield* personCall(served, "session.snooze.set", {
+        commandId: "command_snooze",
+        sessionId: "session_beta",
+        until: TRIAGE_UNTIL,
+      });
+      expect(snoozed).toMatchObject({
+        delivery: "new",
+        method: "session.snooze.set",
+        receipt: { target: { id: "session_beta", type: "session" } },
+        triage: { sessionId: "session_beta", snoozedUntil: TRIAGE_UNTIL },
+      });
+      const only = { snoozed: true };
+      expect(yield* personList(served, only)).toEqual([
+        { id: "session_beta", snoozedUntil: TRIAGE_UNTIL, unread: false },
+      ]);
+
+      const shown = yield* personCall(served, "session.show", {
+        sessionId: "session_beta",
+      });
+      expect(shown.session).toMatchObject({
+        snoozedUntil: TRIAGE_UNTIL,
+        unread: false,
+      });
+
+      const read = yield* personCall(served, "session.read.mark", {
+        commandId: "command_read",
+        sessionId: "session_beta",
+      });
+      expect(read).toMatchObject({ triage: { unread: false } });
+
+      yield* personCall(served, "session.snooze.clear", {
+        commandId: "command_unsnooze",
+        sessionId: "session_beta",
+      });
+      expect(yield* personList(served, only)).toEqual([]);
+      expect(sessionRevision(served, "session_beta")).toBe(before);
+      expect(
+        served.fixture.raw
+          .prepare(
+            `SELECT event_type AS type FROM domain_events
+            WHERE aggregate_type = 'session-triage' ORDER BY global_sequence`,
+          )
+          .all()
+          .map(({ type }) => type),
+      ).toEqual([
+        "session.snooze.changed",
+        "session.read.marked",
+        "session.snooze.changed",
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a Session's own list keeps a Session the person snoozed and carries no triage",
+  () =>
+    Effect.gen(function* () {
+      const served = yield* serve;
+      const { fixture, origin } = served;
+      seedListedSessions(fixture);
+      yield* personCall(served, "session.snooze.set", {
+        commandId: "command_snooze",
+        sessionId: "session_alpha_second",
+        until: TRIAGE_UNTIL,
+      });
+      insertSessionLineage(fixture.raw, "session_alpha", {
+        depth: 1,
+        role: "worker",
+      });
+      fixture.run("session_alpha");
+      const credential = new Uint8Array(32).fill(42);
+      yield* fixture.database.issueSessionCredential({
+        credentialDigest: digestSessionCredential(credential),
+        credentialId: `credential_${"a".repeat(32)}`,
+        expiresAt: "2099-01-01T00:00:00.000Z",
+        sessionId: "session_alpha",
+      });
+      const { client } = yield* connectSessionNodeApiEffect({
+        credential: Buffer.from(credential).toString("base64url"),
+        origin,
+      }).pipe(
+        Effect.provideService(
+          SecureRandom.SecureRandom,
+          SecureRandom.make((size) => new Uint8Array(size).fill(171)),
+        ),
+      );
+      const own = yield* client.listSessions(
+        { afterCursor: "0", limit: 10 },
+        { messageId: "request_own" },
+      );
+      expect(
+        own.items.map(({ id, snoozedUntil, unread }) => ({
+          id,
+          snoozedUntil,
+          unread,
+        })),
+      ).toEqual([
+        { id: "session_alpha", snoozedUntil: undefined, unread: undefined },
+        {
+          id: "session_alpha_second",
+          snoozedUntil: undefined,
+          unread: undefined,
+        },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+/** Links `target` to the fixture's Project: preview, then confirmation of that preview. */
+const linkTarget = (
   fixture: Fixture,
   commandId: string,
-  { connectionId, role }: Launch,
+  target:
+    | {
+        readonly host: string;
+        readonly kind: "repo";
+        readonly repository: string;
+      }
+    | { readonly kind: "folder"; readonly path: string },
 ) =>
   Effect.gen(function* () {
-    const created = yield* fixture.operator({
-      method: "session.create",
-      parameters: {
-        commandId,
-        connectionId,
-        expectedRevision: "0",
-        ...(role === undefined
-          ? { role: "worker" as const }
-          : { labels: { owner: commandId }, role }),
-        workspaceId: fixture.workspaceId,
-      },
-    });
-    const sessionId = sessionOf({ result: created }).id;
-    fixture.run(sessionId);
-    return { ...(yield* fixture.launch(sessionId)), connectionId, sessionId };
-  });
-
-const tools = (
-  fixture: Fixture,
-  session: { readonly credential: Uint8Array },
-  load?: SessionToolsShowResult["loaded"],
-) =>
-  fixture
-    .asSession(session.credential, {
-      method: "session.tools.show",
-      parameters: load === undefined ? {} : { load },
-    })
-    .pipe(
-      Effect.flatMap((answer) =>
-        answer.ok && answer.result.method === "session.tools.show"
-          ? Effect.succeed(answer.result)
-          : Effect.die("Expected the Session's tools."),
-      ),
+    const { containerId } = Schema.decodeUnknownSync(
+      Schema.Struct({ containerId: Schema.String }),
+    )(
+      fixture.raw
+        .prepare(
+          "SELECT container_id AS containerId FROM projects WHERE project_id = ?",
+        )
+        .get(fixture.projectId),
     );
-
-const groups = (shown: SessionToolsShowResult) =>
-  shown.offered.map(({ group }) => group);
-
-type Credentialed = Parameters<typeof driver>[1];
-
-/** An orchestrator child of `parent` on the same Connection, created with the parent's credential, running, with its own credential. */
-const childOf = (
-  fixture: Fixture,
-  parent: Credentialed & { readonly connectionId: string },
-  commandId: string,
-) =>
-  Effect.gen(function* () {
-    const { connectionId } = parent;
-    const child = yield* driver(fixture, parent).create(commandId, {
-      connectionId,
-      role: "orchestrator",
-    });
-    fixture.run(child.id);
-    return { ...(yield* fixture.launch(child.id)), connectionId };
-  });
-
-/** The error code of a child the Session asks for and the Node refuses. */
-const refusedChild = (fixture: Fixture, session: Credentialed) =>
-  errorOf(
-    fixture.asSession(session.credential, {
-      method: "session.create",
-      parameters: {
-        commandId: "command_refused",
-        expectedRevision: "0",
-        workspaceId: fixture.workspaceId,
-      },
-    }),
-  );
-
-/** A person lowers the Node's spawn depth cap: preview, then confirmation of that preview. */
-const setSpawnDepthCap = (fixture: Fixture, depth: number) =>
-  Effect.gen(function* () {
+    const scope = { containerId, projectId: fixture.projectId };
+    const change = { kind: "link" as const, target };
     const minted = yield* fixture.operator({
-      method: "session.spawn-caps.preview",
+      method: "project.links.change.preview",
+      parameters: { ...scope, change, commandId },
+    });
+    if (minted.method !== "project.links.change.preview")
+      return yield* Effect.die("Expected a Project link preview.");
+    yield* fixture.operator({
+      method: "project.links.change.confirm",
       parameters: {
-        caps: { ...DEFAULT_SESSION_SPAWN_CAPS, depth },
-        commandId: "command_caps",
-        expectedRevision: "0",
+        ...scope,
+        change,
+        commandId,
+        inputDigest: minted.inputDigest,
+        proof: minted.proof,
       },
     });
-    if (minted.method !== "session.spawn-caps.preview")
-      return yield* Effect.die("Expected a spawn caps preview.");
-    const { current: _current, method: _method, ...parameters } = minted;
-    return yield* fixture.operator({
-      method: "session.spawn-caps.confirm",
-      parameters,
-    });
+    return scope;
   });
 
-describe("the tools the Node shows a Session", () => {
-  it.effect(
-    "starts a worker with its core tools, offers the rest in groups and loads one on request",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        const connectionId = yield* fixture.connection(3, {
-          executor: "claude-code",
-        });
-        const worker = yield* launchedOn(fixture, "command_w", {
-          connectionId,
-        });
-        const start = yield* tools(fixture, worker);
-        expect(start.tools).toEqual(CORE);
-        expect(groups(start)).toEqual([
-          "board",
-          "browser",
-          "fork",
-          "inbox",
-          "mailbox",
-          "project",
-          "pulls",
-          "routines",
-          "runtime",
-          "secrets",
-        ]);
-        const loaded = yield* tools(fixture, worker, ["board", "spawn"]);
-        expect(loaded.loaded).toEqual(["board"]);
-        expect(loaded.unavailable).toEqual(["spawn"]);
-        expect(loaded.tools).toHaveLength(CORE.length + 12);
-        expect(loaded.tools).toContain("board_task_claim");
-        expect(loaded.tools).not.toContain("session_create");
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "shows every tool of the role to a Session whose executor lists tools once",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        const connectionId = yield* fixture.connection(3);
-        const worker = yield* launchedOn(fixture, "command_w", {
-          connectionId,
-        });
-        const shown = yield* tools(fixture, worker);
-        expect(shown.tools).toEqual(
-          workerToolDefinitions().map(({ name }) => name),
-        );
-        expect(shown.offered).toEqual([]);
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "shows child creation to an orchestrator under the default guard, and never once the depth guard stops it",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        const connectionId = yield* fixture.connection(3, {
-          executor: "claude-code",
-        });
-        const lead = yield* launchedOn(fixture, "command_lead", {
-          connectionId,
-          role: "orchestrator",
-        });
-        const admitted = yield* tools(fixture, lead);
-        expect(admitted.tools).toContain("session_create");
-        expect(admitted.tools).toEqual(expect.not.arrayContaining(CHILD_TOOLS));
-        expect(groups(admitted)).not.toContain("children");
-        yield* setGuards(fixture, { maxDepth: 1 });
-        const stopped = yield* tools(fixture, lead, ["spawn"]);
-        expect(stopped.tools).not.toContain("session_create");
-        expect(stopped.unavailable).toEqual(["spawn"]);
-        expect(yield* refusedChild(fixture, lead)).toBe("guard_depth_exceeded");
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "never shows child creation to a Session the spawn depth cap stops, though the depth guard admits a child",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        yield* setSpawnDepthCap(fixture, 1);
-        const connectionId = yield* fixture.connection(3, {
-          executor: "claude-code",
-        });
-        const lead = yield* launchedOn(fixture, "command_lead", {
-          connectionId,
-          role: "orchestrator",
-        });
-        expect((yield* tools(fixture, lead)).tools).toContain("session_create");
-        const child = yield* childOf(fixture, lead, "command_child");
-        const capped = yield* tools(fixture, child, ["spawn"]);
-        expect(capped.tools).not.toContain("session_create");
-        expect(capped.unavailable).toEqual(["spawn"]);
-        expect(yield* refusedChild(fixture, child)).toBe(
-          "spawn_depth_exceeded",
-        );
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "shows child creation down to spawn depth 2 under the defaults and never at spawn depth 3",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        const connectionId = yield* fixture.connection(4, {
-          executor: "claude-code",
-        });
-        const lead = yield* launchedOn(fixture, "command_lead", {
-          connectionId,
-          role: "orchestrator",
-        });
-        const first = yield* childOf(fixture, lead, "command_first");
-        const second = yield* childOf(fixture, first, "command_second");
-        expect((yield* tools(fixture, second)).tools).toContain(
-          "session_create",
-        );
-        const third = yield* childOf(fixture, second, "command_third");
-        const deepest = yield* tools(fixture, third, ["spawn"]);
-        expect(deepest.tools).toEqual(CORE);
-        expect(deepest.unavailable).toEqual(["spawn"]);
-        expect(yield* refusedChild(fixture, third)).toBe(
-          "spawn_depth_exceeded",
-        );
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "shows the tools that drive a child while one lives and offers them once it stopped",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        yield* setGuards(fixture, { maxDepth: 2, maxLiveChildren: 8 });
-        const connectionId = yield* fixture.connection(3, {
-          executor: "claude-code",
-        });
-        const lead = yield* launchedOn(fixture, "command_lead", {
-          connectionId,
-          role: "orchestrator",
-        });
-        const child = yield* driver(fixture, lead).create("command_child", {
-          connectionId,
-          role: "orchestrator",
-        });
-        const live = yield* tools(fixture, lead);
-        expect(live.tools).toEqual(expect.arrayContaining(CHILD_TOOLS));
-        expect(groups(live)).toContain("goals");
-
-        fixture.run(child.id);
-        const inner = yield* fixture.launch(child.id);
-        const leaf = yield* tools(fixture, inner, ["spawn"]);
-        expect(leaf.tools).toEqual(CORE);
-        expect(leaf.unavailable).toEqual(["spawn"]);
-
-        const current = sessionOf(
-          yield* fixture.asSession(lead.credential, {
-            method: "session.show",
-            parameters: { sessionId: child.id },
-          }),
-        );
-        yield* fixture.asSession(lead.credential, {
-          method: "session.stop",
-          parameters: {
-            commandId: "command_child_stop",
-            expectedRevision: current.revision,
-            sessionId: child.id,
-          },
-        });
-        const after = yield* tools(fixture, lead);
-        expect(after.tools).toEqual(expect.not.arrayContaining(CHILD_TOOLS));
-        expect(groups(after)).toEqual(
-          expect.arrayContaining(["children", "goals"]),
-        );
-        const again = yield* tools(fixture, lead, ["children"]);
-        expect(again.tools).toEqual(expect.arrayContaining(CHILD_TOOLS));
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect(
-    "leaves the role gate to answer a call to a tool the list does not show",
-    () =>
-      Effect.gen(function* () {
-        const fixture = yield* sessionPrincipalFixture;
-        const connectionId = yield* fixture.connection(3, {
-          executor: "claude-code",
-        });
-        const worker = yield* launchedOn(fixture, "command_w", {
-          connectionId,
-        });
-        expect((yield* tools(fixture, worker)).tools).not.toContain(
-          "session_list",
-        );
-        expect(SESSION_ROLE_OPERATIONS.worker).toContain("session.list");
-        expect(
-          yield* fixture.asSession(worker.credential, {
-            method: "session.list",
-            parameters: {},
-          }),
-        ).toMatchObject({ ok: true, result: { method: "session.list" } });
-      }).pipe(Effect.scoped),
-  );
-
-  it.effect("has no operator view: a Session reads its own tools", () =>
+describe("Project links on the Node's own machine", () => {
+  it.effect("links a readable folder and a repository, and lists both", () =>
     Effect.gen(function* () {
       const fixture = yield* sessionPrincipalFixture;
+      const folder = mkdtempSync(join(tmpdir(), "maia-link-"));
+      const scope = yield* linkTarget(fixture, "command_folder", {
+        kind: "folder",
+        path: folder,
+      });
+      yield* linkTarget(fixture, "command_repo", {
+        host: "github.com",
+        kind: "repo",
+        repository: "example-org/app",
+      });
+      const listed = yield* fixture.operator({
+        method: "project.links.list",
+        parameters: scope,
+      });
       expect(
-        yield* Effect.flip(
-          fixture.operator({ method: "session.tools.show", parameters: {} }),
-        ).pipe(Effect.map(({ code }) => code)),
-      ).toBe("command_not_implemented");
+        listed.method === "project.links.list"
+          ? listed.items
+              .map(({ target }) => target)
+              .toSorted((left, right) => left.kind.localeCompare(right.kind))
+          : [],
+      ).toEqual([
+        { kind: "folder", path: folder },
+        { host: "github.com", kind: "repo", repository: "example-org/app" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a folder that is missing or is a file, before any preview",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const root = mkdtempSync(join(tmpdir(), "maia-link-"));
+        const file = join(root, "notes.txt");
+        writeFileSync(file, "x");
+        const codes = yield* Effect.forEach(
+          [join(root, "missing"), file],
+          (path, index) =>
+            errorOf(
+              linkTarget(fixture, `command_bad_${String(index)}`, {
+                kind: "folder",
+                path,
+              }),
+            ),
+        );
+        expect(codes).toEqual(["path_invalid", "path_invalid"]);
+        expect(
+          fixture.raw
+            .prepare("SELECT COUNT(*) AS n FROM project_link_previews")
+            .get(),
+        ).toEqual({ n: 0 });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses a Session's credential: a person links", () =>
+    Effect.gen(function* () {
+      const fixture = yield* sessionPrincipalFixture;
+      const agent = yield* launchedWorker(fixture, "command_agent");
+      const scope = {
+        containerId: "container_x",
+        projectId: fixture.projectId,
+      };
+      const codes = yield* Effect.forEach(
+        [
+          { method: "project.links.list", parameters: scope },
+          {
+            method: "project.links.change.preview",
+            parameters: {
+              ...scope,
+              change: {
+                kind: "link",
+                target: { kind: "folder", path: "/srv" },
+              },
+              commandId: "command_agent_link",
+            },
+          },
+        ] as const,
+        (request) => errorOf(fixture.asSession(agent.credential, request)),
+      );
+      expect(codes).toEqual(["role_denied", "role_denied"]);
     }).pipe(Effect.scoped),
   );
 });

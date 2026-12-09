@@ -1,7 +1,17 @@
+import type { CommandReceipt } from "../command-receipt/index.js";
 import { worktreeBranchNameEffectSchema } from "../execution/worktree/effect-schema.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import {
+  type InferRuntimeSchema,
+  namedRuntimeSchema,
+} from "../runtime-schema/index.js";
 
+import type {
+  SessionBackgroundCancelConfirmResult,
+  SessionBackgroundCancelPreviewResult,
+  SessionBackgroundListResult,
+  SessionBackgroundMarkResult,
+} from "./background/index.js";
 import type { SessionDefaultsShowResult } from "./defaults/index.js";
 import {
   sessionArchiveResultEffectSchema,
@@ -49,6 +59,7 @@ import {
   sessionSwitchConfirmResultEffectSchema,
   sessionSwitchPreviewParametersEffectSchema,
   sessionSwitchPreviewResultEffectSchema,
+  sessionToolsSetConfirmResultEffectSchema,
   sessionWaitParametersEffectSchema,
   sessionWaitResultEffectSchema,
 } from "./effect-schema.js";
@@ -61,6 +72,11 @@ import {
   sessionSpawnCapsShowParametersEffectSchema,
   sessionSpawnCapsShowResultEffectSchema,
 } from "./effect-schema.js";
+import {
+  sessionToolsSetConfirmParametersEffectSchema,
+  sessionToolsSetPreviewParametersEffectSchema,
+  sessionToolsSetPreviewResultEffectSchema,
+} from "./fields/effect-schema.js";
 import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
 import type { SessionSearchResult } from "./search/index.js";
@@ -68,6 +84,16 @@ import type {
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
+import type {
+  SessionReadMarkResult,
+  SessionSnoozeClearResult,
+  SessionSnoozeSetResult,
+} from "./triage/index.js";
+import {
+  sessionUsageLimitEffectSchema,
+  sessionUsageLimitSetParametersEffectSchema,
+  sessionUsageLimitSetResultEffectSchema,
+} from "./turn-event-effect-schema.js";
 import type { SessionUnarchiveResult } from "./unarchive/index.js";
 import {
   sessionArchiveParametersEffectSchema,
@@ -241,6 +267,10 @@ export type SessionStartResult = InferRuntimeSchema<
 
 export type SessionResult =
   | SessionArchiveResult
+  | SessionBackgroundCancelConfirmResult
+  | SessionBackgroundCancelPreviewResult
+  | SessionBackgroundListResult
+  | SessionBackgroundMarkResult
   | SessionCreateResult
   | SessionDefaultsShowResult
   | SessionDiffResult
@@ -255,6 +285,7 @@ export type SessionResult =
   | SessionObserveResult
   | SessionPinResult
   | SessionPlacementShowResult
+  | SessionReadMarkResult
   | SessionRenameResult
   | SessionResumeResult
   | SessionSearchResult
@@ -262,13 +293,18 @@ export type SessionResult =
   | SessionSetupConfirmResult
   | SessionSetupPreviewResult
   | SessionShowResult
+  | SessionSnoozeClearResult
+  | SessionSnoozeSetResult
   | SessionSpawnConfirmResult
   | SessionSpawnPreviewResult
   | SessionStartResult
   | SessionStopResult
   | SessionSwitchConfirmResult
   | SessionSwitchPreviewResult
+  | SessionToolsSetConfirmResult
+  | SessionToolsSetPreviewResult
   | SessionUnarchiveResult
+  | SessionUsageLimitSetResult
   | SessionWaitResult;
 
 export const sessionBaseRefSchema = makeEffectRuntimeSchema(
@@ -459,6 +495,27 @@ export type SessionPinResult = InferRuntimeSchema<
   typeof sessionPinResultSchema
 >;
 
+export const sessionUsageLimitSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitEffectSchema,
+);
+export type SessionUsageLimit = InferRuntimeSchema<
+  typeof sessionUsageLimitSchema
+>;
+
+export const sessionUsageLimitSetParametersSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitSetParametersEffectSchema,
+);
+export type SessionUsageLimitSetParameters = InferRuntimeSchema<
+  typeof sessionUsageLimitSetParametersSchema
+>;
+
+export const sessionUsageLimitSetResultSchema = makeEffectRuntimeSchema(
+  sessionUsageLimitSetResultEffectSchema,
+);
+export type SessionUsageLimitSetResult = InferRuntimeSchema<
+  typeof sessionUsageLimitSetResultSchema
+>;
+
 export const sessionRenameParametersSchema = makeEffectRuntimeSchema(
   sessionRenameParametersEffectSchema,
 );
@@ -490,6 +547,51 @@ export const sessionSettingsSetResultSchema = makeEffectRuntimeSchema(
 export type SessionSettingsSetResult = InferRuntimeSchema<
   typeof sessionSettingsSetResultSchema
 >;
+
+export type SessionToolsSetConfirmParameters =
+  SessionToolsSetPreviewParameters & {
+    readonly expectedRevision: string;
+    readonly inputDigest: string;
+    readonly proof: string;
+    readonly validUntil: string;
+  };
+export const sessionToolsSetConfirmParametersSchema =
+  namedRuntimeSchema<SessionToolsSetConfirmParameters>()(
+    makeEffectRuntimeSchema(sessionToolsSetConfirmParametersEffectSchema),
+  );
+
+export type SessionToolsSetConfirmResult = {
+  readonly delivery: "duplicate" | "new";
+  readonly method: "session.tools.set.confirm";
+  readonly receipt: CommandReceipt;
+  readonly session: Session;
+};
+export const sessionToolsSetConfirmResultSchema =
+  namedRuntimeSchema<SessionToolsSetConfirmResult>()(
+    makeEffectRuntimeSchema(sessionToolsSetConfirmResultEffectSchema),
+  );
+
+export type SessionToolsSetPreviewParameters = {
+  readonly change: {
+    readonly mcpServers?: Session["mcpServers"];
+    readonly tools?: null | Session["tools"];
+  };
+  readonly commandId: string;
+  readonly sessionId: string;
+};
+export const sessionToolsSetPreviewParametersSchema =
+  namedRuntimeSchema<SessionToolsSetPreviewParameters>()(
+    makeEffectRuntimeSchema(sessionToolsSetPreviewParametersEffectSchema),
+  );
+
+export type SessionToolsSetPreviewResult = SessionToolsSetConfirmParameters & {
+  readonly current: Pick<Session, "mcpServers" | "tools">;
+  readonly method: "session.tools.set.preview";
+};
+export const sessionToolsSetPreviewResultSchema =
+  namedRuntimeSchema<SessionToolsSetPreviewResult>()(
+    makeEffectRuntimeSchema(sessionToolsSetPreviewResultEffectSchema),
+  );
 
 export const sessionSpawnCapsRecordSchema = makeEffectRuntimeSchema(
   sessionSpawnCapsRecordEffectSchema,

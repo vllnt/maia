@@ -13,6 +13,12 @@ import type {
   GithubResult,
   GithubStoreContext,
 } from "./contract.js";
+import {
+  PR_EVENT_TOPICS,
+  type PrEvent,
+  wakeLine,
+  writtenAtOf,
+} from "./events.js";
 import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
@@ -21,6 +27,7 @@ import {
   listEventKeys,
   listWatchedLinks,
   type RecordedEvent,
+  signalPrStatus,
   type WatchedLink,
   withinHostCap,
   writeObservation,
@@ -29,6 +36,20 @@ import {
   executeGithubStoreRequest,
   replayGithubStoreRequest,
 } from "./store.js";
+import {
+  assignPrWakeBatches,
+  endPullRequestTriggers,
+  findPrWakeTurn,
+  listFiredKeys,
+  listPendingPrWakes,
+  type PendingPrWake,
+  type PrWakeOutcome,
+  recordPrWakes,
+  recordPullRequestTriggerFires,
+  refuseUnwatchedPrWakes,
+  reviveUnreadPrWakes,
+  settlePrWake,
+} from "./wake/index.js";
 
 export type GithubDatabaseOperations = {
   /** Operator requests; each runs at the Node's single writer lock. */
@@ -36,7 +57,15 @@ export type GithubDatabaseOperations = {
     actorId: string,
     request: GithubRequest,
   ) => Effect.Effect<GithubResult, NodeRuntimeError>;
-  /** The events a link has acted on, by key. */
+  /** Fails every armed `pull_request` trigger on a link the Node can no longer read. */
+  readonly failPullRequestTriggers: (
+    linkId: string,
+  ) => Effect.Effect<void, NodeRuntimeError>;
+  /** The turn a pending wake's command already queued, if a send got that far. */
+  readonly findPrWakeTurn: (
+    wake: PendingPrWake,
+  ) => Effect.Effect<string | undefined, NodeRuntimeError>;
+  /** The events a link has acted on, by key: skipped, or fired to wake its Session. */
   readonly knownPrEvents: (
     linkId: string,
   ) => Effect.Effect<ReadonlySet<string>, NodeRuntimeError>;
@@ -48,6 +77,15 @@ export type GithubDatabaseOperations = {
     readonly WatchedLink[],
     NodeRuntimeError
   >;
+  /**
+   * Revives wakes whose turn the queue ended unread, refuses those of links
+   * no longer watched, names the next batch of each link's pending wakes,
+   * and returns every batch in flight.
+   */
+  readonly nextPrWakes: Effect.Effect<
+    readonly PendingPrWake[],
+    NodeRuntimeError
+  >;
   readonly recordPrEvents: (
     linkId: string,
     events: readonly RecordedEvent[],
@@ -56,12 +94,44 @@ export type GithubDatabaseOperations = {
     linkId: string,
     outcome: Parameters<typeof writeObservation>[2],
   ) => Effect.Effect<void, NodeRuntimeError>;
+  /**
+   * In one transaction: records `wakes`, the new events that wake the
+   * link's Session, as pending fires of its watch trigger, and fires the
+   * armed `pull_request` triggers on the link for every event the reading
+   * shows that may wake, `current`.
+   */
+  readonly recordPrWakes: (
+    link: { readonly linkId: string; readonly sessionId: string },
+    events: {
+      readonly current: readonly PrEvent[];
+      readonly wakes: readonly PrEvent[];
+    },
+  ) => Effect.Effect<void, NodeRuntimeError>;
   /** A retried change's first result, before any precondition runs again; none for a new command. */
   readonly replayGithubRequest: (
     actorId: string,
     request: GithubRequest,
   ) => Effect.Effect<GithubResult | undefined, NodeRuntimeError>;
+  /** Settles a pending wake: delivered with its turn, or refused with a code no retry changes. */
+  readonly settlePrWake: (
+    wake: PendingPrWake,
+    outcome: PrWakeOutcome,
+  ) => Effect.Effect<void, NodeRuntimeError>;
 };
+
+/** What the watcher reads and writes. */
+export type PrWatcherStore = Pick<
+  GithubDatabaseOperations,
+  | "failPullRequestTriggers"
+  | "findPrWakeTurn"
+  | "knownPrEvents"
+  | "listWatchedPrLinks"
+  | "nextPrWakes"
+  | "recordPrEvents"
+  | "recordPrObservation"
+  | "recordPrWakes"
+  | "settlePrWake"
+>;
 
 export type GithubDatabaseInput = {
   readonly database: DatabaseSync;
@@ -85,30 +155,109 @@ const writeRequest = (
   );
 
 /** One of the watcher's writes at the writer lock, in one transaction with the change record it appends. */
-const watcherWrite = (
+const watcherWrite = <TValue>(
   { database, semaphore }: Omit<GithubDatabaseInput, "makeId">,
-  write: (now: string) => void,
+  write: (now: string) => TValue,
 ) =>
-  wrapStoreWrite(semaphore, Effect.void, (now) => {
-    inImmediateTransaction(database, () => {
-      write(now);
-    });
+  wrapStoreWrite(semaphore, Effect.void, (now) =>
+    inImmediateTransaction(database, () => write(now)),
+  );
+
+/**
+ * In the caller's transaction: revives the wakes whose turn the queue ended
+ * unread, refuses those of links no longer watched, signals each Session
+ * whose wake counts moved, names the next batches and lists those in flight.
+ */
+const nextWakes = (database: DatabaseSync, recordedAt: string) => {
+  [
+    ...reviveUnreadPrWakes(database, recordedAt),
+    ...refuseUnwatchedPrWakes(database, recordedAt),
+  ].forEach(({ linkId, sessionId }) => {
+    signalPrStatus(database, { linkId, recordedAt, sessionId });
   });
+  assignPrWakeBatches(database);
+  return listPendingPrWakes(database);
+};
+
+/** A reading's events under the topics a `pull_request` trigger names. */
+const triggerEventsOf = (events: readonly PrEvent[]) =>
+  events.map((event) => {
+    const writtenAt = writtenAtOf(event);
+    return {
+      key: event.key,
+      topic: PR_EVENT_TOPICS[event.kind],
+      ...(writtenAt === undefined ? {} : { writtenAt }),
+    };
+  });
+
+/** The watcher's fires: its default wakes and the armed `pull_request` triggers, which it also fails. */
+const fireOperations = ({
+  database,
+  semaphore,
+}: Omit<GithubDatabaseInput, "makeId">): Pick<
+  GithubDatabaseOperations,
+  "failPullRequestTriggers" | "recordPrWakes"
+> => ({
+  failPullRequestTriggers: (linkId) =>
+    watcherWrite({ database, semaphore }, (recordedAt) => {
+      endPullRequestTriggers(database, {
+        linkId,
+        reason: "target_unreadable",
+        recordedAt,
+      });
+    }),
+  recordPrWakes: ({ linkId, sessionId }, { current, wakes }) =>
+    watcherWrite({ database, semaphore }, (now) => {
+      const lined = wakes.map((event) => ({ ...event, line: wakeLine(event) }));
+      if (recordPrWakes(database, { events: lined, linkId, now, sessionId }))
+        signalPrStatus(database, { linkId, recordedAt: now, sessionId });
+      recordPullRequestTriggerFires(database, {
+        events: triggerEventsOf(current),
+        linkId,
+        recordedAt: now,
+      });
+    }),
+});
+
+/** The watcher's wake fires: recorded, batched, matched to a queued turn and settled. */
+const wakeOperations = ({
+  database,
+  semaphore,
+}: Omit<GithubDatabaseInput, "makeId">): Pick<
+  GithubDatabaseOperations,
+  | "failPullRequestTriggers"
+  | "findPrWakeTurn"
+  | "nextPrWakes"
+  | "recordPrWakes"
+  | "settlePrWake"
+> => ({
+  ...fireOperations({ database, semaphore }),
+  findPrWakeTurn: (wake) => wrapStoreRead(() => findPrWakeTurn(database, wake)),
+  nextPrWakes: watcherWrite({ database, semaphore }, (recordedAt) =>
+    nextWakes(database, recordedAt),
+  ),
+  settlePrWake: ({ batchKey, linkId, sessionId }, outcome) =>
+    watcherWrite({ database, semaphore }, (recordedAt) => {
+      if (settlePrWake(database, { batchKey, outcome, recordedAt }))
+        signalPrStatus(database, { linkId, recordedAt, sessionId });
+    }),
+});
 
 /** What the watcher reads and writes: the links it polls, and its readings and event marks. */
 const watcherOperations = ({
   database,
   semaphore,
-}: Omit<GithubDatabaseInput, "makeId">): Pick<
-  GithubDatabaseOperations,
-  | "knownPrEvents"
-  | "listWatchedPrLinks"
-  | "recordPrEvents"
-  | "recordPrObservation"
-> => ({
+}: Omit<GithubDatabaseInput, "makeId">): PrWatcherStore => ({
+  ...wakeOperations({ database, semaphore }),
   knownPrEvents: (linkId) =>
-    wrapStoreWrite(semaphore, Effect.void, () =>
-      listEventKeys(database, linkId),
+    wrapStoreWrite(
+      semaphore,
+      Effect.void,
+      () =>
+        new Set([
+          ...listEventKeys(database, linkId),
+          ...listFiredKeys(database, linkId),
+        ]),
     ),
   listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
     withinHostCap(

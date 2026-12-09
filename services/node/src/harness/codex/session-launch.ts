@@ -1,8 +1,14 @@
 import { join } from "node:path";
 
-import { type Connection, SESSION_PERMISSION_MODES } from "@maiaos/protocol";
+import {
+  type Connection,
+  type McpServerSpec,
+  SESSION_PERMISSION_MODES,
+} from "@maiaos/protocol";
 
+import { mcpServerKey } from "../../mcp-servers/index.js";
 import { leasedPortsEnvironment } from "../../port-lease/index.js";
+import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
 import {
   codexGatewayArguments,
@@ -273,6 +279,12 @@ export const CODEX_WORKER_PROMPT_ARGUMENTS = [
   "agents.enabled=false",
 ] as const;
 
+/**
+ * The worker Skill as developer instructions, under a line naming it, for
+ * a Codex Session whose own Skills list cannot show it.
+ */
+export const CODEX_WORKER_SKILL_INSTRUCTIONS = `# Skill: ${MAIA_WORKER_SKILL.name}\n\n${MAIA_WORKER_SKILL.instructions}`;
+
 /** The instructions a profile carries: each present part, in order. */
 export const codexInstructions = (
   parts: readonly (string | undefined)[],
@@ -502,6 +514,40 @@ const workerMcpArguments = (
         `mcp_servers.${WORKER_MCP_SERVER}={command=${JSON.stringify(workerMcp.command)},args=${JSON.stringify(workerMcp.args)},enabled=true,required=true,enabled_tools=${JSON.stringify(WORKER_MCP_TOOLS)},default_tools_approval_mode="approve"}`,
       ];
 
+/**
+ * The registered MCP servers the Session selected. Each replaces any table
+ * of the person's under its key, so nothing of theirs merges in. The person
+ * confirmed each server into the registry and the Session selected it, so
+ * Codex approves its tools without asking, as for Maia's worker server.
+ */
+const selectedMcpArguments = (
+  servers: readonly McpServerSpec[] = [],
+): readonly string[] =>
+  servers.flatMap(({ name, transport }) => [
+    "-c",
+    `mcp_servers.${mcpServerKey(name)}={${
+      transport.kind === "stdio"
+        ? `command=${JSON.stringify(transport.command)},args=${JSON.stringify(transport.args)}`
+        : `url=${JSON.stringify(transport.url)}`
+    },enabled=true,default_tools_approval_mode="approve"}`,
+  ]);
+
+/**
+ * The MCP servers a worker Session may start: Maia's worker server when it
+ * runs, and each server the Session selected. Any other server coming up
+ * ends the Session.
+ */
+export const codexAdmittedMcpServers = (
+  activation: Pick<ExecutorSessionActivationInput, "executor">,
+  worker: boolean,
+): ReadonlySet<string> =>
+  new Set([
+    ...(worker ? [WORKER_MCP_SERVER] : []),
+    ...(activation.executor.mcpServers ?? []).map(({ name }) =>
+      mcpServerKey(name),
+    ),
+  ]);
+
 /** Where the thread starts: the Session's start directory, else its root. */
 export const codexLaunchDirectory = (
   activation: Pick<
@@ -534,6 +580,7 @@ const appServerArguments = (input: LaunchInput): readonly string[] => [
     ? codexModelArguments(input.activation.executor.model)
     : codexGatewayArguments(input.gateway)),
   ...workerMcpArguments(input.workerMcp),
+  ...selectedMcpArguments(input.activation.executor.mcpServers),
 ];
 
 export const codexSessionLaunch = (input: LaunchInput): CodexSessionLaunch => ({
@@ -588,6 +635,7 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
   ...codexModelArguments(input.activation.executor.model),
   ...instructionArguments(
     codexInstructions([
+      CODEX_WORKER_SKILL_INSTRUCTIONS,
       input.activation.projectInstructions,
       input.activation.executor.instruction,
     ]),
@@ -599,8 +647,9 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
  * A host-authority app-server: no profile, prompt or worker override, so
  * Codex runs with the user's own configuration plus the model the Session
  * names and the question tool outside Plan mode, whose questions reach a
- * person; as developer instructions, its Project's instructions
- * ahead of its Agent's, as every Codex Session gets them; and, when the
+ * person; as developer instructions, the worker Skill, then its Project's
+ * instructions ahead of its Agent's, which replace any the user's own
+ * configuration sets, for this launch alone; and, when the
  * launch has one, Maia's worker MCP server reading the Session's own
  * credential file, as a sandboxed Session gets it (G1). Its environment is
  * the host allow-list, which never carries the credential. The thread's

@@ -23,6 +23,7 @@ import {
 } from "./activity.js";
 import { readPrompt } from "./prompt.js";
 import {
+  readArmedTriggers,
   readFrontPrompt,
   readLatestTurnId,
   readLatestTurnState,
@@ -90,6 +91,17 @@ const hasActiveTurn = (database: DatabaseSync, sessionId: string): boolean =>
     )
     .get(sessionId) !== undefined;
 
+/** Whether the Session marked itself as waiting on a background job (`session.background.mark`). */
+const waitsOnBackground = (
+  database: DatabaseSync,
+  sessionId: string,
+): boolean =>
+  database
+    .prepare(
+      "SELECT 1 AS marked FROM session_background_marks WHERE session_id = ? LIMIT 1",
+    )
+    .get(sessionId) !== undefined;
+
 const readSessionRow = (
   database: DatabaseSync,
   sessionId: string,
@@ -132,6 +144,8 @@ export const readSessionStatus = (
   const latestTurnState = readLatestTurnState(database, sessionId);
   const signal = readRunningSignal(database, sessionId);
   const status = statusOf({
+    armedTriggers: readArmedTriggers(database, sessionId),
+    backgroundWait: waitsOnBackground(database, sessionId),
     hasActiveTurn: hasActiveTurn(database, sessionId),
     ...(latestTurnState === undefined ? {} : { latestTurnState }),
     ...(front === undefined ? {} : { prompt: front }),
@@ -222,6 +236,17 @@ type Outcome = Moment & {
  * A Session's own outcome waits for the person: the work done, or a failure.
  * A child's outcome belongs to the orchestrator that made it.
  */
+const hasTurnRecovery = (
+  database: DatabaseSync,
+  sessionId: string,
+  turnId: string,
+) =>
+  database
+    .prepare(
+      "SELECT 1 FROM session_usage_limits WHERE session_id = ? AND turn_id = ? AND retry_at IS NOT NULL",
+    )
+    .get(sessionId, turnId) !== undefined;
+
 const announceOutcome = (
   database: DatabaseSync,
   { recordedAt, sessionId, status }: Outcome,
@@ -235,6 +260,12 @@ const announceOutcome = (
       .get(sessionId) !== undefined;
   if (isChild) return;
   const turnId = readLatestTurnId(database, sessionId);
+  if (
+    status === "error" &&
+    turnId !== undefined &&
+    hasTurnRecovery(database, sessionId, turnId)
+  )
+    return;
   postInboxItem(
     database,
     {

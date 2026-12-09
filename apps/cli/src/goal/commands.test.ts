@@ -1036,3 +1036,74 @@ void test("goal show --history asks for that many versions", async () => {
     { method: "goal.show", parameters: { history: 16, sessionId } },
   ]);
 });
+
+const PROJECT = "project_01";
+const LISTED = {
+  items: [
+    {
+      budget: { limit: 8, unit: "turns", used: 3 },
+      dod: { done: 1, total: 2 },
+      revision: "4",
+      sessionId,
+      setAt: at,
+      state: "active",
+      text: "Ship the goal slice.",
+      version: 2,
+    },
+  ],
+  method: "goal.list",
+  projectId: PROJECT,
+} as const;
+
+void test("goal list reads a Project's goals: one row each, and --json carries the SDK result", async () => {
+  const output = fixture(() => ({ ok: true, result: LISTED }));
+  assert.equal(
+    await output.run([
+      "goal",
+      "list",
+      "--project",
+      PROJECT,
+      "--state",
+      "active",
+      "--limit",
+      "5",
+    ]),
+    0,
+  );
+  assert.deepEqual(output.requests, [
+    {
+      method: "goal.list",
+      parameters: { limit: 5, projectId: PROJECT, state: "active" },
+    },
+  ]);
+  assert.match(
+    output.stdout(),
+    new RegExp(
+      `^SESSION +STATE +DONE +BUDGET +GOAL\\n${sessionId} +active +1/2 +3/8 turns +Ship the goal slice\\.\\n$`,
+      "u",
+    ),
+  );
+  const json = fixture(() => ({ ok: true, result: LISTED }));
+  assert.equal(
+    await json.run(["goal", "list", "--project", PROJECT, "--json"]),
+    0,
+  );
+  assert.deepEqual(JSON.parse(json.stdout()), {
+    ok: true,
+    result: { command: "goal.list", result: LISTED },
+  });
+});
+
+void test("goal list needs --project, a known state and a limit from 1 to 50 before any request", async () => {
+  await Promise.all(
+    [
+      ["goal", "list"],
+      ["goal", "list", "--project", PROJECT, "--state", "asleep"],
+      ["goal", "list", "--project", PROJECT, "--limit", "51"],
+    ].map(async (argv) => {
+      const output = fixture(() => ({ ok: true, result: LISTED }));
+      assert.equal(await output.run(argv), 64, argv.join(" "));
+      assert.deepEqual(output.requests, []);
+    }),
+  );
+});

@@ -9,6 +9,7 @@ import type {
   PendingRequest,
   RequestReply,
 } from "../../preview-shell/conversation/answer";
+import { executorNameOf } from "../../preview-shell/executor-icon";
 import type { RequestPeek } from "../../preview-shell/requests";
 
 type Approval = ApprovalShowResult["approval"];
@@ -89,9 +90,11 @@ export const heldOf = (approval: Approval): HeldRequest => {
         }
       : {
           ...detail,
+          asker: executorNameOf(approval.executor),
           forSession: approval.forSessionOffered,
           id: approval.approvalId,
           kind: "approval",
+          requestKind: approval.kind,
           summary: approval.summary,
         };
   return { digest: approval.requestDigest, request, status: "open" };
@@ -105,7 +108,10 @@ export const heldOf = (approval: Approval): HeldRequest => {
 export const decisionOf = (
   reply: RequestReply,
   request?: PendingRequest,
-): Pick<ApprovalRespondParameters, "answer" | "answers" | "decision"> => {
+): Pick<
+  ApprovalRespondParameters,
+  "answer" | "answers" | "decision" | "reason"
+> => {
   switch (reply.kind) {
     case "answer":
       return { answer: reply.answer.text, decision: "answer" };
@@ -121,7 +127,9 @@ export const decisionOf = (
     case "approve":
       return { decision: reply.forSession ? "approve_for_session" : "approve" };
     case "deny":
-      return { decision: "deny" };
+      return reply.reason === undefined
+        ? { decision: "deny" }
+        : { decision: "deny", reason: reply.reason };
   }
 };
 

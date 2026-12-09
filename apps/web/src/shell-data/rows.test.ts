@@ -188,6 +188,28 @@ describe("sessionRowOf", () => {
     expect(row).not.toHaveProperty("executorId");
   });
 
+  it("keeps a Node snooze active even if the viewer clock is past reset", () => {
+    const resetAt = at(MINUTE);
+    const row = sessionRowOf(
+      entryOf({
+        status: "rate_limited",
+        usageLimit: {
+          replayable: true,
+          resetAt,
+          snoozed: true,
+          turnId: "turn_limited",
+        },
+      }),
+      NOW,
+    );
+    expect(row.usageLimit).toEqual({
+      canResume: true,
+      resetAt,
+      snoozed: true,
+      turnId: "turn_limited",
+    });
+  });
+
   it("marks a pinned and an archived Session, and leaves the marks off the rest", () => {
     const row = sessionRowOf(
       entryOf({
@@ -201,6 +223,18 @@ describe("sessionRowOf", () => {
     const plain = sessionRowOf(entryOf({ status: "done" }), NOW);
     expect(plain).not.toHaveProperty("archived");
     expect(plain).not.toHaveProperty("pinned");
+  });
+
+  it("carries the person's unread mark and snooze, and leaves them off a read, awake Session", () => {
+    const until = at(-MINUTE);
+    const row = sessionRowOf(
+      entryOf({ snoozedUntil: until, status: "idle", unread: true }),
+      NOW,
+    );
+    expect([row.unread, row.snoozedUntil]).toEqual([true, until]);
+    const read = sessionRowOf(entryOf({ status: "idle", unread: false }), NOW);
+    expect(read).not.toHaveProperty("unread");
+    expect(read).not.toHaveProperty("snoozedUntil");
   });
 
   it("summarises an idle row with its latest answer", () => {

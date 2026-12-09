@@ -25,6 +25,7 @@ connection grant list
 connection grant set
 connection install
 connection list
+connection login complete
 connection login start
 connection models list
 connection pool list
@@ -60,6 +61,7 @@ executors detect
 executors list
 executors show
 goal clear
+goal list
 goal mark
 goal set
 goal show
@@ -95,9 +97,11 @@ integration status codex
 integration status grok-cli
 integration status maia-agent
 integration status pi
+mcp server list
 node monitor
 node pair list
 node reach show
+node status
 node update check
 node update pause
 node update policy set
@@ -126,12 +130,21 @@ project instructions show
 project knowledge add
 project knowledge list
 project knowledge rm
+project link
+project links list
 project list
+project page archive
+project page create
 project page history read
 project page list
+project page move
+project page patch
+project page restore
 project page show
+project propose
 project register
 project show
+project unlink
 provider pool list
 receipt list
 receipt show
@@ -168,6 +181,7 @@ session approval list
 session approval show
 session archive
 session attach
+session background list
 session browser act
 session browser close
 session browser navigate
@@ -184,14 +198,17 @@ session events list
 session fork
 session git status
 session history read
+session history search
 session interaction list
 session interaction show
 session list
 session move
 session observe
+session open
 session pause
 session pin
 session placement show
+session read
 session reconcile
 session rename
 session resume
@@ -199,11 +216,14 @@ session search
 session set
 session setup apply
 session show
+session snooze
 session spawn
 session spawn-caps show
 session start
 session stop
 session switch
+session tools set
+session tools show
 session turn cancel
 session turn check
 session turn interrupt
@@ -216,9 +236,12 @@ session turn send
 session turn show
 session turn wait
 session unarchive
+session unsnooze
+session usage-limit set
 session wait
 setup
 source-control status
+status
 terminal close
 terminal controller acquire
 terminal controller release
@@ -231,6 +254,8 @@ terminal read
 terminal resize
 terminal show
 terminal signal
+trigger create
+trigger list
 webhooks deliveries
 webhooks list
 workspace branches list

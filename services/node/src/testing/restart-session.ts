@@ -184,6 +184,7 @@ export const approvalEvents = (root: string, approvalId: string) =>
     ).map(({ eventType }) => eventType),
   );
 
+/** The turns a start continued after a Node stop cut them, how each ended and what its worker answered. */
 export const resumeTurns = (root: string) =>
   readNodeDatabase(root, (database) =>
     Schema.decodeUnknownSync(
@@ -197,20 +198,27 @@ export const resumeTurns = (root: string) =>
       database
         .prepare(
           `SELECT response_text AS responseText, state FROM session_turns
-           WHERE command_id LIKE 'auto-resume.%' ORDER BY sequence`,
+           WHERE turn_id IN (SELECT turn_id FROM session_turn_resumes)
+           ORDER BY sequence`,
         )
         .all(),
     ),
   );
 
-/** The turns of the Node's one Session in order: the message, how each ended and what the worker answered. */
+/**
+ * The turns of the Node's one Session in order: the message, how each ended,
+ * what the worker answered, and the note and count of each continuation after
+ * a Node stop.
+ */
 export const sessionTurns = (root: string) =>
   readNodeDatabase(root, (database) =>
     Schema.decodeUnknownSync(
       Schema.Array(
         Schema.Struct({
           commandId: Schema.String,
+          note: Schema.NullOr(Schema.String),
           responseText: Schema.NullOr(Schema.String),
+          resumes: Schema.Number,
           sessionId: Schema.String,
           state: Schema.String,
           text: Schema.String,
@@ -220,9 +228,11 @@ export const sessionTurns = (root: string) =>
     )(
       database
         .prepare(
-          `SELECT command_id AS commandId, response_text AS responseText, session_id AS sessionId,
-                  state, input_text AS text, turn_id AS turnId
-           FROM session_turns ORDER BY sequence`,
+          `SELECT command_id AS commandId, resume_text AS note, response_text AS responseText,
+                  (SELECT count(*) FROM session_turn_resumes AS resumes
+                   WHERE resumes.turn_id = turns.turn_id) AS resumes,
+                  session_id AS sessionId, state, input_text AS text, turn_id AS turnId
+           FROM session_turns AS turns ORDER BY sequence`,
         )
         .all(),
     ),
@@ -338,23 +348,28 @@ export const setUpWorkspace = (root: string) =>
     return workspace?.id ?? "";
   });
 
-/** Starts a Session in the Workspace with its first message. */
-export const startSession = (root: string, workspaceId: string, text: string) =>
-  Effect.gen(function* () {
-    const [created] = Schema.decodeUnknownSync(createdSessions)(
-      yield* cliResultOf(root, [
-        "session",
-        "create",
-        "--workspace",
-        workspaceId,
-        "--harness",
-        "codex-cli",
-        "--text",
-        text,
-      ]),
-    ).items;
-    return created?.sessionId ?? "";
-  });
+/** Starts a Session on `harness` in the Workspace with its first message. */
+export const startSessionOn =
+  (harness: AskingExecutor) =>
+  (root: string, workspaceId: string, text: string) =>
+    Effect.gen(function* () {
+      const [created] = Schema.decodeUnknownSync(createdSessions)(
+        yield* cliResultOf(root, [
+          "session",
+          "create",
+          "--workspace",
+          workspaceId,
+          "--harness",
+          harness,
+          "--text",
+          text,
+        ]),
+      ).items;
+      return created?.sessionId ?? "";
+    });
+
+/** Starts a Session on Codex in the Workspace with its first message. */
+export const startSession = startSessionOn("codex-cli");
 
 /** What a person does first on a started Node: set up, start a Session whose worker asks, and wait for the request. */
 export const startAskingSession = (root: string) =>

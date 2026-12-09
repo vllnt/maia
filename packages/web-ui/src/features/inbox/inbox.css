@@ -157,6 +157,66 @@
   white-space: pre-wrap;
 }
 
+/* A must-read text flows with the page: no inner scroll to reach by keyboard. */
+.inbox-text {
+  max-height: none;
+  overflow: visible;
+}
+
+/* A must-read's Markdown: prose in the page's font, code in mono. */
+.inbox-markdown {
+  display: grid;
+  gap: var(--space-2);
+  font-family: inherit;
+  white-space: normal;
+}
+
+.inbox-markdown > :is(h3, h4, h5, h6, p, ul, ol, blockquote, pre, hr) {
+  margin: 0;
+}
+
+.inbox-detail .inbox-markdown :is(h3, h4, h5, h6) {
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-heading);
+  text-transform: none;
+}
+
+.inbox-markdown :is(p, blockquote) {
+  white-space: pre-wrap;
+}
+
+.inbox-markdown :is(ul, ol) {
+  padding-left: var(--space-6);
+}
+
+.inbox-markdown blockquote {
+  padding-left: var(--space-3);
+  border-left: 2px solid var(--border);
+  color: var(--muted-foreground);
+}
+
+.inbox-markdown hr {
+  width: 100%;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+
+.inbox-markdown :is(code, pre) {
+  font-family: var(--font-mono);
+}
+
+.inbox-markdown pre {
+  padding: var(--space-2) var(--space-3);
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  background: var(--background);
+  white-space: pre;
+}
+
+.inbox-markdown a {
+  color: var(--primary);
+}
+
 .inbox-answer {
   gap: var(--space-4);
 }
@@ -241,4 +301,51 @@
     display: inline-flex;
     align-items: center;
   }
+}
+
+/* The primary choice of a request or a proposal: Approve. */
+.inbox-actions .inbox-primary {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.inbox-waiting {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  font-weight: var(--font-weight-label);
+}
+
+/* The first line of the rule that asked: one muted line, the whole text on hover and in the disclosure. */
+.inbox-risk {
+  overflow: hidden;
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-why {
+  display: grid;
+  gap: var(--space-2);
+  color: var(--muted-foreground);
+  font-size: var(--font-size-body-sm);
+}
+
+.inbox-why summary {
+  justify-self: start;
+  min-height: 2.75rem;
+  padding: var(--space-2) 0;
+  cursor: pointer;
+}
+
+.inbox-why p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.inbox-why-rule {
+  white-space: pre-wrap;
 }

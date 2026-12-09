@@ -43,7 +43,34 @@ A query is 1 to 256 bytes after trimming. Quotes, `*`, `OR`, `NEAR`, `:` and `^`
 
 The sidebar's Search finds Sessions by title and by message text. Type two or more characters and, after a short pause, the Sessions whose messages hold the words show under "In messages", each with the snippet that matched, its words marked, and the Session's title beneath. The search covers the Projects the sidebar lists, one read per Project, so Sessions of other Workspaces never crowd out the page. A typed filter such as `s:` searches titles alone. Arrow keys move through the hits and Enter opens the Session. When the Node cannot search, the launcher says why. The hit opens the Session, not a place inside its history: the history the Node reads from the vendor is not stored in the Node, so the search cannot point into it.
 
-In the Desktop app with remote Nodes registered, the same search also asks each other Node the Node switch lists, across every Session that Node lets you read. Their hits show under "On other Nodes", each with the snippet, then the Node's name and the Session's title, and a pick switches to that Node and opens the Session. Each Node stands alone and answers within 12 seconds, as in `maia session search`, the Node the page shows included. A Node that does not answer in time, refuses, is busy, or that its registry marks as not ready shows as `<node> did not answer` with the reason, after the other Nodes' hits: it never drops out of the results unnoticed, and one slow Node never hides the others' hits. When the list of Nodes does not load, one row says so for all of them. With no other Node to ask, the search reads the page's Node as before, and says why when that Node cannot search. Nodes paired with `maia node pair redeem` are not in the Desktop's Node switch yet, so this search does not reach them; `maia session search` does.
+In the Desktop app with remote Nodes registered, the same search also asks each other Node the Machine field lists (in Workspace Home's header and in Settings → Machines; the sidebar holds none), across every Session that Node lets you read. Their hits show under "On other Nodes", each with the snippet, then the Node's name and the Session's title, and a pick switches to that Node and opens the Session. Each Node stands alone and answers within 12 seconds, as in `maia session search`, the Node the page shows included. A Node that does not answer in time, refuses, is busy, or that its registry marks as not ready shows as `<node> did not answer` with the reason, after the other Nodes' hits: it never drops out of the results unnoticed, and one slow Node never hides the others' hits. When the list of Nodes does not load, one row says so for all of them. With no other Node to ask, the search reads the page's Node as before, and says why when that Node cannot search. Nodes paired with `maia node pair redeem` are not in the Desktop's Machine field yet, so this search does not reach them; `maia session search` does.
+
+## Within a Session
+
+Open **Find in Session** in the conversation header or press Cmd+F or Ctrl+F.
+The Node searches the Session's transcript, including messages the page has
+yet to load. Enter moves to the next occurrence, Shift+Enter moves to the
+previous one, and Escape closes the search. The counter gives the selected
+occurrence and the total. A match in an older part of the transcript loads
+its surrounding messages.
+
+```sh
+maia session history search <session-id> "build failed"
+maia --json session history search <session-id> "build failed" --offset 20
+```
+
+The query is one line of 1 to 256 characters. Matching is case-insensitive
+and literal. `--limit` takes 1 to 50, with a default of 20. `--offset` counts
+occurrences from the start of the transcript. Text that starts with `--` goes
+after `--`, as in `maia session history search <session-id> -- --verbose`. The SDK exposes
+`searchSessionHistory` (`session.history.search`), which returns the total and
+a page of excerpts with message indexes and UTF-16 character offsets. Use
+`readSessionHistory` to open a page around a result.
+
+Search uses the same operator access and native transcript projection as
+`session history read`. It covers the existing history readers for adopted and
+Maia-started Sessions. The same per-message text limit and tool summaries
+apply. The search reads the current transcript on each page and writes no data.
 
 ## From an agent
 

@@ -1,8 +1,10 @@
 import {
   BROWSER_AGGREGATE_TYPE,
+  EDITOR_AGGREGATE_TYPE,
   localNodeRequestPayloadSchema,
   type LocalNodeSuccessResult,
   localNodeSuccessResultSchema,
+  SESSION_BACKGROUND_TARGET_TYPE,
   SESSION_CHILD_TARGET_TYPE,
   SESSION_GOAL_TARGET_TYPE,
   SESSION_SPAWN_CAPS_TARGET,
@@ -32,11 +34,15 @@ const field = (value: unknown, name: string): unknown =>
     ? Reflect.get(value, name)
     : undefined;
 
-/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), or the goal of the Session a pause names (D-364). */
+/** The one target of a Node-wide stream, which a request names by its method alone, the child a supervision record names (D-SPAWN), the goal of the Session a pause names (D-364), or the background jobs of the Session a mark or stop names. */
 const namedTargetId = (type: string, parameters: unknown): unknown => {
   if (type === SESSION_SPAWN_CAPS_TARGET.type)
     return SESSION_SPAWN_CAPS_TARGET.id;
-  if (type === SESSION_GOAL_TARGET_TYPE) return field(parameters, "sessionId");
+  if (
+    type === SESSION_GOAL_TARGET_TYPE ||
+    type === SESSION_BACKGROUND_TARGET_TYPE
+  )
+    return field(parameters, "sessionId");
   return type === SESSION_CHILD_TARGET_TYPE
     ? field(parameters, "childSessionId")
     : undefined;
@@ -48,7 +54,8 @@ const namedTargetId = (type: string, parameters: unknown): unknown => {
  * the child a record names, or, when it belongs to another operation, the
  * resource the result carries. A `browser` receipt targets the Session the
  * request named, or the one the Node answered for when a Session's own
- * credential named none.
+ * credential named none. An `editor` receipt targets the Session or the
+ * Project whose folder the request opened.
  */
 const expectedTargetId = (input: {
   readonly method: string;
@@ -60,6 +67,8 @@ const expectedTargetId = (input: {
   const { method, parameters, receipt, result, type } = input;
   if (type === BROWSER_AGGREGATE_TYPE)
     return field(parameters, "sessionId") ?? field(result, "sessionId");
+  if (type === EDITOR_AGGREGATE_TYPE)
+    return field(parameters, "sessionId") ?? field(parameters, "projectId");
   return field(receipt, "method") === method
     ? (field(parameters, `${type}Id`) ?? namedTargetId(type, parameters))
     : field(field(result, type), "id");

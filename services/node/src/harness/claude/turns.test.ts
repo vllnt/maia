@@ -2,24 +2,44 @@ import { realpathSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 
 import type { SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { Deferred, Effect, Schedule, Semaphore } from "effect";
+import { constVoid } from "effect/Function";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeApprovalService } from "../../approval/index.js";
 import {
+  claimNextQueuedTurn,
+  listSessionEvents,
+  markTurnRunning,
+  recordTurnCompaction,
+  sendTurn,
+  setTurnSignal,
+  turnSendRequestDigest,
+} from "../../session/index.js";
+import { makeSessionTestDatabase } from "../../testing/database.js";
+import {
   insertSession,
   openPortLeaseDatabase,
 } from "../../testing/port-lease-database.js";
-import type { ConversationWake } from "../conversation/index.js";
+import { makeReadySession } from "../../testing/ready-session.js";
+import {
+  BackgroundJobs,
+  type ConversationWake,
+  makeTurnSignalSink,
+} from "../conversation/index.js";
 
 import {
+  backgroundTasksChanged,
+  compactBoundary,
   interruptedResult,
   loopInit,
   promptEcho,
   successResult,
   taskNotification,
+  taskStarted,
   toolResultFrame,
 } from "./testing/sdk-frames.js";
 import {
@@ -762,8 +782,10 @@ describe("Claude native steer", () => {
 /** A conversation whose first turn ended, and the wakes it reports. */
 const idleConversation = () => {
   const wakes: ConversationWake[] = [];
-  const turns = new ClaudeTurns(undefined, undefined, (wake) => {
-    wakes.push(wake);
+  const turns = new ClaudeTurns(undefined, undefined, {
+    wakes: (wake) => {
+      wakes.push(wake);
+    },
   });
   turns.start({ requestId: "claude.turn.1", text: "first", turnId: "turn_1" });
   const feed = (...messages: readonly SDKMessage[]) => {
@@ -795,6 +817,7 @@ describe("Claude background wake", () => {
     expect(wakes).toEqual([
       {
         adopted: true,
+        jobIds: ["task_1"],
         key: "claude:loop-1",
         text: expect.stringContaining("Task task_1: completed"),
       },
@@ -848,8 +871,10 @@ describe("Claude background wake", () => {
 
   it("reports no wake for a task its running turn answers, an ambient task or a loop without a task", () => {
     const wakes: ConversationWake[] = [];
-    const turns = new ClaudeTurns(undefined, undefined, (wake) => {
-      wakes.push(wake);
+    const turns = new ClaudeTurns(undefined, undefined, {
+      wakes: (wake) => {
+        wakes.push(wake);
+      },
     });
     turns.start({
       requestId: "claude.turn.1",
@@ -884,4 +909,188 @@ describe("Claude background wake", () => {
     turns.observe(successResult("ANSWERED", 3));
     expect(await settledText(deferred)).toBe("ANSWERED");
   });
+});
+
+/** A conversation whose jobs a tracker records, and the wakes it reports. */
+const trackedConversation = () => {
+  const wakes: ConversationWake[] = [];
+  const jobs = new BackgroundJobs(constVoid);
+  const turns = new ClaudeTurns(undefined, undefined, {
+    background: jobs.sink,
+    wakes: (wake) => {
+      wakes.push(wake);
+    },
+  });
+  const feed = (...messages: readonly SDKMessage[]) => {
+    messages.forEach((message) => {
+      turns.observe(message);
+    });
+  };
+  turns.start({ requestId: "claude.turn.1", text: "first", turnId: "turn_1" });
+  feed(loopInit("loop-first"), promptEcho("first"));
+  return { feed, jobs, turns, wakes };
+};
+
+const states = (jobs: BackgroundJobs) =>
+  jobs.list().map(({ id, kind, state }) => `${id}:${kind}:${state}`);
+
+describe("Claude background jobs", () => {
+  it("tracks a background task from its start to its end and holds it for the wake that reports it", () => {
+    const { feed, jobs, wakes } = trackedConversation();
+    feed(
+      taskStarted("task_shell"),
+      taskStarted("task_fg", { backgrounded: false }),
+      backgroundTasksChanged([
+        {
+          description: "sleep 30",
+          taskId: "task_shell",
+          taskType: "local_bash",
+        },
+        {
+          description: "watch CI",
+          taskId: "task_watch",
+          taskType: "monitor_mcp",
+        },
+        {
+          ambient: true,
+          description: "index",
+          taskId: "task_ambient",
+          taskType: "local_agent",
+        },
+      ]),
+      successResult("STARTED", 5),
+    );
+    expect(states(jobs)).toEqual([
+      "task_shell:shell:running",
+      "task_watch:monitor:running",
+    ]);
+    feed(taskNotification("task_shell"));
+    expect(jobs.find("task_shell")).toMatchObject({
+      held: true,
+      state: "completed",
+    });
+    feed(loopInit("loop-wake"));
+    expect(wakes).toEqual([
+      expect.objectContaining({
+        jobIds: ["task_shell"],
+        key: "claude:loop-wake",
+      }),
+    ]);
+    expect(jobs.held()).toEqual(["task_shell", "task_watch"]);
+  });
+
+  it("releases a task whose end a running turn read, or whose notice a prompt took", () => {
+    const { feed, jobs, turns } = trackedConversation();
+    feed(taskStarted("task_a"), taskStarted("task_b"));
+    feed(taskNotification("task_a"));
+    expect(jobs.find("task_a")).toMatchObject({ held: false });
+    feed(successResult("DONE", 5), taskNotification("task_b"));
+    expect(jobs.held()).toEqual(["task_b"]);
+    turns.start({ requestId: "claude.turn.2", text: "next", turnId: "turn_2" });
+    expect(jobs.held()).toEqual([]);
+  });
+});
+
+const compactedAt = "2026-12-08T04:33:00.000Z";
+const compactingStatus = JSON.parse(
+  '{"session_id":"session_fixture","status":"compacting","subtype":"status","type":"system","uuid":"00000000-0000-4000-8000-000000000004"}',
+) as SDKMessage;
+
+/** A ready Session with its first turn running, as a dispatch leaves it. */
+const runningTurn = (database: DatabaseSync) => {
+  const sessionId = makeReadySession(database);
+  const parameters = {
+    commandId: "command_turn_compacted",
+    expectedRevision: "3",
+    input: { text: "Continue the work.", type: "text" },
+    sessionId,
+  } as const;
+  const { turn } = sendTurn(
+    database,
+    {
+      actorId: "actor_local_user",
+      parameters,
+      requestDigest: turnSendRequestDigest(parameters),
+    },
+    compactedAt,
+  );
+  claimNextQueuedTurn(database, sessionId, compactedAt);
+  markTurnRunning(
+    database,
+    { runtimeTurnId: "runtime_compacted", turnId: turn.id },
+    compactedAt,
+  );
+  return { sessionId, turnId: turn.id };
+};
+
+/**
+ * Claude's turns over the sink an activation builds, writing to the
+ * database, and the compaction write each boundary makes.
+ */
+const claudeTurns = async (database: DatabaseSync) => {
+  const written = Deferred.makeUnsafe<boolean>();
+  const sink = await Effect.runPromise(
+    makeTurnSignalSink({
+      onCompacted: (input) =>
+        Effect.sync(() =>
+          recordTurnCompaction(database, input, compactedAt),
+        ).pipe(
+          Effect.flatMap((recorded) => Deferred.succeed(written, recorded)),
+        ),
+      onSignal: (input) =>
+        Effect.sync(() => setTurnSignal(database, input, compactedAt)),
+    }),
+  );
+  return { turns: new ClaudeTurns(undefined, sink), written };
+};
+
+const compactions = (database: DatabaseSync, sessionId: string) =>
+  listSessionEvents(database, {
+    afterSessionCursor: "0",
+    limit: 32,
+    sessionId,
+  })
+    .items.filter((event) => event.eventType === "turn.compacted")
+    .map(({ payload }) => payload);
+
+describe("a Claude compaction", () => {
+  it.each([
+    {
+      expected: { tokensAfter: 63_000, tokensBefore: 274_000, trigger: "auto" },
+      metadata: [
+        ["post_tokens", 63_000],
+        ["pre_tokens", 274_000],
+        ["trigger", "auto"],
+      ],
+      name: "an automatic compaction with both counts",
+      text: "go",
+    },
+    {
+      expected: { tokensBefore: 120_000, trigger: "manual" },
+      metadata: [
+        ["pre_tokens", 120_000],
+        ["trigger", "manual"],
+      ],
+      name: "a manual compaction with the count before",
+      text: "/compact",
+    },
+  ] as const)(
+    "records $name as one turn.compacted event",
+    async ({ expected, metadata, text }) => {
+      const database = makeSessionTestDatabase();
+      try {
+        const { sessionId, turnId } = runningTurn(database);
+        const { turns, written } = await claudeTurns(database);
+        turns.start({ requestId: "claude.turn.1", text, turnId });
+        turns.observe(compactingStatus);
+        turns.observe(compactBoundary(metadata));
+        expect(await Effect.runPromise(Deferred.await(written))).toBe(true);
+        expect(compactions(database, sessionId)).toEqual([
+          { ...expected, turnId },
+        ]);
+      } finally {
+        database.close();
+      }
+    },
+  );
 });

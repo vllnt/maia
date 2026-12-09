@@ -115,6 +115,9 @@ export const count = (database: DatabaseSync, sql: string): unknown =>
   database.prepare(sql).get()?.value;
 export const firesRecorded = (database: DatabaseSync) =>
   count(database, "SELECT COUNT(*) AS value FROM routine_fires");
+/** Every fire due at `at`, claimed or failed at its claim. */
+export const claimDue = (database: DatabaseSync, at: unknown) =>
+  claimDueFires(database, String(at), 32);
 /** The one fire due at `at`, claimed. */
 export const claimFirst = (database: DatabaseSync, at: unknown) => {
   const [fire] = claimDueFires(database, String(at), 32).claimed;

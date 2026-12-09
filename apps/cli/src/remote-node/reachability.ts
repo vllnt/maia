@@ -102,13 +102,21 @@ const observeBridge = (node: RemoteNodeRecord, ssh?: SshLayer) =>
       openRemoteBridge(node, scope, ssh),
     );
     const finished = yield* Clock.currentTimeMillis;
-    const activeSessions = yield* activeSessionsOf(bridge.client);
+    const [activeSessions, status] = yield* Effect.all(
+      [
+        activeSessionsOf(bridge.client),
+        Effect.flatMap(newCliIdentifier("request"), (messageId) =>
+          bridge.client.status({ hostHealth: "pressure", messageId }),
+        ).pipe(Effect.orElseSucceed(() => bridge.status)),
+      ],
+      { concurrency: 2 },
+    );
     return {
       reachability: greeted(node, bridge, finished - started),
       reading: readingOf({
         activeSessions,
         now: yield* Clock.currentTimeMillis,
-        status: bridge.status,
+        status,
       }),
     };
   });

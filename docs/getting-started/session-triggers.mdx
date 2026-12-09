@@ -1,0 +1,243 @@
+---
+title: Make a Session wait on a trigger
+description: Arm a trigger that fires on another Session's turn or question, a pull request's checks, reviews or merge, or a time, and read the status it gives.
+---
+
+Status: Source candidate. The Node, the SDK, the CLI and a Session's own
+Maia tools carry triggers: the operations, their receipts and events, the
+fire path, the wake turn, the `waiting` status and `maia trigger` are
+built and tested. No screen arms a trigger yet.
+
+A trigger makes one Session wait on an event. When the event happens, the
+trigger fires once for it, and the Node wakes that Session with a turn
+that names the fire. While a Session holds at least one armed trigger and
+runs no turn, its status is `waiting`.
+
+## Sources
+
+Each trigger names one source and the topics it waits for. The Node knows
+a fixed set of sources:
+
+- `session`: another Session of the same Project. Topic `turn.settled`
+  fires when that Session's turn ends, whatever its result. Topic
+  `question` fires when that Session asks a person a question.
+- `time`: the clock. Give either `at`, one instant, or `everyMinutes`,
+  from 5 to 10080, for a repeating trigger. Its topic is `due`.
+- `pull_request`: a pull request a Session of the same Project linked on
+  this Node (see [pull requests](./pull-requests.mdx)). Its target is
+  `{ linkId }`. GitHub is the first code host it reads.
+
+A Session cannot watch itself, a Session of another Project, a Session
+the Node does not hold, or an archived Session: the Node refuses those
+alike with `trigger_target_refused`.
+
+### Pull request topics
+
+| Topic                      | Fires when                                               |
+| -------------------------- | -------------------------------------------------------- |
+| `checks.passed`            | every check passed at the head commit                    |
+| `checks.failed`            | a check failed, once per check run                       |
+| `checks.awaiting_approval` | a check at the head commit waits for approval to run     |
+| `checks.all_done`          | every check at the head commit finished, with any result |
+| `checks.none_reported`     | no check reported at the head commit for 15 minutes      |
+| `review.approved`          | an allowed author approved                               |
+| `review.changes_requested` | an allowed author requested changes                      |
+| `comment`                  | an allowed author commented                              |
+| `conflict`                 | the pull request conflicts with its base branch          |
+| `rebase_required`          | the branch is behind its base branch                     |
+| `merge_queue.removed`      | the merge queue removed the pull request                 |
+| `merged`                   | the pull request merged                                  |
+| `closed`                   | the pull request closed without a merge                  |
+
+A topic about the head commit fires once per head. A state that already
+holds when you arm the trigger fires on the next poll: a trigger on
+`checks.passed` armed after every check passed fires at once. A comment
+or a review fires only when it was written after the trigger was armed,
+and only from an author the link's allow-list names; a link no one
+watches has an empty list, so its comments and reviews fire nothing.
+
+`until: "merged"` waits on the pull request until it merges: the trigger
+takes every topic unless it names some, repeats for up to 100 fires,
+and stays armed 7 days unless it names another expiry. It takes no
+`maxFires`. A merge or a close ends every armed `pull_request` trigger
+on the pull request, with state `fired` and reason `pr_merged` or
+`pr_closed`, after its `merged` or `closed` fire.
+
+A link is only polled while a person watches it or a trigger waits on
+it, and either way it is polled once a minute, however many triggers
+wait. A trigger on a link a Session of another Project linked, on an
+unknown link or on an unlinked one is refused with
+`trigger_target_refused`. When eight reads of the pull request in a row
+find nothing or are refused, every armed trigger on it ends with state
+`failed` and reason `target_unreadable`, with a `trigger.failed` event.
+Unlinking a pull request ends its triggers the same way, with reason
+`pr_unlinked`.
+
+## Operations
+
+| Operation        | What it does                                                       |
+| ---------------- | ------------------------------------------------------------------ |
+| `trigger.create` | Arms a trigger on a Session. Returns the trigger and a receipt.    |
+| `trigger.list`   | Lists triggers of one Session or one Project, newest first.        |
+| `trigger.show`   | Shows one trigger and its last 20 fires.                           |
+| `trigger.cancel` | Cancels up to 16 armed triggers of one Session. Returns a receipt. |
+
+The SDK names them `createTrigger`, `listTriggers`, `showTrigger` and
+`cancelTriggers`. A create or a cancel takes a `commandId`: a retry with the
+same id returns the first result and arms nothing twice. Each change emits
+an event: `trigger.created`, `trigger.fired`, `trigger.expired`,
+`trigger.failed` or `trigger.cancelled`.
+
+## From a Session
+
+A running Session arms and reads its own triggers with its Maia tools
+`trigger_create`, `trigger_list`, `trigger_show` and `trigger_cancel`.
+They form the `triggers` tool group, which `session_tools_show` offers
+and loads on request. A trigger a Session arms has the origin `agent`; one
+the operator arms has the origin `person`.
+
+A Session's reach is its own:
+
+- It arms triggers on itself: `sessionId` names its own Session.
+- `trigger_list` lists its own triggers by default. With `projectId` it
+  reads its own Project's, to see what the other Sessions wait on.
+- It shows the triggers on its own Session, and cancels the ones it armed
+  itself. A trigger a person armed on it is the person's to cancel.
+  Another Session's trigger and an unknown trigger ID are both refused
+  with `role_denied`, so a refusal says nothing about other Sessions. A
+  cancel that names one trigger the Session may not cancel cancels none.
+- A retried cancel returns its first result, even after the trigger ended.
+
+The operator's credential reaches every trigger, as before.
+
+## How a fire wakes the Session
+
+Every 5 seconds the Node sends the fires that wait to the Sessions that
+armed them. Each Session gets one wake turn at a time. It carries that
+Session's oldest waiting fires, up to 12 KiB of text, and the next fires
+go in the next turn. The turn starts with `[Maia trigger]` and gives one
+line per fire: the trigger ID, its source and topic, the Session it
+watches with the turn or question that fired it, or the pull request
+link, and the time. Read the pull request with `pr_status`. A note the
+trigger's creator wrote follows its line, marked as data and not as an
+instruction.
+
+The trigger's `delivery` decides where the turn goes:
+
+- `queue`, the default, waits behind the Session's running and queued
+  turns.
+- `steer` reaches the Session now, as a person's send now does: into the
+  running turn where its executor steers. Otherwise the wake goes first in
+  the queue and the Node interrupts the running turn.
+
+A person's stop wins over the Session's own triggers. While a Session is
+stopped, the fires of the triggers it armed itself wait, and it stays
+stopped; once a person resumes it, they arrive in one wake turn. A
+trigger a person armed resumes a stopped Session to hear it, as a
+person's message does. A wake turn the stop withdrew before it ran is
+not sent again: the stop ended it.
+
+A Session takes at most 30 wakes of its own triggers in a rolling hour.
+Past that, their fires wait for the hour to roll on, so a trigger the
+Session arms again from each wake cannot wake it without end. A person's
+trigger never waits for this allowance.
+
+A Session that can never run the turn refuses the fire for good: an
+archived Session, one whose goal spent its budget, or one that takes a
+person's prompts alone. Any other refusal waits for the next pass. A turn
+whose runtime failed to start stays delivered. One pass sends at most 16
+wake turns and serves the Sessions it skipped first on the next pass.
+
+Right before it sends a wake, the Node claims its fires and records the
+command and the Session revision the send binds. A cancel refuses the
+waiting fires no claim holds, with `trigger_cancelled`; a claimed wake
+goes out whole, since its claim came first. A trigger that already ended
+keeps its state and its waiting wake. A wake whose send may have reached
+the Session goes again under its own command, so a restart or a retry
+delivers no fire twice and still runs the interrupt a `steer` owes. If a
+Node stopped after it handed a `steer` to the running turn and before it
+recorded the receipt, no one knows whether the turn took it: the Node
+sends it no second time and refuses its fires with
+`trigger_wake_unknown`.
+
+## From the CLI
+
+`maia trigger` runs the four operations. Each command takes `--json` and
+then prints the SDK result under its method, as every `maia` command does.
+
+```sh
+# Wake a Session when another one ends a turn or asks a question.
+maia trigger create <session-id> --source session --target <session-id> \
+  --topic turn.settled --topic question
+
+# Wake it at one instant, or every 30 minutes, for at most 4 fires.
+maia trigger create <session-id> --source time --at 2026-12-08T09:00Z
+maia trigger create <session-id> --source time --every 30m --max-fires 4
+
+# Wake it when a check fails on a linked pull request, or on every
+# pull request event until it merges.
+maia trigger create <session-id> --source pull_request --link <link-id> \
+  --topic checks.failed
+maia trigger create <session-id> --source pull_request --link <link-id> \
+  --until merged
+
+maia trigger list --session <session-id> --state armed
+maia trigger show <trigger-id>
+maia trigger cancel <trigger-id> <trigger-id>
+```
+
+- `create` takes the Session the trigger wakes and `--source session`,
+  `--source time` or `--source pull_request`. A `session` trigger names
+  `--target` and one or more `--topic`; `--repeat` keeps it armed for
+  more than one fire. A `time` trigger names `--at`, a timestamp with its
+  offset, or `--every`, whole minutes such as `30m` or `2h`. A
+  `pull_request` trigger names `--link` and one or more `--topic`, or
+  `--until merged` with or without topics; it takes `--repeat` too. Each
+  takes `--max-fires`, `--note`, `--delivery` with `steer` or `queue`,
+  and `--expires` in whole minutes, up to `168h`.
+- `list` names at most one of `--session` and `--project`, and with
+  neither lists every trigger on the Node.
+- `cancel` takes exact trigger ids, never `all`. An id the Node does not
+  hold is refused with `resource_not_found`, and nothing is cancelled.
+- `create` and `cancel` take `--command-id`; without it the CLI makes
+  one, so a retry can name it.
+
+## Limits
+
+Every trigger ends. A trigger fires once unless you ask it to repeat, and
+it expires after 24 hours unless you set `expiresInMinutes`, up to 7 days.
+
+| Limit                             | Value                      |
+| --------------------------------- | -------------------------- |
+| Armed triggers per Session        | 16                         |
+| Armed `time` triggers per Session | 4                          |
+| Armed triggers per Project        | 64                         |
+| Fires of a repeating trigger      | 20 by default, at most 100 |
+| Note                              | 200 characters             |
+
+A `pull_request` trigger on a link no one polls yet also needs room
+among the pull requests the Node polls: 15 in all, of which 4 through
+the host's `gh`. Watched links and links with an armed trigger count
+alike, so `pr watch` is refused once triggers fill the room.
+
+A create over a limit is refused with `trigger_limit_reached`. A `time`
+instant after the trigger's expiry, or beyond 7 days, is refused with
+`frame_invalid`.
+
+## Fires are exact
+
+The Node keys every fire by its trigger and the event: the watched turn,
+the question, or the time slot. An event the Node sees twice, after a
+retry or a restart, fires nothing more. A Node that was stopped catches up
+when it starts: a one-shot `time` trigger that came due fires once, and a
+repeating one fires once for the latest slot it missed, not once per slot,
+then waits for its next slot.
+
+A trigger that ended stays readable with its fires for 7 days, then the
+Node removes it, unless a fire of it still waits to wake its Session.
+
+A parent that opted in to its children's wakes holds a default trigger on
+each child, and a Session holds one on each pull request it watches (see
+[pull requests](./pull-requests.mdx#what-wakes-the-session)). Those
+triggers belong to the Node: they never count toward a limit, and
+`trigger.list` does not show them.

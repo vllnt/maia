@@ -6,6 +6,7 @@ export {
   runAdopt,
   runAttachNative,
   runHistoryRead,
+  runHistorySearch,
   runImport,
   runScan,
 } from "./commands.js";

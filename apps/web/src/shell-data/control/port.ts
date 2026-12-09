@@ -1,7 +1,12 @@
 import { Effect } from "effect";
 
 import type { Connection, WriteFailure } from "../../connection";
-import type { ControlPort, PausePreview, Route } from "../../preview-shell";
+import type {
+  ControlPort,
+  PausePreview,
+  Route,
+  SessionControl,
+} from "../../preview-shell";
 import type { WriteOutcome } from "../../preview-shell/conversation";
 
 import {
@@ -13,16 +18,18 @@ import {
   retryControl,
 } from "./programs";
 
-/** Runs a program that never fails in the page's runtime and hands its value on. */
+/** Runs a program that never fails in the page's runtime and hands its value on; the function it returns stops the program. */
 export type Fork = <TValue>(
   program: Effect.Effect<TValue, never, Connection>,
   onDone: (value: TValue) => void,
-) => void;
+) => () => void;
 
 /** The Session a route shows, as the page's last read holds it; none for a route with no Session yet. */
 export type SessionOf = (route: Route) =>
   | undefined
   | {
+      /** The open goal's state as the Session list carries it. */
+      readonly goal?: SessionControl["goal"];
       readonly id: string;
       readonly recovery?: unknown;
       readonly revision: string;
@@ -40,10 +47,10 @@ type Parts = {
   readonly sessionOf: SessionOf;
 };
 
-export const NO_SESSION: WriteOutcome = {
+export const NO_SESSION = {
   status: "failed",
   text: "This conversation has no Session yet.",
-};
+} as const satisfies WriteOutcome;
 
 /** A write's end as an outcome: done, or the Node's words. */
 const outcomeOf = (
@@ -94,32 +101,65 @@ const pauseOf =
     );
   };
 
+const readOf =
+  (parts: Parts): ControlPort["read"] =>
+  (route, onRead) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) onRead();
+    else
+      parts.fork(
+        readControl(session.id, stoppedOf(session)).pipe(
+          Effect.map((control) =>
+            session.state === "stopping"
+              ? { ...control, stopping: true as const }
+              : control,
+          ),
+        ),
+        onRead,
+      );
+  };
+
+const resumeOf =
+  (parts: Parts): ControlPort["resume"] =>
+  (route, onOutcome) => {
+    const session = parts.sessionOf(route);
+    if (session === undefined) {
+      onOutcome(NO_SESSION);
+      return;
+    }
+    parts.fork(resumeControl(session.id).pipe(Effect.result), (result) => {
+      if (result._tag === "Failure") {
+        onOutcome({ status: "failed", text: result.failure.text });
+        return;
+      }
+      onOutcome({ revision: result.success, status: "done" });
+      parts.refresh();
+    });
+  };
+
 /**
- * Pause, Resume and Retry of the Session each route shows. The Session's state and
- * revision stamp each read, so the page reads the goal again whenever the
- * Session moves.
+ * Pause, Resume and Retry of the Session each route shows. The page uses the
+ * same Session snapshot for Resume and for sending a message.
  */
 export const controlPortOf = (parts: Parts): ControlPort => ({
   pause: pauseOf(parts),
-  read: (route, onRead) => {
-    const session = parts.sessionOf(route);
-    if (session === undefined) onRead();
-    else parts.fork(readControl(session.id, stoppedOf(session)), onRead);
-  },
-  resume: (route, onOutcome) => {
-    const session = parts.sessionOf(route);
-    if (session === undefined) onOutcome(NO_SESSION);
-    else write(parts, resumeControl(session.id), onOutcome);
-  },
+  read: readOf(parts),
+  resume: resumeOf(parts),
   retry: (route, onOutcome) => {
     const session = parts.sessionOf(route);
     if (session === undefined) onOutcome(NO_SESSION);
     else write(parts, retryControl(session.id), onOutcome);
   },
-  stampOf: (route) => {
+  snapshotOf: (route) => {
     const session = parts.sessionOf(route);
-    return session === undefined
-      ? undefined
-      : `${session.state}:${session.revision}`;
+    if (session === undefined) return;
+    return {
+      ...(session.goal === undefined ? {} : { goal: session.goal }),
+      revision: session.revision,
+      sessionId: session.id,
+      starting:
+        session.state === "starting" ||
+        (session.state === "recovering" && !recoveryStopped(session)),
+    };
   },
 });

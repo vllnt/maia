@@ -38,14 +38,25 @@ import { ProjectGithub } from "../project-github";
 import { ProjectPage } from "../project-page";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
-import { LiveChangesPane, LivePullRequestPane, useReviewBook } from "../review";
+import {
+  LiveChangesPane,
+  LiveLinkedPullRequestsPane,
+  LivePullRequestPane,
+  useReviewBook,
+} from "../review";
 import {
   newRoutinePathOf,
   routineHrefOf,
   routinesInProject,
 } from "../routines";
+import { SessionPane } from "../session-tab";
 import { SessionsGroups } from "../sessions-panel";
-import { formatShortcut, newSessionKeysOf } from "../topbar";
+import {
+  type CommandId,
+  formatShortcut,
+  newSessionKeysOf,
+  toolsMenuOf,
+} from "../topbar";
 import { UsageOf } from "../usage-slot";
 
 import { useRailAgents } from "./rail-agents";
@@ -151,7 +162,8 @@ const DockSessions = ({ store }: { readonly store: PreviewStore }) => {
 };
 
 /**
- * The live Changes, Pull request and Terminal panes of the Session in view. The
+ * The live Changes, Pull request, Linked pull requests and Terminal panes of
+ * the Session in view. The
  * Changes pane opens the file a chat link asked the dock to show.
  */
 const livePanesOf = (dock: DockId, sessionId?: string, target?: PaneTarget) => {
@@ -164,6 +176,7 @@ const livePanesOf = (dock: DockId, sessionId?: string, target?: PaneTarget) => {
         {...(target?.pane === "changes" ? { reveal: target } : {})}
       />
     ),
+    linkedPullRequests: <LiveLinkedPullRequestsPane {...session} />,
     pullRequest: <LivePullRequestPane {...session} />,
     terminal: <LiveTerminalPane {...session} />,
   };
@@ -203,22 +216,28 @@ const homeRoutinesOf = (
 const onAutomation = (route: Route): Route =>
   route.kind === "project" ? { ...route, view: "automation" } : route;
 
-/** One dock with the frame's content for the Project panes (Home, GitHub and Settings) and Usage. */
-export const FrameDock = ({
-  className,
-  dock,
-  onOpenElsewhere,
-  onSwitch,
-  store,
-}: {
+type FrameDockProps = {
   readonly className?: string;
   readonly dock: DockId;
   /** "+" showed a pane in the other dock: the drawer this dock sits in closes. */
   readonly onOpenElsewhere?: () => void;
   /** On a phone with both docks open, shows the other dock's sheet. */
   readonly onSwitch?: () => void;
+  /** The frame's command runner: given, the right dock's header offers the Tools menu. */
+  readonly run?: (id: CommandId) => void;
   readonly store: PreviewStore;
-}) => {
+};
+
+/** One dock with the frame's content for the Project panes (Home, GitHub and Settings) and Usage. */
+export const FrameDock = ({
+  className,
+  dock,
+  onOpenElsewhere,
+  onSwitch,
+  run,
+  store,
+}: FrameDockProps) => {
+  const isMac = useIsMac();
   const workspaceId = workspaceIdOf(store.route, store.data);
   const links = previewGoalLinksOf(workspaceId);
   const projectId = dockProjectIdOf(store.data, store.route);
@@ -237,6 +256,9 @@ export const FrameDock = ({
     <DockArea
       agentHref={links.agent}
       dock={dock}
+      session={
+        <SessionPane {...(sessionId === undefined ? {} : { sessionId })} />
+      }
       sessions={<DockSessions store={store} />}
       {...(project === undefined ? {} : { agents: project.agents ?? [] })}
       {...(className === undefined ? {} : { className })}
@@ -262,6 +284,7 @@ export const FrameDock = ({
               <ProjectSettings
                 projectId={projectId}
                 projectName={project?.name ?? "Project"}
+                workspaceId={workspaceId}
               />
             ),
           })}
@@ -269,6 +292,9 @@ export const FrameDock = ({
       {...(panelTools === undefined ? {} : { tools: panelTools })}
       {...(live ? { toolPanes: livePanesOf(dock, sessionId, target) } : {})}
       {...(usage === undefined ? {} : { usage: <UsageOf level={usage} /> })}
+      {...(dock === "right" && run !== undefined
+        ? { toolsMenu: toolsMenuOf(run, isMac) }
+        : {})}
     />
   );
 };

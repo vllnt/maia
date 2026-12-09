@@ -6,6 +6,7 @@ const instructions = () => import("../../project-instructions/index.js");
 const knowledge = () => import("../../project-knowledge/index.js");
 const page = () => import("../../project-page/index.js");
 const container = () => import("../../container/index.js");
+const links = () => import("../../project-links/index.js");
 
 /** Projects, their Workspaces and containers. */
 export const PROJECT_TREE: TreeFragment = {
@@ -14,6 +15,7 @@ export const PROJECT_TREE: TreeFragment = {
     ["project guard", "A Project's guards."],
     ["project instructions", "A Project's instructions."],
     ["project knowledge", "A Project's knowledge files."],
+    ["project links", "A Project's linked repositories and folders on a Node."],
     ["project page", "A Project's pages."],
     ["project page history", "A page's revisions."],
     ["project context", "A Project's context notes."],
@@ -50,6 +52,16 @@ export const PROJECT_TREE: TreeFragment = {
       {
         example: "maia --json project discover",
         run: [project, "runProjectDiscover"],
+      },
+    ],
+    [
+      "project propose [--query <text>]",
+      1,
+      "source-control.repositories.list",
+      "Propose Projects: folders on the Node's machine and GitHub repositories.",
+      {
+        example: "maia --json project propose --query maia",
+        run: [project, "runProjectPropose"],
       },
     ],
     [
@@ -159,6 +171,62 @@ export const PROJECT_TREE: TreeFragment = {
       "project.page.history",
       "List a page's revisions, newest first.",
       { route: "--project", run: [page, "runProjectPageHistory"] },
+    ],
+    [
+      "project page create --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.create",
+      "Create a page from a file of its slug, title, purpose and blocks.",
+      { route: "--project", run: [page, "runProjectPageCreate"] },
+    ],
+    [
+      "project page patch --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.patch",
+      "Change a page's blocks from a file of its page id and ops.",
+      { route: "--project", run: [page, "runProjectPagePatch"] },
+    ],
+    [
+      "project page move --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.move",
+      "Put a page before or after another one.",
+      { route: "--project", run: [page, "runProjectPageMove"] },
+    ],
+    [
+      "project page archive --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.archive",
+      "Archive a page at the revision you read.",
+      { route: "--project", run: [page, "runProjectPageArchive"] },
+    ],
+    [
+      "project page restore --project <project-id> [--file <path>] [--command-id <id>]",
+      1,
+      "project.page.restore",
+      "Make a page equal to an earlier revision.",
+      { route: "--project", run: [page, "runProjectPageRestore"] },
+    ],
+    [
+      "project links list --project <project-id> --container <container-id>",
+      1,
+      "project.links.list",
+      "List a Project's links on this Node.",
+      { run: [links, "runProjectLinks"] },
+    ],
+    [
+      "project link (--project <project-id> --container <container-id> (--repo <host>/<owner>/<name> | --folder <absolute-path> [--label <text>]) [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["project.links.change.preview", "project.links.change.confirm"],
+      "Link a repository or this machine's folder to a Project after a preview.",
+      { kind: "two-phase", run: [links, "runProjectLink"] },
+    ],
+    [
+      "project unlink (--project <project-id> --container <container-id> <link-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["project.links.change.preview", "project.links.change.confirm"],
+      "Unlink a Project's link after a preview.",
+      { kind: "two-phase", run: [links, "runProjectUnlink"] },
     ],
     [
       "project knowledge list --project <project-id>",

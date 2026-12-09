@@ -73,6 +73,7 @@ const REVIEWED_COORDINATOR_TOOLS = [
   ["run.ledger.task.settle", false, false],
   ["run.ledger.task.show", true, false],
   ["session.archive", false, true],
+  ["session.background.list", true, false],
   ["session.command.list", true, false],
   ["session.command.send", false, false],
   ["session.create", false, false],
@@ -142,6 +143,38 @@ describe("coordinator tool registry", () => {
     expect([...parameters.keys()].toSorted()).toEqual(
       [...LOCAL_NODE_REQUEST_METHODS].toSorted(),
     );
+  });
+
+  it("keeps the operator-only worktree path option out of MCP tool inputs", () => {
+    [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ].forEach((tools) => {
+      const show = tools.find(({ operation }) => operation === "session.show");
+      expect(show?.inputSchema.properties).toEqual({
+        sessionId: expect.objectContaining({ type: "string" }),
+      });
+      expect(show?.inputSchema.required).toEqual(["sessionId"]);
+    });
+    expect(
+      operationParametersJsonSchemas()["session.show"]?.properties,
+    ).toHaveProperty("includeWorktreePath");
+  });
+
+  it("offers optional host health to the coordinator and Session tools", () => {
+    const definitions = [
+      coordinatorToolDefinitions(),
+      workerToolDefinitions(),
+      workerToolDefinitions("orchestrator"),
+    ];
+    definitions.forEach((tools) => {
+      const status = tools.find(({ operation }) => operation === "node.status");
+      expect(status).toMatchObject({
+        inputSchema: { properties: { hostHealth: expect.any(Object) } },
+        readOnly: true,
+      });
+      expect(status?.inputSchema.required ?? []).not.toContain("hostHealth");
+    });
   });
 
   it("exposes the coordinator loop and, among human-only methods, only turn.send and the grant-gated approval.respond", () => {
@@ -447,6 +480,39 @@ describe("worker MCP projection", () => {
       expect(SESSION_ROLE_OPERATIONS.worker).not.toContain(operation);
       expect(SESSION_ROLE_OPERATIONS.orchestrator).not.toContain(operation);
       expect(tools.map(({ operation: name }) => name)).not.toContain(operation);
+    });
+  });
+
+  it("gives a Session its own trigger tools, reads read-only and create as one flat object, and no coordinator any of them", () => {
+    const triggers = workerToolDefinitions().filter(({ operation }) =>
+      operation.startsWith("trigger."),
+    );
+    expect(
+      triggers.map(({ destructive, name, readOnly }) => [
+        name,
+        readOnly,
+        destructive,
+      ]),
+    ).toEqual([
+      ["trigger_cancel", false, false],
+      ["trigger_create", false, false],
+      ["trigger_list", true, false],
+      ["trigger_show", true, false],
+    ]);
+    const create = triggers.find(({ name }) => name === "trigger_create");
+    expect(create?.inputSchema.type).toBe("object");
+    expect(create?.inputSchema.required).toEqual([
+      "commandId",
+      "sessionId",
+      "source",
+    ]);
+    expect(Object.keys(create?.inputSchema.properties ?? {})).toEqual(
+      expect.arrayContaining(["at", "everyMinutes", "target", "topics"]),
+    );
+    triggers.forEach(({ operation }) => {
+      expect(SESSION_ROLE_OPERATIONS.worker).toContain(operation);
+      expect(SESSION_ROLE_OPERATIONS.orchestrator).toContain(operation);
+      expect(COORDINATOR_TOOL_OPERATIONS).not.toContain(operation);
     });
   });
 

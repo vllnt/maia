@@ -85,8 +85,8 @@ const wakeAndGoalDigestParts = (
 /**
  * A role, a parent the Node stamps for a Session that creates a child, a
  * worktree, a start directory, a title, labels, host authority with its
- * permission mode, the parent-wake opt-in and a first goal join the digest
- * when present, so earlier commands keep theirs.
+ * permission mode, the parent-wake opt-in, a first goal and the tool set join
+ * the digest when present, so earlier commands keep theirs.
  */
 const optionalCreateDigestParts = (
   parameters: SessionCreateParameters,
@@ -111,6 +111,10 @@ const optionalCreateDigestParts = (
     ? []
     : [["host-authority", parameters.permission ?? ""]]),
   ...wakeAndGoalDigestParts(parameters),
+  ...(parameters.tools === undefined ? [] : [["tools", ...parameters.tools]]),
+  ...(parameters.mcpServers === undefined
+    ? []
+    : [["mcp-servers", ...parameters.mcpServers]]),
 ];
 
 export const sessionCreateRequestDigest = (
@@ -215,7 +219,7 @@ export const sessionSettingsSetRequestDigest = (
       JSON.stringify([
         "session.settings.set",
         parameters.commandId,
-        parameters.effort,
+        parameters.effort === null ? { default: true } : parameters.effort,
         parameters.expectedRevision,
         parameters.model,
         parameters.sessionId,

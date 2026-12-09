@@ -24,7 +24,7 @@ export const sessionPathOn = (
   sessionId: string,
 ): Effect.Effect<string> =>
   choice
-    .readOn(
+    .runOn(
       entry,
       readNode((client, options) => client.showSession({ sessionId }, options)),
     )
@@ -62,6 +62,8 @@ export const landingOn = (
         yield* Effect.orElseSucceed(choice.list, () => []),
       );
     if (entry === undefined) return entry;
+    if (typeof landing === "object" && "href" in landing)
+      return { entry, path: landing.href };
     if (typeof landing === "object")
       return {
         entry,

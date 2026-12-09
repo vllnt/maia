@@ -2,18 +2,17 @@
 
 import { cn } from "@vllnt/ui";
 
+import { ListRowBody, listRowClass } from "../../rows";
 import { STATE_WORDS } from "../../words";
 import { AsciiSpinner } from "../ascii";
 import { usePreviewStore } from "../frame";
 import { sessionPath } from "../mentions";
 import { ShellLink } from "../navigation";
 import { CAPS } from "../people";
+import { SessionHoverCard } from "../session-card";
 import { SessionMarks } from "../session-marks";
 
 import { runningOf } from "./queue";
-
-const META =
-  "truncate text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 
 /**
  * The Inbox's Working section: the Sessions a turn runs in, under the
@@ -42,27 +41,22 @@ export const RunningSessions = ({
       <ul>
         {running.map(({ projectId, session }) => (
           <li key={session.id}>
-            <ShellLink
-              className="flex h-12 items-center gap-x-2.5 px-3 hover:bg-[oklch(var(--shell-row-hover))] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[oklch(var(--status-unread))]"
-              href={sessionPath(workspaceId, session.id, projectId)}
-            >
-              <span className="flex w-2 shrink-0 justify-center">
-                <AsciiSpinner label={STATE_WORDS.working} />
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="flex min-w-0 items-center gap-x-1.5">
-                  <SessionMarks session={session} />
-                  <span className="truncate text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))]">
-                    {session.title}
-                  </span>
-                </span>
-                <span className={META}>
-                  {[projectName(projectId), session.statusLine]
+            <SessionHoverCard session={session}>
+              <ShellLink
+                className={listRowClass({ twoLines: true })}
+                href={sessionPath(workspaceId, session.id, projectId)}
+              >
+                <ListRowBody
+                  lead={<SessionMarks session={session} />}
+                  status={<AsciiSpinner label={STATE_WORDS.working} />}
+                  subtitle={[projectName(projectId), session.statusLine]
                     .filter((part) => part !== undefined && part !== "")
                     .join(" · ")}
-                </span>
-              </span>
-            </ShellLink>
+                  title={session.title}
+                  titleText={session.title}
+                />
+              </ShellLink>
+            </SessionHoverCard>
           </li>
         ))}
       </ul>

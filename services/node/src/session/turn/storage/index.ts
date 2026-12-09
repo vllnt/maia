@@ -28,17 +28,23 @@ export {
   type TurnInterruptRuntimeSettlement,
 } from "./interrupt.js";
 export {
+  claimAdoptedQueuedTurn,
   claimNextQueuedTurn,
   completeTurn,
+  continueCutTurn,
   failPendingSessionTurns,
   failPendingSessionTurnsForRepositoryChange,
   failSessionInFlightTurns,
   failTurn,
+  holdsContinuedTurn,
   interruptTurn,
   markTurnRunning,
   reconcileInFlightTurns,
+  recordTurnCompaction,
   rejectPendingSessionTurns,
+  rewriteResumeText,
   setTurnSignal,
+  type TurnCompactionRecord,
   type TurnFailureReason,
   type TurnFailureState,
 } from "./lifecycle.js";
@@ -55,6 +61,7 @@ export {
   promoteQueuedTurn,
   readTurnQueue,
 } from "./queue.js";
+export { readDueUsageLimitTurns } from "./queue.js";
 export {
   turnCancelRequestDigest,
   turnInterruptRequestDigest,
@@ -66,6 +73,7 @@ export {
 export {
   checkTurnSend,
   queueTurnInCurrentTransaction,
+  requireContinuableSession,
   sendAuthorizedTurn,
   sendTurn,
   turnSendResultFromCommand,

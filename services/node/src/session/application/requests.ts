@@ -52,6 +52,8 @@ import {
   sessionCreateResultFromCommand,
   type SessionDelegation,
   sessionStartResultFromCommand,
+  type SessionToolSelection,
+  successorToolSelection,
 } from "../storage/index.js";
 import {
   sessionCreateRequestDigest,
@@ -77,13 +79,21 @@ import {
   spawnDigest,
 } from "./delegate.js";
 import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
-import { showSessionHolding, withSessionHeldTasks } from "./held.js";
+import {
+  showSessionHolding,
+  showSessionWithWorktree,
+  withSessionHeldTasks,
+} from "./held.js";
 import {
   listSessionsWithAttention,
   observeSessions,
-  sessionListReads,
+  personListReads,
 } from "./observe.js";
 import { type PlacementServices, showPlacement } from "./placement.js";
+import {
+  type SessionSettingsServices,
+  setSessionSettingsRequest,
+} from "./settings/index.js";
 import { executeSetupRequest } from "./setup/index.js";
 import {
   isSameBinding,
@@ -123,13 +133,14 @@ type SessionRequest = Extract<
       | "session.switch.confirm"
       | "session.switch.preview"
       | "session.unarchive"
+      | "session.usage-limit.set"
       | "session.wait";
   }
 >;
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-export type SessionRequestServices = {
+export type SessionRequestServices = SessionSettingsServices & {
   /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
   readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
   readonly database: NodeDatabaseResource;
@@ -140,10 +151,13 @@ export type SessionRequestServices = {
   readonly hostAuthority?: HostAuthoritySetting;
   /** The host check a create passes, as an answer a placement read carries. */
   readonly hostPlacement?: PlacementServices["hostPlacement"];
+  readonly inferResumeParent?: boolean;
   readonly inspector: RepositoryInspector["Service"];
   readonly pi?: PiManagedRuntimeService;
   readonly providerPools?: ProviderPoolService;
   readonly queueWake?: SessionActivationServices["queueWake"];
+  /** The authenticated operator's lookup for an opted-in Session read. */
+  readonly readWorktreePath?: SessionWorktreeService["path"];
   readonly runtime: {
     readonly maiaVersion: string;
     readonly runtimeDirectory: string;
@@ -338,12 +352,8 @@ const requireFreeManagerSlot = (
         workspaceId: input.parameters.workspaceId,
       });
 
-/**
- * When the create transaction loses the manager slot to a racing create, the
- * checkout this attempt provisioned has no Session to own or prune it, so the
- * worktree owner removes it.
- */
-const discardWorktreeOfLostManagerSlot =
+/** Discards an unowned checkout after a refused selection or lost manager slot. */
+const discardRefusedWorktree =
   (
     services: SessionRequestServices,
     worktree: CreateSessionWorktree | undefined,
@@ -353,7 +363,8 @@ const discardWorktreeOfLostManagerSlot =
   ): Effect.Effect<TResult, NodeRuntimeError> =>
     create.pipe(
       Effect.tapError((error) =>
-        error.code === MANAGER_EXISTS_ERROR_CODE &&
+        (error.code === MANAGER_EXISTS_ERROR_CODE ||
+          error.code === "configuration_invalid") &&
         worktree !== undefined &&
         services.worktrees !== undefined
           ? services.worktrees.discard(worktree.workspaceId)
@@ -402,7 +413,7 @@ const requestedWorktree = (
       ).pipe(Effect.map(Option.some));
 };
 
-/** Provisions the checkout, then creates the Session; a lost manager slot discards the checkout. */
+/** Creates the Session in its provisioned checkout. */
 const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
   services: SessionRequestServices,
   input: CreateInput,
@@ -415,7 +426,7 @@ const createProvisioned = Effect.fn("Session.createProvisioned")(function* (
       ...input,
       ...(worktree === undefined ? {} : { worktree }),
     })
-    .pipe(discardWorktreeOfLostManagerSlot(services, worktree));
+    .pipe(discardRefusedWorktree(services, worktree));
 });
 
 /** The Session, created after the coding worktree its caller asks for. */
@@ -672,17 +683,12 @@ type ForkCreation = {
   readonly commandId: string;
   readonly fork?: ForkPoint & { readonly workspaceId: string };
   readonly role: SessionRole;
+  readonly selection: SessionToolSelection;
 };
 
-/**
- * The create request a fork or switch sends: the successor's account and
- * executor settings, labelled with its origin (its first turn titles it
- * after its source), with the source's role and parent wakes. A fork names its turn and
- * branches a coding Session's new worktree from the checkpoint, in the
- * repository Workspace.
- */
+/** A fork or switch carries the source's role, parent wakes and tool set to its successor. */
 const forkCreateRequest = (source: Session, input: ForkCreation) => {
-  const { binding, commandId, fork, role } = input;
+  const { binding, commandId, fork, role, selection } = input;
   const { kind, ...settings } = binding.executor;
   const { path } = binding;
   return {
@@ -701,6 +707,7 @@ const forkCreateRequest = (source: Session, input: ForkCreation) => {
         ...(fork === undefined ? {} : { ["fork-turn"]: fork.turnId }),
       },
       ...successorRole(source, role),
+      ...successorToolSelection(selection, kind),
       workspaceId: fork?.workspaceId ?? source.workspaceId,
       ...(fork?.checkpoint === undefined
         ? {}
@@ -890,6 +897,8 @@ const switchCreation = Effect.fn("Session.switchCreation")(function* (
   return forkCreateRequest(source, {
     ...input,
     role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 
@@ -1083,6 +1092,8 @@ const forkCreation = Effect.fn("Session.forkCreation")(function* (
       workspaceId: yield* forkWorkspaceId(services, source),
     },
     role: (yield* services.database.readSessionLineage(source.id)).role,
+    selection:
+      (yield* services.database.readSessionToolSelection(source.id)) ?? {},
   });
 });
 
@@ -1555,16 +1566,7 @@ const RESUMABLE_SESSION_STATES = new Set<Session["state"]>([
   "stopped",
 ]);
 
-/**
- * A stopped or failed Session owns no live runtime, so any fiber still
- * tearing down is stale: interrupting joins that teardown before resume
- * commits, and the resumed activation never races its predecessor. A
- * recovering Session may have a try opening, which this cancels so the
- * resume starts a fresh set of tries. The runtime selects its activation,
- * then this confirms the Session is still resumable at the revision the
- * request expects, so a duplicate or stale resume keeps the runtime of the
- * request that won.
- */
+/** Drain the old runtime at the expected Session revision. */
 const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   services: SessionRequestServices,
   sessionId: string,
@@ -1592,77 +1594,92 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
     );
 });
 
-/** Who resumes, and the digest of the request the receipt answers. */
 type ResumeCommand = {
   readonly actorId: string;
   readonly requestDigest: string;
+  readonly usageLimitTurnId?: string;
 };
 
-/**
- * A resume that no receipt answers yet waits for the host's headroom. Answers
- * whether the request is new; a replay changes nothing, so it ends no runtime.
- */
-const admitFreshResume = Effect.fn("Session.admitResume")(function* (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  { actorId, requestDigest }: ResumeCommand,
-) {
-  const existing = yield* services.database.findCommand({
-    actorId,
-    commandId: request.parameters.commandId,
-    method: request.method,
-    requestDigest,
-  });
-  if (existing === undefined) yield* services.headroom ?? Effect.void;
-  return existing === undefined;
-});
-
-/** A new resume drains the stale runtime of its target; a replay changes nothing. */
-const drainForResume = Effect.fn("Session.drainForResume")(function* (
+const drainFreshResume = Effect.fn("Session.drainFreshResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
   command: ResumeCommand,
 ) {
-  if (yield* admitFreshResume(services, request, command))
+  const prior = yield* services.database.findCommand({
+    ...command,
+    commandId: request.parameters.commandId,
+    method: request.method,
+  });
+  const fresh = prior === undefined;
+  if (fresh) {
+    yield* services.headroom ?? Effect.void;
     yield* drainStaleRuntime(
       services,
       request.parameters.sessionId,
       request.parameters.expectedRevision,
     );
+  }
+  return fresh;
 });
 
-const commitResume = (
+const initialResumeProvider = Effect.fn("Session.initialResumeProvider")(
+  function* (services: SessionRequestServices, sessionId: string) {
+    if (
+      (yield* services.database.readSessionWorkingDirectory(sessionId)) !==
+      undefined
+    )
+      return;
+    if (
+      (yield* requireStartableRuntime(services.database, sessionId)) !==
+      undefined
+    )
+      return;
+    return yield* selectPiProvider(services.providerPools);
+  },
+);
+
+const commitResume = Effect.fn("Session.commitResume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  { actorId, requestDigest }: ResumeCommand,
-) =>
-  services.database
+  { fresh, ...command }: ResumeCommand & { readonly fresh: boolean },
+) {
+  const provider = fresh
+    ? yield* initialResumeProvider(services, request.parameters.sessionId)
+    : undefined;
+  return yield* services.database
     .resumeSession({
-      actorId,
+      ...command,
+      ...(provider === undefined ? {} : { provider }),
+      ...(services.inferResumeParent ? { inferParent: true } : {}),
       parameters: request.parameters,
-      requestDigest,
+      resumableExecutors:
+        services.executors?.registrations
+          .filter(({ capabilities }) => capabilities.resume)
+          .map(({ id }) => id) ?? [],
     })
     .pipe(
       journalCapacityRefusal(services.database, request.parameters.sessionId),
     );
+});
 
 export const resumeSessionRequest = Effect.fn("Session.resume")(function* (
   services: SessionRequestServices,
   request: Extract<SessionRequest, { readonly method: "session.resume" }>,
-  actorId: string = LOCAL_USER_ACTOR_ID,
+  actor: Omit<ResumeCommand, "requestDigest"> | string = LOCAL_USER_ACTOR_ID,
 ) {
+  const identity = typeof actor === "string" ? { actorId: actor } : actor;
   yield* requireHostAuthorityAllowed(
     services,
     request.parameters.sessionId,
-    actorId,
+    identity.actorId,
   );
   const requestDigest = sessionLifecycleRequestDigest(
     "session.resume",
     request.parameters,
   );
-  const command = { actorId, requestDigest };
-  yield* drainForResume(services, request, command);
-  const result = yield* commitResume(services, request, command);
+  const command = { ...identity, requestDigest };
+  const fresh = yield* drainFreshResume(services, request, command);
+  const result = yield* commitResume(services, request, { ...command, fresh });
   if (result.delivery === "new")
     yield* scheduleResumedSession(
       activationServices(services),
@@ -1715,7 +1732,8 @@ type SessionReadRequest = Extract<
       | "session.observe"
       | "session.placement.show"
       | "session.search"
-      | "session.show";
+      | "session.show"
+      | "session.wait";
   }
 >;
 
@@ -1730,7 +1748,8 @@ const isSessionReadRequest = (
   request.method === "session.observe" ||
   request.method === "session.placement.show" ||
   request.method === "session.search" ||
-  request.method === "session.show";
+  request.method === "session.show" ||
+  request.method === "session.wait";
 
 /** The services a Session read joins with the Node's attention ledger. */
 const withAttention = (services: SessionRequestServices) => ({
@@ -1778,7 +1797,7 @@ const executeSessionRead = (
       return services.database.listSessionEvents(request.parameters);
     case "session.list":
       return listSessionsWithAttention(
-        { ...services, ...sessionListReads(services.database) },
+        { ...services, ...personListReads(services.database) },
         request.parameters,
       );
     case "session.observe":
@@ -1788,7 +1807,9 @@ const executeSessionRead = (
     case "session.search":
       return services.database.searchSessions(request.parameters);
     case "session.show":
-      return showSessionHolding(services.database, request.parameters);
+      return showSessionWithWorktree(services, request.parameters);
+    case "session.wait":
+      return waitSessionHolding(services.database, request.parameters);
   }
 };
 
@@ -1831,16 +1852,6 @@ const renameSessionRequest = (
     requestDigest: sessionRenameRequestDigest(request.parameters),
   });
 
-const setSessionSettingsRequest = (
-  services: SessionRequestServices,
-  request: Extract<SessionRequest, { readonly method: "session.settings.set" }>,
-) =>
-  services.database.setSessionSettings({
-    actorId: LOCAL_USER_ACTOR_ID,
-    parameters: request.parameters,
-    requestDigest: sessionSettingsSetRequestDigest(request.parameters),
-  });
-
 /** An edit of the Session's own row: its pin, its title, its model and effort. */
 const editSessionRequest = (
   services: SessionRequestServices,
@@ -1848,7 +1859,10 @@ const editSessionRequest = (
     SessionRequest,
     {
       readonly method:
-        "session.pin" | "session.rename" | "session.settings.set";
+        | "session.pin"
+        | "session.rename"
+        | "session.settings.set"
+        | "session.usage-limit.set";
     }
   >,
 ): Effect.Effect<SessionResult, NodeRuntimeError> => {
@@ -1858,7 +1872,12 @@ const editSessionRequest = (
     case "session.rename":
       return renameSessionRequest(services, request);
     case "session.settings.set":
-      return setSessionSettingsRequest(services, request);
+      return setSessionSettingsRequest(services, request.parameters, {
+        actorId: LOCAL_USER_ACTOR_ID,
+        requestDigest: sessionSettingsSetRequestDigest(request.parameters),
+      });
+    case "session.usage-limit.set":
+      return services.database.setSessionUsageLimit(request.parameters);
   }
 };
 
@@ -1867,8 +1886,6 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
     services: SessionRequestServices,
     request: SessionRequest,
   ): Effect.fn.Return<SessionResult, NodeRuntimeError> {
-    if (request.method === "session.wait")
-      return yield* waitSessionHolding(services.database, request.parameters);
     if (isSessionReadRequest(request))
       return yield* executeSessionRead(services, request);
     if (isPreviewedRequest(request))
@@ -1881,6 +1898,7 @@ export const executeSessionRequest = Effect.fn("Session.executeRequest")(
       case "session.pin":
       case "session.rename":
       case "session.settings.set":
+      case "session.usage-limit.set":
         return yield* editSessionRequest(services, request);
       case "session.unarchive":
         return yield* unarchiveSessionRequest(services, request);

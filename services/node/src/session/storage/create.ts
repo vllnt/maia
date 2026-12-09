@@ -47,7 +47,7 @@ import {
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
 import { markSessionActivity } from "../activity/index.js";
-import { ensureDefaultSubscription } from "../parent-wake/storage/index.js";
+import { ensureDefaultTrigger } from "../parent-wake/storage/index.js";
 import {
   capsAdmitChildAt,
   requireSessionChildCaps,
@@ -67,6 +67,7 @@ import {
   withEffort,
 } from "./executor/index.js";
 import { createSessionMailbox } from "./mailbox/index.js";
+import { persistToolSelection } from "./tool-selection/index.js";
 
 /** The selection a create that names none takes (UXF-8-r1); the executor scope owns the binding it reads. */
 export { readSessionDefaults } from "./executor/index.js";
@@ -596,7 +597,7 @@ type PersistInput = Pick<
 
 /**
  * Links a new Session to its parent, if any: its lineage, its delegation, and
- * the default subscription a parent that opted in to its children's wakes
+ * the default trigger a parent that opted in to its children's wakes
  * holds on it (SUB-1), all in the create transaction.
  */
 const linkSessionParent = (
@@ -606,7 +607,7 @@ const linkSessionParent = (
 ): void => {
   insertSessionLineage(database, input.session.id, lineage);
   insertSessionDelegation(database, input.session, input.delegation);
-  ensureDefaultSubscription(database, {
+  ensureDefaultTrigger(database, {
     childSessionId: input.session.id,
     recordedAt: input.recordedAt,
   });
@@ -997,7 +998,8 @@ const commitSessionCreation = (
   const snapshot = requireDefinitionSnapshot(input, creation.parameters);
   const creating = withCreateDefaults(database, creation);
   const { parameters } = creating;
-  const { agent, session } = prepareSession(database, creating);
+  const prepared = prepareSession(database, creating);
+  const { agent, session } = prepared;
   const cwd = hostLaunchDirectory(database, session, parameters);
   return commitCommandWithMutation({
     database,
@@ -1011,6 +1013,7 @@ const commitSessionCreation = (
       persistSessionAndMailbox(database, { ...creating, session });
       persistSessionDefinition(database, session.id, snapshot);
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
+      persistToolSelection(database, { ...creating, ...prepared });
       setFirstGoal(database, creation, session.id);
     },
     recordedAt,

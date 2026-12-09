@@ -261,6 +261,29 @@ describe("Agent definition contract", () => {
     ).toBe(true);
   });
 
+  it("takes a tool selection and MCP servers, the servers for a vendor CLI alone", () => {
+    const chosen = { ...spec, mcpServers: ["docs"], tools: ["board", "core"] };
+    expect(agentSpecSchema.parse(chosen)).toEqual(chosen);
+    expect(
+      agentSpecSchema.safeParse({ ...chosen, harness: "codex-cli" }).success,
+    ).toBe(true);
+    expect(
+      agentSpecSchema.safeParse({ ...spec, harness: "pi", tools: [] }).success,
+    ).toBe(true);
+    [
+      { harness: "pi" },
+      { harness: "maia-agent" },
+      { mcpServers: ["docs", "docs"] },
+      { mcpServers: ["maia_worker"] },
+      { tools: ["board", "board"] },
+      { tools: ["everything"] },
+    ].forEach((patch) => {
+      expect(agentSpecSchema.safeParse({ ...chosen, ...patch }).success).toBe(
+        false,
+      );
+    });
+  });
+
   it("refuses fallbacks and skillRefs, which nothing reads yet, in an otherwise valid old spec", () => {
     expect(
       agentSpecSchema.safeParse({ ...spec, fallbacks: [], skillRefs: [] })
@@ -389,6 +412,26 @@ describe("Session creation from an Agent", () => {
         title: "Review",
       }).success,
     ).toBe(true);
+  });
+
+  it("takes a tool selection and MCP servers that override the Agent's", () => {
+    const chosen = { ...session, mcpServers: ["docs"], tools: [] };
+    expect(sessionCreateParametersSchema.parse(chosen)).toEqual(chosen);
+    [
+      {
+        mcpServers: Array.from(
+          { length: 9 },
+          (_, index) => `s${String(index)}`,
+        ),
+      },
+      { mcpServers: ["maiadocs"] },
+      { tools: ["core", "core"] },
+    ].forEach((patch) => {
+      expect(
+        sessionCreateParametersSchema.safeParse({ ...session, ...patch })
+          .success,
+      ).toBe(false);
+    });
   });
 
   it("refuses an Agent beside any other selection", () => {

@@ -307,6 +307,23 @@ describe("gateway results", () => {
       truncated: false,
     } as const;
     expect(modelsListResult.parse(listed)).toEqual(listed);
+    const withEfforts = {
+      ...listed,
+      format: "executor",
+      models: [
+        {
+          defaultEffort: "medium",
+          displayName: "GPT-5.5",
+          efforts: ["low", "medium", "high"],
+          id: "gpt-5.5",
+        },
+      ],
+    } as const;
+    expect(modelsListResult.parse(withEfforts)).toEqual(withEfforts);
+    expect(
+      modelsListResult.parse({ ...listed, models: [{ efforts: [], id: "m" }] })
+        .models,
+    ).toEqual([{ efforts: [], id: "m" }]);
     // A vendor account's list comes from its CLI or from Maia's short list.
     expect(
       ["declared", "executor"].map(
@@ -320,6 +337,16 @@ describe("gateway results", () => {
       { ...listed, models: [{ displayName: "x\u202Ey", id: "m" }] },
       { ...listed, models: [{ displayName: "x\u2028y", id: "m" }] },
       { ...listed, format: "gemini" },
+      { ...listed, models: [{ defaultEffort: "low", efforts: [], id: "m" }] },
+      { ...listed, models: [{ efforts: ["low", "low"], id: "m" }] },
+      { ...listed, models: [{ efforts: ["Turbo mode"], id: "m" }] },
+      { ...listed, models: [{ efforts: ["x".repeat(33)], id: "m" }] },
+      { ...listed, models: [{ defaultEffort: "high", id: "m" }] },
+      {
+        ...listed,
+        models: [{ defaultEffort: "high", efforts: ["low"], id: "m" }],
+      },
+      { ...listed, models: [{ id: "m", speed: "fast" }] },
       { ...listed, omitted: -1 },
       {
         ...listed,

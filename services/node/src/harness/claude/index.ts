@@ -1,12 +1,16 @@
 export {
   authorizedClaudeExecutable,
+  authorizedClaudeLoginExecutable,
   CLAUDE_CODE_COMMANDS,
   claudeCodeRegistration,
   makeClaudeExecutorRegistration,
   makeClaudeExecutorRuntime,
 } from "./executor-runtime.js";
 export { ClaudeItemStream } from "./items.js";
-export { makeExecutableVersionReader } from "./sandbox/index.js";
+export {
+  hostWithheldReason,
+  makeExecutableVersionReader,
+} from "./sandbox/index.js";
 export {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,

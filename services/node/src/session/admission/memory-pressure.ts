@@ -13,7 +13,10 @@ export type MemoryCrossing = {
   readonly thresholdPercent: number;
 };
 
-const levelOf = (config: HeadroomConfig, availablePercent: number) => {
+export const memoryLevelOf = (
+  config: HeadroomConfig,
+  availablePercent: number,
+) => {
   if (availablePercent < config.minimumMemoryAvailablePercent) return "refuse";
   return availablePercent < config.warnMemoryAvailablePercent ? "warn" : "ok";
 };
@@ -33,7 +36,7 @@ export const makeMemoryWatch = (
     (current) => (availablePercent: number) => {
       if (!(availablePercent >= 0 && availablePercent <= 100))
         return Effect.void;
-      const level = levelOf(config, availablePercent);
+      const level = memoryLevelOf(config, availablePercent);
       return Ref.getAndSet(current, level).pipe(
         Effect.flatMap((previousLevel) =>
           previousLevel === level

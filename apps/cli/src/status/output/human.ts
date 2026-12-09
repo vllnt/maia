@@ -87,6 +87,25 @@ const processResourceLines = ({
 const BOTH = "refuses Codex and coding Claude Code Sessions";
 const CODING_CLAUDE = "refuses coding Claude Code Sessions";
 
+/**
+ * The coding sandbox's `/proc` race mitigation: which Connections get it, or
+ * why this host withholds it from every Connection.
+ */
+const procEnvironLines = (
+  mitigation: NonNullable<
+    LocalNodeStatusResult["executorHost"]
+  >["procEnvironMitigation"],
+): string[] => {
+  if (mitigation === undefined) return [];
+  return mitigation.state === "gateway_only"
+    ? [
+        "sandbox /proc mitigation: gateway Connections only (coding Claude Code Sessions on other Connections may fail commands on the /proc race)",
+      ]
+    : [
+        `sandbox /proc mitigation: withheld (${mitigation.reason}); next step: the owner removes that setting or narrows it to hooks and permissions`,
+      ];
+};
+
 /** One line per prerequisite of the vendors' own sandboxes; Linux Nodes send them. */
 const executorHostLines = (
   host: LocalNodeStatusResult["executorHost"],
@@ -105,6 +124,7 @@ const executorHostLines = (
       ? "socat: found"
       : `socat: missing (${CODING_CLAUDE}); next step: the owner installs the socat package`,
     userNamespaces[host.userNamespaces],
+    ...procEnvironLines(host.procEnvironMitigation),
   ];
 };
 
@@ -129,9 +149,24 @@ const eventLines = (events: CliStatusResult["node"]["storage"]["events"]) =>
           : []),
       ];
 
+const measurement = (value: number | undefined, digits: number, unit = "") =>
+  value === undefined ? "unknown" : `${value.toFixed(digits)}${unit}`;
+
+const hostLines = ({ host, hostHealth }: LocalNodeStatusResult): string[] => {
+  const reading = hostHealth ?? host;
+  const pressure = hostHealth?.pressure;
+  return [
+    `host pressure: ${pressure?.level ?? "unknown"}${pressure?.resources.length ? ` (${pressure.resources.join(", ")})` : ""}`,
+    `CPU: ${measurement(reading?.loadPerCpu, 2)} load/core, ${measurement(hostHealth?.cpuCores, 0)} cores`,
+    `RAM available: ${measurement(reading?.memoryAvailablePercent, 0, "%")}, ${measurement(hostHealth?.memoryAvailableGib, 1, " GiB")} of ${measurement(hostHealth?.memoryTotalGib, 1, " GiB")}`,
+    `State disk free: ${measurement(reading?.diskFreePercent, 0, "%")}, ${measurement(hostHealth?.diskFreeGib, 1, " GiB")} of ${measurement(hostHealth?.diskTotalGib, 1, " GiB")}`,
+  ];
+};
+
 /** A person reads the Node's state. */
 export const formatHumanStatus = ({ node }: CliStatusResult): string => {
   const lines = [
+    ...(node.hostName === undefined ? [] : [`host: ${node.hostName}`]),
     `profile: ${node.profile}`,
     `pid: ${String(node.pid)}`,
     `instance: ${node.instanceId}`,
@@ -147,6 +182,7 @@ export const formatHumanStatus = ({ node }: CliStatusResult): string => {
       ? []
       : [`host authority: ${node.hostAuthority}`]),
     ...eventLines(node.storage.events),
+    ...hostLines(node),
     ...processResourceLines(node.processResources),
     ...executorHostLines(node.executorHost),
   ];

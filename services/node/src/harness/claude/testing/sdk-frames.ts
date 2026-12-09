@@ -38,6 +38,44 @@ export const toolResultFrame: SDKMessage = frame([
   ["uuid", "00000000-0000-4000-8000-000000000001"],
 ]);
 
+/** Claude's answer for one tool call that failed with `text`. */
+export const failedToolResultFrame = (
+  toolUseId: string,
+  text: string,
+): SDKMessage =>
+  frame([
+    [
+      "message",
+      {
+        content: [
+          Object.fromEntries([
+            ["content", text],
+            ["is_error", true],
+            ["tool_use_id", toolUseId],
+            ["type", "tool_result"],
+          ]),
+        ],
+        role: "user",
+      },
+    ],
+    ["parent_tool_use_id", sdkNull],
+    ["session_id", "session_fixture"],
+    ["type", "user"],
+    ["uuid", "00000000-0000-4000-8000-000000000002"],
+  ]);
+
+/** A compact boundary whose `compact_metadata` holds `metadata`'s entries. */
+export const compactBoundary = (
+  metadata: readonly (readonly [string, unknown])[],
+): SDKMessage =>
+  frame([
+    ["compact_metadata", Object.fromEntries(metadata)],
+    ["session_id", "session_fixture"],
+    ["subtype", "compact_boundary"],
+    ["type", "system"],
+    ["uuid", "00000000-0000-4000-8000-000000000003"],
+  ]);
+
 /** A successful result whose loop read `inputTokens`. */
 export const successResult = (text: string, inputTokens: number): SDKMessage =>
   frame([
@@ -90,4 +128,53 @@ export const loopInit = (uuid: string): SDKMessage =>
     ["subtype", "init"],
     ["type", "system"],
     ["uuid", uuid],
+  ]);
+
+/** Claude's report that a task started, in the background or in the foreground. */
+export const taskStarted = (
+  taskId: string,
+  options: {
+    readonly backgrounded?: boolean;
+    readonly description?: string;
+    readonly taskType?: string;
+  } = {},
+): SDKMessage =>
+  frame([
+    ["description", options.description ?? "sleep 30; echo done"],
+    ["is_backgrounded", options.backgrounded ?? true],
+    ["session_id", "session_fixture"],
+    ["subtype", "task_started"],
+    ["task_id", taskId],
+    ["task_type", options.taskType ?? "local_bash"],
+    ["type", "system"],
+    ["uuid", "00000000-0000-4000-8000-000000000003"],
+  ]);
+
+/** Claude's whole set of live background tasks after a change. */
+export const backgroundTasksChanged = (
+  tasks: readonly {
+    readonly ambient?: boolean;
+    readonly description: string;
+    readonly taskId: string;
+    readonly taskType: string;
+  }[],
+): SDKMessage =>
+  frame([
+    ["session_id", "session_fixture"],
+    ["subtype", "background_tasks_changed"],
+    [
+      "tasks",
+      tasks.map((task) =>
+        Object.fromEntries<unknown>([
+          ...(task.ambient === undefined
+            ? []
+            : [["ambient", task.ambient] as const]),
+          ["description", task.description],
+          ["task_id", task.taskId],
+          ["task_type", task.taskType],
+        ]),
+      ),
+    ],
+    ["type", "system"],
+    ["uuid", "00000000-0000-4000-8000-000000000004"],
   ]);
