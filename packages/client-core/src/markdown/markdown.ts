@@ -2,7 +2,7 @@
  * The Markdown an agent writes, read as plain data: headings, lists (task
  * items too), quotes, rules and paragraphs, with inline code and bold inside.
  * Nothing here is HTML: raw tags stay text, so a reply can never inject
- * markup or run code. Tables and nested lists stay paragraphs for now.
+ * markup or run code. Nested lists stay paragraphs for now.
  */
 
 /** A run of inline text: plain (links and mentions still apply), bold, or inline code. */
@@ -18,6 +18,12 @@ export type ListItem = {
 };
 
 export type MarkdownBlock =
+  | {
+      /** The header row's cells; every body row holds one cell per header cell. */
+      readonly header: readonly string[];
+      readonly kind: "table";
+      readonly rows: readonly (readonly string[])[];
+    }
   | {
       readonly items: readonly ListItem[];
       readonly kind: "list";
@@ -184,13 +190,70 @@ const grow = (
   }
 };
 
+/** A table row's cells: the outer pipes dropped, split at each pipe no backslash escapes. */
+const cellsOf = (row: string): readonly string[] =>
+  row
+    .trim()
+    .replace(/^\|/u, "")
+    .replace(/(?<!\\)\|$/u, "")
+    .split(/(?<!\\)\|/u)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+
+/** The row under a table's header: one `---`, `:--`, `--:` or `:-:` cell per header cell. */
+const delimits = (line: string | undefined, width: number): boolean => {
+  if (line?.includes("-") !== true) return false;
+  const cells = cellsOf(line);
+  return (
+    cells.length === width && cells.every((cell) => /^:?-+:?$/u.test(cell))
+  );
+};
+
+/**
+ * A paragraph as tables and the prose around them: a row with pipes over a
+ * delimiter row opens a table, which takes each next line holding a pipe.
+ * A body row gets one cell per header cell, padded or cut to fit.
+ */
+const tablesOf = (text: string): readonly MarkdownBlock[] => {
+  const lines = text.split("\n");
+  const at = lines.findIndex(
+    (line, index) =>
+      line.includes("|") && delimits(lines[index + 1], cellsOf(line).length),
+  );
+  if (at === -1) return [{ kind: "paragraph", text }];
+  const header = cellsOf(lines[at] ?? "");
+  const end = lines.findIndex(
+    (line, index) => index > at + 1 && !line.includes("|"),
+  );
+  const stop = end === -1 ? lines.length : end;
+  const before: readonly MarkdownBlock[] =
+    at === 0
+      ? []
+      : [{ kind: "paragraph", text: lines.slice(0, at).join("\n") }];
+  return [
+    ...before,
+    {
+      header,
+      kind: "table",
+      rows: lines.slice(at + 2, stop).map((line) => {
+        const cells = cellsOf(line);
+        return header.map((_, column) => cells[column] ?? "");
+      }),
+    },
+    ...(stop === lines.length ? [] : tablesOf(lines.slice(stop).join("\n"))),
+  ];
+};
+
 /** A stretch of prose (no fenced code) as Markdown blocks, in order. */
 export const markdownOf = (prose: string): readonly MarkdownBlock[] => {
   const lines = prose.split("\n").map(lineOf);
-  return lines.reduce<readonly MarkdownBlock[]>(
-    (blocks, line, index) => grow(blocks, line, lines[index - 1]),
-    [],
-  );
+  return lines
+    .reduce<readonly MarkdownBlock[]>(
+      (blocks, line, index) => grow(blocks, line, lines[index - 1]),
+      [],
+    )
+    .flatMap((block) =>
+      block.kind === "paragraph" ? tablesOf(block.text) : [block],
+    );
 };
 
 /** Inline code first (its content stays literal), then `**bold**` in what remains. */

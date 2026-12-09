@@ -256,7 +256,8 @@ Tools below load by group.
 - \`project_page_list\`
 - \`project_page_show\`
 - \`project_page_history\`
-- \`project_page_patch\`: blocks you keep or edit.
+- \`project_page_patch\`: blocks you keep or edit. A \`chart\` body needs a
+  \`summary\`; \`callout\`, \`kv\` and a metric's \`sparkline\` show state compactly.
 - \`project_page_restore\`
 - \`routine_list\`
 - \`routine_show\`
@@ -345,6 +346,7 @@ and continue without Maia. Never widen the sandbox.
       "sha256:3d8da0e2df554c9873c5366fd613ab16d9805878cafc15c9312f28150aa6711c",
       "sha256:66a0bec5c4e79cf05922a6e8331b75ff37047228ff79f0b909af72509a4762a5",
       "sha256:7dae45f4a8368c3300a1e332bc2f7af8cd5fe6afea14f03a4161c4343fab5690",
+      "sha256:2cd73b22e14742da0afbb741835a2888baab2b32ea80faaddae96c503051a6e2",
     ],
   },
 } satisfies Record<

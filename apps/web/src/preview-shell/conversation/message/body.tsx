@@ -20,6 +20,9 @@ const TEXT =
 const CODE_PILL =
   "rounded-[var(--radius-control)] bg-[oklch(var(--shell-bubble-bg))] px-1 py-px font-mono text-[0.9em]";
 
+const CELL =
+  "border-b border-[oklch(var(--shell-divider))] px-2 py-1 align-top first:pl-0";
+
 const HEADINGS: Readonly<Record<number, string>> = {
   1: "text-lg",
   2: "text-base",
@@ -72,6 +75,43 @@ const Item = ({
   </li>
 );
 
+/** A Markdown table: it scrolls sideways inside its block, so the page never does. */
+const Table = ({
+  block,
+  context,
+}: {
+  readonly block: Extract<MarkdownBlock, { kind: "table" }>;
+  readonly context: LinkContext;
+}) => (
+  <div className="max-w-full overflow-x-auto">
+    <table className="w-full border-collapse text-left">
+      <thead>
+        <tr>
+          {block.header.map((cell, index) => (
+            <th
+              className={`${CELL} font-[var(--shell-fw-semibold)]`}
+              key={index}
+            >
+              <Inline context={context} text={cell} />
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {block.rows.map((row, at) => (
+          <tr key={at}>
+            {row.map((cell, index) => (
+              <td className={CELL} key={index}>
+                <Inline context={context} text={cell} />
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+);
+
 /** One Markdown block, with the shell's type scale. */
 const Block = ({
   block,
@@ -117,6 +157,8 @@ const Block = ({
       );
     case "rule":
       return <hr className="my-1 border-[oklch(var(--shell-divider))]" />;
+    case "table":
+      return <Table block={block} context={context} />;
   }
 };
 
@@ -127,10 +169,12 @@ const Block = ({
  */
 const Fenced = ({
   block,
+  previews,
 }: {
   readonly block: Extract<MessageBlock, { kind: "code" }>;
+  readonly previews: boolean;
 }) =>
-  previewsAsHtml(block.language, block.code) ? (
+  previews && previewsAsHtml(block.language, block.code) ? (
     <HtmlPreview html={block.code} />
   ) : (
     <CodeBlock
@@ -157,15 +201,18 @@ export const HtmlPreviews = ({ text }: { readonly text: string }) =>
 /**
  * A message's text as Markdown: headings, lists, quotes and paragraphs with
  * inline code, bold and links, and each fenced block as `Fenced` shows it.
- * HTML outside a fence stays text. `className` adds the bubble or the width.
+ * HTML outside a fence stays text. `className` adds the bubble or the width;
+ * `previews={false}` shows fenced HTML as code too, so nothing can run.
  */
 export const MessageBody = ({
   className = "",
   context,
+  previews = true,
   text,
 }: {
   readonly className?: string;
   readonly context: LinkContext;
+  readonly previews?: boolean;
   readonly text: string;
 }) => (
   <div
@@ -174,7 +221,7 @@ export const MessageBody = ({
   >
     {blocksOf(text).flatMap((block) =>
       block.kind === "code"
-        ? [<Fenced block={block} key={block.at} />]
+        ? [<Fenced block={block} key={block.at} previews={previews} />]
         : markdownOf(block.text).map((part, index) => (
             <Block
               block={part}

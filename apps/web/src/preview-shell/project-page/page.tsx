@@ -2,6 +2,7 @@
 
 import { type ReactNode, useState } from "react";
 
+import type { StatusTone } from "@maiaos/client-core/status-tone";
 import {
   PROJECT_PAGE_HOME_SLUG,
   type ProjectPage,
@@ -17,6 +18,7 @@ import {
 } from "@vllnt/ui";
 import { Ellipsis, History as HistoryIcon } from "lucide-react";
 
+import { MessageBody } from "../conversation/message";
 import {
   FOCUS_RING,
   HOVER,
@@ -26,9 +28,10 @@ import {
   ROW_TEXT,
   SESSION_LIST_INLINE,
 } from "../dock";
-import { StatusChip } from "../settings";
+import { StatusChip, TONE_TEXT } from "../settings";
 
 import { Author } from "./author";
+import { Chart, Sparkline } from "./chart";
 import { HistoryDrawer } from "./history";
 import {
   agoOf,
@@ -120,10 +123,53 @@ const MetricBody = ({
         {String(body.value)}
         {body.unit === undefined ? "" : ` ${body.unit}`}
       </span>{" "}
+      {body.sparkline === undefined ? null : (
+        <Sparkline points={body.sparkline} />
+      )}{" "}
       <span className={MUTED}>measured {agoOf(body.measuredAt, now)}</span>
       <Stale stale={stale} />
     </p>
   );
+
+const CALLOUT_TONE = {
+  danger: "broken",
+  info: "off",
+  ok: "ok",
+  warn: "needs-you",
+} as const satisfies Record<BlockOf<"callout">["body"]["tone"], StatusTone>;
+
+/** A notice with a border in its tone; the tone's name heads it when it has no title. */
+const CalloutBody = ({ body }: BlockOf<"callout">) => (
+  <div
+    className={cn(
+      "border-l-2 border-current pl-3",
+      TONE_TEXT[CALLOUT_TONE[body.tone]],
+    )}
+    data-tone={body.tone}
+    role="note"
+  >
+    <p className="font-[var(--shell-fw-semibold)] break-words">
+      {body.title ?? body.tone}
+    </p>
+    <p className="break-words text-[oklch(var(--shell-text-primary))]">
+      {body.text}
+    </p>
+  </div>
+);
+
+const KvBody = ({ body }: BlockOf<"kv">) => (
+  <dl className="grid grid-cols-[minmax(0,max-content)_minmax(0,1fr)] gap-x-3 gap-y-1">
+    {body.items.map((item, index) => (
+      <div className="contents" key={index}>
+        <dt className={cn(MUTED, "break-words")}>{item.key}</dt>
+        <dd className="m-0 break-words">{item.value}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
+/** A Page's Markdown: no link targets beyond URLs, and fenced HTML shown as code, never run. */
+const NO_LINKS = {};
 
 const LinksBody = ({ body }: BlockOf<"links">) => (
   <ul className="space-y-1">
@@ -222,8 +268,18 @@ const BlockBody = ({
   switch (block.type) {
     case "markdown":
       return (
-        <p className="whitespace-pre-wrap break-words">{block.body.text}</p>
+        <MessageBody
+          context={NO_LINKS}
+          previews={false}
+          text={block.body.text}
+        />
       );
+    case "callout":
+      return <CalloutBody {...block} />;
+    case "kv":
+      return <KvBody {...block} />;
+    case "chart":
+      return <Chart body={block.body} />;
     case "status":
       return <StatusBody {...block} />;
     case "table":

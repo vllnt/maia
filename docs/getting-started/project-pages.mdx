@@ -20,12 +20,70 @@ The Home's page id is its Project's id. The Home can't be archived and always st
 
 A block has an id such as `blk_release_notes`, a type, a purpose, a keeper and a body. The types are:
 
-- `markdown`: text, at most 16 KiB. No HTML.
+- `markdown`: text, at most 16 KiB, with headings, lists, quotes, code blocks and tables. No HTML: a tag stays text, and fenced HTML shows as code, never runs.
 - `status`: up to 20 items, each a label with a tone and an optional detail and link.
 - `table`: up to 12 columns and 50 rows.
-- `metric`: a value with its unit, when it was measured and how long it stays fresh.
+- `metric`: a value with its unit, when it was measured and how long it stays fresh, and an optional `sparkline` of up to 32 recent values, oldest first.
 - `links`: up to 20 labelled links.
+- `callout`: a notice with a tone (`info`, `ok`, `warn` or `danger`), an optional title and a line of text.
+- `kv`: 1 to 20 `key` and `value` pairs, such as a channel, an owner or a version.
+- `chart`: a `line` or `bar` chart of 1 to 4 series of 1 to 60 numbers each, optional `labels` along its axis (up to 60, oldest first; the app shows the first and last), an optional `unit` and a required one-sentence `summary` that text clients and screen readers read.
 - `live`: a binding to one of the reads `board.task.list`, `goal.list`, `inbox.list`, `pr.status`, `routine.list` or `session.list`, shown as one of the views `board`, `goal`, `inbox`, `pull-requests`, `routines`, `sessions`, `status` or `table`. The Node evaluates it as the reader, so a page never shows its reader more than they may already see. `goal.show` stays accepted in the pages that name it and reads as `goal.list`.
+
+Every number in a `chart`, a `sparkline` or a `metric` value is finite. The Node refuses a create, patch or restore that breaks a bound with `frame_invalid`. A `block.add` with the three visual blocks, in one patch:
+
+```json
+{
+  "expectedStructureRevision": "1",
+  "ops": [
+    {
+      "block": {
+        "body": {
+          "text": "Freeze on Friday.",
+          "title": "Release freeze",
+          "tone": "warn"
+        },
+        "id": "blk_freeze",
+        "purpose": "What the team must know this week.",
+        "type": "callout"
+      },
+      "op": "block.add"
+    },
+    {
+      "block": {
+        "body": {
+          "items": [
+            { "key": "Channel", "value": "canary" },
+            { "key": "Owner", "value": "agent:release-manager" }
+          ]
+        },
+        "id": "blk_release",
+        "purpose": "Where the release runs and who keeps it.",
+        "type": "kv"
+      },
+      "op": "block.add"
+    },
+    {
+      "block": {
+        "body": {
+          "kind": "line",
+          "labels": ["Mon", "Fri"],
+          "series": [{ "label": "p95", "points": [14, 12, 11, 9, 9] }],
+          "summary": "CI time fell from 14 to 9 minutes this week.",
+          "unit": "min"
+        },
+        "id": "blk_ci_trend",
+        "purpose": "How long CI takes, day by day.",
+        "type": "chart"
+      },
+      "op": "block.add"
+    }
+  ],
+  "pageId": "<page-id>"
+}
+```
+
+A metric with its trend: `{ "measuredAt": "2026-12-09T09:00:00.000Z", "sparkline": [14, 12, 9], "unit": "min", "value": 9 }`.
 
 A page holds at most 32 blocks. A Project holds at most 32 active pages and 128 pages in all. A restore that would make a 33rd page active is refused.
 
@@ -79,7 +137,7 @@ maia project page history read --project <project-id> [--page <page-id>] [--befo
 ```
 
 - `list` prints one row per page: its slug, title, state, revision, when it last changed and its id. `--state all` adds the archived pages after the active ones.
-- `show` prints the Home unless `--page` or `--slug` names another page: its revision, when it changed and who changed it, then each block with its id, type, revision, keeper and purpose, and its body as text. A `live` block names its read, then one line per row the Node read, `No rows.`, or `Refused: <code>.`; a measured metric past its freshness ends its line with `stale`, and one nobody measured says `Not measured yet.` `--json` carries `live` and `metrics` as the Node returned them.
+- `show` prints the Home unless `--page` or `--slug` names another page: its revision, when it changed and who changed it, then each block with its id, type, revision, keeper and purpose, and its body as text. A `live` block names its read, then one line per row the Node read, `No rows.`, or `Refused: <code>.`; a measured metric past its freshness ends its line with `stale`, one with a sparkline adds `trend` and its values, and one nobody measured says `Not measured yet.` A `callout` prints its tone, title and text, a `kv` one pair per line, and a `chart` its summary, then each series with its lowest and highest value and its latest one. `--json` carries `live` and `metrics` as the Node returned them.
 - `history read` lists a page's revisions, newest first, 20 at a time unless `--limit` says otherwise: the revision, when, the operation, who made it and what it changed. With no `--page` it reads the Home's history. When there are older revisions, the last line says which `--before` continues.
 
 Each command takes `--json` and then prints the Node's result as the SDK returns it. Text output replaces control characters with a replacement mark, so text a person or agent wrote never moves the cursor.
@@ -122,7 +180,7 @@ Under the panel's tabs, the Home shows its own row of page tabs, drawn as small 
 The open page shows:
 
 - its title and purpose, then its revision, who changed it last and how long ago;
-- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured and a **Stale** mark once the Node calls a measured one stale, and links. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words. On the Home, the Sessions block shows the panel's full Session list and the goals block its goals line;
+- each block under its purpose: Markdown with its headings, lists, code and tables, status items with their tone, tables, metrics with their sparkline, when they were measured and a **Stale** mark once the Node calls a measured one stale, links, callouts with a border in their tone, key and value pairs, and charts drawn from their numbers, each with its summary, legend and range. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words. On the Home, the Sessions block shows the panel's full Session list and the goals block its goals line;
 - **History** (the clock button): the latest 20 revisions, newest first, each with who made it, when and what it changed, **Older revisions** for the next 20, and **Restore** on each revision but the current one.
 
 A person changes the pages from the Home tab, each change with its own command id and receipt:

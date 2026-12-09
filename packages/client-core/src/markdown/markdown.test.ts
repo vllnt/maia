@@ -89,6 +89,47 @@ void describe("markdownOf on long lines", () => {
     const line = `1. ${" ".repeat(50_000)}\r`;
     assert.ok(elapsedMs(() => markdownOf(line)) < BUDGET_MS);
   });
+
+  void it("reads a long table row and a long pipe-only line within its budget", () => {
+    const row = `| a ${" ".repeat(50_000)}|`;
+    assert.ok(elapsedMs(() => markdownOf(`${row}\n|---|\n${row}`)) < BUDGET_MS);
+    assert.ok(elapsedMs(() => markdownOf("|".repeat(50_000))) < BUDGET_MS);
+  });
+});
+
+void describe("markdownOf on tables", () => {
+  void it("reads a table between paragraphs, its cells fitted to the header", () => {
+    assert.deepEqual(
+      markdownOf(
+        [
+          "Before.",
+          "| Step | Owner |",
+          "| :--- | ---: |",
+          "| ship | `a \\| b` |",
+          "| docs |",
+          "After.",
+        ].join("\n"),
+      ),
+      [
+        { kind: "paragraph", text: "Before." },
+        {
+          header: ["Step", "Owner"],
+          kind: "table",
+          rows: [
+            ["ship", "`a | b`"],
+            ["docs", ""],
+          ],
+        },
+        { kind: "paragraph", text: "After." },
+      ],
+    );
+  });
+
+  void it("keeps pipes without a matching delimiter row as a paragraph", () => {
+    assert.deepEqual(markdownOf("a | b\n| --- |"), [
+      { kind: "paragraph", text: "a | b\n| --- |" },
+    ]);
+  });
 });
 
 void describe("inlineOf", () => {
