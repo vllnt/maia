@@ -91,7 +91,8 @@ const textOf = (message: ConversationMessage | undefined) =>
  * One message with its actions below it: an article a permalink opens and
  * focuses (`#m-<id>`). Tab reaches the actions; from them, the up and down
  * arrows move to the message above or below. A long press on touch opens
- * the actions menu in place of the browser's. Edit shows the person's text
+ * the actions menu in place of the browser's; on a phone a tap on the
+ * message focuses it, which shows its actions. Edit shows the person's text
  * in a field in place of the message until the person sends or cancels it.
  */
 export const MessageFrame = ({

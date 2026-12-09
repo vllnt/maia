@@ -171,7 +171,7 @@ const Fenced = ({
     <HtmlPreview html={block.code} />
   ) : (
     <CodeBlock
-      className="my-0 max-w-full"
+      className="my-0 max-w-full max-md:[&_pre]:text-xs max-md:[&_pre]:leading-[1.1875rem]"
       language={block.language ?? "text"}
       showLanguage
     >

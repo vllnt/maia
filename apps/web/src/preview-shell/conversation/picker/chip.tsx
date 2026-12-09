@@ -21,11 +21,17 @@ const spokenOf = (summary: PickerSummary): string =>
     .filter((part) => part !== undefined)
     .join(", ");
 
-/** The harness icon, the model and effort, and a mark while the Session runs outside the Maia sandbox. */
+/**
+ * The harness icon, the model and effort, and a mark while the Session runs
+ * outside the Maia sandbox. A phone's one-line composer shows the icons
+ * alone; the chip's name still says it all.
+ */
 const ChipFace = ({ summary }: { readonly summary: PickerSummary }) => (
   <>
     <ExecutorIcon decorative executorId={summary.executorId} size={14} />
-    <span className="min-w-0 truncate">{chipLabelOf(summary)}</span>
+    <span className="min-w-0 truncate max-md:group-data-[compact]/composer:hidden">
+      {chipLabelOf(summary)}
+    </span>
     {summary.hostMode === undefined ? null : (
       <ShieldAlert
         aria-hidden="true"

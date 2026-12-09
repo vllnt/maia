@@ -94,10 +94,13 @@ type ActionsProps = {
 /** The icons of the row: Copy, Copy prompt and the link, with a check once copied. */
 const RowButtons = ({
   actions,
+  className,
   copied,
   labelOf,
   run,
 }: ActionsProps & {
+  /** More classes on each icon, such as the phone's shut row. */
+  readonly className?: string;
   /** The key of the control whose copy worked. */
   readonly copied?: string;
 }) =>
@@ -108,7 +111,7 @@ const RowButtons = ({
       return (
         <button
           aria-label={labelOf(action)}
-          className={BUTTON}
+          className={`${BUTTON} ${className ?? ""}`}
           key={action.id}
           onClick={() => {
             run(action);
@@ -203,10 +206,22 @@ const ROW =
   "mt-1 flex items-center gap-x-0.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/message:opacity-100 [@media(hover:hover)]:group-hover/message:opacity-100";
 
 /**
+ * On a phone the row takes no room until the message holds the focus: a
+ * tap on the message or Tab to its More button. Shut, the row is visually
+ * hidden but stays in the tab order, its icons out of it.
+ */
+const PHONE_ROW =
+  "max-md:sr-only max-md:group-focus-within/message:not-sr-only max-md:group-focus-within/message:mt-1";
+const PHONE_ICON =
+  "max-md:hidden max-md:group-focus-within/message:inline-flex";
+
+/**
  * The actions of one message: Copy, Copy prompt and the link as icons, and
  * every action in the "More" menu, where a disabled one says what it needs.
  * The row shows on hover or focus where a pointer hovers, and always on
- * touch, where a long press on the message opens the menu too.
+ * touch wider than a phone, where a long press on the message opens the
+ * menu too. On a phone it shows once the message holds the focus or its
+ * menu is open (`PHONE_ROW`).
  */
 export const MessageBar = ({
   index,
@@ -235,14 +250,15 @@ export const MessageBar = ({
   const shared = { actions, labelOf, run };
   return (
     <div
-      className={`${ROW} ${open ? "[@media(hover:hover)]:opacity-100" : ""} ${side === "end" ? "justify-end" : ""}`}
+      className={`${ROW} ${open ? "[@media(hover:hover)]:opacity-100" : PHONE_ROW} ${side === "end" ? "justify-end" : ""}`}
       {...{ [BAR_ATTRIBUTE]: "" }}
       aria-label="Message actions"
-      onKeyDown={moveBetweenBars}
+      onKeyDownCapture={moveBetweenBars}
       role="toolbar"
     >
       <RowButtons
         {...shared}
+        className={open ? undefined : PHONE_ICON}
         {...(state?.ok === true ? { copied: state.key } : {})}
       />
       <MoreMenu

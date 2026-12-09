@@ -99,8 +99,18 @@ const filesOf = (transfer: DataTransfer | null): readonly File[] =>
   transfer === null ? [] : [...transfer.files];
 
 /**
+ * A phone's one-line box: one grid row with the "+", the field and the
+ * controls, the row under the field flattened into it. The field keeps its
+ * place in the markup, so the same textarea keeps its focus, caret and
+ * text as the box changes shape.
+ */
+const ONE_LINE =
+  "max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-1 max-md:px-1";
+
+/**
  * The composer's box: the field across its whole width, and under it one
- * row with the "+" on the left and `controls` on the right. Over the box,
+ * row with the "+" on the left and `controls` on the right. On a phone a
+ * `compact` box is one row instead (`data-compact`). Over the box,
  * the held files and why the last add left one out. Files dropped on the
  * box or pasted into it go to the attach's `onAdd`; with no attach, a drop
  * or a paste keeps its default.
@@ -108,11 +118,14 @@ const filesOf = (transfer: DataTransfer | null): readonly File[] =>
 export const FileBox = ({
   attach,
   children,
+  compact = false,
   controls,
 }: {
   readonly attach?: ComposerAttach;
   /** The field. */
   readonly children: ReactNode;
+  /** The draft fits one line: on a phone the field sits between "+" and the controls. */
+  readonly compact?: boolean;
   /** The actions on the right of the row under the field. */
   readonly controls: ReactNode;
 }) => {
@@ -127,7 +140,8 @@ export const FileBox = ({
       <FileChips {...(attach === undefined ? {} : { attach })} />
       <FileProblem {...(attach === undefined ? {} : { attach })} />
       <div
-        className="flex min-h-[var(--shell-composer-h)] flex-col rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))]"
+        className={`group/composer flex min-h-[var(--shell-composer-h)] flex-col rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))] max-md:rounded-3xl ${compact ? ONE_LINE : ""}`}
+        data-compact={compact ? "" : undefined}
         data-composer-box=""
         onDragOver={(event) => {
           if (
@@ -148,7 +162,9 @@ export const FileBox = ({
         }}
       >
         {children}
-        <div className="flex items-center gap-x-2 pb-2">
+        <div
+          className={`flex items-center gap-x-2 pb-2 ${compact ? "max-md:contents" : ""}`}
+        >
           <AttachButton {...(attach === undefined ? {} : { attach })} />
           <div className="flex min-w-0 flex-1 items-center justify-end gap-x-2">
             {controls}

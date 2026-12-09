@@ -30,6 +30,7 @@ import {
   type ComposerAction,
   type ComposerBusy,
   enterIntent,
+  fitsOneLine,
   leavesComposer,
   otherMode,
   placeholderOf,
@@ -249,7 +250,10 @@ const controlsOf = (
  * the right, with the queue or steer switch beside it while a turn runs
  * and the model chip before them. Enter sends, Mod+Enter
  * sends the other way while a turn runs or starts in the background where
- * the page allows it, and Shift+Enter breaks the line. A line that starts
+ * the page allows it, and Shift+Enter breaks the line. On a phone a short
+ * one-line draft keeps the box one row high, the field between "+" and
+ * the controls; the same field takes its own row once the draft outgrows
+ * it (`fitsOneLine`) or the queue or steer switch shows. A line that starts
  * with "/" opens the command menu when commands are in reach, and an
  * `@`, `#` or `~` opens the mention menu when mentions are; the mentions a
  * draft names show as chips above the field.
@@ -294,6 +298,7 @@ export const Composer = (props: ComposerProps) => {
       )}
       <FileBox
         {...(attach === undefined ? {} : { attach })}
+        compact={fitsOneLine(draft) && !(running && onToggleMode !== undefined)}
         controls={
           <>
             {picker}

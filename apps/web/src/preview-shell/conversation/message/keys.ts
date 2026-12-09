@@ -28,15 +28,29 @@ export const stepTo = (
 /** The attribute on each message's action row, for the arrow keys. */
 export const BAR_ATTRIBUTE = "data-message-bar";
 
+/** The first action a row shows; a phone's shut row shows its More button alone. */
+const firstShown = (bar: HTMLElement | undefined) =>
+  [...(bar?.querySelectorAll<HTMLElement>("button") ?? [])].find(
+    (button) => button.getClientRects().length > 0,
+  );
+
 /**
  * From one message's action row, moves focus to the first action of the row
- * above or below in the same transcript.
+ * above or below in the same transcript. The row takes the arrows before its
+ * More button does, which would open its menu; the open menu, drawn
+ * elsewhere in the page, keeps its own arrows.
  */
 export const moveBetweenBars = (event: {
   readonly currentTarget: HTMLElement;
   readonly key: string;
   readonly preventDefault: () => void;
+  readonly target: EventTarget;
 }) => {
+  if (
+    !(event.target instanceof Node) ||
+    !event.currentTarget.contains(event.target)
+  )
+    return;
   const log = event.currentTarget.closest('[role="log"]');
   if (log === null) return;
   const bars = [...log.querySelectorAll<HTMLElement>(`[${BAR_ATTRIBUTE}]`)];
@@ -47,5 +61,5 @@ export const moveBetweenBars = (event: {
   );
   if (next === undefined) return;
   event.preventDefault();
-  bars[next]?.querySelector<HTMLElement>("button")?.focus();
+  firstShown(bars[next])?.focus();
 };

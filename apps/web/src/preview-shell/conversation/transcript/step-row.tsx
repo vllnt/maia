@@ -88,7 +88,7 @@ export const Step = ({
           {children}
           <ChevronRight
             aria-hidden="true"
-            className={`ml-auto size-3 shrink-0 opacity-0 transition-transform group-hover:opacity-100 group-focus-visible:opacity-100 ${open ? "rotate-90" : ""}`}
+            className={`ml-auto size-3 shrink-0 opacity-0 transition-transform group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-60 ${open ? "rotate-90" : ""}`}
             strokeWidth={1.5}
           />
         </span>
