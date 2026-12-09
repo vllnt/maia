@@ -18,12 +18,13 @@ export const NODE_SNAPSHOT_TREE = {
       },
     ],
     [
-      "node snapshot restore --preview <path>",
+      "node snapshot restore (<path> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
-      "node.snapshot.restore.preview",
-      "Check a snapshot and show what a restore would replace.",
+      ["node.snapshot.restore.preview", "node.snapshot.restore.confirm"],
+      "Restore a snapshot onto this Node; it applies at the Node's next start.",
       {
-        example: "maia node snapshot restore --preview ./node.maia-snapshot",
+        example: "maia node snapshot restore ./node.maia-snapshot",
+        kind: "two-phase",
         remote: false,
         run: [snapshot, "runNodeSnapshotRestore"],
       },

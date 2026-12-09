@@ -1,5 +1,6 @@
 import {
   nodeSnapshotCreateResultSchema,
+  nodeSnapshotRestoreConfirmResultSchema,
   nodeSnapshotRestorePreviewResultSchema,
 } from "@maiaos/protocol";
 
@@ -23,32 +24,35 @@ const requireSamePath = <TResult extends { readonly path: string }>(
   return result;
 };
 
-/** A snapshot of the Node's store and the preview of its restore. */
+/** Parses a result with `schema` and refuses one that names another file. */
+const atPath = <TResult extends { readonly path: string }>(
+  schema: { readonly parse: (value: unknown) => TResult },
+  path: string,
+) => ({
+  parse: (value: unknown): TResult =>
+    requireSamePath(schema.parse(value), path),
+});
+
+/** A snapshot of the Node's store, the preview of its restore and its confirmation. */
 export const makeNodeSnapshotOperations = <TError>(
   request: LocalNodeEffectRequester<TError>,
 ): EffectClient<NodeSnapshotClient, MaiaClientError | TError> => ({
+  confirmNodeSnapshotRestore: (parameters, options) =>
+    request(
+      { method: "node.snapshot.restore.confirm", parameters },
+      atPath(nodeSnapshotRestoreConfirmResultSchema, parameters.path),
+      options,
+    ),
   createNodeSnapshot: (parameters, options) =>
     request(
       { method: "node.snapshot.create", parameters },
-      {
-        parse: (value) =>
-          requireSamePath(
-            nodeSnapshotCreateResultSchema.parse(value),
-            parameters.path,
-          ),
-      },
+      atPath(nodeSnapshotCreateResultSchema, parameters.path),
       options,
     ),
   previewNodeSnapshotRestore: (parameters, options) =>
     request(
       { method: "node.snapshot.restore.preview", parameters },
-      {
-        parse: (value) =>
-          requireSamePath(
-            nodeSnapshotRestorePreviewResultSchema.parse(value),
-            parameters.path,
-          ),
-      },
+      atPath(nodeSnapshotRestorePreviewResultSchema, parameters.path),
       options,
     ),
 });

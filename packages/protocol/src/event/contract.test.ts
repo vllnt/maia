@@ -287,6 +287,10 @@ describe("event kind registry", () => {
       exposure: "internal",
       source: "node",
     });
+    expect(findEventKind("node.snapshot.restored")).toMatchObject({
+      exposure: "internal",
+      source: "node",
+    });
   });
   it("registers the update controls as internal node kinds", () => {
     [

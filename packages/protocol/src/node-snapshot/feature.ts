@@ -16,8 +16,12 @@ import {
  * and names what a restore would replace. It writes nothing.
  *
  * Both name files on the Node's disk and reach the whole store, so the
- * profile's operator alone calls them: no paired client, coordinator or Agent. The
- * restore itself (REC-1b) is a later operation.
+ * profile's operator alone calls them: no paired client, coordinator or Agent.
+ *
+ * The restore confirmation (REC-1b) repeats the preview's proof, refuses while
+ * a Session on this Node is live and stages a checked copy of the snapshot;
+ * the Node swaps it in at its next start and records the receipt in the
+ * restored database. A retry with the same command replays the receipt.
  */
 export const NODE_SNAPSHOT_FEATURE_OPERATIONS = [
   {
@@ -75,6 +79,34 @@ export const NODE_SNAPSHOT_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "previewNodeSnapshotRestore" },
+  },
+  {
+    method: "node.snapshot.restore.confirm",
+    nodeHandler: "nodeSnapshot",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "external-uncertain",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person replaces a Node's store with a snapshot.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmNodeSnapshotRestore" },
   },
 ] as const satisfies readonly MaiaFeatureOperationDescriptor[];
 
