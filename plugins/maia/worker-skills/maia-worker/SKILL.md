@@ -45,8 +45,7 @@ Tools below load by group.
 - `project_page_list`
 - `project_page_show`
 - `project_page_history`
-- `project_page_patch`: blocks you keep or edit. A `chart` body needs a
-  `summary`; `callout`, `kv` and a metric's `sparkline` show state compactly.
+- `project_page_patch`: blocks you keep or edit.
 - `project_page_restore`
 - `routine_list`
 - `routine_show`
