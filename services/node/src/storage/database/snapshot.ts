@@ -1,12 +1,15 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import { getAggregateRevision } from "../journal/index.js";
 import { readPragmaNumber, verifyIntegrity } from "../schema/index.js";
+
+import { listLiveSessions, RESTORE_STREAM } from "./snapshot-restore.js";
 
 /** Rows per table, keyed by table name; the snapshot manifest's `counts`. */
 export type TableRowCounts = Readonly<Record<string, number>>;
@@ -48,8 +51,23 @@ export type SnapshotDatabaseOperations = {
       path: string,
     ) => Effect.Effect<void, NodeRuntimeError>;
     readonly countRows: Effect.Effect<TableRowCounts, NodeRuntimeError>;
+    /** What a restore of this database reads of it. */
+    readonly restore: {
+      readonly databasePath: string;
+      readonly liveSessions: Effect.Effect<readonly string[], NodeRuntimeError>;
+      /** One restore confirmation at a time on this Node. */
+      readonly lock: Semaphore.Semaphore;
+      /** The revision of the restore stream, 0 before the first restore. */
+      readonly revision: Effect.Effect<string, NodeRuntimeError>;
+    };
   };
 };
+
+const read = <TValue>(message: string, body: () => TValue) =>
+  Effect.try({
+    catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
+    try: body,
+  });
 
 const sqliteModule = Effect.tryPromise({
   catch: (error) =>
@@ -61,8 +79,22 @@ const sqliteModule = Effect.tryPromise({
   try: () => import("node:sqlite"),
 });
 
+/** What a restore reads of the running database. */
+const restoreOperations = (database: DatabaseSync, databasePath: string) => ({
+  databasePath,
+  liveSessions: read("The live Sessions could not be read.", () =>
+    listLiveSessions(database),
+  ),
+  lock: Semaphore.makeUnsafe(1),
+  revision: read(
+    "The restore revision could not be read.",
+    () => getAggregateRevision(database, RESTORE_STREAM) ?? "0",
+  ),
+});
+
 export const makeSnapshotDatabaseOperations = (
   database: DatabaseSync,
+  databasePath: string,
 ): SnapshotDatabaseOperations => ({
   snapshot: {
     backUpInto: (path) =>
@@ -86,6 +118,7 @@ export const makeSnapshotDatabaseOperations = (
         ),
       try: () => countTableRows(database),
     }),
+    restore: restoreOperations(database, databasePath),
   },
 });
 

@@ -43,6 +43,7 @@ export {
   resumeSession,
   stopSession,
   stopSessionForHold,
+  stopSessionsForRestore,
 } from "./lifecycle-command.js";
 export {
   makeSessionLifecycleDatabaseOperations,

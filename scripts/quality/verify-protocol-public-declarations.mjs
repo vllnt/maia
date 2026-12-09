@@ -62,12 +62,15 @@ const maximumDeclarationBytes = 256 * 1024;
  * A person's Session triage (`session.read.mark`, `session.snooze.set` and
  * `clear`, with `unread` and `snoozedUntil`) beside it brings it to
  * 2,438,160 B.
+ * The Node snapshot restore confirmation (`node.snapshot.restore.confirm`,
+ * and the preview's confirmation, live Sessions and secret references)
+ * beside it brings it to 2,447,846 B.
  * Reading a linked pull request's check logs and rerunning its failed checks
  * behind a person's confirmation (`pr.checks.log.read`,
- * `pr.checks.rerun.*`) bring it to 2,453,994 B.
+ * `pr.checks.rerun.*`) beside it bring it to 2,458,088 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_453_994 + 8 * 1024;
+const maximumGraphBytes = 2_458_088 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

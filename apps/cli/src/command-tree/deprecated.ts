@@ -9,6 +9,7 @@ const DEPRECATED_OPTIONS: ReadonlyMap<
   ReadonlyMap<string, string>
 > = new Map([
   ["connection create", new Map([["--executor", "--harness"]])],
+  ["node snapshot restore", new Map([["--preview", "--dry-run"]])],
   [
     "session create",
     new Map([
