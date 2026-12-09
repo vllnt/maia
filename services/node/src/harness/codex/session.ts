@@ -54,6 +54,7 @@ import {
   requireFoldersUnchanged,
   requireWorkerOutsideDenials,
   resolvedLocation,
+  temporaryRootLocation,
 } from "../worker-folders/index.js";
 import {
   prepareWorkerMcp,
@@ -1461,12 +1462,20 @@ const acquireSessionFiles = (
  * writable. Its Git configuration stays readable on macOS; Codex 0.172's
  * Linux sandbox lifts no read grant under a deny, so there Git finds no
  * global file and reads none, as the profile's masked home leaves it.
+ * The profile also denies the shared temporary folder where it lies:
+ * Codex names it `/tmp`, which on macOS is a link to `/private/tmp`.
  */
 const profileDenials = (input: OpenInput) =>
   denialSpellings([
     ...(input.dependencies.readDenials ?? []),
     input.activation.nodePrivateRoot,
-  ]);
+  ]).pipe(
+    Effect.flatMap((denials) =>
+      temporaryRootLocation().pipe(
+        Effect.map((temporary) => [...new Set([...denials, temporary])]),
+      ),
+    ),
+  );
 
 /**
  * The activation with the Node's state folder where it lies, so its denial

@@ -8,6 +8,30 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
+/** A file's device and inode: two spellings of one file share them. */
+export type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
+
+/** The file system calls the resolver makes; each throws as `node:fs` does. */
+export type ResolverFiles = {
+  readonly lstat: (path: string) => { readonly isSymbolicLink: () => boolean };
+  readonly readlink: (path: string) => string;
+  /** The path with its links resolved, in the spelling the operating system stores. */
+  readonly realpath: (path: string) => string;
+  /** The identity of the path with its links followed. */
+  readonly stat: (path: string) => FileIdentity;
+};
+
+/** The host's file system. */
+const HOST_FILES: ResolverFiles = {
+  lstat: (path) => lstatSync(path),
+  readlink: (path) => readlinkSync(path),
+  realpath: (path) => realpathSync.native(path),
+  stat: (path) => {
+    const info = statSync(path, { bigint: true });
+    return { dev: info.dev, ino: info.ino };
+  },
+};
+
 /**
  * A path with its links resolved, spelled as the operating system stores
  * it. On macOS that is each folder's own letter case and Unicode form:
@@ -15,16 +39,16 @@ import {
  * caller gave, and Codex and the file systems compare the stored one.
  * Undefined when the path does not resolve.
  */
-export const nativeRealpath = (path: string): string | undefined => {
+export const nativeRealpath = (
+  path: string,
+  files: ResolverFiles = HOST_FILES,
+): string | undefined => {
   try {
-    return realpathSync.native(path);
+    return files.realpath(path);
   } catch {
     return undefined;
   }
 };
-
-/** A file's device and inode: two spellings of one file share them. */
-export type FileIdentity = { readonly dev: bigint; readonly ino: bigint };
 
 /**
  * Where a path lies: its deepest existing part, resolved and spelled as
@@ -42,11 +66,25 @@ export type PathLocation = {
   readonly tail: readonly string[];
 };
 
-/** The platform facts the resolver reads; tests pass `path.win32` or another platform. */
+/** The platform facts the resolver reads; tests pass `path.win32`, another platform or a fake file system. */
 export type ResolverPlatform = {
+  readonly files?: ResolverFiles;
   readonly path?: PlatformPath;
   readonly platform?: NodeJS.Platform;
 };
+
+/** The resolver's platform with every fact filled in from the host. */
+type Resolver = {
+  readonly files: ResolverFiles;
+  readonly pathApi: PlatformPath;
+  readonly platform: NodeJS.Platform;
+};
+
+const resolverOf = (options: ResolverPlatform): Resolver => ({
+  files: options.files ?? HOST_FILES,
+  pathApi: options.path ?? nodePath,
+  platform: options.platform ?? process.platform,
+});
 
 /** More links than Linux follows in one path (`MAXSYMLINKS`) is a loop. */
 const MAXIMUM_LINK_HOPS = 40;
@@ -58,10 +96,12 @@ const errorCode = (error: unknown): unknown =>
   Predicate.hasProperty(error, "code") ? error.code : undefined;
 
 /** The identity of `path` with its links followed; undefined when the Node cannot read it. */
-export const fileIdentity = (path: string): FileIdentity | undefined => {
+export const fileIdentity = (
+  path: string,
+  files: ResolverFiles = HOST_FILES,
+): FileIdentity | undefined => {
   try {
-    const info = statSync(path, { bigint: true });
-    return { dev: info.dev, ino: info.ino };
+    return files.stat(path);
   } catch {
     return undefined;
   }
@@ -113,11 +153,13 @@ const prefixesOf = (path: string, pathApi: PlatformPath): string[] => {
 };
 
 /** macOS spells a home folder under the data volume too; the shorter spelling, when it names the same file. */
-const withoutDataVolume = (path: string, platform: NodeJS.Platform) => {
+const withoutDataVolume = (path: string, { files, platform }: Resolver) => {
   if (platform !== "darwin" || !path.startsWith(`${DARWIN_DATA_VOLUME}/`))
     return path;
   const short = path.slice(DARWIN_DATA_VOLUME.length);
-  return sameFile(fileIdentity(short), fileIdentity(path)) ? short : path;
+  return sameFile(fileIdentity(short, files), fileIdentity(path, files))
+    ? short
+    : path;
 };
 
 const swapCase = (name: string): string =>
@@ -135,11 +177,10 @@ const swapCase = (name: string): string =>
  */
 const volumeFoldsCase = (
   existing: string,
-  pathApi: PlatformPath,
-  platform: NodeJS.Platform,
+  { files, pathApi, platform }: Resolver,
 ): boolean => {
   if (platform !== "darwin" && platform !== "win32") return false;
-  const device = fileIdentity(existing)?.dev;
+  const device = fileIdentity(existing, files)?.dev;
   const probe = prefixesOf(existing, pathApi)
     .reverse()
     .find(
@@ -147,12 +188,11 @@ const volumeFoldsCase = (
         swapCase(pathApi.basename(prefix)) !== pathApi.basename(prefix),
     );
   if (probe === undefined) return true;
-  const identity = fileIdentity(probe);
+  const identity = fileIdentity(probe, files);
   if (identity === undefined || identity.dev !== device) return true;
   try {
-    const swapped = statSync(
+    const swapped = files.stat(
       pathApi.join(pathApi.dirname(probe), swapCase(pathApi.basename(probe))),
-      { bigint: true },
     );
     return swapped.dev === identity.dev && swapped.ino === identity.ino;
   } catch (error) {
@@ -170,17 +210,20 @@ type WalkState = {
 };
 
 /** What lies at a path: a link, anything else, nothing, or `undefined` when the Node cannot tell. */
-const entryAt = (path: string): "link" | "missing" | "other" | undefined => {
+const entryAt = (
+  path: string,
+  files: ResolverFiles,
+): "link" | "missing" | "other" | undefined => {
   try {
-    return lstatSync(path).isSymbolicLink() ? "link" : "other";
+    return files.lstat(path).isSymbolicLink() ? "link" : "other";
   } catch (error) {
     return errorCode(error) === "ENOENT" ? "missing" : undefined;
   }
 };
 
-const linkTarget = (path: string): string | undefined => {
+const linkTarget = (path: string, files: ResolverFiles): string | undefined => {
   try {
-    return readlinkSync(path);
+    return files.readlink(path);
   } catch {
     return undefined;
   }
@@ -196,9 +239,10 @@ const missingTail = (current: string, names: readonly string[]) => {
 const followLink = (
   state: WalkState,
   link: string,
-  pathApi: PlatformPath,
+  resolver: Resolver,
 ): undefined | Walk => {
-  const target = linkTarget(link);
+  const { files, pathApi } = resolver;
+  const target = linkTarget(link, files);
   if (target === undefined || state.hops >= MAXIMUM_LINK_HOPS) return undefined;
   const absolute = absolutePathSpelling(target, pathApi);
   if (absolute === undefined && pathApi.isAbsolute(target)) return undefined;
@@ -212,7 +256,7 @@ const followLink = (
         ...state.pending,
       ],
     },
-    pathApi,
+    resolver,
   );
 };
 
@@ -222,36 +266,34 @@ const followLink = (
  * missing name ends the walk; a `..` after it, a loop of links, or any
  * error but a missing name leaves the path unresolved.
  */
-const walkFrom = (
-  state: WalkState,
-  pathApi: PlatformPath,
-): undefined | Walk => {
+const walkFrom = (state: WalkState, resolver: Resolver): undefined | Walk => {
+  const { files, pathApi } = resolver;
   const [name, ...rest] = state.pending;
   if (name === undefined) return { existing: state.current, tail: [] };
   const after = { ...state, pending: rest };
-  if (name === ".") return walkFrom(after, pathApi);
+  if (name === ".") return walkFrom(after, resolver);
   if (name === "..")
     return walkFrom(
       { ...after, current: pathApi.dirname(state.current) },
-      pathApi,
+      resolver,
     );
   const next = pathApi.join(state.current, name);
-  const entry = entryAt(next);
+  const entry = entryAt(next, files);
   if (entry === undefined) return undefined;
   if (entry === "missing") return missingTail(state.current, state.pending);
   return entry === "link"
-    ? followLink(after, next, pathApi)
-    : walkFrom({ ...after, current: next }, pathApi);
+    ? followLink(after, next, resolver)
+    : walkFrom({ ...after, current: next }, resolver);
 };
 
-const walk = (path: string, pathApi: PlatformPath): undefined | Walk =>
+const walk = (path: string, resolver: Resolver): undefined | Walk =>
   walkFrom(
     {
-      current: pathApi.parse(path).root,
+      current: resolver.pathApi.parse(path).root,
       hops: 0,
-      pending: componentsOf(path, pathApi),
+      pending: componentsOf(path, resolver.pathApi),
     },
-    pathApi,
+    resolver,
   );
 
 /**
@@ -264,20 +306,22 @@ export const locatePath = (
   path: string,
   options: ResolverPlatform = {},
 ): PathLocation | undefined => {
-  const pathApi = options.path ?? nodePath;
-  const platform = options.platform ?? process.platform;
+  const resolver = resolverOf(options);
+  const { files, pathApi } = resolver;
   const absolute = absolutePathSpelling(path, pathApi);
   if (absolute === undefined) return undefined;
-  const walked = walk(absolute, pathApi);
+  const walked = walk(absolute, resolver);
   if (walked === undefined) return undefined;
-  const native = nativeRealpath(walked.existing);
+  const native = nativeRealpath(walked.existing, files);
   if (native === undefined) return undefined;
-  const existing = withoutDataVolume(native, platform);
-  const identities = prefixesOf(existing, pathApi).map(fileIdentity);
+  const existing = withoutDataVolume(native, resolver);
+  const identities = prefixesOf(existing, pathApi).map((prefix) =>
+    fileIdentity(prefix, files),
+  );
   if (!identities.every(Predicate.isNotUndefined)) return undefined;
   return {
     existing,
-    foldsCase: volumeFoldsCase(existing, pathApi, platform),
+    foldsCase: volumeFoldsCase(existing, resolver),
     identities,
     tail: walked.tail,
   };
@@ -332,9 +376,32 @@ export const locationWithin = (
 export type DenialReach = "clear" | "denied" | "unresolved";
 
 /**
+ * A denial on macOS's data volume where that volume spells it too
+ * (`/System/Volumes/Data/Users/...` for `/Users/...`): `/System`,
+ * `/System/Volumes` and the volume's own root hold it there. Undefined on
+ * other platforms and for a denial the volume does not hold.
+ */
+const dataVolumeSpelling = (
+  denial: PathLocation,
+  resolver: Resolver,
+): PathLocation | undefined => {
+  const { files, pathApi, platform } = resolver;
+  if (platform !== "darwin") return undefined;
+  const existing = `${DARWIN_DATA_VOLUME}${denial.existing}`;
+  const identities = prefixesOf(existing, pathApi).map((prefix) =>
+    fileIdentity(prefix, files),
+  );
+  return identities.every(Predicate.isNotUndefined) &&
+    sameFile(identities.at(-1), denial.identities.at(-1))
+    ? { ...denial, existing, identities }
+    : undefined;
+};
+
+/**
  * Whether `path` lies in one of `denials` or holds one (a search from it
- * would reach it). It locates every denial again at each call, so one
- * created after the launch counts as soon as it exists.
+ * would reach it), each denial in every spelling that names it. It locates
+ * every denial again at each call, so one created after the launch counts
+ * as soon as it exists.
  */
 export const reachesDenial = (
   path: string,
@@ -346,11 +413,17 @@ export const reachesDenial = (
   if (target === undefined) return "unresolved";
   const located = denials.map((denial) => locatePath(denial, options));
   if (!located.every(Predicate.isNotUndefined)) return "unresolved";
-  return located.some(
-    (denial) =>
-      locationWithin(denial, target, options) ||
-      locationWithin(target, denial, options),
-  )
+  const resolver = resolverOf(options);
+  return located
+    .flatMap((denial) => {
+      const long = dataVolumeSpelling(denial, resolver);
+      return long === undefined ? [denial] : [denial, long];
+    })
+    .some(
+      (denial) =>
+        locationWithin(denial, target, options) ||
+        locationWithin(target, denial, options),
+    )
     ? "denied"
     : "clear";
 };
@@ -387,12 +460,11 @@ export const denialSpellings = (
  * or a bind mount. Fails closed when it does not resolve to an existing
  * folder.
  */
-export const temporaryRootLocation = (): Effect.Effect<
-  string,
-  NodeRuntimeError
-> =>
+export const temporaryRootLocation = (
+  options: ResolverPlatform = {},
+): Effect.Effect<string, NodeRuntimeError> =>
   Effect.suspend(() => {
-    const location = locatePath("/tmp");
+    const location = locatePath("/tmp", options);
     return location === undefined || location.tail.length > 0
       ? Effect.fail(unresolved())
       : Effect.succeed(location.existing);

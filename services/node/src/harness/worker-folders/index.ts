@@ -14,6 +14,7 @@ export {
   requireFoldersUnchanged,
   requireWorkerOutsideDenials,
   resolvedLocation,
+  type ResolverFiles,
   type ResolverPlatform,
   sameFile,
   temporaryRootLocation,

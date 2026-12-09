@@ -176,7 +176,7 @@ expose a Node outside `127.0.0.1` except through that reach.
   again right before each spawn and launches with the folder it checked.
   A path or private folder the Node cannot resolve (a loop of links, a
   folder it may not search) fails closed. Both Codex profiles deny the Node
-  private root where it lies, and a sandboxed Codex worker's worktree and
+  private root and the shared temporary folder where they lie, and a sandboxed Codex worker's worktree and
   start folder, as named and as the operating system spells them, and every
   folder above them are untrusted, so a repository's own Codex config never
   applies, whatever trust the person's config gives. Worker commands get no network. Neither harness loads user MCP

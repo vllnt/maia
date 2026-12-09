@@ -37,7 +37,10 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import { sessionTemporaryFolders } from "../../runtime/session-temporary/index.js";
+import {
+  sessionTemporaryFolders,
+  sessionTemporaryRoot,
+} from "../../runtime/session-temporary/index.js";
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
@@ -582,6 +585,8 @@ type QueryLaunch = {
   readonly sessionUuid: string;
   /** The settings file Maia wrote for a worker on a `cli-config` account. */
   readonly settingsFile?: string;
+  /** The root of every Session's temporary folder, as named and where it lies. */
+  readonly temporaryRoots?: readonly string[];
   readonly turns: ClaudeTurns;
   readonly workerMcp?: WorkerMcpLaunch;
 };
@@ -611,26 +616,32 @@ const mcpToolNames = (
       : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
 });
 
+/** How the guard locates paths: on the host, as the Session's platform reads them. */
+const resolverOf = (platform: NodeJS.Platform | undefined) =>
+  platform === undefined ? {} : { platform };
+
 /**
  * Maia's worker profile around the planned environment and the bridge's
  * spawner, with the Skills Maia injected for the guard and the Skill tool.
  */
 const queryOptions = (
-  { activation }: OpenInput,
+  { activation, dependencies }: OpenInput,
   { approvals, bridge, files, turns, ...launch }: QueryLaunch,
   workerPlugin: ClaudeWorkerPlugin | undefined,
-) =>
-  claudeSessionOptions({
+) => {
+  const resolver = resolverOf(dependencies.platform);
+  return claudeSessionOptions({
     ...launch,
     activation,
     canUseTool: turns.permissionPrompt(),
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
-      denialReach: (path, denials) => reachesDenial(path, denials),
+      denialReach: (path, denials) => reachesDenial(path, denials, resolver),
+      launchDirectory: launchDirectory(activation),
       ...mcpToolNames(activation, launch.workerMcp),
       readDenials: launch.readDenials,
-      realpath,
+      resolver,
       skills: workerPlugin?.skills ?? [],
       unsafeLink: unsafeLinkIn(files),
       worktree:
@@ -640,6 +651,7 @@ const queryOptions = (
     spawn: (request) => bridge.capture(request),
     ...withPlugin(workerPlugin),
   });
+};
 
 /** The SDK's options: Maia's worker profile, or the user's own for a host Session. */
 const optionsFor = (
@@ -816,7 +828,10 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
 
 /** A sandboxed worker's worktree and start folder, and what each lies outside. */
 const workerFoldersOf = ({ activation, dependencies }: OpenInput) => ({
-  denials: dependencies.readDenials ?? [],
+  denials: [
+    ...(dependencies.readDenials ?? []),
+    sessionTemporaryRoot(activation.runtimeDirectory),
+  ],
   folders: [
     activation.workingDirectory,
     ...(activation.startDirectory === undefined
@@ -886,6 +901,9 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         input.activation.nodePrivateRoot,
       ]),
       sessionUuid: sessionUuidFor(input.activation),
+      temporaryRoots: yield* deniedLocations([
+        sessionTemporaryRoot(input.activation.runtimeDirectory),
+      ]),
     };
     const workerMcp = yield* workerMcpOf(input, yield* launchCredential(input));
     return { ...launch, ...account, ...withMcp(workerMcp) };

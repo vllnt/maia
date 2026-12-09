@@ -1,4 +1,3 @@
-import { realpathSync } from "node:fs";
 import {
   chmod,
   link,
@@ -1468,13 +1467,6 @@ describe("Claude coding worker guard on disk", () => {
     );
     const guard = new ClaudeTurns().guard({
       access: "write",
-      realpath: (path) => {
-        try {
-          return realpathSync(path);
-        } catch {
-          return;
-        }
-      },
       unsafeLink: unsafeLinkIn(files),
       worktree,
     });
@@ -1514,7 +1506,6 @@ describe("Claude coding worker guard on disk", () => {
   it("denies the call when its link probe fails", async () => {
     const guard = new ClaudeTurns().guard({
       access: "write",
-      realpath: () => void 0,
       unsafeLink: () => Effect.die(new Error("probe failed")),
       worktree: directory,
     });

@@ -210,12 +210,14 @@ const sandboxReadDenials = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly home?: string;
   readonly readDenials?: readonly string[];
+  readonly temporaryRoots?: readonly string[];
 }): string[] => [
   ...new Set([
     ...(input.home === undefined ? [] : [input.home]),
     ...USER_ROOTS,
     input.activation.nodePrivateRoot,
     sessionTemporaryRoot(input.activation.runtimeDirectory),
+    ...(input.temporaryRoots ?? []),
     ...(input.readDenials ?? []),
     dirname(input.activation.workingDirectory),
     dirname(dirname(input.activation.workingDirectory)),
@@ -245,6 +247,8 @@ type WorkerSandboxInput = {
   /** Re-allow the per-process environment files (see `PROC_ENVIRON_ALLOWS`) and pin Claude's own procfs. */
   readonly procEnvironMitigation?: boolean;
   readonly readDenials?: readonly string[];
+  /** The root of every Session's temporary folder, as named and where it lies. */
+  readonly temporaryRoots?: readonly string[];
 };
 
 /** Where a coding worker's commands read and write; the Node's private files stay denied both ways. */
@@ -293,7 +297,11 @@ const claudeDenialRules = (
 
 type SandboxInput = Pick<
   ClaudeSessionOptionsInput,
-  "activation" | "environment" | "procEnvironMitigation" | "readDenials"
+  | "activation"
+  | "environment"
+  | "procEnvironMitigation"
+  | "readDenials"
+  | "temporaryRoots"
 >;
 
 /** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
@@ -310,6 +318,9 @@ const sandboxFor = (input: SandboxInput): Pick<Options, "sandbox"> => {
       ...(input.readDenials === undefined
         ? {}
         : { readDenials: input.readDenials }),
+      ...(input.temporaryRoots === undefined
+        ? {}
+        : { temporaryRoots: input.temporaryRoots }),
     }),
   };
 };
@@ -530,6 +541,8 @@ type ClaudeSessionOptionsInput = {
   /** The file `claudeEndpointSettings` filled, for a worker on a `cli-config` account. */
   readonly settingsFile?: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  /** The root of every Session's temporary folder, as named and where it lies, which a coding worker's Bash never reads. */
+  readonly temporaryRoots?: readonly string[];
   readonly workerMcp?: WorkerMcpLaunch;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
   readonly workerPlugin?: ClaudeWorkerPlugin;

@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { Connection } from "@maiaos/protocol";
 import { Effect, FileSystem, Option, Redacted } from "effect";
@@ -509,6 +509,8 @@ describe("Claude Code worker and the Node's state folder", () => {
       await mkdir(state);
       await mkdir(sibling);
       await writeFile(join(sibling, "notes.md"), "");
+      /* A denial not created yet beside a file named in another case: the volume's case probe alone tells them apart. */
+      await writeFile(join(context.root, "AUTH.JSON"), "");
       const query = context.dependencies.query;
       const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
       await Effect.runPromise(
@@ -526,6 +528,7 @@ describe("Claude Code worker and the Node's state folder", () => {
                 seen.push(request.options);
                 return query(request);
               },
+              readDenials: [join(context.root, "auth.json")],
             },
           }).pipe(Effect.flatMap((conversation) => settle(conversation, "hi"))),
         ),
@@ -555,6 +558,55 @@ describe("Claude Code worker and the Node's state folder", () => {
       expect(await answerFor(join(sibling, "notes.md"))).not.toContain(
         NODE_PRIVATE,
       );
+      expect(await answerFor(join(context.root, "auth.json"))).toContain(
+        NODE_PRIVATE,
+      );
+      expect(await answerFor(join(context.root, "AUTH.JSON"))).not.toContain(
+        NODE_PRIVATE,
+      );
     },
   );
+
+  it("denies every Session's temporary root where it lies to a coding worker's Bash, and refuses a worktree in it", async () => {
+    const context = await setup({ subscriptionType: "Claude Max" });
+    const real = join(context.root, "r");
+    /* Beside the Session root, so the temporary root stays short enough for sandbox sockets. */
+    const linked = join(dirname(context.root), "tl");
+    await mkdir(real);
+    await symlink(real, linked);
+    const runtimeDirectory = join(linked, "0".repeat(16));
+    const seen: Parameters<ClaudeQueryFunction>[0]["options"][] = [];
+    const query = context.dependencies.query;
+    const open = (workingDirectory?: string) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openClaudeConversation({
+            activation: {
+              ...activation(context.root),
+              access: "write",
+              runtimeDirectory,
+              ...(workingDirectory === undefined ? {} : { workingDirectory }),
+            },
+            dependencies: {
+              ...context.dependencies,
+              query: (request) => {
+                seen.push(request.options);
+                return query(request);
+              },
+            },
+          }).pipe(
+            Effect.flatMap((conversation) => settle(conversation, "hi")),
+            Effect.as("started"),
+            Effect.catch((error) => Effect.succeed(error.code)),
+          ),
+        ),
+      );
+    expect(await open()).toBe("started");
+    expect(seen.at(-1)?.sandbox?.filesystem?.denyRead).toEqual(
+      expect.arrayContaining([join(linked, "ct"), join(real, "ct")]),
+    );
+    const inside = join(real, "ct", "worktree");
+    await mkdir(inside, { recursive: true });
+    expect(await open(inside)).toBe("configuration_invalid");
+  });
 });

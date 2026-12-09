@@ -79,13 +79,6 @@ const setup = (access: "read" | "write" = "write") => {
   const guard = turns.guard({
     access,
     approvals: person,
-    realpath: (path) => {
-      try {
-        return realpathSync(path);
-      } catch {
-        return;
-      }
-    },
     unsafeLink: () => Effect.succeed(false),
     worktree,
   });

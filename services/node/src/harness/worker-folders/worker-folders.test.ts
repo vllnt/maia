@@ -21,6 +21,8 @@ import { join, win32 } from "node:path";
 import { Effect } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { fakeFileSystem } from "../testing/fake-file-system.js";
+
 import {
   absolutePathSpelling,
   locatePath,
@@ -28,6 +30,7 @@ import {
   reachesDenial,
   requireFoldersUnchanged,
   requireWorkerOutsideDenials,
+  temporaryRootLocation,
   type WorkerFolders,
 } from "./worker-folders.js";
 
@@ -252,6 +255,9 @@ describe("worker folders and the Node's private folders", () => {
     "refuses a private folder spelled through macOS's data volume",
     async () => {
       expect(
+        locatePath(`/System/Volumes/Data${join(root, "state")}`),
+      ).toMatchObject({ existing: join(root, "state"), tail: [] });
+      expect(
         await verdict([`/System/Volumes/Data${join(root, "state")}`]),
       ).toBe("configuration_invalid");
       expect(
@@ -279,6 +285,64 @@ describe("worker folders and the Node's private folders", () => {
     await rm(swapped, { recursive: true });
     await symlink(join(root, "state", "accounts"), swapped);
     expect(await unchanged()).toBe("configuration_invalid");
+  });
+});
+
+describe("macOS's data volume, on a fake file system", () => {
+  const darwin = {
+    files: fakeFileSystem({
+      "/private": { identity: [2, 30] },
+      "/private/tmp": { identity: [2, 31] },
+      "/System": { identity: [1, 10] },
+      "/System/Library": { identity: [1, 11] },
+      "/System/Volumes": { identity: [1, 12] },
+      "/System/Volumes/Data": { identity: [2, 2] },
+      "/System/Volumes/Data/private": { identity: [2, 30] },
+      "/System/Volumes/Data/private/tmp": { identity: [2, 31] },
+      "/System/Volumes/Data/Users": { identity: [2, 20] },
+      "/System/Volumes/Data/Users/me": { identity: [2, 21] },
+      "/System/Volumes/Data/Users/me/state": { identity: [2, 22] },
+      "/tmp": { link: "private/tmp" },
+      "/Users": { identity: [2, 20] },
+      "/Users/me": { identity: [2, 21] },
+      "/Users/me/state": { identity: [2, 22] },
+    }),
+    platform: "darwin" as const,
+  };
+
+  it("strips the data volume's prefix from a path the shorter spelling names too", () => {
+    expect(
+      locatePath("/System/Volumes/Data/Users/me/state/node.sqlite", darwin),
+    ).toMatchObject({ existing: "/Users/me/state", tail: ["node.sqlite"] });
+    expect(locatePath("/System/Volumes/Data", darwin)).toMatchObject({
+      existing: "/System/Volumes/Data",
+      tail: [],
+    });
+  });
+
+  it("counts the data volume and the folders above it as holding a denial that volume holds", () => {
+    expect(
+      [
+        "/System/Volumes/Data",
+        "/System/Volumes",
+        "/System",
+        "/System/Volumes/Data/Users",
+        "/System/Library",
+        "/private/tmp",
+      ].map((path) => reachesDenial(path, ["/Users/me/state"], darwin)),
+    ).toEqual(["denied", "denied", "denied", "denied", "clear", "clear"]);
+    expect(
+      reachesDenial("/System/Volumes/Data", ["/Users/me/state"], {
+        ...darwin,
+        platform: "linux",
+      }),
+    ).toBe("clear");
+  });
+
+  it("locates the shared temporary folder through its link", async () => {
+    expect(await Effect.runPromise(temporaryRootLocation(darwin))).toBe(
+      "/private/tmp",
+    );
   });
 });
 

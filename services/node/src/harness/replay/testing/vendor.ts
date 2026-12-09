@@ -33,6 +33,7 @@ import {
   makeMaiaAgentExecutorRegistration,
   makePiExecutorRegistration,
 } from "../../pi-executor/index.js";
+import { nativeRealpath } from "../../worker-folders/index.js";
 import type { WorkerCli } from "../../worker-mcp/index.js";
 
 import {
@@ -364,6 +365,12 @@ const withStageAncestors =
       ),
     );
 
+/** Codex's profile denies the shared temporary folder where it lies: `/tmp` on Linux, `/private/tmp` on macOS. */
+const temporaryRootDenial = (): Place => ({
+  live: String.raw`\"${nativeRealpath("/tmp") ?? "/tmp"}\"=\"deny\"`,
+  placeholder: String.raw`\"<temporary-root>\"=\"deny\"`,
+});
+
 /** The live values a fixture names by a placeholder: the stage's folders and the scenario's prompts. */
 const placesOf = (
   stage: Stage,
@@ -381,6 +388,7 @@ const placesOf = (
   { live: dirname(stage.root), placeholder: "<stage>" },
   { live: REPOSITORY, placeholder: "<repository>" },
   { live: stage.baseUrl, placeholder: "<model>" },
+  temporaryRootDenial(),
   /* A CLI names a folder of its own after the worktree's path, each separator a dash. */
   {
     live: stage.folders.workingDirectory.replaceAll(/[^A-Za-z0-9]/gu, "-"),

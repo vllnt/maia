@@ -4,20 +4,28 @@ import {
   sessionCredentialFile,
   sessionCredentialRoot,
 } from "../../session-credential/index.js";
+import { fakeFileSystem } from "../testing/fake-file-system.js";
 
-import { editPathChain, guardToolUse } from "./policy.js";
+import { editPathChain, guardToolUse, placeCall } from "./policy.js";
 
 const worktree = "/work/repo";
-const links = new Map([
-  ["/work/repo/docs", "/work/repo/docs"],
-  ["/work/repo/escape", "/etc/passwd"],
-]);
+/** A worktree with a folder and a link to a file outside it. */
+const links = {
+  files: fakeFileSystem({
+    "/etc": { identity: [1, 3] },
+    "/etc/passwd": { identity: [1, 4] },
+    "/work": { identity: [1, 5] },
+    "/work/repo": { identity: [1, 6] },
+    "/work/repo/docs": { identity: [1, 7] },
+    "/work/repo/escape": { link: "/etc/passwd" },
+  }),
+};
 /** Claude's Read input names its path `file_path`. */
 const read = (path: unknown) => Object.fromEntries([["file_path", path]]);
 
 const decide = (tool: string, toolInput: unknown) =>
   guardToolUse({
-    realpath: (path) => links.get(path),
+    resolver: links,
     tool,
     toolInput,
     worktree,
@@ -38,7 +46,7 @@ describe("Claude read-only worker tool policy", () => {
   it("pins Grep and Glob without a path to the worktree", () => {
     const pinned = (tool: string, toolInput: Record<string, unknown>) =>
       guardToolUse({
-        realpath: (path) => links.get(path),
+        resolver: links,
         tool,
         toolInput,
         worktree,
@@ -142,18 +150,30 @@ describe("Claude read-only worker tool policy", () => {
   });
 });
 
-/** A coding worker: the worktree has a symlinked folder that points outside. */
-const codingLinks = new Map([
-  ["/work/repo", "/work/repo"],
-  ["/work/repo/gitlink", "/work/repo/.git"],
-  ["/work/repo/out", "/etc"],
-  ["/work/repo/src", "/work/repo/src"],
-]);
+/** A coding worker: the worktree has links into its Git metadata and outside. */
+const codingLinks = {
+  files: fakeFileSystem({
+    "/etc": { identity: [1, 3] },
+    "/sys": { identity: [1, 4] },
+    "/sys/fs": { identity: [1, 5] },
+    "/work": { identity: [1, 6] },
+    "/work/elsewhere": { identity: [1, 7] },
+    "/work/repo": { identity: [1, 8] },
+    "/work/repo/.git": { identity: [1, 9] },
+    "/work/repo/.git/refs": { identity: [1, 10] },
+    "/work/repo/escape": { link: "/work/elsewhere" },
+    "/work/repo/gitlink": { link: "/work/repo/.git" },
+    "/work/repo/out": { link: "/etc" },
+    "/work/repo/refs": { link: ".git/refs" },
+    "/work/repo/src": { identity: [1, 11] },
+    "/work/repo/syslink": { link: "/sys/fs" },
+  }),
+};
 
 const decideCoding = (tool: string, toolInput: unknown) =>
   guardToolUse({
     access: "write",
-    realpath: (path) => codingLinks.get(path),
+    resolver: codingLinks,
     tool,
     toolInput,
     worktree,
@@ -168,7 +188,6 @@ const write = (path: unknown) =>
 const skill = (name: unknown, skills?: readonly string[]) =>
   guardToolUse({
     access: "write",
-    realpath: (path) => path,
     ...(skills === undefined ? {} : { skills }),
     tool: "Skill",
     toolInput: { skill: name },
@@ -221,25 +240,77 @@ describe("Claude coding worker tool policy", () => {
     ]).toEqual([false, false, false, false, false, false, true]);
   });
 
+  it("follows each link before a `..`, so every check sees where the path lies", () => {
+    expect(
+      guardToolUse({
+        access: "write",
+        resolver: codingLinks,
+        tool: "Read",
+        toolInput: read("/work/repo/escape/../secret.txt"),
+        worktree,
+      }),
+    ).toEqual({
+      allowed: false,
+      outsideAt: "/work/secret.txt",
+      reason: "The path is outside the Session worktree.",
+    });
+    expect([
+      decideCoding("Edit", write("/work/repo/refs/../config")),
+      decideCoding("Write", write("refs/../hooks/pre-commit")),
+      decideCoding("Edit", write("/work/repo/syslink/../x")),
+    ]).toEqual([false, false, false]);
+    expect(
+      guardToolUse({
+        access: "write",
+        resolver: codingLinks,
+        tool: "Edit",
+        toolInput: write("syslink/../x"),
+        worktree,
+      }),
+    ).toEqual({
+      allowed: false,
+      reason: "Files under /sys belong to the kernel; no Session edits them.",
+    });
+    expect(
+      editPathChain(
+        "Write",
+        placeCall(
+          { resolver: codingLinks, worktree },
+          "Write",
+          write("src/../refs/x"),
+        ),
+      ),
+    ).toEqual([
+      "/work/repo/.git",
+      "/work/repo/.git/refs",
+      "/work/repo/.git/refs/x",
+    ]);
+  });
+
   it("refuses an edit through a link to nothing", () => {
     expect(
       guardToolUse({
         access: "write",
-        realpath: (path) => codingLinks.get(path),
+        resolver: codingLinks,
         tool: "Write",
         toolInput: write("src/new.ts"),
         unsafeLink: true,
         worktree,
       }).allowed,
     ).toBe(false);
-    expect(editPathChain(worktree, "Write", write("src/a/b.ts"))).toEqual([
+    const chain = (tool: string, toolInput: unknown) =>
+      editPathChain(
+        tool,
+        placeCall({ resolver: codingLinks, worktree }, tool, toolInput),
+      );
+    expect(chain("Write", write("src/a/b.ts"))).toEqual([
       "/work/repo/src",
       "/work/repo/src/a",
       "/work/repo/src/a/b.ts",
     ]);
     expect([
-      editPathChain(worktree, "Write", write("../x")),
-      editPathChain(worktree, "Read", read("src/a.ts")),
+      chain("Write", write("../x")),
+      chain("Read", read("src/a.ts")),
     ]).toEqual([[], []]);
   });
 
@@ -274,7 +345,6 @@ it("admits only explicitly configured worker MCP tool names, never other servers
   const base = {
     access: "write" as const,
     mcpTools: ["mcp__maia_worker__context_show"],
-    realpath: (path: string) => path,
     toolInput: {},
     worktree: "/worktree",
   };
@@ -307,7 +377,6 @@ it("admits only explicitly configured worker MCP tool names, never other servers
 it("admits ToolSearch only beside Maia's worker MCP tools, so Claude fetches a group it loaded in the same turn", () => {
   const base = {
     mcpTools: ["mcp__maia_worker__session_tools_show"],
-    realpath: (path: string) => path,
     tool: "ToolSearch",
     toolInput: { query: "select:mcp__maia_worker__browser_open" },
     worktree: "/worktree",
@@ -324,16 +393,21 @@ it("admits ToolSearch only beside Maia's worker MCP tools, so Claude fetches a g
 describe("Claude worker guard with the Node's read denials", () => {
   const runtime = "/run/user/1000/maia/abc";
   const auth = "/home/u/.maia/auth.json";
-  const denialLinks = new Map([
-    ["/work/repo/link-auth", auth],
-    ["/work/repo/link-runtime", runtime],
-    ["/work/repo/link-sys", "/sys/fs/cgroup/tree/pids.max"],
-  ]);
+  const denialLinks = {
+    files: fakeFileSystem({
+      "/work": { identity: [1, 3] },
+      "/work/repo": { identity: [1, 4] },
+      "/work/repo/link": { identity: [1, 5] },
+      "/work/repo/link-auth": { link: auth },
+      "/work/repo/link-runtime": { link: runtime },
+      "/work/repo/link-sys": { link: "/sys/fs/cgroup/tree/pids.max" },
+    }),
+  };
   const guarded = (tool: string, toolInput: unknown) =>
     guardToolUse({
       access: "write",
       readDenials: [runtime, auth],
-      realpath: (path) => denialLinks.get(path),
+      resolver: denialLinks,
       tool,
       toolInput,
       worktree,
@@ -369,7 +443,7 @@ describe("Claude worker guard with the Node's read denials", () => {
           return reach;
         },
         readDenials: [runtime],
-        realpath: () => void 0,
+        resolver: denialLinks,
         tool: "Read",
         toolInput: read("link/../notes.md"),
         worktree,
@@ -392,7 +466,7 @@ describe("Claude worker guard with the Node's read denials", () => {
       guardToolUse({
         access: "read",
         readDenials: [sessionCredentialRoot(state)],
-        realpath: (path) => path,
+        resolver: denialLinks,
         tool: "Read",
         toolInput: read(sessionCredentialFile(state, "session-other")),
         worktree,
@@ -433,10 +507,61 @@ describe("Claude worker guard with the Node's read denials", () => {
   });
 });
 
+describe("Claude worker guard with a start folder below the worktree", () => {
+  const files = fakeFileSystem({
+    "/etc": { identity: [1, 3] },
+    "/etc/secret": { identity: [1, 4] },
+    "/work": { identity: [1, 5] },
+    "/work/other": { identity: [1, 6] },
+    "/work/repo": { identity: [1, 7] },
+    "/work/repo/sub": { identity: [1, 8] },
+    "/work/repo/sub/deeper": { identity: [1, 9] },
+    "/work/repo/sub/leak": { link: "/etc/secret" },
+    "/work/repo/sub/state": { identity: [1, 10] },
+  });
+  const guarded = (path: string, cwd?: string) =>
+    guardToolUse({
+      access: "write",
+      ...(cwd === undefined ? {} : { cwd }),
+      launchDirectory: "/work/repo/sub",
+      readDenials: ["/work/repo/sub/state"],
+      resolver: { files },
+      tool: "Read",
+      toolInput: read(path),
+      worktree,
+    });
+  const NODE_PRIVATE = {
+    allowed: false,
+    reason: "The path belongs to the Maia Node; no Session reads it.",
+  };
+
+  it("reads a relative path from Claude's working folder, as Claude opens it", () => {
+    expect([
+      guarded("state/node.sqlite"),
+      guarded("state/node.sqlite", "/work/repo/sub"),
+      guarded("../state/node.sqlite", "/work/repo/sub/deeper"),
+    ]).toEqual([NODE_PRIVATE, NODE_PRIVATE, NODE_PRIVATE]);
+    expect(guarded("leak", "/work/repo/sub")).toMatchObject({
+      allowed: false,
+      outsideAt: "/etc/secret",
+    });
+    expect(guarded("notes.md", "/work/repo/sub/deeper")).toEqual({
+      allowed: true,
+    });
+  });
+
+  it("refuses a relative path when Claude's working folder lies outside the worktree", () => {
+    expect(guarded("notes.md", "/work/other")).toEqual({
+      allowed: false,
+      reason: "Maia cannot tell where the path lies, so no Session reaches it.",
+    });
+  });
+});
+
 const decideMcp = (tool: string) =>
   guardToolUse({
     mcpServerTools: ["mcp__maia_mcp_echo__"],
-    realpath: (path) => links.get(path),
+    resolver: links,
     tool,
     toolInput: {},
     worktree,
