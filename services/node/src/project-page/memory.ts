@@ -154,15 +154,15 @@ export const readSessionAgentMemory = (db: Db, sid: string) => {
   };
 };
 type MemoryRecord = NonNullable<ReturnType<typeof readSessionAgentMemory>>;
-const PEM_OPEN = /-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----/gu;
-const PEM_CLOSE = /-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----/u;
+const PEM_OPEN = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY)-----/gu;
 const redactPem = (s: string) => {
   const { out, pos } = [...s.matchAll(PEM_OPEN)].reduce(
     (a, m) => {
       if (m.index < a.pos) return a;
       const body = m.index + m[0].length;
-      const end = PEM_CLOSE.exec(s.slice(body));
-      const next = end === null ? s.length : body + end.index + end[0].length;
+      const close = `-----END ${m[1] ?? ""}-----`;
+      const end = s.indexOf(close, body);
+      const next = end === -1 ? s.length : end + close.length;
       return { out: `${a.out}${s.slice(a.pos, m.index)}[REDACTED]`, pos: next };
     },
     { out: "", pos: 0 },
@@ -179,12 +179,12 @@ const maskAssign = (_: string, pre: string, v: string) => {
   const q = /^['"]/u.exec(v)?.[0] ?? "";
   return `${pre}${q}[REDACTED]${q}`;
 };
-/** Masks PEM private keys, prefixed tokens, Bearer tokens, and secret assignments. */
+/** Masks PEM private keys, secret assignments, Bearer tokens, and prefixed tokens. */
 export const redactMemorySecrets = (text: string): string =>
   redactPem(text)
-    .replaceAll(PREFIXED, "[REDACTED]")
+    .replaceAll(ASSIGN, maskAssign)
     .replaceAll(BEARER, "$1$2[REDACTED]")
-    .replaceAll(ASSIGN, maskAssign);
+    .replaceAll(PREFIXED, "[REDACTED]");
 const inert = (t: string) => t.replaceAll(/<(\/?)maia-/giu, "&lt;$1maia-");
 const kv = (k: string, v?: string) =>
   v === undefined

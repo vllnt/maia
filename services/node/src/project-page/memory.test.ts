@@ -372,6 +372,17 @@ describe("redactMemorySecrets & renderAgentMemory", () => {
     const maskedPem = redactMemorySecrets(incompletePem);
     expect(maskedPem).toBe("Before\n[REDACTED]");
 
+    // Mismatched PEM footer (RSA opener with OPENSSH footer) fails closed through end-of-block
+    const openSshFooter = ["-----END", " OPENSSH PRIVATE KEY-----"].join("");
+    const mismatchedPem = `Keep\n${pemHeader}\nMIIFakeRsaBody\n${openSshFooter}\nLeakedAfterMismatch`;
+    expect(redactMemorySecrets(mismatchedPem)).toBe("Keep\n[REDACTED]");
+
+    // Unquoted multiword assignment starting with a prefixed token masks the entire value
+    const multiwordPrefixed = `client_secret: ${fakeSk} extra secret words\nnext line`;
+    expect(redactMemorySecrets(multiwordPrefixed)).toBe(
+      "client_secret: [REDACTED]\nnext line",
+    );
+
     // Long (>4,096 chars) Bearer, prefixed token, and assignments redact their entire tail
     const longTail = "TAIL_SENTINEL_9999";
     const longBearer = `Authorization: Bearer ${"b".repeat(5000)}${longTail} ok`;
