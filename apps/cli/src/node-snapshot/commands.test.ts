@@ -206,14 +206,14 @@ void test("node snapshot restore <path> --yes previews, then confirms the previe
   });
   const text = output.stdout.join("");
   assert.match(text, /State: +staged; restart this Node to apply it/u);
-  assert.match(text, /kept in this machine's store/u);
+  assert.match(text, /store of the profile that took the snapshot/u);
   assert.match(
     text,
-    /named\/deploy-token +no command yet; a named secret is set once/u,
+    /named\/deploy-token\n {2}no command yet; a named secret is set once\n/u,
   );
   assert.match(
     text,
-    /connection\/connection_01\/gateway-key +maia login gateway --api-key-stdin/u,
+    /connection\/connection_01\/gateway-key\n {2}maia connection disable connection_01 --expected-revision <revision from 'maia connection show connection_01'>\n {2}maia login gateway --name <new name> --base-url <url> --api-key-stdin\n {2}maia connection grant set <new connection> --project <project-id> --yes\n/u,
   );
   const dry = fixture(restored);
   assert.equal(
@@ -226,11 +226,23 @@ void test("node snapshot restore <path> --yes previews, then confirms the previe
   );
 });
 
+void test("node snapshot restore --preview <path> still previews for one canary, as --dry-run", async () => {
+  const output = fixture(restored);
+  assert.equal(
+    await output.run(["node", "snapshot", "restore", "--preview", "/b/n.snap"]),
+    0,
+  );
+  assert.deepEqual(
+    output.requests.map(({ method }) => method),
+    ["node.snapshot.restore.preview"],
+  );
+  assert.match(output.stdout.join(""), /Written: +nothing; this is a preview/u);
+});
+
 void test("node snapshot grammar refuses a missing path, an unconfirmed restore, a command beside --confirm-stdin and an unknown option with exit 64", async () => {
   const cases = [
     ["node", "snapshot", "restore"],
     ["node", "snapshot", "restore", "/b/n.snap"],
-    ["node", "snapshot", "restore", "--preview", "/b/n.snap"],
     [
       "node",
       "snapshot",

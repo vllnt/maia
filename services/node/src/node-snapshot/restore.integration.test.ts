@@ -90,7 +90,7 @@ const seedNodeA = (database: DatabaseSync) => {
     database,
     {
       approvalId: "approval_restore_01",
-      executor: EXECUTOR_IDS.claudeCode,
+      executor: EXECUTOR_IDS.maiaAgent,
       forSessionOffered: false,
       kind: "command",
       reason: undefined,

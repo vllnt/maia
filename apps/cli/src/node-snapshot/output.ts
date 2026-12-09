@@ -52,14 +52,36 @@ const createText = (result: NodeSnapshotCreateResult): string =>
 type SecretReference =
   NodeSnapshotRestoreConfirmResult["secretsToReEnter"][number];
 
-/** How a person replaces each kind of secret on another machine. */
-const REPLACE_WITH: Readonly<Record<string, string>> = {
-  "connection/gateway-key": "maia login gateway --api-key-stdin",
-  "connection/github-app-key":
-    "maia connection github revoke, then maia connection github create --private-key-stdin",
-  "named/value": "no command yet; a named secret is set once",
-  "trigger/signing-secret":
-    "maia routine trigger disable, then maia routine trigger add",
+/**
+ * The commands that replace each kind of secret on another profile, the
+ * secret's ID filled in: a name in use stays taken, so each replacement takes
+ * a new name, and so a new connection ID.
+ */
+const replacementOf = ({
+  id,
+  name,
+  scope,
+}: SecretReference): readonly string[] => {
+  switch (`${scope}/${name}`) {
+    case "connection/gateway-key":
+      return [
+        `maia connection disable ${id} --expected-revision <revision from 'maia connection show ${id}'>`,
+        "maia login gateway --name <new name> --base-url <url> --api-key-stdin",
+        "maia connection grant set <new connection> --project <project-id> --yes",
+      ];
+    case "connection/github-app-key":
+      return [
+        `maia connection github revoke ${id} --expected-revision <revision from 'maia connection github show ${id}'>`,
+        "maia connection github create --name <new name> --app-id <app-id> --installation-id <installation-id> --private-key-stdin",
+      ];
+    case "trigger/signing-secret":
+      return [
+        `maia routine trigger disable ${id} --expected-revision <revision from 'maia routine trigger list --routine <routine-id>'>`,
+        "maia routine trigger add <routine-id> --yes --secret-stdin",
+      ];
+    default:
+      return ["no command yet; a named secret is set once"];
+  }
 };
 
 /** `named/<id>`, `connection/<id>/<name>`: one secret the restored store names, never its value. */
@@ -67,21 +89,21 @@ const secretLabel = ({ id, name, scope }: SecretReference): string =>
   scope === "named" ? `named/${id}` : `${scope}/${id}/${name}`;
 
 /**
- * The secrets the restored store names. This machine's store keeps their
- * values; on another machine a person replaces each with its command.
+ * The secrets the restored store names. The profile that took the snapshot
+ * keeps their values in its own store; any other profile, on this machine or
+ * another, replaces each with its commands.
  */
 const secretsText = (secrets: readonly SecretReference[]): string =>
   secrets.length === 0
     ? ""
-    : `Secrets kept in this machine's store; after a restore onto another machine, replace each:\n${formatRows(
-        secrets,
-        (secret) =>
-          tab([
-            secretLabel(secret),
-            REPLACE_WITH[`${secret.scope}/${secret.name}`] ?? "",
-          ]),
-        { empty: "", headers: ["SECRET", "REPLACE WITH"] },
-      )}`;
+    : [
+        "Secrets stay in the store of the profile that took the snapshot. Restored onto that profile, they need nothing; onto any other profile, on this machine or another, replace each:",
+        ...secrets.flatMap((secret) => [
+          secretLabel(secret),
+          ...replacementOf(secret).map((line) => `  ${line}`),
+        ]),
+        "",
+      ].join("\n");
 
 const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
   const { current, liveSessions, manifest, migrates, path } = result;

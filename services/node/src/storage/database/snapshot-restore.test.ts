@@ -5,14 +5,16 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it as effectIt } from "@effect/vitest";
-import { Effect, Layer } from "effect";
+import { Effect, FileSystem, Layer, PlatformError } from "effect";
 import { describe, expect } from "vitest";
 
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
@@ -25,6 +27,7 @@ import { nodeDatabaseInternals } from "./node-database.js";
 import {
   applyPendingRestore,
   listSecretReferences,
+  type PendingRestore,
   restoreFolderOf,
   stagedRestorePath,
   writePendingRestore,
@@ -145,6 +148,35 @@ const stagedFixture = ({
       target,
     };
   });
+
+/** `count` named secret references whose IDs hold `length` padding characters. */
+const named = (count: number, length: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    id: `${String(index).padStart(5, "0")}${"s".repeat(length)}`,
+    name: "value",
+    scope: "named" as const,
+  }));
+
+/** A staged marker for `command_restore_fixture`, with `result` changed as given. */
+const pendingWith = (
+  result: Partial<PendingRestore["result"]> = {},
+): PendingRestore => ({
+  actorId: "actor_local_user",
+  bytes: 4096,
+  commandId: "command_restore_fixture",
+  requestDigest: "b".repeat(64),
+  result: {
+    digest: `sha256:${"c".repeat(64)}`,
+    method: "node.snapshot.restore.confirm",
+    path: "/backups/node-a.maia-snapshot",
+    receiptId: `receipt_${"a".repeat(32)}`,
+    replayed: false,
+    secretsToReEnter: [],
+    state: "staged",
+    ...result,
+  },
+  stagedAt: NOW,
+});
 
 const restoreEntries = (paths: ResolvedProfilePaths) =>
   readdirSync(restoreFolderOf(paths.databasePath)).toSorted();
@@ -281,6 +313,106 @@ describe("snapshot restore apply at start (REC-1b)", () => {
           { id: "connection_stored", name: "gateway-key", scope: "connection" },
         ]);
         raw.close();
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
+  );
+  effectIt.effect(
+    "takes the restored copy back off a fresh target when the swap's folder sync fails, so the next start opens no restored database",
+    () =>
+      Effect.gen(function* () {
+        const { target } = yield* stagedFixture({ target: "none" });
+        const state = dirname(target.databasePath);
+        const syncFails = Layer.effect(
+          FileSystem.FileSystem,
+          FileSystem.FileSystem.use((real) =>
+            Effect.succeed({
+              ...real,
+              open: (
+                path: string,
+                options?: Parameters<typeof real.open>[1],
+              ) =>
+                path === state
+                  ? Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "Unknown",
+                        description: "The folder sync failed.",
+                        method: "open",
+                        module: "FileSystem",
+                      }),
+                    )
+                  : real.open(path, options),
+            }),
+          ),
+        );
+        const failure = yield* Effect.flip(
+          applyPendingRestore(target.databasePath, NOW).pipe(
+            Effect.provide(syncFails.pipe(Layer.provide(NodeFileSystem.layer))),
+          ),
+        );
+        expect(failure.message).toContain("stopped at swap");
+        expect(existsSync(target.databasePath)).toBe(false);
+        expect(restoreEntries(target)).toEqual([
+          expect.stringMatching(/^failed-\d+T\d+Z\.json$/u),
+        ]);
+        yield* makeDatabase(target);
+        expect(projects(target.databasePath)).toBe(0);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
+  );
+
+  effectIt.effect(
+    "refuses to stage a marker whose secret list the next start could not read back or record",
+    () =>
+      Effect.gen(function* () {
+        const paths = pathsIn(yield* scopedDirectory);
+        mkdirSync(restoreFolderOf(paths.databasePath), { recursive: true });
+        const failures = yield* Effect.forEach(
+          [named(4097, 1), named(300, 250)],
+          (secretsToReEnter) =>
+            Effect.flip(
+              writePendingRestore(
+                paths.databasePath,
+                pendingWith({ secretsToReEnter }),
+              ),
+            ),
+        );
+        expect(failures.map(({ code }) => code)).toEqual([
+          "storage_incompatible",
+          "storage_incompatible",
+        ]);
+        expect(restoreEntries(paths)).toEqual([]);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
+  );
+
+  effectIt.effect(
+    "refuses a marker whose command could leave the restore folder, and a restore folder that is a link",
+    () =>
+      Effect.gen(function* () {
+        const escaping = yield* stagedFixture();
+        const marker = join(
+          restoreFolderOf(escaping.target.databasePath),
+          "pending.json",
+        );
+        writeFileSync(
+          marker,
+          JSON.stringify({
+            ...JSON.parse(readFileSync(marker, "utf8")),
+            commandId: "../../escape",
+          }),
+        );
+        const refused = yield* Effect.flip(makeDatabase(escaping.target));
+        expect(refused.code).toBe("storage_corrupt");
+        expect(refused.message).toContain("is not a pending snapshot restore");
+        expect(sha256(escaping.target.databasePath)).toBe(escaping.before);
+        const linked = yield* stagedFixture();
+        const folder = restoreFolderOf(linked.target.databasePath);
+        const elsewhere = join(dirname(folder), "elsewhere");
+        renameSync(folder, elsewhere);
+        symlinkSync(elsewhere, folder);
+        const unowned = yield* Effect.flip(makeDatabase(linked.target));
+        expect(unowned.code).toBe("path_invalid");
+        expect(sha256(linked.target.databasePath)).toBe(linked.before);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
     60_000,
   );

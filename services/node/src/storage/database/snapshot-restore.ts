@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   type NodeSnapshotRestoreConfirmResult,
   nodeSnapshotRestoreConfirmResultSchema,
+  protocolIdentifierSchema,
   SECRET_AGGREGATE_TYPE,
 } from "@maiaos/protocol";
 import { Effect, FileSystem, Option, Schema, Stream } from "effect";
@@ -24,6 +25,7 @@ import {
 import {
   commitCommandWithReceiptMutation,
   getAggregateRevision,
+  MAX_JSON_BYTES,
 } from "../journal/index.js";
 
 import { readDatabaseFile } from "./inspect.js";
@@ -98,18 +100,28 @@ export const digestFile = (
     fileSystem.stream(path, { chunkSize: CHUNK_BYTES, offset }),
   ).pipe(Effect.mapError(failed("The snapshot file could not be read.")));
 
+const identifier = Schema.String.check(
+  Schema.makeFilter(
+    (value: string) => protocolIdentifierSchema.safeParse(value).success,
+    { expected: "a protocol identifier" },
+  ),
+);
+
 /**
  * What a confirmed restore leaves for the next start: who confirmed which
  * command, the payload's bytes, the request digest a retry repeats and the
  * staged result the confirmation answered. It never holds a secret value.
+ * The command and the instant name files, so both keep their exact shapes.
  */
 const pendingRestoreSchema = Schema.Struct({
-  actorId: Schema.String,
-  bytes: Schema.Int,
-  commandId: Schema.String,
-  requestDigest: Schema.String,
+  actorId: identifier,
+  bytes: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
+  commandId: identifier,
+  requestDigest: Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u)),
   result: Schema.Unknown,
-  stagedAt: Schema.String,
+  stagedAt: Schema.String.check(
+    Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/u),
+  ),
 });
 export type PendingRestore = Omit<
   typeof pendingRestoreSchema.Type,
@@ -131,6 +143,48 @@ const pendingOf = (
     : Option.none();
 };
 
+/**
+ * Refuses a restore path that is a symbolic link, another kind of entry or
+ * another user's: a restore reads and moves the files it made and no other.
+ */
+const requireOwned = (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+  type: "Directory" | "File",
+) =>
+  fileSystem.lstat(path).pipe(
+    Effect.mapError(failed(`${path} could not be checked.`)),
+    Effect.flatMap((info) =>
+      info.type === type &&
+      Option.match(info.uid, {
+        onNone: () => true,
+        onSome: (uid) =>
+          process.getuid === undefined || uid === process.getuid(),
+      })
+        ? Effect.void
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "path_invalid",
+              `${path} is not a ${type === "File" ? "file" : "folder"} this user owns; a restore reads and moves only the files it made.`,
+            ),
+          ),
+    ),
+  );
+
+/** The restore folder, made private when missing and refused unless this user owns that folder. */
+const ownedRestoreFolder = (
+  fileSystem: FileSystem.FileSystem,
+  databasePath: string,
+) =>
+  Effect.gen(function* () {
+    const folder = restoreFolderOf(databasePath);
+    yield* fileSystem
+      .makeDirectory(folder, { mode: 0o700, recursive: true })
+      .pipe(Effect.mapError(failed(`${folder} could not be made.`)));
+    yield* requireOwned(fileSystem, folder, "Directory");
+    return folder;
+  });
+
 /** The pending restore of the database at `databasePath`, if one waits. */
 export const readPendingRestore = (
   databasePath: string,
@@ -146,6 +200,8 @@ export const readPendingRestore = (
       .exists(path)
       .pipe(Effect.mapError(failed("The pending restore could not be read.")));
     if (!exists) return Option.none();
+    yield* requireOwned(fileSystem, restoreFolderOf(databasePath), "Directory");
+    yield* requireOwned(fileSystem, path, "File");
     const text = yield* fileSystem
       .readFileString(path)
       .pipe(Effect.mapError(failed("The pending restore could not be read.")));
@@ -194,38 +250,76 @@ const writeHashed = (fileSystem: FileSystem.FileSystem, input: PayloadCopy) =>
   );
 
 /**
- * Copies the bytes of `source` from `offset` into `target`, a new private
- * file, hashing them on the way in one read, and flushes it. The caller
- * checks the answered digest.
+ * Copies the bytes of `source` from `offset` into the staged copy of
+ * `commandId`, a new private file in this user's restore folder that
+ * replaces an earlier attempt's, hashing them on the way in one read, and
+ * flushes it. The caller checks the answered digest.
  */
 export const copyPayload = (
-  input: PayloadCopy,
+  databasePath: string,
+  input: Omit<PayloadCopy, "target"> & { readonly commandId: string },
 ): Effect.Effect<PayloadDigest, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    yield* fileSystem.makeDirectory(dirname(input.target), {
-      mode: 0o700,
-      recursive: true,
-    });
-    return yield* writeHashed(fileSystem, input);
-  }).pipe(
-    Effect.mapError(
-      failed("The snapshot could not be copied for the restore."),
-    ),
-  );
+    yield* ownedRestoreFolder(fileSystem, databasePath);
+    const target = stagedRestorePath(databasePath, input.commandId);
+    return yield* fileSystem
+      .remove(target, { force: true })
+      .pipe(
+        Effect.andThen(writeHashed(fileSystem, { ...input, target })),
+        Effect.mapError(
+          failed("The snapshot could not be copied for the restore."),
+        ),
+      );
+  });
+
+/** Where a pending restore moves the database it replaces. */
+const replacedFolderOf = (databasePath: string, pending: PendingRestore) =>
+  join(restoreFolderOf(databasePath), `replaced-${stampOf(pending.stagedAt)}`);
+
+/** The applied result a restore receipt records, which a retry replays. */
+const appliedResultJson = ({ pending, replaced }: AppliedRestore) =>
+  JSON.stringify({
+    ...pending.result,
+    replaced,
+    replayed: false,
+    state: "applied",
+  } satisfies NodeSnapshotRestoreConfirmResult);
+
+const decodePendingText = Schema.decodeUnknownOption(
+  Schema.fromJsonString(pendingRestoreSchema),
+);
 
 /**
- * Writes `pending.json` for a staged copy, unless a restore already waits:
- * it flushes a private temporary file, links it into place, which fails when
- * the name exists, then flushes the folder.
+ * Refuses a marker the next start could not read back, or whose applied
+ * receipt the journal could not record: over 4,096 secret references, or too
+ * long a list for one receipt.
  */
-export const writePendingRestore = (
-  databasePath: string,
+const requireRecordable = (databasePath: string, pending: PendingRestore) =>
+  Option.isSome(
+    Option.flatMap(decodePendingText(JSON.stringify(pending)), pendingOf),
+  ) &&
+  Buffer.byteLength(
+    appliedResultJson({
+      pending,
+      replaced: replacedFolderOf(databasePath, pending),
+    }),
+  ) <= MAX_JSON_BYTES
+    ? Effect.void
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "storage_incompatible",
+          `The snapshot names ${String(pending.result.secretsToReEnter.length)} secret references, more than one restore receipt records. Remove the secrets it no longer needs on the Node that took it, then take a new snapshot.`,
+        ),
+      );
+
+/** Flushes a private temporary marker, links it into place, which fails when the name exists, then flushes the folder. */
+const writeMarker = (
+  fileSystem: FileSystem.FileSystem,
+  folder: string,
   pending: PendingRestore,
-): Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem> =>
+) =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    const folder = restoreFolderOf(databasePath);
     const temporary = join(folder, `pending.${pending.commandId}.tmp`);
     yield* fileSystem.remove(temporary, { force: true });
     yield* Effect.scoped(
@@ -247,6 +341,21 @@ export const writePendingRestore = (
       failed("The restore could not be staged: pending.json was not written."),
     ),
   );
+
+/**
+ * Writes `pending.json` for a staged copy, unless a restore already waits:
+ * it checks that the next start can read and record it, then writes it.
+ */
+export const writePendingRestore = (
+  databasePath: string,
+  pending: PendingRestore,
+): Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem> =>
+  Effect.gen(function* () {
+    yield* requireRecordable(databasePath, pending);
+    const fileSystem = yield* FileSystem.FileSystem;
+    const folder = yield* ownedRestoreFolder(fileSystem, databasePath);
+    yield* writeMarker(fileSystem, folder, pending);
+  });
 
 const restoreFailure = (step: string, error: NodeRuntimeError) =>
   makeNodeRuntimeError(
@@ -351,10 +460,6 @@ const moveSet = (fileSystem: FileSystem.FileSystem, from: string, to: string) =>
     { discard: true },
   );
 
-/** Where a pending restore moves the database it replaces. */
-const replacedFolderOf = (databasePath: string, pending: PendingRestore) =>
-  join(restoreFolderOf(databasePath), `replaced-${stampOf(pending.stagedAt)}`);
-
 /** A restore whose copy is in place, for the open to finish or undo. */
 export type AppliedRestore = {
   readonly pending: PendingRestore;
@@ -393,12 +498,30 @@ const putBack = (
 ) =>
   Effect.flatMap(fileSystem.exists(replaced), (exists) =>
     exists
-      ? moveSet(
-          fileSystem,
-          join(replaced, basename(databasePath)),
-          databasePath,
+      ? Effect.andThen(
+          requireOwned(fileSystem, replaced, "Directory"),
+          moveSet(
+            fileSystem,
+            join(replaced, basename(databasePath)),
+            databasePath,
+          ),
         )
       : Effect.void,
+  );
+
+/**
+ * Takes a copy the swap already renamed into place back to its staged name,
+ * so a failed swap leaves no restored database live, even where none stood.
+ */
+const takeBack = (
+  fileSystem: FileSystem.FileSystem,
+  databasePath: string,
+  staged: string,
+) =>
+  Effect.flatMap(
+    Effect.all([fileSystem.exists(staged), fileSystem.exists(databasePath)]),
+    ([left, placed]) =>
+      !left && placed ? fileSystem.rename(databasePath, staged) : Effect.void,
   );
 
 const markFailed = (
@@ -530,7 +653,11 @@ const finishedEarlier = (
     );
   });
 
-/** After a refusal: the previous set back in place, `pending.json` marked failed, the copy gone. */
+/**
+ * After a refusal or a failed swap: the restored copy off the database
+ * path, the previous set back in place, `pending.json` marked failed, the
+ * copy gone.
+ */
 const abandon = (
   fileSystem: FileSystem.FileSystem,
   databasePath: string,
@@ -540,7 +667,8 @@ const abandon = (
     readonly staged: string;
   },
 ) =>
-  putBack(fileSystem, databasePath, input.replaced).pipe(
+  takeBack(fileSystem, databasePath, input.staged).pipe(
+    Effect.andThen(putBack(fileSystem, databasePath, input.replaced)),
     Effect.andThen(removeIfEmpty(fileSystem, input.replaced)),
     Effect.andThen(markFailed(fileSystem, databasePath, input.now)),
     Effect.andThen(fileSystem.remove(input.staged, { force: true })),
@@ -577,6 +705,7 @@ export const applyPendingRestore = (
         pending,
         replaced,
       });
+    yield* step("verify", requireOwned(fileSystem, staged, "File"));
     yield* step("move", putBack(fileSystem, databasePath, replaced));
     yield* swapIn(fileSystem, databasePath, { pending, replaced }).pipe(
       Effect.tapError(() =>
@@ -664,12 +793,7 @@ const restoreCommand = (
   expectedRevision,
   method: RESTORE_METHOD,
   requestDigest: pending.requestDigest,
-  resultJson: JSON.stringify({
-    ...pending.result,
-    replaced,
-    replayed: false,
-    state: "applied",
-  } satisfies NodeSnapshotRestoreConfirmResult),
+  resultJson: appliedResultJson({ pending, replaced }),
   targetId: RESTORE_STREAM.aggregateId,
   targetType: RESTORE_STREAM.aggregateType,
 });

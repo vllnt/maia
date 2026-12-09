@@ -67,7 +67,7 @@ A snapshot file is one line of JSON, the **manifest**, a newline, then the **pay
 maia node snapshot restore ~/backups/node.maia-snapshot --dry-run
 ```
 
-The preview checks the file and compares it with the Node you ask. It writes nothing: not the snapshot, not the store, not a file beside it.
+The preview checks the file and compares it with the Node you ask. It writes nothing: not the snapshot, not the store, not a file beside it. The earlier spelling `--preview <path>` still reads as `--dry-run` for one canary.
 
 ```text
 Snapshot  $HOME/backups/node.maia-snapshot
@@ -125,10 +125,13 @@ Snapshot  $HOME/backups/node.maia-snapshot
 Digest    sha256:3f1c…
 Receipt   receipt_7d…
 State     staged; restart this Node to apply it
-Secrets kept in this machine's store; after a restore onto another machine, replace each:
-SECRET                                 REPLACE WITH
-named/deploy-token                     no command yet; a named secret is set once
-connection/connection_01/gateway-key   maia login gateway --api-key-stdin
+Secrets stay in the store of the profile that took the snapshot. Restored onto that profile, they need nothing; onto any other profile, on this machine or another, replace each:
+named/deploy-token
+  no command yet; a named secret is set once
+connection/connection_01/gateway-key
+  maia connection disable connection_01 --expected-revision <revision from 'maia connection show connection_01'>
+  maia login gateway --name <new name> --base-url <url> --api-key-stdin
+  maia connection grant set <new connection> --project <project-id> --yes
 ```
 
 ### At the next start
@@ -145,13 +148,13 @@ On success it removes `pending.json` and keeps `replaced-<time>/` as the rollbac
 
 ### Secrets
 
-Secret values never travel: systemd credentials are bound to their machine and the Keychain to its Mac. The result's `secretsToReEnter` lists, as `{ scope, id, name }`, each secret the restored store names: each named secret a person set, each gateway key the store holds (not one an environment variable names), each active GitHub App key and each active trigger's signing secret.
+Secret values never travel. Each profile has its own secret store, marked in the profile's state folder: systemd credentials are bound to their machine, the Keychain to its Mac, and a fresh profile on the same machine makes a new store that holds none of the old values. The result's `secretsToReEnter` lists, as `{ scope, id, name }`, each secret the restored store names: each named secret a person set, each gateway key the store holds (not one an environment variable names), each active GitHub App key and each active trigger's signing secret.
 
-- **Same machine.** Nothing to do: the machine's store still holds every value, and each reference derives from the same scope, ID and name.
-- **Another machine.** Replace each secret in its own scope:
-  - a gateway key: add the gateway again with `maia login gateway --api-key-stdin`;
-  - a GitHub App key: `maia connection github revoke`, then `maia connection github create --private-key-stdin`;
-  - a trigger's signing secret: `maia routine trigger disable`, then `maia routine trigger add`;
+- **The profile that took the snapshot.** Nothing to do: its store still holds every value, and each reference derives from the same scope, ID and name. This holds for a restore onto the same profile on the same machine, with its state folder kept.
+- **Any other profile**, a fresh one on the same machine included. Replace each secret in its own scope. A name stays taken after its connection is disabled or revoked, so each replacement takes a new name and gets a new connection ID:
+  - a gateway key: disable the old connection with `maia connection disable <connection> --expected-revision <revision>` (`maia connection show <connection>` prints the revision), add the gateway again with `maia login gateway --name <new name> --base-url <url> --api-key-stdin`, then grant the new connection where the old one worked with `maia connection grant set <new connection> (--project <project-id> | --container <container-id>) --yes`, and name it in `maia connection pool set` where a pool named the old one;
+  - a GitHub App key: `maia connection github revoke <github-id> --expected-revision <revision>` (`maia connection github show <github-id>` prints the revision, App ID and installation ID), then `maia connection github create --name <new name> --app-id <app-id> --installation-id <installation-id> --private-key-stdin`;
+  - a trigger's signing secret: `maia routine trigger disable <trigger-id> --expected-revision <revision>` (`maia routine trigger list --routine <routine-id>` prints the revision), then `maia routine trigger add <routine-id> --yes --secret-stdin`;
   - a named secret: no command yet. A named secret is set once, so entering one again is a **Planned** operation.
 
 ## Who can run them

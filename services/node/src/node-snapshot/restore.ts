@@ -291,7 +291,7 @@ const secretsOf = (staged: string) =>
 const copyChecked = (
   database: RestoreDatabase,
   staged: string,
-  { digest, path }: NodeSnapshotRestoreConfirmParameters,
+  { commandId, digest, path }: NodeSnapshotRestoreConfirmParameters,
 ) =>
   Effect.gen(function* () {
     const { manifest, offset } = yield* readSnapshotHead(path);
@@ -300,7 +300,11 @@ const copyChecked = (
         digestMismatch(digest, manifest.payload.digest),
       );
     yield* requireReadable(manifest, database.health().schemaVersion);
-    const actual = yield* copyPayload({ offset, source: path, target: staged });
+    const actual = yield* copyPayload(database.snapshot.restore.databasePath, {
+      commandId,
+      offset,
+      source: path,
+    });
     yield* requirePayload({ manifest, offset: 0 }, { actual, path: staged });
     const secretsToReEnter = yield* secretsOf(staged);
     yield* requireNoLiveSession(database);
@@ -341,7 +345,7 @@ const writeStaged = (
 
 /**
  * Stages this command's copy. The lock and the replay check mean no
- * `pending.json` names it yet, so an earlier attempt's copy goes first; a
+ * `pending.json` names it yet, so the copy replaces an earlier attempt's; a
  * failure removes the copy unless `pending.json` already names it.
  */
 const stage = (database: RestoreDatabase, input: StageInput) =>
@@ -350,7 +354,6 @@ const stage = (database: RestoreDatabase, input: StageInput) =>
     const { databasePath } = database.snapshot.restore;
     const { commandId } = input.parameters;
     const staged = stagedRestorePath(databasePath, commandId);
-    yield* fileSystem.remove(staged, { force: true }).pipe(Effect.ignore);
     const dropUnlessCommitted = readPendingRestore(databasePath).pipe(
       Effect.flatMap((pending) =>
         Option.exists(pending, (found) => found.commandId === commandId)
