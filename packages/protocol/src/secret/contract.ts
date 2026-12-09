@@ -109,7 +109,8 @@ export type SecretSetConfirmResult = InferRuntimeSchema<
  * confirmation. A Session past its limit of open secret requests gets a
  * refusal. The rest guard a use (SECRET-REQUEST): `secret_session_refused`
  * names a Session outside the secret's Workspace and Project, or one with
- * host authority, which could read the store itself.
+ * host authority, which could read the store itself, for any secret but the
+ * one it asked for (D-198, amended).
  */
 export const SECRET_ERROR_CODES = [
   "secret_already_set",
