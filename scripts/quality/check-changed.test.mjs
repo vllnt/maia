@@ -22,17 +22,20 @@ import {
 
 import { localChangedPaths, scopeForPaths } from "./change-scope.mjs";
 import {
+  defaultBase,
   isFormatCheckedPath,
   isHeavyRun,
   ownChangedPaths,
   parseGateArguments,
   planChange,
   planGate,
+  requiredQuickCoverage,
   runGate,
   toolingTestConcurrency,
   toolingTestStep,
 } from "./check-changed.mjs";
 import { coveringStamp } from "./gate-stamp.mjs";
+import { maximumToolingFiles } from "./related-tests.mjs";
 
 const environment = { ["MAIA_HOME"]: "/tmp/maia-check-home" };
 
@@ -508,11 +511,10 @@ void test("a push that carries a merge of the base lists the base's files, and i
   });
 });
 
-void test("the plan of a push that carries a merge of the base excludes unrelated base files from scope and tooling lint", () => {
+void test("the plan of a push that carries a merge of the base formats its own files and keeps the base's lint-rule change", () => {
   withMergedBase(({ pushed, root }) => {
     git(root, ["switch", "--quiet", "main"]);
     commitFile(root, "eslint.config.mjs", "export default [];\n");
-    commitFile(root, "scripts/base-only.mjs", "export const x = 1;\n");
     git(root, ["switch", "--quiet", "work"]);
     git(root, ["merge", "--quiet", "--no-edit", "main"]);
     const { scope, steps } = planChange({
@@ -522,13 +524,11 @@ void test("the plan of a push that carries a merge of the base excludes unrelate
       root,
       since: pushed,
     });
-    assert.equal(scope.kind, "none");
+    assert.equal(scope.kind, "all");
     assert.equal(steps[0]?.name, "format (1 changed file(s))");
     assert.equal(steps[0]?.arguments.at(-1), "own/second.md");
-    assert.equal(
-      steps.some((step) => step.name.startsWith("tooling ")),
-      false,
-    );
+    assert.ok(steps.some((step) => step.name === "tooling lint"));
+    assert.ok(steps.some((step) => step.name === "tooling typecheck"));
     assert.deepEqual(steps.at(-1)?.arguments.slice(-2), ["--base", "main"]);
   });
 });
@@ -554,7 +554,7 @@ const mergeWithConflict = (root, path) => {
   git(root, ["commit", "--quiet", "--no-edit"]);
 };
 
-void test("a post-merge push keeps merge-conflict edits in scope", () => {
+void test("a post-merge push keeps merge-conflict edits and merged lint rules", () => {
   withMergedBase(({ pushed, root }) => {
     mergeWithConflict(root, "theirs/shared.md");
     const { scope, steps } = planChange({
@@ -564,51 +564,80 @@ void test("a post-merge push keeps merge-conflict edits in scope", () => {
       root,
       since: pushed,
     });
-    assert.equal(scope.kind, "none");
+    assert.equal(scope.kind, "all");
     assert.equal(steps[0]?.name, "format (2 changed file(s))");
     assert.deepEqual(steps[0]?.arguments.slice(-2), [
       "own/second.md",
       "theirs/shared.md",
     ]);
-    assert.equal(
-      steps.some((step) => step.name.startsWith("tooling ")),
-      false,
-    );
-  });
-});
-
-void test("a post-merge push keeps branch-owned rule edits in scope", () => {
-  withMergedBase(({ pushed, root }) => {
-    mergeWithConflict(root, "theirs/shared.md");
-    commitFile(root, "eslint.config.mjs", "export default [{}];\n");
-    const { scope, steps } = planChange({
-      base: "main",
-      environment,
-      quick: true,
-      root,
-      since: pushed,
-    });
-    assert.equal(scope.kind, "all");
     assert.ok(steps.some((step) => step.name === "tooling lint"));
   });
 });
 
-void test("a post-merge plan fails closed to full paths when base cannot resolve", () => {
-  withMergedBase(({ pushed, root }) => {
+void test("local main fallback with no origin/main never drops pushed paths", () => {
+  withMergedBase(({ root }) => {
     git(root, ["switch", "--quiet", "main"]);
-    commitFile(root, "eslint.config.mjs", "export default [];\n");
-    git(root, ["switch", "--quiet", "work"]);
-    git(root, ["merge", "--quiet", "--no-edit", "main"]);
-    const { scope, steps } = planChange({
-      base: "refs/maia/no-such-base",
+    const remoteTip = git(root, ["rev-parse", "HEAD"]);
+    commitFile(root, "own/on-main.md", "direct push on main\n");
+    const base = defaultBase(root);
+    assert.equal(base, "main");
+    assert.deepEqual(ownChangedPaths(root, base, ["own/on-main.md"]), [
+      "own/on-main.md",
+    ]);
+    const { steps } = planChange({
+      base,
       environment,
       quick: true,
       root,
+      since: remoteTip,
+    });
+    assert.equal(steps[0]?.name, "format (1 changed file(s))");
+    assert.equal(steps[0]?.arguments.at(-1), "own/on-main.md");
+  });
+});
+
+/**
+ * Commits `maximumToolingFiles + 1` tooling tests and returns the pushed SHA
+ * plus the last test path that falls past the wider run's cap.
+ * @param {string} root
+ */
+const commitCappedTests = (root) => {
+  Array.from({ length: maximumToolingFiles + 1 }, (_, index) => {
+    const name = `scripts/t${String(index).padStart(2, "0")}.test.mjs`;
+    mkdirSync(join(root, name, ".."), { recursive: true });
+    writeFileSync(join(root, name), "export {};\n");
+  });
+  git(root, ["add", "scripts"]);
+  git(root, ["commit", "--quiet", "--message", "chore: add capped tests"]);
+  return {
+    last: `scripts/t${String(maximumToolingFiles).padStart(2, "0")}.test.mjs`,
+    pushed: git(root, ["rev-parse", "HEAD"]),
+  };
+};
+
+void test("a stamp misses when a narrower --since push selects a related test omitted by the wider cap", () => {
+  withMergedBase(({ root }) => {
+    const { last, pushed } = commitCappedTests(root);
+    commitFile(root, last, "export const x = 1;\n");
+    const exit = runGate({
+      base: "main",
+      dryRun: false,
+      execute: () => 0,
+      quick: true,
+      root,
+    });
+    assert.equal(exit, 0);
+    const sha = git(root, ["rev-parse", "HEAD"]);
+    const required = requiredQuickCoverage({
+      base: "main",
+      root,
       since: pushed,
     });
-    assert.equal(scope.kind, "all");
-    assert.equal(steps[0]?.name, "format (4 changed file(s))");
-    assert.ok(steps.some((step) => step.name === "tooling lint"));
+    assert.deepEqual(required?.tests, [last]);
+    assert.equal(
+      coveringStamp({ base: pushed, required, root, sha }),
+      undefined,
+    );
   });
 });
 

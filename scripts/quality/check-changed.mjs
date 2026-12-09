@@ -11,13 +11,18 @@ import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 import {
   describeScope,
   filteredTurboArguments,
+  listWorkspacePackages,
   localChangedPaths,
+  ownChangedPaths,
   runGit,
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
 import { assertMemoryFloor } from "./gate-memory.mjs";
 import { runStamped } from "./gate-stamp.mjs";
+import { plannedRelatedTestFiles } from "./related-tests.mjs";
+
+export { ownChangedPaths } from "./change-scope.mjs";
 
 /**
  * The local gate runs the checks that a change since the base can affect.
@@ -436,30 +441,22 @@ const runStep = (planned, root) => {
 };
 
 /**
- * Without a usable `from` (no origin/main, a shallow clone) the gate checks
- * everything rather than blocking the push. When `ownBase` names a base
- * (`--since` on top of a merge of `ownBase`), narrows the changed paths to
- * those that still differ from `ownBase` before classifying scope, falling
- * back to every path since `from` when `ownBase` cannot resolve.
- * @param {string} root @param {string} from @param {string} [ownBase]
+ * Without a usable base (no origin/main, a shallow clone) the gate checks
+ * everything rather than blocking the push.
+ * @param {string} root @param {string} base
  * @returns {Readonly<{ paths: ReadonlyArray<string>; scope: ChangeScope }>}
  */
-const changesSince = (root, from, ownBase) => {
-  const changes = localChangedPaths(root, from);
-  if ("error" in changes) {
-    return {
-      paths: [],
-      scope: {
-        kind: "all",
-        reason: `${changes.error}; running everything (pass --base <ref> to narrow it)`,
-      },
-    };
-  }
-  const paths =
-    ownBase === undefined
-      ? changes.paths
-      : ownChangedPaths(root, ownBase, changes.paths);
-  return { paths, scope: scopeForPaths(root, paths) };
+const changesSince = (root, base) => {
+  const changes = localChangedPaths(root, base);
+  return "error" in changes
+    ? {
+        paths: [],
+        scope: {
+          kind: "all",
+          reason: `${changes.error}; running everything (pass --base <ref> to narrow it)`,
+        },
+      }
+    : { paths: changes.paths, scope: scopeForPaths(root, changes.paths) };
 };
 
 /**
@@ -489,26 +486,11 @@ const runSteps = (steps, root) => {
 /** @typedef {Readonly<{ base: string; quick?: boolean; root: string; since?: string }>} Change */
 
 /**
- * The listed paths that differ from the base. A push that carries a merge of
- * the base lists the base's files too; the base's own run already formatted
- * and linted those. Without a usable base every listed path stays.
- * @param {string} root @param {string} base @param {ReadonlyArray<string>} paths
- * @returns {ReadonlyArray<string>}
- */
-export const ownChangedPaths = (root, base, paths) => {
-  const fromBase = localChangedPaths(root, base);
-  if ("error" in fromBase) return paths;
-  const differs = new Set(fromBase.paths);
-  return paths.filter((path) => differs.has(path));
-};
-
-/**
  * The checks for what changed since `since`, or since the base without it;
- * the growth budget measures the whole change from the base either way. When
- * `since` names a commit, the scope and changed paths narrow to the paths
- * that still differ from `base` (failing closed to every path since `since`
- * when `base` cannot resolve), so a merge of the base never drags unrelated
- * base commits into local scope or tooling lint.
+ * the growth budget measures the whole change from the base either way. The
+ * scope keeps every path changed since `since`, so a merge of the base still
+ * runs repository-wide tooling and policy checks while file-specific format
+ * and script lint narrow to `ownChangedPaths`.
  * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; toolingTestConcurrency?: () => number }>} input
  */
 export const planChange = ({
@@ -520,16 +502,14 @@ export const planChange = ({
   toolingTestConcurrency: concurrency,
 }) => {
   const from = since ?? base;
-  const { paths, scope } = changesSince(
-    root,
-    from,
-    since === undefined ? undefined : base,
-  );
+  const { paths, scope } = changesSince(root, from);
   const steps = planGate({
     base,
     changedPaths: paths,
     environment,
-    ...(since === undefined ? {} : { ownPaths: paths }),
+    ...(since === undefined
+      ? {}
+      : { ownPaths: ownChangedPaths(root, base, paths) }),
     ...(quick === undefined ? {} : { quick }),
     root,
     scope,
@@ -541,8 +521,92 @@ export const planChange = ({
   return { from, scope, steps };
 };
 
+/** @param {ReadonlyArray<GateStep>} steps @returns {"all" | ReadonlyArray<string>} */
+const formatTargets = (steps) => {
+  if (steps.some((step) => step.name === "format")) return "all";
+  const partial = steps.find((step) => step.name.startsWith("format ("));
+  return partial === undefined ? [] : partial.arguments.slice(3).toSorted();
+};
+
+/** @param {ReadonlyArray<GateStep>} steps @returns {"all" | ReadonlyArray<string>} */
+const lintTargets = (steps) => {
+  if (steps.some((step) => step.name === "tooling lint")) return "all";
+  const partial = steps.find((step) => step.name.startsWith("tooling lint ("));
+  if (partial === undefined) return [];
+  const end = partial.arguments.indexOf("--no-warn-ignored");
+  return (end === -1 ? [] : partial.arguments.slice(0, end)).toSorted();
+};
+
+/** @param {Readonly<{ base: string; root: string; scope: ChangeScope; since?: string; steps: ReadonlyArray<GateStep> }>} plan @returns {ReadonlyArray<string> | undefined} */
+const testTargets = ({ base, root, scope, since, steps }) => {
+  if (steps.some((step) => step.name === "related tests")) {
+    return plannedRelatedTestFiles({
+      base,
+      root,
+      ...(since === undefined ? {} : { since }),
+    });
+  }
+  const hasTooling = steps.some((step) =>
+    step.name.startsWith("tooling tests"),
+  );
+  const hasPackages = steps.some((step) => step.name.startsWith("packages:"));
+  if (hasTooling && hasPackages && scope.kind === "all") return ["*"];
+  const directories =
+    hasPackages && scope.kind === "packages"
+      ? listWorkspacePackages(root, [])
+          .filter(({ name }) => scope.names.includes(name))
+          .map(({ path }) => `pkg:${path}`)
+      : [];
+  return [...(hasTooling ? ["tooling:*"] : []), ...directories].toSorted();
+};
+
 /**
- * The steps for a change, measured since `pinned` when the stamp pinned a base.
+ * Exact check coverage for a planned gate run, or undefined when test targets
+ * cannot resolve cleanly (fail closed).
+ * @param {Readonly<{ base: string; root: string; scope: ChangeScope; since?: string; steps: ReadonlyArray<GateStep> }>} plan
+ * @returns {import("./gate-stamp.mjs").StampCoverage | undefined}
+ */
+export const stepCoverage = (plan) => {
+  const tests = testTargets(plan);
+  if (tests === undefined) return;
+  return {
+    format: formatTargets(plan.steps),
+    lint: lintTargets(plan.steps),
+    tests,
+    typecheck: plan.steps.some((step) => step.name === "tooling typecheck"),
+  };
+};
+
+/**
+ * Exact quick-check coverage required for pushing HEAD against `base` (and
+ * optional `since`), or undefined if planning fails (fail closed).
+ * @param {Readonly<{ base: string; root: string; since?: string }>} input
+ * @returns {import("./gate-stamp.mjs").StampCoverage | undefined}
+ */
+export const requiredQuickCoverage = ({ base, root, since }) => {
+  try {
+    const { scope, steps } = planChange({
+      base,
+      environment: {},
+      quick: true,
+      root,
+      ...(since === undefined ? {} : { since }),
+    });
+    return stepCoverage({
+      base,
+      root,
+      scope,
+      ...(since === undefined ? {} : { since }),
+      steps,
+    });
+  } catch {
+    return;
+  }
+};
+
+/**
+ * The steps and check coverage for a change, measured since `pinned` when the
+ * stamp pinned a base.
  * @param {Change} change @param {string} home @param {string} [pinned]
  */
 const planSteps = (change, home, pinned) => {
@@ -556,7 +620,14 @@ const planSteps = (change, home, pinned) => {
   console.info(
     `${change.quick === true ? "Quick checks" : "Gate"} against ${change.since ?? change.base}: ${describeScope(scope)}`,
   );
-  return steps;
+  const coverage = stepCoverage({
+    base: change.base,
+    root: change.root,
+    scope,
+    ...(since === undefined ? {} : { since }),
+    steps,
+  });
+  return { coverage, steps };
 };
 
 /** @param {import("./gate-stamp.mjs").Stamp} stamp */
@@ -579,7 +650,7 @@ export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
   );
   try {
     if (dryRun) {
-      planSteps(change, home).forEach((step) => {
+      planSteps(change, home).steps.forEach((step) => {
         console.info(`- ${step.name}`);
       });
       return 0;
@@ -589,7 +660,9 @@ export const runGate = ({ dryRun, execute = runSteps, ...change }) => {
       root: change.root,
       run: (base) => {
         const pinned = change.quick === true ? undefined : base;
-        return execute(planSteps(change, home, pinned), change.root);
+        const { coverage, steps } = planSteps(change, home, pinned);
+        const exitCode = execute(steps, change.root);
+        return coverage === undefined ? exitCode : { code: exitCode, coverage };
       },
       // The fast gate's time is the change set's local loop time (DX-3.1).
       timed: change.quick !== true,

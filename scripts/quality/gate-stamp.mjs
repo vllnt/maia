@@ -16,14 +16,16 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * the change set's local loop time (DX-3.1); the quick checks record none.
  *
  * `base` is the commit the gate compared against (the merge base of its base
- * or `--since` ref with HEAD), which decides the packages it checked, so a
- * stamp covers a push with the same base or a fast-forward push from a later
- * base that `stamp.base` is an ancestor of. `environment` digests the
- * variables turbo.json hashes into its cache keys. A stamp is a trusted local
- * cache: whoever can write the Git directory can forge one.
+ * or `--since` ref with HEAD), which decides the packages it checked. Without
+ * step-coverage evidence, a stamp covers a push with the same base and no
+ * other; with an optional second JSON line naming the exact format, lint,
+ * typecheck and test targets that ran, a push reuses the stamp when every
+ * required check ran on that exact tree, Node and environment. A stamp is a
+ * trusted local cache: whoever can write the Git directory can forge one.
  */
 
-/** @typedef {Readonly<{ at: string; base: string; environment: string; node: string; seconds?: string; tree: string }>} Stamp */
+/** @typedef {Readonly<{ format: "all" | ReadonlyArray<string>; lint: "all" | ReadonlyArray<string>; tests: ReadonlyArray<string>; typecheck: boolean }>} StampCoverage */
+/** @typedef {Readonly<{ at: string; base: string; coverage?: StampCoverage; environment: string; node: string; seconds?: string; tree: string }>} Stamp */
 /** @typedef {Readonly<{ status: string | undefined; tree: string | undefined }>} TreeState */
 
 export const stampLifetimeMilliseconds = 24 * 60 * 60 * 1000;
@@ -198,37 +200,80 @@ const environmentDigest = (root, rev, environment) => {
   return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 };
 
+const toolingTestPattern =
+  /^(?:scripts\/.+|apps\/(?:client|desktop)\/scripts\/[^/]+)\.test\.mjs$/u;
+
+/** @param {unknown} value @returns {value is ReadonlyArray<string>} */
+const isStringArray = (value) =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+/** @param {unknown} value @returns {value is StampCoverage} */
+const isStampCoverage = (value) =>
+  isRecord(value) &&
+  (value.format === "all" || isStringArray(value.format)) &&
+  (value.lint === "all" || isStringArray(value.lint)) &&
+  isStringArray(value.tests) &&
+  typeof value.typecheck === "boolean";
+
+/** @param {string | undefined} line */
+const parseCoverageLine = (line) => {
+  if (line === undefined) return { ok: true, value: undefined };
+  try {
+    const parsed = /** @type {unknown} */ (JSON.parse(line));
+    return {
+      ok: isStampCoverage(parsed),
+      value: isStampCoverage(parsed) ? parsed : undefined,
+    };
+  } catch {
+    return { ok: false, value: undefined };
+  }
+};
+
 /**
- * The unexpired stamp of this worktree; a missing or unreadable file holds
- * none.
+ * The unexpired stamp of this worktree; a missing, corrupted or unreadable
+ * file holds none.
  * @param {string} root @param {number} now
  * @returns {Stamp | undefined}
  */
 const latestStamp = (root, now) => {
   try {
-    const text = readFileSync(stampPath(root), "utf8").trim();
-    const groups = stampLine.exec(text)?.groups;
+    const [header = "", line, ...extra] = readFileSync(stampPath(root), "utf8")
+      .trim()
+      .split("\n");
+    const groups =
+      extra.length === 0 ? stampLine.exec(header)?.groups : undefined;
     const age = now - Date.parse(groups?.at ?? "");
-    if (groups === undefined || !(age >= 0 && age < stampLifetimeMilliseconds))
+    const { ok, value } = parseCoverageLine(line);
+    if (
+      groups === undefined ||
+      !(age >= 0 && age < stampLifetimeMilliseconds) ||
+      !ok
+    ) {
       return;
+    }
     const { seconds, ...stamp } = groups;
-    return /** @type {Stamp} */ (
-      seconds === undefined ? stamp : { ...stamp, seconds }
-    );
+    return /** @type {Stamp} */ ({
+      ...stamp,
+      ...(seconds === undefined ? {} : { seconds }),
+      ...(value === undefined ? {} : { coverage: value }),
+    });
   } catch {
     return;
   }
 };
 
-/**
- * Replaces the worktree's stamp. Returns whether the file took the write.
- * @param {string} root @param {Stamp} stamp
- */
-const saveStamp = (root, { at, base, environment, node, seconds, tree }) => {
+/** @param {string} root @param {Stamp} stamp */
+const saveStamp = (
+  root,
+  { at, base, coverage, environment, node, seconds, tree },
+) => {
   try {
+    const header = `${at} ${base} ${tree} ${node} ${environment}${seconds === undefined ? "" : ` ${seconds}`}`;
     writeFileSync(
       stampPath(root),
-      `${at} ${base} ${tree} ${node} ${environment}${seconds === undefined ? "" : ` ${seconds}`}\n`,
+      coverage === undefined
+        ? `${header}\n`
+        : `${header}\n${JSON.stringify(coverage)}\n`,
     );
     return true;
   } catch {
@@ -257,32 +302,37 @@ const snapshot = (root, from, environment) => {
 const unchanged = (before, after) =>
   before.status === "" && after.status === "" && after.tree === before.tree;
 
+/** @typedef {number | Readonly<{ code: number; coverage?: StampCoverage }>} RunOutcome */
+
 /**
- * `run`'s exit code and the whole seconds it took by `clock`, at least 1.
- * @param {() => number} run @param {() => number} clock
+ * `run`'s outcome and the whole seconds it took by `clock`, at least 1.
+ * @param {() => RunOutcome} run @param {() => number} clock
  */
 const timedRun = (run, clock) => {
   const started = clock();
-  const code = run();
-  return { code, seconds: Math.max(1, Math.round((clock() - started) / 1000)) };
+  const outcome = run();
+  const seconds = Math.max(1, Math.round((clock() - started) / 1000));
+  return typeof outcome === "number"
+    ? { code: outcome, coverage: undefined, seconds }
+    : { code: outcome.code, coverage: outcome.coverage, seconds };
 };
 
 /**
  * Pins HEAD, its tree, the base commit and the environment, then hands the
- * base to `run`, which plans and runs the gate and returns its exit code, so
- * what the gate plans and what the stamp records come from one snapshot.
- * When the gate passed and the working tree and index were clean before and
- * after it, with HEAD on the same tree, it also records a stamp for that
- * tree. A failing gate, or a stamp this cannot write, never changes the
- * result. With `timed`, the stamp also keeps the whole seconds `run` took by
- * `clock`, at least 1.
+ * base to `run`, which plans and runs the gate and returns its exit code (or
+ * `{ code, coverage }`), so what the gate plans and what the stamp records
+ * come from one snapshot. When the gate passed and the working tree and index
+ * stayed clean before and after it, with HEAD on the same tree, it also
+ * records a stamp for that tree. A failing gate, or a stamp this cannot
+ * write, never changes the result. With `timed`, the stamp also keeps the
+ * whole seconds `run` took by `clock`, at least 1.
  * @param {Readonly<{
  *   clock?: () => number;
  *   environment?: Readonly<NodeJS.ProcessEnv>;
  *   from: string;
  *   now?: number;
  *   root: string;
- *   run: (base: string | undefined) => number;
+ *   run: (base: string | undefined) => RunOutcome;
  *   timed?: boolean;
  * }>} input
  * @returns {Readonly<{ code: number; stamp?: Stamp }>}
@@ -297,59 +347,69 @@ export const runStamped = ({
   timed = false,
 }) => {
   const { base, digest, state } = snapshot(root, from, environment);
-  const { code, seconds } = timedRun(() => run(base), clock);
-  if (
-    code !== 0 ||
-    base === undefined ||
-    digest === undefined ||
-    state.tree === undefined ||
-    !unchanged(state, treeState(root))
-  ) {
+  const { code, coverage, seconds } = timedRun(() => run(base), clock);
+  const { tree } = state;
+  if (code !== 0 || !unchanged(state, treeState(root))) return { code };
+  if (base === undefined || digest === undefined || tree === undefined) {
     return { code };
   }
   const stamp = {
     at: new Date(now).toISOString(),
     base,
+    ...(coverage === undefined ? {} : { coverage }),
     environment: digest,
     node: nodeIdentity(),
     ...(timed ? { seconds: String(seconds) } : {}),
-    tree: state.tree,
+    tree,
   };
   return saveStamp(root, stamp) ? { code, stamp } : { code };
 };
 
-/**
- * Whether `ancestor` is an ancestor of `descendant` in `root`. Fails closed
- * on missing, diverged or unknown refs.
- * @param {string} root @param {string} ancestor @param {string} descendant
- */
-const isAncestor = (root, ancestor, descendant) =>
-  runRepositoryGit({
-    arguments: ["merge-base", "--is-ancestor", ancestor, descendant],
-    cwd: root,
-    maximumBufferBytes,
-  }).status === 0;
+/** @param {"all" | ReadonlyArray<string>} stamped @param {"all" | ReadonlyArray<string>} required */
+const coversTargets = (stamped, required) =>
+  stamped === "all" ||
+  (required !== "all" && required.every((item) => stamped.includes(item)));
+
+/** @param {string} test @param {ReadonlyArray<string>} stamped */
+const testCovered = (test, stamped) =>
+  stamped.includes(test) ||
+  stamped.includes("*") ||
+  (stamped.includes("tooling:*") && toolingTestPattern.test(test)) ||
+  stamped.some(
+    (entry) =>
+      entry.startsWith("pkg:") && test.startsWith(`${entry.slice(4)}/`),
+  );
 
 /**
- * Whether a stamp recorded against `stampBase` covers `sha` checked since
- * `base` (whose merge base with `sha` is `origin`): either the exact same
- * base, or an ancestor of `origin` on a fast-forward push (`base` is an
- * ancestor of `sha`), so `stampBase..sha` covers a superset of `origin..sha`.
- * @param {Readonly<{ base: string; origin: string; root: string; sha: string; stampBase: string }>} check
+ * Whether `stamped` proves every check target `required` needs already ran.
+ * @param {StampCoverage} stamped @param {StampCoverage} required
  */
-const coversBase = ({ base, origin, root, sha, stampBase }) =>
-  stampBase === origin ||
-  (isAncestor(root, base, sha) && isAncestor(root, stampBase, origin));
+export const coverageCovers = (stamped, required) =>
+  coversTargets(stamped.format, required.format) &&
+  coversTargets(stamped.lint, required.lint) &&
+  (!required.typecheck || stamped.typecheck) &&
+  required.tests.every((test) => testCovered(test, stamped.tests));
+
+/** @param {Stamp} stamp @param {string} origin @param {StampCoverage | (() => StampCoverage | undefined) | undefined} required */
+const matchesScope = (stamp, origin, required) => {
+  if (required === undefined || stamp.coverage === undefined) {
+    return stamp.base === origin;
+  }
+  const needed = typeof required === "function" ? required() : required;
+  return needed !== undefined && coverageCovers(stamp.coverage, needed);
+};
 
 /**
  * The worktree's latest stamp, if it has not expired and holds the tree of
- * `sha`, this Node and environment from a gate whose base matches or covers
- * a fast-forward superset of `base..sha`.
+ * `sha`, this Node and environment, and either proves every check in
+ * `required` ran (when both `required` and `stamp.coverage` exist) or
+ * compared against the exact same merge base as `base`.
  * @param {Readonly<{
  *   base: string;
  *   environment?: Readonly<NodeJS.ProcessEnv>;
  *   node?: string;
  *   now?: number;
+ *   required?: StampCoverage | (() => StampCoverage | undefined);
  *   root: string;
  *   sha: string;
  * }>} input
@@ -360,6 +420,7 @@ export const coveringStamp = ({
   environment = process.env,
   node = nodeIdentity(),
   now = Date.now(),
+  required,
   root,
   sha,
 }) => {
@@ -373,7 +434,7 @@ export const coveringStamp = ({
   return stamp?.environment === digest &&
     stamp.node === node &&
     stamp.tree === tree &&
-    coversBase({ base, origin, root, sha, stampBase: stamp.base })
+    matchesScope(stamp, origin, required)
     ? stamp
     : undefined;
 };

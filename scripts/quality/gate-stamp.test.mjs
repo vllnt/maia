@@ -21,6 +21,7 @@ import {
 } from "../lib/process.mjs";
 
 import {
+  coverageCovers,
   coveringStamp,
   nodeIdentity,
   runStamped,
@@ -63,7 +64,7 @@ const storedPath = (root) =>
 const gateIn =
   (root, base) =>
   (
-    /** @type {Readonly<{ environment?: Readonly<NodeJS.ProcessEnv>; from?: string; now?: number; run?: (base: string | undefined) => number }>} */ {
+    /** @type {Readonly<{ environment?: Readonly<NodeJS.ProcessEnv>; from?: string; now?: number; run?: (base: string | undefined) => import("./gate-stamp.mjs").RunOutcome }>} */ {
       environment = {},
       from = base,
       now = start,
@@ -80,7 +81,7 @@ const gateIn =
 const coveringIn =
   (root, base) =>
   (
-    /** @type {{ base?: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; root?: string; sha?: string }} */ options = {},
+    /** @type {{ base?: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; required?: import("./gate-stamp.mjs").StampCoverage | (() => import("./gate-stamp.mjs").StampCoverage | undefined); root?: string; sha?: string }} */ options = {},
   ) =>
     coveringStamp({
       base,
@@ -352,7 +353,7 @@ void test("a Node identity names the version and the install behind the path", (
   assert.equal(nodeIdentity(link), nodeIdentity(first), "a link is its target");
 });
 
-void test("a narrower stamp does not cover a wider push, nor does an unknown base", (context) => {
+void test("a stamp covers a push with the same base and no other", (context) => {
   const { base, covering, gate, head } = stampRepository(context);
   gate({ from: head });
   assert.equal(
@@ -368,70 +369,95 @@ void test("a narrower stamp does not cover a wider push, nor does an unknown bas
   );
 });
 
-void test("a stamp from an ancestor base covers a fast-forward push from a later commit", (context) => {
-  const { base, commitFile, covering, gate, head } = stampRepository(context);
-  const next = commitFile("next");
-  const stamped = gate().stamp;
-  assert.equal(stamped?.base, base);
-  assert.deepEqual(covering({ base }), stamped, "exact-base hit");
-  assert.deepEqual(
-    covering({ base: head }),
-    stamped,
-    "ancestor-base superset hit on fast-forward push",
-  );
-  assert.deepEqual(
-    covering({ base: next }),
-    stamped,
-    "ancestor-base superset hit at HEAD",
-  );
+void test("a stamp from an older base does not cover a push from a later one", (context) => {
+  const { covering, gate, head } = stampRepository(context);
+  gate();
+  assert.equal(covering({ base: head }), undefined);
 });
 
-void test("an ancestor-base stamp still misses on different tree, node, environment or expiry", (context) => {
+void test("a stamp from before a revert does not cover what the revert undoes", (context) => {
+  const { base, commitFile, covering, gate, git, head } =
+    stampRepository(context);
+  git(["revert", "--no-edit", head]);
+  commitFile("docs");
+  gate();
+  assert.notEqual(covering(), undefined, "the whole change from the base");
+  assert.equal(
+    covering({ base: head }),
+    undefined,
+    "from the base the revert leaves only docs; from the commit it reverts, source",
+  );
+  assert.equal(git(["rev-parse", "HEAD~2"]), head);
+  assert.equal(git(["merge-base", base, "HEAD"]), base);
+});
+
+/** @type {import("./gate-stamp.mjs").StampCoverage} */
+const fullQuickCoverage = {
+  format: ["docs/a.md", "scripts/a.mjs"],
+  lint: ["scripts/a.mjs"],
+  tests: ["scripts/a.test.mjs", "services/node/src/a.test.ts"],
+  typecheck: true,
+};
+
+/** @type {import("./gate-stamp.mjs").StampCoverage} */
+const narrowerCoverage = {
+  format: ["scripts/a.mjs"],
+  lint: ["scripts/a.mjs"],
+  tests: ["scripts/a.test.mjs"],
+  typecheck: true,
+};
+
+/** @returns {import("./gate-stamp.mjs").StampCoverage | undefined} */
+const noRequiredCoverage = () => {
+  return;
+};
+
+void test("a stamp with coverage hits across bases only when every required check ran", (context) => {
   const { commitFile, covering, gate, head } = stampRepository(context);
   commitFile("next");
-  gate();
-  assert.equal(covering({ base: head, node: "v0.0.0" }), undefined, "node");
+  const stamped = gate({
+    run: () => ({ code: 0, coverage: fullQuickCoverage }),
+  }).stamp;
+  const check = (
+    /** @type {{ environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number }} */ extra = {},
+  ) => covering({ base: head, required: narrowerCoverage, ...extra });
+  assert.deepEqual(check(), stamped);
+  assert.equal(check({ node: "v0.0.0" }), undefined);
+  assert.equal(check({ environment: { ["STAMP_GLOBAL"]: "1" } }), undefined);
   assert.equal(
-    covering({ base: head, environment: { ["STAMP_GLOBAL"]: "1" } }),
+    check({ now: start + stampLifetimeMilliseconds + 1 }),
     undefined,
-    "environment",
   );
-  assert.equal(
-    covering({ base: head, now: start + stampLifetimeMilliseconds + 1 }),
-    undefined,
-    "expired",
-  );
-  commitFile("changed-tree");
-  assert.equal(covering({ base: head }), undefined, "tree");
+  commitFile("different-tree");
+  assert.equal(check(), undefined);
 });
 
-void test("a stamp fails closed on a diverged, force-pushed or non-ancestor base", (context) => {
-  const { base, commitFile, covering, gate, git, head, stored } =
-    stampRepository(context);
-  git(["switch", "--quiet", "--create", "diverged", head]);
-  const diverged = commitFile("diverged");
-  git(["switch", "--quiet", "-"]);
-  commitFile("forward");
-  const stamped = gate().stamp;
-  assert.equal(stamped?.base, base);
+void test("a stamp with coverage misses on omitted checks, capped tests, or corrupt coverage", (context) => {
+  const { commitFile, covering, gate, head, stored } = stampRepository(context);
+  commitFile("next");
+  gate({ run: () => ({ code: 0, coverage: fullQuickCoverage }) });
+  const miss = (
+    /** @type {Partial<import("./gate-stamp.mjs").StampCoverage>} */ extra,
+  ) => covering({ base: head, required: { ...fullQuickCoverage, ...extra } });
+  assert.equal(miss({ tests: ["scripts/omitted-by-cap.test.mjs"] }), undefined);
+  assert.equal(miss({ format: ["docs/unchecked.md"] }), undefined);
+  assert.equal(miss({ lint: "all" }), undefined);
   assert.equal(
-    covering({ base: diverged }),
+    covering({ base: head, required: noRequiredCoverage }),
     undefined,
-    "force-push against a diverged remote must miss even when stamp.base is an ancestor of merge-base",
   );
-  const forged = `${stamped?.at ?? ""} ${diverged} ${stamped?.tree ?? ""} ${stamped?.node ?? ""} ${stamped?.environment ?? ""}\n`;
-  writeFileSync(stored(), forged);
+  const full = {
+    format: /** @type {const} */ ("all"),
+    lint: /** @type {const} */ ("all"),
+    tests: ["tooling:*", "pkg:services/node"],
+    typecheck: true,
+  };
+  assert.equal(coverageCovers(full, fullQuickCoverage), true);
+  const header = readFileSync(stored(), "utf8").split("\n")[0] ?? "";
+  writeFileSync(stored(), `${header}\n{bad-json\n`);
   assert.equal(
-    covering({ base: head }),
+    covering({ base: head, required: fullQuickCoverage }),
     undefined,
-    "non-ancestor stamp base must miss",
-  );
-  const unknownBase = `${stamped?.at ?? ""} ${"a".repeat(40)} ${stamped?.tree ?? ""} ${stamped?.node ?? ""} ${stamped?.environment ?? ""}\n`;
-  writeFileSync(stored(), unknownBase);
-  assert.equal(
-    covering({ base: head }),
-    undefined,
-    "unknown stamp base commit must miss",
   );
 });
 

@@ -16,6 +16,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { runGate } from "../quality/check-changed.mjs";
 import { runStamped } from "../quality/gate-stamp.mjs";
 import {
   historyRootFile,
@@ -34,6 +35,7 @@ import {
   pushedSince,
   pushesCommits,
   quickChecksArguments,
+  quickChecksCommand,
   scanPush,
   trailersStep,
   unlocatedEnvironment,
@@ -1103,28 +1105,38 @@ const signedMerge = (root, firstParent, secondParent) => {
 };
 
 /**
- * Builds two signed commits (`firstSigned -> next`) on top of `initial`.
- * @param {import("node:test").TestContext} context
+ * Adds a minimal workspace manifest (`package.json`, `pnpm-workspace.yaml`) so
+ * `runGate` and `requiredQuickCoverage` can classify scope in `root`.
+ * @param {string} root @param {string} parent
  */
-const signedPair = (context) => {
-  const { initial, other, root } = pushRepository(context);
+const workspaceBase = (root, parent) =>
+  signedCommit(root, parent, {
+    files: {
+      ["package.json"]: JSON.stringify({
+        name: "fixture",
+        packageManager: "pnpm@11.20.0",
+        private: true,
+      }),
+      ["pnpm-workspace.yaml"]: "packages:\n  - packages/*\n",
+    },
+    message: "chore: workspace",
+  });
+
+void test("reuses a coverage-backed base stamp on a repeat fast-forward push", async (context) => {
+  const { initial, root } = pushRepository(context);
   runIsolatedGit({
     arguments: ["reset", "--quiet", "--hard", initial],
     cwd: root,
   });
-  const firstSigned = signedCommit(root, initial, { files: { a: "a" } });
-  const next = signedCommit(root, firstSigned, { files: { next: "next" } });
-  return { firstSigned, initial, next, other, root };
-};
-
-void test("reuses a base-level stamp on a repeat fast-forward push", async (context) => {
-  const { firstSigned, initial, next, root } = signedPair(context);
-  assert.notEqual(
-    runStamped({ from: initial, root, run: () => 0 }).stamp,
-    undefined,
+  const base = workspaceBase(root, initial);
+  const first = signedCommit(root, base, { files: { ["a.md"]: "a" } });
+  const second = signedCommit(root, first, { files: { ["b.md"]: "b" } });
+  assert.equal(
+    runGate({ base, dryRun: false, execute: () => 0, quick: true, root }),
+    0,
   );
-  const repeat = await decide(root, update(next, firstSigned), initial);
-  assert.deepEqual(repeat.gateCalls, [], "reuses the base-level stamp");
+  const repeat = await decide(root, update(second, first), base);
+  assert.deepEqual(repeat.gateCalls, [], "every required check already ran");
   assert.deepEqual(
     repeat.outcome.steps.map(({ name, problems }) => [name, problems.length]),
     [
@@ -1132,55 +1144,38 @@ void test("reuses a base-level stamp on a repeat fast-forward push", async (cont
       ["Growth budget", 0],
     ],
   );
-});
-
-void test("fails closed on a dirty tree or force-push with a narrower stamp", async (context) => {
-  const { firstSigned, initial, next, other, root } = signedPair(context);
-  assert.notEqual(
-    runStamped({ from: initial, root, run: () => 0 }).stamp,
-    undefined,
-  );
   writeFileSync(join(root, "dirty"), "dirty\n");
-  const dirty = await decide(root, update(next, firstSigned), initial);
-  assert.deepEqual(dirty.gateCalls, [firstSigned]);
-  rmSync(join(root, "dirty"));
-  assert.notEqual(
-    runStamped({ from: firstSigned, root, run: () => 0 }).stamp,
-    undefined,
-  );
-  const forced = await decide(root, update(next, other), initial);
-  assert.deepEqual(forced.gateCalls, [undefined]);
+  const dirty = await decide(root, update(second, first), base);
+  assert.deepEqual(dirty.gateCalls, [first], "dirty tree still misses");
 });
 
-void test("reuses a merged-base stamp on a post-merge fast-forward push", async (context) => {
+void test("misses when a merged ESLint rule was not covered and names the --since command", async (context) => {
   const { initial, root } = pushRepository(context);
-  const reset = () =>
+  const reset = (/** @type {string} */ rev) =>
     runIsolatedGit({
-      arguments: ["reset", "--quiet", "--hard", initial],
+      arguments: ["reset", "--quiet", "--hard", rev],
       cwd: root,
     });
-  reset();
-  const mainTip = signedCommit(root, initial, {
-    files: { mainfile: "from main" },
-    message: "feat: main update",
+  reset(initial);
+  const base = workspaceBase(root, initial);
+  const mainRule = signedCommit(root, base, {
+    files: { ["eslint.config.mjs"]: "export default [];" },
+    message: "chore: add rule",
   });
-  reset();
-  const pushed = signedCommit(root, initial, {
-    files: { ownfile: "from branch" },
-    message: "feat: branch work",
+  reset(base);
+  const pushed = signedCommit(root, base, { files: { ["own.md"]: "own" } });
+  const merged = signedMerge(root, pushed, mainRule);
+  const stamped = runGate({
+    base: mainRule,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
   });
-  const merged = signedMerge(root, pushed, mainTip);
-  const stamp = runStamped({ from: mainTip, root, run: () => 0 }).stamp;
-  assert.equal(stamp?.base, mainTip);
-  const push = await decide(root, update(merged, pushed), mainTip);
-  assert.deepEqual(push.gateCalls, [], "reuses the merged-base stamp");
-  assert.deepEqual(
-    push.outcome.steps.map(({ name, problems }) => [name, problems.length]),
-    [
-      ["Commit signatures", 0],
-      ["Growth budget", 0],
-    ],
-  );
+  assert.equal(stamped, 0);
+  const push = await decide(root, update(merged, pushed), mainRule);
+  assert.deepEqual(push.gateCalls, [pushed]);
+  assert.ok(push.outcome.summary.includes(quickChecksCommand(pushed)));
 });
 
 void test("runs the gate when a ref or a commit range of the push went unchecked", async (context) => {
@@ -1226,6 +1221,11 @@ void test("the hook runs the quick checks, never the gate that builds and tests"
     "--since",
     "abc123",
   ]);
+  assert.equal(quickChecksCommand(), "pnpm check:changed --quick");
+  assert.equal(
+    quickChecksCommand("abc123"),
+    "pnpm check:changed --quick --since abc123",
+  );
 });
 
 /**
