@@ -18,6 +18,7 @@ export {
   fillCommandIdentifier,
   holdsSessionCredential,
   invalidNodeInput,
+  localNodeFoldersText,
   makeCliNodeOperations,
   newCliIdentifier,
   nodeAnswerOf,

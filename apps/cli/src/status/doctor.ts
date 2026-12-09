@@ -20,9 +20,10 @@ import {
   readDuration,
   writeSuccess,
 } from "../command-line/index.js";
-import type { CliNodeEffect } from "../local-node/index.js";
-
-import { readFolders } from "./folders.js";
+import {
+  type CliNodeEffect,
+  localNodeFoldersText,
+} from "../local-node/index.js";
 
 /** One check that changes nothing; a failed one names the next command to run. */
 export type DoctorCheck = {
@@ -445,19 +446,21 @@ export const runDoctor = (
     const smoke = readSmokeRequest(tokens);
     const checks = yield* readChecks(context, smoke);
     const ok = checks.every((check) => check.ok);
+    const local = context.node === undefined || context.node === LOCAL_NODE;
     const result: CliDoctorResult = {
       checks: checks.map((check) => ({
         ...check,
         scope: check.code === "cli" ? "machine" : "node",
       })),
       command: "doctor",
-      ...(context.node === undefined || context.node === LOCAL_NODE
-        ? {}
-        : { node: context.node }),
+      ...(local || context.node === undefined ? {} : { node: context.node }),
       ok,
       version: context.version,
     };
-    const folders = yield* readFolders(context);
+    const folders =
+      context.json || !local
+        ? ""
+        : yield* localNodeFoldersText(context.profile);
     writeSuccess(
       result,
       { ...context, ok },
