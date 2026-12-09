@@ -45,7 +45,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
@@ -144,7 +144,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
@@ -178,7 +178,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
@@ -211,12 +211,12 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
         description:
-          "Reorder your Project's Pages: projectId, pageId, before or after another active Page's id, and a unique commandId. Another move undoes it; a replay returns the first receipt.",
+          "Reorder your Project's Pages: projectId, pageId, before or after another active Page's id (never before the Home, which stays first), and a unique commandId. Another move undoes it; a replay returns the first receipt.",
         group: "pages",
         readOnly: false,
       },
@@ -245,7 +245,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
@@ -278,7 +278,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
