@@ -21,6 +21,7 @@ import {
   MAX_TERMINAL_RESPONSE_BYTES,
 } from "./live-policy.js";
 import {
+  compileTerminalWaitRegex,
   MAX_TERMINAL_CHUNK_BYTES,
   MAX_TERMINAL_CHUNK_PAGE_SIZE,
   MAX_TERMINAL_EVENT_PAGE_SIZE,
@@ -65,64 +66,8 @@ const encodedJsonBytes = (value: unknown): number =>
 const utf8Bytes = (value: string): number =>
   new TextEncoder().encode(value).byteLength;
 
-type RegexState = readonly [boolean, number, boolean, ...number[]];
-const BAD_REGEX: RegexState = [false, 0, false];
-
-const stepSafeRegex = (state: RegexState, character: string): RegexState => {
-  const [ok, atom, risky, ...frames] = state;
-  if (!ok) return state;
-  const top = frames.at(-1) ?? 0;
-  const init = frames.slice(0, -1);
-  if (character === "(")
-    return frames.length >= 8 ? BAD_REGEX : [true, 0, false, ...frames, 0];
-  if (character === ")")
-    return frames.length <= 1
-      ? BAD_REGEX
-      : [
-          true,
-          2,
-          top !== 0,
-          ...init.slice(0, -1),
-          (init.at(-1) ?? 0) | (top & 1),
-        ];
-  if (character === "|") return [true, 0, false, ...init, top | 2];
-  if (character === "?" && atom === 3) return [true, 0, false, ...frames];
-  if (character === "*" || character === "+" || character === "?")
-    return atom === 0 || atom === 3 || (atom === 2 && risky)
-      ? BAD_REGEX
-      : [true, 3, false, ...init, top | 1];
-  return [true, 1, false, ...frames];
-};
-
-/** Rejects backreferences, lookarounds, large bounds, nested quantifiers and quantified alternations. */
-const isSafeTerminalWaitRegex = (source: string): boolean => {
-  const max = MAX_TERMINAL_WAIT_PATTERN_LENGTH;
-  if (source.length === 0 || source.length > max) return false;
-  const noClasses = source.replaceAll(/\[(?:\\[\s\S]|[^\]\\])*\]/gu, "a");
-  const flat = noClasses.replaceAll(/\\[\s\S]/gu, "a");
-  const over = [...flat.matchAll(/\{(\d+)(?:,(\d*))?\}/gu)].some(
-    (m) => Number(m[1]) > max || Number(m[2] || 0) > max,
-  );
-  if (
-    /(?<!\\)(?:\\\\)*\\(?:[1-9]|k<)/u.test(noClasses) ||
-    /\[|\(\?(?!:)/u.test(flat) ||
-    over
-  )
-    return false;
-  const tokens = flat
-    .replaceAll("(?:", "(")
-    .replaceAll(/\{\d+(?:,\d*)?\}/gu, "+");
-  const end = [...tokens.matchAll(/./gsu)].reduce<RegexState>(
-    (state, [character]) => stepSafeRegex(state, character),
-    [true, 0, false, 0],
-  );
-  if (!end[0] || end.length !== 4) return false;
-  try {
-    return new RegExp(source, "u").source.length >= 0;
-  } catch {
-    return false;
-  }
-};
+const isSafeTerminalWaitRegex = (source: string): boolean =>
+  compileTerminalWaitRegex(source) !== undefined;
 
 const terminalResponseWithinByteLimit = Schema.makeFilter(
   (value: unknown) => encodedJsonBytes(value) <= MAX_TERMINAL_RESPONSE_BYTES,

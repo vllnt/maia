@@ -28,7 +28,7 @@ void test("rejects unsafe terminal wait regex before local-node discovery", () =
   runWithCliServices(
     Effect.gen(function* () {
       const result = yield* waitTerminal({
-        pattern: "(a+)+",
+        pattern: "(a)\\1",
         patternMode: "regex",
         terminalId: "terminal_01",
         until: "pattern",

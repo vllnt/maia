@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 
 import * as Protocol from "@maiaos/protocol";
-import { DateTime, Effect, PubSub, type Scope } from "effect";
+import { DateTime, Deferred, Effect, type Scope } from "effect";
 
 import {
   asNodeRuntimeError,
@@ -67,17 +67,12 @@ type TerminalOutput = {
 };
 
 type OutputState = {
-  readonly events: PubSub.PubSub<LiveTerminalOutputEvent>;
   order: number;
   readonly policy: LiveTerminalOutputPolicy;
   retainedBytes: number;
   retainedChunks: number;
   readonly terminals: Map<string, TerminalOutput>;
-};
-
-export type LiveTerminalOutputEvent = {
-  readonly kind: "chunk" | "exit";
-  readonly terminalId: string;
+  readonly waiters: Map<string, Deferred.Deferred<true>>;
 };
 
 export type LiveTerminalOutputSnapshot = {
@@ -100,6 +95,9 @@ export type LiveTerminalOutputService = {
   readonly append: (
     chunk: LiveTerminalOutputChunk,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly nextSignal: (
+    terminalId: string,
+  ) => Effect.Effect<Deferred.Deferred<true>>;
   readonly notifyExit: (terminalId: string) => Effect.Effect<void>;
   /**
    * Starts holding output for a generation. `earlierCursors` is the most
@@ -122,11 +120,6 @@ export type LiveTerminalOutputService = {
     terminal: Protocol.Terminal,
     afterCursor?: string,
   ) => Effect.Effect<LiveTerminalOutputSnapshot, NodeRuntimeError>;
-  readonly subscribe: () => Effect.Effect<
-    PubSub.Subscription<LiveTerminalOutputEvent>,
-    never,
-    Scope.Scope
-  >;
 };
 
 /** The first index in [low, high) where the monotonic `test` holds, else `high`. */
@@ -353,10 +346,7 @@ const appendOutput = (state: OutputState) =>
     parts.forEach((bytes) => {
       appendPiece(state, output, { bytes, generation, recordedAt });
     });
-    yield* PubSub.publish(state.events, {
-      kind: "chunk" as const,
-      terminalId,
-    });
+    yield* notifyTerminal(state, terminalId);
   });
 
 type OutputView = { readonly head: bigint; readonly lostThrough: bigint };
@@ -506,10 +496,35 @@ const snapshotOutput =
       afterCursor === undefined ? {} : { after: BigInt(afterCursor) },
     );
 
+const notifyTerminal = (state: OutputState, terminalId: string) =>
+  Effect.suspend(() => {
+    const waiter = state.waiters.get(terminalId);
+    if (waiter === undefined) return Effect.void;
+    state.waiters.delete(terminalId);
+    return Effect.asVoid(Deferred.succeed(waiter, true));
+  });
+
+const nextSignal = (state: OutputState, terminalId: string) =>
+  Effect.suspend(() => {
+    const existing = state.waiters.get(terminalId);
+    if (existing !== undefined) return Effect.succeed(existing);
+    return Deferred.make<true>().pipe(
+      Effect.map((created) => {
+        const current = state.waiters.get(terminalId);
+        if (current !== undefined) return current;
+        state.waiters.set(terminalId, created);
+        return created;
+      }),
+    );
+  });
+
 const closeOutput = (state: OutputState) =>
-  PubSub.shutdown(state.events).pipe(
+  Effect.forEach([...state.waiters.values()], (waiter) =>
+    Effect.asVoid(Deferred.succeed(waiter, true)),
+  ).pipe(
     Effect.andThen(
       Effect.sync(() => {
+        state.waiters.clear();
         state.terminals.clear();
       }),
     ),
@@ -520,26 +535,22 @@ export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
   function* (
     policy: LiveTerminalOutputPolicy = liveTerminalOutputPolicy,
   ): Effect.fn.Return<LiveTerminalOutputService, never, Scope.Scope> {
-    const events = yield* PubSub.unbounded<LiveTerminalOutputEvent>();
     const state: OutputState = {
-      events,
       order: 0,
       policy,
       retainedBytes: 0,
       retainedChunks: 0,
       terminals: new Map(),
+      waiters: new Map(),
     };
     yield* Effect.addFinalizer(() => closeOutput(state));
     return {
       append: appendOutput(state),
-      notifyExit: (terminalId) =>
-        PubSub.publish(events, { kind: "exit" as const, terminalId }).pipe(
-          Effect.asVoid,
-        ),
+      nextSignal: (terminalId) => nextSignal(state, terminalId),
+      notifyExit: (terminalId) => notifyTerminal(state, terminalId),
       open: openOutput(state),
       read: readOutput(state),
       snapshot: snapshotOutput(state),
-      subscribe: () => PubSub.subscribe(events),
     };
   },
 );

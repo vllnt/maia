@@ -57,13 +57,23 @@ const makeFixture = (policy?: LiveTerminalOutputPolicy) =>
         )
         .run(exit.code, exit.signal ?? "", terminalId);
     };
+    const markDisconnected = (terminalId: string) => {
+      rawDatabase
+        .prepare(
+          `UPDATE terminal_live_sessions
+           SET state = 'disconnected', revision = revision + 1,
+               cleanup_state = 'unknown', cleanup_reason = 'host_failed'
+           WHERE terminal_id = ?`,
+        )
+        .run(terminalId);
+    };
     const append = (terminalId: string, text: string) =>
       output.append({
         bytes: Buffer.from(text, "utf8"),
         generation: 1,
         terminalId,
       });
-    return { append, context, markExited, output, seed };
+    return { append, context, markDisconnected, markExited, output, seed };
   });
 
 describe("live terminal wait", () => {
@@ -283,37 +293,183 @@ describe("live terminal wait", () => {
       }),
   );
 
-  it.effect("refuses ReDoS and overlong patterns with frame_invalid", () =>
+  it.effect(
+    "refuses unsupported regex features and overlong patterns with frame_invalid",
+    () =>
+      Effect.gen(function* () {
+        const { context, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_invalid_pattern");
+        yield* Effect.forEach(
+          [
+            {
+              pattern: "(?=a)",
+              patternMode: "regex",
+              terminalId: id,
+              until: "pattern",
+            },
+            {
+              pattern: "(a)\\1",
+              patternMode: "regex",
+              terminalId: id,
+              until: "pattern",
+            },
+            {
+              pattern: "x".repeat(257),
+              terminalId: id,
+              until: "pattern",
+            },
+          ],
+          (bad) =>
+            Effect.gen(function* () {
+              const failure = yield* Effect.flip(
+                waitLiveTerminal(context, bad),
+              );
+              expect(failure.code).toBe("frame_invalid");
+            }),
+        );
+      }),
+  );
+
+  it.effect(
+    "runs adversarial backtracking regexes in linear time through Thompson NFA",
+    () =>
+      Effect.gen(function* () {
+        const { append, context, markExited, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_linear_regex");
+        yield* append(id, `${"a".repeat(2000)}!`);
+        markExited(id, { code: 0 });
+        yield* Effect.forEach(
+          ["(a+)+$", "(a|a)+$", "(a|ab)+$"] as const,
+          (pattern) =>
+            Effect.gen(function* () {
+              const started = performance.now();
+              const result = yield* waitLiveTerminal(context, {
+                pattern,
+                patternMode: "regex",
+                terminalId: id,
+                timeoutMs: 1000,
+                until: "pattern",
+              });
+              expect(result.reason).toBe("exit");
+              expect(performance.now() - started).toBeLessThan(100);
+            }),
+        );
+      }),
+  );
+
+  it.effect(
+    "matches at the start of a 32 KiB chunk before rolling suffix trim",
+    () =>
+      Effect.gen(function* () {
+        const { append, context, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_32k_chunk");
+        yield* append(id, `NEEDLE_AT_START\n${"z".repeat(30_000)}`);
+        const result = yield* waitLiveTerminal(context, {
+          pattern: "NEEDLE_AT_START",
+          terminalId: id,
+          timeoutMs: 1000,
+          until: "pattern",
+        });
+        expect(result.reason).toBe("pattern");
+        expect(Buffer.byteLength(result.excerpt, "utf8")).toBeLessThanOrEqual(
+          MAX_TERMINAL_WAIT_EXCERPT_BYTES,
+        );
+      }),
+  );
+
+  it.effect("resets rolling match window across a live ring eviction gap", () =>
     Effect.gen(function* () {
-      const { context, seed } = yield* makeFixture();
-      const id = yield* seed("terminal_invalid_pattern");
-      yield* Effect.forEach(
-        [
-          {
-            pattern: "(a+)+",
-            patternMode: "regex",
-            terminalId: id,
-            until: "pattern",
-          },
-          {
-            pattern: "(a)\\1",
-            patternMode: "regex",
-            terminalId: id,
-            until: "pattern",
-          },
-          {
-            pattern: "x".repeat(257),
-            terminalId: id,
-            until: "pattern",
-          },
-        ],
-        (bad) =>
-          Effect.gen(function* () {
-            const failure = yield* Effect.flip(waitLiveTerminal(context, bad));
-            expect(failure.code).toBe("frame_invalid");
-          }),
+      const { append, context, seed } = yield* makeFixture({
+        generationCursors: 100n,
+        globalBytes: 128 * 1024,
+        globalChunks: 10,
+        terminalBytes: 128 * 1024,
+        terminalChunks: 1,
+        terminalLines: 1000,
+      });
+      const id = yield* seed("terminal_gap_reset");
+      yield* append(id, "HEL");
+      const waiting = yield* Effect.forkChild(
+        waitLiveTerminal(context, {
+          pattern: "HELLO",
+          terminalId: id,
+          timeoutMs: 200,
+          until: "pattern",
+        }),
       );
+      yield* Effect.yieldNow;
+      // One >32 KiB append emits two chunks atomically; terminalChunks=1 evicts
+      // chunk 2 before notifying the waiter, leaving chunk 3 ("LO").
+      yield* append(id, `${"x".repeat(32 * 1024)}LO`);
+      yield* TestClock.adjust("200 millis");
+      const result = yield* Fiber.join(waiting);
+      expect(result.reason).toBe("timeout");
+      expect(result.gap).toEqual({
+        oldestAvailableCursor: "3",
+        reason: "cursor_expired",
+        recovery: "resync-required",
+      });
     }),
+  );
+
+  it.effect(
+    "strips unbounded multi-chunk OSC strings without leaking or matching inside them",
+    () =>
+      Effect.gen(function* () {
+        const { append, context, markExited, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_long_osc");
+        yield* append(id, `\u001B]0;SECRET_TITLE_${"x".repeat(320)}`);
+        yield* append(id, `${"y".repeat(220)}\u0007visible-one\n`);
+        yield* append(id, `\u001B]0;${"z".repeat(300)}\u001B`);
+        yield* append(id, "\\visible-two\n");
+        markExited(id, { code: 0 });
+        const result = yield* waitLiveTerminal(context, {
+          pattern: "SECRET_TITLE",
+          terminalId: id,
+          until: "pattern",
+        });
+        expect(result.reason).toBe("exit");
+        expect(result.excerpt).toBe("visible-one\nvisible-two\n");
+      }),
+  );
+
+  it.effect(
+    "ignores unrelated terminal noise during quiet wait and wakes on disconnected",
+    () =>
+      Effect.gen(function* () {
+        const { append, context, markDisconnected, output, seed } =
+          yield* makeFixture();
+        const target = yield* seed("terminal_quiet_target");
+        const noisy = yield* seed("terminal_quiet_noisy");
+        const quietWait = yield* Effect.forkChild(
+          waitLiveTerminal(context, {
+            quietMs: 200,
+            terminalId: target,
+            timeoutMs: 1000,
+            until: "quiet",
+          }),
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("150 millis");
+        yield* append(noisy, "unrelated output\n");
+        yield* TestClock.adjust("50 millis");
+        expect((yield* Fiber.join(quietWait)).reason).toBe("quiet");
+
+        const disconnectWait = yield* Effect.forkChild(
+          waitLiveTerminal(context, {
+            terminalId: target,
+            timeoutMs: 5000,
+            until: "exit",
+          }),
+        );
+        yield* Effect.yieldNow;
+        yield* append(target, "before disconnect\n");
+        yield* Effect.yieldNow;
+        expect(disconnectWait.pollUnsafe()).toBeUndefined();
+        markDisconnected(target);
+        yield* output.notifyExit(target);
+        expect((yield* Fiber.join(disconnectWait)).reason).toBe("exit");
+      }),
   );
 
   it.effect(

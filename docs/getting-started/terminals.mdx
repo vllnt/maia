@@ -24,7 +24,7 @@ If `--until` is omitted, it defaults to `pattern` when `--pattern` is set, `quie
 | --------------- | --------------------------------------------------------------------------------------------------------- |
 | `--until`       | `exit`, `pattern`, or `quiet`.                                                                            |
 | `--pattern`     | Required for `pattern`. Literal substring by default, at most 256 characters.                             |
-| `--regex`       | Match `--pattern` as a safe bounded regular expression (no backreferences, lookarounds, or nested loops). |
+| `--regex`       | Match `--pattern` with a linear-time bounded regular expression (no backreferences or lookarounds).       |
 | `--quiet-ms`    | Quiet window for `--until quiet`, from `100` to `30000` milliseconds (default `1000`).                    |
 | `--timeout-ms`  | Maximum wait time, from `1` to `30000` milliseconds (default `30000`).                                    |
 | `--after`       | Output chunk cursor to start scanning from, matching `maia terminal read --after`.                        |

@@ -1,10 +1,12 @@
+import { TextDecoder } from "node:util";
+
 import * as Protocol from "@maiaos/protocol";
 import {
   Clock,
+  Deferred,
   Duration,
   Effect,
   Option,
-  PubSub,
   type Semaphore,
 } from "effect";
 
@@ -17,7 +19,6 @@ import * as StreamText from "../../session/stream/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 
 import type {
-  LiveTerminalOutputEvent,
   LiveTerminalOutputService,
   LiveTerminalOutputSnapshot,
 } from "./output.js";
@@ -28,6 +29,14 @@ export type LiveTerminalWaitContext = {
   readonly waitAdmission: Semaphore.Semaphore;
 };
 
+type WindowState = {
+  carry: string;
+  decoder: TextDecoder;
+  inOsc: boolean;
+  oscEscape: boolean;
+  text: string;
+};
+
 type WaitState = {
   cursor: bigint;
   readonly deadlineMs: number;
@@ -36,36 +45,76 @@ type WaitState = {
   readonly parameters: Protocol.TerminalWaitParameters;
   quietAtMs: number;
   readonly quietMs: number;
-  readonly subscription: PubSub.Subscription<LiveTerminalOutputEvent>;
   readonly terminal: Protocol.Terminal;
   readonly window: ReturnType<typeof makeWindow>;
 };
 
+const ESC = "\u001B";
+const BEL = "\u0007";
+const ENDED = new Set(["disconnected", "exited", "unavailable"]);
+
+const finishOsc = (state: WindowState, raw: string): string => {
+  if (state.oscEscape && raw.startsWith("\\")) {
+    state.inOsc = false;
+    state.oscEscape = false;
+    return raw.slice(1);
+  }
+  const bell = raw.indexOf(BEL);
+  const st = raw.indexOf(`${ESC}\\`);
+  if (bell === -1 && st === -1) {
+    state.oscEscape = raw.endsWith(ESC);
+    return "";
+  }
+  const cut = bell !== -1 && (st === -1 || bell < st) ? bell + 1 : st + 2;
+  state.inOsc = false;
+  state.oscEscape = false;
+  return raw.slice(cut);
+};
+
+const pushCleanText = (state: WindowState, decoded: string): string => {
+  const afterOsc = state.inOsc ? finishOsc(state, decoded) : decoded;
+  const combined = `${state.carry}${afterOsc}`;
+  const split = StreamText.splitOpenSequence(combined);
+  state.carry = split.carry;
+  if (split.carry.length === 0 && split.complete.length < combined.length) {
+    const dropped = combined.slice(split.complete.length);
+    if (dropped.startsWith(`${ESC}]`)) {
+      state.inOsc = true;
+      state.oscEscape = dropped.endsWith(ESC);
+    }
+  }
+  if (split.complete.length > 0)
+    state.text = `${state.text}${StreamText.sanitizeStreamText(split.complete)}`;
+  return state.text;
+};
+
+const emptyWindowState = (): WindowState => ({
+  carry: "",
+  decoder: new TextDecoder("utf-8"),
+  inOsc: false,
+  oscEscape: false,
+  text: "",
+});
+
 const makeWindow = () => {
-  const decoder = new TextDecoder("utf-8");
   const cap = Protocol.MAX_TERMINAL_WAIT_EXCERPT_BYTES;
-  let carry = "";
-  let text = "";
+  let state = emptyWindowState();
   return {
-    excerpt: (flush = false) =>
-      StreamText.utf8Suffix(
-        flush
-          ? `${text}${StreamText.sanitizeStreamText(carry + decoder.decode())}`
-          : text,
-        cap,
-      ),
-    push: (bytes: Uint8Array) => {
-      const split = StreamText.splitOpenSequence(
-        `${carry}${decoder.decode(bytes, { stream: true })}`,
-      );
-      carry = split.carry;
-      if (split.complete.length > 0)
-        text = StreamText.utf8Suffix(
-          `${text}${StreamText.sanitizeStreamText(split.complete)}`,
-          cap * 4,
-        );
+    excerpt: (flush = false) => {
+      const tail =
+        flush && !state.inOsc
+          ? StreamText.sanitizeStreamText(state.carry + state.decoder.decode())
+          : "";
+      return StreamText.utf8Suffix(`${state.text}${tail}`, cap);
     },
-    text: () => text,
+    push: (bytes: Uint8Array) =>
+      pushCleanText(state, state.decoder.decode(bytes, { stream: true })),
+    reset: () => {
+      state = emptyWindowState();
+    },
+    trim: () => {
+      state.text = StreamText.utf8Suffix(state.text, cap * 4);
+    },
   };
 };
 
@@ -91,42 +140,46 @@ const finishWait = (
 };
 
 const consume = (state: WaitState, snapshot: LiveTerminalOutputSnapshot) => {
-  state.gap ??= snapshot.gap;
+  if (snapshot.gap !== undefined) {
+    state.gap ??= snapshot.gap;
+    state.window.reset();
+  }
   const hit = snapshot.chunks.find((chunk) => {
     state.cursor = chunk.cursor;
-    state.window.push(chunk.bytes);
-    return state.matcher?.(state.window.text()) === true;
+    const candidate = state.window.push(chunk.bytes);
+    const matched = state.matcher?.(candidate) === true;
+    state.window.trim();
+    return matched;
   });
   if (hit !== undefined) return finishWait(state, "pattern");
   if (snapshot.head > state.cursor) state.cursor = snapshot.head;
   return;
 };
 
-const handleEvent = (
-  context: LiveTerminalWaitContext,
-  state: WaitState,
-  event: LiveTerminalOutputEvent,
-) =>
+const reconcile = (context: LiveTerminalWaitContext, state: WaitState) =>
   Effect.gen(function* () {
-    const latest =
-      event.kind === "exit"
-        ? (yield* context.database.showTerminal(state.terminal.id)).terminal
-        : state.terminal;
+    const { terminal } = yield* context.database.showTerminal(
+      state.terminal.id,
+    );
+    const before = state.cursor;
     const snapshot = yield* context.output.snapshot(
-      latest,
+      terminal,
       state.cursor.toString(),
     );
     const hit = consume(state, snapshot);
     if (hit !== undefined) return Option.some(hit);
-    if (event.kind === "exit")
-      return Option.some(finishWait(state, "exit", latest));
-    if (state.parameters.until === "quiet" && snapshot.chunks.length > 0)
+    if (ENDED.has(terminal.state))
+      return Option.some(finishWait(state, "exit", terminal));
+    if (state.parameters.until === "quiet" && snapshot.head > before)
       state.quietAtMs = (yield* Clock.currentTimeMillis) + state.quietMs;
     return Option.none();
   });
 
 const stepOnce = (context: LiveTerminalWaitContext, state: WaitState) =>
   Effect.gen(function* () {
+    const signal = yield* context.output.nextSignal(state.terminal.id);
+    const settled = yield* reconcile(context, state);
+    if (Option.isSome(settled)) return settled;
     const now = yield* Clock.currentTimeMillis;
     const quiet = state.parameters.until === "quiet";
     const limit = quiet
@@ -139,22 +192,19 @@ const stepOnce = (context: LiveTerminalWaitContext, state: WaitState) =>
           quiet && state.quietAtMs <= state.deadlineMs ? "quiet" : "timeout",
         ),
       );
-    const next = yield* Effect.timeoutOption(
-      PubSub.take(state.subscription),
+    yield* Effect.timeoutOption(
+      Deferred.await(signal),
       Duration.millis(limit - now),
     );
-    return Option.isNone(next) || next.value.terminalId !== state.terminal.id
-      ? Option.none()
-      : yield* handleEvent(context, state, next.value);
+    return Option.none();
   });
 
 const matcherOf = (parameters: Protocol.TerminalWaitParameters) => {
   const pattern = parameters.pattern;
   if (parameters.until !== "pattern" || pattern === undefined) return;
-  const regex =
-    parameters.patternMode === "regex" ? new RegExp(pattern, "u") : undefined;
-  return (text: string) =>
-    regex === undefined ? text.includes(pattern) : regex.test(text);
+  if (parameters.patternMode === "regex")
+    return Protocol.compileTerminalWaitRegex(pattern);
+  return (text: string) => text.includes(pattern);
 };
 
 const makeWaitState = (
@@ -162,57 +212,46 @@ const makeWaitState = (
   terminal: Protocol.Terminal,
   initial: LiveTerminalOutputSnapshot,
 ) =>
-  Effect.map(
-    Clock.currentTimeMillis,
-    (start): Omit<WaitState, "subscription"> => {
-      const quietMs = parameters.quietMs ?? 1000;
-      const matcher = matcherOf(parameters);
-      return {
-        cursor: initial.head,
-        deadlineMs:
-          start +
-          (parameters.timeoutMs ?? Protocol.MAX_TERMINAL_OBSERVER_WAIT_MS),
-        gap: initial.gap,
-        ...(matcher === undefined ? {} : { matcher }),
-        parameters,
-        quietAtMs: start + quietMs,
-        quietMs,
-        terminal,
-        window: makeWindow(),
-      };
-    },
-  );
-
-const ENDED = new Set(["disconnected", "exited", "unavailable"]);
+  Effect.map(Clock.currentTimeMillis, (start): WaitState => {
+    const quietMs = parameters.quietMs ?? 1000;
+    const matcher = matcherOf(parameters);
+    return {
+      cursor: initial.head,
+      deadlineMs:
+        start +
+        (parameters.timeoutMs ?? Protocol.MAX_TERMINAL_OBSERVER_WAIT_MS),
+      gap: initial.gap,
+      ...(matcher === undefined ? {} : { matcher }),
+      parameters,
+      quietAtMs: start + quietMs,
+      quietMs,
+      terminal,
+      window: makeWindow(),
+    };
+  });
 
 const runWait = (
   context: LiveTerminalWaitContext,
   parameters: Protocol.TerminalWaitParameters,
 ) =>
-  Effect.scoped(
-    Effect.gen(function* () {
-      const subscription = yield* context.output.subscribe();
-      const { terminal } = yield* context.database.showTerminal(
-        parameters.terminalId,
-      );
-      const initial = yield* context.output.snapshot(
-        terminal,
-        parameters.afterCursor,
-      );
-      const state: WaitState = {
-        ...(yield* makeWaitState(parameters, terminal, initial)),
-        subscription,
-      };
-      const hit = consume(state, initial);
-      if (hit !== undefined) return hit;
-      if (ENDED.has(terminal.state)) return finishWait(state, "exit", terminal);
-      return Option.getOrThrow(
-        yield* Effect.repeat(stepOnce(context, state), {
-          until: Option.isSome,
-        }),
-      );
-    }),
-  );
+  Effect.gen(function* () {
+    const { terminal } = yield* context.database.showTerminal(
+      parameters.terminalId,
+    );
+    const initial = yield* context.output.snapshot(
+      terminal,
+      parameters.afterCursor,
+    );
+    const state = yield* makeWaitState(parameters, terminal, initial);
+    const hit = consume(state, initial);
+    if (hit !== undefined) return hit;
+    if (ENDED.has(terminal.state)) return finishWait(state, "exit", terminal);
+    return Option.getOrThrow(
+      yield* Effect.repeat(stepOnce(context, state), {
+        until: Option.isSome,
+      }),
+    );
+  });
 
 /** Bounded long-poll on a live terminal's output ring and lifecycle exit. */
 export const waitLiveTerminal = Effect.fn("LiveTerminal.wait")(function* (

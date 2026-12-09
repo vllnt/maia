@@ -2488,6 +2488,7 @@ export {
   teamWorkspaceBootstrapPreviewResultSchema,
 } from "./team-workspace/index.js";
 export {
+  compileTerminalWaitRegex,
   LIVE_TERMINAL_CREATE_FAILURE_CLEANUP_POLICY,
   LIVE_TERMINAL_EVENT_SCHEMA_VERSION,
   LIVE_TERMINAL_MUTATION_SCHEMA_VERSION,

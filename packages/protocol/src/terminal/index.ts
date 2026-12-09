@@ -184,6 +184,7 @@ export {
   LIVE_TERMINAL_SCHEMA_VERSION,
 } from "./live-version.js";
 export {
+  compileTerminalWaitRegex,
   MAX_TERMINAL_CHUNK_BYTES,
   MAX_TERMINAL_CHUNK_PAGE_SIZE,
   MAX_TERMINAL_EVENT_PAGE_SIZE,

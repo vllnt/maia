@@ -14,6 +14,7 @@ import {
   terminalWaitParametersSchema,
   terminalWaitResultSchema,
 } from "./contract.js";
+import { compileTerminalWaitRegex } from "./policy.js";
 
 const recordedAt = "2026-08-11T18:00:00.000Z";
 const terminal = {
@@ -302,12 +303,6 @@ describe("terminal contract", () => {
       { terminalId: "terminal_01", timeoutMs: 30_001, until: "exit" },
       ...(
         [
-          "(a+)+",
-          "(a*)*",
-          "((a+))+",
-          "([a-z]+)+",
-          "(a|aa)+",
-          "(?:ready|done)+",
           "(a)\\1",
           "(?<x>a)\\k<x>",
           "(?=a)",
@@ -315,6 +310,7 @@ describe("terminal contract", () => {
           "(?<=a)",
           "(?<!a)",
           "a{1,500}",
+          "(a{60}){10}",
           "[unclosed",
         ] as const
       ).map((pattern) => ({
@@ -362,5 +358,22 @@ describe("terminal contract", () => {
       }).success,
       false,
     );
+  });
+
+  test("executes adversarial regex patterns in linear time with zero backtracking", () => {
+    const evilInput = `${"a".repeat(2000)}!`;
+    (["(a+)+$", "(a|a)+$", "(a|ab)+$"] as const).forEach((pattern) => {
+      const match = compileTerminalWaitRegex(pattern);
+      assert.ok(match !== undefined, pattern);
+      const started = performance.now();
+      assert.equal(match(evilInput), false);
+      const elapsedMs = performance.now() - started;
+      assert.ok(elapsedMs < 50, `${pattern} took ${String(elapsedMs)}ms`);
+      assert.equal(match("aaaa"), true);
+    });
+    const anchored = compileTerminalWaitRegex("^ready:\\s+[0-9]{2,4}$");
+    assert.ok(anchored !== undefined);
+    assert.equal(anchored("ready: 8080"), true);
+    assert.equal(anchored("x ready: 8080"), false);
   });
 });

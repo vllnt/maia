@@ -248,6 +248,7 @@
     "COMMAND_RECEIPT_SCHEMA_VERSION": "value",
     "CommandReceipt": "type",
     "commandReceiptSchema": "value",
+    "compileTerminalWaitRegex": "value",
     "Connection": "type",
     "CONNECTION_SCHEMA_VERSION": "value",
     "ConnectionCapacitySetParameters": "type",

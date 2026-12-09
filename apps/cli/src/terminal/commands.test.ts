@@ -1181,7 +1181,7 @@ void test("maia terminal wait forwards options, prints text and JSON, and refuse
   const badIo = createIo();
   assert.equal(
     await cli(
-      ["terminal", "wait", "terminal_01", "--pattern", "(a+)+", "--regex"],
+      ["terminal", "wait", "terminal_01", "--pattern", "(a)\\1", "--regex"],
       "0.0.0",
       badIo.io,
     ),
