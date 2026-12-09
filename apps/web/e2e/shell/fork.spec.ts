@@ -7,6 +7,7 @@ import { expectLayoutHolds } from "./layout.ts";
 import {
   composer,
   expectQuiet,
+  isMobile,
   openIn,
   ownWords,
   projectUrl,
@@ -81,6 +82,16 @@ const twoTurnSession = async (page: Page) => {
   return { first, second, source };
 };
 
+/**
+ * Shows the actions of `message` as a person would: a hover where a pointer
+ * hovers, a tap on a phone, whose row takes no room until then.
+ */
+const reveal = async (page: Page, message: Locator) => {
+  await (isMobile(page)
+    ? message.tap({ position: { x: 4, y: 4 } })
+    : message.hover());
+};
+
 /** Chooses `action` in the "More" menu of `message`, until the fork dialog shows. */
 const chooseAndConfirm = async (
   page: Page,
@@ -90,7 +101,7 @@ const chooseAndConfirm = async (
   const dialog = page.getByRole("dialog", { name: "Fork this Session" });
   // A live read can draw the message again while its menu opens; open it until the dialog shows.
   await expect(async () => {
-    await message.hover();
+    await reveal(page, message);
     await message.getByRole("button", { name: "More message actions" }).click();
     await page.getByRole("menuitem", { name: action }).click({ timeout: 2000 });
     await expect(dialog).toBeVisible({ timeout: 2000 });
@@ -100,6 +111,18 @@ const chooseAndConfirm = async (
   await expectLayoutHolds(page);
   await dialog.getByRole("button", { name: "Open the fork" }).click();
 };
+
+/** Presses Tab `times` times, one after another. */
+const pressTab = async (page: Page, times: number) => {
+  await Array.from({ length: times }).reduce<Promise<void>>(async (before) => {
+    await before;
+    await page.keyboard.press("Tab");
+  }, Promise.resolve());
+};
+
+/** What the page's clipboard holds. */
+const clipboardOf = (page: Page) =>
+  page.evaluate(() => navigator.clipboard.readText());
 
 /** The fork's first reply, once the page opened the fork. */
 const forkReply = async (page: Page, source: string) => {
@@ -127,6 +150,163 @@ test.describe(
       const reply = await forkReply(page, source);
       await expect(reply).toContainText(first, { timeout: 60_000 });
       await expect(reply).not.toContainText(second);
+      expectQuiet(watched);
+    });
+
+    test(
+      "phone taps reveal Copy and More, then open the fork preview",
+      { tag: "@phone-actions" },
+      async ({ browserName, context, page }) => {
+        test.skip(
+          !isMobile(page),
+          "The collapsed action row belongs to phones.",
+        );
+        if (browserName === "chromium")
+          await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        await openIn(page, await projectUrl("web", "/s/new"));
+        await composer(page).fill(
+          "Read this example.\n```js\nconst value = 1;\n```",
+        );
+        await page.getByRole("button", { name: "Send message" }).tap();
+        const reply = conversation(page)
+          .getByRole("article", { name: "Reply" })
+          .last();
+        const prose = reply.getByText("Heard: Read this example.", {
+          exact: true,
+        });
+        const copy = reply.getByRole("button", { name: "Copy message" });
+        await prose.tap();
+        await copy.tap();
+        await expect(
+          reply.getByRole("button", { exact: true, name: "Copied" }),
+        ).toBeVisible();
+        await expect(copy).toBeVisible();
+        await prose.tap();
+        await expect(copy).toBeHidden();
+        await prose.tap();
+        await composer(page).tap();
+        await expect(copy).toBeHidden();
+        await prose.tap();
+        await page.keyboard.press("Escape");
+        await expect(copy).toBeHidden();
+
+        // The highlighter mounts after the plain fallback.
+        const pre = reply.locator("pre:has(code span)");
+        await pre.tap();
+        await expect(copy).toBeHidden();
+        await Promise.all(
+          [pre, pre.locator("code")].map(async (element) => {
+            await expect(element).toHaveCSS("font-size", "12px");
+            await expect(element).toHaveCSS("line-height", "19px");
+          }),
+        );
+        await prose.tap();
+        await reply.getByRole("button", { name: "More message actions" }).tap();
+        await page.getByRole("menuitem", { name: "Fork from here" }).tap();
+        await expect(
+          page.getByRole("dialog", { name: "Fork this Session" }),
+        ).toBeVisible();
+      },
+    );
+
+    test("reaches a message's actions by tap and by keyboard alone: Copy copies the exact text and Fork opens its preview", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      await page
+        .context()
+        .grantPermissions(["clipboard-read", "clipboard-write"]);
+      const { second } = await twoTurnSession(page);
+      const prompts = conversation(page).getByRole("article", { name: "You" });
+      const prompt = prompts.last();
+      const more = prompt.getByRole("button", { name: "More message actions" });
+
+      // A tap, or a hover, shows the row; its Copy copies what the person sent.
+      await reveal(page, prompt);
+      await prompt.getByRole("button", { name: "Copy message" }).click();
+      await expect.poll(() => clipboardOf(page)).toBe(second);
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+
+      // By keyboard alone: Tab from the reply before it reaches its More
+      // button, which a phone's shut row offers alone and a wider row after
+      // its two icons.
+      const firstMore = conversation(page)
+        .getByRole("article", { name: "Reply" })
+        .first()
+        .getByRole("button", { name: "More message actions" });
+      await composer(page).click();
+      await expect(
+        prompt.getByRole("button", { exact: true, name: "Copied" }),
+      ).toBeHidden();
+      await firstMore.focus();
+      await pressTab(page, isMobile(page) ? 1 : 3);
+      await expect(more).toBeFocused();
+      const box = await more.boundingBox();
+      expect(box?.width ?? 0).toBeGreaterThanOrEqual(isMobile(page) ? 44 : 28);
+      expect(box?.height ?? 0).toBeGreaterThanOrEqual(isMobile(page) ? 44 : 28);
+
+      // Escape shuts the menu and gives the focus back to More.
+      await page.keyboard.press("Enter");
+      const copy = page.getByRole("menuitem", { name: "Copy message" });
+      await expect(copy).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(copy).toBeHidden();
+      await expect(more).toBeFocused();
+
+      // Copy from the menu by the keys.
+      await page.keyboard.press("Enter");
+      await expect(copy).toBeFocused();
+      await page.keyboard.press("Enter");
+      await expect.poll(() => clipboardOf(page)).toBe(second);
+
+      // The arrows still move between the messages' rows.
+      await more.focus();
+      await page.keyboard.press("ArrowUp");
+      await expect(
+        conversation(page)
+          .getByRole("toolbar", { name: "Message actions" })
+          .locator("button:focus"),
+      ).toHaveCount(1);
+      await expect(more).not.toBeFocused();
+      await expect(page.getByRole("menu")).toHaveCount(0);
+      // Again from the row the arrow reached: it moves back, opening no menu.
+      await page.keyboard.press("ArrowDown");
+      await expect(
+        prompt.locator("[data-message-bar] button:focus"),
+      ).toHaveCount(1);
+      await expect(page.getByRole("menu")).toHaveCount(0);
+
+      const bars = conversation(page).getByRole("button", {
+        name: "More message actions",
+      });
+      const staysAtEdge = async (edge: Locator, arrow: string) => {
+        await edge.focus();
+        await page.keyboard.press(arrow);
+        await expect(edge).toBeFocused();
+        await expect(page.getByRole("menu")).toHaveCount(0);
+      };
+      await staysAtEdge(bars.first(), "ArrowUp");
+      await staysAtEdge(bars.last(), "ArrowDown");
+
+      // Fork from the first reply, whose turn the Node names, by the keys
+      // opens its preview. A live read can draw the message again while its
+      // menu opens; open it until the dialog shows.
+      const fork = page.getByRole("menuitem", { name: "Fork from here" });
+      const dialog = page.getByRole("dialog", { name: "Fork this Session" });
+      await expect(async () => {
+        await page.keyboard.press("Escape");
+        await firstMore.focus();
+        await page.keyboard.press("Enter");
+        await expect(fork).toBeVisible({ timeout: 2000 });
+        // The menu's type-ahead: a typed letter moves to the entry it starts.
+        await page.keyboard.press("f");
+        await expect(fork).toBeFocused({ timeout: 2000 });
+        await page.keyboard.press("Enter");
+        await expect(dialog).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 30_000 });
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+      await expectLayoutHolds(page);
       expectQuiet(watched);
     });
 
@@ -158,7 +338,7 @@ test.describe(
         .getByRole("article", { name: "You" })
         .last();
       await expect(async () => {
-        await prompt.hover();
+        await reveal(page, prompt);
         await prompt
           .getByRole("button", { name: "More message actions" })
           .click();
@@ -241,7 +421,7 @@ test.describe(
       const dialog = page.getByRole("dialog", { name: "Fork this Session" });
       // A live read can draw the reply again while its menu opens; open it until the dialog shows.
       await expect(async () => {
-        await reply.hover();
+        await reveal(page, reply);
         await reply
           .getByRole("button", { name: "More message actions" })
           .click();

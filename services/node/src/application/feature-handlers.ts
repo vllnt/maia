@@ -639,6 +639,9 @@ const executeTerminalControlRequest = (
   if (request.method === "terminal.read") {
     return services.terminal.read(request.parameters);
   }
+  if (request.method === "terminal.wait") {
+    return services.terminal.wait(request.parameters);
+  }
   return isInteractiveTerminalCreate(request)
     ? executeLiveTerminalRequest(services.terminal, request)
     : executeTerminalRequest(services.database, request);

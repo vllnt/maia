@@ -196,8 +196,8 @@ For a person the plan is one line per class, one line per item, then the digest 
 projects   2   create 1, refuse 0, exists 0, skip 1
            create   project-orchard   sha256:…   no match found; the Node may still refuse
            skip     project-lantern   sha256:…   A Project registers from a folder on the Node's machine: give 'path'.
-memory     1   not importable yet: Maia has no Agent memory store yet.
-           skip     agent-reviewer/note-1   sha256:…   Maia has no Agent memory store yet.
+memory     1   not importable yet: Importing Agent memory entries into a Project Page is not supported yet.
+           skip     agent-reviewer/note-1   sha256:…   Importing Agent memory entries into a Project Page is not supported yet.
 digest     sha256:…   Node local   instance_…
 ```
 
@@ -325,7 +325,7 @@ Two classes, and one kind of session pointer, have no operation that imports the
 
 | What                                       | Why                                                                                          |
 | ------------------------------------------ | -------------------------------------------------------------------------------------------- |
-| `memory` (the entries of each agent)       | Maia has no Agent memory store yet.                                                          |
+| `memory` (the entries of each agent)       | Importing Agent memory entries into a Project Page is not supported yet.                     |
 | `skills`                                   | A Node takes its skills as one set pinned by digest; no operation adds one referenced skill. |
 | a session whose transcript is a `location` | No importer reads a transcript file yet. The item is skipped, the class is not.              |
 

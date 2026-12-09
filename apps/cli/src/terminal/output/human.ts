@@ -1,14 +1,4 @@
-import type {
-  LiveTerminalCloseResult,
-  LiveTerminalControllerAcquireResult,
-  LiveTerminalControllerReleaseResult,
-  LiveTerminalControllerRequestResult,
-  LiveTerminalControllerRequestShowResult,
-  LiveTerminalResizeResult,
-  LiveTerminalSignalResult,
-  LiveTerminalWriteResult,
-  TerminalCreateResult,
-} from "@maiaos/sdk";
+import type * as Sdk from "@maiaos/sdk";
 
 import {
   cell,
@@ -21,7 +11,6 @@ import {
 import type { CliNodeResult } from "../../local-node/index.js";
 
 import type {
-  CliLiveTerminal,
   CliOutputAudience,
   CliTerminalEvent,
   CliTerminalEventsResult,
@@ -32,66 +21,48 @@ import type {
   CliTerminalShowTerminal,
 } from "./compact-list.js";
 
+type TerminalJsonResult<TCommand extends string, TResult> = {
+  readonly command: TCommand;
+  readonly result: TResult;
+};
+
 export type CliTerminalResult =
   | CliTerminalEventsResult<CliOutputAudience>
   | CliTerminalListResult<CliOutputAudience>
   | CliTerminalReadResult
   | CliTerminalShowResult<CliOutputAudience>
-  | {
-      readonly command: "terminal.close";
-      readonly result: LiveTerminalCloseResult;
-    }
-  | {
-      readonly command: "terminal.controller.acquire";
-      readonly result: LiveTerminalControllerAcquireResult;
-    }
-  | {
-      readonly command: "terminal.controller.release";
-      readonly result: LiveTerminalControllerReleaseResult;
-    }
-  | {
-      readonly command: "terminal.controller.request";
-      readonly result: LiveTerminalControllerRequestResult;
-    }
-  | {
-      readonly command: "terminal.controller.request.show";
-      readonly result: LiveTerminalControllerRequestShowResult;
-    }
-  | {
-      readonly command: "terminal.create";
-      readonly result: TerminalCreateResult;
-    }
-  | {
-      readonly command: "terminal.input.write";
-      readonly result: LiveTerminalWriteResult;
-    }
-  | {
-      readonly command: "terminal.resize";
-      readonly result: LiveTerminalResizeResult;
-    }
-  | {
-      readonly command: "terminal.signal";
-      readonly result: LiveTerminalSignalResult;
-    };
-
-const isHumanLiveTerminal = (
-  terminal:
-    | CliTerminalListItem<CliOutputAudience>
-    | CliTerminalShowTerminal<CliOutputAudience>,
-): terminal is CliLiveTerminal<"human"> =>
-  terminal.state !== "unavailable" && "capability" in terminal;
+  | TerminalJsonResult<"terminal.close", Sdk.LiveTerminalCloseResult>
+  | TerminalJsonResult<
+      "terminal.controller.acquire",
+      Sdk.LiveTerminalControllerAcquireResult
+    >
+  | TerminalJsonResult<
+      "terminal.controller.release",
+      Sdk.LiveTerminalControllerReleaseResult
+    >
+  | TerminalJsonResult<
+      "terminal.controller.request",
+      Sdk.LiveTerminalControllerRequestResult
+    >
+  | TerminalJsonResult<
+      "terminal.controller.request.show",
+      Sdk.LiveTerminalControllerRequestShowResult
+    >
+  | TerminalJsonResult<"terminal.create", Sdk.TerminalCreateResult>
+  | TerminalJsonResult<"terminal.input.write", Sdk.LiveTerminalWriteResult>
+  | TerminalJsonResult<"terminal.resize", Sdk.LiveTerminalResizeResult>
+  | TerminalJsonResult<"terminal.signal", Sdk.LiveTerminalSignalResult>
+  | TerminalJsonResult<"terminal.wait", Sdk.TerminalWaitResult>;
 
 const formatTerminalProjection = (
   terminal:
     | CliTerminalListItem<CliOutputAudience>
     | CliTerminalShowTerminal<CliOutputAudience>,
 ): string => {
-  if (terminal.state === "unavailable") {
+  if (terminal.state === "unavailable")
     return `${cell(terminal.id)}\t${cell(terminal.state)}\t${cell(terminal.unavailability.code)}\t${cell(terminal.workspaceId)}`;
-  }
-  if (!isHumanLiveTerminal(terminal)) {
+  if (!("capability" in terminal))
     throw new Error("Human live terminal TSV requires capability.tier.");
-  }
   return `${cell(terminal.id)}\t${cell(terminal.state)}\t${cell(terminal.capability.tier)}\t${cell(terminal.workspaceId)}`;
 };
 
@@ -104,20 +75,12 @@ export const formatTerminalShow = (
   result: CliTerminalShowResult<CliOutputAudience>,
 ): string => `${formatTerminalProjection(result.terminal)}\n`;
 
-const isHumanLegacyEvent = (
-  event: CliTerminalEvent<CliOutputAudience>,
-): event is Extract<
-  CliTerminalEvent<"human">,
-  { readonly unavailability: unknown }
-> => "unavailability" in event && "globalCursor" in event;
-
 const formatTerminalEvent = (
   event: CliTerminalEvent<CliOutputAudience>,
 ): string => {
   if ("unavailability" in event) {
-    if (!isHumanLegacyEvent(event)) {
+    if (!("globalCursor" in event))
       throw new Error("Human legacy terminal event TSV requires globalCursor.");
-    }
     return `${cell(event.cursor)}\t${cell(event.type)}\t${cell(event.globalCursor)}`;
   }
   return `${cell(event.cursor)}\t${cell(event.type)}`;
@@ -141,28 +104,32 @@ export const formatTerminalRead = (result: CliTerminalReadResult): string =>
     (chunk) => `${cell(chunk.cursor)}\t${chunk.bytesBase64}`,
   );
 
+const formatTerminalWait = (result: Sdk.TerminalWaitResult): string => {
+  const signal = result.signal === undefined ? "" : `\tsignal=${result.signal}`;
+  const exit =
+    result.exitCode === undefined
+      ? signal
+      : `\texit=${String(result.exitCode)}`;
+  const gap =
+    result.gap === undefined
+      ? ""
+      : `gap\t${result.gap.reason}\t${cell(result.gap.oldestAvailableCursor)}\n`;
+  const body =
+    result.excerpt.length === 0
+      ? ""
+      : `${result.excerpt}${result.excerpt.endsWith("\n") ? "" : "\n"}`;
+  return `${gap}${result.reason}\t${cell(result.cursor)}${exit}\n${body}`;
+};
+
 /** Each terminal result as a person reads it. */
 export const formatTerminalResult = (result: CliTerminalResult): string => {
-  switch (result.command) {
-    case "terminal.create":
-    case "terminal.close":
-    case "terminal.controller.acquire":
-    case "terminal.controller.release":
-    case "terminal.controller.request":
-    case "terminal.controller.request.show":
-    case "terminal.input.write":
-    case "terminal.resize":
-    case "terminal.signal":
-      return jsonLine(result.result);
-    case "terminal.events":
-      return formatTerminalEvents(result);
-    case "terminal.list":
-      return formatTerminalList(result);
-    case "terminal.read":
-      return formatTerminalRead(result);
-    case "terminal.show":
-      return formatTerminalShow(result);
-  }
+  if (result.command === "terminal.events") return formatTerminalEvents(result);
+  if (result.command === "terminal.list") return formatTerminalList(result);
+  if (result.command === "terminal.read") return formatTerminalRead(result);
+  if (result.command === "terminal.show") return formatTerminalShow(result);
+  if (result.command === "terminal.wait")
+    return formatTerminalWait(result.result);
+  return jsonLine(result.result);
 };
 
 /** Writes one terminal leaf's result. */

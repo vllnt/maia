@@ -907,4 +907,38 @@ describe("Sessions started from an Agent", () => {
       ),
     ).toEqual(["Review pull requests and report only defects."]);
   });
+
+  it("seeds an Agent memory Page atomically on create and emits project.page.changed", () => {
+    const agent = create(database).agent;
+    const expectedSlug = `agent-${agent.id.slice(6)}-memory`;
+    const row = database
+      .prepare(
+        "SELECT page_id AS pageId, project_id AS projectId, slug, state FROM project_pages WHERE page_id = ?",
+      )
+      .get(agent.id);
+    expect(row).toEqual({
+      pageId: agent.id,
+      projectId,
+      slug: expectedSlug,
+      state: "active",
+    });
+    const rev = database
+      .prepare(
+        "SELECT operation, actor_json AS actor, snapshot_json AS snapshot FROM project_page_revisions WHERE page_id = ? AND revision = 1",
+      )
+      .get(agent.id);
+    expect(rev).toMatchObject({
+      actor: '{"principal":{"id":"node","kind":"node"}}',
+      operation: "project.page.create",
+    });
+    const event = database
+      .prepare(
+        "SELECT event_type AS kind, payload_json AS payload FROM domain_events WHERE aggregate_type = 'project_page' AND aggregate_id = ?",
+      )
+      .get(agent.id);
+    expect(event).toMatchObject({
+      kind: "project.page.changed",
+      payload: expect.stringContaining(`"pageId":"${agent.id}"`),
+    });
+  });
 });

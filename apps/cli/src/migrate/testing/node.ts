@@ -707,7 +707,8 @@ export const SAME_NAME = unmatchedSkip(
   "A Project of this name exists; the plan cannot tell whether it is the same repository.",
 );
 
-export const MEMORY_REASON = "Maia has no Agent memory store yet.";
+export const MEMORY_REASON =
+  "Importing Agent memory entries into a Project Page is not supported yet.";
 
 export const SKILLS_REASON =
   "A Node takes its skills as one set pinned by digest; no operation adds one referenced skill yet.";

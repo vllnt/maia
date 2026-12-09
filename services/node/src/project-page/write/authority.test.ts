@@ -6,6 +6,8 @@ import {
 import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
+import { sessionTestRecordedAt } from "../../testing/database.js";
+import { ensureAgentMemoryPage, sessionPageCaller } from "../index.js";
 import type { ProjectPageResult } from "../stored/index.js";
 import {
   createdPageId,
@@ -640,5 +642,241 @@ describe("the keeper of a Session's new block", () => {
         "node",
       );
     }),
+  );
+
+  it.effect(
+    "reserves agent-<hex>-memory on create across all callers and guards patch, archive, and restore by owner Agent",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makePageTestStore;
+        const agentX = "agent_0123456789abcdef0123456789abcdef";
+        const agentY = "agent_fedcba9876543210fedcba9876543210";
+        const slugX = "agent-0123456789abcdef0123456789abcdef-memory";
+        const workerX = sessionPageCaller({
+          actorId: "actor_local_user",
+          agentId: agentX,
+          parentChain: [],
+          projectId: "project_01",
+          role: "worker",
+          sessionId: "session_worker_x",
+        });
+        const orchX = sessionPageCaller({
+          actorId: "actor_local_user",
+          agentId: agentX,
+          parentChain: [],
+          projectId: "project_01",
+          role: "orchestrator",
+          sessionId: "session_orch_x",
+        });
+        const orchY = sessionPageCaller({
+          actorId: "actor_local_user",
+          agentId: agentY,
+          parentChain: [],
+          projectId: "project_01",
+          role: "orchestrator",
+          sessionId: "session_orch_y",
+        });
+        const agentlessOrch = sessionPageCaller({
+          actorId: "actor_local_user",
+          parentChain: [],
+          projectId: "project_01",
+          role: "orchestrator",
+          sessionId: "session_agentless",
+        });
+
+        // Nobody (including operator) may pre-claim the reserved memory slug via create
+        expect(
+          yield* Effect.flip(
+            store.run(createRelease("cmd_op_claim", slugX), OPERATOR),
+          ),
+        ).toMatchObject({ code: "frame_invalid" });
+        yield* Effect.forEach(
+          [
+            ["orch_x", orchX],
+            ["orch_y", orchY],
+            ["agentless", agentlessOrch],
+            ["worker_x", workerX],
+          ] as const,
+          ([tag, caller]) =>
+            Effect.gen(function* () {
+              expect(
+                yield* Effect.flip(
+                  store.run(createRelease(`cmd_claim_${tag}`, slugX), caller),
+                ),
+              ).toMatchObject(denied);
+            }),
+        );
+
+        // Seed Agent X's memory Page as Node
+        expect(
+          ensureAgentMemoryPage(store.database, {
+            agentId: agentX,
+            agentName: "Agent X",
+            at: sessionTestRecordedAt,
+            projectId: "project_01",
+          }),
+        ).toBe(true);
+
+        // Worker and orchestrator of Agent X can edit blk_memory; new block defaults keeper to agent:<X>
+        expect(
+          outcomeOf(
+            yield* store.run(
+              patch(
+                "cmd_wx_set",
+                [setText("blk_memory", "Worker X note.", "1")],
+                { pageId: agentX },
+              ),
+              workerX,
+            ),
+          ),
+        ).toBe("applied");
+        expect(
+          outcomeOf(
+            yield* store.run(
+              patch(
+                "cmd_ox_add_and_set",
+                [
+                  setText("blk_memory", "Orch X note.", "2"),
+                  { block: noteBlock("blk_extra"), op: "block.add" },
+                ],
+                { expectedStructureRevision: "1", pageId: agentX },
+              ),
+              orchX,
+            ),
+          ),
+        ).toBe("applied");
+        expect(
+          (yield* readsOf(store, agentX)).shown.blocks.find(
+            ({ id }) => id === "blk_extra",
+          )?.keeper,
+        ).toBe(`agent:${agentX}`);
+
+        // Agent Y and agentless orchestrators fail with role_denied on add, set, archive, restore
+        yield* Effect.forEach(
+          [
+            ["y", orchY],
+            ["agentless", agentlessOrch],
+          ] as const,
+          ([tag, caller]) =>
+            Effect.gen(function* () {
+              expect(
+                yield* Effect.flip(
+                  store.run(
+                    patch(
+                      `cmd_add_${tag}`,
+                      [{ block: noteBlock("blk_bad"), op: "block.add" }],
+                      {
+                        expectedStructureRevision: "2",
+                        pageId: agentX,
+                      },
+                    ),
+                    caller,
+                  ),
+                ),
+              ).toMatchObject(denied);
+              expect(
+                yield* Effect.flip(
+                  store.run(
+                    patch(
+                      `cmd_set_${tag}`,
+                      [setText("blk_memory", "Hijack.", "3")],
+                      {
+                        pageId: agentX,
+                      },
+                    ),
+                    caller,
+                  ),
+                ),
+              ).toMatchObject(denied);
+              expect(
+                yield* Effect.flip(
+                  store.run(
+                    {
+                      method: "project.page.archive",
+                      parameters: {
+                        commandId: `cmd_arch_${tag}`,
+                        expectedRevision: "3",
+                        pageId: agentX,
+                        projectId: "project_01",
+                      },
+                    },
+                    caller,
+                  ),
+                ),
+              ).toMatchObject(denied);
+              expect(
+                yield* Effect.flip(
+                  store.run(
+                    {
+                      method: "project.page.restore",
+                      parameters: {
+                        commandId: `cmd_rest_${tag}`,
+                        expectedRevision: "3",
+                        pageId: agentX,
+                        projectId: "project_01",
+                        toRevision: "99",
+                      },
+                    },
+                    caller,
+                  ),
+                ),
+              ).toMatchObject(denied);
+            }),
+        );
+
+        // Operator archives and restores the seeded memory Page; while archived, Y/agentless still get role_denied
+        yield* store.run({
+          method: "project.page.archive",
+          parameters: {
+            commandId: "cmd_op_archive",
+            expectedRevision: "3",
+            pageId: agentX,
+            projectId: "project_01",
+          },
+        });
+        expect(
+          yield* Effect.flip(
+            store.run(
+              patch(
+                "cmd_y_archived_patch",
+                [setText("blk_memory", "No.", "3")],
+                {
+                  pageId: agentX,
+                },
+              ),
+              orchY,
+            ),
+          ),
+        ).toMatchObject(denied);
+        expect(
+          yield* Effect.flip(
+            store.run(
+              {
+                method: "project.page.restore",
+                parameters: {
+                  commandId: "cmd_agentless_archived_restore",
+                  expectedRevision: "4",
+                  pageId: agentX,
+                  projectId: "project_01",
+                  toRevision: "3",
+                },
+              },
+              agentlessOrch,
+            ),
+          ),
+        ).toMatchObject(denied);
+        const restored = yield* store.run({
+          method: "project.page.restore",
+          parameters: {
+            commandId: "cmd_op_restore",
+            expectedRevision: "4",
+            pageId: agentX,
+            projectId: "project_01",
+            toRevision: "3",
+          },
+        });
+        expect(restored.method).toBe("project.page.restore");
+        expect((yield* readsOf(store, agentX)).shown.state).toBe("active");
+      }),
   );
 });

@@ -982,6 +982,7 @@ const makeDefaultCliDependencies = (
         "showTerminal",
         "showTerminalControllerRequest",
         "signalTerminal",
+        "waitTerminal",
         "writeTerminalInput",
       ],
     },

@@ -1058,6 +1058,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "terminal.session.resize",
       "terminal.session.signal",
       "terminal.show",
+      "terminal.wait",
       "trigger.cancel",
       "trigger.create",
       "trigger.list",

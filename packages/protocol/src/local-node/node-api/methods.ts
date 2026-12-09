@@ -380,6 +380,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "terminal.session.restart",
   "terminal.session.signal",
   "terminal.show",
+  "terminal.wait",
   "trigger.cancel",
   "trigger.create",
   "trigger.list",

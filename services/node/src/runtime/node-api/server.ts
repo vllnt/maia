@@ -62,7 +62,7 @@ import {
   Layer,
   Option,
   type Scope,
-  Semaphore,
+  type Semaphore,
 } from "effect";
 
 import {
@@ -76,11 +76,14 @@ import {
   hasSafeHeaders,
   makeNodeApiHeaderDeadline,
   makeNodeApiPipelineRejectionHandler,
+  makeNodeApiSlots,
+  racePeerDisconnect,
   readNodeApiHttpBody,
   rejectNodeApiUpgrade,
   singleHeader,
   takePendingPermit,
   withAdmission,
+  withNonControlAdmission,
   withStreamAdmission,
   writeNodeApiHttpBody,
 } from "./http/index.js";
@@ -136,13 +139,6 @@ const MAX_CONNECTIONS = 10;
 // A socket past MAX_CONNECTIONS still reaches admission and gets a `saturated`
 // answer. The listener drops a socket past this physical cap without one.
 const MAX_SOCKETS = MAX_CONNECTIONS + 4;
-// Observations must leave two connection slots for HTTP operations.
-const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
-const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
-// A private-network upgrade holds one of these until its subscription
-// authenticates, and no connection or observation slot: the sockets past
-// MAX_CONNECTIONS.
-const MAX_PENDING_HANDSHAKES = MAX_SOCKETS - MAX_CONNECTIONS;
 const BEARER_PREFIX = "Bearer ";
 const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 const PAIRING_PREFIX = `${NODE_API_PAIRING_SCHEME} `;
@@ -263,6 +259,7 @@ type RequestAdmission = {
   readonly observations: Semaphore.Semaphore;
   readonly panelTickets: PanelTickets;
   readonly run: RequestRunner;
+  readonly terminalWaits: Semaphore.Semaphore;
   readonly unarySockets: WeakSet<Socket>;
 };
 
@@ -771,13 +768,13 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
     authentication: RequestAuthentication,
     { protocolVersion, request }: AdmittedRequest,
   ) {
-    // Operation handlers own post-dispatch interruption and reconciliation;
-    // the transport must neither time them out nor mask scoped shutdown.
-    const outcome = yield* executeAuthenticated(
-      context,
-      authentication,
-      request,
-    );
+    const executed = executeAuthenticated(context, authentication, request);
+    const settled =
+      request.payload.method === "terminal.wait"
+        ? yield* racePeerDisconnect(context.request, context.response, executed)
+        : Option.some(yield* executed);
+    if (Option.isNone(settled)) return { status: 499 };
+    const outcome = settled.value;
     const status = outcomeStatus(outcome);
     yield* writeJson(
       context.response,
@@ -801,15 +798,14 @@ const dispatchParsedRequest = (
   const execute = executeParsedRequest(context, authentication, admitted);
   return localNodeRequestChannel(admitted.request.payload) === "control"
     ? execute
-    : withAdmission(
-        context.admission.nonControl,
-        execute,
-        Effect.fail(
-          makeSaturatedError(
-            "admission",
-            "The Node API ordinary operation limit was reached.",
-          ),
-        ),
+    : withNonControlAdmission(
+        context.admission,
+        admitted.request.payload.method === "terminal.wait",
+        {
+          operation: execute,
+          saturated: (reason) =>
+            Effect.fail(makeSaturatedError("admission", reason)),
+        },
       );
 };
 
@@ -1891,14 +1887,12 @@ const makeWebSocketServer = (
 
 const makeAdmission = Effect.gen(function* () {
   const workers = yield* makeNodeApiWorkers;
+  const slots = yield* makeNodeApiSlots(MAX_CONNECTIONS, MAX_SOCKETS);
   return {
     ...workers,
-    connections: yield* Semaphore.make(MAX_CONNECTIONS),
+    ...slots,
     dropPipeline: yield* makeNodeApiPipelineRejectionHandler,
-    handshakes: yield* Semaphore.make(MAX_PENDING_HANDSHAKES),
     headers: yield* makeNodeApiHeaderDeadline,
-    nonControl: yield* Semaphore.make(MAX_NON_CONTROL),
-    observations: yield* Semaphore.make(MAX_OBSERVATIONS),
     panelTickets: makePanelTickets(),
     unarySockets: new WeakSet<Socket>(),
   } satisfies RequestAdmission;

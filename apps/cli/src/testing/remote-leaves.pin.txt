@@ -320,6 +320,7 @@ terminal read
 terminal resize
 terminal show
 terminal signal
+terminal wait
 trigger cancel
 trigger create
 trigger list
