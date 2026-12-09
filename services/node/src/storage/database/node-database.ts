@@ -323,6 +323,7 @@ import {
   setRecoveryExhausted,
   startSession,
   stopSessionForHold,
+  stopSessionsForRestore,
   type SuccessorExecutor,
   type ToolSelectionDatabaseOperations,
 } from "../../session/storage/index.js";
@@ -3125,7 +3126,10 @@ const recordRestore = (
         "The restored database could not record the restore.",
       ),
     try: () => {
-      recordAppliedRestore(database, restore, appliedAt);
+      recordAppliedRestore(database, restore, {
+        recordedAt: appliedAt,
+        stopSessions: stopSessionsForRestore,
+      });
     },
   });
 

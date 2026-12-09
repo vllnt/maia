@@ -17,7 +17,6 @@ import {
   type SecretRef,
   triggerSecretRef,
 } from "../../secret-store/index.js";
-import { stopSessionsForRestore } from "../../session/storage/index.js";
 import {
   commitCommandWithReceiptMutation,
   getAggregateRevision,
@@ -616,6 +615,22 @@ export type RestoreReceiptResult = {
   readonly stoppedSessions: readonly string[];
 };
 
+/**
+ * When the restore records and how it stops a Session, given by the database
+ * owner so this module stays out of the Session storage graph.
+ */
+export type RestoreRecording = {
+  readonly recordedAt: string;
+  readonly stopSessions: (
+    database: DatabaseSync,
+    input: {
+      readonly commandId: string;
+      readonly sessionIds: readonly string[];
+    },
+    recordedAt: string,
+  ) => void;
+};
+
 /** The command a restore receipt records, on the restore stream. */
 const restoreCommand = (
   { pending, replaced }: AppliedRestore,
@@ -650,7 +665,7 @@ const restoreCommand = (
 export const recordAppliedRestore = (
   database: DatabaseSync,
   applied: AppliedRestore,
-  recordedAt: string,
+  { recordedAt, stopSessions }: RestoreRecording,
 ): void => {
   const stoppedSessions = listLiveSessions(database);
   const { commandId, receiptId } = applied.pending;
@@ -662,7 +677,7 @@ export const recordAppliedRestore = (
       BigInt(getAggregateRevision(database, RESTORE_STREAM) ?? "0"),
     ),
     mutateAfterReceipt: () => {
-      stopSessionsForRestore(
+      stopSessions(
         database,
         { commandId, sessionIds: stoppedSessions },
         recordedAt,
