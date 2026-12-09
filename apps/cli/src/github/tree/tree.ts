@@ -30,6 +30,18 @@ export const PR_TREE = {
       { route: "<session-id>", run: [github, "runPrLink"] },
     ],
     [
+      "pr merge ((<url> | --repository <owner/name> --number <1..1000000000>) [--method <squash|merge|rebase>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["pr.merge.preview", "pr.merge.confirm"],
+      "Merge an open pull request at the head you read, after a preview.",
+      {
+        example:
+          "maia --json pr merge https://github.com/acme/app/pull/7 --dry-run",
+        kind: "two-phase",
+        run: [github, "runPrMerge"],
+      },
+    ],
+    [
       "pr status <session-id>",
       1,
       "pr.status",

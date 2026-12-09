@@ -22,6 +22,7 @@ import {
 import { requirePage, requireReach } from "../stored/index.js";
 
 import {
+  authorizeMemoryPage,
   authorizeNewBlocks,
   authorizePageArchive,
   authorizePatch,
@@ -163,7 +164,6 @@ const insertNewPage = (
   const { projectId, slug } = parameters;
   if (pageId === undefined)
     throw makeNodeRuntimeError("internal_error", "A new Page needs an id.");
-  requireOrchestrator(context, "creates a Page");
   if (readPageRowBySlug(database, projectId, slug) !== undefined)
     throw makeNodeRuntimeError(
       "page_slug_taken",
@@ -189,9 +189,11 @@ export const createPage = (
   context: ProjectPageStoreContext,
   request: Write<"project.page.create">,
 ): ProjectPageResult => ({
-  ...pageWrite(context, request, (identity) =>
-    insertNewPage(context, request.parameters, identity),
-  ),
+  ...pageWrite(context, request, (identity) => {
+    requireOrchestrator(context, "creates a Page");
+    authorizeMemoryPage(context, request.parameters.slug, "creates");
+    return insertNewPage(context, request.parameters, identity);
+  }),
   method: request.method,
 });
 
@@ -201,6 +203,7 @@ const patchRevision = (
   identity: CommandIdentity,
 ) => {
   const page = requirePage(context, parameters);
+  authorizeMemoryPage(context, page.row.slug, "changes");
   if (page.row.state === "archived") throw archived(page.row.pageId);
   authorizePatch(context, page, parameters.ops);
   const conflict = patchConflict(context.database, {
@@ -212,7 +215,7 @@ const patchRevision = (
   const change = applyPatch(
     draftOf(page),
     parameters.ops,
-    newBlockKeeper(context.caller),
+    newBlockKeeper(context.caller, page.row.slug),
   );
   return commitPageRevision(context, {
     identity,
@@ -321,6 +324,7 @@ export const restorePage = (
   ...pageWrite(context, request, (identity) => {
     const { expectedRevision, toRevision } = request.parameters;
     const page = requirePage(context, request.parameters);
+    authorizeMemoryPage(context, page.row.slug, "restores");
     const target = earlierRevision(context, page.row, toRevision);
     authorizeRestore(context, page, target.snapshot);
     requireExpected(page, expectedRevision);

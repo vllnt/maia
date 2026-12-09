@@ -4,9 +4,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { DockHost } from "../dock";
+import type { ChangeFlow } from "../node-flow";
+import type { FlowState } from "../skills";
 
 import type { SessionTabReading } from "./model";
 import { SessionPane } from "./pane";
+import { sessionShip, ShipButton, type ShipRequest } from "./ship";
 import { type SessionTabRead, SessionTabReaderProvider } from "./slot";
 
 const NOW = Date.parse("2026-12-06T12:00:00.000Z");
@@ -103,5 +106,72 @@ describe("the Session tab follows the focused Session", () => {
       );
     expect(toggle).not.toBeNull();
     expect(withChildren).toContain(`<div hidden="" id="${toggle?.[1] ?? ""}">`);
+  });
+});
+
+const NOTHING = () => {
+  // A fixed step: the markup shows it, and no press moves it.
+};
+
+/** A Ship flow fixed at one step, so the markup shows what the Branch section offers there. */
+const shipAt =
+  (state: FlowState, asked: ShipRequest[] = []) =>
+  (): ChangeFlow<ShipRequest> => ({
+    ask: (request) => {
+      asked.push(request);
+    },
+    onAsk: NOTHING,
+    onCancel: NOTHING,
+    onConfirm: NOTHING,
+    state,
+  });
+
+const shipMarkupOf = (state: FlowState) =>
+  renderToStaticMarkup(
+    <DockHost>
+      <SessionTabReaderProvider reader={reader}>
+        <sessionShip.Provider hook={shipAt(state)}>
+          <SessionPane sessionId="session_a" />
+        </sessionShip.Provider>
+      </SessionTabReaderProvider>
+    </DockHost>,
+  );
+
+describe("the Session tab's Ship action", () => {
+  it("offers Ship beside a coding Session's branch, and none where the Session has no branch", () => {
+    expect(shipMarkupOf({ step: "idle" })).toMatch(
+      /<button[^>]*type="button"[^>]*>Ship<\/button>/u,
+    );
+    expect(markupOf("session_b")).not.toContain(">Ship<");
+  });
+
+  it("holds the button while the Node previews or ships, so one press sends one request", () => {
+    const previewing = shipMarkupOf({ step: "previewing" });
+    expect(previewing).toMatch(
+      /<button[^>]*disabled=""[^>]*>Asking the Node…<\/button>/u,
+    );
+    expect(shipMarkupOf({ step: "confirming" })).toContain("Shipping…");
+  });
+
+  it("shows the Node's receipt, or its refusal as an alert under the branch", () => {
+    expect(
+      shipMarkupOf({ step: "done", text: "Shipped: pull request #7 created." }),
+    ).toContain("Shipped: pull request #7 created.");
+    const refused = shipMarkupOf({
+      step: "failed",
+      text: "The Session's branch is the repository's default branch; ship from a Session branch.",
+    });
+    expect(refused).toContain('role="alert"');
+    expect(refused).toContain("default branch");
+  });
+
+  it("asks the Node for the shown Session's ship, never another's", () => {
+    const asked: ShipRequest[] = [];
+    const flow = shipAt({ step: "idle" }, asked)();
+    const button = ShipButton({ className: "", flow, sessionId: "session_a" });
+    if (!isValidElement<{ onClick: () => void }>(button))
+      throw new TypeError("No button.");
+    button.props.onClick();
+    expect(asked).toEqual([{ sessionId: "session_a" }]);
   });
 });

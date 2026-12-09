@@ -442,6 +442,8 @@ export const FLOWS: readonly Flow[] = [
       "pr.status",
       "session.create",
       "session.diff",
+      "session.git.ship.confirm",
+      "session.git.ship.preview",
       "session.git.status",
       "session.list",
       "session.placement.show",
@@ -449,7 +451,7 @@ export const FLOWS: readonly Flow[] = [
     ],
     routeKinds: ["session"],
     title:
-      "The Session tab shows a Session's Node, branch, changes, pull requests and sub-sessions, and Mod+Shift+S or the launcher toggles it",
+      "The Session tab shows a Session's Node, branch, changes, pull requests and sub-sessions, ships its work after a preview, and Mod+Shift+S or the launcher toggles it",
     userFlow: "F4",
   }),
   shell({

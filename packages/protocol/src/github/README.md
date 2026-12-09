@@ -3,9 +3,10 @@
 Source candidate for the pull requests a Session watches (`P1-33 PR1`) and
 the optional GitHub App Connections that can read them. By default the Node
 reads through the host's own signed-in `gh` CLI under host authority, with
-no GitHub App (D-461). Maia reads GitHub; its one write reruns a pull
-request's failed Actions jobs, which a person confirms. The harness
-and the Node's existing git login commit, push and open pull requests.
+no GitHub App (D-461). Maia reads GitHub, and writes only after a person
+confirms: a Session's ship (`session.git.ship.*`) commits, pushes and opens or
+updates its pull request, `pr.merge.*` merges one, and `pr.checks.rerun.*`
+reruns its failed Actions jobs.
 
 ## Operations
 
@@ -15,6 +16,8 @@ and the Node's existing git login commit, push and open pull requests.
 | `connection.github.show`   | read     | CLI, web                       | no      |
 | `connection.github.revoke` | mutation | CLI only                       | yes     |
 | `pr.link`                  | mutation | CLI, web, Session tool `pulls` | yes     |
+| `pr.merge.preview`         | preview  | CLI, Session tool `pulls`      | no      |
+| `pr.merge.confirm`         | mutation | CLI, a person only             | yes     |
 | `pr.status`                | read     | CLI, web, Session tool `pulls` | no      |
 | `pr.unlink`                | mutation | CLI, web, Session tool `pulls` | yes     |
 | `pr.watch`                 | mutation | CLI, web                       | yes     |
@@ -22,8 +25,9 @@ and the Node's existing git login commit, push and open pull requests.
 | `pr.checks.rerun.preview`  | read     | CLI, Session tool `pulls`      | no      |
 | `pr.checks.rerun.confirm`  | mutation | CLI, a person only             | yes     |
 
-No operation opens, pushes, merges or comments; the one write reruns
-checks. An authenticated operator
+No operation reviews or comments. `pr.merge.confirm` merges at the head the
+preview read; only a person confirms it, and a Session's `pr_merge_preview`
+becomes an Inbox confirmation. An authenticated operator
 without an Invocation attachment may call every operation. A Session may call
 `pr.link`, `pr.status`, `pr.unlink`, `pr.checks.log.read` and
 `pr.checks.rerun.preview` for its own links alone, through its Maia tools

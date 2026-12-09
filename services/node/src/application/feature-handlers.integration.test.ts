@@ -8,6 +8,7 @@ import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import {
   botConfirmationRequiredSchema,
+  type LocalNodeRequestPayload,
   NODE_API_MCP_PATH,
   NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
@@ -19,12 +20,25 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import { describe, expect } from "vitest";
 
 import { makeGatewayFileSecretStore } from "../connection/index.js";
+import { type GithubHostReader, githubProvider } from "../github/host/index.js";
+import { makeCodeHostListing } from "../github/listing/index.js";
 import { makeBotMcp, NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 import { namedSecretRef } from "../secret-store/index.js";
 import { turnSendRequestDigest } from "../session/turn/storage/index.js";
 import { digestSessionCredential } from "../session-credential/index.js";
 import { insertSessionLineage } from "../session-guard/index.js";
+import {
+  BRANCH,
+  type FakeCodeHost,
+  HEAD,
+  makeFakeCodeHost,
+  makeFakeWorktree,
+  MERGED,
+  REPOSITORY,
+  revisionOf,
+  WORK_TREE,
+} from "../testing/ship.js";
 import {
   buildHookBody,
   projectFleetHookEvent,
@@ -1037,6 +1051,220 @@ it.effect(
     }).pipe(Effect.scoped),
   HANG_GUARD_MS,
 );
+
+/** The host's `gh` over the fake code host: signed in, its push credential the `gh` helper. */
+const shipHost = (codeHost: FakeCodeHost): GithubHostReader => ({
+  checks: {
+    headChecks: () => Effect.die("A ship reads no checks."),
+    readLog: () => Effect.die("A ship reads no check log."),
+    rerun: () => Effect.die("A ship reruns no check."),
+  },
+  graphql: () => Effect.die("A ship reads no pull request through GraphQL."),
+  pushAccess: Effect.succeed({
+    credentialHelper: "!gh auth git-credential",
+    deadlineMilliseconds: 120_000,
+    environment: { ["PATH"]: "/usr/bin" },
+    origin: "https://github.com",
+  }),
+  readPullRequest: () => Effect.die("A ship polls no pull request."),
+  ready: Effect.void,
+  rest: codeHost.rest,
+  status: Effect.succeed(
+    githubProvider("ready", "2.102.0", [
+      { active: true, host: "github.com", login: "octo", scopes: ["repo"] },
+    ]),
+  ),
+});
+
+/** A Node whose Session worktrees and host `gh` are fakes a test reads back. */
+const shipFixture = Effect.gen(function* () {
+  const codeHost = makeFakeCodeHost();
+  const worktree = makeFakeWorktree();
+  const githubHost = shipHost(codeHost);
+  const codeHostListing = yield* makeCodeHostListing({
+    database: { linkedPrSessions: () => Effect.succeed(new Map()) },
+    githubHost,
+    sessionWorktrees: {
+      codeHost: () => Effect.die("A ship lists no pull requests."),
+    },
+  });
+  const fixture = yield* sessionPrincipalFixtureWithHeadroom(Effect.void, {
+    github: { codeHostListing, githubHost },
+    shipGit: worktree.ship,
+  });
+  const worker = yield* launchedWorker(fixture, "command_shipping_worker");
+  return { codeHost, fixture, worker, worktree };
+});
+
+type ShipProposalFixture = Effect.Success<typeof shipFixture>;
+
+/** A Session's proposal, answered with the Inbox item a person decides. */
+const proposalOf = (
+  { fixture, worker }: ShipProposalFixture,
+  payload: LocalNodeRequestPayload,
+) =>
+  fixture
+    .asSession(worker.credential, payload)
+    .pipe(
+      Effect.flatMap((answer) =>
+        answer.ok &&
+        "proposal" in answer.result &&
+        answer.result.proposal !== undefined
+          ? Effect.succeed(answer.result.proposal)
+          : Effect.die(
+              `Expected a stored proposal, got ${JSON.stringify(answer)}.`,
+            ),
+      ),
+    );
+
+const approve = (
+  { fixture }: ShipProposalFixture,
+  commandId: string,
+  proposal: { readonly itemId: string; readonly requestDigest: string },
+) =>
+  fixture.operator({
+    method: "inbox.respond",
+    parameters: {
+      commandId,
+      decision: "approve",
+      itemId: proposal.itemId,
+      requestDigest: proposal.requestDigest,
+    },
+  });
+
+describe("a Session proposes shipping its work or a merge, and a person confirms it", () => {
+  it.effect(
+    "ships nothing until the person approves, then commits, pushes and opens the pull request under the person's receipt",
+    () =>
+      Effect.gen(function* () {
+        const shipping = yield* shipFixture;
+        const { codeHost, fixture, worker, worktree } = shipping;
+        const proposal = yield* proposalOf(shipping, {
+          method: "session.git.ship.preview",
+          parameters: {
+            commandId: "command_ship_proposal",
+            sessionId: worker.sessionId,
+            title: "Proposed title",
+          },
+        });
+        expect(proposal.by).toBe("person");
+        expect(worktree.state.commits).toEqual([]);
+        expect(codeHost.state.pulls.size).toBe(0);
+        expect(
+          yield* errorOf(
+            fixture.asSession(worker.credential, {
+              method: "session.git.ship.confirm",
+              parameters: {
+                body: "",
+                commandId: "command_self_confirm",
+                draft: false,
+                headRevision: HEAD,
+                inputDigest: "0".repeat(64),
+                proof: "A".repeat(43),
+                sessionId: worker.sessionId,
+                title: "Proposed title",
+                tree: WORK_TREE,
+                validUntil: "2026-12-07T10:00:00.000Z",
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+        const decided = yield* approve(
+          shipping,
+          "command_person_ships",
+          proposal,
+        );
+        expect(decided).toMatchObject({
+          confirmation: {
+            principalId: `actor_${worker.sessionId}`,
+            status: "confirmed",
+          },
+        });
+        expect(worktree.state.commits).toMatchObject([
+          { headRevision: HEAD, tree: WORK_TREE },
+        ]);
+        expect(worktree.state.pushes).toHaveLength(1);
+        expect(codeHost.state.pulls.get(7)).toMatchObject({
+          head: BRANCH,
+          state: "open",
+          title: "Proposed title",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a ship of another Session's worktree and stores nothing",
+    () =>
+      Effect.gen(function* () {
+        const shipping = yield* shipFixture;
+        expect(
+          yield* errorOf(
+            shipping.fixture.asSession(shipping.worker.credential, {
+              method: "session.git.ship.preview",
+              parameters: {
+                commandId: "command_ship_other",
+                sessionId: "session_someone_else",
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(shipping.worktree.state.commits).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "merges at the head the Session saw once the person approves, and refuses a head or a base that moved since",
+    () =>
+      Effect.gen(function* () {
+        const shipping = yield* shipFixture;
+        const { codeHost } = shipping;
+        const open = {
+          base: "main",
+          body: "",
+          draft: false,
+          head: BRANCH,
+          headRevision: HEAD,
+          number: 4,
+          state: "open" as const,
+          title: "Ready",
+        };
+        codeHost.state.pulls.set(4, open);
+        const merge = (commandId: string) =>
+          proposalOf(shipping, {
+            method: "pr.merge.preview",
+            parameters: { commandId, number: 4, repository: REPOSITORY },
+          });
+        const stale = yield* merge("command_merge_stale");
+        codeHost.state.pulls.set(4, { ...open, headRevision: revisionOf("f") });
+        expect(
+          yield* errorOf(
+            approve(shipping, "command_person_merges_stale", stale),
+          ),
+        ).toBe("storage_conflict");
+        expect(codeHost.state.pulls.get(4)?.state).toBe("open");
+        const moved = { ...open, headRevision: revisionOf("f") };
+        const retargeted = yield* merge("command_merge_retargeted");
+        codeHost.state.pulls.set(4, { ...moved, base: "release" });
+        expect(
+          yield* errorOf(
+            approve(shipping, "command_person_merges_retargeted", retargeted),
+          ),
+        ).toBe("storage_conflict");
+        codeHost.state.pulls.set(4, moved);
+        const fresh = yield* merge("command_merge_fresh");
+        yield* approve(shipping, "command_person_merges", fresh);
+        expect(codeHost.state.pulls.get(4)).toMatchObject({
+          mergeRevision: MERGED,
+          state: "closed",
+        });
+        expect(
+          codeHost.state.calls
+            .filter(({ method }) => method === "PUT")
+            .map(({ fields }) => fields),
+        ).toEqual([{ ["merge_method"]: "squash", sha: revisionOf("f") }]);
+      }).pipe(Effect.scoped),
+  );
+});
 
 // A person's Session triage reaches the Session handler, and a Session's own list never sees it.
 

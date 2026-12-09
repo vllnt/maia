@@ -26,8 +26,14 @@ export type ComposerFieldProps = {
 const inMenu = (element: Element | null) =>
   element?.closest('[role="menu"], [role="menubar"]') != null;
 
+/**
+ * At 16 px on a phone, so its browser never zooms in on the field. In a
+ * one-line box (`data-compact`) the text stays on one line and scrolls
+ * sideways, like an input, until the box gives it a row of its own; a
+ * longer placeholder ends in an ellipsis.
+ */
 const FIELD_TEXT =
-  "whitespace-pre-wrap break-words py-4 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] max-md:text-base max-md:leading-6";
+  "whitespace-pre-wrap break-words py-4 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] max-md:text-base max-md:leading-6 max-md:group-data-[compact]/composer:whitespace-pre max-md:group-data-[compact]/composer:py-2.5";
 
 /**
  * The text field. A hidden copy of the text (the placeholder while the
@@ -60,12 +66,15 @@ export const ComposerField = ({
       input.current?.setSelectionRange(placeAt, placeAt);
   }, [draft, placeAt]);
   return (
-    <div className="grid min-w-0 flex-1">
+    <div
+      className="grid min-w-0 flex-1 max-md:col-start-2 max-md:grid-cols-[minmax(0,1fr)] max-md:row-start-1"
+      title={draft === "" ? placeholder : undefined}
+    >
       <div
         aria-hidden="true"
-        className={`${FIELD_TEXT} invisible max-h-48 overflow-hidden [grid-area:1/1/2/2]`}
+        className={`${FIELD_TEXT} pointer-events-none invisible max-h-48 overflow-hidden [grid-area:1/1/2/2] ${draft === "" ? "max-md:group-data-[compact]/composer:visible max-md:group-data-[compact]/composer:text-ellipsis text-[oklch(var(--shell-text-placeholder))]" : ""}`}
       >
-        {/* An empty field is as tall as its placeholder, which wraps on a phone. */}
+        {/* The sizer paints the compact placeholder so it ellipsizes even while the textarea holds focus. */}
         {`${draft === "" ? placeholder : draft} `}
       </div>
       <textarea
@@ -74,7 +83,7 @@ export const ComposerField = ({
         aria-controls={open ? listId : undefined}
         aria-expanded={listId === undefined ? undefined : open}
         aria-label="Message"
-        className={`${FIELD_TEXT} max-h-48 min-h-0 resize-none overflow-y-auto border-0 bg-transparent text-[oklch(var(--shell-text-primary))] outline-none [grid-area:1/1/2/2] placeholder:text-[oklch(var(--shell-text-placeholder))]`}
+        className={`${FIELD_TEXT} max-h-48 min-h-0 resize-none overflow-y-auto border-0 max-md:group-data-[compact]/composer:placeholder-shown:overflow-hidden max-md:group-data-[compact]/composer:placeholder:text-transparent max-md:group-data-[compact]/composer:[scrollbar-width:none] bg-transparent text-[oklch(var(--shell-text-primary))] outline-none [grid-area:1/1/2/2] placeholder:text-[oklch(var(--shell-text-placeholder))]`}
         onChange={(event) => {
           onCaret(event.target.selectionStart);
           onChange(event.target.value);

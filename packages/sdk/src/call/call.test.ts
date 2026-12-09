@@ -562,6 +562,113 @@ void test("the typed call previews and confirms a pause, and refuses a receipt f
   );
 });
 
+void test("the typed call previews and confirms a ship and a merge, and refuses a receipt for another target", async () => {
+  const head = "a".repeat(40);
+  const sealed = {
+    body: "",
+    commandId: "command_ship",
+    draft: false,
+    headRevision: head,
+    inputDigest: "d".repeat(64),
+    proof: "B".repeat(43),
+    sessionId: "session_01",
+    title: "fix: the build",
+    tree: "b".repeat(40),
+    validUntil: at,
+  } as const;
+  const previewed = {
+    ...sealed,
+    branch: "maia/fix",
+    deletions: 0,
+    files: [],
+    insertions: 0,
+    method: "session.git.ship.preview",
+    pullRequest: { action: "create", base: "main" },
+    push: { branch: "maia/fix", commits: 1, repository: "o/r" },
+    totalFiles: 0,
+  } as const;
+  assert.deepEqual(
+    await clientFor(previewed).call(
+      "session.git.ship.preview",
+      { commandId: "command_ship", sessionId: "session_01" },
+      options,
+    ),
+    previewed,
+  );
+  const shipped = {
+    branch: "maia/fix",
+    commandId: "command_ship",
+    committed: false,
+    delivery: "new",
+    method: "session.git.ship.confirm",
+    pullRequest: {
+      action: "created",
+      number: 7,
+      url: "https://github.com/o/r/pull/7",
+    },
+    receipt: {
+      ...renamed.receipt,
+      commandId: "command_ship",
+      method: "session.git.ship.confirm",
+    },
+    repository: "o/r",
+    revision: head,
+    sessionId: "session_01",
+  } as const;
+  assert.deepEqual(
+    await clientFor(shipped).call("session.git.ship.confirm", sealed, options),
+    shipped,
+  );
+  await assert.rejects(
+    clientFor(shipped).call(
+      "session.git.ship.confirm",
+      { ...sealed, sessionId: "session_other" },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+  const merge = {
+    commandId: "command_merge",
+    headRevision: head,
+    inputDigest: "d".repeat(64),
+    mergeMethod: "squash",
+    number: 7,
+    proof: "B".repeat(43),
+    repository: "o/r",
+    validUntil: at,
+  } as const;
+  const merged = {
+    commandId: "command_merge",
+    delivery: "new",
+    headRevision: head,
+    mergeMethod: "squash",
+    mergeRevision: "c".repeat(40),
+    method: "pr.merge.confirm",
+    number: 7,
+    outcome: "merged",
+    receipt: {
+      ...renamed.receipt,
+      commandId: "command_merge",
+      method: "pr.merge.confirm",
+      target: { id: "o:r:7", type: "pull-request" },
+    },
+    repository: "o/r",
+    url: "https://github.com/o/r/pull/7",
+  } as const;
+  assert.deepEqual(
+    await clientFor(merged).call("pr.merge.confirm", merge, options),
+    merged,
+  );
+  await assert.rejects(
+    clientFor(merged).call(
+      "pr.merge.confirm",
+      { ...merge, number: 8 },
+      options,
+    ),
+    hasCode("outcome_unknown"),
+  );
+});
+
 void test("the typed call verifies the receipt of a background stop and a mark for the Session it names", async () => {
   const command = {
     commandId: "command_bg",
@@ -1029,6 +1136,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "session.snooze.set",
     "session.snooze.clear",
     "session.git.status",
+    "session.git.ship.preview",
+    "session.git.ship.confirm",
     "session.background.list",
     "session.background.mark",
     "session.background.cancel.preview",
@@ -1054,6 +1163,8 @@ void test("the call-bound operations are the descriptors that bind the typed cal
     "reference.resolve",
     "migration.plan.check",
     "events.read",
+    "pr.merge.preview",
+    "pr.merge.confirm",
     "session.pause.preview",
     "session.pause.confirm",
     "session.command.list",

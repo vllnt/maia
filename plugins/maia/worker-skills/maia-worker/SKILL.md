@@ -64,8 +64,10 @@ Tools below load by group.
 - `trigger_list`
 - `trigger_show`
 - `trigger_cancel`
-- `session_fork_preview`: propose a fork; your user confirms.
+- `session_fork_preview`: a fork your user confirms.
 - `session_switch_preview`
+- `session_git_ship_preview`
+- `pr_merge_preview`
 - `browser_open`
 - `browser_navigate`
 - `browser_snapshot`
@@ -84,9 +86,9 @@ Board work:
 - Never hold work without a task. `board_task_release` a task you will not
   finish.
 
-Git: in a coding Session the worktree's Git directory is read-only, so
-`git commit` fails. Leave changes uncommitted: `session archive` commits
-them to the Session's branch. Never fail a task or ask for Git access for it.
+Git: a coding Session's Git directory is read-only, so `git commit`
+fails. Leave changes uncommitted: a ship or `session archive` commits
+them. Never fail a task or ask for Git access.
 
 Task changes pass `expectedRevision`; settles also pass `claimToken`. On
 `claim_lost` someone else holds the task: stop.

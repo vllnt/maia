@@ -78,6 +78,23 @@ export const enterIntent = (
   return where.running === true ? "alternate" : "send";
 };
 
+/** The columns a phone's one-line composer holds before its field takes a row of its own. */
+export const ONE_LINE_COLUMNS = 24;
+
+/** A wide glyph (Han, Hangul, kana, emoji) takes two columns. */
+const WIDE =
+  /\p{Script=Han}|\p{Script=Hangul}|\p{Script=Hiragana}|\p{Script=Katakana}|\p{Extended_Pictographic}/gu;
+
+/**
+ * Whether the draft fits a phone's one-line composer: no line break and at
+ * most `ONE_LINE_COLUMNS` columns, a wide glyph counting two.
+ *
+ * @example fitsOneLine("Fix the tests") // true
+ */
+export const fitsOneLine = (draft: string): boolean =>
+  !draft.includes("\n") &&
+  draft.replaceAll(WIDE, "  ").length <= ONE_LINE_COLUMNS;
+
 /** The text a send delivers: the draft without the blank space around it. */
 export const textToSend = (draft: string): string => draft.trim();
 

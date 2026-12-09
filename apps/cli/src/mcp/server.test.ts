@@ -569,6 +569,10 @@ const everyToolOf = (role?: "orchestrator"): string[] =>
  * CI-CHECKS's `pr_checks_log_read` and `pr_checks_rerun_preview` in the
  * `pulls` group take the lists-once budgets to the measured 48,697 B and
  * 72,596 B (+1,247 B each); no starting list grows.
+ * SHIP-PR's `session_git_ship_preview` and `pr_merge_preview` sit in the
+ * same on-demand group, so no starting list grows; trimmed to their
+ * fields, without the pins a person's preview sets, they raise the
+ * lists-once budgets to the measured 50,263 B and 74,154 B.
  */
 const STARTING_TOOLS: readonly (readonly [
   kind: string,
@@ -606,13 +610,13 @@ const STARTING_TOOLS: readonly (readonly [
     "a Session whose executor lists tools once",
     { ...LEAF, relists: false },
     everyToolOf(),
-    48_697,
+    50_263,
   ],
   [
     "a main Session whose executor lists tools once",
     { ...MAIN, relists: false },
     everyToolOf("orchestrator"),
-    72_596,
+    74_154,
   ],
 ];
 

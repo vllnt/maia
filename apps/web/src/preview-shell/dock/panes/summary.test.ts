@@ -102,9 +102,9 @@ describe("mergeBlockerOf", () => {
     expect(mergeBlockerOf(pr(extra))).toBe(reason);
   });
 
-  it("says the merge operation is missing once nothing else blocks", () => {
+  it("names the CLI merge once nothing else blocks", () => {
     expect(mergeBlockerOf(pr({}))).toBe(
-      "Merging from Maia needs a Node operation that does not exist yet.",
+      "Merge it with maia pr merge; this pane does not merge yet.",
     );
   });
 });

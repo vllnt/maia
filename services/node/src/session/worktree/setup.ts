@@ -36,7 +36,7 @@ import {
   isExecutableFile,
   isInside,
   pathKind,
-} from "./files.js";
+} from "./files/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /** The verified worktree a Project setup command runs in. */

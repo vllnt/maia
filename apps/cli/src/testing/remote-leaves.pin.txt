@@ -146,6 +146,7 @@ port lease renew
 pr checks log read
 pr checks rerun
 pr link
+pr merge
 pr status
 pr unlink
 pr watch
@@ -273,6 +274,7 @@ session resume
 session search
 session set
 session setup apply
+session ship
 session show
 session snooze
 session spawn

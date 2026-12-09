@@ -26,7 +26,7 @@ import {
   requireLiveWorktree,
   type SessionWorktreeServiceInput,
 } from "./context.js";
-import { pathKind, readRegularFile, writeNewFile } from "./files.js";
+import { pathKind, readRegularFile, writeNewFile } from "./files/index.js";
 import { isIgnoredPath, type SessionGit } from "./git.js";
 import { sessionWorktreePolicy } from "./policy.js";
 

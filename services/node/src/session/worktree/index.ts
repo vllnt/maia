@@ -2,7 +2,7 @@ export {
   derivedCommandId,
   type SessionWorktreeServiceInput,
 } from "./context.js";
-export { type InsideFile, readFileInside } from "./files.js";
+export { type InsideFile, readFileInside } from "./files/index.js";
 export {
   makeSessionWorktreeService,
   type SessionWorktreeService,
@@ -20,3 +20,4 @@ export {
   setupRunnerOver,
   type SetupWorktree,
 } from "./setup.js";
+export { type SessionShipGit, type ShipSnapshot } from "./ship-git.js";

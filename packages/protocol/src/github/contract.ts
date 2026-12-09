@@ -32,6 +32,7 @@ import {
   prWebUrlEffectSchema,
   pullRequestOfUrl as partsOfUrl,
 } from "./effect-schema.js";
+import type { PrMergeRequest, PrMergeResult } from "./merge/index.js";
 
 /**
  * The repository (`owner/name`) and number a pull request's address on
@@ -196,8 +197,9 @@ export type PrChecksRerunConfirmResult = InferRuntimeSchema<
   typeof prChecksRerunConfirmResultSchema
 >;
 
-/** The local Node's GitHub requests: Connections, a Session's pull request links and their checks. */
+/** The local Node's GitHub requests: Connections, a Session's pull request links, their checks and a merge. */
 export type GithubRequestPayload =
+  | PrMergeRequest
   | {
       readonly method: "connection.github.create";
       readonly parameters: ConnectionGithubCreateParameters;
@@ -247,6 +249,7 @@ export type GithubResultPayload =
   | PrChecksRerunConfirmResult
   | PrChecksRerunPreviewResult
   | PrLinkResult
+  | PrMergeResult
   | PrStatusResult
   | PrUnlinkResult
   | PrWatchResult;

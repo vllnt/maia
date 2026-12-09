@@ -156,9 +156,36 @@ const gitEnvironment = (): NodeJS.ProcessEnv => {
   return environment;
 };
 
+/**
+ * What one network command may use: HTTPS to one code host, with the one
+ * credential helper the Node names for it, and the variables that helper
+ * finds its sign-in with. Every other protocol and helper stays off.
+ */
+export type GitNetworkAccess = {
+  readonly credentialHelper: string;
+  readonly deadlineMilliseconds: number;
+  readonly environment: Readonly<Record<string, string>>;
+  /** `https://<host>`, the one origin the helper answers for; its scheme is the one protocol allowed. */
+  readonly origin: string;
+};
+
+/** The scheme the origin names (`https` on a code host), the one protocol a network command may use. */
+const schemeOf = (origin: string): string => origin.split(":", 1)[0] ?? "";
+
+const networkArguments = (network: GitNetworkAccess | undefined) =>
+  network === undefined
+    ? []
+    : [
+        "-c",
+        `credential.${network.origin}.helper=${network.credentialHelper}`,
+        "-c",
+        `protocol.${schemeOf(network.origin)}.allow=always`,
+      ];
+
 const makeGitArguments = (
   rootPath: string,
   arguments_: readonly string[],
+  network?: GitNetworkAccess,
 ): readonly string[] => [
   "-c",
   "core.fsmonitor=false",
@@ -172,6 +199,7 @@ const makeGitArguments = (
   "fetch.recurseSubmodules=false",
   "-c",
   "protocol.allow=never",
+  ...networkArguments(network),
   "-c",
   "submodule.recurse=false",
   "-C",
@@ -196,6 +224,8 @@ type ManagedGitCommand = {
   readonly indexFile?: string;
   /** A larger output bound for one bounded read, such as a patch. */
   readonly maximumOutputBytes?: number;
+  /** A push: HTTPS to one code host through its credential helper, within its own deadline. */
+  readonly network?: GitNetworkAccess;
   readonly owner: RepositoryInspectionOwner;
   readonly prefixArguments: readonly string[];
   readonly rootPath: string;
@@ -333,8 +363,23 @@ const requireSuccessfulGit = (
         ),
       );
 
+/**
+ * A network command keeps every hardened Git variable and adds what its
+ * credential helper reads its sign-in with, and nothing else: never a token.
+ */
 const commandEnvironment = (command: ManagedGitCommand): NodeJS.ProcessEnv => {
-  const environment = gitEnvironment();
+  const hardened = gitEnvironment();
+  const helper = command.network?.environment;
+  const environment: NodeJS.ProcessEnv = {
+    ...helper,
+    ...hardened,
+    ...(helper === undefined
+      ? {}
+      : {
+          ["HOME"]: helper.HOME ?? hardened.HOME,
+          ["PATH"]: helper.PATH ?? hardened.PATH,
+        }),
+  };
   if (command.indexFile !== undefined)
     environment.GIT_INDEX_FILE = command.indexFile;
   if (command.gitDirectory !== undefined) {
@@ -344,6 +389,9 @@ const commandEnvironment = (command: ManagedGitCommand): NodeJS.ProcessEnv => {
   return environment;
 };
 
+const deadlineOf = (command: ManagedGitCommand): number =>
+  command.network?.deadlineMilliseconds ?? GIT_DEADLINE_MS;
+
 const managedGitSpawnRequest = (
   command: ManagedGitCommand,
   gitArguments: readonly string[],
@@ -351,7 +399,11 @@ const managedGitSpawnRequest = (
   arguments_: [...command.prefixArguments, ...gitArguments],
   environment: commandEnvironment(command),
   executable: command.executable,
-  limits: gitResourceLimits,
+  limits: {
+    ...gitResourceLimits,
+    maximumCpuTimeMilliseconds: deadlineOf(command),
+    maximumWallTimeMilliseconds: deadlineOf(command),
+  },
   owner: command.owner,
   standardInput: "ignore" as const,
   streamLimits: gitStreamLimits,
@@ -363,7 +415,11 @@ const runManagedGitScoped = Effect.fn("RepositoryInspector.runGitScoped")(
     manager: ProcessResourceManagerService,
     command: ManagedGitCommand,
   ) {
-    const gitArguments = makeGitArguments(command.rootPath, command.args);
+    const gitArguments = makeGitArguments(
+      command.rootPath,
+      command.args,
+      command.network,
+    );
     const process_ = yield* manager.spawn(
       managedGitSpawnRequest(command, gitArguments),
     );
@@ -391,7 +447,7 @@ const runManagedGitProcessResult = Effect.fn(
 ) {
   return Effect.scoped(runManagedGitScoped(manager, command)).pipe(
     Effect.timeoutOrElse({
-      duration: GIT_DEADLINE_MS,
+      duration: deadlineOf(command),
       orElse: () =>
         Effect.fail(
           makeNodeRuntimeError(
@@ -845,7 +901,9 @@ export class RepositoryInspector extends Context.Service<
 }
 
 export const repositoryInspectorInternals = {
+  commandEnvironment,
   decodeRepositorySnapshot,
+  makeGitArguments,
   managedGitTarget,
   runManagedGitProcess,
   runManagedGitProcessResult,

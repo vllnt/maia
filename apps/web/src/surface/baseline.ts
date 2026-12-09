@@ -128,6 +128,8 @@ export const SURFACE_BASELINE: Partial<
   ["pr.checks.log.read"]: "SP-W46",
   ["pr.checks.rerun.confirm"]: "SP-W46",
   ["pr.checks.rerun.preview"]: "SP-W46",
+  ["pr.merge.confirm"]: "SP-W45",
+  ["pr.merge.preview"]: "SP-W45",
   ["presentation.catalog.show"]: "SP-W30",
   ["presentation.project-list.show"]: "SP-W30",
   ["presentation.session-list.show"]: "SP-W30",

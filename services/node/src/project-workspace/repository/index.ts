@@ -1,4 +1,5 @@
 export {
+  type GitNetworkAccess,
   type InspectedRepository,
   RepositoryInspector,
   repositoryInspectorInternals,

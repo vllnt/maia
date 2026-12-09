@@ -8,6 +8,7 @@ import {
 } from "@maiaos/protocol";
 
 import { canonicalJson, hash } from "../canonical-json/index.js";
+import { ensureAgentMemoryPage } from "../project-page/index.js";
 import {
   advanceSignedSqliteInteger,
   commitCommandInCurrentTransaction,
@@ -169,9 +170,15 @@ const persistChange = (
   preview: AgentsChangePreviewResult,
 ): AgentRecord => {
   const { agentId, change } = preview;
-  return change.kind === "create"
-    ? createAgent(context, { agentId, change })
-    : changeAgent(context, change);
+  if (change.kind !== "create") return changeAgent(context, change);
+  const created = createAgent(context, { agentId, change });
+  ensureAgentMemoryPage(context.database, {
+    agentId,
+    agentName: change.spec.name,
+    at: context.now,
+    projectId: change.projectId,
+  });
+  return created;
 };
 
 const EVENT_TYPE = {

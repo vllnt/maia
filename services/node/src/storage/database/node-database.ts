@@ -410,6 +410,10 @@ import {
   type ProjectGuardDatabaseOperations,
 } from "../../session-guard/index.js";
 import {
+  makeShipDatabaseOperations,
+  type ShipDatabaseOperations,
+} from "../../ship/storage/index.js";
+import {
   makeSkillsSyncDatabaseOperations,
   type SkillsSyncDatabaseOperations,
 } from "../../skills-sync/index.js";
@@ -556,6 +560,7 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
   DriftDatabaseOperations &
   GithubDatabaseOperations &
   GoalDatabaseOperations &
+  ShipDatabaseOperations &
   ProjectKnowledgeDatabaseOperations &
   ProjectPageDatabaseOperations &
   PairingDatabaseOperations &
@@ -2982,6 +2987,7 @@ const makeSessionContextOperations = (
       semaphore,
     }),
     ...makeGoalDatabaseOperations(withProofs),
+    ...makeShipDatabaseOperations(withProofs),
   };
 };
 

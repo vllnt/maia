@@ -35,7 +35,7 @@
 - [Run each Session in its own worktree](docs/getting-started/session-worktrees.mdx): A coding Session works in its own Git worktree. Its setup script runs contained and only after a person confirms it, and unsaved work is kept.
 - [Fire a Routine from a signed webhook call](docs/getting-started/triggers.mdx): Add a signed inbound trigger to a Routine, sign each call, and know which calls the Node refuses.
 - [Send Node events to a signed webhook](docs/getting-started/webhooks.mdx): Add an outbound webhook, name the variable it signs with, and read why a delivery was not sent.
-- [Link and watch a Session's pull requests](docs/getting-started/pull-requests.mdx): Let the Node read pull requests through the host's signed-in gh CLI, link one to a Session, see its state and checks, unlink it, and choose who may wake it.
+- [Ship, link and watch a Session's pull requests](docs/getting-started/pull-requests.mdx): Ship a Session's work through the host's gh sign-in, link and watch its pull requests, read their checks and merge one, each after a preview.
 - [Answer what waits for you](docs/getting-started/inbox.mdx): Read your inbox, approve or deny a worker's request, answer its question, and settle or snooze results across every Node you connect.
 - [Give an agent a secret by name](docs/getting-started/secrets.mdx): An agent asks for a secret by name, you set it on the Node for one https origin, and the agent uses it through a one-use reference it never sees.
 - [Give a Session a browser](docs/getting-started/session-browser.mdx): The Node gives each Session its own headless browser; an agent reads pages as an accessibility tree, acts by ref and takes screenshots, each receipted.

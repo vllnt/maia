@@ -188,6 +188,8 @@ pr.checks.log.read
 pr.checks.rerun.confirm
 pr.checks.rerun.preview
 pr.link
+pr.merge.confirm
+pr.merge.preview
 pr.status
 pr.unlink
 pr.watch
@@ -299,6 +301,8 @@ session.diff
 session.events.list
 session.fork.confirm
 session.fork.preview
+session.git.ship.confirm
+session.git.ship.preview
 session.git.status
 session.history.read
 session.history.search

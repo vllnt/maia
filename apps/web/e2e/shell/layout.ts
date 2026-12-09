@@ -9,9 +9,9 @@ import { expectNoHorizontalOverflow } from "./shell.ts";
  * runs in the page, so it holds no reference outside itself.
  */
 
-/** The frame's regions: the checks scan what they hold. */
+/** The frame's regions: the checks scan what they hold, and a dialog's own box. */
 const REGIONS =
-  ":is(header, main, aside, nav, section, [role=dialog], [role=menu], [role=listbox]) *";
+  ":is(header, main, aside, nav, section, [role=dialog], [role=alertdialog], [role=menu], [role=listbox]) *, [role=dialog], [role=alertdialog]";
 
 /**
  * What may scroll sideways on purpose: a code block, a table and what they
@@ -31,12 +31,16 @@ const OVERLAYS =
 
 /**
  * Every visible element in the regions whose content runs past its box
- * and shows: it spills (`overflow-x: visible`) or scrolls sideways. Text cut
+ * and shows: it spills (`overflow-x: visible`) or scrolls sideways. A fixed
+ * dialog has no offset parent, so visible means it lays out boxes. Text cut
  * off with an ellipsis, or clipped, passes here.
  */
 const scanOverflow = ([regions, exempt]: readonly [string, string]) =>
   [...document.querySelectorAll(regions)].flatMap((element) => {
-    if (!(element instanceof HTMLElement) || element.offsetParent === null)
+    if (
+      !(element instanceof HTMLElement) ||
+      element.getClientRects().length === 0
+    )
       return [];
     const overflow = element.scrollWidth - element.clientWidth;
     if (overflow <= 1 || element.matches(exempt)) return [];

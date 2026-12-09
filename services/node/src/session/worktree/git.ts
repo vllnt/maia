@@ -1,6 +1,9 @@
 import { Effect, Option } from "effect";
 
-import { repositoryInspectorInternals } from "../../project-workspace/repository/index.js";
+import {
+  type GitNetworkAccess,
+  repositoryInspectorInternals,
+} from "../../project-workspace/repository/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -22,12 +25,14 @@ type GitInput = {
   readonly args: readonly string[];
   readonly indexFile?: string;
   readonly maximumOutputBytes?: number;
+  /** A push: HTTPS to one code host through its credential helper. */
+  readonly network?: GitNetworkAccess;
   readonly rootPath: string;
 };
 
 const REVISION_PATTERN = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u;
 
-const runGit = (context: SessionGit, input: GitInput) =>
+export const runGit = (context: SessionGit, input: GitInput) =>
   repositoryInspectorInternals.runManagedGitProcessResult(context.manager, {
     ...input,
     ...(context.gitDirectory === undefined
@@ -39,7 +44,7 @@ const runGit = (context: SessionGit, input: GitInput) =>
 
 type GitResult = Effect.Success<ReturnType<typeof runGit>>;
 
-const exitCode = (result: GitResult): number | undefined =>
+export const exitCode = (result: GitResult): number | undefined =>
   result.exit.state === "exited" && typeof result.exit.signal !== "string"
     ? (result.exit.code ?? undefined)
     : undefined;
@@ -47,7 +52,7 @@ const exitCode = (result: GitResult): number | undefined =>
 const gitFailed = (message: string): NodeRuntimeError =>
   makeNodeRuntimeError("repository_invalid", message);
 
-const requireGit = (
+export const requireGit = (
   context: SessionGit,
   input: GitInput,
   message: string,
@@ -60,7 +65,7 @@ const requireGit = (
     ),
   );
 
-const requireRevision = (
+export const requireRevision = (
   output: string,
   message: string,
 ): Effect.Effect<string, NodeRuntimeError> => {
@@ -226,15 +231,15 @@ export const existsAtRevision = (
     rootPath: input.rootPath,
   }).pipe(Effect.map((result) => exitCode(result) === 0));
 
-/** Whether Git ignores this untracked path in the canonical checkout. */
-export const isIgnoredPath = (
+/** Whether Git ignores this path, untracked in the given index or the worktree's own. */
+const ignoredIn = (
   context: SessionGit,
-  rootPath: string,
+  where: Pick<GitInput, "indexFile" | "rootPath">,
   relativePath: string,
 ): Effect.Effect<boolean, NodeRuntimeError> =>
   runGit(context, {
+    ...where,
     args: ["check-ignore", "--quiet", "--", relativePath],
-    rootPath,
   }).pipe(
     Effect.flatMap((result) => {
       const code = exitCode(result);
@@ -244,6 +249,14 @@ export const isIgnoredPath = (
         : Effect.fail(gitFailed("Git could not check an ignored path."));
     }),
   );
+
+/** Whether Git ignores this untracked path in the canonical checkout. */
+export const isIgnoredPath = (
+  context: SessionGit,
+  rootPath: string,
+  relativePath: string,
+): Effect.Effect<boolean, NodeRuntimeError> =>
+  ignoredIn(context, { rootPath }, relativePath);
 
 /**
  * Every configuration entry Git applies in the worktree, includes resolved,
@@ -314,7 +327,7 @@ const SNAPSHOT_COMMIT = [
   "-m",
 ] as const;
 
-const requireSessionBranch = (
+export const requireSessionBranch = (
   context: SessionGit,
   input: { readonly branch: string; readonly rootPath: string },
 ) =>
@@ -576,33 +589,45 @@ const diffInput = (
 });
 
 /**
- * Stages the live worktree, untracked files included, into a private index
- * that leaves the worktree's own index untouched.
+ * The excluded paths the private index tracks or Git does not ignore. Git
+ * refuses an exclusion that names an untracked, ignored file, and `add
+ * --all` leaves such a file out on its own.
  */
-const stagePrivateIndex = (
+const exclusionsFor = (
   context: SessionGit,
   source: Extract<DiffSource, { readonly kind: "worktree" }>,
 ) =>
-  (source.indexSeeded
-    ? Effect.void
-    : requireGit(
+  Effect.filter(source.excluded, (path) =>
+    ignoredIn(
+      context,
+      { indexFile: source.indexFile, rootPath: source.rootPath },
+      path,
+    ).pipe(Effect.map((ignored) => !ignored)),
+  );
+
+/**
+ * Stages the live worktree, untracked files included, into a private index
+ * that leaves the worktree's own index untouched.
+ */
+const stagePrivateIndex = Effect.fn("SessionWorktree.stagePrivateIndex")(
+  function* (
+    context: SessionGit,
+    source: Extract<DiffSource, { readonly kind: "worktree" }>,
+  ) {
+    if (!source.indexSeeded)
+      yield* requireGit(
         context,
         diffInput(source, ["read-tree", "HEAD"]),
         "Git could not read the worktree head.",
-      )
-  ).pipe(
-    Effect.andThen(
-      requireGit(
-        context,
-        diffInput(source, [
-          "add",
-          "--all",
-          ...worktreePathspec(source.excluded),
-        ]),
-        "Git could not stage the worktree for the diff.",
-      ),
-    ),
-  );
+      );
+    const excluded = yield* exclusionsFor(context, source);
+    yield* requireGit(
+      context,
+      diffInput(source, ["add", "--all", ...worktreePathspec(excluded)]),
+      "Git could not stage the worktree for the diff.",
+    );
+  },
+);
 
 /** The files a coding Session changed against its base, with line counts. */
 export const diffFiles = Effect.fn("SessionWorktree.diffFiles")(function* (
