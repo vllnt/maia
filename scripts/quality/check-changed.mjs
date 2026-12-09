@@ -436,22 +436,30 @@ const runStep = (planned, root) => {
 };
 
 /**
- * Without a usable base (no origin/main, a shallow clone) the gate checks
- * everything rather than blocking the push.
- * @param {string} root @param {string} base
+ * Without a usable `from` (no origin/main, a shallow clone) the gate checks
+ * everything rather than blocking the push. When `ownBase` names a base
+ * (`--since` on top of a merge of `ownBase`), narrows the changed paths to
+ * those that still differ from `ownBase` before classifying scope, falling
+ * back to every path since `from` when `ownBase` cannot resolve.
+ * @param {string} root @param {string} from @param {string} [ownBase]
  * @returns {Readonly<{ paths: ReadonlyArray<string>; scope: ChangeScope }>}
  */
-const changesSince = (root, base) => {
-  const changes = localChangedPaths(root, base);
-  return "error" in changes
-    ? {
-        paths: [],
-        scope: {
-          kind: "all",
-          reason: `${changes.error}; running everything (pass --base <ref> to narrow it)`,
-        },
-      }
-    : { paths: changes.paths, scope: scopeForPaths(root, changes.paths) };
+const changesSince = (root, from, ownBase) => {
+  const changes = localChangedPaths(root, from);
+  if ("error" in changes) {
+    return {
+      paths: [],
+      scope: {
+        kind: "all",
+        reason: `${changes.error}; running everything (pass --base <ref> to narrow it)`,
+      },
+    };
+  }
+  const paths =
+    ownBase === undefined
+      ? changes.paths
+      : ownChangedPaths(root, ownBase, changes.paths);
+  return { paths, scope: scopeForPaths(root, paths) };
 };
 
 /**
@@ -496,9 +504,11 @@ export const ownChangedPaths = (root, base, paths) => {
 
 /**
  * The checks for what changed since `since`, or since the base without it;
- * the growth budget measures the whole change from the base either way. The
- * scope keeps every path changed since `since`, so a merge of the base still
- * runs the checks that read the whole repository.
+ * the growth budget measures the whole change from the base either way. When
+ * `since` names a commit, the scope and changed paths narrow to the paths
+ * that still differ from `base` (failing closed to every path since `since`
+ * when `base` cannot resolve), so a merge of the base never drags unrelated
+ * base commits into local scope or tooling lint.
  * @param {Change & Readonly<{ environment: Readonly<NodeJS.ProcessEnv>; toolingTestConcurrency?: () => number }>} input
  */
 export const planChange = ({
@@ -510,14 +520,16 @@ export const planChange = ({
   toolingTestConcurrency: concurrency,
 }) => {
   const from = since ?? base;
-  const { paths, scope } = changesSince(root, from);
+  const { paths, scope } = changesSince(
+    root,
+    from,
+    since === undefined ? undefined : base,
+  );
   const steps = planGate({
     base,
     changedPaths: paths,
     environment,
-    ...(since === undefined
-      ? {}
-      : { ownPaths: ownChangedPaths(root, base, paths) }),
+    ...(since === undefined ? {} : { ownPaths: paths }),
     ...(quick === undefined ? {} : { quick }),
     root,
     scope,

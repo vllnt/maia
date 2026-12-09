@@ -17,9 +17,10 @@ import { runRepositoryGit } from "../lib/process.mjs";
  *
  * `base` is the commit the gate compared against (the merge base of its base
  * or `--since` ref with HEAD), which decides the packages it checked, so a
- * stamp covers a push with the same base and no other. `environment` digests
- * the variables turbo.json hashes into its cache keys. A stamp is a trusted
- * local cache: whoever can write the Git directory can forge one.
+ * stamp covers a push with the same base or a fast-forward push from a later
+ * base that `stamp.base` is an ancestor of. `environment` digests the
+ * variables turbo.json hashes into its cache keys. A stamp is a trusted local
+ * cache: whoever can write the Git directory can forge one.
  */
 
 /** @typedef {Readonly<{ at: string; base: string; environment: string; node: string; seconds?: string; tree: string }>} Stamp */
@@ -318,9 +319,32 @@ export const runStamped = ({
 };
 
 /**
+ * Whether `ancestor` is an ancestor of `descendant` in `root`. Fails closed
+ * on missing, diverged or unknown refs.
+ * @param {string} root @param {string} ancestor @param {string} descendant
+ */
+const isAncestor = (root, ancestor, descendant) =>
+  runRepositoryGit({
+    arguments: ["merge-base", "--is-ancestor", ancestor, descendant],
+    cwd: root,
+    maximumBufferBytes,
+  }).status === 0;
+
+/**
+ * Whether a stamp recorded against `stampBase` covers `sha` checked since
+ * `base` (whose merge base with `sha` is `origin`): either the exact same
+ * base, or an ancestor of `origin` on a fast-forward push (`base` is an
+ * ancestor of `sha`), so `stampBase..sha` covers a superset of `origin..sha`.
+ * @param {Readonly<{ base: string; origin: string; root: string; sha: string; stampBase: string }>} check
+ */
+const coversBase = ({ base, origin, root, sha, stampBase }) =>
+  stampBase === origin ||
+  (isAncestor(root, base, sha) && isAncestor(root, stampBase, origin));
+
+/**
  * The worktree's latest stamp, if it has not expired and holds the tree of
- * `sha`, this Node and environment from a gate that compared against the same
- * commit as a gate against `base` does.
+ * `sha`, this Node and environment from a gate whose base matches or covers
+ * a fast-forward superset of `base..sha`.
  * @param {Readonly<{
  *   base: string;
  *   environment?: Readonly<NodeJS.ProcessEnv>;
@@ -346,10 +370,10 @@ export const coveringStamp = ({
     return;
   }
   const stamp = latestStamp(root, now);
-  return stamp?.base === origin &&
-    stamp.environment === digest &&
+  return stamp?.environment === digest &&
     stamp.node === node &&
-    stamp.tree === tree
+    stamp.tree === tree &&
+    coversBase({ base, origin, root, sha, stampBase: stamp.base })
     ? stamp
     : undefined;
 };

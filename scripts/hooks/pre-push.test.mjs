@@ -1072,6 +1072,117 @@ void test("skips the gate for an empty signed commit pushed after a gate since t
   );
 });
 
+/**
+ * Moves HEAD to a signed merge commit combining `firstParent` and
+ * `secondParent`.
+ * @param {string} root @param {string} firstParent @param {string} secondParent
+ */
+const signedMerge = (root, firstParent, secondParent) => {
+  const git = (
+    /** @type {ReadonlyArray<string>} */ arguments_,
+    /** @type {string} */ input = "",
+  ) => runIsolatedGit({ arguments: arguments_, cwd: root, input }).trim();
+  git(["merge", "--quiet", "--no-commit", "--no-ff", secondParent]);
+  const merged = git(
+    ["hash-object", "-w", "-t", "commit", "--stdin"],
+    [
+      `tree ${git(["write-tree"])}`,
+      `parent ${firstParent}`,
+      `parent ${secondParent}`,
+      `author ${person("Tooling")}`,
+      `committer ${person("Tooling")}`,
+      ...fakeSignature,
+      "",
+      "merge: sync base",
+      "",
+    ].join("\n"),
+  );
+  git(["update-ref", "HEAD", merged]);
+  git(["reset", "--quiet", "--hard", merged]);
+  return merged;
+};
+
+/**
+ * Builds two signed commits (`firstSigned -> next`) on top of `initial`.
+ * @param {import("node:test").TestContext} context
+ */
+const signedPair = (context) => {
+  const { initial, other, root } = pushRepository(context);
+  runIsolatedGit({
+    arguments: ["reset", "--quiet", "--hard", initial],
+    cwd: root,
+  });
+  const firstSigned = signedCommit(root, initial, { files: { a: "a" } });
+  const next = signedCommit(root, firstSigned, { files: { next: "next" } });
+  return { firstSigned, initial, next, other, root };
+};
+
+void test("reuses a base-level stamp on a repeat fast-forward push", async (context) => {
+  const { firstSigned, initial, next, root } = signedPair(context);
+  assert.notEqual(
+    runStamped({ from: initial, root, run: () => 0 }).stamp,
+    undefined,
+  );
+  const repeat = await decide(root, update(next, firstSigned), initial);
+  assert.deepEqual(repeat.gateCalls, [], "reuses the base-level stamp");
+  assert.deepEqual(
+    repeat.outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["Growth budget", 0],
+    ],
+  );
+});
+
+void test("fails closed on a dirty tree or force-push with a narrower stamp", async (context) => {
+  const { firstSigned, initial, next, other, root } = signedPair(context);
+  assert.notEqual(
+    runStamped({ from: initial, root, run: () => 0 }).stamp,
+    undefined,
+  );
+  writeFileSync(join(root, "dirty"), "dirty\n");
+  const dirty = await decide(root, update(next, firstSigned), initial);
+  assert.deepEqual(dirty.gateCalls, [firstSigned]);
+  rmSync(join(root, "dirty"));
+  assert.notEqual(
+    runStamped({ from: firstSigned, root, run: () => 0 }).stamp,
+    undefined,
+  );
+  const forced = await decide(root, update(next, other), initial);
+  assert.deepEqual(forced.gateCalls, [undefined]);
+});
+
+void test("reuses a merged-base stamp on a post-merge fast-forward push", async (context) => {
+  const { initial, root } = pushRepository(context);
+  const reset = () =>
+    runIsolatedGit({
+      arguments: ["reset", "--quiet", "--hard", initial],
+      cwd: root,
+    });
+  reset();
+  const mainTip = signedCommit(root, initial, {
+    files: { mainfile: "from main" },
+    message: "feat: main update",
+  });
+  reset();
+  const pushed = signedCommit(root, initial, {
+    files: { ownfile: "from branch" },
+    message: "feat: branch work",
+  });
+  const merged = signedMerge(root, pushed, mainTip);
+  const stamp = runStamped({ from: mainTip, root, run: () => 0 }).stamp;
+  assert.equal(stamp?.base, mainTip);
+  const push = await decide(root, update(merged, pushed), mainTip);
+  assert.deepEqual(push.gateCalls, [], "reuses the merged-base stamp");
+  assert.deepEqual(
+    push.outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["Growth budget", 0],
+    ],
+  );
+});
+
 void test("runs the gate when a ref or a commit range of the push went unchecked", async (context) => {
   const { root, second } = stampedFollowUp(context);
   const trailer = signedCommit(root, second);

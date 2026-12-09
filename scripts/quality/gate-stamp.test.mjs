@@ -352,7 +352,7 @@ void test("a Node identity names the version and the install behind the path", (
   assert.equal(nodeIdentity(link), nodeIdentity(first), "a link is its target");
 });
 
-void test("a stamp covers a push with the same base and no other", (context) => {
+void test("a narrower stamp does not cover a wider push, nor does an unknown base", (context) => {
   const { base, covering, gate, head } = stampRepository(context);
   gate({ from: head });
   assert.equal(
@@ -368,26 +368,71 @@ void test("a stamp covers a push with the same base and no other", (context) => 
   );
 });
 
-void test("a stamp from an older base does not cover a push from a later one", (context) => {
-  const { covering, gate, head } = stampRepository(context);
-  gate();
-  assert.equal(covering({ base: head }), undefined);
+void test("a stamp from an ancestor base covers a fast-forward push from a later commit", (context) => {
+  const { base, commitFile, covering, gate, head } = stampRepository(context);
+  const next = commitFile("next");
+  const stamped = gate().stamp;
+  assert.equal(stamped?.base, base);
+  assert.deepEqual(covering({ base }), stamped, "exact-base hit");
+  assert.deepEqual(
+    covering({ base: head }),
+    stamped,
+    "ancestor-base superset hit on fast-forward push",
+  );
+  assert.deepEqual(
+    covering({ base: next }),
+    stamped,
+    "ancestor-base superset hit at HEAD",
+  );
 });
 
-void test("a stamp from before a revert does not cover what the revert undoes", (context) => {
-  const { base, commitFile, covering, gate, git, head } =
-    stampRepository(context);
-  git(["revert", "--no-edit", head]);
-  commitFile("docs");
+void test("an ancestor-base stamp still misses on different tree, node, environment or expiry", (context) => {
+  const { commitFile, covering, gate, head } = stampRepository(context);
+  commitFile("next");
   gate();
-  assert.notEqual(covering(), undefined, "the whole change from the base");
+  assert.equal(covering({ base: head, node: "v0.0.0" }), undefined, "node");
+  assert.equal(
+    covering({ base: head, environment: { ["STAMP_GLOBAL"]: "1" } }),
+    undefined,
+    "environment",
+  );
+  assert.equal(
+    covering({ base: head, now: start + stampLifetimeMilliseconds + 1 }),
+    undefined,
+    "expired",
+  );
+  commitFile("changed-tree");
+  assert.equal(covering({ base: head }), undefined, "tree");
+});
+
+void test("a stamp fails closed on a diverged, force-pushed or non-ancestor base", (context) => {
+  const { base, commitFile, covering, gate, git, head, stored } =
+    stampRepository(context);
+  git(["switch", "--quiet", "--create", "diverged", head]);
+  const diverged = commitFile("diverged");
+  git(["switch", "--quiet", "-"]);
+  commitFile("forward");
+  const stamped = gate().stamp;
+  assert.equal(stamped?.base, base);
+  assert.equal(
+    covering({ base: diverged }),
+    undefined,
+    "force-push against a diverged remote must miss even when stamp.base is an ancestor of merge-base",
+  );
+  const forged = `${stamped?.at ?? ""} ${diverged} ${stamped?.tree ?? ""} ${stamped?.node ?? ""} ${stamped?.environment ?? ""}\n`;
+  writeFileSync(stored(), forged);
   assert.equal(
     covering({ base: head }),
     undefined,
-    "from the base the revert leaves only docs; from the commit it reverts, source",
+    "non-ancestor stamp base must miss",
   );
-  assert.equal(git(["rev-parse", "HEAD~2"]), head);
-  assert.equal(git(["merge-base", base, "HEAD"]), base);
+  const unknownBase = `${stamped?.at ?? ""} ${"a".repeat(40)} ${stamped?.tree ?? ""} ${stamped?.node ?? ""} ${stamped?.environment ?? ""}\n`;
+  writeFileSync(stored(), unknownBase);
+  assert.equal(
+    covering({ base: head }),
+    undefined,
+    "unknown stamp base commit must miss",
+  );
 });
 
 void test("records nothing when the gate has no base to compare", (context) => {

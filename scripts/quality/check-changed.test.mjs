@@ -508,21 +508,106 @@ void test("a push that carries a merge of the base lists the base's files, and i
   });
 });
 
-void test("the plan of a push that carries a merge of the base formats its own files and keeps the base's lint-rule change", () => {
+void test("the plan of a push that carries a merge of the base excludes unrelated base files from scope and tooling lint", () => {
   withMergedBase(({ pushed, root }) => {
     git(root, ["switch", "--quiet", "main"]);
     commitFile(root, "eslint.config.mjs", "export default [];\n");
+    commitFile(root, "scripts/base-only.mjs", "export const x = 1;\n");
     git(root, ["switch", "--quiet", "work"]);
     git(root, ["merge", "--quiet", "--no-edit", "main"]);
-    const { steps } = planChange({
+    const { scope, steps } = planChange({
       base: "main",
       environment,
       quick: true,
       root,
       since: pushed,
     });
+    assert.equal(scope.kind, "none");
     assert.equal(steps[0]?.name, "format (1 changed file(s))");
     assert.equal(steps[0]?.arguments.at(-1), "own/second.md");
+    assert.equal(
+      steps.some((step) => step.name.startsWith("tooling ")),
+      false,
+    );
+    assert.deepEqual(steps.at(-1)?.arguments.slice(-2), ["--base", "main"]);
+  });
+});
+
+/**
+ * Creates a merge conflict on `path` between `main` and `work`, then commits
+ * the resolved contents on `work`.
+ * @param {string} root @param {string} path
+ */
+const mergeWithConflict = (root, path) => {
+  git(root, ["switch", "--quiet", "main"]);
+  commitFile(root, path, "base version\n");
+  commitFile(root, "eslint.config.mjs", "export default [];\n");
+  git(root, ["switch", "--quiet", "work"]);
+  commitFile(root, path, "branch version\n");
+  assert.throws(
+    () => git(root, ["merge", "--quiet", "--no-edit", "main"]),
+    /CONFLICT|Command failed/u,
+    "fixture creates a real merge conflict",
+  );
+  writeFileSync(join(root, path), "resolved version\n");
+  git(root, ["add", path]);
+  git(root, ["commit", "--quiet", "--no-edit"]);
+};
+
+void test("a post-merge push keeps merge-conflict edits in scope", () => {
+  withMergedBase(({ pushed, root }) => {
+    mergeWithConflict(root, "theirs/shared.md");
+    const { scope, steps } = planChange({
+      base: "main",
+      environment,
+      quick: true,
+      root,
+      since: pushed,
+    });
+    assert.equal(scope.kind, "none");
+    assert.equal(steps[0]?.name, "format (2 changed file(s))");
+    assert.deepEqual(steps[0]?.arguments.slice(-2), [
+      "own/second.md",
+      "theirs/shared.md",
+    ]);
+    assert.equal(
+      steps.some((step) => step.name.startsWith("tooling ")),
+      false,
+    );
+  });
+});
+
+void test("a post-merge push keeps branch-owned rule edits in scope", () => {
+  withMergedBase(({ pushed, root }) => {
+    mergeWithConflict(root, "theirs/shared.md");
+    commitFile(root, "eslint.config.mjs", "export default [{}];\n");
+    const { scope, steps } = planChange({
+      base: "main",
+      environment,
+      quick: true,
+      root,
+      since: pushed,
+    });
+    assert.equal(scope.kind, "all");
+    assert.ok(steps.some((step) => step.name === "tooling lint"));
+  });
+});
+
+void test("a post-merge plan fails closed to full paths when base cannot resolve", () => {
+  withMergedBase(({ pushed, root }) => {
+    git(root, ["switch", "--quiet", "main"]);
+    commitFile(root, "eslint.config.mjs", "export default [];\n");
+    git(root, ["switch", "--quiet", "work"]);
+    git(root, ["merge", "--quiet", "--no-edit", "main"]);
+    const { scope, steps } = planChange({
+      base: "refs/maia/no-such-base",
+      environment,
+      quick: true,
+      root,
+      since: pushed,
+    });
+    assert.equal(scope.kind, "all");
+    assert.equal(steps[0]?.name, "format (4 changed file(s))");
     assert.ok(steps.some((step) => step.name === "tooling lint"));
   });
 });

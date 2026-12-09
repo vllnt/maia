@@ -589,7 +589,10 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
   const stamps =
     updates === undefined || (steps[0]?.notes ?? []).length > 0
       ? undefined
-      : passedStamps(updates, { base: since ?? base, root });
+      : (passedStamps(updates, { base: since ?? base, root }) ??
+        (since === undefined
+          ? undefined
+          : passedStamps(updates, { base, root })));
   if (stamps !== undefined) {
     return {
       steps: [...steps, await growthStep(root, base)],
