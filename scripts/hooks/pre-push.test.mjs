@@ -107,6 +107,23 @@ void test("keeps Git's repository locators away from the gate", () => {
   );
 });
 
+/** @param {string} root */
+const writeWorkspaceManifests = (root) => {
+  copyFileSync(join(repositoryRoot, "turbo.json"), join(root, "turbo.json"));
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      name: "fixture",
+      packageManager: "pnpm@11.20.0",
+      private: true,
+    }),
+  );
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    "packages:\n  - packages/*\n",
+  );
+};
+
 /**
  * A fixture repository with commits `first` and `second` on its branch, and
  * `other` on a branch from the initial commit. The initial commit holds this
@@ -127,8 +144,8 @@ const pushRepository = (context) => {
     git(["commit", "--quiet", "--message", name]);
     return git(["rev-parse", "HEAD"]);
   };
-  copyFileSync(join(repositoryRoot, "turbo.json"), join(root, "turbo.json"));
-  git(["add", "turbo.json"]);
+  writeWorkspaceManifests(root);
+  git(["add", "turbo.json", "package.json", "pnpm-workspace.yaml"]);
   const initial = commitFile("initial");
   git(["switch", "--quiet", "--create", "other"]);
   const other = commitFile("other");
@@ -960,8 +977,15 @@ const growthRepository = (context) => {
     files: { ["big.mjs"]: "export const x = 1;\n".repeat(450) },
     message: "feat: big",
   });
-  const stamp = runStamped({ from: second, root, run: () => 0 }).stamp;
-  assert.notEqual(stamp, undefined, "the fixture's gate stamped the tree");
+  const exit = runGate({
+    base: initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+    since: second,
+  });
+  assert.equal(exit, 0, "the fixture's gate stamped the tree");
   return { big, initial, root, second };
 };
 
@@ -1040,12 +1064,15 @@ const signedCommit = (
  */
 const stampedFollowUp = (context) => {
   const repository = pushRepository(context);
-  const stamp = runStamped({
-    from: repository.second,
+  const exit = runGate({
+    base: repository.initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
     root: repository.root,
-    run: () => 0,
-  }).stamp;
-  assert.notEqual(stamp, undefined, "a follow-up gate checked since a commit");
+    since: repository.second,
+  });
+  assert.equal(exit, 0, "a follow-up gate checked since a commit");
   return repository;
 };
 
@@ -1104,38 +1131,23 @@ const signedMerge = (root, firstParent, secondParent) => {
   return merged;
 };
 
-/**
- * Adds a minimal workspace manifest (`package.json`, `pnpm-workspace.yaml`) so
- * `runGate` and `requiredQuickCoverage` can classify scope in `root`.
- * @param {string} root @param {string} parent
- */
-const workspaceBase = (root, parent) =>
-  signedCommit(root, parent, {
-    files: {
-      ["package.json"]: JSON.stringify({
-        name: "fixture",
-        packageManager: "pnpm@11.20.0",
-        private: true,
-      }),
-      ["pnpm-workspace.yaml"]: "packages:\n  - packages/*\n",
-    },
-    message: "chore: workspace",
-  });
-
 void test("reuses a coverage-backed base stamp on a repeat fast-forward push", async (context) => {
   const { initial, root } = pushRepository(context);
   runIsolatedGit({
     arguments: ["reset", "--quiet", "--hard", initial],
     cwd: root,
   });
-  const base = workspaceBase(root, initial);
-  const first = signedCommit(root, base, { files: { ["a.md"]: "a" } });
+  const first = signedCommit(root, initial, { files: { ["a.md"]: "a" } });
   const second = signedCommit(root, first, { files: { ["b.md"]: "b" } });
-  assert.equal(
-    runGate({ base, dryRun: false, execute: () => 0, quick: true, root }),
-    0,
-  );
-  const repeat = await decide(root, update(second, first), base);
+  const exit = runGate({
+    base: initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+  });
+  assert.equal(exit, 0);
+  const repeat = await decide(root, update(second, first), initial);
   assert.deepEqual(repeat.gateCalls, [], "every required check already ran");
   assert.deepEqual(
     repeat.outcome.steps.map(({ name, problems }) => [name, problems.length]),
@@ -1145,8 +1157,38 @@ void test("reuses a coverage-backed base stamp on a repeat fast-forward push", a
     ],
   );
   writeFileSync(join(root, "dirty"), "dirty\n");
-  const dirty = await decide(root, update(second, first), base);
+  const dirty = await decide(root, update(second, first), initial);
   assert.deepEqual(dirty.gateCalls, [first], "dirty tree still misses");
+});
+
+void test("fails closed on multi-ref or non-HEAD pushes instead of header-only fallback", async (context) => {
+  const { initial, root } = pushRepository(context);
+  runIsolatedGit({
+    arguments: ["reset", "--quiet", "--hard", initial],
+    cwd: root,
+  });
+  const first = signedCommit(root, initial, { files: { ["a.md"]: "a" } });
+  const second = signedCommit(root, first, { files: { ["b.md"]: "b" } });
+  const exit = runGate({
+    base: initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+  });
+  assert.equal(exit, 0);
+  const multi = await decide(
+    root,
+    update(second, first) + `HEAD ${second} refs/heads/y ${first}\n`,
+    initial,
+  );
+  assert.deepEqual(multi.gateCalls, [undefined], "multi-ref push fails closed");
+  const nonHead = await decide(root, update(first, initial), initial);
+  assert.deepEqual(
+    nonHead.gateCalls,
+    [undefined],
+    "non-HEAD push fails closed",
+  );
 });
 
 void test("misses when a merged ESLint rule was not covered and names the --since command", async (context) => {
@@ -1157,13 +1199,12 @@ void test("misses when a merged ESLint rule was not covered and names the --sinc
       cwd: root,
     });
   reset(initial);
-  const base = workspaceBase(root, initial);
-  const mainRule = signedCommit(root, base, {
+  const mainRule = signedCommit(root, initial, {
     files: { ["eslint.config.mjs"]: "export default [];" },
     message: "chore: add rule",
   });
-  reset(base);
-  const pushed = signedCommit(root, base, { files: { ["own.md"]: "own" } });
+  reset(initial);
+  const pushed = signedCommit(root, initial, { files: { ["own.md"]: "own" } });
   const merged = signedMerge(root, pushed, mainRule);
   const stamped = runGate({
     base: mainRule,

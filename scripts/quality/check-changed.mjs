@@ -187,14 +187,18 @@ const eslintCache = [
 
 const lintedScript = /^scripts\/.+\.(?:[cm]?[jt]sx?)$/u;
 
+/** ESLint's cache hashes config and plugin IDs, not rule source under `scripts/eslint/`. @param {string} path */
+const changesRuleCode = (path) => path.startsWith("scripts/eslint/");
+
 /** A change to the ESLint configuration or to a rule can fail any script. @param {string} path */
 const changesLintRules = (path) =>
-  path === "eslint.config.mjs" || path.startsWith("scripts/eslint/");
+  path === "eslint.config.mjs" || changesRuleCode(path);
 
 /**
  * ESLint over the scripts. The quick checks lint the changed scripts alone,
  * which a fresh worktree's empty cache does in seconds; CI lints them all.
- * A change to the rules lints them all here too.
+ * A change to the rules lints them all here too, and rule code edits bypass
+ * the ESLint cache so unchanged scripts re-run against the new rule source.
  * @param {GateInput} input
  * @returns {ReadonlyArray<GateStep>}
  */
@@ -204,7 +208,8 @@ const toolingLintSteps = ({
   quick = false,
   root,
 }) => {
-  const options = ["--max-warnings", "0", ...eslintCache];
+  const uncached = changedPaths.some((path) => changesRuleCode(path));
+  const options = ["--max-warnings", "0", ...(uncached ? [] : eslintCache)];
   const command = binary(root, "eslint");
   if (!quick || changedPaths.some((path) => changesLintRules(path))) {
     return [
@@ -528,9 +533,12 @@ const formatTargets = (steps) => {
   return partial === undefined ? [] : partial.arguments.slice(3).toSorted();
 };
 
-/** @param {ReadonlyArray<GateStep>} steps @returns {"all" | ReadonlyArray<string>} */
+/** @param {ReadonlyArray<GateStep>} steps @returns {import("./gate-stamp.mjs").LintCoverage} */
 const lintTargets = (steps) => {
-  if (steps.some((step) => step.name === "tooling lint")) return "all";
+  const all = steps.find((step) => step.name === "tooling lint");
+  if (all !== undefined) {
+    return all.arguments.includes("--cache") ? "all" : "all-uncached";
+  }
   const partial = steps.find((step) => step.name.startsWith("tooling lint ("));
   if (partial === undefined) return [];
   const end = partial.arguments.indexOf("--no-warn-ignored");
@@ -574,6 +582,7 @@ export const stepCoverage = (plan) => {
     lint: lintTargets(plan.steps),
     tests,
     typecheck: plan.steps.some((step) => step.name === "tooling typecheck"),
+    v: 1,
   };
 };
 

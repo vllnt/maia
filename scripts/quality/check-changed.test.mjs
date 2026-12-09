@@ -761,8 +761,8 @@ void test("a push of a merged base alone formats and lints no file, and keeps th
   assert.equal(names.at(-1), "growth budget");
 });
 
-void test("a merged change to the lint rules still lints every script", () => {
-  const steps = planGate({
+void test("a merged change to the lint rules still lints every script, uncached for rule code edits", () => {
+  const configLint = planGate({
     base: "origin/main",
     changedPaths: ["eslint.config.mjs"],
     environment,
@@ -770,8 +770,24 @@ void test("a merged change to the lint rules still lints every script", () => {
     quick: true,
     root: repositoryRoot,
     scope: { kind: "all", reason: "eslint.config.mjs" },
-  });
-  assert.ok(steps.some((step) => step.name === "tooling lint"));
+  }).find((step) => step.name === "tooling lint");
+  assert.ok(configLint);
+  assert.equal(configLint.arguments.includes("--cache"), true);
+  const ruleLint = planGate({
+    base: "origin/main",
+    changedPaths: ["scripts/eslint/source-organization/plugin/plugin.mjs"],
+    environment,
+    ownPaths: [],
+    quick: true,
+    root: repositoryRoot,
+    scope: { kind: "tooling", reason: "scripts/eslint" },
+  }).find((step) => step.name === "tooling lint");
+  assert.ok(ruleLint);
+  assert.equal(
+    ruleLint.arguments.includes("--cache"),
+    false,
+    "rule code edits bypass ESLint's cache so unchanged scripts re-run",
+  );
 });
 
 /**

@@ -24,7 +24,8 @@ import { runRepositoryGit } from "../lib/process.mjs";
  * trusted local cache: whoever can write the Git directory can forge one.
  */
 
-/** @typedef {Readonly<{ format: "all" | ReadonlyArray<string>; lint: "all" | ReadonlyArray<string>; tests: ReadonlyArray<string>; typecheck: boolean }>} StampCoverage */
+/** @typedef {"all" | "all-uncached" | ReadonlyArray<string>} LintCoverage */
+/** @typedef {Readonly<{ format: "all" | ReadonlyArray<string>; lint: LintCoverage; tests: ReadonlyArray<string>; typecheck: boolean; v: 1 }>} StampCoverage */
 /** @typedef {Readonly<{ at: string; base: string; coverage?: StampCoverage; environment: string; node: string; seconds?: string; tree: string }>} Stamp */
 /** @typedef {Readonly<{ status: string | undefined; tree: string | undefined }>} TreeState */
 
@@ -200,8 +201,11 @@ const environmentDigest = (root, rev, environment) => {
   return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 };
 
-const toolingTestPattern =
-  /^(?:scripts\/.+|apps\/(?:client|desktop)\/scripts\/[^/]+)\.test\.mjs$/u;
+/** Exact globs checked by `pnpm format:check` in package.json (excludes e.g. `plugins/`). */
+const formatCheckPattern =
+  /^(?:[^/]+\.(?:cjs|cts|js|json|jsonc|md|mjs|mts|ts|tsx|txt|ya?ml)|(?:\.github|apps|docs|packages|scripts|services)\/.+)$/u;
+/** Exact runner glob of `pnpm test:tooling` in package.json (`scripts/**`). */
+const toolingTestPattern = /^scripts\/.+\.test\.mjs$/u;
 
 /** @param {unknown} value @returns {value is ReadonlyArray<string>} */
 const isStringArray = (value) =>
@@ -210,8 +214,11 @@ const isStringArray = (value) =>
 /** @param {unknown} value @returns {value is StampCoverage} */
 const isStampCoverage = (value) =>
   isRecord(value) &&
+  value.v === 1 &&
   (value.format === "all" || isStringArray(value.format)) &&
-  (value.lint === "all" || isStringArray(value.lint)) &&
+  (value.lint === "all" ||
+    value.lint === "all-uncached" ||
+    isStringArray(value.lint)) &&
   isStringArray(value.tests) &&
   typeof value.typecheck === "boolean";
 
@@ -366,9 +373,23 @@ export const runStamped = ({
 };
 
 /** @param {"all" | ReadonlyArray<string>} stamped @param {"all" | ReadonlyArray<string>} required */
-const coversTargets = (stamped, required) =>
-  stamped === "all" ||
-  (required !== "all" && required.every((item) => stamped.includes(item)));
+const coversFormat = (stamped, required) => {
+  if (stamped === "all") {
+    return (
+      required === "all" ||
+      required.every((file) => formatCheckPattern.test(file))
+    );
+  }
+  return required !== "all" && required.every((file) => stamped.includes(file));
+};
+
+/** @param {LintCoverage} stamped @param {LintCoverage} required */
+const coversLint = (stamped, required) => {
+  if (stamped === "all-uncached") return true;
+  if (required === "all-uncached") return false;
+  if (stamped === "all") return true;
+  return required !== "all" && required.every((file) => stamped.includes(file));
+};
 
 /** @param {string} test @param {ReadonlyArray<string>} stamped */
 const testCovered = (test, stamped) =>
@@ -385,16 +406,15 @@ const testCovered = (test, stamped) =>
  * @param {StampCoverage} stamped @param {StampCoverage} required
  */
 export const coverageCovers = (stamped, required) =>
-  coversTargets(stamped.format, required.format) &&
-  coversTargets(stamped.lint, required.lint) &&
+  coversFormat(stamped.format, required.format) &&
+  coversLint(stamped.lint, required.lint) &&
   (!required.typecheck || stamped.typecheck) &&
   required.tests.every((test) => testCovered(test, stamped.tests));
 
 /** @param {Stamp} stamp @param {string} origin @param {StampCoverage | (() => StampCoverage | undefined) | undefined} required */
 const matchesScope = (stamp, origin, required) => {
-  if (required === undefined || stamp.coverage === undefined) {
-    return stamp.base === origin;
-  }
+  if (required === undefined) return stamp.base === origin;
+  if (stamp.coverage === undefined) return false;
   const needed = typeof required === "function" ? required() : required;
   return needed !== undefined && coverageCovers(stamp.coverage, needed);
 };

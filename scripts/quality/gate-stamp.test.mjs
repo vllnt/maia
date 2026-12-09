@@ -397,6 +397,7 @@ const fullQuickCoverage = {
   lint: ["scripts/a.mjs"],
   tests: ["scripts/a.test.mjs", "services/node/src/a.test.ts"],
   typecheck: true,
+  v: 1,
 };
 
 /** @type {import("./gate-stamp.mjs").StampCoverage} */
@@ -405,6 +406,7 @@ const narrowerCoverage = {
   lint: ["scripts/a.mjs"],
   tests: ["scripts/a.test.mjs"],
   typecheck: true,
+  v: 1,
 };
 
 /** @returns {import("./gate-stamp.mjs").StampCoverage | undefined} */
@@ -432,8 +434,9 @@ void test("a stamp with coverage hits across bases only when every required chec
   assert.equal(check(), undefined);
 });
 
-void test("a stamp with coverage misses on omitted checks, capped tests, or corrupt coverage", (context) => {
-  const { commitFile, covering, gate, head, stored } = stampRepository(context);
+void test("a stamp with coverage misses on omitted checks, capped tests, truncated header, or wrong version", (context) => {
+  const { base, commitFile, covering, gate, head, stored } =
+    stampRepository(context);
   commitFile("next");
   gate({ run: () => ({ code: 0, coverage: fullQuickCoverage }) });
   const miss = (
@@ -446,18 +449,52 @@ void test("a stamp with coverage misses on omitted checks, capped tests, or corr
     covering({ base: head, required: noRequiredCoverage }),
     undefined,
   );
-  const full = {
-    format: /** @type {const} */ ("all"),
-    lint: /** @type {const} */ ("all"),
-    tests: ["tooling:*", "pkg:services/node"],
-    typecheck: true,
-  };
-  assert.equal(coverageCovers(full, fullQuickCoverage), true);
   const header = readFileSync(stored(), "utf8").split("\n")[0] ?? "";
-  writeFileSync(stored(), `${header}\n{bad-json\n`);
+  writeFileSync(stored(), `${header}\n`);
   assert.equal(
-    covering({ base: head, required: fullQuickCoverage }),
+    covering({ base, required: fullQuickCoverage }),
     undefined,
+    "truncated header-only stamp never satisfies required coverage even on exact base",
+  );
+  writeFileSync(
+    stored(),
+    `${header}\n${JSON.stringify({ ...fullQuickCoverage, v: 2 })}\n`,
+  );
+  assert.equal(covering({ base, required: fullQuickCoverage }), undefined);
+  writeFileSync(stored(), `${header}\n{bad-json\n`);
+  assert.equal(covering({ base, required: fullQuickCoverage }), undefined);
+});
+
+/** @type {import("./gate-stamp.mjs").StampCoverage} */
+const fullGateCoverage = {
+  format: "all",
+  lint: "all",
+  tests: ["tooling:*", "pkg:services/node"],
+  typecheck: true,
+  v: 1,
+};
+
+/**
+ * @param {Partial<import("./gate-stamp.mjs").StampCoverage>} need
+ * @param {Partial<import("./gate-stamp.mjs").StampCoverage>} [have]
+ */
+const fullGateCovers = (need, have = {}) =>
+  coverageCovers(
+    { ...fullGateCoverage, ...have },
+    { ...fullQuickCoverage, ...need },
+  );
+
+void test("coverage restricts format:all, tooling:*, and cached lint to what those runners check", () => {
+  assert.equal(fullGateCovers({}), true);
+  assert.equal(fullGateCovers({ format: ["plugins/maia/.mcp.json"] }), false);
+  assert.equal(
+    fullGateCovers({ tests: ["apps/desktop/scripts/channel-build.test.mjs"] }),
+    false,
+  );
+  assert.equal(fullGateCovers({ lint: "all-uncached" }), false);
+  assert.equal(
+    fullGateCovers({ lint: "all-uncached" }, { lint: "all-uncached" }),
+    true,
   );
 });
 
