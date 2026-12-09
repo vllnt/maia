@@ -64,6 +64,17 @@ const USER_NAMESPACES = {
   restricted: "user namespaces restricted",
 } as const;
 
+const READ_DENIALS = {
+  ["inside_tmp"]: ["read denials inside /tmp (refuses Codex)"],
+  ["outside_tmp"]: [],
+  unreadable: ["read denials unreadable (refuses Codex)"],
+} as const;
+
+const readDenialsText = (
+  readDenials: NonNullable<NodeStatus["executorHost"]>["readDenials"],
+): readonly string[] =>
+  readDenials === undefined ? [] : READ_DENIALS[readDenials];
+
 /** What the executors' sandboxes find on the host, in one line; a Node off Linux reports none. */
 export const sandboxText = ({
   executorHost,
@@ -74,7 +85,5 @@ export const sandboxText = ({
         `bubblewrap ${executorHost.bubblewrap}`,
         `socat ${executorHost.socat}`,
         USER_NAMESPACES[executorHost.userNamespaces],
-        ...(executorHost.readDenials === "inside_tmp"
-          ? ["read denials inside /tmp (refuses Codex)"]
-          : []),
+        ...readDenialsText(executorHost.readDenials),
       ].join(" · ");

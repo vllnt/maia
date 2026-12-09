@@ -113,11 +113,17 @@ const readDenialLines = (
   >["readDenials"],
 ): string[] => {
   if (readDenials === undefined) return [];
-  return readDenials === "outside_tmp"
-    ? ["read denials: outside /tmp"]
-    : [
-        "read denials: inside /tmp (refuses Codex Sessions); next step: the owner sets XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp and restarts the Node",
-      ];
+  const fix =
+    "next step: the owner sets XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp and restarts the Node";
+  return {
+    ["inside_tmp"]: [
+      `read denials: inside /tmp (refuses Codex Sessions); ${fix}`,
+    ],
+    ["outside_tmp"]: ["read denials: outside /tmp"],
+    unreadable: [
+      `read denials: unreadable, a link in their paths cannot be resolved (refuses Codex Sessions); ${fix}`,
+    ],
+  }[readDenials];
 };
 
 /** One line per prerequisite of the vendors' own sandboxes; Linux Nodes send them. */

@@ -57,6 +57,11 @@ describe("sandboxText", () => {
     expect(
       sandboxText({ executorHost: { ...HOST, readDenials: "outside_tmp" } }),
     ).toBe("bubblewrap found · socat found · user namespaces allowed");
+    expect(
+      sandboxText({ executorHost: { ...HOST, readDenials: "unreadable" } }),
+    ).toBe(
+      "bubblewrap found · socat found · user namespaces allowed · read denials unreadable (refuses Codex)",
+    );
   });
 });
 

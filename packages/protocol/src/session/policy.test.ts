@@ -8,6 +8,7 @@ import {
   sessionSpawnPreviewParametersSchema,
 } from "./contract.js";
 import {
+  EXECUTOR_HOST_ERROR_CODES,
   goalBudgetWithin,
   SESSION_PERMISSION_MODES,
   SESSION_PERMISSION_TIERS,
@@ -201,5 +202,25 @@ describe("a send's resume refusals", () => {
         retryable: false,
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("a host's executor sandbox refusals", () => {
+  it("name each missing host prerequisite as a protocol error code", () => {
+    expect(EXECUTOR_HOST_ERROR_CODES).toEqual({
+      bubblewrap: "host_bubblewrap_missing",
+      readDenials: "host_read_denial_in_tmp",
+      socat: "host_socat_missing",
+      userNamespaces: "host_user_namespaces_restricted",
+    });
+    Object.values(EXECUTOR_HOST_ERROR_CODES).forEach((code) => {
+      expect(
+        protocolErrorSchema.safeParse({
+          code,
+          message: "The host cannot run the executor's sandbox.",
+          retryable: false,
+        }).success,
+      ).toBe(true);
+    });
   });
 });

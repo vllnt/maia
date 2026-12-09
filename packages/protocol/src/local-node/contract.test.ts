@@ -512,6 +512,13 @@ describe("local-node process-resource status", () => {
     expect(accepts({ ...executorHost, userNamespaces: "nested" })).toBe(false);
     expect(accepts({ bubblewrap: "found", socat: "found" })).toBe(false);
     expect(accepts({ ...executorHost, path: "/usr/bin/bwrap" })).toBe(false);
+    (["inside_tmp", "outside_tmp", "unreadable"] as const).forEach(
+      (readDenials) => {
+        expect(accepts({ ...executorHost, readDenials })).toBe(true);
+      },
+    );
+    expect(accepts({ ...executorHost, readDenials: "inside" })).toBe(false);
+    expect(accepts({ ...executorHost, readDenials: "/tmp" })).toBe(false);
   });
 
   it("carries the host reading with its time, and the release version, and refuses an invented value", () => {

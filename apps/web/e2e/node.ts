@@ -21,7 +21,10 @@ import { promisify } from "node:util";
 import type { LocalNodeClient } from "@maiaos/sdk";
 import { connectNodeApi } from "@maiaos/sdk/node";
 
-import { makeTemporaryDirectory } from "../../../scripts/lib/temporary-directory.mjs";
+import {
+  makeTemporaryDirectory,
+  nodeRootFolder,
+} from "../../../scripts/lib/temporary-directory.mjs";
 
 import { heldAtAdmission, printedRefusal } from "./admission.ts";
 import { CODEX_DRIVER_VERSION } from "./codex-driver.ts";
@@ -235,7 +238,7 @@ const waitForExit = (child: ChildProcess) =>
  * signal ends removes them too.
  */
 const makeFolders = async () => {
-  const root = makeTemporaryDirectory("/tmp/m-web-");
+  const root = makeTemporaryDirectory(join(nodeRootFolder(), "m-web-"));
   const bin = makeTemporaryDirectory("/tmp/m-web-bin-");
   await writeFile(join(bin.path, "maia"), maiaShimOf(), { mode: 0o700 });
   const remove = () => {

@@ -1,11 +1,11 @@
-import { basename, delimiter, dirname, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, posix } from "node:path";
 
 import {
   EXECUTOR_HOST_ERROR_CODES,
   EXECUTOR_IDS,
   type LocalNodeStatusResult,
 } from "@maiaos/protocol";
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, type PlatformError } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -106,37 +106,79 @@ export const readUserNamespaces = (
   sources: UserNamespaceSources = {},
 ) => userNamespaces(fileSystem, sources);
 
+/** More links than Linux follows in one path (`MAXSYMLINKS`) is a loop. */
+const MAXIMUM_LINK_HOPS = 40;
+
+const unresolvedDenial = () =>
+  makeNodeRuntimeError(
+    "path_invalid",
+    "The Node cannot tell where a worker read denial lies: a link in its runtime folder or Maia's auth file path cannot be resolved.",
+  );
+
+const notFound = (error: PlatformError.PlatformError): boolean =>
+  error.reason._tag === "NotFound";
+
 /**
  * Where a path lies: its deepest existing ancestor with links resolved,
- * then the part that does not exist yet.
+ * then the part that does not exist yet. The walk follows a dangling link to
+ * where it leads, so a link to a folder not made yet still counts. Any
+ * failure but a missing path, or a loop of links, fails: the caller cannot
+ * know where the path lies.
  */
 const realLocation = (
   fileSystem: FileSystemService,
   path: string,
-): Effect.Effect<string> =>
-  fileSystem
-    .realPath(path)
-    .pipe(
-      Effect.catch(() =>
-        dirname(path) === path
+  hops = 0,
+): Effect.Effect<string, NodeRuntimeError> =>
+  hops > MAXIMUM_LINK_HOPS
+    ? Effect.fail(unresolvedDenial())
+    : fileSystem
+        .realPath(path)
+        .pipe(
+          Effect.catch((error) =>
+            notFound(error)
+              ? missingLocation(fileSystem, path, hops)
+              : Effect.fail(unresolvedDenial()),
+          ),
+        );
+
+/** A path that does not resolve: a dangling link, or a path whose folder lies somewhere. */
+const missingLocation = (
+  fileSystem: FileSystemService,
+  path: string,
+  hops: number,
+): Effect.Effect<string, NodeRuntimeError> =>
+  fileSystem.readLink(path).pipe(
+    Effect.matchEffect({
+      onFailure: (error) => {
+        if (!notFound(error)) return Effect.fail(unresolvedDenial());
+        return posix.dirname(path) === path
           ? Effect.succeed(path)
-          : realLocation(fileSystem, dirname(path)).pipe(
-              Effect.map((parent) => join(parent, basename(path))),
-            ),
-      ),
-    );
+          : realLocation(fileSystem, posix.dirname(path), hops).pipe(
+              Effect.map((parent) => posix.join(parent, posix.basename(path))),
+            );
+      },
+      onSuccess: (target) =>
+        realLocation(
+          fileSystem,
+          posix.resolve(posix.dirname(path), target),
+          hops + 1,
+        ),
+    }),
+  );
 
 /**
  * The read denials as named and where they lie, so a link in either
  * path (macOS's `/var`, a linked home folder or auth file) cannot route a
- * read around a vendor sandbox's `deny` entry.
+ * read around a vendor sandbox's `deny` entry. It fails when the Node cannot
+ * resolve a link.
  */
 export const denialLocations = (
   fileSystem: FileSystemService,
   denials: readonly string[],
-): Effect.Effect<readonly string[]> =>
+): Effect.Effect<readonly string[], NodeRuntimeError> =>
   Effect.forEach(denials, (path) =>
-    realLocation(fileSystem, path).pipe(
+    realLocation(fileSystem, posix.resolve(path)).pipe(
       Effect.map((real) => (real === path ? [path] : [path, real])),
     ),
   ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
@@ -146,8 +188,10 @@ export const denialLocations = (
  * bubblewrap cannot make the mount point of one inside it ("Can't mkdir
  * parents for /tmp/...", measured on Codex 0.153.4 and 0.172.0).
  */
-const insideTemporaryRoot = (path: string): boolean => path.startsWith("/tmp/");
+const insideTemporaryRoot = (path: string): boolean =>
+  posix.resolve(path).startsWith("/tmp/");
 
+/** Where the denials lie; `unreadable` when the Node cannot resolve a link, which refuses like `/tmp`. */
 const readDenialsOnHost = (
   fileSystem: FileSystemService,
   denials: readonly string[],
@@ -158,6 +202,7 @@ const readDenialsOnHost = (
         ? ("inside_tmp" as const)
         : ("outside_tmp" as const),
     ),
+    Effect.orElseSucceed(() => "unreadable" as const),
   );
 
 /**
@@ -197,6 +242,9 @@ const missingProgram = (who: string, program: "bwrap" | "socat") =>
     `${who} on this Linux Node need ${program === "bwrap" ? "bubblewrap" : "socat"}, and no ${program} is on the Node's PATH: install the ${program === "bwrap" ? "bubblewrap" : "socat"} package, then retry.`,
   );
 
+const READ_DENIAL_FIX =
+  "Set XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp, then restart the Node.";
+
 /** Codex confines every command with bubblewrap, at any access, and mounts Maia's read denials. */
 const codexHostRefusal = (host: ExecutorHost): NodeRuntimeError | undefined => {
   if (host.bubblewrap === "missing")
@@ -206,10 +254,15 @@ const codexHostRefusal = (host: ExecutorHost): NodeRuntimeError | undefined => {
       EXECUTOR_HOST_ERROR_CODES.userNamespaces,
       "Codex Sessions on this Linux Node need user namespaces for bubblewrap, and kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded: set that sysctl to 0, or load the bwrap-userns-restrict profile.",
     );
+  if (host.readDenials === "unreadable")
+    return refusal(
+      EXECUTOR_HOST_ERROR_CODES.readDenials,
+      `Codex Sessions on this Linux Node cannot start their sandbox: the Node cannot tell where the Node's runtime folder or Maia's auth file lies, because a link in one of their paths cannot be resolved. ${READ_DENIAL_FIX}`,
+    );
   return host.readDenials === "inside_tmp"
     ? refusal(
         EXECUTOR_HOST_ERROR_CODES.readDenials,
-        "Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. Set XDG_RUNTIME_DIR or runtime.root (and MAIA_HOME, if the auth file is there) to a private folder outside /tmp, then restart the Node.",
+        `Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. ${READ_DENIAL_FIX}`,
       )
     : undefined;
 };

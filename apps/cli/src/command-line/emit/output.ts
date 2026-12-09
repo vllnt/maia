@@ -230,9 +230,14 @@ const USAGE_ERROR_CODES: ReadonlySet<string> = new Set([
  * The Node, or the platform or containment a command needs, is unavailable:
  * a Terminal the Node recorded as unavailable is one, and so is a Node that
  * does not serve this client's protocol version (`protocol_incompatible`: its
- * message is the update prompt).
+ * message is the update prompt), or a host that lacks what an executor's
+ * sandbox needs (`host_*`: the owner fixes the host).
  */
 const UNAVAILABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "host_bubblewrap_missing",
+  "host_read_denial_in_tmp",
+  "host_socat_missing",
+  "host_user_namespaces_restricted",
   "node_context_unavailable",
   "node_unavailable",
   "platform_unsupported",

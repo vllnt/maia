@@ -41,6 +41,7 @@ import {
   createStatus,
   hostNameOf,
   readDevelopmentCheckout,
+  statusReadDenials,
 } from "./node-status.js";
 import { runDesktopNode } from "./run-desktop-node.js";
 import { waitForStartupPath } from "./testing/startup-path.js";
@@ -710,6 +711,37 @@ it("names the host as its operating system does, trimmed, and none for an empty 
   expect(hostNameOf("")).toBeUndefined();
   expect(hostNameOf(" \t ")).toBeUndefined();
   expect(hostNameOf("a".repeat(254))).toBeUndefined();
+});
+
+it("reads the worker read denials only when it knows the runtime folder and the workers' environment", () => {
+  const base = {
+    context: {
+      actor: { getSnapshot: () => ({ value: "ready" }) },
+      instanceId: "i",
+    },
+    startedAt: "2026-12-08T00:00:00.000Z",
+  };
+  const environment = { ["MAIA_HOME"]: "/home/user/.maia-test" };
+  expect(
+    statusReadDenials({
+      ...base,
+      executorEnvironment: environment,
+      paths: { profile: "default", runtimeDirectory: "/tmp/maia-1000/abc" },
+    }),
+  ).toEqual(["/tmp/maia-1000/abc", "/home/user/.maia-test/auth.json"]);
+  expect(
+    statusReadDenials({
+      ...base,
+      paths: { profile: "default", runtimeDirectory: "/tmp/maia-1000/abc" },
+    }),
+  ).toEqual([]);
+  expect(
+    statusReadDenials({
+      ...base,
+      executorEnvironment: environment,
+      paths: { profile: "default" },
+    }),
+  ).toEqual([]);
 });
 
 it("reports the event retention block only when the database gives one", async () => {

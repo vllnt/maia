@@ -664,35 +664,53 @@ it.effect(
         socat: "found",
         userNamespaces: "allowed",
       } as const);
+      const asked: string[] = [];
       const codex = {
         activateSession: () => Effect.die("must not activate"),
         interruptRunningTurn: () => Effect.die("must not interrupt"),
         observeSessions: Effect.succeed([]),
-        requireUsable: (access: "host" | "read" | "write") =>
-          access === "host"
+        requireUsable: (access: "host" | "read" | "write") => {
+          asked.push(access);
+          return access === "host"
             ? Effect.void
-            : requireExecutorHost(host, "codex-cli", access),
+            : requireExecutorHost(host, "codex-cli", access);
+        },
         steerRunningTurn: steerUnsupported,
         stopSession: () => Effect.succeed(true),
         wakeSession: () => Effect.void,
       };
-      const failure = yield* executeSessionRequest(
-        {
-          database,
-          executors: testExecutorRegistry({ ["codex-cli"]: codex }),
-          inspector,
-          runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
-        },
-        {
-          method: "session.create",
-          parameters: {
-            commandId: "command_codex_tmp",
-            executor: "codex-cli",
-            expectedRevision: "0",
-            workspaceId: "workspace_01",
+      const create = (
+        commandId: string,
+        extra: Readonly<Record<string, unknown>>,
+      ) =>
+        executeSessionRequest(
+          {
+            database,
+            executors: testExecutorRegistry({ ["codex-cli"]: codex }),
+            hostAuthority: "enabled",
+            inspector,
+            runtime: { maiaVersion: "0.0.0", runtimeDirectory: root },
           },
-        },
-      ).pipe(Effect.flip);
+          {
+            method: "session.create",
+            parameters: {
+              commandId,
+              executor: "codex-cli",
+              expectedRevision: "0",
+              workspaceId: "workspace_01",
+              ...extra,
+            },
+          },
+        ).pipe(Effect.flip);
+      const failure = yield* create("command_codex_tmp", {});
+      const coding = yield* create("command_codex_tmp_write", {
+        worktree: { baseRef: "main" },
+      });
+      // A host-authority Session runs no sandbox: the host check lets it through.
+      const unsandboxed = yield* create("command_codex_tmp_host", {
+        hostAuthority: true,
+        worktree: { baseRef: "main" },
+      });
 
       expect(failure).toMatchObject({
         code: "host_read_denial_in_tmp",
@@ -700,6 +718,9 @@ it.effect(
           "Set XDG_RUNTIME_DIR or runtime.root",
         ) as string,
       });
+      expect(coding.code).toBe("host_read_denial_in_tmp");
+      expect(unsandboxed.code).not.toMatch(/^host_/u);
+      expect(asked).toEqual(["read", "write", "host"]);
       expect(sessionCount(paths.databasePath)).toEqual({ sessions: 0 });
     }).pipe(Effect.scoped),
 );

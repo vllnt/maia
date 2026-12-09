@@ -384,6 +384,16 @@ void test("status lists each vendor sandbox prerequisite of a Linux Node with it
     }),
     /\n {2}read denials: outside \/tmp\n/u,
   );
+  assert.match(
+    formatHumanStatus({
+      command: "status",
+      node: {
+        ...linux,
+        executorHost: { ...linux.executorHost, readDenials: "unreadable" },
+      },
+    }),
+    /\n {2}read denials: unreadable, a link in their paths cannot be resolved \(refuses Codex Sessions\); next step: /u,
+  );
   // Other platforms send no host, and show no such line.
   assert.doesNotMatch(
     formatHumanStatus({ command: "status", node: NODE_STATUS }),

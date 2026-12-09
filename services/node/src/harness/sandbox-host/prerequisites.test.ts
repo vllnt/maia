@@ -122,54 +122,145 @@ describe("executor host read", () => {
   );
 });
 
-/** A host whose links the test names: each key resolves to its value, any other path does not exist. */
-const readDenialsOn = (
-  links: Readonly<Record<string, string>>,
-  readDenials: readonly string[],
+type ScriptedHost = {
+  /** Paths whose resolution fails for another reason than a missing path. */
+  readonly errors?: Readonly<Record<string, PlatformError.SystemErrorTag>>;
+  /** Dangling links, with the target each names. */
+  readonly links?: Readonly<Record<string, string>>;
+  /** Paths whose links resolve, with where they lead. */
+  readonly real?: Readonly<Record<string, string>>;
+};
+
+const failure = (
+  _tag: PlatformError.SystemErrorTag,
+  method: string,
+  path: string,
 ) =>
+  Effect.fail(
+    PlatformError.systemError({
+      _tag,
+      method,
+      module: "FileSystem",
+      pathOrDescriptor: path,
+    }),
+  );
+
+/** A host the test scripts: any path it does not name does not exist. */
+const readDenialsOn = (host: ScriptedHost, readDenials: readonly string[]) =>
   readExecutorHost({ path: "", readDenials }).pipe(
     Effect.provide(
       FileSystem.layerNoop({
-        realPath: (path) =>
-          path in links
-            ? Effect.succeed(links[path] ?? path)
-            : Effect.fail(
-                PlatformError.systemError({
-                  _tag: "NotFound",
-                  method: "realPath",
-                  module: "FileSystem",
-                  pathOrDescriptor: path,
-                }),
-              ),
+        readLink: (path) => {
+          const target = host.links?.[path];
+          return target === undefined
+            ? failure("NotFound", "readLink", path)
+            : Effect.succeed(target);
+        },
+        realPath: (path) => {
+          const error = host.errors?.[path];
+          if (error !== undefined) return failure(error, "realPath", path);
+          const real = host.real?.[path];
+          return real === undefined
+            ? failure("NotFound", "realPath", path)
+            : Effect.succeed(real);
+        },
       }),
     ),
-    Effect.map((host) => host.readDenials),
+    Effect.map((reading) => reading.readDenials),
   );
+
+const RUNTIME = "/home/user/.cache/run/maia/0123456789abcdef";
+const AUTH = "/home/user/.maia/auth.json";
 
 describe("worker read denials", () => {
   it.effect(
     "lie inside /tmp when a denial, as named or where its links lead, is inside it",
     () =>
       Effect.gen(function* () {
-        const runtime = "/home/user/.cache/run/maia/0123456789abcdef";
-        const auth = "/home/user/.maia/auth.json";
-        expect(yield* readDenialsOn({}, [runtime, auth])).toBe("outside_tmp");
+        expect(yield* readDenialsOn({}, [RUNTIME, AUTH])).toBe("outside_tmp");
         // The default runtime root with no XDG_RUNTIME_DIR.
         expect(
-          yield* readDenialsOn({}, ["/tmp/maia-1000/0123456789abcdef", auth]),
+          yield* readDenialsOn({}, ["/tmp/maia-1000/0123456789abcdef", AUTH]),
         ).toBe("inside_tmp");
         // A runtime folder outside /tmp whose parent links into it.
         expect(
-          yield* readDenialsOn({ "/home/user/.cache/run": "/tmp/run" }, [
-            runtime,
-            auth,
+          yield* readDenialsOn(
+            { real: { "/home/user/.cache/run": "/tmp/run" } },
+            [RUNTIME, AUTH],
+          ),
+        ).toBe("inside_tmp");
+        expect(yield* readDenialsOn({}, [])).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "follow a dangling link, at the path or an ancestor, to where it leads",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* readDenialsOn(
+            { links: { [AUTH]: "/tmp/not-yet/auth.json" } },
+            [RUNTIME, AUTH],
+          ),
+        ).toBe("inside_tmp");
+        // A relative target resolves against the link's folder.
+        expect(
+          yield* readDenialsOn(
+            { links: { "/home/user/.maia": "../../tmp/maia-home" } },
+            [RUNTIME, AUTH],
+          ),
+        ).toBe("inside_tmp");
+      }),
+  );
+
+  it.effect(
+    "compare normalized paths: /tmp itself, a sibling or a path that leaves /tmp are outside it",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* readDenialsOn({}, ["/tmp", "/tmp/", "/tmp/.", "/tmpfoo/x"]),
+        ).toBe("outside_tmp");
+        expect(
+          yield* readDenialsOn({}, ["/tmp/a/../../home/user/maia", AUTH]),
+        ).toBe("outside_tmp");
+        // A relative path that resolves into /tmp from any working folder.
+        expect(
+          yield* readDenialsOn({}, [
+            `${"../".repeat(64)}tmp/maia-1000/0123456789abcdef`,
           ]),
         ).toBe("inside_tmp");
-        // /tmp itself is Codex's own mask, and a sibling folder is not inside it.
-        expect(yield* readDenialsOn({}, ["/tmp", "/tmpfoo/x"])).toBe(
-          "outside_tmp",
-        );
-        expect(yield* readDenialsOn({}, [])).toBeUndefined();
+      }),
+  );
+
+  it.effect(
+    "are unreadable, never outside /tmp, when a link cannot be resolved",
+    () =>
+      Effect.gen(function* () {
+        expect(
+          yield* readDenialsOn({ errors: { [RUNTIME]: "PermissionDenied" } }, [
+            RUNTIME,
+            AUTH,
+          ]),
+        ).toBe("unreadable");
+        // ELOOP, which Effect reports as BadResource.
+        expect(
+          yield* readDenialsOn(
+            { errors: { "/home/user/.maia": "BadResource" } },
+            [RUNTIME, AUTH],
+          ),
+        ).toBe("unreadable");
+        // Dangling links that lead to each other.
+        expect(
+          yield* readDenialsOn(
+            {
+              links: {
+                "/home/user/a": "/home/user/b",
+                "/home/user/b": "/home/user/a",
+              },
+            },
+            ["/home/user/a"],
+          ),
+        ).toBe("unreadable");
       }),
   );
 });
@@ -270,6 +361,14 @@ describe("executor host refusal", () => {
           access,
         ),
       ).toBeUndefined();
+    });
+    expect(
+      refusalOf({ ...READY, readDenials: "unreadable" }, "codex-cli", "read"),
+    ).toMatchObject({
+      code: "host_read_denial_in_tmp",
+      message: expect.stringContaining(
+        "cannot tell where the Node's runtime folder or Maia's auth file lies",
+      ) as string,
     });
     // Claude Code's sandbox mounts its own denials, so this never refuses it.
     expect(

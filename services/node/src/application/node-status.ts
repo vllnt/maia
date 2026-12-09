@@ -166,7 +166,7 @@ export type StatusInput = {
 };
 
 /** The worker read denials status reads, when it knows the Node's runtime folder and environment. */
-const statusReadDenials = ({
+export const statusReadDenials = ({
   executorEnvironment,
   paths,
 }: StatusInput): readonly string[] =>
