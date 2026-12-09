@@ -1,5 +1,5 @@
-import { mkdir, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, rm, utimes, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 import { Effect } from "effect";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -101,17 +101,25 @@ const makeBareRemote = async () => {
   return { bare, origin: `file://${origin}` };
 };
 
-const pushTo = (fixture: ShipFixture, origin: string, revision: string) =>
+const pushTo = (
+  fixture: ShipFixture,
+  push: {
+    readonly landed?: Effect.Effect<void>;
+    readonly origin: string;
+    readonly revision: string;
+  },
+) =>
   fixture.ship.push({
+    landed: push.landed ?? Effect.void,
     network: {
       credentialHelper: "!false",
       deadlineMilliseconds: 20_000,
       environment: { ["PATH"]: "/usr/bin:/bin" },
-      origin,
+      origin: push.origin,
     },
     remote: "origin",
     repository: "acme/app",
-    revision,
+    revision: push.revision,
     sessionId: fixture.sessionId,
   });
 
@@ -203,6 +211,7 @@ describe("a Session's ship through Git", () => {
     const commit = {
       author: AUTHOR,
       headRevision: snapshot.headRevision,
+      landed: Effect.void,
       message: "Ship the change\n\nWith a body.",
       sessionId: fixture.sessionId,
       tree: snapshot.tree,
@@ -229,6 +238,61 @@ describe("a Session's ship through Git", () => {
     });
   });
 
+  it("marks a commit and a push landed before a follow-up step that fails", async () => {
+    const fixture = await makeShipFixture();
+    await changeWorktree(fixture.root);
+    const snapshot = await Effect.runPromise(
+      fixture.ship.read(fixture.sessionId),
+    );
+    const landed: string[] = [];
+    const gitDirectory = await git(
+      fixture.root,
+      "rev-parse",
+      "--absolute-git-dir",
+    );
+    await writeFile(join(gitDirectory, "index.lock"), "");
+    const committed = await Effect.runPromise(
+      Effect.flip(
+        fixture.ship.commit({
+          author: AUTHOR,
+          headRevision: snapshot.headRevision,
+          landed: Effect.sync(() => landed.push("commit")),
+          message: "Ship",
+          sessionId: fixture.sessionId,
+          tree: snapshot.tree,
+        }),
+      ),
+    );
+    expect(committed.message).toContain("refresh the worktree index");
+    expect(landed).toEqual(["commit"]);
+    await rm(join(gitDirectory, "index.lock"));
+    const revision = await git(fixture.root, "rev-parse", "HEAD");
+    const common = await git(
+      fixture.root,
+      "rev-parse",
+      "--path-format=absolute",
+      "--git-common-dir",
+    );
+    const tracking = join(common, "refs", "remotes", "origin", fixture.branch);
+    await mkdir(dirname(tracking), { recursive: true });
+    await writeFile(`${tracking}.lock`, "");
+    const remote = await makeBareRemote();
+    const pushed = await Effect.runPromise(
+      Effect.flip(
+        pushTo(fixture, {
+          landed: Effect.sync(() => landed.push("push")),
+          origin: remote.origin,
+          revision,
+        }),
+      ),
+    );
+    expect(pushed.message).toContain("record the pushed branch");
+    expect(landed).toEqual(["commit", "push"]);
+    expect(
+      await git(remote.bare, "rev-parse", `refs/heads/${fixture.branch}`),
+    ).toBe(revision);
+  });
+
   it("pushes the branch to the origin's repository, records its tip, and refuses a remote that moved past it", async () => {
     const fixture = await makeShipFixture();
     await changeWorktree(fixture.root);
@@ -239,13 +303,16 @@ describe("a Session's ship through Git", () => {
       fixture.ship.commit({
         author: AUTHOR,
         headRevision: snapshot.headRevision,
+        landed: Effect.void,
         message: "Ship",
         sessionId: fixture.sessionId,
         tree: snapshot.tree,
       }),
     );
     const remote = await makeBareRemote();
-    await Effect.runPromise(pushTo(fixture, remote.origin, revision));
+    await Effect.runPromise(
+      pushTo(fixture, { origin: remote.origin, revision }),
+    );
     expect(
       await git(remote.bare, "rev-parse", `refs/heads/${fixture.branch}`),
     ).toBe(revision);
@@ -274,7 +341,7 @@ describe("a Session's ship through Git", () => {
       `${elsewhere}:refs/heads/${fixture.branch}`,
     );
     const refused = await Effect.runPromise(
-      Effect.flip(pushTo(fixture, remote.origin, revision)),
+      Effect.flip(pushTo(fixture, { origin: remote.origin, revision })),
     );
     expect(refused.code).toBe("storage_conflict");
     expect(

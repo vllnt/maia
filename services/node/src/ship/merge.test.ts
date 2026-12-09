@@ -608,8 +608,66 @@ describe("a merge's claim on its command", () => {
           }),
         );
         const otherPull = yield* Effect.flip(preview(fixture));
-        expect(otherPull.message).toContain("another pull request");
+        expect(otherPull.message).toContain("holds another merge");
         expect(merges(fixture)).toEqual([]);
+      }),
+  );
+
+  it.effect(
+    "previews a claimed merge by its claimed method, and refuses another method or a moved head",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* withPull();
+        fixture.codeHost.state.allowed = {
+          merge: true,
+          rebase: false,
+          squash: true,
+        };
+        const confirmation = confirmationOf(
+          yield* preview(fixture, { mergeMethod: "merge" }),
+        );
+        fixture.codeHost.state.refusals.push({
+          lost: true,
+          match: /^PUT /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(
+          confirmMerge(fixture.services, OPERATOR, confirmation),
+        );
+        yield* TestClock.adjust("1 second");
+        const again = yield* preview(fixture);
+        expect(again.mergeMethod).toBe("merge");
+        expect(
+          yield* confirmMerge(
+            fixture.services,
+            OPERATOR,
+            confirmationOf(again),
+          ),
+        ).toMatchObject({ mergeMethod: "merge", outcome: "merged" });
+        const fresh = yield* withPull();
+        fresh.codeHost.state.allowed = {
+          merge: true,
+          rebase: false,
+          squash: true,
+        };
+        const claimed = confirmationOf(
+          yield* preview(fresh, { mergeMethod: "merge" }),
+        );
+        fresh.codeHost.state.refusals.push({
+          match: /^PUT /u,
+          reason: "unavailable",
+        });
+        yield* Effect.flip(confirmMerge(fresh.services, OPERATOR, claimed));
+        const otherMethod = yield* Effect.flip(
+          preview(fresh, { mergeMethod: "squash" }),
+        );
+        expect(otherMethod.message).toContain("holds another merge");
+        fresh.codeHost.state.pulls.set(7, {
+          ...OPEN,
+          headRevision: revisionOf("f"),
+        });
+        const moved = yield* Effect.flip(preview(fresh));
+        expect(moved.message).toContain("moved since this command claimed");
       }),
   );
 });

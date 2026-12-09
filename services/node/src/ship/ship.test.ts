@@ -705,4 +705,82 @@ describe("a ship's claim on its command", () => {
         expect(fixture.worktree.state.commits).toHaveLength(1);
       }),
   );
+
+  it.effect(
+    "keeps the claim when a step after the commit or the push fails, and the retry ships once",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const { store, worktrees } = fixture.services;
+        const afterwards = makeNodeRuntimeError(
+          "repository_invalid",
+          "Git could not finish.",
+        );
+        const failingAfter = {
+          ...fixture.services,
+          worktrees: {
+            ...worktrees,
+            commit: (commit: Parameters<typeof worktrees.commit>[0]) =>
+              worktrees
+                .commit(commit)
+                .pipe(Effect.andThen(Effect.fail(afterwards))),
+          },
+        };
+        const first = confirmationOf(yield* preview(fixture));
+        yield* Effect.flip(confirmShip(failingAfter, OPERATOR, first));
+        expect(yield* store.findClaim("command_ship")).toBeDefined();
+        const pushFails = {
+          ...fixture.services,
+          worktrees: {
+            ...worktrees,
+            push: (push: Parameters<typeof worktrees.push>[0]) =>
+              worktrees
+                .push(push)
+                .pipe(Effect.andThen(Effect.fail(afterwards))),
+          },
+        };
+        yield* Effect.flip(confirmShip(pushFails, OPERATOR, first));
+        expect(yield* store.findClaim("command_ship")).toBeDefined();
+        expect(yield* confirm(fixture, first)).toMatchObject({
+          committed: true,
+          pullRequest: { action: "created" },
+        });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+        expect(fixture.worktree.state.pushes).toHaveLength(1);
+      }),
+  );
+
+  it.effect(
+    "keeps a held claim whose push is still owed when the retry's credential fails before any write",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* makeShipFixture();
+        const unreachable = {
+          ...fixture.services,
+          worktrees: {
+            ...fixture.services.worktrees,
+            push: () =>
+              Effect.fail(
+                makeNodeRuntimeError("repository_unavailable", "No answer."),
+              ),
+          },
+        };
+        const first = confirmationOf(yield* preview(fixture));
+        yield* Effect.flip(confirmShip(unreachable, OPERATOR, first));
+        expect(fixture.worktree.state.pushes).toEqual([]);
+        const refused = yield* Effect.flip(
+          confirmShip(signedOut(fixture), OPERATOR, first),
+        );
+        expect(refused.message).toBe("Signed out.");
+        expect(
+          yield* fixture.services.store.findClaim("command_ship"),
+        ).toBeDefined();
+        expect(yield* confirm(fixture, first)).toMatchObject({
+          committed: true,
+          pullRequest: { action: "created" },
+        });
+        expect(fixture.worktree.state.commits).toHaveLength(1);
+        expect(fixture.worktree.state.pushes).toHaveLength(1);
+      }),
+  );
 });

@@ -251,7 +251,7 @@ type FakeWorktreeState = {
   snapshot: ShipSnapshot;
 };
 
-/** A commit moves the head with a compare-and-set, as Git does. */
+/** A commit moves the head with a compare-and-set, as Git does, then runs `landed`. */
 const commitIn =
   (state: FakeWorktreeState): SessionShipGit["commit"] =>
   (commit) =>
@@ -270,7 +270,7 @@ const commitIn =
         parentRevision: commit.headRevision,
         tree: commit.tree,
       };
-      return Effect.succeed(COMMITTED);
+      return commit.landed.pipe(Effect.as(COMMITTED));
     });
 
 const WORKTREE: ShipSnapshot = {
@@ -308,7 +308,7 @@ export const makeFakeWorktree = (initial: Partial<ShipSnapshot> = {}) => {
           ahead: 0,
           remoteRevision: push.revision,
         };
-      }),
+      }).pipe(Effect.andThen(push.landed)),
     read: () => Effect.sync(() => state.snapshot),
   };
   return { ship, state };

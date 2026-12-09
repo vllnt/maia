@@ -492,6 +492,7 @@ const pushBranch = (
   services: ShipServices,
   { repository, snapshot }: Plan,
   push: {
+    readonly landed: Effect.Effect<void>;
     readonly network: Effect.Success<ShipServices["host"]["pushAccess"]>;
     readonly revision: string;
   },
@@ -503,7 +504,7 @@ const pushBranch = (
     sessionId: snapshot.sessionId,
   });
 
-/** Commits the previewed tree when the confirmation owes it and marks the claim `landed`; else the head stays. */
+/** Commits the previewed tree when the confirmation owes it, marking the claim `landed` once the branch holds it; else the head stays. */
 const commitTree = (
   services: ShipServices,
   plan: Plan,
@@ -516,23 +517,22 @@ const commitTree = (
   const { author, input, landed } = ship;
   return author === undefined || input.message === undefined
     ? Effect.succeed(plan.snapshot.headRevision)
-    : services.worktrees
-        .commit({
-          author,
-          headRevision: input.headRevision,
-          message: input.message,
-          sessionId: input.sessionId,
-          tree: input.tree,
-        })
-        .pipe(Effect.tap(() => landed));
+    : services.worktrees.commit({
+        author,
+        headRevision: input.headRevision,
+        landed,
+        message: input.message,
+        sessionId: input.sessionId,
+        tree: input.tree,
+      });
 };
 
 /**
  * Commits the previewed tree while the confirmation owes it and pushes the
  * branch while the code host lacks it. It reads the push credential and
  * the author before `start` marks the first write, so a signed-out `gh`
- * fails before any write. A commit or a push that took effect marks the
- * claim `landed`, so a later step's failure keeps it.
+ * fails before any write. The Git adapter marks the claim `landed` as
+ * soon as a commit or a push took effect, so any later failure keeps it.
  */
 const commitAndPush = Effect.fn("Ship.commitAndPush")(function* (
   services: ShipServices,
@@ -556,9 +556,7 @@ const commitAndPush = Effect.fn("Ship.commitAndPush")(function* (
     landed,
   });
   if (network !== undefined)
-    yield* pushBranch(services, plan, { network, revision }).pipe(
-      Effect.andThen(landed),
-    );
+    yield* pushBranch(services, plan, { landed, network, revision });
   return revision;
 });
 

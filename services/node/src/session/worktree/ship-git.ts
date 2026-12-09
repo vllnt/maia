@@ -273,10 +273,15 @@ const branchMoved = () =>
     true,
   );
 
-/** A ship's commit as Git writes it: the author, no hook and no signature. */
+/**
+ * A ship's commit as Git writes it: the author, no hook and no signature.
+ * `landed` runs once the branch holds the commit, before any follow-up
+ * step that can still fail.
+ */
 type ShipCommit = {
   readonly author: { readonly email: string; readonly name: string };
   readonly headRevision: string;
+  readonly landed: Effect.Effect<void>;
   readonly message: string;
   readonly sessionId: string;
   readonly tree: string;
@@ -305,8 +310,8 @@ const commitTree = (live: Live, commit: ShipCommit) =>
 /**
  * Commits the previewed tree on top of the previewed head and moves the
  * Session's branch with a compare-and-set, so a change since the preview
- * commits nothing. The worktree's own index then reads the new head; the
- * files on disk stay as they are.
+ * commits nothing. Once the branch moved, `landed` runs; the worktree's own
+ * index then reads the new head; the files on disk stay as they are.
  */
 export const commitShip = Effect.fn("SessionShip.commit")(function* (
   access: ShipWorktreeAccess,
@@ -324,6 +329,7 @@ export const commitShip = Effect.fn("SessionShip.commit")(function* (
     rootPath: live.rootPath,
   });
   if (exitCode(moved) !== 0) return yield* Effect.fail(branchMoved());
+  yield* commit.landed;
   yield* requireGit(
     live.git,
     { args: ["read-tree", "HEAD"], rootPath: live.rootPath },
@@ -348,7 +354,9 @@ const pushFailed = () =>
     true,
   );
 
+/** A ship's push; `landed` runs once the code host holds the branch, before the Node records its tracking branch. */
 type ShipPush = {
+  readonly landed: Effect.Effect<void>;
   readonly network: GitNetworkAccess;
   readonly remote: string;
   readonly repository: string;
@@ -391,6 +399,7 @@ export const pushShip = Effect.fn("SessionShip.push")(function* (
 ) {
   const live = yield* access.live(push.sessionId);
   yield* pushRevision(live, push);
+  yield* push.landed;
   yield* requireGit(
     live.git,
     {

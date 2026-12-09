@@ -55,10 +55,16 @@ const methodRefused = (method: string, allowed: readonly string[]) =>
     `The repository does not allow a ${method} merge; it allows ${allowed.join(", ")}.`,
   );
 
-const otherPull = () =>
+const otherMerge = () =>
   makeNodeRuntimeError(
     "storage_conflict",
-    "The command identifier holds a merge of another pull request.",
+    "The command identifier holds another merge: its pull request or method differ.",
+  );
+
+const claimedHeadMoved = () =>
+  makeNodeRuntimeError(
+    "storage_conflict",
+    "The pull request's head moved since this command claimed its merge; merge it under a new command.",
   );
 
 const noMatch = () =>
@@ -103,17 +109,19 @@ const mergeDigest = (
 const claimedSchema = Schema.fromJsonString(
   Schema.Struct({
     headRevision: Schema.String,
+    mergeMethod: Schema.Literals(PR_MERGE_METHODS),
     number: Schema.Int,
     repository: Schema.String,
   }),
 );
 
 /**
- * Whether the claim holds an earlier merge of this pull request, at the head
- * it reads now, on the branches it reads now. A claim of another pull
- * request is other input; one whose branches moved fails as retargeted.
+ * The merge a claim holds for this pull request, by the method asked for,
+ * at the head and on the branches the code host reads now; none without a
+ * claim. Another pull request or method is other input; moved branches
+ * fail as retargeted and a moved head as a claim that can no longer merge.
  */
-const mergedByClaim = Effect.fn("Merge.claimed")(function* (
+const claimedMerge = Effect.fn("Merge.claimed")(function* (
   services: ShipServices,
   actorId: string,
   read: { readonly input: Preview; readonly pull: CodeHostPull },
@@ -124,19 +132,19 @@ const mergedByClaim = Effect.fn("Merge.claimed")(function* (
     commandId: input.commandId,
     method: CONFIRM_METHOD,
   });
-  if (claim === undefined) return false;
+  if (claim === undefined) return;
   const claimed = yield* decodeClaimed(claimedSchema, claim.inputJson);
   if (
     claimed.repository !== input.repository ||
-    claimed.number !== input.number
+    claimed.number !== input.number ||
+    (input.mergeMethod ?? claimed.mergeMethod) !== claimed.mergeMethod
   )
-    return yield* Effect.fail(otherPull());
+    return yield* Effect.fail(otherMerge());
   if (claim.targetJson !== branchesJson(pull))
     return yield* Effect.fail(retargeted());
-  return (
-    pull.mergeRevision !== undefined &&
-    pull.headRevision === claimed.headRevision
-  );
+  if (claimed.headRevision !== pull.headRevision)
+    return yield* Effect.fail(claimedHeadMoved());
+  return claimed;
 });
 
 /**
@@ -155,10 +163,9 @@ const readOpen = Effect.fn("Merge.readOpen")(function* (
     input.repository,
     input.number,
   );
-  const mergedEarlier = yield* mergedByClaim(services, actorId, {
-    input,
-    pull,
-  });
+  const claimed = yield* claimedMerge(services, actorId, { input, pull });
+  const mergedEarlier =
+    claimed !== undefined && pull.mergeRevision !== undefined;
   if (pull.state !== "open" && !mergedEarlier)
     return yield* Effect.fail(notOpen());
   if ((input.expectedHeadRevision ?? pull.headRevision) !== pull.headRevision)
@@ -172,7 +179,7 @@ const readOpen = Effect.fn("Merge.readOpen")(function* (
     services.host.rest,
     input.repository,
   );
-  return { allowedMethods, pull };
+  return { allowedMethods, claimed, pull };
 });
 
 /** The method asked for when the repository allows it, else squash when allowed, else the first allowed. */
@@ -195,11 +202,13 @@ export const previewMerge = Effect.fn("Merge.preview")(function* (
   actorId: string,
   input: Preview,
 ) {
-  const { allowedMethods, pull } = yield* readOpen(services, actorId, input);
+  const opened = yield* readOpen(services, actorId, input);
+  const { allowedMethods, claimed, pull } = opened;
+  const asked = input.mergeMethod ?? claimed?.mergeMethod;
   const sealed = {
     commandId: input.commandId,
     headRevision: pull.headRevision,
-    mergeMethod: yield* chooseMethod(input.mergeMethod, allowedMethods),
+    mergeMethod: yield* chooseMethod(asked, allowedMethods),
     number: input.number,
     repository: input.repository,
   };
