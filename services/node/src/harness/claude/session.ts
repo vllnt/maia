@@ -949,8 +949,14 @@ const writeSettingsFile = (
  */
 const endpointSettingsFile = Effect.fn("ClaudeSession.endpointSettingsFile")(
   function* (input: OpenInput, launch: PreparedQuery) {
-    const { endpoint, environment, files, procEnvironMitigation, readDenials } =
-      launch;
+    const {
+      endpoint,
+      environment,
+      files,
+      procEnvironMitigation,
+      readDenials,
+      temporaryRoots,
+    } = launch;
     if (endpoint === undefined) return;
     const path = claudeSessionSettingsFile(input.activation);
     const content = claudeEndpointSettings({
@@ -959,6 +965,7 @@ const endpointSettingsFile = Effect.fn("ClaudeSession.endpointSettingsFile")(
       environment,
       ...(procEnvironMitigation === undefined ? {} : { procEnvironMitigation }),
       readDenials,
+      ...(temporaryRoots === undefined ? {} : { temporaryRoots }),
     });
     yield* writeSettingsFile(files, path, content);
     const written: ClaudeSettingsFile = { path, planned: content };
