@@ -118,14 +118,14 @@ describe("the loopback relay tap", () => {
     '{"kind":"snapshot","operationId":"observe.events","sequence":"0"}';
   const attached =
     '{"kind":"attached","terminal":false,"operationId":"session.attach"}';
-  const catchUpTurn1 =
-    '{"kind":"records","terminal":false,"operationId":"session.attach","data":{"records":[{"text":"Heard: Live turn check #1"}]}}';
+  const catchUpTurn2 =
+    '{"kind":"records","terminal":false,"operationId":"session.attach","streamId":"stream_catchup","data":{"records":[{"sequence":2,"text":"Heard: Live turn check #2"}]}}';
   const synced =
     '{"kind":"synchronized","terminal":false,"operationId":"session.attach"}';
   const liveTurn1 =
-    '{"kind":"records","terminal":false,"operationId":"session.attach","data":{"records":[{"sequence":1,"text":"Heard: Live turn check #1"}]}}';
+    '{"kind":"records","terminal":false,"operationId":"session.attach","streamId":"stream_live","data":{"records":[{"sequence":1,"text":"Heard: Live turn check #1"}]}}';
   const liveTurn2 =
-    '{"kind":"records","terminal":false,"operationId":"session.attach","data":{"records":[{"sequence":2,"text":"Heard: Live turn check #2"}]}}';
+    '{"kind":"records","terminal":false,"operationId":"session.attach","streamId":"stream_live","data":{"records":[{"sequence":2,"text":"Heard: Live turn check #2"}]}}';
 
   it("passes when the renderer acknowledges each seeded live-lane turn frame and strips the ack header upstream", async () => {
     const upstream = await startMockNode([
@@ -137,6 +137,10 @@ describe("the loopback relay tap", () => {
     ]);
     const tap = await startRelayTap(upstream.origin);
     try {
+      const probe = await fetch(`${tap.origin}/api/v1/operations`, {
+        method: "POST",
+      });
+      expect(probe.headers.get("x-maia-relay-tap")).toBe("1");
       await openRawPairedSocket(tap.origin);
       expect(verifySeededRelay(tap.stats, 2)).toMatchObject({
         missingTurns: [1, 2],
@@ -175,7 +179,7 @@ describe("the loopback relay tap", () => {
       expect(postedAcks).toEqual([
         `${relayFrameDigest(liveTurn1)},${relayFrameDigest(liveTurn2)}`,
       ]);
-      expect(upstream.seenAckHeaders).toEqual([undefined]);
+      expect(upstream.seenAckHeaders).toEqual([undefined, undefined]);
       expect(verifySeededRelay(tap.stats, 2)).toMatchObject({
         missingTurns: [],
         ok: true,
@@ -186,11 +190,11 @@ describe("the loopback relay tap", () => {
     }
   });
 
-  it("fails deterministically when live relay delivery is suppressed while fallback HTTP polling returns every turn", async () => {
+  it("fails deterministically when live relay delivery is suppressed even if pre-synchronized catch-up and fallback HTTP polling return the suppressed turn", async () => {
     const upstream = await startMockNode([
       snapshot,
       attached,
-      catchUpTurn1,
+      catchUpTurn2,
       synced,
       liveTurn1,
       liveTurn2,
@@ -217,9 +221,9 @@ describe("the loopback relay tap", () => {
       });
       await bridge.command("session_attach", { attachId: "attach_1", frames });
 
-      // Deliver initial frames, catch-up replay, and live turn #1; suppress live turn #2 delivery.
+      // Deliver pre-synchronized catch-up for turn #2 plus live turn #1, while suppressing live turn #2.
       expect(shell.deliver(1, { kind: "frame", text: snapshot })).toBe(true);
-      expect(shell.deliver(1, { kind: "frame", text: catchUpTurn1 })).toBe(
+      expect(shell.deliver(1, { kind: "frame", text: catchUpTurn2 })).toBe(
         true,
       );
       expect(shell.deliver(1, { kind: "frame", text: liveTurn1 })).toBe(true);
@@ -235,7 +239,7 @@ describe("the loopback relay tap", () => {
         "Heard: Live turn check #2",
       ]);
 
-      // Verification still fails because live turn #2 was never acknowledged by the renderer.
+      // Verification fails because turn #2 arrived before synchronized rather than on the live lane.
       expect(verifySeededRelay(tap.stats, 2)).toMatchObject({
         missingTurns: [2],
         ok: false,

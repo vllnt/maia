@@ -69,6 +69,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   private(set) var document: UInt64 = 0
   private var navigationEpoch: UInt64 = 0
   private var provisionalTargets: [ObjectIdentifier?: [StreamRelay.ChannelTarget]] = [:]
+  /// Loopback origins whose relay tap explicitly advertised `x-maia-relay-tap: 1`.
+  private var relayAckOrigins: Set<String> = []
   var deliver: StreamRelay.DeliverFrame = { _, _ in false }
   private lazy var observations = StreamRelay(kind: .observation, session: session) {
     [weak self] target, event in
@@ -114,6 +116,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     document &+= 1
     navigationEpoch &+= 1
     provisionalTargets.removeAll()
+    relayAckOrigins.removeAll()
     _ = resetStreams(notify: false)
   }
 
@@ -122,6 +125,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   func resetStreams(notify: Bool) -> [StreamRelay.ChannelTarget] {
     let cancelled = observations.cancelAll(notify: false) + attachments.cancelAll(notify: false)
     if notify {
+      relayAckOrigins.removeAll()
       let pending = provisionalTargets.values.flatMap { $0 }
       provisionalTargets.removeAll()
       settleTargets((cancelled + pending).filter { $0.document == document })
@@ -358,12 +362,19 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.setValue("application/json", forHTTPHeaderField: "accept")
     request.setValue("\(Self.pairingScheme) \(credential)", forHTTPHeaderField: "authorization")
-    if let relayAcks { request.setValue(relayAcks, forHTTPHeaderField: "x-maia-relay-ack") }
+    if let relayAcks, origin.host == "127.0.0.1", relayAckOrigins.contains(origin.absoluteString) {
+      request.setValue(relayAcks, forHTTPHeaderField: "x-maia-relay-ack")
+    }
     request.httpBody = body
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else {
         return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was not HTTP."))
+      }
+      if origin.host == "127.0.0.1",
+        http.value(forHTTPHeaderField: "x-maia-relay-tap") == "1"
+      {
+        relayAckOrigins.insert(origin.absoluteString)
       }
       let unreadable = Refusal(reason: "outcome_unknown", message: "The Node's answer was unreadable.")
       // The limit holds before and while reading: a declared length over it

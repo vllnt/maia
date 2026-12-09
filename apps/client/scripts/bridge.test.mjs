@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -209,14 +219,24 @@ void test("ShellBridge binds queued subscriptions to the originating document an
   );
 });
 
-void test("seeded Maestro uses a single reply prefix, verifies per-turn renderer acks, and uploads only sanitized PNG screenshots", () => {
+const workflow = readFileSync(
+  join(CLIENT, "..", "..", ".github", "workflows", "ios-maestro.yml"),
+  "utf8",
+);
+
+const stageScriptOf = () => {
+  const match =
+    /id: stage_artifacts[\s\S]*?run: \|\n([\s\S]*?)\n {6}- name: Keep the sanitized Maestro screenshots/u.exec(
+      workflow,
+    );
+  assert.ok(match?.[1], "missing stage_artifacts run script");
+  return match[1].replaceAll(/^ {10}/gmu, "");
+};
+
+void test("seeded Maestro confines relay acks to loopback tap and gates uploads on stage_artifacts", () => {
   const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
   const harness = readFileSync(
     join(CLIENT, "scripts", "maestro-node.mjs"),
-    "utf8",
-  );
-  const workflow = readFileSync(
-    join(CLIENT, "..", "..", ".github", "workflows", "ios-maestro.yml"),
     "utf8",
   );
   assert.match(
@@ -225,10 +245,69 @@ void test("seeded Maestro uses a single reply prefix, verifies per-turn renderer
   );
   assert.match(harness, /startSeededMobileNode/u);
   assert.match(harness, /verifySeededRelay/u);
-  assert.match(bridge, /forHTTPHeaderField: "x-maia-relay-ack"/u);
-  assert.match(workflow, /path: \.artifacts\/maestro-upload\/\*\*\/\*\.png/u);
-  assert.match(workflow, /grep -r -a -F "MAIA_PAIR_CODE"/u);
+  assert.match(
+    bridge,
+    /origin\.host == "127\.0\.0\.1", relayAckOrigins\.contains\(origin\.absoluteString\)[\s\S]*?forHTTPHeaderField: "x-maia-relay-ack"/u,
+  );
+  assert.match(bridge, /forHTTPHeaderField: "x-maia-relay-tap"\) == "1"/u);
+  assert.match(
+    workflow,
+    /if: \$\{\{ !cancelled\(\) && steps\.stage_artifacts\.outcome == 'success' \}\}/u,
+  );
+  assert.match(
+    workflow,
+    /path: \.artifacts\/maestro-upload\/\*\*\/takeScreenshot\/\*\.png/u,
+  );
   assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
+});
+
+/** @param {string} root */
+const writeStageFixture = (root) => {
+  const flowDirectory = join(
+    root,
+    ".artifacts/maestro/iphone/pair-and-list-1/f",
+  );
+  ["takeScreenshot", "screenshots", "logs"].forEach((folder) => {
+    mkdirSync(join(flowDirectory, folder), { recursive: true });
+  });
+  writeFileSync(join(flowDirectory, "takeScreenshot/pair-and-list.png"), "PNG");
+  writeFileSync(
+    join(flowDirectory, "screenshots/step-001-pair.png"),
+    "FAILPNG",
+  );
+  writeFileSync(join(flowDirectory, "logs/maestro.log"), "MAIA_PAIR_CODE=fake");
+  return flowDirectory;
+};
+
+void test("stage_artifacts copies only named takeScreenshot PNGs and fails closed on MAIA_PAIR_CODE", () => {
+  const script = stageScriptOf();
+  const root = mkdtempSync(join(tmpdir(), "maia-stage-"));
+  try {
+    const flowDirectory = writeStageFixture(root);
+    execFileSync("bash", ["-e", "-c", script], { cwd: root });
+    const staged = join(
+      root,
+      ".artifacts/maestro-upload/iphone/pair-and-list-1/f",
+    );
+    assert.equal(
+      existsSync(join(staged, "takeScreenshot/pair-and-list.png")),
+      true,
+    );
+    assert.equal(
+      existsSync(join(staged, "screenshots/step-001-pair.png")),
+      false,
+    );
+    assert.equal(existsSync(join(staged, "logs/maestro.log")), false);
+    writeFileSync(
+      join(flowDirectory, "takeScreenshot/pair-and-list.png"),
+      "MAIA_PAIR_CODE=leaked",
+    );
+    assert.throws(() => {
+      execFileSync("bash", ["-e", "-c", script], { cwd: root, stdio: "pipe" });
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
 });
 
 void test("shell_badge_set clamps to the SDK's badge bound, propagates OS failures, and app.config.ts declares camera guard and scheme", () => {

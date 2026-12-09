@@ -227,29 +227,30 @@ const createFrameScanner = (
   };
 };
 
+type HttpContext = {
+  readonly incoming: IncomingMessage;
+  readonly response: ServerResponse;
+};
+
 const forwardHttp = (
   target: URL,
   stats: RelayTapStats,
-  {
-    incoming,
-    response,
-  }: { incoming: IncomingMessage; response: ServerResponse },
+  { incoming, response }: HttpContext,
 ) => {
   const { ["x-maia-relay-ack"]: ackHeader, ...restHeaders } = incoming.headers;
   recordAcks(stats, ackHeader);
-  const upstream = httpRequest(
-    {
-      headers: { ...restHeaders, host: target.host },
-      host: target.hostname,
-      method: incoming.method,
-      path: incoming.url,
-      port: target.port,
-    },
-    (reply) => {
-      response.writeHead(reply.statusCode ?? 502, reply.headers);
-      reply.pipe(response);
-    },
-  );
+  const options = {
+    headers: { ...restHeaders, host: target.host },
+    host: target.hostname,
+    method: incoming.method,
+    path: incoming.url,
+    port: target.port,
+  };
+  const upstream = httpRequest(options, (reply) => {
+    const headers = { ...reply.headers, ["x-maia-relay-tap"]: "1" };
+    response.writeHead(reply.statusCode ?? 502, headers);
+    reply.pipe(response);
+  });
   upstream.on("error", () => {
     if (!response.headersSent) response.writeHead(502);
     response.end();

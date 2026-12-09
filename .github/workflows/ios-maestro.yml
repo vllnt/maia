@@ -97,16 +97,20 @@ jobs:
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: pnpm --filter @maiaos/client test:maestro --seeded ipad 3
-      # Stage only PNG screenshots for upload; raw Maestro logs and
-      # commands.json record MAIA_PAIR_CODE and typed secrets, which console
-      # masking does not redact in uploaded artifacts.
+      # Stage only explicitly named takeScreenshot PNG outputs; raw Maestro
+      # logs, commands.json, hierarchy JSON and automatic failure captures
+      # (including pairing-step screenshots) are never uploaded.
       - name: Stage allowlisted Maestro screenshots
+        id: stage_artifacts
         if: ${{ !cancelled() }}
         run: |
+          set -euo pipefail
           rm -rf .artifacts/maestro-upload
           mkdir -p .artifacts/maestro-upload
           if [ -d .artifacts/maestro ]; then
-            find .artifacts/maestro -type f -name '*.png' -print0 |
+            find .artifacts/maestro -type f -path '*/takeScreenshot/*' \
+              \( -name 'boot-not-paired.png' -o -name 'pair-and-list.png' -o -name 'open-session.png' -o -name 'send-message.png' \) \
+              -print0 |
               while IFS= read -r -d '' file; do
                 rel="${file#.artifacts/maestro/}"
                 dest=".artifacts/maestro-upload/$rel"
@@ -114,20 +118,28 @@ jobs:
                 cp "$file" "$dest"
               done
           fi
-          non_png=$(find .artifacts/maestro-upload -type f ! -name '*.png')
-          if [ -n "$non_png" ]; then
-            echo "Refusing to upload non-PNG files from .artifacts/maestro-upload" >&2
+          unexpected=$(find .artifacts/maestro-upload -type f ! \( -path '*/takeScreenshot/*' -a \( -name 'boot-not-paired.png' -o -name 'pair-and-list.png' -o -name 'open-session.png' -o -name 'send-message.png' \) \))
+          if [ -n "$unexpected" ]; then
+            echo "Refusing to upload non-allowlisted files: $unexpected" >&2
             exit 1
           fi
-          if grep -r -a -F "MAIA_PAIR_CODE" .artifacts/maestro-upload >/dev/null 2>&1; then
+          set +e
+          grep -r -a -F "MAIA_PAIR_CODE" .artifacts/maestro-upload
+          scan_status=$?
+          set -e
+          if [ "$scan_status" -eq 0 ]; then
             echo "Refusing to upload artifact containing MAIA_PAIR_CODE" >&2
             exit 1
           fi
+          if [ "$scan_status" -ne 1 ]; then
+            echo "Refusing to upload artifact: hygiene scan failed with status $scan_status" >&2
+            exit 1
+          fi
       - name: Keep the sanitized Maestro screenshots
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.stage_artifacts.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ios-maestro
-          path: .artifacts/maestro-upload/**/*.png
+          path: .artifacts/maestro-upload/**/takeScreenshot/*.png
           if-no-files-found: ignore
           retention-days: 14
