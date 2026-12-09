@@ -295,6 +295,84 @@ describe("an open page", () => {
   });
 });
 
+/** What every visual block in the test page shares. */
+const KEPT = { keeper: "agent:triage", revision: "1" } as const;
+
+const VISUAL: Page["blocks"] = [
+  {
+    ...KEPT,
+    body: {
+      text: "## Plan\n\n| Step | Owner |\n| --- | :-: |\n| Ship | `agent` |\n\n```html\n<script>alert(1)</script>\n```",
+    },
+    id: "blk_notes",
+    purpose: "The plan.",
+    type: "markdown",
+  },
+  {
+    ...KEPT,
+    body: { text: "Freeze on Friday.", tone: "danger" },
+    id: "blk_freeze",
+    purpose: "What the team must know.",
+    type: "callout",
+  },
+  {
+    ...KEPT,
+    body: { items: [{ key: "Channel", value: "<i>canary</i>" }] },
+    id: "blk_env",
+    purpose: "Where it runs.",
+    type: "kv",
+  },
+  {
+    ...KEPT,
+    body: {
+      kind: "bar",
+      labels: ["Mon", "Fri"],
+      series: [
+        { label: "p95", points: [5, 5, 5] },
+        { label: "one", points: [-3] },
+      ],
+      summary: "CI time held at 5 minutes.",
+      unit: "min",
+    },
+    id: "blk_trend",
+    purpose: "How CI time moves.",
+    type: "chart",
+  },
+  {
+    ...KEPT,
+    body: { measuredAt: REBUILT, sparkline: [9, 9], unit: "min", value: 9 },
+    id: "blk_ci",
+    purpose: "How long CI takes.",
+    type: "metric",
+  },
+];
+
+describe("an open page's visual blocks", () => {
+  it("draws Markdown tables, callouts, pairs, charts and sparklines from data, never markup", () => {
+    const html = markupOf({
+      ...READY,
+      view: { ...READY.view, page: { ...HOME, blocks: VISUAL } },
+    });
+    expect(html).toMatch(/<table[^]*<th[^>]*>[^]*Step[^]*<td[^>]*>[^]*Ship/u);
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;script&gt;");
+    expect(html).toMatch(
+      /role="note"><span [^>]*data-tone="broken"[^]*?<\/span><p/u,
+    );
+    expect(html).toMatch(
+      /<dt[^>]*>Channel<\/dt><dd[^>]*>&lt;i&gt;canary&lt;\/i&gt;<\/dd>/u,
+    );
+    expect(html).toContain('aria-label="CI time held at 5 minutes."');
+    expect(html).toMatch(/-3–5 min/u);
+    expect(html).not.toMatch(/NaN|Infinity/u);
+    const chart = /role="img"[^]*?<\/svg>/u.exec(html)?.[0] ?? "";
+    expect(chart.match(/<rect /gu)).toHaveLength(4);
+    expect(html).toMatch(
+      /9 min<\/span> <svg aria-hidden="true"[^]*?<polyline/u,
+    );
+  });
+});
+
 describe("an open page's author", () => {
   it("names a Session the frame lists by its title, opens its card, and keeps its id on hover", () => {
     const listed = PREVIEW_DATA.projects.flatMap(({ sessions }) => sessions)[0];

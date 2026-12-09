@@ -182,7 +182,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       mobile: false,
       paired: true,
       session: {
-        description: `Change a Page of your Project, all or nothing: projectId, pageId, up to 16 ops (block.set and block.archive with the block's expectedRevision; block.add, block.move and page.set with expectedStructureRevision) and a unique commandId. A worker changes the blocks whose keeper or editors name its Agent (agent:<agent-id>) or Session (session:<id>); an orchestrator also adds blocks and moves the blocks it keeps; only a block's keeper archives it or changes its keeper or editors. Never name node as keeper. ${WRITE_NOTICE}`,
+        description: `Change a Page of your Project atomically: projectId, pageId, up to 16 ops (block.set, block.archive: the block's expectedRevision; block.add, block.move, page.set: expectedStructureRevision) and a unique commandId. A worker changes blocks whose keeper/editors name its Agent (agent:<agent-id>) or Session (session:<id>); an orchestrator also adds blocks and moves those it keeps; only a block's keeper archives it or changes keeper/editors. Never name node as keeper. ${WRITE_NOTICE}`,
         group: "pages",
         readOnly: false,
       },

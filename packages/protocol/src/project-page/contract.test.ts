@@ -122,6 +122,19 @@ const table = (rows: unknown): boolean =>
     ],
   });
 
+/** Whether a Page holding one block of `type` with `body` parses. */
+const block = (type: string, body: unknown): boolean =>
+  accepts(projectPageSchema, {
+    ...page,
+    blocks: [{ ...markdown, body, type }],
+  });
+const chart = (series: unknown, extra: object = {}): boolean =>
+  block("chart", { kind: "bar", series, summary: "CI time fell.", ...extra });
+const sparkline = (points: unknown): boolean =>
+  block("metric", { measuredAt: at, sparkline: points, value: 1 });
+const ones = (length: number): readonly number[] =>
+  Array.from({ length }, () => 1);
+
 describe("project page documents", () => {
   it("accepts a Page with markdown, metric and live blocks", () => {
     expect(projectPageSchema.parse(page)).toEqual(page);
@@ -233,6 +246,49 @@ describe("project page documents", () => {
       ]),
     ).toBe(true);
     expect(table([["ci"]])).toBe(false);
+  });
+
+  it("bounds callout, kv, chart and sparkline bodies to finite, short data", () => {
+    expect(
+      block("callout", {
+        text: "Freeze on Friday.",
+        title: "Freeze",
+        tone: "warn",
+      }),
+    ).toBe(true);
+    expect(block("callout", { text: "Freeze.", tone: "red" })).toBe(false);
+    expect(block("kv", { items: [{ key: "Channel", value: "canary" }] })).toBe(
+      true,
+    );
+    expect(block("kv", { items: [] })).toBe(false);
+    expect(
+      chart([{ label: "p95", points: ones(60) }], {
+        labels: ["Mon"],
+        unit: "min",
+      }),
+    ).toBe(true);
+    expect(chart([{ label: "p95", points: ones(61) }])).toBe(false);
+    expect(
+      chart(Array.from({ length: 5 }, () => ({ label: "p95", points: [1] }))),
+    ).toBe(false);
+    expect(chart([{ label: "p95", points: [] }])).toBe(false);
+    expect(chart([{ label: "p95", points: [Number.NaN] }])).toBe(false);
+    expect(chart([{ label: "p95", points: [Number.POSITIVE_INFINITY] }])).toBe(
+      false,
+    );
+    expect(
+      block("chart", {
+        kind: "pie",
+        series: [{ label: "p95", points: [1] }],
+        summary: "x",
+      }),
+    ).toBe(false);
+    expect(
+      block("chart", { kind: "line", series: [{ label: "p95", points: [1] }] }),
+    ).toBe(false);
+    expect(sparkline(ones(32))).toBe(true);
+    expect(sparkline(ones(33))).toBe(false);
+    expect(sparkline([Number.NEGATIVE_INFINITY])).toBe(false);
   });
 });
 
