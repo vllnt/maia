@@ -67,24 +67,21 @@ export const nodeSnapshotCreateResultEffectSchema = Schema.Struct({
   path: snapshotPath,
 });
 
-/**
- * `commandId` names the restore a person may confirm next; with it the
- * preview carries the confirmation that restore repeats.
- */
+/** `commandId` names the restore a person may confirm next. */
 export const nodeSnapshotRestorePreviewParametersEffectSchema = Schema.Struct({
-  commandId: Schema.optional(id),
+  commandId: id,
   path: snapshotPath,
 });
 
 /**
- * A secret the target Node must hold again after a restore: its owner scope,
- * the owner's identifier and its name, never a value. A person sets each one
- * again; the reference matches because it derives from the same three parts.
+ * A secret whose value stays in the store of the machine that made the
+ * snapshot: its owner scope, the owner's identifier and its name, never a
+ * value. On that machine the reference still finds the value.
  */
 const secretRef = Schema.Struct({
   id: Schema.String.check(Schema.isBetweenLength(1, 256)),
   name: Schema.String.check(Schema.isBetweenLength(1, 128)),
-  scope: Schema.Literals(["connection", "named", "store", "trigger"]),
+  scope: Schema.Literals(["connection", "named", "trigger"]),
 });
 const MAXIMUM_LISTED = 4096;
 const secretsToReEnter = Schema.Array(secretRef).check(
@@ -110,17 +107,17 @@ const confirmation = {
  * What a restore of the snapshot would replace: this Node's version, schema
  * version and rows per table now. `migrates` is true when the snapshot's
  * schema is older than this Node's, so the Node would migrate it at its next
- * start. A newer schema fails the preview.
+ * start. A newer schema fails the preview. The confirmation fields are what
+ * the restore repeats.
  */
 export const nodeSnapshotRestorePreviewResultEffectSchema = Schema.Struct({
-  confirmation: Schema.optional(Schema.Struct(confirmation)),
+  ...confirmation,
   current: Schema.Struct({ counts, nodeVersion, schemaVersion }),
   liveSessions: sessionIds,
   manifest: nodeSnapshotManifestEffectSchema,
   method: Schema.Literal("node.snapshot.restore.preview"),
   migrates: Schema.Boolean,
   path: snapshotPath,
-  secretsToReEnter,
 });
 
 export const nodeSnapshotRestoreConfirmParametersEffectSchema = Schema.Struct({

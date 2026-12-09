@@ -172,18 +172,24 @@ describe("Node snapshot restore onto a fresh Node (IR-6)", () => {
           method: "node.snapshot.restore.preview",
           parameters: { commandId: "command_restore_b", path },
         });
-        if (
-          previewed.method !== "node.snapshot.restore.preview" ||
-          previewed.confirmation === undefined
-        )
-          throw new TypeError("expected a preview with a confirmation");
+        if (previewed.method !== "node.snapshot.restore.preview")
+          throw new TypeError("expected a preview");
         expect(previewed.liveSessions).toEqual([]);
-        expect(previewed.confirmation.digest).toBe(
-          created.manifest.payload.digest,
-        );
+        expect(previewed.digest).toBe(created.manifest.payload.digest);
+        const { commandId, digest, inputDigest, proof, revision, validUntil } =
+          previewed;
+        const parameters = {
+          commandId,
+          digest,
+          inputDigest,
+          path,
+          proof,
+          revision,
+          validUntil,
+        };
         const confirmed = yield* executeNodeSnapshotRequest(servicesOf(nodeB), {
           method: "node.snapshot.restore.confirm",
-          parameters: { ...previewed.confirmation, path },
+          parameters,
         });
         expect(confirmed).toMatchObject({
           digest: created.manifest.payload.digest,
@@ -198,7 +204,7 @@ describe("Node snapshot restore onto a fresh Node (IR-6)", () => {
           servicesOf(restarted),
           {
             method: "node.snapshot.restore.confirm",
-            parameters: { ...previewed.confirmation, path },
+            parameters,
           },
         );
         expect(replay).toMatchObject({

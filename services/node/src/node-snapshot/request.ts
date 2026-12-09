@@ -13,13 +13,17 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import type { NodeDatabaseResource } from "../storage/database/index.js";
 
 import { checkSnapshot, writeSnapshot } from "./file.js";
-import { confirmRestore, previewRestore, requireReadable } from "./restore.js";
+import {
+  confirmRestore,
+  previewRestore,
+  requireReadable,
+  type RestoreDatabase,
+} from "./restore.js";
 
 export type NodeSnapshotRequestServices = {
-  readonly database: Pick<NodeDatabaseResource, "health" | "snapshot">;
+  readonly database: RestoreDatabase;
   /** The version this Node runs, which the manifest records. */
   readonly maiaVersion: string;
   readonly profile: string;
@@ -59,8 +63,8 @@ const create = (
  * Checks the file and compares it with this Node. This Node cannot restore a
  * snapshot whose schema is newer than the one it reads, so the preview fails;
  * the next start migrates an older one. It names the live Sessions that block
- * a restore and the secrets a person enters again after one; with a command
- * it carries the confirmation.
+ * a restore and carries the confirmation the command repeats. It writes
+ * nothing.
  */
 const preview = (
   services: NodeSnapshotRequestServices,
@@ -68,19 +72,18 @@ const preview = (
   { commandId, path }: NodeSnapshotRestorePreviewParameters,
 ): Effect.Effect<NodeSnapshotRestorePreviewResult, NodeRuntimeError> =>
   Effect.gen(function* () {
-    const { manifest, offset } = yield* checkSnapshot(path);
+    const { manifest } = yield* checkSnapshot(path);
     const { schemaVersion } = services.database.health();
     yield* requireReadable(manifest, schemaVersion);
     const counts = yield* services.database.snapshot.countRows;
-    const restore = yield* previewRestore(services.database, {
+    const confirmation = yield* previewRestore(services.database, {
       actorId,
-      ...(commandId === undefined ? {} : { commandId }),
+      commandId,
       manifest,
-      offset,
       path,
     });
     return {
-      ...restore,
+      ...confirmation,
       current: { counts, nodeVersion: services.maiaVersion, schemaVersion },
       manifest,
       method: "node.snapshot.restore.preview" as const,

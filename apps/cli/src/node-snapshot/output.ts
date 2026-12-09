@@ -49,21 +49,42 @@ const createText = (result: NodeSnapshotCreateResult): string =>
     ["Excluded", result.manifest.excluded.join(", ")],
   ]);
 
-type SecretReferences = NodeSnapshotRestorePreviewResult["secretsToReEnter"];
+type SecretReference =
+  NodeSnapshotRestoreConfirmResult["secretsToReEnter"][number];
 
-/** `named/<id>`, `connection/<id>/<name>`: one secret a person sets again, never its value. */
-const secretsText = (secrets: SecretReferences): string =>
+/** How a person replaces each kind of secret on another machine. */
+const REPLACE_WITH: Readonly<Record<string, string>> = {
+  "connection/gateway-key": "maia login gateway --api-key-stdin",
+  "connection/github-app-key":
+    "maia connection github revoke, then maia connection github create --private-key-stdin",
+  "named/value": "no command yet; a named secret is set once",
+  "trigger/signing-secret":
+    "maia routine trigger disable, then maia routine trigger add",
+};
+
+/** `named/<id>`, `connection/<id>/<name>`: one secret the restored store names, never its value. */
+const secretLabel = ({ id, name, scope }: SecretReference): string =>
+  scope === "named" ? `named/${id}` : `${scope}/${id}/${name}`;
+
+/**
+ * The secrets the restored store names. This machine's store keeps their
+ * values; on another machine a person replaces each with its command.
+ */
+const secretsText = (secrets: readonly SecretReference[]): string =>
   secrets.length === 0
-    ? "none"
-    : secrets
-        .map(({ id, name, scope }) =>
-          scope === "named" ? `named/${id}` : `${scope}/${id}/${name}`,
-        )
-        .join(", ");
+    ? ""
+    : `Secrets kept in this machine's store; after a restore onto another machine, replace each:\n${formatRows(
+        secrets,
+        (secret) =>
+          tab([
+            secretLabel(secret),
+            REPLACE_WITH[`${secret.scope}/${secret.name}`] ?? "",
+          ]),
+        { empty: "", headers: ["SECRET", "REPLACE WITH"] },
+      )}`;
 
 const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
-  const { current, liveSessions, manifest, migrates, path, secretsToReEnter } =
-    result;
+  const { current, liveSessions, manifest, migrates, path } = result;
   const schema = migrates
     ? `${String(manifest.schemaVersion)}, migrated to ${String(current.schemaVersion)} at the next start`
     : String(manifest.schemaVersion);
@@ -82,7 +103,6 @@ const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
         ? "none"
         : `${liveSessions.join(", ")} (stop them before you restore)`,
     ],
-    ["Secrets to re-enter", secretsText(secretsToReEnter)],
     ["Written", "nothing; this is a preview"],
   ])}${formatRows(
     changes(current.counts, manifest.counts),
@@ -92,7 +112,7 @@ const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
 };
 
 const confirmText = (result: NodeSnapshotRestoreConfirmResult): string =>
-  fields([
+  `${fields([
     ["Snapshot", result.path],
     ["Digest", result.digest],
     ["Receipt", `${result.receiptId}${result.replayed ? " (replayed)" : ""}`],
@@ -103,11 +123,7 @@ const confirmText = (result: NodeSnapshotRestoreConfirmResult): string =>
         : "applied at the Node's last start",
     ],
     ["Previous store", result.replaced],
-    [
-      "Secrets to re-enter",
-      `${secretsText(result.secretsToReEnter)}${result.secretsToReEnter.length === 0 ? "" : " (set each with 'maia secret set')"}`,
-    ],
-  ]);
+  ])}${secretsText(result.secretsToReEnter)}`;
 
 export const formatNodeSnapshotResult = ({
   result,

@@ -84,7 +84,7 @@ const confirmation = {
 const previewed = (path: string): ScriptedAnswer => ({
   ok: true,
   result: {
-    confirmation,
+    ...confirmation,
     current: {
       counts: { projects: 1, sessions: 5, workspaces: 1 },
       nodeVersion: "0.1.0-canary.241",
@@ -95,10 +95,6 @@ const previewed = (path: string): ScriptedAnswer => ({
     method: "node.snapshot.restore.preview",
     migrates: true,
     path,
-    secretsToReEnter: [
-      { id: "deploy-token", name: "value", scope: "named" },
-      { id: "connection_01", name: "gateway-key", scope: "connection" },
-    ],
   },
 });
 
@@ -115,6 +111,7 @@ const restored = (path: string, method: string): ScriptedAnswer =>
           replayed: false,
           secretsToReEnter: [
             { id: "deploy-token", name: "value", scope: "named" },
+            { id: "connection_01", name: "gateway-key", scope: "connection" },
           ],
           state: "staged",
         },
@@ -149,10 +146,10 @@ void test("node snapshot create without --out names a new file in the current fo
   assert.ok(path.startsWith(process.cwd()));
 });
 
-void test("node snapshot restore --preview prints what a restore would replace and --json is lossless", async () => {
+void test("node snapshot restore --dry-run prints what a restore would replace and --json is lossless", async () => {
   const output = fixture(previewed);
   assert.equal(
-    await output.run(["node", "snapshot", "restore", "--preview", "/b/n.snap"]),
+    await output.run(["node", "snapshot", "restore", "/b/n.snap", "--dry-run"]),
     0,
   );
   assert.deepEqual(output.requests, [
@@ -167,10 +164,7 @@ void test("node snapshot restore --preview prints what a restore would replace a
   const text = output.stdout.join("");
   assert.match(text, /\(verified\)/u);
   assert.match(text, /Live Sessions: +none/u);
-  assert.match(
-    text,
-    /Secrets to re-enter: +named\/deploy-token, connection\/connection_01\/gateway-key/u,
-  );
+  assert.doesNotMatch(text, /Secret/u);
   assert.match(text, /146, migrated to 147 at the next start/u);
   assert.match(text, /sessions +5 +2/u);
   assert.match(text, /Written: +nothing; this is a preview/u);
@@ -181,8 +175,8 @@ void test("node snapshot restore --preview prints what a restore would replace a
       "node",
       "snapshot",
       "restore",
-      "--preview",
       "/b/n.snap",
+      "--dry-run",
     ]),
     0,
   );
@@ -212,7 +206,15 @@ void test("node snapshot restore <path> --yes previews, then confirms the previe
   });
   const text = output.stdout.join("");
   assert.match(text, /State: +staged; restart this Node to apply it/u);
-  assert.match(text, /Secrets to re-enter: +named\/deploy-token \(set each/u);
+  assert.match(text, /kept in this machine's store/u);
+  assert.match(
+    text,
+    /named\/deploy-token +no command yet; a named secret is set once/u,
+  );
+  assert.match(
+    text,
+    /connection\/connection_01\/gateway-key +maia login gateway --api-key-stdin/u,
+  );
   const dry = fixture(restored);
   assert.equal(
     await dry.run(["node", "snapshot", "restore", "/b/n.snap", "--dry-run"]),
@@ -224,11 +226,19 @@ void test("node snapshot restore <path> --yes previews, then confirms the previe
   );
 });
 
-void test("node snapshot grammar refuses a missing path, an unconfirmed restore, a flag beside --preview and an unknown option with exit 64", async () => {
+void test("node snapshot grammar refuses a missing path, an unconfirmed restore, a command beside --confirm-stdin and an unknown option with exit 64", async () => {
   const cases = [
     ["node", "snapshot", "restore"],
     ["node", "snapshot", "restore", "/b/n.snap"],
-    ["node", "snapshot", "restore", "--preview", "/b/n.snap", "--yes"],
+    ["node", "snapshot", "restore", "--preview", "/b/n.snap"],
+    [
+      "node",
+      "snapshot",
+      "restore",
+      "--confirm-stdin",
+      "--command-id",
+      "command_restore_other",
+    ],
     ["node", "snapshot", "create", "extra"],
     ["node", "snapshot", "create", "--force"],
     ["node", "snapshot", "create", "--out", ""],
@@ -247,7 +257,7 @@ void test("node snapshot grammar refuses a missing path, an unconfirmed restore,
   );
 });
 
-void test("node snapshot restore --preview reports a digest mismatch with the Node's message", async () => {
+void test("node snapshot restore --dry-run reports a digest mismatch with the Node's message", async () => {
   const message = `The snapshot does not match its digest ${digest}: its payload holds 4096 of the 8192 bytes the manifest names.`;
   const output = fixture(() => ({
     error: { code: "storage_corrupt", message, retryable: false },
@@ -258,8 +268,8 @@ void test("node snapshot restore --preview reports a digest mismatch with the No
     "node",
     "snapshot",
     "restore",
-    "--preview",
     "/b/n.snap",
+    "--dry-run",
   ]);
   assert.notEqual(code, 0);
   const report: unknown = JSON.parse(

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  writeFileSync,
 } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -15,6 +16,7 @@ import { Effect, Layer } from "effect";
 import { describe, expect } from "vitest";
 
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
+import { seedTestConnection } from "../../testing/connection-access.js";
 import { crashingFileSystem } from "../../testing/crashing-file-system.js";
 import { seedSessionTestWorkspace } from "../../testing/database.js";
 import { scopedDirectory } from "../../testing/database-files.js";
@@ -22,6 +24,7 @@ import { scopedDirectory } from "../../testing/database-files.js";
 import { nodeDatabaseInternals } from "./node-database.js";
 import {
   applyPendingRestore,
+  listSecretReferences,
   restoreFolderOf,
   stagedRestorePath,
   writePendingRestore,
@@ -68,13 +71,34 @@ const makeDatabase = (paths: ResolvedProfilePaths) =>
   );
 
 const NOW = "2026-12-09T02:00:00.000Z";
+const NONE: null = JSON.parse("null");
+
+type FixtureOptions = {
+  /** Overrides the digest the restore confirmed, so the staged copy no longer hashes to it. */
+  readonly digest?: string;
+  /** Makes the staged copy a database of a schema newer than this Node reads. */
+  readonly newer?: boolean;
+  /** What stands at Node B's database path: its database, an empty file or nothing. */
+  readonly target?: "database" | "empty" | "none";
+};
+
+/** Node B's store as `target` says, before the restore. */
+const makeTarget = (paths: ResolvedProfilePaths, target: string) =>
+  target === "database"
+    ? makeDatabase(paths)
+    : Effect.sync(() => {
+        if (target === "empty") writeFileSync(paths.databasePath, "");
+      });
 
 /**
- * Node B's database (no Project) with a pending restore of a copy of
- * Node A's (one Project). `digest` overrides the digest the restore
- * confirmed, so the staged copy no longer hashes to it.
+ * Node B (no Project) with a pending restore of a copy of Node A's
+ * database (one Project), shaped by `options`.
  */
-const stagedFixture = (digest?: string) =>
+const stagedFixture = ({
+  digest,
+  newer = false,
+  target: shape = "database",
+}: FixtureOptions = {}) =>
   Effect.gen(function* () {
     const root = yield* scopedDirectory;
     const source = pathsIn(join(root, "a"));
@@ -86,24 +110,40 @@ const stagedFixture = (digest?: string) =>
       revision: 2n,
       workspaceId: "workspace_01",
     });
+    if (newer)
+      raw.exec(
+        `PRAGMA user_version = ${String(nodeDatabaseInternals.latestSchemaVersion + 1)}`,
+      );
     raw.close();
-    yield* makeDatabase(target);
-    const confirmed = digest ?? sha256(source.databasePath);
-    const staged = stagedRestorePath(target.databasePath, confirmed);
+    yield* makeTarget(target, shape);
+    const staged = stagedRestorePath(
+      target.databasePath,
+      "command_restore_fixture",
+    );
     mkdirSync(restoreFolderOf(target.databasePath), { recursive: true });
     copyFileSync(source.databasePath, staged);
     yield* writePendingRestore(target.databasePath, {
       actorId: "actor_local_user",
       bytes: readFileSync(staged).byteLength,
       commandId: "command_restore_fixture",
-      digest: confirmed,
-      path: join(root, "node-a.maia-snapshot"),
-      receiptId: `receipt_${"a".repeat(32)}`,
       requestDigest: "b".repeat(64),
-      secretsToReEnter: [],
+      result: {
+        digest: digest ?? sha256(source.databasePath),
+        method: "node.snapshot.restore.confirm",
+        path: join(root, "node-a.maia-snapshot"),
+        receiptId: `receipt_${"a".repeat(32)}`,
+        replayed: false,
+        secretsToReEnter: [],
+        state: "staged",
+      },
       stagedAt: NOW,
     });
-    return { before: sha256(target.databasePath), target };
+    return {
+      before: existsSync(target.databasePath)
+        ? sha256(target.databasePath)
+        : undefined,
+      target,
+    };
   });
 
 const restoreEntries = (paths: ResolvedProfilePaths) =>
@@ -126,9 +166,9 @@ describe("snapshot restore apply at start (REC-1b)", () => {
     "refuses a staged copy whose digest differs, keeps the database byte-identical and opens it next",
     () =>
       Effect.gen(function* () {
-        const { before, target } = yield* stagedFixture(
-          `sha256:${"0".repeat(64)}`,
-        );
+        const { before, target } = yield* stagedFixture({
+          digest: `sha256:${"0".repeat(64)}`,
+        });
         const failure = yield* Effect.flip(makeDatabase(target));
         expect(failure.code).toBe("storage_corrupt");
         expect(failure.message).toContain("verify");
@@ -173,5 +213,75 @@ describe("snapshot restore apply at start (REC-1b)", () => {
         expect(crashes.length).toBeGreaterThan(2);
       }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
     120_000,
+  );
+
+  effectIt.effect(
+    "applies a restore onto an empty database file a first start left",
+    () =>
+      Effect.gen(function* () {
+        const { target } = yield* stagedFixture({ target: "empty" });
+        yield* makeDatabase(target);
+        expect(projects(target.databasePath)).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
+  );
+
+  effectIt.effect(
+    "finishes a restore that swapped in before a crash, where no database stood",
+    () =>
+      Effect.gen(function* () {
+        const { target } = yield* stagedFixture({ target: "none" });
+        yield* applyPendingRestore(target.databasePath, NOW);
+        const again = yield* applyPendingRestore(target.databasePath, NOW);
+        expect(again?.pending.commandId).toBe("command_restore_fixture");
+        yield* makeDatabase(target);
+        expect(projects(target.databasePath)).toBe(1);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
+  );
+
+  effectIt.effect(
+    "puts the previous database back when the restored one fails to open, and leaves only the failed marker",
+    () =>
+      Effect.gen(function* () {
+        const { before, target } = yield* stagedFixture({ newer: true });
+        const failure = yield* Effect.flip(makeDatabase(target));
+        expect(failure.message).toContain("stopped at open");
+        expect(sha256(target.databasePath)).toBe(before);
+        expect(restoreEntries(target)).toEqual([
+          expect.stringMatching(/^failed-\d+T\d+Z\.json$/u),
+        ]);
+        yield* makeDatabase(target);
+        expect(projects(target.databasePath)).toBe(0);
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
+  );
+
+  effectIt.effect(
+    "lists a stored gateway key and not one an environment variable holds",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* scopedDirectory;
+        const paths = pathsIn(root);
+        yield* makeDatabase(paths);
+        const raw = new DatabaseSync(paths.databasePath);
+        const gateways: readonly (readonly [string, null | string])[] = [
+          ["stored", NONE],
+          ["env", "MAIA_GATEWAY_API_KEY_ONE"],
+        ];
+        gateways.forEach(([name, keyEnvironment]) => {
+          raw
+            .prepare(
+              `INSERT INTO connection_gateways(connection_id, base_url, key_env, created_at)
+               VALUES (?, 'https://gateway.example.com', ?, ?)`,
+            )
+            .run(seedTestConnection(raw, name), keyEnvironment, NOW);
+        });
+        expect(listSecretReferences(raw)).toEqual([
+          { id: "connection_stored", name: "gateway-key", scope: "connection" },
+        ]);
+        raw.close();
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+    60_000,
   );
 });

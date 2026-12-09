@@ -3204,7 +3204,8 @@ const prepareDatabase = (
 /**
  * Opens a restored database. A failure to open, migrate or record it puts
  * the previous database back and names the step; success clears the
- * pending restore and keeps the replaced set as the rollback copy.
+ * pending restore and keeps the replaced set as the rollback copy. When the
+ * clear fails, the start releases the open database before it fails.
  */
 const finishRestore = (
   databasePath: string,
@@ -3227,7 +3228,11 @@ const finishRestore = (
         ),
       ),
     ),
-    Effect.tap(() => clearPendingRestore(databasePath)),
+    Effect.tap((resource) =>
+      clearPendingRestore(databasePath).pipe(
+        Effect.onError(() => Effect.ignore(resource.release)),
+      ),
+    ),
     Effect.provide(NodeFileSystem.layer),
   );
 

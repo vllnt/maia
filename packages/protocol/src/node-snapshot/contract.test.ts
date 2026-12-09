@@ -44,7 +44,7 @@ const confirmation = {
 };
 
 const preview = {
-  confirmation,
+  ...confirmation,
   current: {
     counts: { sessions: 5 },
     nodeVersion: "0.1.0-canary.241",
@@ -55,7 +55,6 @@ const preview = {
   method: "node.snapshot.restore.preview",
   migrates: true,
   path: "/backups/node.maia-snapshot",
-  secretsToReEnter: [{ id: "deploy-token", name: "value", scope: "named" }],
 };
 
 const staged = {
@@ -64,7 +63,7 @@ const staged = {
   path: "/backups/node.maia-snapshot",
   receiptId: `receipt_${"c".repeat(32)}`,
   replayed: false,
-  secretsToReEnter: preview.secretsToReEnter,
+  secretsToReEnter: [{ id: "deploy-token", name: "value", scope: "named" }],
   state: "staged",
 };
 
@@ -87,9 +86,17 @@ describe("node snapshot contract", () => {
     expect(
       localNodeRequestPayloadSchema.parse({
         method: "node.snapshot.restore.preview",
-        parameters: { path: "/backups/node.maia-snapshot" },
+        parameters: {
+          commandId: confirmation.commandId,
+          path: "/backups/node.maia-snapshot",
+        },
       }).method,
     ).toBe("node.snapshot.restore.preview");
+    expect(
+      nodeSnapshotRestorePreviewParametersSchema.safeParse({
+        path: "/backups/node.maia-snapshot",
+      }).success,
+    ).toBe(false);
     expect(nodeSnapshotRestorePreviewResultSchema.parse(preview)).toEqual(
       preview,
     );
@@ -130,12 +137,14 @@ describe("node snapshot contract", () => {
         }).success,
       ).toBe(false);
     });
-    expect(
-      nodeSnapshotRestoreConfirmResultSchema.safeParse({
-        ...staged,
-        secretsToReEnter: [{ id: "x", name: "value", scope: "elsewhere" }],
-      }).success,
-    ).toBe(false);
+    ["elsewhere", "store"].forEach((scope) => {
+      expect(
+        nodeSnapshotRestoreConfirmResultSchema.safeParse({
+          ...staged,
+          secretsToReEnter: [{ id: "x", name: "value", scope }],
+        }).success,
+      ).toBe(false);
+    });
   });
 
   it("refuses a relative or empty path and any extra parameter", () => {

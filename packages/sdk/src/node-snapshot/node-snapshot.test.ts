@@ -22,7 +22,16 @@ const createResult = {
   method: "node.snapshot.create",
   path,
 } as const;
+const confirmation = {
+  commandId: "command_restore_01",
+  digest: manifest.payload.digest,
+  inputDigest: "c".repeat(64),
+  proof: "p".repeat(43),
+  revision: "0",
+  validUntil: "2026-12-08T10:05:00.000Z",
+} as const;
 const previewResult = {
+  ...confirmation,
   current: {
     counts: { sessions: 3 },
     nodeVersion: "0.1.0-canary.240",
@@ -33,15 +42,6 @@ const previewResult = {
   method: "node.snapshot.restore.preview",
   migrates: false,
   path,
-  secretsToReEnter: [],
-} as const;
-const confirmation = {
-  commandId: "command_restore_01",
-  digest: manifest.payload.digest,
-  inputDigest: "c".repeat(64),
-  proof: "p".repeat(43),
-  revision: "0",
-  validUntil: "2026-12-08T10:05:00.000Z",
 } as const;
 const confirmResult = {
   digest: manifest.payload.digest,
@@ -78,7 +78,7 @@ void test("Node snapshot SDK maps the create, the restore preview and its confir
   );
   assert.deepEqual(
     await clientFor(previewResult, seen).previewNodeSnapshotRestore(
-      { path },
+      { commandId: confirmation.commandId, path },
       options,
     ),
     previewResult,
@@ -92,7 +92,10 @@ void test("Node snapshot SDK maps the create, the restore preview and its confir
   );
   assert.deepEqual(seen, [
     { method: "node.snapshot.create", parameters: { path } },
-    { method: "node.snapshot.restore.preview", parameters: { path } },
+    {
+      method: "node.snapshot.restore.preview",
+      parameters: { commandId: confirmation.commandId, path },
+    },
     {
       method: "node.snapshot.restore.confirm",
       parameters: { ...confirmation, path },
@@ -113,7 +116,10 @@ void test("Node snapshot SDK refuses a response that names another file", async 
     clientFor({
       ...previewResult,
       path: "/elsewhere",
-    }).previewNodeSnapshotRestore({ path }, options),
+    }).previewNodeSnapshotRestore(
+      { commandId: confirmation.commandId, path },
+      options,
+    ),
     (error: unknown) =>
       error instanceof MaiaClientError && error.code === "invalid_response",
   );

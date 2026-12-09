@@ -18,7 +18,7 @@ export const NODE_SNAPSHOT_TREE = {
       },
     ],
     [
-      "node snapshot restore (<path> [--command-id <id>] [--dry-run | --yes] | --preview <path> | --confirm-stdin)",
+      "node snapshot restore (<path> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["node.snapshot.restore.preview", "node.snapshot.restore.confirm"],
       "Restore a snapshot onto this Node; it applies at the Node's next start.",

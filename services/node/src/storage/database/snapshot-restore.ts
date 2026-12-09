@@ -2,7 +2,11 @@ import { createHash } from "node:crypto";
 import { basename, dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
-import { SECRET_AGGREGATE_TYPE } from "@maiaos/protocol";
+import {
+  type NodeSnapshotRestoreConfirmResult,
+  nodeSnapshotRestoreConfirmResultSchema,
+  SECRET_AGGREGATE_TYPE,
+} from "@maiaos/protocol";
 import { Effect, FileSystem, Option, Schema, Stream } from "effect";
 
 import {
@@ -22,9 +26,11 @@ import {
   getAggregateRevision,
 } from "../journal/index.js";
 
+import { readDatabaseFile } from "./inspect.js";
+
 /**
  * A confirmed restore waits in a folder beside the database: the checked copy
- * `staged-<digest>.sqlite` and `pending.json`, which names it. The next start
+ * `staged-<command>.sqlite` and `pending.json`, which names it. The next start
  * moves the database, its `-wal` and its `-shm` into `replaced-<stamp>/`,
  * renames the copy into place and opens it. Every step is a rename on the same
  * file system, so a start that dies part way leaves either set whole, and the
@@ -46,8 +52,11 @@ export const RESTORE_STREAM = {
 export const restoreFolderOf = (databasePath: string): string =>
   join(dirname(databasePath), RESTORE_FOLDER);
 
-const stagedPathOf = (folder: string, digest: string) =>
-  join(folder, `staged-${digest.slice("sha256:".length)}.sqlite`);
+/** The staged copy of a command's restore; one command never shares another's copy. */
+export const stagedRestorePath = (
+  databasePath: string,
+  commandId: string,
+): string => join(restoreFolderOf(databasePath), `staged-${commandId}.sqlite`);
 
 const stampOf = (at: string) => at.replaceAll(/[-:.]/gu, "");
 
@@ -56,16 +65,16 @@ const failed =
   (error: unknown): NodeRuntimeError =>
     asNodeRuntimeError(error, "storage_failed", message);
 
-/** The size and SHA-256 digest of a file from `offset` to its end. */
-export const digestFile = (
-  fileSystem: FileSystem.FileSystem,
-  path: string,
-  offset: number,
-): Effect.Effect<
-  { readonly bytes: number; readonly digest: string },
-  NodeRuntimeError
-> =>
-  fileSystem.stream(path, { chunkSize: CHUNK_BYTES, offset }).pipe(
+/** The size and SHA-256 digest of a file's bytes. */
+export type PayloadDigest = {
+  readonly bytes: number;
+  readonly digest: string;
+};
+
+const digestStream = <TError, TServices>(
+  stream: Stream.Stream<Uint8Array, TError, TServices>,
+): Effect.Effect<PayloadDigest, TError, TServices> =>
+  stream.pipe(
     Stream.runFold(
       () => ({ bytes: 0, hash: createHash("sha256") }),
       (state, chunk) => {
@@ -77,35 +86,50 @@ export const digestFile = (
       bytes,
       digest: `sha256:${hash.digest("hex")}`,
     })),
-    Effect.mapError(failed("The snapshot file could not be read.")),
   );
 
-const secretRefSchema = Schema.Struct({
-  id: Schema.String,
-  name: Schema.String,
-  scope: Schema.Literals(["connection", "named", "store", "trigger"]),
-});
+/** The size and SHA-256 digest of a file from `offset` to its end. */
+export const digestFile = (
+  fileSystem: FileSystem.FileSystem,
+  path: string,
+  offset: number,
+): Effect.Effect<PayloadDigest, NodeRuntimeError> =>
+  digestStream(
+    fileSystem.stream(path, { chunkSize: CHUNK_BYTES, offset }),
+  ).pipe(Effect.mapError(failed("The snapshot file could not be read.")));
 
 /**
  * What a confirmed restore leaves for the next start: who confirmed which
- * command, the payload's digest and bytes, the receipt it will record and the
- * secrets a person enters again. It never holds a secret value.
+ * command, the payload's bytes, the request digest a retry repeats and the
+ * staged result the confirmation answered. It never holds a secret value.
  */
 const pendingRestoreSchema = Schema.Struct({
   actorId: Schema.String,
   bytes: Schema.Int,
   commandId: Schema.String,
-  digest: Schema.String.check(Schema.isPattern(/^sha256:[a-f0-9]{64}$/u)),
-  path: Schema.String,
-  receiptId: Schema.String,
   requestDigest: Schema.String,
-  secretsToReEnter: Schema.Array(secretRefSchema),
+  result: Schema.Unknown,
   stagedAt: Schema.String,
 });
-export type PendingRestore = typeof pendingRestoreSchema.Type;
+export type PendingRestore = Omit<
+  typeof pendingRestoreSchema.Type,
+  "result"
+> & { readonly result: NodeSnapshotRestoreConfirmResult };
 const decodePending = Schema.decodeUnknownEffect(
   Schema.fromJsonString(pendingRestoreSchema),
 );
+
+/** A pending restore whose result is a staged confirmation of the same command. */
+const pendingOf = (
+  decoded: typeof pendingRestoreSchema.Type,
+): Option.Option<PendingRestore> => {
+  const result = nodeSnapshotRestoreConfirmResultSchema.safeParse(
+    decoded.result,
+  );
+  return result.success && result.data.state === "staged"
+    ? Option.some({ ...decoded, result: result.data })
+    : Option.none();
+};
 
 /** The pending restore of the database at `databasePath`, if one waits. */
 export const readPendingRestore = (
@@ -125,14 +149,13 @@ export const readPendingRestore = (
     const text = yield* fileSystem
       .readFileString(path)
       .pipe(Effect.mapError(failed("The pending restore could not be read.")));
-    return Option.some(
-      yield* decodePending(text).pipe(
-        Effect.mapError(() =>
-          makeNodeRuntimeError(
-            "storage_corrupt",
-            `${path} is not a pending snapshot restore. Move it aside to start the Node on its current database.`,
-          ),
-        ),
+    const decoded = yield* decodePending(text).pipe(Effect.option);
+    const pending = Option.flatMap(decoded, pendingOf);
+    if (Option.isSome(pending)) return pending;
+    return yield* Effect.fail(
+      makeNodeRuntimeError(
+        "storage_corrupt",
+        `${path} is not a pending snapshot restore. Move it aside to start the Node on its current database.`,
       ),
     );
   });
@@ -149,44 +172,47 @@ type PayloadCopy = {
   readonly target: string;
 };
 
-/** Streams the payload into a new private file and flushes it. */
-const writeCopy = (fileSystem: FileSystem.FileSystem, input: PayloadCopy) =>
+/** Streams the payload into a new private file, hashing each chunk it writes, and flushes it. */
+const writeHashed = (fileSystem: FileSystem.FileSystem, input: PayloadCopy) =>
   Effect.scoped(
     Effect.gen(function* () {
       const file = yield* fileSystem.open(input.target, {
         flag: "wx",
         mode: 0o600,
       });
-      yield* fileSystem
-        .stream(input.source, { chunkSize: CHUNK_BYTES, offset: input.offset })
-        .pipe(Stream.runForEach((chunk) => file.writeAll(chunk)));
+      const copied = yield* digestStream(
+        fileSystem
+          .stream(input.source, {
+            chunkSize: CHUNK_BYTES,
+            offset: input.offset,
+          })
+          .pipe(Stream.tap((chunk) => file.writeAll(chunk))),
+      );
       yield* file.sync;
+      return copied;
     }),
   );
 
 /**
  * Copies the bytes of `source` from `offset` into `target`, a new private
- * file, and flushes it. The caller checks the copy's digest.
+ * file, hashing them on the way in one read, and flushes it. The caller
+ * checks the answered digest.
  */
 export const copyPayload = (
   input: PayloadCopy,
-): Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem> =>
+): Effect.Effect<PayloadDigest, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
     yield* fileSystem.makeDirectory(dirname(input.target), {
       mode: 0o700,
       recursive: true,
     });
-    yield* writeCopy(fileSystem, input);
+    return yield* writeHashed(fileSystem, input);
   }).pipe(
     Effect.mapError(
       failed("The snapshot could not be copied for the restore."),
     ),
   );
-
-/** The path of the staged copy a pending restore names. */
-export const stagedRestorePath = (databasePath: string, digest: string) =>
-  stagedPathOf(restoreFolderOf(databasePath), digest);
 
 /**
  * Writes `pending.json` for a staged copy, unless a restore already waits:
@@ -232,25 +258,39 @@ const sessionIdRows = Schema.decodeUnknownSync(
   Schema.Array(Schema.Struct({ sessionId: Schema.String })),
 );
 
-/** Sessions that are neither stopped nor failed: a restore never replaces them. */
-export const listLiveSessions = (database: DatabaseSync): readonly string[] =>
-  sessionIdRows(
-    database
-      .prepare(
-        "SELECT session_id AS sessionId FROM sessions WHERE state NOT IN ('stopped', 'failed') ORDER BY sequence",
-      )
-      .all(),
-  ).map(({ sessionId }) => sessionId);
-
 const hasTable = (database: DatabaseSync, name: string) =>
   database
     .prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?")
     .get(name) !== undefined;
 
+/**
+ * Sessions that are neither stopped nor failed: a restore never replaces
+ * them. An empty database file, which a first start can leave, has none.
+ */
+export const listLiveSessions = (database: DatabaseSync): readonly string[] =>
+  hasTable(database, "sessions")
+    ? sessionIdRows(
+        database
+          .prepare(
+            "SELECT session_id AS sessionId FROM sessions WHERE state NOT IN ('stopped', 'failed') ORDER BY sequence",
+          )
+          .all(),
+      ).map(({ sessionId }) => sessionId)
+    : [];
+
 const column = (database: DatabaseSync, sql: string, ...values: string[]) =>
   Schema.decodeUnknownSync(Schema.Array(Schema.Struct({ id: Schema.String })))(
     database.prepare(sql).all(...values),
   ).map(({ id }) => id);
+
+/** A secret a restored Node names, in the scopes a restore result lists. */
+export type ListedSecret =
+  NodeSnapshotRestoreConfirmResult["secretsToReEnter"][number];
+
+const listed = (ref: SecretRef): readonly ListedSecret[] =>
+  ref.scope === "store"
+    ? []
+    : [{ id: ref.id, name: ref.name, scope: ref.scope }];
 
 const referencesOf = (
   database: DatabaseSync,
@@ -260,21 +300,22 @@ const referencesOf = (
     readonly table: string;
     readonly values?: readonly string[];
   },
-): readonly SecretRef[] =>
+): readonly ListedSecret[] =>
   hasTable(database, source.table)
-    ? column(database, source.sql, ...(source.values ?? [])).map(
-        source.reference,
+    ? column(database, source.sql, ...(source.values ?? [])).flatMap((id) =>
+        listed(source.reference(id)),
       )
     : [];
 
 /**
  * The secrets a database names but never holds: each named secret a person
- * set, each gateway and GitHub App key, and each active trigger's signing
+ * set, each gateway key the store holds (not one an environment variable
+ * names), each active GitHub App key and each active trigger's signing
  * secret. Their values stay in the store of the Node that made them.
  */
 export const listSecretReferences = (
   database: DatabaseSync,
-): readonly SecretRef[] => [
+): readonly ListedSecret[] => [
   ...referencesOf(database, {
     reference: namedSecretRef,
     sql: "SELECT DISTINCT target_id AS id FROM command_receipts WHERE method = 'secret.set.confirm' AND target_type = ? ORDER BY target_id",
@@ -283,7 +324,7 @@ export const listSecretReferences = (
   }),
   ...referencesOf(database, {
     reference: gatewayKeyRef,
-    sql: "SELECT connection_id AS id FROM connection_gateways ORDER BY connection_id",
+    sql: "SELECT connection_id AS id FROM connection_gateways WHERE key_env IS NULL ORDER BY connection_id",
     table: "connection_gateways",
   }),
   ...referencesOf(database, {
@@ -297,33 +338,6 @@ export const listSecretReferences = (
     table: "routine_triggers",
   }),
 ];
-
-const sqliteModule = Effect.tryPromise({
-  catch: failed("SQLite could not be loaded for the restore."),
-  try: () => import("node:sqlite"),
-});
-
-/** Reads a database file through a connection that cannot write it. */
-export const readDatabaseFileWith = <TValue>(
-  path: string,
-  read: (database: DatabaseSync) => TValue,
-): Effect.Effect<TValue, NodeRuntimeError> =>
-  Effect.flatMap(sqliteModule, (sqlite) =>
-    Effect.try({
-      catch: failed(`The database ${basename(path)} could not be read.`),
-      try: () => {
-        const database = new sqlite.DatabaseSync(path, {
-          allowExtension: false,
-          readOnly: true,
-        });
-        try {
-          return read(database);
-        } finally {
-          database.close();
-        }
-      },
-    }),
-  );
 
 const moveSet = (fileSystem: FileSystem.FileSystem, from: string, to: string) =>
   Effect.forEach(
@@ -358,6 +372,17 @@ const step = <TValue, TServices>(
         asNodeRuntimeError(error, "storage_failed", "A file step failed."),
       ),
     ),
+  );
+
+/** Removes a replaced folder that holds nothing, after its set went back. */
+const removeIfEmpty = (fileSystem: FileSystem.FileSystem, folder: string) =>
+  fileSystem.readDirectory(folder).pipe(
+    Effect.flatMap((entries) =>
+      entries.length === 0
+        ? fileSystem.remove(folder, { recursive: true })
+        : Effect.void,
+    ),
+    Effect.ignore,
   );
 
 /** Puts a moved database set back, before a retry or after a refusal. */
@@ -396,13 +421,14 @@ const verifyStaged = (
 ) =>
   Effect.gen(function* () {
     const copy = yield* step("verify", digestFile(fileSystem, staged, 0));
-    if (copy.digest !== pending.digest || copy.bytes !== pending.bytes)
+    const { digest } = pending.result;
+    if (copy.digest !== digest || copy.bytes !== pending.bytes)
       return yield* Effect.fail(
         restoreFailure(
           "verify",
           makeNodeRuntimeError(
             "storage_corrupt",
-            `The staged copy hashes to ${copy.digest} over ${String(copy.bytes)} bytes, not the ${pending.digest} over ${String(pending.bytes)} bytes the restore confirmed.`,
+            `The staged copy hashes to ${copy.digest} over ${String(copy.bytes)} bytes, not the ${digest} over ${String(pending.bytes)} bytes the restore confirmed.`,
           ),
         ),
       );
@@ -417,7 +443,7 @@ const requireNoneLive = (
     const live = (yield* step("verify", fileSystem.exists(databasePath)))
       ? yield* step(
           "live-session",
-          readDatabaseFileWith(databasePath, listLiveSessions),
+          readDatabaseFile(databasePath, listLiveSessions),
         )
       : [];
     if (live.length > 0)
@@ -469,7 +495,7 @@ const swapIn = (
   input: { readonly pending: PendingRestore; readonly replaced: string },
 ) =>
   Effect.gen(function* () {
-    const staged = stagedRestorePath(databasePath, input.pending.digest);
+    const staged = stagedRestorePath(databasePath, input.pending.commandId);
     yield* verifyStaged(fileSystem, staged, input.pending);
     yield* requireNoneLive(fileSystem, databasePath);
     yield* moveAndSwap(fileSystem, databasePath, {
@@ -480,8 +506,9 @@ const swapIn = (
 
 /**
  * A restore with no staged copy left: an earlier start swapped it in when
- * the replaced folder holds the previous database and a database sits in
- * place, so the open finishes it. Anything else fails closed.
+ * it made the replaced folder and a database sits in place, so the open
+ * finishes it. The folder is empty when no database stood before. Anything
+ * else fails closed.
  */
 const finishedEarlier = (
   fileSystem: FileSystem.FileSystem,
@@ -489,10 +516,7 @@ const finishedEarlier = (
   applied: AppliedRestore,
 ) =>
   Effect.gen(function* () {
-    const swapped = yield* step(
-      "verify",
-      fileSystem.exists(join(applied.replaced, basename(databasePath))),
-    );
+    const swapped = yield* step("verify", fileSystem.exists(applied.replaced));
     const present = yield* step("verify", fileSystem.exists(databasePath));
     if (swapped && present) return applied;
     return yield* Effect.fail(
@@ -500,7 +524,7 @@ const finishedEarlier = (
         "verify",
         makeNodeRuntimeError(
           "storage_corrupt",
-          `The restore of ${applied.pending.digest} has no staged copy and no database in place. Move ${join(restoreFolderOf(databasePath), PENDING)} aside to start the Node.`,
+          `The restore of ${applied.pending.result.digest} has no staged copy and no database in place. Move ${join(restoreFolderOf(databasePath), PENDING)} aside to start the Node.`,
         ),
       ),
     );
@@ -517,6 +541,7 @@ const abandon = (
   },
 ) =>
   putBack(fileSystem, databasePath, input.replaced).pipe(
+    Effect.andThen(removeIfEmpty(fileSystem, input.replaced)),
     Effect.andThen(markFailed(fileSystem, databasePath, input.now)),
     Effect.andThen(fileSystem.remove(input.staged, { force: true })),
     Effect.ignore,
@@ -546,7 +571,7 @@ export const applyPendingRestore = (
     if (Option.isNone(found)) return;
     const pending = found.value;
     const replaced = replacedFolderOf(databasePath, pending);
-    const staged = stagedRestorePath(databasePath, pending.digest);
+    const staged = stagedRestorePath(databasePath, pending.commandId);
     if (!(yield* step("verify", fileSystem.exists(staged))))
       return yield* finishedEarlier(fileSystem, databasePath, {
         pending,
@@ -564,8 +589,8 @@ export const applyPendingRestore = (
 /**
  * Undoes a restore whose database failed to open, migrate or record it: the
  * restored set goes back to the staged name, the previous set back into
- * place, `pending.json` becomes `failed-<stamp>.json` and the staged copy
- * goes. When the undo fails too, the error names the folder that holds the
+ * place, `pending.json` becomes `failed-<stamp>.json`, and the staged copy
+ * and an empty replaced folder go. When the undo fails too, the error names the folder that holds the
  * previous database.
  */
 export const undoAppliedRestore = (
@@ -575,7 +600,7 @@ export const undoAppliedRestore = (
 ): Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const staged = stagedRestorePath(databasePath, applied.pending.digest);
+    const staged = stagedRestorePath(databasePath, applied.pending.commandId);
     yield* fileSystem.rename(databasePath, staged);
     yield* Effect.forEach(
       ["-wal", "-shm"],
@@ -584,6 +609,7 @@ export const undoAppliedRestore = (
       { discard: true },
     );
     yield* putBack(fileSystem, databasePath, applied.replaced);
+    yield* removeIfEmpty(fileSystem, applied.replaced);
     yield* markFailed(fileSystem, databasePath, now);
     yield* fileSystem.remove(staged, { force: true });
   }).pipe(
@@ -606,15 +632,6 @@ export const clearPendingRestore = (
     }),
   ).pipe(Effect.mapError(failed("pending.json could not be removed.")));
 
-/** What a restore receipt records, which a retry of the confirmation replays. */
-export type RestoreReceiptResult = {
-  readonly digest: string;
-  readonly path: string;
-  readonly replaced: string;
-  readonly secretsToReEnter: readonly SecretRef[];
-  readonly stoppedSessions: readonly string[];
-};
-
 /**
  * When the restore records and how it stops a Session, given by the database
  * owner so this module stays out of the Session storage graph.
@@ -631,27 +648,28 @@ export type RestoreRecording = {
   ) => void;
 };
 
-/** The command a restore receipt records, on the restore stream. */
+/**
+ * The command a restore receipt records, on the restore stream. Its result
+ * is the applied confirmation result, which a retry replays.
+ */
 const restoreCommand = (
   { pending, replaced }: AppliedRestore,
-  stoppedSessions: readonly string[],
   expectedRevision: bigint,
 ) => ({
   ...RESTORE_STREAM,
   actorId: pending.actorId,
   commandId: pending.commandId,
-  eventPayloadJson: JSON.stringify({ digest: pending.digest }),
+  eventPayloadJson: JSON.stringify({ digest: pending.result.digest }),
   eventType: "node.snapshot.restored",
   expectedRevision,
   method: RESTORE_METHOD,
   requestDigest: pending.requestDigest,
   resultJson: JSON.stringify({
-    digest: pending.digest,
-    path: pending.path,
+    ...pending.result,
     replaced,
-    secretsToReEnter: pending.secretsToReEnter,
-    stoppedSessions,
-  } satisfies RestoreReceiptResult),
+    replayed: false,
+    state: "applied",
+  } satisfies NodeSnapshotRestoreConfirmResult),
   targetId: RESTORE_STREAM.aggregateId,
   targetType: RESTORE_STREAM.aggregateType,
 });
@@ -668,12 +686,11 @@ export const recordAppliedRestore = (
   { recordedAt, stopSessions }: RestoreRecording,
 ): void => {
   const stoppedSessions = listLiveSessions(database);
-  const { commandId, receiptId } = applied.pending;
+  const { commandId, result } = applied.pending;
   commitCommandWithReceiptMutation({
     database,
     input: restoreCommand(
       applied,
-      stoppedSessions,
       BigInt(getAggregateRevision(database, RESTORE_STREAM) ?? "0"),
     ),
     mutateAfterReceipt: () => {
@@ -683,7 +700,7 @@ export const recordAppliedRestore = (
         recordedAt,
       );
     },
-    receiptId,
+    receiptId: result.receiptId,
     recordedAt,
   });
 };

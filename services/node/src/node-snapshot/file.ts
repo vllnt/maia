@@ -13,7 +13,11 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../runtime/errors/index.js";
-import { digestFile, finishSnapshotCopy } from "../storage/database/index.js";
+import {
+  digestFile,
+  finishSnapshotCopy,
+  type PayloadDigest,
+} from "../storage/database/index.js";
 
 /**
  * A snapshot file is one line of manifest JSON, a newline, then the payload:
@@ -237,9 +241,23 @@ const requireFile = (fileSystem: FileSystem.FileSystem, path: string) =>
       );
   });
 
-/** The decoded manifest and the offset where the payload starts. */
-const readManifest = (fileSystem: FileSystem.FileSystem, path: string) =>
+/** A snapshot file's decoded manifest and the offset where its payload starts. */
+export type SnapshotHead = {
+  readonly manifest: NodeSnapshotManifest;
+  readonly offset: number;
+};
+
+/**
+ * Reads a snapshot file's manifest line without hashing its payload. It
+ * refuses a missing path, anything but a regular file and a first line that
+ * is not a manifest.
+ */
+export const readSnapshotHead = (
+  path: string,
+): Effect.Effect<SnapshotHead, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    yield* requireFile(fileSystem, path);
     const head = yield* readHead(fileSystem, path);
     const newline = head.indexOf(NEWLINE);
     if (newline < 0)
@@ -252,21 +270,23 @@ const readManifest = (fileSystem: FileSystem.FileSystem, path: string) =>
     return { manifest, offset: newline + 1 };
   });
 
-/** Checks the payload's size, digest and SQLite header against the manifest. */
-const verifyPayload = (
-  fileSystem: FileSystem.FileSystem,
-  path: string,
-  { manifest, offset }: { manifest: NodeSnapshotManifest; offset: number },
-) =>
+/**
+ * Refuses payload bytes whose size or digest differs from the manifest, or
+ * whose SQLite header at `path` and `offset` lacks its schema version.
+ */
+export const requirePayload = (
+  { manifest, offset }: SnapshotHead,
+  { actual, path }: { readonly actual: PayloadDigest; readonly path: string },
+): Effect.Effect<void, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
     const expected = manifest.payload;
-    const actual = yield* digestFile(fileSystem, path, offset);
     if (actual.bytes !== expected.bytes || actual.digest !== expected.digest)
       return yield* Effect.fail(
         corrupt(
           `The snapshot does not match its digest ${expected.digest}: its payload holds ${String(actual.bytes)} of the ${String(expected.bytes)} bytes the manifest names and hashes to ${actual.digest}. Someone truncated or changed the file; take a new snapshot.`,
         ),
       );
+    const fileSystem = yield* FileSystem.FileSystem;
     const header = yield* readPayloadHeader(fileSystem, path, offset);
     if (headerSchemaVersion(header) !== manifest.schemaVersion)
       return yield* Effect.fail(
@@ -285,16 +305,15 @@ const verifyPayload = (
  */
 export const checkSnapshot = (
   path: string,
-): Effect.Effect<
-  { readonly manifest: NodeSnapshotManifest; readonly offset: number },
-  NodeRuntimeError,
-  FileSystem.FileSystem
-> =>
+): Effect.Effect<SnapshotHead, NodeRuntimeError, FileSystem.FileSystem> =>
   Effect.gen(function* () {
-    const fileSystem = yield* FileSystem.FileSystem;
-    yield* requireFile(fileSystem, path);
-    const read = yield* readManifest(fileSystem, path);
-    yield* verifyPayload(fileSystem, path, read);
+    const read = yield* readSnapshotHead(path);
+    const actual = yield* digestFile(
+      yield* FileSystem.FileSystem,
+      path,
+      read.offset,
+    );
+    yield* requirePayload(read, { actual, path });
     return read;
   });
 

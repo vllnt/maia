@@ -88,7 +88,7 @@ export const runNodeSnapshotCreate = (
   });
 
 const RESTORE_OPTIONS: OptionSpec = {
-  allowed: new Set(["--command-id", "--preview"]),
+  allowed: new Set(["--command-id"]),
   allowedFlags: new Set(TWO_PHASE_FLAGS),
   repeatable: new Set(),
 };
@@ -100,35 +100,30 @@ const RESTORE_PROMPT = {
     "Replace this Node's store with this snapshot at the Node's next start?",
 };
 
-/** A piped or printed preview's confirmation and path: what the confirm takes. */
+/** A piped or printed preview without its preview-side fields: what the confirm takes. */
 const confirmationOfPreview = (preview: object) =>
-  confirmParameters(nodeSnapshotRestoreConfirmParametersSchema, {
-    ...("confirmation" in preview &&
-    typeof preview.confirmation === "object" &&
-    preview.confirmation !== null
-      ? preview.confirmation
-      : {}),
-    path: "path" in preview ? preview.path : undefined,
-  });
+  confirmParameters(nodeSnapshotRestoreConfirmParametersSchema, preview, [
+    "current",
+    "liveSessions",
+    "manifest",
+    "migrates",
+  ]);
 
 type ParsedRestore = ReturnType<typeof parseOptionsWith>;
 
-/** The two-phase mode and the snapshot path the restore tokens name. */
+/**
+ * The two-phase mode and the snapshot path the restore tokens name. A piped
+ * confirmation carries its own command, so `--command-id` stays with the
+ * preview.
+ */
 const restoreModeAndPath = (parsed: ParsedRestore, context: CommandContext) => {
-  const previewOnly = parsed.options.get("--preview");
-  if (previewOnly !== undefined && parsed.flags.size > 0)
+  const mode = readTwoPhaseMode(parsed.flags, context);
+  if (mode === "confirm-stdin" && parsed.options.has("--command-id"))
     throw new CliArgumentError(
-      "'--preview <path>' only previews; use '<path> --dry-run' or '<path> --yes'.",
+      "'--confirm-stdin' confirms the piped preview's command; name '--command-id' on the preview instead.",
     );
-  const mode =
-    previewOnly === undefined
-      ? readTwoPhaseMode(parsed.flags, context)
-      : "dry-run";
-  requirePositionals(
-    parsed.positionals,
-    mode === "confirm-stdin" || previewOnly !== undefined ? 0 : 1,
-  );
-  const path = previewOnly ?? parsed.positionals[0] ?? "";
+  requirePositionals(parsed.positionals, mode === "confirm-stdin" ? 0 : 1);
+  const path = parsed.positionals[0] ?? "";
   if (mode !== "confirm-stdin" && path.length === 0)
     throw new CliArgumentError("Name the snapshot file to restore.");
   return { mode, path: resolve(process.cwd(), path) };
@@ -137,8 +132,8 @@ const restoreModeAndPath = (parsed: ParsedRestore, context: CommandContext) => {
 /**
  * `maia node snapshot restore <path>`: previews the restore, asks (or takes
  * `--yes`), then confirms it. The Node stages a checked copy and swaps it in
- * at its next start. `--dry-run` and REC-1a's `--preview <path>` stop at the
- * preview; `--confirm-stdin` confirms a preview piped from `--json --dry-run`.
+ * at its next start. `--dry-run` stops at the preview; `--confirm-stdin`
+ * confirms a preview piped from `--json --dry-run`.
  */
 export const runNodeSnapshotRestore = (
   tokens: readonly string[],

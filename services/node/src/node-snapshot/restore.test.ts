@@ -92,29 +92,37 @@ const preview = (
       parameters: { commandId, path },
     }),
     (result) =>
-      result.method === "node.snapshot.restore.preview" &&
-      result.confirmation !== undefined
-        ? Effect.succeed({ ...result, confirmation: result.confirmation })
-        : Effect.die(new TypeError("expected a preview with a confirmation")),
+      result.method === "node.snapshot.restore.preview"
+        ? Effect.succeed(result)
+        : Effect.die(new TypeError("expected a preview")),
   );
+
+type Confirmation = Pick<
+  NodeSnapshotRestorePreviewResult,
+  | "commandId"
+  | "digest"
+  | "inputDigest"
+  | "path"
+  | "proof"
+  | "revision"
+  | "validUntil"
+>;
 
 const confirm = (
   database: NodeDatabaseResource,
-  previewed: NodeSnapshotRestorePreviewResult,
+  previewed: Confirmation,
   change: Record<string, string> = {},
 ) =>
   executeNodeSnapshotRequest(servicesOf(database), {
     method: "node.snapshot.restore.confirm",
     parameters: {
-      ...(previewed.confirmation ?? {
-        commandId: "",
-        digest: "",
-        inputDigest: "",
-        proof: "",
-        revision: "",
-        validUntil: "",
-      }),
+      commandId: previewed.commandId,
+      digest: previewed.digest,
+      inputDigest: previewed.inputDigest,
       path: previewed.path,
+      proof: previewed.proof,
+      revision: previewed.revision,
+      validUntil: previewed.validUntil,
       ...change,
     },
   });
@@ -262,7 +270,6 @@ describe("Node snapshot restore confirmation (REC-1b)", () => {
           actorId: "actor_local_user",
           commandId: "command_restore_future",
           manifest,
-          offset: Buffer.from(`${JSON.stringify(manifest)}\n`).byteLength,
           path: snapshot,
         });
         const incompatible = yield* Effect.flip(
@@ -270,6 +277,45 @@ describe("Node snapshot restore confirmation (REC-1b)", () => {
         );
         expect(incompatible.code).toBe("storage_incompatible");
         yield* target.release;
+      }),
+  );
+
+  restoreTest(
+    "replays the same command across a fresh preview instead of refusing it",
+    ({ paths, snapshot }) =>
+      Effect.gen(function* () {
+        const target = yield* acquire(paths);
+        const first = yield* preview(target, snapshot);
+        yield* TestClock.adjust("1 second");
+        const second = yield* preview(target, snapshot);
+        const staged = yield* confirm(target, first);
+        const again = yield* confirm(target, second);
+        expect(again).toEqual({ ...staged, replayed: true });
+        yield* target.release;
+      }),
+  );
+
+  restoreTest(
+    "serializes overlapping confirmations of one command, so the next start applies the staged copy",
+    ({ created, paths, snapshot }) =>
+      Effect.gen(function* () {
+        const target = yield* acquire(paths);
+        const previewed = yield* preview(target, snapshot);
+        const results = yield* Effect.all(
+          [confirm(target, previewed), confirm(target, previewed)],
+          { concurrency: "unbounded" },
+        );
+        expect(results.map((result) => result.method)).toEqual([
+          "node.snapshot.restore.confirm",
+          "node.snapshot.restore.confirm",
+        ]);
+        yield* target.release;
+        const restarted = yield* acquire(paths);
+        expect(yield* confirm(restarted, previewed)).toMatchObject({
+          digest: created.manifest.payload.digest,
+          state: "applied",
+        });
+        yield* restarted.release;
       }),
   );
 });

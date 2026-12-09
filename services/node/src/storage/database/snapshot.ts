@@ -1,18 +1,12 @@
-import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Semaphore } from "effect";
 
 import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
-import {
-  findPersistedCommand,
-  getAggregateRevision,
-  type PersistedCommand,
-  type PersistedCommandResult,
-} from "../journal/index.js";
+import { getAggregateRevision } from "../journal/index.js";
 import { readPragmaNumber, verifyIntegrity } from "../schema/index.js";
 
 import { listLiveSessions, RESTORE_STREAM } from "./snapshot-restore.js";
@@ -60,16 +54,9 @@ export type SnapshotDatabaseOperations = {
     /** What a restore of this database reads of it. */
     readonly restore: {
       readonly databasePath: string;
-      /** The receipt of a restore this database recorded, if any. */
-      readonly findReceipt: (
-        identity: Pick<
-          PersistedCommand,
-          "actorId" | "commandId" | "method" | "requestDigest"
-        >,
-      ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
       readonly liveSessions: Effect.Effect<readonly string[], NodeRuntimeError>;
-      /** Keys the restore previews' proofs; made once per open, never stored. */
-      readonly proofKey: Uint8Array;
+      /** One restore confirmation at a time on this Node. */
+      readonly lock: Semaphore.Semaphore;
       /** The revision of the restore stream, 0 before the first restore. */
       readonly revision: Effect.Effect<string, NodeRuntimeError>;
     };
@@ -92,17 +79,13 @@ const sqliteModule = Effect.tryPromise({
   try: () => import("node:sqlite"),
 });
 
-/** What a restore reads of the running database; `proofKey` seals its previews. */
+/** What a restore reads of the running database. */
 const restoreOperations = (database: DatabaseSync, databasePath: string) => ({
   databasePath,
-  findReceipt: (identity: Parameters<typeof findPersistedCommand>[1]) =>
-    read("The restore receipt could not be read.", () =>
-      findPersistedCommand(database, identity),
-    ),
   liveSessions: read("The live Sessions could not be read.", () =>
     listLiveSessions(database),
   ),
-  proofKey: randomBytes(32),
+  lock: Semaphore.makeUnsafe(1),
   revision: read(
     "The restore revision could not be read.",
     () => getAggregateRevision(database, RESTORE_STREAM) ?? "0",
