@@ -147,7 +147,7 @@ export const claudeToolAsk = (
   forSessionOffered: false,
   kind: "tool",
   reason: call.reason,
-  summary: `${call.tool} on ${call.target}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
+  summary: `${call.target === call.tool ? call.tool : `${call.tool} on ${call.target}`}\n${JSON.stringify(call.toolInput, undefined, 2)}`,
 });
 
 /**

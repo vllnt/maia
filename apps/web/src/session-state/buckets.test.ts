@@ -25,13 +25,13 @@ const STATUS_BUCKETS: readonly (readonly [SessionStatus, ThreadBucket])[] = [
   ["starting", "working"],
   ["working", "working"],
   ["compacting", "working"],
-  ["rate_limited", "working"],
   ["idle", "idle"],
   ["unknown", "idle"],
   ["waiting", "idle"],
   ["question", "needsYou"],
   ["approval", "needsYou"],
   ["error", "needsYou"],
+  ["rate_limited", "needsYou"],
   ["done", "done"],
   ["ended", "done"],
 ];
@@ -181,8 +181,9 @@ describe("markOf", () => {
     expect(markOf(entryOf({ status: "working" }, "stalled"))).toBe("blocked");
   });
 
-  it("marks nothing for a Session that needs no one", () => {
+  it("marks nothing for a Session that needs no one, nor for a usage pause", () => {
     expect(markOf(entryOf({ status: "working" }))).toBeUndefined();
+    expect(markOf(entryOf({ status: "rate_limited" }))).toBeUndefined();
     expect(markOf(entryOf({ status: "done" }, "settled_unreviewed"))).toBe(
       undefined,
     );

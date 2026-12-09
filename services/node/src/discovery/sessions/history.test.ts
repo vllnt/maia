@@ -188,7 +188,7 @@ describe("native history mapping", () => {
       claudeHistoryMessage(
         0,
         { message: { content: sent, role: "user" }, type: "user" },
-        from,
+        from === undefined ? {} : { handoffFrom: from },
       );
     const codex = (from?: string) =>
       codexHistoryMessage(
@@ -260,6 +260,36 @@ describe("native history mapping", () => {
       codexHistoryMessage(4, { content: ["think"], type: "reasoning" }),
     ).toBeUndefined();
     expect(codexHistoryMessage(5, "not an item")).toBeUndefined();
+  });
+
+  it("names how a Codex call ended only when its item records it", () => {
+    const outcome = (item: Readonly<Record<string, unknown>>) =>
+      codexHistoryMessage(0, item)?.toolOutcome;
+    const command = { command: "ls", type: "commandExecution" };
+    expect(outcome({ ...command, exitCode: 0, status: "completed" })).toBe(
+      "succeeded",
+    );
+    expect(outcome({ ...command, exitCode: 2, status: "completed" })).toBe(
+      "failed",
+    );
+    expect(outcome({ ...command, status: "declined" })).toBe("failed");
+    expect(outcome({ ...command, status: "inProgress" })).toBeUndefined();
+    expect(outcome(command)).toBeUndefined();
+    expect(
+      outcome({
+        server: "s",
+        status: "failed",
+        tool: "t",
+        type: "mcpToolCall",
+      }),
+    ).toBe("failed");
+    expect(
+      codexHistoryMessage(0, {
+        status: "completed",
+        text: "Done.",
+        type: "agentMessage",
+      }),
+    ).not.toHaveProperty("toolOutcome");
   });
 
   it("marks where Claude Code and Codex compacted, with Claude's summary", () => {

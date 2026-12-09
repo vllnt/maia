@@ -448,8 +448,9 @@ that `loopback-port` file (mode 0600), and use the same number in the unit.
 
 The ports come from the checkout's port block, so parallel worktrees never
 share one (see [Ports](../../docs/contributing/development.mdx#ports)).
-For a mock-data preview with no Node, run `pnpm --silent dev:web start --json` from the repository root and `pnpm dev:web stop` after
+To run it in the background, run `pnpm --silent dev:web start --json --node http://127.0.0.1:<node-port>` from the repository root and `pnpm dev:web stop` after
 ([Run the web app](../../docs/contributing/development.mdx#run-the-web-app)); its state is `.maia/dev/web.json`.
+Without `--node` it starts Next alone, and no browser signs in.
 
 ```sh
 pnpm --filter @maiaos/web dev http://127.0.0.1:<node-port>   # or MAIA_NODE_ORIGIN
@@ -464,6 +465,18 @@ certificate once in the browser. To sign in:
 2. Run `maia panel open --origin <the front's origin>`. It prints a link.
 3. Paste the link, or the code at its end, into the app's "Sign-in link or
    code" field. Opening `<the front's origin>/#code=<code>` works too.
+
+To see a screen in a state the Node seldom gives, add `?mock=<fixture>` to
+any page's address. The development front, and the shell specs' front,
+lay that fixture over the Node's answers until a page loads without
+`?mock=` (`src/connection/fixtures`):
+
+- `offline`: every Node request and socket drops.
+- `refused`: the Node refuses every operation (`role_denied`).
+- `reader`: reads pass; every write is refused (`role_denied`).
+- `rate-limited`: reads pass; every write is turned away as saturated.
+
+A served build, the static export and its specs ignore `?mock=`.
 
 With no Node of your own, start a sample one: the e2e test Node under a
 fresh root, with the stand-in Codex driver and the e2e sample Projects and

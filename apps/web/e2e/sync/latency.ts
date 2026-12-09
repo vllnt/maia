@@ -271,7 +271,7 @@ const startStack = async (nextPort: number) =>
   startSeeded(
     async (node) => seedBare(node, ["web"]),
     { codexDriver: CODEX_DRIVER_SOURCE },
-    nextPort,
+    { port: nextPort },
   );
 
 const cliOf =

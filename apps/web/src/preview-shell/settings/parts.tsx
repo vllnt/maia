@@ -37,14 +37,14 @@ export const FOCUS =
 
 /** A text field in the shell's look; its focus ring replaces the UI kit's. */
 export const INPUT =
-  "h-9 rounded-[var(--shell-rail-row-radius)] border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 py-0 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] placeholder:text-[oklch(var(--shell-text-placeholder))] md:text-[length:var(--shell-fs-row)] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[oklch(var(--shell-text-secondary))]";
+  "h-9 [@media(pointer:coarse)]:min-h-11 rounded-[var(--shell-rail-row-radius)] border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 py-0 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] placeholder:text-[oklch(var(--shell-text-placeholder))] md:text-[length:var(--shell-fs-row)] focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[oklch(var(--shell-text-secondary))]";
 
 /** A switch in the shell's look: black or white when on, a quiet track when off. */
 export const SWITCH = `${FOCUS} focus-visible:ring-0 focus-visible:ring-offset-0 data-[state=checked]:bg-[oklch(var(--shell-text-primary))] data-[state=unchecked]:bg-[oklch(var(--shell-text-placeholder))]`;
 
 /** A tab in the shell's look: filled when selected, quiet when not. */
 export const TAB =
-  "h-8 rounded-[var(--shell-rail-row-radius)] px-3 py-0 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] focus-visible:ring-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[oklch(var(--shell-text-secondary))] data-[state=active]:bg-[oklch(var(--shell-bubble-bg))] data-[state=active]:text-[oklch(var(--shell-text-primary))] data-[state=inactive]:text-[oklch(var(--shell-text-secondary))] data-[state=inactive]:hover:bg-[oklch(var(--shell-row-hover))] data-[state=inactive]:hover:text-[oklch(var(--shell-text-primary))]";
+  "h-8 [@media(pointer:coarse)]:min-h-11 rounded-[var(--shell-rail-row-radius)] px-3 py-0 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] focus-visible:ring-0 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[oklch(var(--shell-text-secondary))] data-[state=active]:bg-[oklch(var(--shell-bubble-bg))] data-[state=active]:text-[oklch(var(--shell-text-primary))] data-[state=inactive]:text-[oklch(var(--shell-text-secondary))] data-[state=inactive]:hover:bg-[oklch(var(--shell-row-hover))] data-[state=inactive]:hover:text-[oklch(var(--shell-text-primary))]";
 
 /** A dialog or a sheet in the shell's look; its description takes `DIALOG_TEXT`. */
 export const DIALOG =
@@ -53,7 +53,7 @@ export const DIALOG_TEXT = "text-[oklch(var(--shell-text-secondary))]";
 
 /** A native select in the shell's look. */
 export const SELECT =
-  "h-9 max-w-full rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] dark:[color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[oklch(var(--shell-text-secondary))] disabled:opacity-50";
+  "h-9 [@media(pointer:coarse)]:min-h-11 max-w-full rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-2 text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] dark:[color-scheme:dark] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[oklch(var(--shell-text-secondary))] disabled:opacity-50";
 
 /** A row's padding: the Density setting trims it (`data-density` on the page frame). */
 const ROW_PADDING = "px-4 py-2.5 group-data-[density=compact]/settings:py-1.5";
@@ -278,7 +278,7 @@ export const Notice = ({
 );
 
 const BUTTON =
-  "inline-flex h-8 shrink-0 items-center justify-center gap-x-1.5 whitespace-nowrap rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] px-3 hover:bg-[oklch(var(--shell-row-hover))] disabled:opacity-50";
+  "inline-flex h-8 [@media(pointer:coarse)]:min-h-11 shrink-0 items-center justify-center gap-x-1.5 whitespace-nowrap rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] px-3 hover:bg-[oklch(var(--shell-row-hover))] disabled:opacity-50";
 
 /**
  * A plain link in the shell's text: the one place Settings reaches the

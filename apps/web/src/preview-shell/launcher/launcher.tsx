@@ -96,7 +96,7 @@ const Row = ({
       </span>
     )}
     {item.shortcut.length === 0 ? null : (
-      <CommandShortcut>
+      <CommandShortcut className="[@media(pointer:coarse)]:hidden">
         {item.shortcut.map((key) => keyLabelOf(key, isMac)).join(" ")}
       </CommandShortcut>
     )}
@@ -318,6 +318,7 @@ const Body = ({ isMac, ...choice }: BodyProps) => {
     >
       {mode === "pick-project" ? <StepChip /> : null}
       <CommandInput
+        aria-label={PLACEHOLDER[mode]}
         onKeyDown={handleKeyDown}
         onValueChange={handleQuery}
         placeholder={PLACEHOLDER[mode]}

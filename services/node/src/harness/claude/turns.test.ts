@@ -452,6 +452,17 @@ describe("Claude approval requests", () => {
       ).summary,
     ).toBe('Write on /tmp/real/x\n{\n  "content": "x"\n}');
     expect(
+      claudeToolAsk(
+        {
+          reason: "Claude Code asked for permission.",
+          target: "Bash",
+          tool: "Bash",
+          toolInput: { command: "ls" },
+        },
+        askBase,
+      ).summary,
+    ).toBe('Bash\n{\n  "command": "ls"\n}');
+    expect(
       answeredQuestionInput({ questions: [] }, ["Which one?"], {
         decision: "deny",
         reason: "No.",

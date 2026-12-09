@@ -50,7 +50,9 @@ const PauseConfirm = ({
 
 /**
  * Goal pause and its confirmation above the composer. A stopped Session
- * resumes inside the composer; failures of either operation stay here.
+ * resumes inside the composer; failures of either operation stay here. A
+ * running turn with nothing to pause or answer draws no bar, since the
+ * transcript shows it; its state stays for a screen reader.
  */
 export const ControlBar = (props: ControlBarProps) => {
   const {
@@ -74,6 +76,12 @@ export const ControlBar = (props: ControlBarProps) => {
     problem === undefined
   )
     return null;
+  if (action === undefined && confirm === undefined && problem === undefined)
+    return (
+      <span aria-label="Session state" className="sr-only" role="status">
+        {label}
+      </span>
+    );
   return (
     <div className={BAR}>
       {label === undefined ? null : (

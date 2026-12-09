@@ -334,7 +334,7 @@ export const TopBar = ({
       <header
         className={cn(
           FONT,
-          "flex h-8 shrink-0 items-center gap-1 border-b border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-canvas))] px-2 text-[oklch(var(--shell-text-primary))] md:px-3",
+          "flex min-h-8 shrink-0 items-center [@media(pointer:coarse)]:min-h-11 gap-1 border-b border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-canvas))] px-2 text-[oklch(var(--shell-text-primary))] md:px-3",
           className,
         )}
         ref={header}

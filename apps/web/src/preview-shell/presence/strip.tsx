@@ -120,8 +120,7 @@ export const HereNowStrip = ({
   const [open, setOpen] = useState(false);
   const here = hereNowOf(principals, max);
   const label = hereNowLabelOf(here);
-  if (here.all.length === 0)
-    return <span className={cn(META, "px-1", className)}>Just you here</span>;
+  if (here.all.length === 0) return null;
   return (
     <HoverCard
       closeDelay={120}

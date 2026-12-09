@@ -55,6 +55,9 @@ const finish = (
     ...(entry.toolName === undefined
       ? {}
       : { toolName: entry.toolName.slice(0, 128) }),
+    ...(entry.toolOutcome === undefined
+      ? {}
+      : { toolOutcome: entry.toolOutcome }),
     truncated,
   };
 };
@@ -87,7 +90,49 @@ const blockText = (blocks: readonly unknown[]): string =>
 const toolName = (block: unknown): string =>
   stringField(block, "name") ?? "tool";
 
-const claudeAssistant = (blocks: readonly unknown[]): Entry | undefined => {
+/** How each Claude tool call ended, by its `tool_use` id, from the `tool_result` blocks of `entries`. */
+export type ClaudeToolOutcomes = ReadonlyMap<
+  string,
+  NonNullable<Entry["toolOutcome"]>
+>;
+
+/**
+ * How the tool calls of `entries` ended: a `tool_result` names its call and
+ * marks a failure with `is_error`. A call whose result is not among them
+ * has no outcome.
+ */
+export const claudeToolOutcomes = (
+  entries: readonly { readonly message: unknown }[],
+): ClaudeToolOutcomes =>
+  new Map(
+    entries
+      .flatMap((entry) =>
+        isRecord(entry.message) ? claudeBlocks(entry.message.content) : [],
+      )
+      .filter((block) => stringField(block, "type") === "tool_result")
+      .flatMap((block) => {
+        const id = stringField(block, "tool_use_id");
+        if (id === undefined || !isRecord(block)) return [];
+        return [
+          [id, block.is_error === true ? "failed" : "succeeded"] as const,
+        ];
+      }),
+  );
+
+/** The outcome of an entry's one tool call; none for two or more calls, which one message stands for. */
+const singleOutcome = (
+  tools: readonly unknown[],
+  outcomes: ClaudeToolOutcomes,
+): Pick<Entry, "toolOutcome"> => {
+  const id = tools.length === 1 ? stringField(tools[0], "id") : undefined;
+  const outcome = id === undefined ? undefined : outcomes.get(id);
+  return outcome === undefined ? {} : { toolOutcome: outcome };
+};
+
+const claudeAssistant = (
+  blocks: readonly unknown[],
+  outcomes: ClaudeToolOutcomes,
+): Entry | undefined => {
   const text = blockText(blocks);
   const tools = blocks.filter(
     (block) => stringField(block, "type") === "tool_use",
@@ -110,6 +155,7 @@ const claudeAssistant = (blocks: readonly unknown[]): Entry | undefined => {
       .join("\n")
       .trim(),
     toolName: toolName(first),
+    ...singleOutcome(tools, outcomes),
   };
 };
 
@@ -178,7 +224,8 @@ const claudeUser = (
  * tool calls an assistant turn made. A compaction's summary marks the
  * compaction, and a command the person ran shows as its command line and
  * what it printed. Tool results and system entries stay out. `handoffFrom`
- * names the source of the handoff the entry may carry, from the Node's record.
+ * names the source of the handoff the entry may carry, from the Node's record;
+ * `outcomes` how its tool calls ended (`claudeToolOutcomes`).
  */
 export const claudeHistoryMessage = (
   index: number,
@@ -188,7 +235,13 @@ export const claudeHistoryMessage = (
     readonly message: unknown;
     readonly type: string;
   },
-  handoffFrom?: string,
+  {
+    handoffFrom,
+    outcomes = new Map(),
+  }: {
+    readonly handoffFrom?: string;
+    readonly outcomes?: ClaudeToolOutcomes;
+  } = {},
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(entry.message)) return undefined;
   const blocks = claudeBlocks(entry.message.content);
@@ -197,7 +250,7 @@ export const claudeHistoryMessage = (
   if (entry.type === "user")
     return finish(index, claudeUser(blocks, handoffFrom));
   return entry.type === "assistant"
-    ? finish(index, claudeAssistant(blocks))
+    ? finish(index, claudeAssistant(blocks, outcomes))
     : undefined;
 };
 
@@ -313,6 +366,23 @@ const CODEX_ITEMS: Readonly<
 };
 
 /**
+ * How a Codex call ended, as its item records it: a failed or declined
+ * status or a nonzero exit code fails it, a completed one succeeds, and an
+ * item still running or with no status has no outcome.
+ */
+const codexOutcome = (
+  item: Readonly<Record<string, unknown>>,
+): Pick<Entry, "toolOutcome"> => {
+  const status = stringField(item, "status");
+  const failed =
+    status === "failed" ||
+    status === "declined" ||
+    (typeof item.exitCode === "number" && item.exitCode !== 0);
+  if (failed) return { toolOutcome: "failed" };
+  return status === "completed" ? { toolOutcome: "succeeded" } : {};
+};
+
+/**
  * One Codex thread item: user and agent messages, compactions, and
  * commands, file changes, MCP and web tools as summaries. Reasoning and
  * bookkeeping items keep their index and show nothing. `handoffFrom` names
@@ -325,5 +395,9 @@ export const codexHistoryMessage = (
 ): SessionHistoryMessage | undefined => {
   if (!isRecord(item)) return undefined;
   const map = CODEX_ITEMS[stringField(item, "type") ?? ""];
-  return map === undefined ? undefined : finish(index, map(item, handoffFrom));
+  const entry = map?.(item, handoffFrom);
+  return finish(
+    index,
+    entry?.role === "tool" ? { ...entry, ...codexOutcome(item) } : entry,
+  );
 };

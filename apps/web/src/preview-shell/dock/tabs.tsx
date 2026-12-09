@@ -23,6 +23,8 @@ import {
 } from "@vllnt/ui";
 import { ChevronsRight, X } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
+
 import { paneActionsOf } from "./actions";
 import { afterPaint, elementAt, focusById, observeWidth } from "./browser";
 import {
@@ -253,7 +255,7 @@ const CloseButton = ({
   return (
     <button
       aria-label={`Close ${label}`}
-      className="mr-1 flex h-5 w-5 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-muted))] opacity-60 hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] hover:opacity-100 group-hover:opacity-100"
+      className={`mr-1 flex h-5 w-5 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-muted))] opacity-60 hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] hover:opacity-100 group-hover:opacity-100 ${TOUCH_TARGET}`}
       onClick={() => {
         api.close(pane);
       }}
@@ -274,7 +276,7 @@ const Tab = (props: TabProps) => {
   return (
     <div
       className={cn(
-        "group flex h-7 shrink-0 items-center rounded-[var(--radius-control)]",
+        "group flex h-7 shrink-0 items-center rounded-[var(--radius-control)] [@media(pointer:coarse)]:h-11",
         api.drag?.pane === pane ? "opacity-40" : undefined,
       )}
       data-dock-index={index}
@@ -288,6 +290,7 @@ const Tab = (props: TabProps) => {
             aria-selected={active}
             className={cn(
               "flex h-7 select-none items-center gap-x-2 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-body)] leading-[var(--shell-lh-body)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]",
+              TOUCH_TARGET,
               active
                 ? "font-[var(--shell-fw-semibold)] text-[oklch(var(--shell-text-primary))]"
                 : "font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-secondary))] hover:text-[oklch(var(--shell-text-primary))]",
@@ -342,7 +345,7 @@ const OverflowMenu = ({ panes }: { readonly panes: readonly PaneKind[] }) => {
       <DropdownMenuTrigger asChild>
         <Button
           aria-label={`${String(panes.length)} more tabs`}
-          className="h-7 w-7 shrink-0 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))]"
+          className={`h-7 w-7 shrink-0 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`}
           size="icon"
           type="button"
           variant="ghost"

@@ -226,16 +226,20 @@ export type ConversationMessage =
       readonly kind: "child-session";
       readonly session: ChildSessionRef;
     }
-  /** A tool the agent ran, with its output as the Node's history holds it. */
-  | { readonly id: string; readonly kind: "receipt"; readonly text: string }
   /** What the Node recorded about the Session itself, such as a move to another machine: one quiet line. */
+  | { readonly id: string; readonly kind: "receipt"; readonly text: string }
+  /** A tool the agent ran, with its output as the Node's history holds it. */
   | {
       readonly id: string;
       readonly kind: "tool";
       readonly name: string;
+      /** How the call ended, when the Node observed it; absent is unknown, never success. */
+      readonly outcome?: "failed" | "succeeded";
       readonly output: string;
       /** The Node cut the output short. */
       readonly truncated?: boolean;
+      /** The Maia turn the call ran in, when the Node names it. */
+      readonly turnId?: string;
     };
 
 export type UsageMeter = {

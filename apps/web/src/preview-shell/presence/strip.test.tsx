@@ -70,7 +70,7 @@ describe("HereNowStrip faces", () => {
     expect(facesIn(html(FIVE, 2))).toBe(2);
   });
 
-  it("says who is alone", () => {
-    expect(html([])).toContain("Just you here");
+  it("shows nothing when no one else is here", () => {
+    expect(html([])).toBe("");
   });
 });

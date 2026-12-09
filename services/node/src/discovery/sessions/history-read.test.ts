@@ -81,10 +81,27 @@ const read = (
   );
 
 const session = { kind: "session" as const, sessionId: "session_1" };
+const uuid = (last: string) => `8b9f0c55-0000-4000-8000-00000000000${last}`;
+
+/** A Claude `tool_use` block for the call `id`. */
+const toolUse = (id: string) => ({
+  id,
+  input: { command: "ls" },
+  name: "Bash",
+  type: "tool_use",
+});
+
+/** A Claude `tool_result` block answering the call `id`. */
+const toolResult = (id: string, failed: boolean) => ({
+  content: "out",
+  ["is_error"]: failed,
+  ["tool_use_id"]: id,
+  type: "tool_result",
+});
 
 describe("the Maia turn of a history message", () => {
   it.effect(
-    "names a Claude person message by the UUID the Node kept for its turn, and leaves a steer and a reply unnamed",
+    "names a Claude person message by the UUID the Node kept for its turn, names its reply after it, and leaves a steer unnamed",
     () =>
       Effect.gen(function* () {
         const node = services("claude-code", {
@@ -116,8 +133,71 @@ describe("the Maia turn of a history message", () => {
 
         expect(yield* read(session, node)).toEqual([
           "turn_1",
+          "turn_1",
           undefined,
-          undefined,
+        ]);
+      }),
+  );
+
+  it.effect(
+    "names how a single Claude tool call ended from its result, and no outcome for several calls or a missing result",
+    () =>
+      Effect.gen(function* () {
+        const node = services("claude-code", {
+          entries: [
+            { message: text("ask"), type: "user", uuid: uuid("0") },
+            {
+              message: { content: [toolUse("a")], role: "assistant" },
+              type: "assistant",
+              uuid: uuid("1"),
+            },
+            {
+              message: { content: [toolResult("a", true)], role: "user" },
+              type: "user",
+              uuid: uuid("2"),
+            },
+            {
+              message: { content: [toolUse("b")], role: "assistant" },
+              type: "assistant",
+              uuid: uuid("3"),
+            },
+            {
+              message: { content: [toolResult("b", false)], role: "user" },
+              type: "user",
+              uuid: uuid("4"),
+            },
+            {
+              message: {
+                content: [toolUse("c"), toolUse("d")],
+                role: "assistant",
+              },
+              type: "assistant",
+              uuid: uuid("5"),
+            },
+            {
+              message: { content: [toolUse("e")], role: "assistant" },
+              type: "assistant",
+              uuid: uuid("6"),
+            },
+          ],
+          turns: [{ nativeTurnId: uuid("0"), turnId: "turn_1" }],
+        });
+        const { messages } = yield* readSessionHistory(node, {
+          limit: 10,
+          target: session,
+        });
+        expect(
+          messages.map(({ role, toolOutcome, turnId }) => [
+            role,
+            toolOutcome,
+            turnId,
+          ]),
+        ).toEqual([
+          ["user", undefined, "turn_1"],
+          ["tool", "failed", "turn_1"],
+          ["tool", "succeeded", "turn_1"],
+          ["tool", undefined, "turn_1"],
+          ["tool", undefined, "turn_1"],
         ]);
       }),
   );
@@ -207,8 +287,6 @@ const keys = (first: string, second: string): readonly SessionTurnKey[] => [
   { handoffFrom: "session_source", nativeTurnId: first, turnId: "turn_1" },
   { nativeTurnId: second, turnId: "turn_2" },
 ];
-
-const uuid = (last: string) => `8b9f0c55-0000-4000-8000-00000000000${last}`;
 
 describe("the handoff a history message carried", () => {
   it.effect(

@@ -1,10 +1,9 @@
-import { AIToolCallDisplay } from "@vllnt/ui";
 import { ImageIcon } from "lucide-react";
 
 import type { ConversationMessage, ReadAttachedFile } from "../..";
 import { PrincipalAvatar } from "../../people";
 import { CommandChip, commandLineOf } from "../commands";
-import { HtmlPreviews, type LinkContext, MessageBody } from "../message";
+import { type LinkContext, MessageBody } from "../message";
 import type { MentionSource } from "../multiplayer";
 
 import { AttachedFiles } from "./attached-files";
@@ -84,27 +83,6 @@ const DeliveryLine = ({
       {delivery.status === "resuming" ? "Resuming…" : "Sending…"}
     </p>
   );
-
-/**
- * A tool the agent ran, as the UI package's tool call: its name and output,
- * and under it a preview of each HTML block the output fences, which starts
- * on its source.
- */
-export const ToolMessage = ({
-  message,
-}: {
-  readonly message: Extract<ConversationMessage, { kind: "tool" }>;
-}) => (
-  <div className="flex flex-col gap-y-1">
-    <AIToolCallDisplay
-      output={message.output}
-      status="complete"
-      toolName={message.name}
-    />
-    <HtmlPreviews text={message.output} />
-    <CutShort truncated={message.truncated} />
-  </div>
-);
 
 /** The images a person's message carried, as one quiet line under it. */
 const ImagesLine = ({ images }: { readonly images?: number }) =>

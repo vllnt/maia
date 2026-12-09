@@ -253,6 +253,29 @@ test.describe("the static export, served as a shell serves it", () => {
   );
 
   test(
+    "a served build ignores ?mock=: no fixture cookie, and the Node answers as itself",
+    {
+      tag: "@flow:project-home",
+    },
+    async ({ context, page }) => {
+      const watched = watchPage(page);
+      // `refused` would turn every Node answer away if a fixture applied here.
+      await openIn(page, `${await projectUrl("web")}?mock=refused`);
+      await expect(
+        page.getByRole("heading", { level: 1, name: PROJECTS.web.name }),
+      ).toBeVisible();
+      await page.goto(`${await projectUrl("web")}?mock=reader`);
+      await whenHydrated(page);
+      await expect(
+        page.getByRole("heading", { level: 1, name: PROJECTS.web.name }),
+      ).toBeVisible();
+      const cookies = await context.cookies();
+      expect(cookies.filter(({ name }) => name === "maia-fixture")).toEqual([]);
+      expectQuiet(watched);
+    },
+  );
+
+  test(
     "/ opens the shell, and an unknown section says so inside it",
     {
       tag: "@flow:not-found",

@@ -472,7 +472,11 @@ const FootChips = ({
       <>
         <ConnectionBanner />
         {nodeKey === undefined ? null : <DiskPressure nodeKey={nodeKey} />}
-        {subject.usageLimit === undefined ? null : (
+        {subject.usageLimit === undefined ? (
+          subject.turn.kind === "paused" ? (
+            <UsageLimitBanner />
+          ) : null
+        ) : (
           <UsageLimitBanner
             key={subject.usageLimit.turnId}
             limit={subject.usageLimit}
@@ -484,7 +488,7 @@ const FootChips = ({
   >
     {chips}
     <StateChips
-      chips={stateChipsOf(subject.turn, (queued ?? subject.queue).length)}
+      chips={stateChipsOf((queued ?? subject.queue).length)}
       onJump={onJump}
     />
   </ChipRow>
@@ -617,7 +621,7 @@ const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
       sendBlocked={savingSettings === true || holds}
       {...(sendMode === undefined ? {} : { sendMode })}
       target={
-        subject.target === undefined ? undefined : (
+        subject.target === undefined || subject.kind !== "new" ? undefined : (
           <TargetChip
             label={subject.target}
             onChange={onTargetChange}
@@ -626,7 +630,6 @@ const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
           />
         )
       }
-      targetIsNew={subject.kind === "new"}
       turn={subject.turn}
       usageLimited={usageLimited(props)}
       {...(waitHint === undefined ? {} : { waitHint })}
@@ -653,18 +656,12 @@ const Foot = ({ onJump, ...props }: FootProps) => {
 };
 
 /**
- * Brings what a chip names into view and focus: the card that waits for
- * the person, at the newest end of the transcript, or the queued messages.
- * The focus lands on the box, which a ring shows, never on a control inside
- * it, so an Enter after a jump answers or sends nothing by itself.
+ * Brings what a chip names into view and focus: the queued messages. The
+ * focus lands on the box, which a ring shows, never on a control inside
+ * it, so an Enter after a jump sends nothing by itself.
  */
-const jumpIn = (section: RefObject<HTMLElement | null>, jump: ChipJump) => {
-  const root = section.current;
-  if (root === null) return;
-  if (jump === "turn") root.querySelector('[role="log"]')?.scrollTo({ top: 0 });
-  const target = root.querySelector<HTMLElement>(
-    jump === "turn" ? "[data-turn-footer]" : "[data-queued]",
-  );
+const jumpIn = (section: RefObject<HTMLElement | null>) => {
+  const target = section.current?.querySelector<HTMLElement>("[data-queued]");
   target?.scrollIntoView({ block: "nearest" });
   target?.focus({ preventScroll: true });
 };
@@ -798,8 +795,8 @@ export const ConversationView = (props: ConversationViewProps) => {
       )}
       <Foot
         {...props}
-        onJump={(jump) => {
-          jumpIn(section, jump);
+        onJump={() => {
+          jumpIn(section);
         }}
         onLeave={() => {
           focusConversation(section);

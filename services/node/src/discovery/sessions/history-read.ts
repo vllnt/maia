@@ -17,7 +17,11 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
-import { claudeHistoryMessage, codexHistoryMessage } from "./history.js";
+import {
+  claudeHistoryMessage,
+  claudeToolOutcomes,
+  codexHistoryMessage,
+} from "./history.js";
 import type { DiscoveryServices, NativeExecutor } from "./native-session.js";
 
 /** What a history read reads: the vendor transcripts and the Session's record. */
@@ -174,22 +178,47 @@ type ClaudeEntries = Effect.Success<
   ReturnType<HistoryServices["claude"]["messages"]>
 >;
 
+/**
+ * Names the turn of each reply and tool after a user message that names
+ * one, up to the next user message: Claude's transcript keys the turn's
+ * prompt alone. A user message without a turn, such as a steer, ends it.
+ */
+const withinTurns = (
+  messages: readonly SessionHistoryMessage[],
+): readonly SessionHistoryMessage[] => {
+  let turnId: string | undefined;
+  return messages.map((message) => {
+    if (message.role === "user") {
+      ({ turnId } = message);
+      return message;
+    }
+    return turnId === undefined || message.turnId !== undefined
+      ? message
+      : { ...message, turnId };
+  });
+};
+
 const claudeMessages = (
   entries: ClaudeEntries,
   target: Target,
   offset: number,
-) =>
-  mapped(entries, {
-    key: ({ uuid }) => uuid,
-    map: (index, entry) =>
-      claudeHistoryMessage(
-        index,
-        entry,
-        entry.uuid === target.handoff?.key ? target.handoff.from : undefined,
-      ),
-    offset,
-    turns: target.turns,
-  });
+) => {
+  const outcomes = claudeToolOutcomes(entries);
+  return withinTurns(
+    mapped(entries, {
+      key: ({ uuid }) => uuid,
+      map: (index, entry) =>
+        claudeHistoryMessage(index, entry, {
+          outcomes,
+          ...(entry.uuid === target.handoff?.key
+            ? { handoffFrom: target.handoff.from }
+            : {}),
+        }),
+      offset,
+      turns: target.turns,
+    }),
+  );
+};
 
 /** The SDK pages Claude transcripts itself. */
 const claudePage = (services: HistoryServices, target: Target, page: Page) =>

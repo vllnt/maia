@@ -47,7 +47,7 @@ const BY_STATUS: Readonly<Record<SessionStatus, Reading>> = {
   error: { bucket: "needsYou", mark: "blocked" },
   idle: { bucket: "idle" },
   question: { bucket: "needsYou", mark: "input" },
-  ["rate_limited"]: { bucket: "working" },
+  ["rate_limited"]: { bucket: "needsYou" },
   starting: { bucket: "working" },
   unknown: { bucket: "idle" },
   waiting: { bucket: "idle" },

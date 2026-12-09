@@ -267,6 +267,13 @@ export const sessionHistoryMessageEffectSchema = Schema.Struct({
   toolName: Schema.optional(
     Schema.String.check(Schema.isBetweenLength(1, 128)),
   ),
+  /**
+   * How one tool call ended, on a `tool` message alone, when the native
+   * transcript records it for that one call. Absent when the executor
+   * records no outcome or the message stands for two or more calls; a
+   * client never reads success into its absence.
+   */
+  toolOutcome: Schema.optional(Schema.Literals(["failed", "succeeded"])),
   truncated: Schema.Boolean,
   /**
    * The Maia turn the message belongs to, when the Node can name it: the
@@ -275,7 +282,12 @@ export const sessionHistoryMessageEffectSchema = Schema.Struct({
    * as a steer or a message from before the Session was Maia's.
    */
   turnId: Schema.optional(id),
-});
+}).check(
+  Schema.makeFilter(
+    (message) => message.toolOutcome === undefined || message.role === "tool",
+    { expected: "a tool outcome on a tool message alone" },
+  ),
+);
 
 /** A page of a native session's history; Node never stores or logs it. */
 export const sessionHistoryReadResultEffectSchema = Schema.Struct({

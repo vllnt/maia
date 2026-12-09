@@ -80,10 +80,8 @@ export type ComposerProps = {
   readonly sendBlocked?: boolean;
   /** What Enter does with a message while a turn runs; queue when absent. */
   readonly sendMode?: SendMode;
-  /** Who the message goes to, after "To:". Absent shows no line. */
+  /** The Project a new chat's first message starts a Session in, after "New Session in". Absent shows no line. */
   readonly target?: ReactNode;
-  /** The target is the Project a new chat's first message starts a Session in: the line reads "New Session in". */
-  readonly targetIsNew?: boolean;
   readonly turn: TurnState;
   readonly usageLimited?: boolean;
   /** Why Send waits on this line, from the page (the Session's commands are not read yet): it says so in place of the line's own hint. */
@@ -246,9 +244,10 @@ const controlsOf = (
 };
 
 /**
- * The message box: "+" on the left, the field that grows to a limit and then
- * scrolls, and one action on the right, with the queue or steer switch
- * beside it while a turn runs. Enter sends, Mod+Enter
+ * The message box: the field across the box's whole width, which grows to
+ * a limit and then scrolls, and under it "+" on the left and one action on
+ * the right, with the queue or steer switch beside it while a turn runs
+ * and the model chip before them. Enter sends, Mod+Enter
  * sends the other way while a turn runs or starts in the background where
  * the page allows it, and Shift+Enter breaks the line. A line that starts
  * with "/" opens the command menu when commands are in reach, and an
@@ -270,7 +269,6 @@ export const Composer = (props: ComposerProps) => {
     reach = NO_REACH,
     refusal,
     target,
-    targetIsNew,
     turn,
     waitHint,
   } = props;
@@ -289,12 +287,23 @@ export const Composer = (props: ComposerProps) => {
       <Popovers group={harness?.executor} menus={menus} />
       <QueuedList actions={queueActions} rows={queued} />
       <ComposerSkills draft={draft} />
-      <Lead hint={hint} target={target} targetIsNew={targetIsNew} />
+      <Lead hint={hint} target={target} />
       <RefusalLine refusal={refusal} />
       {mentions === undefined ? null : (
         <DraftChips draft={draft} source={mentions} />
       )}
-      <FileBox {...(attach === undefined ? {} : { attach })}>
+      <FileBox
+        {...(attach === undefined ? {} : { attach })}
+        controls={
+          <>
+            {picker}
+            {running && onToggleMode !== undefined ? (
+              <ModeSwitch mode={mode} onToggle={onToggleMode} />
+            ) : null}
+            <ActionButton action={action} mode={mode} onPress={press} />
+          </>
+        }
+      >
         <ComposerField
           {...links}
           draft={draft}
@@ -305,11 +314,6 @@ export const Composer = (props: ComposerProps) => {
           placeAt={placeAt}
           placeholder={placeholderOf(turn, mode, declining)}
         />
-        {picker}
-        {running && onToggleMode !== undefined ? (
-          <ModeSwitch mode={mode} onToggle={onToggleMode} />
-        ) : null}
-        <ActionButton action={action} mode={mode} onPress={press} />
       </FileBox>
     </div>
   );

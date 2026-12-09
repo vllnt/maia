@@ -21,19 +21,77 @@ const get = (front: Front, path: string) =>
       .end();
   });
 
-/** An upgrade through the front: sends `text` once the tunnel opens and returns the echo. */
-const upgrade = (front: Front, path: string, text: string) =>
+const OPERATIONS = "/panel/api/operations";
+
+const operation = (method: string) =>
+  JSON.stringify({
+    kind: "request",
+    messageId: "message_1",
+    payload: { method, parameters: {} },
+    protocolVersion: "1",
+  });
+
+const WRITE = operation("turn.send");
+const READ = operation("project.list");
+
+/** A page load (`page`) or an operation POST (`body`) through the front: its status, body and cookie. */
+const call = (
+  front: Front,
+  path: string,
+  options: {
+    readonly body?: string;
+    readonly cookie?: string;
+    readonly page?: boolean;
+  },
+) =>
+  new Promise<{ body: string; cookie?: string; status: number }>(
+    (resolve, reject) => {
+      const outgoing = request(
+        `${front.origin}${path}`,
+        {
+          ca: front.certificate,
+          headers: {
+            ...(options.cookie === undefined ? {} : { cookie: options.cookie }),
+            ...(options.page === true
+              ? { ["sec-fetch-dest"]: "document" }
+              : {}),
+          },
+          method: options.body === undefined ? "GET" : "POST",
+        },
+        (response) => {
+          const chunks: Buffer[] = [];
+          response.on("data", (chunk: Buffer) => chunks.push(chunk));
+          response.on("end", () => {
+            const cookie = response.headers["set-cookie"]?.[0];
+            resolve({
+              body: Buffer.concat(chunks).toString("utf8"),
+              ...(cookie === undefined ? {} : { cookie }),
+              status: response.statusCode ?? 0,
+            });
+          });
+        },
+      ).on("error", reject);
+      outgoing.end(options.body);
+    },
+  );
+
+/** An upgrade through the front, with `cookie` when given: sends "ping" once the tunnel opens and returns the echo. */
+const upgrade = (front: Front, path: string, cookie?: string) =>
   new Promise<string>((resolve, reject) => {
     request(`${front.origin}${path}`, {
       ca: front.certificate,
-      headers: { connection: "Upgrade", upgrade: "websocket" },
+      headers: {
+        connection: "Upgrade",
+        ...(cookie === undefined ? {} : { cookie }),
+        upgrade: "websocket",
+      },
     })
       .on("upgrade", (_response, socket) => {
         socket.once("data", (chunk: Buffer) => {
           socket.destroy();
           resolve(chunk.toString("utf8"));
         });
-        socket.write(text);
+        socket.write("ping");
       })
       .on("error", reject)
       .end();
@@ -110,8 +168,54 @@ describe("the development front", () => {
   });
 
   it("tunnels an upgrade to the upstream that owns the path", async () => {
-    expect(await upgrade(front, "/panel/observe", "ping")).toBe("node:ping");
-    expect(await upgrade(front, "/_next/hmr", "ping")).toBe("next:ping");
+    expect(await upgrade(front, "/panel/observe")).toBe("node:ping");
+    expect(await upgrade(front, "/_next/hmr")).toBe("next:ping");
+  });
+
+  it("drops the Node's socket under the offline fixture and keeps Next's", async () => {
+    const offline = await startFront({
+      fixtures: true,
+      nextPort: next.port,
+      nodePort: node.port,
+      port: 0,
+    });
+    const cookie = "maia-fixture=offline";
+    await expect(upgrade(offline, "/panel/observe", cookie)).rejects.toThrow();
+    expect(await upgrade(offline, "/_next/hmr", cookie)).toBe("next:ping");
+    await offline.close();
+  });
+
+  it("lays no fixture unless its caller turns fixtures on", async () => {
+    const load = await call(front, "/sessions?mock=refused", { page: true });
+    expect(load.cookie).toBeUndefined();
+    const write = await call(front, OPERATIONS, {
+      body: WRITE,
+      cookie: "maia-fixture=refused",
+    });
+    expect(write.body).toBe(`node ${OPERATIONS}`);
+  });
+
+  it("keeps a page's ?mock= fixture for its Node requests, and forwards the rest", async () => {
+    const mocked = await startFront({
+      fixtures: true,
+      nextPort: next.port,
+      nodePort: node.port,
+      port: 0,
+    });
+    const load = await call(mocked, "/sessions?mock=reader", { page: true });
+    expect(load.body).toBe("next /sessions?mock=reader");
+    expect(load.cookie).toMatch(/^maia-fixture=reader;/u);
+    const cookie = "maia-fixture=reader";
+    const refused = await call(mocked, OPERATIONS, { body: WRITE, cookie });
+    expect(refused.status).toBe(403);
+    expect(JSON.parse(refused.body)).toMatchObject({
+      payload: { error: { code: "role_denied" }, ok: false },
+    });
+    const read = await call(mocked, OPERATIONS, { body: READ, cookie });
+    expect(read.body).toBe(`node ${OPERATIONS}`);
+    const plain = await call(mocked, "/sessions", { page: true });
+    expect(plain.cookie).toMatch(/^maia-fixture=; .*Max-Age=0/u);
+    await mocked.close();
   });
 
   it("answers 502 when the upstream is down", async () => {

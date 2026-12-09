@@ -32,6 +32,7 @@ export const RequestCard = ({
       summary={request.summary}
       {...(request.asker === undefined ? {} : { asker: request.asker })}
       {...(request.detail === undefined ? {} : { detail: request.detail })}
+      {...(request.input === undefined ? {} : { input: request.input })}
       {...(request.requestKind === undefined
         ? {}
         : { requestKind: request.requestKind })}

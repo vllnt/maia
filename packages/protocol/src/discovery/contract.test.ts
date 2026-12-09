@@ -312,6 +312,28 @@ describe("discovery contracts", () => {
     ).toThrow();
   });
 
+  it("names how one tool call ended on a tool message alone", () => {
+    expect(
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "tool", text: "ls", toolOutcome: "failed" }),
+      ).messages[0]?.toolOutcome,
+    ).toBe("failed");
+    expect(
+      sessionHistoryReadResultSchema.parse(pageOf({ role: "tool", text: "" }))
+        .messages[0]?.toolOutcome,
+    ).toBeUndefined();
+    expect(() =>
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "assistant", text: "Done.", toolOutcome: "succeeded" }),
+      ),
+    ).toThrow();
+    expect(() =>
+      sessionHistoryReadResultSchema.parse(
+        pageOf({ role: "tool", text: "ls", toolOutcome: "unknown" }),
+      ),
+    ).toThrow();
+  });
+
   it("marks a compaction in the history, with or without the summary the executor kept", () => {
     expect(
       sessionHistoryReadResultSchema.parse(

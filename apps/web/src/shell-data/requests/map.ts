@@ -4,10 +4,11 @@ import {
   type ApprovalShowResult,
 } from "@maiaos/sdk";
 
-import type {
-  AskedQuestion,
-  PendingRequest,
-  RequestReply,
+import {
+  type AskedQuestion,
+  askOf,
+  type PendingRequest,
+  type RequestReply,
 } from "../../preview-shell/conversation/answer";
 import { executorNameOf } from "../../preview-shell/executor-icon";
 import type { RequestPeek } from "../../preview-shell/requests";
@@ -95,7 +96,7 @@ export const heldOf = (approval: Approval): HeldRequest => {
           id: approval.approvalId,
           kind: "approval",
           requestKind: approval.kind,
-          summary: approval.summary,
+          ...askOf(approval.summary),
         };
   return { digest: approval.requestDigest, request, status: "open" };
 };

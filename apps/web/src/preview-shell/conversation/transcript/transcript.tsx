@@ -12,7 +12,7 @@ import type {
   TurnState,
 } from "../..";
 import { RequestPeekCard } from "../../requests";
-import { type Answer, AnswerCard, SettledApprovalRow } from "../answer";
+import { type Answer, AnswerCard } from "../answer";
 import {
   FindRow,
   type HistoryMatch,
@@ -20,6 +20,7 @@ import {
   messageKeyOf,
 } from "../find";
 import {
+  hasHtmlPreview,
   type LinkContext,
   MessageFrame,
   MessageRuntimeProvider,
@@ -35,9 +36,9 @@ import {
   PersonMessage,
   ReceiptLine,
   speakerOf,
-  ToolMessage,
 } from "./messages";
 import { TurnNotice } from "./notice";
+import { SettledStep, type StepFind, StepGroup, StepRow } from "./step-row";
 import { ThreadCard } from "./thread-card";
 
 export type TranscriptProps = Pick<
@@ -138,6 +139,8 @@ type EntryProps = Pick<
 > & {
   readonly cards: boolean;
   readonly commandNames?: ReadonlySet<string> | undefined;
+  /** A find's query, and its current match when it lies in this entry. */
+  readonly find?: StepFind;
   /** The place of the message in the conversation, for its actions. */
   readonly index: number;
   readonly item: FlowItem;
@@ -148,11 +151,14 @@ type EntryProps = Pick<
   readonly onRetry?: (messageId: string) => void;
   readonly readFile?: ReadAttachedFile;
   readonly running: readonly string[];
+  /** The message a find's hit or a link names: a step group that holds it shows it open. */
+  readonly shown?: string | undefined;
 };
 
 const Entry = ({
   cards,
   commandNames,
+  find,
   index,
   item,
   links,
@@ -162,9 +168,12 @@ const Entry = ({
   onRetry,
   readFile,
   running,
+  shown,
   ...row
 }: EntryProps) => {
-  const { connector, message } = item;
+  const { connector, message, steps } = item;
+  if (steps !== undefined)
+    return <StepGroup find={find} shown={shown} steps={steps} />;
   if (message.kind === "child-session") {
     const props = {
       running: running.includes(message.session.id),
@@ -178,9 +187,9 @@ const Entry = ({
     );
   }
   if (message.kind === "approval")
-    return <SettledApprovalRow approval={message.approval} />;
+    return <SettledStep approval={message.approval} />;
   if (message.kind === "receipt") return <ReceiptLine text={message.text} />;
-  if (message.kind === "tool") return <ToolMessage message={message} />;
+  if (message.kind === "tool") return <StepRow step={message} />;
   const frame = {
     index,
     label: speakerOf(mentions, message),
@@ -248,7 +257,8 @@ const SearchableEntry = ({
   readonly hit?: HistoryMatch;
   readonly query?: string;
 }) => {
-  const { message } = entry.item;
+  const { message, steps } = entry.item;
+  if (steps !== undefined) return <Entry {...entry} find={{ hit, query }} />;
   const text = historyTextOf(message);
   return text === undefined || query === undefined || query === "" ? (
     <Entry {...entry} />
@@ -300,9 +310,16 @@ const Conversation = (props: TranscriptProps) => {
   const { away, scroller, setAway } = useScroll();
   const anchored = useAnchoredMessage();
   const found = findHit === undefined ? undefined : messageKeyOf(findHit);
-  const kept = found ?? anchored;
-  const flow = useMemo(() => flowOf(messages), [messages]);
-  const shared = entryPropsOf(props);
+  const working = turn.kind === "working";
+  const flow = useMemo(
+    () => flowOf(messages, { previews: hasHtmlPreview, working }),
+    [messages, working],
+  );
+  const named = found ?? anchored;
+  const holder = flow.find(({ steps }) => steps?.some(({ id }) => id === named))
+    ?.message.id;
+  const kept = holder ?? named;
+  const shared = { ...entryPropsOf(props), shown: named };
   return (
     <div className="relative min-h-0 flex-1">
       <div
@@ -325,7 +342,11 @@ const Conversation = (props: TranscriptProps) => {
               <div className={gapClassOf(item.gap, shared.cards)}>
                 <SearchableEntry
                   entry={{ ...shared, index, item }}
-                  hit={found === item.message.id ? findHit : undefined}
+                  hit={
+                    found !== undefined && kept === item.message.id
+                      ? findHit
+                      : undefined
+                  }
                   query={findQuery}
                 />
               </div>

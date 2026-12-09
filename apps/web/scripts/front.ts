@@ -1,10 +1,20 @@
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
+import { NODE_API_PANEL_OPERATION_PATH } from "@maiaos/protocol";
+
+import {
+  type Fixture,
+  fixtureAnswer,
+  fixtureCookieOf,
+  fixtureOfCookie,
+} from "../src/connection/fixtures/index.ts";
 
 import {
   forward,
@@ -13,10 +23,17 @@ import {
   stopServer,
   trackConnections,
   tunnel,
+  upstreamOf,
 } from "./serve/forward.ts";
 
 /** Where the front sends each request: `/panel/` to the Node, everything else to Next. */
 export type FrontOptions = {
+  /**
+   * Lays the named fixture of a page's `?mock=` over the Node's answers
+   * (`src/connection/fixtures`): development and the shell specs turn it
+   * on; the export's specs and every served build leave it off.
+   */
+  readonly fixtures?: boolean;
   readonly nextPort: number;
   readonly nodePort: number;
   /** Called with the upstream's answer to an upgrade it refused (anything but a 101), such as the Node's reason. */
@@ -93,15 +110,73 @@ const throwawayCertificate = () => {
 const portFor = (url: string | undefined, options: FrontOptions): number =>
   isPanelPath(url) ? options.nodePort : options.nextPort;
 
+/** One request through the front: what the browser sent, and the answer it waits on. */
+type Exchange = {
+  readonly request: IncomingMessage;
+  readonly response: ServerResponse;
+};
+
+/** Answers one Node request under `fixture`: drops it, refuses it, or forwards it as it came. */
+const withFixture = (
+  fixture: Fixture,
+  { request, response }: Exchange,
+  port: number,
+) => {
+  if (fixture === "offline") {
+    request.socket.destroy();
+    return;
+  }
+  if (request.url !== NODE_API_PANEL_OPERATION_PATH) {
+    forward(request, response, port);
+    return;
+  }
+  const chunks: Buffer[] = [];
+  request.on("data", (chunk: Buffer) => chunks.push(chunk));
+  request.on("end", () => {
+    const body = Buffer.concat(chunks);
+    const answer = fixtureAnswer(fixture, body.toString("utf8"));
+    if (answer.kind === "answer")
+      response
+        .writeHead(answer.status, { "content-type": "application/json" })
+        .end(answer.body);
+    else if (answer.kind === "drop") request.socket.destroy();
+    else upstreamOf(request, response, port).end(body);
+  });
+};
+
+/** Sends one request on: under the fixture its page chose when the front takes fixtures. */
+const handle = (options: FrontOptions, { request, response }: Exchange) => {
+  const port = portFor(request.url, options);
+  if (options.fixtures !== true) {
+    forward(request, response, port);
+    return;
+  }
+  const fixture = fixtureOfCookie(request.headers.cookie);
+  const page = request.headers["sec-fetch-dest"] === "document";
+  if (page && !isPanelPath(request.url))
+    response.setHeader("set-cookie", fixtureCookieOf(request.url));
+  if (fixture !== undefined && isPanelPath(request.url))
+    withFixture(fixture, { request, response }, port);
+  else forward(request, response, port);
+};
+
 /** The HTTPS server of the front, not yet listening. */
 const makeServer = (
   options: FrontOptions,
   credentials: ReturnType<typeof throwawayCertificate>,
 ) => {
   const server = createServer(credentials, (request, response) => {
-    forward(request, response, portFor(request.url, options));
+    handle(options, { request, response });
   });
   server.on("upgrade", (request, socket, head) => {
+    if (
+      options.fixtures === true &&
+      isPanelPath(request.url) &&
+      fixtureOfCookie(request.headers.cookie) === "offline"
+    ) {
+      socket.destroy();
+      return;
+    }
     tunnel(
       { head, request, socket },
       portFor(request.url, options),

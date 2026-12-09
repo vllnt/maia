@@ -6,58 +6,19 @@ import { GOAL } from "../../../testing/goal-fixtures";
 import { GoalChipFace, GoalSheet } from "./goal-chip";
 import { ChipRow } from "./row";
 import { StateChips, stateChipsOf } from "./state-chips";
+import { UsageLimitBanner } from "./usage-limit";
 
 const ignore = () => {
   // The markup alone is under test.
 };
 
 describe("the state chips", () => {
-  it("show nothing for an idle or working turn with no queue", () => {
-    expect(stateChipsOf({ kind: "idle" }, 0)).toEqual([]);
-    expect(stateChipsOf({ kind: "working" }, 0)).toEqual([]);
+  it("show nothing with no queue: a waiting request shows as its own card", () => {
+    expect(stateChipsOf(0)).toEqual([]);
   });
 
-  it("name a question, an approval and the queue, each with where it jumps", () => {
-    expect(
-      stateChipsOf({ kind: "question", question: "Which branch?" }, 2),
-    ).toEqual([
-      { jump: "turn", label: "Question for you" },
-      { jump: "queue", label: "2 queued" },
-    ]);
-    expect(
-      stateChipsOf(
-        {
-          kind: "question",
-          question: "Run the deploy?",
-          wait: { kind: "approval", requestId: "request_1" },
-        },
-        0,
-      ),
-    ).toEqual([{ jump: "turn", label: "Approval for you" }]);
-  });
-
-  it("name the wait by its kind, whether or not it holds a request", () => {
-    const labelOf = (kind: "approval" | "plan" | "question") =>
-      stateChipsOf(
-        { kind: "question", question: "Go on?", wait: { kind } },
-        0,
-      )[0]?.label;
-    const kinds = ["approval", "plan", "question"] as const;
-    expect(kinds.map((kind) => labelOf(kind))).toEqual([
-      "Approval for you",
-      "Plan for you",
-      "Question for you",
-    ]);
-    expect(
-      stateChipsOf(
-        {
-          kind: "question",
-          question: "Which branch?",
-          wait: { kind: "question", requestId: "request_2" },
-        },
-        0,
-      ),
-    ).toEqual([{ jump: "turn", label: "Question for you" }]);
+  it("name the queue, with where it jumps", () => {
+    expect(stateChipsOf(2)).toEqual([{ jump: "queue", label: "2 queued" }]);
   });
 
   it("render each chip as a button with its label", () => {
@@ -159,5 +120,33 @@ describe("the goal chip", () => {
     expect(markup).toContain("Ship the slice and its docs.");
     expect(markup).toContain("Edit the current goal");
     expect(markup).not.toContain("Save goal");
+  });
+});
+
+describe("the usage-limit banner", () => {
+  const limit = { canResume: true, snoozed: false, turnId: "turn_1" };
+
+  it("says the reset time is unknown when no record or no reset time is known", () => {
+    [undefined, limit].forEach((known) => {
+      const markup = renderToStaticMarkup(
+        known === undefined ? (
+          <UsageLimitBanner />
+        ) : (
+          <UsageLimitBanner limit={known} />
+        ),
+      );
+      expect(markup).toContain("Reset time unknown");
+      expect(markup).not.toContain("<time");
+    });
+  });
+
+  it("names the reset time when the record holds it", () => {
+    const markup = renderToStaticMarkup(
+      <UsageLimitBanner
+        limit={{ ...limit, resetAt: "2026-12-09T12:00:00.000Z" }}
+      />,
+    );
+    expect(markup).toContain('dateTime="2026-12-09T12:00:00.000Z"');
+    expect(markup).not.toContain("Reset time unknown");
   });
 });

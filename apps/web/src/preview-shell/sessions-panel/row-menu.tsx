@@ -173,7 +173,9 @@ const ActionItem = ({ action }: { readonly action: RowAction }) => {
     <DropdownMenuItem className={ITEM} onSelect={handleSelect}>
       <ActionIcon action={action} />
       {action.label}
-      <DropdownMenuShortcut>{action.key}</DropdownMenuShortcut>
+      <DropdownMenuShortcut className="[@media(pointer:coarse)]:hidden">
+        {action.key}
+      </DropdownMenuShortcut>
     </DropdownMenuItem>
   );
 };

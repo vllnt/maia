@@ -15,5 +15,6 @@ export type {
   PendingRequest,
   RequestReply,
 } from "./request";
+export { askOf } from "./request";
 export { RequestCard } from "./request-card";
-export { SettledApprovalRow, settledLineOf, settledTimeOf } from "./settled";
+export { settledLineOf, settledTimeOf } from "./settled";
