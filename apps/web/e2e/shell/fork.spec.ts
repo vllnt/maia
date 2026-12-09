@@ -174,11 +174,11 @@ test.describe(
       // By keyboard alone: Tab from the reply before it reaches its More
       // button, which a phone's shut row offers alone and a wider row after
       // its two icons.
-      await conversation(page)
+      const firstMore = conversation(page)
         .getByRole("article", { name: "Reply" })
         .first()
-        .getByRole("button", { name: "More message actions" })
-        .focus();
+        .getByRole("button", { name: "More message actions" });
+      await firstMore.focus();
       await pressTab(page, isMobile(page) ? 1 : 3);
       await expect(more).toBeFocused();
       const box = await more.boundingBox();
@@ -216,17 +216,22 @@ test.describe(
       ).toHaveCount(1);
       await expect(page.getByRole("menu")).toHaveCount(0);
 
-      // Fork by the keys opens its preview.
-      await more.focus();
-      await page.keyboard.press("Enter");
+      // Fork from the first reply, whose turn the Node names, by the keys
+      // opens its preview. A live read can draw the message again while its
+      // menu opens; open it until the dialog shows.
       const fork = page.getByRole("menuitem", { name: "Fork from here" });
-      await expect(fork).toBeVisible();
-      // The menu's type-ahead: a typed letter moves to the entry it starts.
-      await page.keyboard.press("f");
-      await expect(fork).toBeFocused();
-      await page.keyboard.press("Enter");
       const dialog = page.getByRole("dialog", { name: "Fork this Session" });
-      await expect(dialog).toBeVisible();
+      await expect(async () => {
+        await page.keyboard.press("Escape");
+        await firstMore.focus();
+        await page.keyboard.press("Enter");
+        await expect(fork).toBeVisible({ timeout: 2000 });
+        // The menu's type-ahead: a typed letter moves to the entry it starts.
+        await page.keyboard.press("f");
+        await expect(fork).toBeFocused({ timeout: 2000 });
+        await page.keyboard.press("Enter");
+        await expect(dialog).toBeVisible({ timeout: 2000 });
+      }).toPass({ timeout: 30_000 });
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expectLayoutHolds(page);

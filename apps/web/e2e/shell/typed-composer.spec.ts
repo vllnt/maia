@@ -191,6 +191,7 @@ test(
       await expectField(page, { caret: 0, compact: true, value: "" });
       // The placeholder, longer than the one line, ends in an ellipsis.
       await expectLayoutHolds(page);
+      await shotOf(page, `typed-composer-empty-${String(size.width)}`, "light");
 
       // 24 columns, the last two typed in the middle, fit; the 25th does not.
       await page.keyboard.type("a".repeat(22));
