@@ -318,22 +318,26 @@ describe("e2e stack lifecycle", () => {
           }),
         ),
       ]);
-      expect(started.every(({ status }) => status === "rejected")).toBe(true);
+      expect(
+        started.map(
+          (entry) => entry.status === "rejected" && entry.reason === boom,
+        ),
+      ).toStrictEqual([true, true, true]);
+      const closedFronts = await Promise.all(
+        peerOrigins.map((origin) => isRefused(origin)),
+      );
+      const closedUpstreams = await Promise.all(
+        peerUpstreams.map(({ port }) =>
+          isRefused(`http://127.0.0.1:${String(port)}`),
+        ),
+      );
+      expect(closedFronts).toStrictEqual([true, true, true]);
+      expect(closedUpstreams).toStrictEqual([true, true]);
     } finally {
       await Promise.allSettled([
         occupier.close(),
         ...peerUpstreams.map((upstream) => upstream.close()),
       ]);
     }
-    const closedFronts = await Promise.all(
-      peerOrigins.map((origin) => isRefused(origin)),
-    );
-    const closedUpstreams = await Promise.all(
-      peerUpstreams.map(({ port }) =>
-        isRefused(`http://127.0.0.1:${String(port)}`),
-      ),
-    );
-    expect(closedFronts).toStrictEqual([true, true, true]);
-    expect(closedUpstreams).toStrictEqual([true, true]);
   });
 });
