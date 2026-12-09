@@ -185,4 +185,32 @@ describe("the bridge over a native message handler", () => {
     );
     expect(liveEvents).toEqual([{ kind: "frame", text: "still-live" }]);
   });
+
+  it("settles a channel closed after failed provisional navigation and rejects null or mismatched document tokens", async () => {
+    const shell = windowAnswering(() => ({ ok: true, value: undefined }));
+    const bridge = messageBridgeOf(shell.window);
+    const relay = createShellStreamRelay(bridge.command, bridge.openChannel);
+    const events: StreamRelayEvent[] = [];
+    await relay(SUBSCRIBE, (event) => {
+      events.push(event);
+    });
+    const last = shell.posted.at(-1) as {
+      parameters: { frames: { channelId: number; documentId: string } };
+    };
+    const { documentId } = last.parameters.frames;
+    const absentToken: unknown = JSON.parse("null");
+    expect(
+      shell.deliver(1, { kind: "closed", reason: "closed" }, absentToken),
+    ).toBe(false);
+    expect(
+      shell.deliver(1, { kind: "closed", reason: "closed" }, "renderer_stale"),
+    ).toBe(false);
+    expect(
+      shell.deliver(1, { kind: "closed", reason: "closed" }, documentId),
+    ).toBe(true);
+    expect(
+      shell.deliver(1, { kind: "frame", text: "after-close" }, documentId),
+    ).toBe(false);
+    expect(events).toEqual([{ kind: "closed", reason: "closed" }]);
+  });
 });

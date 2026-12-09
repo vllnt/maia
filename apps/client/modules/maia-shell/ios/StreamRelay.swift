@@ -84,7 +84,16 @@ final class StreamRelay {
     self.deliver = deliver
   }
 
-  func subscribe(_ parameters: [String: Any], document: UInt64) async -> Result<Any, Refusal> {
+  func subscribe(
+    _ parameters: [String: Any],
+    document: UInt64,
+    isCurrent: @MainActor () -> Bool = { true }
+  ) async -> Result<Any, Refusal> {
+    guard isCurrent() else {
+      return .failure(Refusal(
+        reason: "cancelled_before_dispatch",
+        message: "The page navigated before the stream opened."))
+    }
     if parameters["target"] != nil {
       return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
     }
@@ -134,7 +143,8 @@ final class StreamRelay {
     }
     watchdog.cancel()
 
-    guard slots[id]?.opening == opening else {
+    guard slots[id]?.opening == opening, isCurrent() else {
+      if slots[id]?.opening == opening { slots.removeValue(forKey: id) }
       socket.cancel(with: .normalClosure, reason: nil)
       return .failure(Refusal(
         reason: "cancelled_before_dispatch",
@@ -156,30 +166,36 @@ final class StreamRelay {
     return .success(NSNull())
   }
 
-  func cancel(_ parameters: [String: Any]) -> Result<Any, Refusal> {
+  func cancel(_ parameters: [String: Any], document: UInt64) -> Result<Any, Refusal> {
     guard let id = parameters[kind.idKey] as? String, validStreamId(id) else {
       return .failure(Refusal(reason: "request_denied", message: "The stream identifier is not valid."))
     }
-    if let slot = slots.removeValue(forKey: id) { slot.stop() }
+    if let slot = slots[id], slot.target.document == document {
+      slots.removeValue(forKey: id)
+      slot.stop()
+    }
     return .success(NSNull())
   }
 
   /// Ends every open or opening stream, advancing the monotonic opening counter
   /// so no in-flight handshake or reader can reclaim a slot or deliver a frame.
-  /// When `notify` is true (the document stays alive across sign-out or a
-  /// refused pairing), emits a terminal `closed` event for each active channel.
-  func cancelAll(notify: Bool) {
+  /// Returns the targets of settled streams (whose subscribe already succeeded);
+  /// opening streams settle themselves via `cancelled_before_dispatch`.
+  @discardableResult
+  func cancelAll(notify: Bool) -> [ChannelTarget] {
     nextOpening &+= 1
     let active = Array(slots.values)
     slots.removeAll()
     for slot in active { slot.stop() }
-    guard notify, !active.isEmpty else { return }
+    let settled = active.compactMap { $0.reader != nil ? $0.target : nil }
+    guard notify, !settled.isEmpty else { return settled }
     let deliver = self.deliver
     Task<Void, Never> { @MainActor in
-      for slot in active {
-        _ = await deliver(slot.target, ["kind": "closed", "reason": "closed"])
+      for target in settled {
+        _ = await deliver(target, ["kind": "closed", "reason": "closed"])
       }
     }
+    return settled
   }
 
   private func relayFrames(

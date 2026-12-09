@@ -163,19 +163,64 @@ void test("StreamRelay uses Void reader tasks, EMSGSIZE frame error mapping, and
   );
 });
 
-void test("MaiaShellView delivers stream frames bound to the document generation and advances it on navigation or crash", () => {
+void test("MaiaShellView delivers stream frames bound to the document generation and handles provisional navigation lifecycle", () => {
   assert.match(
     view,
     /return window\.__MAIA_SHELL__\?\._deliver\?\.\(id, event, documentId\) === true;/u,
   );
   assert.match(
     view,
-    /func webView\(_ webView: WKWebView, didStartProvisionalNavigation[\s\S]*?bridge\.advanceDocument\(\)/u,
+    /func webView\(_ webView: WKWebView, didStartProvisionalNavigation[\s\S]*?bridge\.beginProvisionalNavigation\(navigation\)/u,
+  );
+  assert.match(
+    view,
+    /func webView\(_ webView: WKWebView, didCommit[\s\S]*?bridge\.commitNavigation\(navigation\)/u,
+  );
+  assert.match(
+    view,
+    /func webView\(\s*_ webView: WKWebView,\s*didFailProvisionalNavigation[\s\S]*?bridge\.failProvisionalNavigation\(navigation\)/u,
   );
   assert.match(
     view,
     /func webViewWebContentProcessDidTerminate\(_ webView: WKWebView\) \{\s+bridge\.advanceDocument\(\)/u,
   );
+});
+
+void test("ShellBridge binds queued subscriptions to the originating document and settles failed provisional navigations", () => {
+  assert.match(
+    bridge,
+    /let originDocument = document\s+let originEpoch = navigationEpoch\s+Task \{ @MainActor in/u,
+  );
+  assert.match(
+    bridge,
+    /guard originDocument == document else \{\s+return \.failure\(Refusal\(\s+reason: "cancelled_before_dispatch"/u,
+  );
+  assert.match(
+    bridge,
+    /func failProvisionalNavigation\(_ navigation: WKNavigation\?\)[\s\S]*?settleTargets\(targets\.filter \{ \$0\.document == document \}\)/u,
+  );
+  assert.match(
+    relay,
+    /guard slots\[id\]\?\.opening == opening, isCurrent\(\) else \{/u,
+  );
+  assert.match(
+    relay,
+    /if let slot = slots\[id\], slot\.target\.document == document \{/u,
+  );
+});
+
+void test("seeded Maestro uses a single reply prefix and verifies native stream relay delivery", () => {
+  const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
+  const harness = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  assert.match(
+    runner,
+    /MAIA_EXPECT_REPLY=\$\{MAIA_EXPECT_REPLY:-\$MAIA_SEND_TEXT\} #\$n\$\{MAIA_EXPECT_REPLY:\+\.\*\}/u,
+  );
+  assert.match(harness, /startRelayTap/u);
+  assert.match(harness, /\/api\/v1\/observations/u);
 });
 
 void test("shell_badge_set clamps to the SDK's badge bound, propagates OS failures, and app.config.ts declares camera guard and scheme", () => {

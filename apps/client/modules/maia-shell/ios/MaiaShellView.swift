@@ -83,9 +83,23 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     decisionHandler(.cancel)
   }
 
-  /// A new document load or reload advances the document generation and releases prior streams.
+  /// A provisional navigation cancels open streams; if it fails, the surviving page is notified.
   func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-    bridge.advanceDocument()
+    bridge.beginProvisionalNavigation(navigation)
+  }
+
+  /// A committed navigation replaces the document, advancing its generation and dropping prior streams.
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    bridge.commitNavigation(navigation)
+  }
+
+  /// A failed provisional navigation leaves the current page alive, so settle its cancelled streams.
+  func webView(
+    _ webView: WKWebView,
+    didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    bridge.failProvisionalNavigation(navigation)
   }
 
   /// WebKit reloads a dead page once on its own, and leaves it blank when it

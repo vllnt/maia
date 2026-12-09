@@ -72,7 +72,7 @@ const deliverOf =
     drop: (channelId: number) => void,
   ) =>
   (id: unknown, raw: unknown, targetDocument?: unknown): boolean => {
-    if (typeof targetDocument === "string" && targetDocument !== documentId)
+    if (targetDocument !== undefined && targetDocument !== documentId)
       return false;
     const listener = typeof id === "number" ? channels.get(id) : undefined;
     const event = listener === undefined ? undefined : decodeRelayEvent(raw);

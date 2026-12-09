@@ -7,9 +7,9 @@ tags:
   - node
 ---
 - runFlow: subflows/home.yaml
-# A row's link shows the Session's title
-# (apps/web/src/preview-shell/workspace-home/row.tsx).
-- tapOn: ${MAIA_SESSION_TITLE}
+# A row's link shows the Session's title plus its age/executor in the
+# accessible name (apps/web/src/preview-shell/workspace-home/row.tsx).
+- tapOn: "${MAIA_SESSION_TITLE}.*"
 # The composer's field (apps/web/src/preview-shell/conversation/composer/field.tsx).
 - extendedWaitUntil:
     visible: "Message"

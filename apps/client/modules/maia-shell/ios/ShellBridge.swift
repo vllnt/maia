@@ -65,6 +65,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   }()
   private var requests: [String: Task<Result<Any, Refusal>, Never>] = [:]
   private(set) var document: UInt64 = 0
+  private var navigationEpoch: UInt64 = 0
+  private var provisionalTargets: [ObjectIdentifier?: [StreamRelay.ChannelTarget]] = [:]
   var deliver: StreamRelay.DeliverFrame = { _, _ in false }
   private lazy var observations = StreamRelay(kind: .observation, session: session) {
     [weak self] target, event in
@@ -75,16 +77,64 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     await self?.deliver(target, event) ?? false
   }
 
-  /// Advances the document generation on navigation or crash and tears down its streams.
+  /// Cancels open streams when a provisional navigation begins and retains their
+  /// targets so `failProvisionalNavigation` can settle a surviving page's channels.
+  func beginProvisionalNavigation(_ navigation: WKNavigation?) {
+    navigationEpoch &+= 1
+    let cancelled = resetStreams(notify: false)
+    guard !cancelled.isEmpty else { return }
+    let key = navigation.map(ObjectIdentifier.init)
+    provisionalTargets[key, default: []].append(contentsOf: cancelled)
+  }
+
+  /// Advances the document generation when a navigation commits, discarding provisional targets.
+  func commitNavigation(_ navigation: WKNavigation?) {
+    advanceDocument()
+  }
+
+  /// Settles channels cancelled by a failed provisional navigation on the surviving document.
+  func failProvisionalNavigation(_ navigation: WKNavigation?) {
+    let key = navigation.map(ObjectIdentifier.init)
+    let targets: [StreamRelay.ChannelTarget]
+    if let removed = provisionalTargets.removeValue(forKey: key) {
+      targets = removed
+    } else if key == nil {
+      targets = provisionalTargets.values.flatMap { $0 }
+      provisionalTargets.removeAll()
+    } else {
+      targets = []
+    }
+    settleTargets(targets.filter { $0.document == document })
+  }
+
+  /// Advances the document generation on committed navigation or crash and tears down its streams.
   func advanceDocument() {
     document &+= 1
-    resetStreams(notify: false)
+    navigationEpoch &+= 1
+    provisionalTargets.removeAll()
+    _ = resetStreams(notify: false)
   }
 
   /// Ends every open or opening stream; `notify` emits terminal close events to a live document.
-  func resetStreams(notify: Bool) {
-    observations.cancelAll(notify: notify)
-    attachments.cancelAll(notify: notify)
+  @discardableResult
+  func resetStreams(notify: Bool) -> [StreamRelay.ChannelTarget] {
+    let cancelled = observations.cancelAll(notify: false) + attachments.cancelAll(notify: false)
+    if notify {
+      let pending = provisionalTargets.values.flatMap { $0 }
+      provisionalTargets.removeAll()
+      settleTargets((cancelled + pending).filter { $0.document == document })
+    }
+    return cancelled
+  }
+
+  private func settleTargets(_ targets: [StreamRelay.ChannelTarget]) {
+    guard !targets.isEmpty else { return }
+    let deliver = self.deliver
+    Task<Void, Never> { @MainActor in
+      for target in targets {
+        _ = await deliver(target, ["kind": "closed", "reason": "closed"])
+      }
+    }
   }
 
   func userContentController(
@@ -100,8 +150,17 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return
     }
     let parameters = body["parameters"] as? [String: Any] ?? [:]
+    let originDocument = document
+    let originEpoch = navigationEpoch
     Task { @MainActor in
-      replyHandler(Self.reply(await self.answer(command, parameters)), nil)
+      replyHandler(
+        Self.reply(
+          await self.answer(
+            command,
+            parameters,
+            originDocument: originDocument,
+            originEpoch: originEpoch)),
+        nil)
     }
   }
 
@@ -113,7 +172,17 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     }
   }
 
-  private func answer(_ command: String, _ parameters: [String: Any]) async -> Result<Any, Refusal> {
+  private func answer(
+    _ command: String,
+    _ parameters: [String: Any],
+    originDocument: UInt64,
+    originEpoch: UInt64
+  ) async -> Result<Any, Refusal> {
+    guard originDocument == document else {
+      return .failure(Refusal(
+        reason: "cancelled_before_dispatch",
+        message: "The page navigated before the shell ran \(command)."))
+    }
     switch command {
     case "node_lifecycle_status", "node_lifecycle_start": return .success(lifecycle())
     case "shell_capabilities":
@@ -132,10 +201,28 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
         : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
     case "node_request": return await request(parameters)
     case "node_cancel": return .success(cancel(parameters))
-    case "observation_subscribe": return await observations.subscribe(parameters, document: document)
-    case "observation_cancel": return observations.cancel(parameters)
-    case "session_attach": return await attachments.subscribe(parameters, document: document)
-    case "session_detach": return attachments.cancel(parameters)
+    case "observation_subscribe":
+      guard originEpoch == navigationEpoch else {
+        return .failure(Refusal(
+          reason: "cancelled_before_dispatch",
+          message: "The page began navigating before the stream opened."))
+      }
+      return await observations.subscribe(parameters, document: originDocument) {
+        self.document == originDocument && self.navigationEpoch == originEpoch
+      }
+    case "observation_cancel":
+      return observations.cancel(parameters, document: originDocument)
+    case "session_attach":
+      guard originEpoch == navigationEpoch else {
+        return .failure(Refusal(
+          reason: "cancelled_before_dispatch",
+          message: "The page began navigating before the stream opened."))
+      }
+      return await attachments.subscribe(parameters, document: originDocument) {
+        self.document == originDocument && self.navigationEpoch == originEpoch
+      }
+    case "session_detach":
+      return attachments.cancel(parameters, document: originDocument)
     case "shell_badge_set": return await setBadge(parameters)
     default:
       return .failure(Refusal(reason: "request_denied", message: "This shell does not offer \(command)."))
