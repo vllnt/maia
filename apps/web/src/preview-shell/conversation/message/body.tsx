@@ -91,7 +91,11 @@ const Table = ({
             {row.map((cell, index) => {
               const Cell = at === 0 ? "th" : "td";
               return (
-                <Cell className={CELL} key={index}>
+                <Cell
+                  className={CELL}
+                  key={index}
+                  {...(at === 0 ? { scope: "col" } : {})}
+                >
                   <Inline context={context} text={cell} />
                 </Cell>
               );
