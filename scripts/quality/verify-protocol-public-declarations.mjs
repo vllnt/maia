@@ -67,10 +67,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * beside it brings it to 2,447,846 B.
  * Reading a linked pull request's check logs and rerunning its failed checks
  * behind a person's confirmation (`pr.checks.log.read`,
- * `pr.checks.rerun.*`) beside it bring it to 2,458,088 B.
+ * `pr.checks.rerun.*`) beside it bring it to 2,458,088 B. Shipping a
+ * Session's work and merging a pull request behind a person's confirmation
+ * (`session.git.ship.*`, `pr.merge.*`) bring it to 2,475,426 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_458_088 + 8 * 1024;
+const maximumGraphBytes = 2_475_426 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope
@@ -206,17 +208,19 @@ const maximumGraphBytes = 2_458_088 + 8 * 1024;
  * two more to both, measured (278 and 242).
  * The Session triage scope (entry and contract) adds two more to both,
  * measured (280 and 244).
+ * The ship and merge sub-scopes (`session/ship`, `github/merge`: entry and
+ * contract each) add four more to both, measured (284 and 248).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 280,
+      ["."]: 284,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,
-      ["./feature-registry"]: 244,
+      ["./feature-registry"]: 248,
       ["./invocation-context-candidate"]: 6,
       ["./node-profile"]: 2,
       ["./voice-orchestrator"]: 8,

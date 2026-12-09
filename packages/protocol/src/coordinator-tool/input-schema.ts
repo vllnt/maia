@@ -1,12 +1,14 @@
 import { Predicate } from "effect";
 import * as Schema from "effect/Schema";
 
+import { prMergeToolInputEffectSchema } from "../github/merge/effect-schema.js";
 import { localNodeRequestPayloadEffectSchema } from "../local-node/effect-schema.js";
 import {
   projectPageCreateToolInputEffectSchema,
   projectPagePatchToolInputEffectSchema,
 } from "../project-page/effect-schema.js";
 import { sessionShowParametersEffectSchema } from "../session/effect-schema.js";
+import { sessionGitShipToolInputEffectSchema } from "../session/ship/effect-schema.js";
 import { sessionToolsShowParametersEffectSchema } from "../session-tool/effect-schema.js";
 import {
   triggerCancelToolInputEffectSchema,
@@ -64,14 +66,17 @@ export const coordinatorToolInputEffectSchemas: ReadonlyMap<
 
 /**
  * Session tools also use compact schemas for structured Project page inputs
- * and the trigger tools, and a Session lists its own tools and triggers, so
- * neither listing names a Session.
+ * and the trigger tools, and narrow ones for a ship and a merge, and a
+ * Session lists its own tools and triggers, so neither listing names a
+ * Session.
  */
 export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
   new Map<string, Schema.Top>([
     ...coordinatorToolInputEffectSchemas,
+    ["pr.merge.preview", prMergeToolInputEffectSchema],
     ["project.page.create", projectPageCreateToolInputEffectSchema],
     ["project.page.patch", projectPagePatchToolInputEffectSchema],
+    ["session.git.ship.preview", sessionGitShipToolInputEffectSchema],
     [
       "session.tools.show",
       Schema.Struct({

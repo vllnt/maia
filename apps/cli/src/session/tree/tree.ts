@@ -20,6 +20,7 @@ const attach = () =>
 const command = () => import("../command/index.js");
 const goal = () => import("../../goal/index.js");
 const browser = () => import("../browser/index.js");
+const github = () => import("../../github/index.js");
 const background = () => import("../background/index.js");
 
 /** Sessions with their turns, approvals and questions, the inbox over them, and session import. */
@@ -506,6 +507,18 @@ export const SESSION_TREE: TreeFragment = {
         example: "maia --json session git status session_1",
         route: "<session-id>",
         run: [session, "runSessionGitStatus"],
+      },
+    ],
+    [
+      "session ship (<session-id> [--commit-message <text>] [--title <text>] [--body <text>] [--draft] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      1,
+      ["session.git.ship.preview", "session.git.ship.confirm"],
+      "Ship a Session's work to its pull request after a preview.",
+      {
+        example: "maia --json session ship session_1 --dry-run",
+        kind: "two-phase",
+        route: "<session-id>",
+        run: [github, "runSessionShip"],
       },
     ],
     [

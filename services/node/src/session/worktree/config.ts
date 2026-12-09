@@ -7,7 +7,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
-import { pathKind, readRegularFile } from "./files.js";
+import { pathKind, readRegularFile } from "./files/index.js";
 import { sessionWorktreePolicy } from "./policy.js";
 
 /**

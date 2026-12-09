@@ -275,8 +275,10 @@ describe("loading a group", () => {
       "pr_checks_log_read",
       "pr_checks_rerun_preview",
       "pr_link",
+      "pr_merge_preview",
       "pr_status",
       "pr_unlink",
+      "session_git_ship_preview",
     ]);
     expect(groups.find(({ group }) => group === "triggers")?.tools).toEqual([
       "trigger_cancel",

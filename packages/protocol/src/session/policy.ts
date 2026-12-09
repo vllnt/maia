@@ -64,10 +64,13 @@ export const SESSION_ATTENTION_VALUES = [
  * `session.create` refuses with one of them before it records anything:
  * Codex needs bubblewrap and user namespaces at any access, and a coding
  * Claude Code Session needs bubblewrap, socat and nested user namespaces with
- * capabilities. The owner applies the fix; Maia never changes the host.
+ * capabilities. A sandboxed Codex Session also needs the Node's read denials
+ * outside `/tmp`, which Codex's sandbox hides before it mounts them. The owner
+ * applies the fix; Maia never changes the host.
  */
 export const EXECUTOR_HOST_ERROR_CODES = {
   bubblewrap: "host_bubblewrap_missing",
+  readDenials: "host_read_denial_in_tmp",
   socat: "host_socat_missing",
   userNamespaces: "host_user_namespaces_restricted",
 } as const;

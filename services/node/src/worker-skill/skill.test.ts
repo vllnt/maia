@@ -5,7 +5,7 @@ import { MAIA_WORKER_SKILL, WORKER_SKILL_WORKTREE_PATH } from "./skill.js";
 
 /** Changing the Skill means reviewing it again and pinning its new digest. */
 const REVIEWED_DIGEST =
-  "162290e4ffb18c4e59487a1a5432a4c73fdaf60d27676c7f14e05ab725319e0c";
+  "736860e7381709c7e416b618ee0884b8155a609eff641ffea76c0c92c8a83024";
 
 /** The 4 board rules: each with the phrase of the Skill that carries it. */
 const BOARD_RULES: readonly (readonly [rule: string, phrase: string])[] = [
@@ -72,10 +72,10 @@ describe("the maia-worker Skill", () => {
     ).toEqual([]);
   });
 
-  it("tells a coding worker the Git directory is read-only and archive commits", () => {
+  it("tells a coding worker the Git directory is read-only and a ship or archive commits", () => {
     const text = MAIA_WORKER_SKILL.instructions.replaceAll(/\s+/gu, " ");
     expect(text).toContain(
-      "in a coding Session the worktree's Git directory is read-only, so `git commit` fails. Leave changes uncommitted: `session archive` commits them to the Session's branch. Never fail a task or ask for Git access for it.",
+      "a coding Session's Git directory is read-only, so `git commit` fails. Leave changes uncommitted: a ship or `session archive` commits them. Never fail a task or ask for Git access.",
     );
   });
 

@@ -146,6 +146,7 @@ const workerOperations = [
   "pr.checks.log.read",
   "pr.checks.rerun.preview",
   "pr.link",
+  "pr.merge.preview",
   "pr.status",
   "pr.unlink",
   "project.knowledge.search",
@@ -163,6 +164,7 @@ const workerOperations = [
   "session.background.list",
   "session.background.mark",
   "session.fork.preview",
+  "session.git.ship.preview",
   "session.inbox.ack",
   "session.inbox.check",
   "session.list",
@@ -182,8 +184,9 @@ const workerOperations = [
  * scopes each to the Session itself (its own leases and mailbox, its own
  * Project's guards, Session list, knowledge search, Pages and routines, messages, secret
  * requests by name, must-read texts for its person, the board's tasks and threads in its own Workspace, and
- * fork and switch proposals a person confirms, for itself or a child, and
- * the turns of its own children, which wake it, and the triggers it arms
+ * fork and switch proposals a person confirms, for itself or a child, ship
+ * proposals of its own worktree and merge proposals a person confirms, the
+ * turns of its own children, which wake it, and the triggers it arms
  * on itself, beside a read of its own Project's) and, for an orchestrator, to its own child Sessions (D-151): it
  * creates, starts, steers, shows and stops those, stops one of their background jobs, reads their turns, lists,
  * cancels and promotes their queued messages and edits the ones it queued, and

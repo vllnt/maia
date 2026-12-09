@@ -1447,8 +1447,8 @@ const githubHost: GithubHostReader = {
             ],
           })
         : Effect.fail(new GithubReadFailure({ reason: "not_found" })),
-    readLog: () => Effect.die("This test reads no check log."),
-    rerun: () => Effect.die("This test reruns no check."),
+    readLog: () => Effect.die("No log read."),
+    rerun: () => Effect.die("No rerun."),
   },
   graphql: (_query, variables) =>
     Effect.succeed(
@@ -1456,9 +1456,11 @@ const githubHost: GithubHostReader = {
         ? pullRequestBody(variables.number)
         : repositoriesBody,
     ),
+  pushAccess: Effect.die("No push."),
   readPullRequest: () =>
     Effect.die("A link that is not watched is not polled."),
   ready: Effect.void,
+  rest: () => Effect.die("No write."),
   status: Effect.succeed(
     githubProvider("ready", "2.102.0", [
       { active: true, host: "github.com", login: "octo", scopes: ["repo"] },

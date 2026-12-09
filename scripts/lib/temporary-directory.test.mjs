@@ -2,11 +2,13 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 import { URL } from "node:url";
+
+import { nodeRootFolder } from "./temporary-directory.mjs";
 
 const helper = new URL("temporary-directory.mjs", import.meta.url).href;
 
@@ -51,4 +53,22 @@ void test("removes the directory when the process exits without removing it", as
   const [code] = await once(child, "exit");
   assert.equal(code, 0);
   assert.equal(existsSync(path), false);
+});
+
+void test("a test Node's root stays out of /tmp on Linux, and keeps /tmp elsewhere", () => {
+  const runner = join(homedir(), ".cache");
+  assert.equal(nodeRootFolder({ ["RUNNER_TEMP"]: runner }, "linux"), runner);
+  assert.equal(
+    nodeRootFolder(
+      { ["RUNNER_TEMP"]: "/tmp/runner", ["XDG_RUNTIME_DIR"]: runner },
+      "linux",
+    ),
+    runner,
+  );
+  assert.equal(
+    nodeRootFolder({ ["XDG_RUNTIME_DIR"]: "/tmp" }, "linux"),
+    runner,
+  );
+  assert.equal(nodeRootFolder({ ["XDG_RUNTIME_DIR"]: "run" }, "linux"), runner);
+  assert.equal(nodeRootFolder({}, "darwin"), "/tmp");
 });

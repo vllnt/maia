@@ -215,6 +215,7 @@ session resume
 session search
 session set
 session setup apply
+session ship
 session show
 session snooze
 session spawn

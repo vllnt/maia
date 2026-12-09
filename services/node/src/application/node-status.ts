@@ -1,4 +1,5 @@
 import { hostname } from "node:os";
+import { join } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
@@ -15,6 +16,7 @@ import {
   readExecutorHost,
 } from "../harness/sandbox-host/index.js";
 import { describeNodeLifecycle } from "../lifecycle/index.js";
+import { defaultProviderPoolUserRoot } from "../provider/index.js";
 import {
   callerAdmits,
   CallerOperations,
@@ -44,16 +46,50 @@ const procEnvironMitigationOnHost = FileSystem.FileSystem.pipe(
 );
 
 /**
- * What this Linux host gives the vendor executors' own sandboxes, read on
- * each use from the Node's PATH and the kernel; nothing on other platforms.
+ * What no worker tree reads on Linux: the profile runtime directory (its
+ * connection descriptor and the operator's bearer) and the Maia auth file.
  */
-export const nodeExecutorHost: Effect.Effect<ExecutorHost | undefined> =
+export const workerReadDenials = (
+  runtimeDirectory: string,
+  environment: NodeJS.ProcessEnv,
+): readonly string[] => [
+  runtimeDirectory,
+  join(defaultProviderPoolUserRoot(environment), "auth.json"),
+];
+
+/**
+ * What the host check locates, for admission and status alike: the worker
+ * read denials and the Node's state folder, which the Codex profile denies
+ * too. Codex's Linux sandbox cannot mount a denial inside `/tmp`.
+ */
+export const hostCheckDenials = (
+  paths: {
+    readonly runtimeDirectory: string;
+    readonly stateDirectory?: string;
+  },
+  environment: NodeJS.ProcessEnv,
+): readonly string[] => [
+  ...workerReadDenials(paths.runtimeDirectory, environment),
+  ...(paths.stateDirectory === undefined ? [] : [paths.stateDirectory]),
+];
+
+/**
+ * What this Linux host gives the vendor executors' own sandboxes, read on
+ * each use from the Node's PATH, the kernel and where the host check's
+ * denials lie (`hostCheckDenials`); nothing on other platforms.
+ */
+export const nodeExecutorHost = (
+  readDenials: readonly string[],
+): Effect.Effect<ExecutorHost | undefined> =>
   process.platform === "linux"
     ? Config.String("PATH").pipe(
         Config.withDefault(""),
         Effect.orElseSucceed(() => ""),
         Effect.flatMap((path) =>
-          Effect.all([readExecutorHost({ path }), procEnvironMitigationOnHost]),
+          Effect.all([
+            readExecutorHost({ path, readDenials }),
+            procEnvironMitigationOnHost,
+          ]),
         ),
         Effect.map(([host, procEnvironMitigation]): ExecutorHost => ({
           ...host,
@@ -140,6 +176,8 @@ export type StatusInput = {
     readonly actor: { getSnapshot: () => { readonly value: StateValue } };
     readonly instanceId: string;
   };
+  /** The environment worker launches inherit; with a `runtimeDirectory`, status reads where the host check's denials lie. */
+  readonly executorEnvironment?: Readonly<NodeJS.ProcessEnv>;
   readonly options?: NodeBuild & {
     readonly headlessApprovals?: "off" | "on";
     readonly hostAuthority?: HostAuthoritySetting;
@@ -147,12 +185,30 @@ export type StatusInput = {
   /** With a `stateDirectory`, status reads the host's load, memory and disk there. */
   readonly paths: {
     readonly profile: string;
+    readonly runtimeDirectory?: string;
     readonly stateDirectory?: string;
   };
   /** With them, a pressure read names the Sessions behind CPU or memory pressure. */
   readonly sessions?: StatusSessions;
   readonly startedAt: string;
 };
+
+/** The denials status locates (`hostCheckDenials`), when it knows the Node's runtime folder and environment. */
+export const statusReadDenials = ({
+  executorEnvironment,
+  paths,
+}: StatusInput): readonly string[] =>
+  paths.runtimeDirectory === undefined || executorEnvironment === undefined
+    ? []
+    : hostCheckDenials(
+        {
+          runtimeDirectory: paths.runtimeDirectory,
+          ...(paths.stateDirectory === undefined
+            ? {}
+            : { stateDirectory: paths.stateDirectory }),
+        },
+        executorEnvironment,
+      );
 
 /** What `node.status` says of the build: each of its facts the build has. */
 const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
@@ -226,7 +282,7 @@ export const createStatus = (
 ) =>
   Effect.fn("DesktopNode.status")(function* (detail?: "pressure" | true) {
     const processResources = yield* manager.health;
-    const executorHost = yield* nodeExecutorHost;
+    const executorHost = yield* nodeExecutorHost(statusReadDenials(input));
     const host = yield* hostStatusOf(input, detail);
     const hostName = yield* readHostName;
     return {

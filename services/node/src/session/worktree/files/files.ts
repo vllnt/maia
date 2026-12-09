@@ -8,7 +8,7 @@ import { Effect, Option } from "effect";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
-} from "../../runtime/errors/index.js";
+} from "../../../runtime/errors/index.js";
 
 /**
  * The no-follow file primitives a coding Session worktree needs and Effect's

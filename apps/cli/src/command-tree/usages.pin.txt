@@ -169,6 +169,7 @@ port lease renew <lease-id> --expected-revision <revision> [--command-id <id>]
 pr checks log read <link-id> [--check-run <check-run-id>]
 pr checks rerun (<link-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 pr link <session-id> [<url>] [--repository <owner/name> --number <1..1000000000>] [--connection <github-id>] [--command-id <id>]
+pr merge ((<url> | --repository <owner/name> --number <1..1000000000>) [--method <squash|merge|rebase>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 pr status <session-id>
 pr unlink <link-id> --expected-revision <revision> [--command-id <id>]
 pr watch <link-id> --expected-revision <revision> [--author <login>...] [--off] [--command-id <id>]
@@ -296,6 +297,7 @@ session resume <session-id> --expected-revision <revision> [--command-id <id>] [
 session search <query> [--project <project-id>] [--limit <1..50>] [--after <cursor>]
 session set <session-id> [--model <id>] [--effort <level|default>] --expected-revision <revision> [--command-id <id>]
 session setup apply (<session-id> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
+session ship (<session-id> [--commit-message <text>] [--title <text>] [--body <text>] [--draft] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 session show <session-id>
 session snooze <session-id> --until <time|duration> [--command-id <id>]
 session spawn (<session-id> --harness <executor-id> --workspace <workspace-id> [--connection <connection-id>] [--to-node <name>] [--host-authority [--permission <mode>]] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin [--to-node <name>])

@@ -68,6 +68,10 @@ import {
   githubResultEffectSchema,
 } from "../github/effect-schema.js";
 import {
+  prMergeRequestEffectSchema,
+  prMergeResultEffectSchema,
+} from "../github/merge/effect-schema.js";
+import {
   goalRequestEffectSchema,
   goalResultEffectSchema,
 } from "../goal/effect-schema.js";
@@ -209,6 +213,10 @@ import {
   sessionSearchRequestEffectSchema,
   sessionSearchResultEffectSchema,
 } from "../session/search/effect-schema.js";
+import {
+  shipRequestEffectSchema,
+  shipResultEffectSchema,
+} from "../session/ship/effect-schema.js";
 import {
   sessionReadMarkRequestEffectSchema,
   sessionReadMarkResultEffectSchema,
@@ -386,6 +394,8 @@ export const localNodeRequestPayloadEffectSchema = Schema.Union([
   projectLinksRequestEffectSchema,
   discoveryRequestEffectSchema,
   skillsSyncRequestEffectSchema,
+  shipRequestEffectSchema,
+  prMergeRequestEffectSchema,
   sourceControlRequestEffectSchema,
   teamWorkspaceRequestEffectSchema,
   terminalRequestPayloadEffectSchema,
@@ -624,6 +634,16 @@ const localNodeExecutorHostEffectSchema = Schema.Struct({
       }),
     ]),
   ),
+  /**
+   * Where the Node's worker read denials (its runtime folder and the provider
+   * auth file) lie: `inside_tmp` when one lies inside `/tmp`, which Codex's
+   * sandbox hides before it mounts the denial; `unreadable` when a link in
+   * their paths does not resolve. Either refuses sandboxed Codex Sessions
+   * until the owner moves them. A Node that reads none sends none.
+   */
+  readDenials: Schema.optional(
+    Schema.Literals(["inside_tmp", "outside_tmp", "unreadable"]),
+  ),
   socat: Schema.Literals(["found", "missing"]),
   userNamespaces: Schema.Literals(["allowed", "no_nesting", "restricted"]),
 });
@@ -858,6 +878,8 @@ type LocalNodeSuccessResultMembers = readonly [
   typeof projectLinksResultEffectSchema,
   typeof discoveryResultEffectSchema,
   typeof skillsSyncResultEffectSchema,
+  typeof shipResultEffectSchema,
+  typeof prMergeResultEffectSchema,
   typeof sourceControlResultEffectSchema,
   typeof teamWorkspaceResultEffectSchema,
   typeof terminalSuccessResultEffectSchema,
@@ -934,6 +956,8 @@ export const localNodeSuccessResultEffectSchema: Schema.Union<LocalNodeSuccessRe
     projectLinksResultEffectSchema,
     discoveryResultEffectSchema,
     skillsSyncResultEffectSchema,
+    shipResultEffectSchema,
+    prMergeResultEffectSchema,
     sourceControlResultEffectSchema,
     teamWorkspaceResultEffectSchema,
     terminalSuccessResultEffectSchema,

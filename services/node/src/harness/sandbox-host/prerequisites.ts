@@ -1,4 +1,4 @@
-import { delimiter, isAbsolute, join } from "node:path";
+import { delimiter, isAbsolute, join, posix } from "node:path";
 
 import {
   EXECUTOR_HOST_ERROR_CODES,
@@ -12,6 +12,12 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { VendorExecutorKind } from "../registry/index.js";
+import {
+  locatePath,
+  locationWithin,
+  type PathLocation,
+  type ResolverPlatform,
+} from "../worker-folders/index.js";
 
 export type ExecutorHost = NonNullable<LocalNodeStatusResult["executorHost"]>;
 
@@ -20,6 +26,10 @@ export type ExecutorHostSources = {
   /** The Node's own PATH, which every vendor launch inherits; empty when unset. */
   readonly path: string;
   readonly profiles?: string;
+  /** The paths every worker profile denies; none read, none reported. */
+  readonly readDenials?: readonly string[];
+  /** How the Node locates the read denials; tests pass a fake file system. */
+  readonly resolver?: ResolverPlatform;
   readonly restrictSysctl?: string;
 };
 
@@ -105,6 +115,57 @@ export const readUserNamespaces = (
 ) => userNamespaces(fileSystem, sources);
 
 /**
+ * Where the denials lie, with the worker profile's resolver (`locatePath`):
+ * `unreadable` when it cannot locate one or `/tmp`, which refuses like
+ * `/tmp`. Codex's Linux sandbox mounts `/tmp` unwritable before it mounts a
+ * denial, so bubblewrap cannot make the mount point of one inside it
+ * ("Can't mkdir parents for /tmp/...", measured on Codex 0.153.4 and
+ * 0.172.0). A denial counts as named and where it lies, through links and
+ * bind mounts.
+ */
+const readDenialsOnHost = (
+  denials: readonly string[],
+  resolver: ResolverPlatform,
+  temporaryRoot: PathLocation | undefined,
+): NonNullable<ExecutorHost["readDenials"]> => {
+  const located = denials.map((denial) => ({
+    denial,
+    location: locatePath(denial, resolver),
+  }));
+  if (temporaryRoot === undefined) return "unreadable";
+  if (located.some(({ location }) => location === undefined))
+    return "unreadable";
+  return located.some(
+    ({ denial, location }) =>
+      posix.resolve(denial).startsWith("/tmp/") ||
+      (location !== undefined &&
+        locationWithin(temporaryRoot, location, resolver)),
+  )
+    ? "inside_tmp"
+    : "outside_tmp";
+};
+
+/**
+ * Where `/tmp` lies, when an existing folder lies there, as
+ * `temporaryRootLocation` requires; undefined otherwise, which fails
+ * closed.
+ */
+const temporaryFolder = (
+  fileSystem: FileSystemService,
+  resolver: ResolverPlatform,
+): Effect.Effect<PathLocation | undefined> => {
+  const location = locatePath("/tmp", resolver);
+  return location === undefined || location.tail.length > 0
+    ? Effect.undefined
+    : fileSystem.stat(location.existing).pipe(
+        Effect.map((info) =>
+          info.type === "Directory" ? location : undefined,
+        ),
+        Effect.catch(() => Effect.undefined),
+      );
+};
+
+/**
  * What a Linux host gives the vendors' own sandboxes, read without running
  * or writing anything, on every call.
  */
@@ -113,8 +174,18 @@ export const readExecutorHost = Effect.fn("ExecutorHost.read")(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const directories = absoluteDirectories(sources.path);
+  const denials = sources.readDenials ?? [];
   return {
     bubblewrap: yield* onPath(fileSystem, directories, "bwrap"),
+    ...(denials.length === 0
+      ? {}
+      : {
+          readDenials: readDenialsOnHost(
+            denials,
+            sources.resolver ?? {},
+            yield* temporaryFolder(fileSystem, sources.resolver ?? {}),
+          ),
+        }),
     socat: yield* onPath(fileSystem, directories, "socat"),
     userNamespaces: yield* userNamespaces(fileSystem, sources),
   } satisfies ExecutorHost;
@@ -137,6 +208,31 @@ const missingProgram = (who: string, program: "bwrap" | "socat") =>
     `${who} on this Linux Node need ${program === "bwrap" ? "bubblewrap" : "socat"}, and no ${program} is on the Node's PATH: install the ${program === "bwrap" ? "bubblewrap" : "socat"} package, then retry.`,
   );
 
+const READ_DENIAL_FIX =
+  "Set XDG_RUNTIME_DIR and XDG_STATE_HOME, or runtime.root (and MAIA_HOME, if the auth file is there), to private folders outside /tmp, then restart the Node.";
+
+/** Codex confines every command with bubblewrap, at any access, and mounts Maia's read denials. */
+const codexHostRefusal = (host: ExecutorHost): NodeRuntimeError | undefined => {
+  if (host.bubblewrap === "missing")
+    return missingProgram("Codex Sessions", "bwrap");
+  if (host.userNamespaces === "restricted")
+    return refusal(
+      EXECUTOR_HOST_ERROR_CODES.userNamespaces,
+      "Codex Sessions on this Linux Node need user namespaces for bubblewrap, and kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded: set that sysctl to 0, or load the bwrap-userns-restrict profile.",
+    );
+  if (host.readDenials === "unreadable")
+    return refusal(
+      EXECUTOR_HOST_ERROR_CODES.readDenials,
+      `Codex Sessions on this Linux Node cannot start their sandbox: the Node cannot tell where the Node's runtime folder, its state folder, Maia's auth file or /tmp lies, because a link or a folder on one of their paths cannot be resolved. ${READ_DENIAL_FIX}`,
+    );
+  return host.readDenials === "inside_tmp"
+    ? refusal(
+        EXECUTOR_HOST_ERROR_CODES.readDenials,
+        `Codex Sessions on this Linux Node cannot start their sandbox: the Node's runtime folder, its state folder or Maia's auth file lies inside /tmp, which Codex's sandbox hides before it mounts Maia's denial of it. ${READ_DENIAL_FIX}`,
+      )
+    : undefined;
+};
+
 /**
  * Why this host cannot run the executor's own sandbox at this access, or
  * nothing: Codex confines every command with bubblewrap, and a coding
@@ -149,16 +245,7 @@ export const executorHostRefusal = (
   access: "read" | "write",
 ): NodeRuntimeError | undefined => {
   if (host === undefined) return undefined;
-  if (executor === EXECUTOR_IDS.codex) {
-    if (host.bubblewrap === "missing")
-      return missingProgram("Codex Sessions", "bwrap");
-    return host.userNamespaces === "restricted"
-      ? refusal(
-          EXECUTOR_HOST_ERROR_CODES.userNamespaces,
-          "Codex Sessions on this Linux Node need user namespaces for bubblewrap, and kernel.apparmor_restrict_unprivileged_userns is 1 with no AppArmor profile for bwrap loaded: set that sysctl to 0, or load the bwrap-userns-restrict profile.",
-        )
-      : undefined;
-  }
+  if (executor === EXECUTOR_IDS.codex) return codexHostRefusal(host);
   if (access === "read") return undefined;
   const who = "Coding Claude Code Sessions";
   if (host.bubblewrap === "missing") return missingProgram(who, "bwrap");

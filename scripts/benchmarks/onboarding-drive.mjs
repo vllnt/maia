@@ -26,6 +26,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { nodeRootFolder } from "../lib/temporary-directory.mjs";
 
 import {
   BUDGET_FILE,
@@ -257,7 +258,7 @@ const removeFolders = (...folders) =>
 /** @param {boolean} headroom @returns {Promise<Fixture>} */
 const makeFixture = async (headroom) => {
   const root = await realpath(
-    await mkdtemp(join(tmpdir(), "maia-onboarding-")),
+    await mkdtemp(join(nodeRootFolder(), "maia-onboarding-")),
   );
   const bin = await realpath(
     await mkdtemp(join(tmpdir(), "maia-onboarding-bin-")),

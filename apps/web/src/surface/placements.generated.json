@@ -175,6 +175,8 @@
     "session.events.list": ["shell-data/usage-stats/read.ts"],
     "session.fork.confirm": ["shell-data/chat/programs.ts"],
     "session.fork.preview": ["shell-data/chat/programs.ts"],
+    "session.git.ship.confirm": ["shell-data/session-tab/ship.ts"],
+    "session.git.ship.preview": ["shell-data/session-tab/ship.ts"],
     "session.git.status": ["shell-data/session-tab/programs.ts"],
     "session.history.read": [
       "shell-data/usage-stats/read.ts",
