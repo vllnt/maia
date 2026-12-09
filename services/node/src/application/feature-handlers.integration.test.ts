@@ -1054,6 +1054,11 @@ it.effect(
 
 /** The host's `gh` over the fake code host: signed in, its push credential the `gh` helper. */
 const shipHost = (codeHost: FakeCodeHost): GithubHostReader => ({
+  checks: {
+    headChecks: () => Effect.die("A ship reads no checks."),
+    readLog: () => Effect.die("A ship reads no check log."),
+    rerun: () => Effect.die("A ship reruns no check."),
+  },
   graphql: () => Effect.die("A ship reads no pull request through GraphQL."),
   pushAccess: Effect.succeed({
     credentialHelper: "!gh auth git-credential",
