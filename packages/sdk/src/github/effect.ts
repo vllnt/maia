@@ -5,6 +5,12 @@ import {
   connectionGithubRevokeResultSchema,
   type ConnectionGithubShowParameters,
   connectionGithubShowResultSchema,
+  type PrChecksLogReadParameters,
+  prChecksLogReadResultSchema,
+  type PrChecksRerunConfirmParameters,
+  prChecksRerunConfirmResultSchema,
+  type PrChecksRerunPreviewParameters,
+  prChecksRerunPreviewResultSchema,
   type PrLinkParameters,
   prLinkResultSchema,
   type PrStatusParameters,
@@ -121,6 +127,40 @@ const parseWatch = (value: unknown, input: PrWatchParameters) => {
   return result;
 };
 
+const parseLogRead = (value: unknown, input: PrChecksLogReadParameters) => {
+  const result = prChecksLogReadResultSchema.parse(value);
+  requireMatch(
+    result.linkId === input.linkId &&
+      (input.checkRunId === undefined ||
+        result.logs.every(({ checkRunId }) => checkRunId === input.checkRunId)),
+  );
+  return result;
+};
+
+const parseRerunPreview = (
+  value: unknown,
+  input: PrChecksRerunPreviewParameters,
+) => {
+  const result = prChecksRerunPreviewResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId && result.linkId === input.linkId,
+  );
+  return result;
+};
+
+const parseRerunConfirm = (
+  value: unknown,
+  input: PrChecksRerunConfirmParameters,
+) => {
+  const result = prChecksRerunConfirmResultSchema.parse(value);
+  requireMatch(
+    result.commandId === input.commandId &&
+      result.linkId === input.linkId &&
+      result.inputDigest === input.inputDigest,
+  );
+  return result;
+};
+
 type Operations<TError, TKey extends keyof GithubClient> = Pick<
   EffectClient<GithubClient, MaiaClientError | TError>,
   TKey
@@ -195,6 +235,38 @@ const makeLinkChanges = <TError>(
     ),
 });
 
+/** A linked pull request's checks: read their logs, preview and confirm a rerun. */
+const makeCheckOperations = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): Operations<
+  TError,
+  | "confirmPullRequestChecksRerun"
+  | "previewPullRequestChecksRerun"
+  | "readPullRequestCheckLogs"
+> => ({
+  confirmPullRequestChecksRerun: (parameters, options) =>
+    verifiedMutation(
+      request(
+        { method: "pr.checks.rerun.confirm", parameters },
+        { parse: (value) => parseRerunConfirm(value, parameters) },
+        options,
+      ),
+      options,
+    ),
+  previewPullRequestChecksRerun: (parameters, options) =>
+    request(
+      { method: "pr.checks.rerun.preview", parameters },
+      { parse: (value) => parseRerunPreview(value, parameters) },
+      options,
+    ),
+  readPullRequestCheckLogs: (parameters, options) =>
+    request(
+      { method: "pr.checks.log.read", parameters },
+      { parse: (value) => parseLogRead(value, parameters) },
+      options,
+    ),
+});
+
 /**
  * GitHub pull requests through a GitHub App Connection. A mutation with an
  * unknown outcome reports `outcome_unknown`; the App's private key travels in
@@ -206,6 +278,7 @@ export const makeGithubOperations = <TError>(
   ...makeConnectionOperations(request),
   ...makeLinkOperations(request),
   ...makeLinkChanges(request),
+  ...makeCheckOperations(request),
   showGithubConnections: (parameters, options) =>
     request(
       { method: "connection.github.show", parameters },

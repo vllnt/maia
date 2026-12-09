@@ -284,7 +284,8 @@ const makeFakeWorktrees = (workspaceId: string) => {
 /** The host's `gh` and the code host read a fixture's pull requests go through, when a test gives them. */
 export type FixtureGithub = Required<
   Pick<ControlServices, "codeHostListing" | "githubHost">
->;
+> &
+  Pick<ControlServices, "prChecks">;
 
 type ProvidedServices = Pick<
   ControlServices,

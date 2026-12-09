@@ -9,7 +9,17 @@ import {
   connectionGithubShowParametersEffectSchema,
   connectionGithubShowResultEffectSchema,
   githubConnectionEffectSchema,
+  MAX_PR_CHECK_LOG_TAIL_BYTES as maximumLogTailBytes,
+  MAX_PR_CHECK_LOG_TOTAL_BYTES as maximumLogTotalBytes,
+  MAX_PR_CHECK_LOGS as maximumLogs,
   MAX_PR_LINKS_PER_SESSION as maximumLinksPerSession,
+  PR_CHECK_RERUN_AGGREGATE_TYPE as rerunAggregateType,
+  prChecksLogReadParametersEffectSchema,
+  prChecksLogReadResultEffectSchema,
+  prChecksRerunConfirmParametersEffectSchema,
+  prChecksRerunConfirmResultEffectSchema,
+  prChecksRerunPreviewParametersEffectSchema,
+  prChecksRerunPreviewResultEffectSchema,
   prLinkEffectSchema,
   prLinkParametersEffectSchema,
   prLinkResultEffectSchema,
@@ -22,7 +32,7 @@ import {
   prWebUrlEffectSchema,
   pullRequestOfUrl as partsOfUrl,
 } from "./effect-schema.js";
-import type { PrMergeRequest } from "./merge/index.js";
+import type { PrMergeRequest, PrMergeResult } from "./merge/index.js";
 
 /**
  * The repository (`owner/name`) and number a pull request's address on
@@ -34,6 +44,14 @@ export const pullRequestOfUrl = (
   partsOfUrl(url);
 
 export const MAX_PR_LINKS_PER_SESSION: number = maximumLinksPerSession;
+/** The run tails one check log read answers, at most. */
+export const MAX_PR_CHECK_LOGS: number = maximumLogs;
+/** The bytes of one run's log tail, at most. */
+export const MAX_PR_CHECK_LOG_TAIL_BYTES: number = maximumLogTailBytes;
+/** The bytes of every tail of one read together, at most. */
+export const MAX_PR_CHECK_LOG_TOTAL_BYTES: number = maximumLogTotalBytes;
+/** The receipt target of a check rerun: one stream per link and head commit. */
+export const PR_CHECK_RERUN_AGGREGATE_TYPE: string = rerunAggregateType;
 
 /**
  * The change stream of a Session's pull requests: a record names the Session
@@ -140,10 +158,98 @@ export const prWatchResultSchema = makeEffectRuntimeSchema(
 );
 export type PrWatchResult = InferRuntimeSchema<typeof prWatchResultSchema>;
 
-/** Every pull request call the Node takes, either merge step included. */
-export type PullRequestRequestPayload =
+export const prChecksLogReadParametersSchema = makeEffectRuntimeSchema(
+  prChecksLogReadParametersEffectSchema,
+);
+export type PrChecksLogReadParameters = InferRuntimeSchema<
+  typeof prChecksLogReadParametersSchema
+>;
+export const prChecksLogReadResultSchema = makeEffectRuntimeSchema(
+  prChecksLogReadResultEffectSchema,
+);
+export type PrChecksLogReadResult = InferRuntimeSchema<
+  typeof prChecksLogReadResultSchema
+>;
+
+export const prChecksRerunPreviewParametersSchema = makeEffectRuntimeSchema(
+  prChecksRerunPreviewParametersEffectSchema,
+);
+export type PrChecksRerunPreviewParameters = InferRuntimeSchema<
+  typeof prChecksRerunPreviewParametersSchema
+>;
+export const prChecksRerunPreviewResultSchema = makeEffectRuntimeSchema(
+  prChecksRerunPreviewResultEffectSchema,
+);
+export type PrChecksRerunPreviewResult = InferRuntimeSchema<
+  typeof prChecksRerunPreviewResultSchema
+>;
+
+export const prChecksRerunConfirmParametersSchema = makeEffectRuntimeSchema(
+  prChecksRerunConfirmParametersEffectSchema,
+);
+export type PrChecksRerunConfirmParameters = InferRuntimeSchema<
+  typeof prChecksRerunConfirmParametersSchema
+>;
+export const prChecksRerunConfirmResultSchema = makeEffectRuntimeSchema(
+  prChecksRerunConfirmResultEffectSchema,
+);
+export type PrChecksRerunConfirmResult = InferRuntimeSchema<
+  typeof prChecksRerunConfirmResultSchema
+>;
+
+/** The local Node's GitHub requests: Connections, a Session's pull request links, their checks and a merge. */
+export type GithubRequestPayload =
   | PrMergeRequest
-  | { readonly method: "pr.link"; readonly parameters: PrLinkParameters }
-  | { readonly method: "pr.status"; readonly parameters: PrStatusParameters }
-  | { readonly method: "pr.unlink"; readonly parameters: PrUnlinkParameters }
-  | { readonly method: "pr.watch"; readonly parameters: PrWatchParameters };
+  | {
+      readonly method: "connection.github.create";
+      readonly parameters: ConnectionGithubCreateParameters;
+    }
+  | {
+      readonly method: "connection.github.revoke";
+      readonly parameters: ConnectionGithubRevokeParameters;
+    }
+  | {
+      readonly method: "connection.github.show";
+      readonly parameters: ConnectionGithubShowParameters;
+    }
+  | {
+      readonly method: "pr.checks.log.read";
+      readonly parameters: PrChecksLogReadParameters;
+    }
+  | {
+      readonly method: "pr.checks.rerun.confirm";
+      readonly parameters: PrChecksRerunConfirmParameters;
+    }
+  | {
+      readonly method: "pr.checks.rerun.preview";
+      readonly parameters: PrChecksRerunPreviewParameters;
+    }
+  | {
+      readonly method: "pr.link";
+      readonly parameters: PrLinkParameters;
+    }
+  | {
+      readonly method: "pr.status";
+      readonly parameters: PrStatusParameters;
+    }
+  | {
+      readonly method: "pr.unlink";
+      readonly parameters: PrUnlinkParameters;
+    }
+  | {
+      readonly method: "pr.watch";
+      readonly parameters: PrWatchParameters;
+    };
+
+export type GithubResultPayload =
+  | ConnectionGithubCreateResult
+  | ConnectionGithubRevokeResult
+  | ConnectionGithubShowResult
+  | PrChecksLogReadResult
+  | PrChecksRerunConfirmResult
+  | PrChecksRerunPreviewResult
+  | PrLinkResult
+  | PrMergeResult
+  | PrStatusResult
+  | PrUnlinkResult
+  | PrWatchResult;

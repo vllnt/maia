@@ -1,5 +1,6 @@
 import type { PrLink, PullRequestTriggerTopic } from "@maiaos/protocol";
 
+import { isFailed } from "./checks/index.js";
 import type { PrComment, PrReading, PrReview } from "./client.js";
 import { MAX_COMMENT_BYTES, MAX_COMMENT_CHARS } from "./policy.js";
 
@@ -53,13 +54,8 @@ type Observation = {
   readonly webUrl?: string;
 };
 
-const FAILED: ReadonlySet<string> = new Set(["failure", "timed_out"]);
 const PASSED: ReadonlySet<string> = new Set(["neutral", "skipped", "success"]);
 
-const isFailed = (run: PrReading["checkRuns"][number]): boolean =>
-  run.status === "completed" &&
-  run.conclusion !== undefined &&
-  FAILED.has(run.conclusion);
 const isPassed = (run: PrReading["checkRuns"][number]): boolean =>
   run.status === "completed" &&
   run.conclusion !== undefined &&

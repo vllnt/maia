@@ -225,10 +225,12 @@ const NODE_HELP_BUDGET_BYTES = 6528;
  * REC-1a (BACKGROUND-WORK; tree help 146,705 B).
  * 8 Dec: +1 KiB for the `session read`, `snooze` and `unsnooze` leaves and
  * the list's `--snoozed` (SESSION-TRIAGE; tree help 147,583 B).
+ * 9 Dec: +1 KiB for the `pr checks` group's `log read` and `rerun` leaves
+ * beside SESSION-TRIAGE (CI-CHECKS; tree help 148,591 B).
  * 9 Dec: +1 KiB for the `session ship` and `pr merge` leaves beside
- * SESSION-TRIAGE (tree help 148,551 B).
+ * CI-CHECKS (SHIP-PR; tree help 149,596 B).
  */
-const TREE_HELP_BUDGET_BYTES = 146 * 1024;
+const TREE_HELP_BUDGET_BYTES = 147 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

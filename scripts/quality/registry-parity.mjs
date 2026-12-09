@@ -2751,15 +2751,15 @@ const parseCliSources = (required) => {
   };
 };
 
-/** @param {RegistrySources} required */
-const parseAllContractMethods = (required) =>
+/** The request payload unions: the local-node contract's and each feature contract's. @param {RegistrySources} required */
+const parseContractSources = (required) =>
   [
     required.contract,
+    required.githubContract,
+    required.mergeContract,
     required.mcpServersContract,
     required.nodeSnapshotContract,
     required.projectLinksContract,
-    required.githubContract,
-    required.mergeContract,
     required.shipContract,
     required.sessionBackgroundContract,
     required.sessionTriageContract,
@@ -2769,7 +2769,7 @@ const parseAllContractMethods = (required) =>
 const parseLoadedSources = (required) => ({
   ...parseCliSources(required),
   agentToolGaps: parseAgentToolGaps(requiredText(required.surfaceGaps)),
-  contractMethods: parseAllContractMethods(required),
+  contractMethods: parseContractSources(required),
   desktopExemptions: parseDesktopConfirmationExemptions(
     requiredText(required.desktopBridge),
   ),

@@ -249,6 +249,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "integration.remove.antigravity",
       "integration.apply.grok-cli",
       "integration.remove.grok-cli",
+      "pr.checks.rerun.confirm",
       "pr.merge.confirm",
       "session.pause.confirm",
       "inbox.respond",
@@ -774,6 +775,7 @@ test("pins the exact set of paired reads a reader credential may not call", () =
   assert.deepEqual(operatorOnly.map(({ method }) => method).toSorted(), [
     "editor.list",
     "migration.plan.check",
+    "pr.checks.log.read",
     "project.discover",
     "project.links.list",
   ]);
@@ -912,6 +914,9 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "port.lease.list",
       "port.lease.release",
       "port.lease.renew",
+      "pr.checks.log.read",
+      "pr.checks.rerun.confirm",
+      "pr.checks.rerun.preview",
       "pr.link",
       "pr.merge.confirm",
       "pr.merge.preview",

@@ -181,6 +181,20 @@ const boundCommand = (
   };
 };
 
+/** The check log tool, under any harness's name for it. */
+const CHECK_LOG_TOOL = /(?:^|[^a-z0-9])pr_checks_log_read$/u;
+
+/** What a Session's history keeps in place of a check log's text. */
+export const CHECK_LOG_OMITTED =
+  "[A check log: the Session's history keeps no log text.]";
+
+/**
+ * A check log read's tool call: the Node never stores a log, so a Session's
+ * history keeps a marker in place of its output and drops its streamed text.
+ */
+export const isCheckLogTool = (item: SessionItem): boolean =>
+  item.kind === "tool_call" && CHECK_LOG_TOOL.test(item.name);
+
 const boundToolCall = (
   item: Extract<SessionItem, { readonly kind: "tool_call" }>,
   truncation: Truncation,
@@ -191,7 +205,9 @@ const boundToolCall = (
     truncation,
   );
   const output = optionalField(
-    item.output,
+    isCheckLogTool(item) && item.output !== undefined
+      ? CHECK_LOG_OMITTED
+      : item.output,
     MAX_SESSION_ITEM_OUTPUT_BYTES,
     truncation,
   );

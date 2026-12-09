@@ -193,18 +193,8 @@ import type {
   WorkspaceExecutionShowParameters,
 } from "../execution/index.js";
 import type {
-  ConnectionGithubCreateParameters,
-  ConnectionGithubCreateResult,
-  ConnectionGithubRevokeParameters,
-  ConnectionGithubRevokeResult,
-  ConnectionGithubShowParameters,
-  ConnectionGithubShowResult,
-  PrLinkResult,
-  PrMergeResult,
-  PrStatusResult,
-  PrUnlinkResult,
-  PrWatchResult,
-  PullRequestRequestPayload,
+  GithubRequestPayload,
+  GithubResultPayload,
 } from "../github/index.js";
 import type {
   GoalClearParameters,
@@ -745,6 +735,7 @@ type LocalNodeRequest<TMethod extends string, TParameters> = {
 };
 
 export type LocalNodeRequestPayload =
+  | GithubRequestPayload
   | LocalNodeRequest<"agents.change.confirm", AgentsChangeConfirmParameters>
   | LocalNodeRequest<"agents.change.preview", AgentsChangePreviewParameters>
   | LocalNodeRequest<"agents.detect", AgentsDetectParameters>
@@ -795,15 +786,6 @@ export type LocalNodeRequestPayload =
       "connection.gateway.create",
       ConnectionGatewayCreateParameters
     >
-  | LocalNodeRequest<
-      "connection.github.create",
-      ConnectionGithubCreateParameters
-    >
-  | LocalNodeRequest<
-      "connection.github.revoke",
-      ConnectionGithubRevokeParameters
-    >
-  | LocalNodeRequest<"connection.github.show", ConnectionGithubShowParameters>
   | LocalNodeRequest<"connection.grant.list", ConnectionGrantListParameters>
   | LocalNodeRequest<
       "connection.grant.set.confirm",
@@ -1477,7 +1459,6 @@ export type LocalNodeRequestPayload =
   | McpServersRequestPayload
   | NodeSnapshotRequestPayload
   | ProjectLinksRequestPayload
-  | PullRequestRequestPayload
   | SessionBackgroundRequestPayload
   | SessionGitShipRequest
   | SessionTriageRequestPayload;
@@ -1584,9 +1565,6 @@ export type LocalNodeSuccessResult =
   | ConnectionExecutorsListResult
   | ConnectionExecutorsShowResult
   | ConnectionGatewayCreateResult
-  | ConnectionGithubCreateResult
-  | ConnectionGithubRevokeResult
-  | ConnectionGithubShowResult
   | ConnectionGrantListResult
   | ConnectionGrantSetConfirmResult
   | ConnectionGrantSetPreviewResult
@@ -1622,6 +1600,7 @@ export type LocalNodeSuccessResult =
   | ExecutionRelocationShowResult
   | ExecutionResult
   | ExecutionWorktreeSuccessResult
+  | GithubResultPayload
   | GoalClearResult
   | GoalListResult
   | GoalMarkResult
@@ -1685,8 +1664,6 @@ export type LocalNodeSuccessResult =
   | PrincipalConfirmResult
   | PrincipalPreviewResult
   | PrincipalShowResult
-  | PrLinkResult
-  | PrMergeResult
   | ProjectGuardConfirmResult
   | ProjectGuardPreviewResult
   | ProjectGuardShowResult
@@ -1694,9 +1671,6 @@ export type LocalNodeSuccessResult =
   | ProjectPageOperationResult
   | ProjectWorkspaceResult
   | ProviderPoolListResult
-  | PrStatusResult
-  | PrUnlinkResult
-  | PrWatchResult
   | ReachConfirmResult
   | ReachPreviewResult
   | ReachShowResult

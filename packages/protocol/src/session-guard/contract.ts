@@ -143,6 +143,8 @@ const workerOperations = [
   "port.lease.list",
   "port.lease.release",
   "port.lease.renew",
+  "pr.checks.log.read",
+  "pr.checks.rerun.preview",
   "pr.link",
   "pr.merge.preview",
   "pr.status",

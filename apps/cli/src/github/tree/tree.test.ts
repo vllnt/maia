@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { treeNodes } from "../../command-tree/index.js";
 
-/** Verbs that would write to a pull request. Maia reads GitHub and makes one write, a merge a person alone confirms (pinned in the protocol merge tests). */
+/** Verbs that would write to a pull request. Maia reads GitHub; its one pull request write is a merge a person alone confirms (pinned in the protocol merge tests), and a rerun reruns checks alone. */
 const WRITE_VERBS = new Set([
   "close",
   "comment",
@@ -33,6 +33,9 @@ void test("offers one write to a pull request, a merge, and no command that open
       .filter((operation) => operation.startsWith("pr."))
       .toSorted(),
     [
+      "pr.checks.log.read",
+      "pr.checks.rerun.confirm",
+      "pr.checks.rerun.preview",
       "pr.link",
       "pr.merge.confirm",
       "pr.merge.preview",

@@ -113,6 +113,7 @@ port lease acquire
 port lease list
 port lease release
 port lease renew
+pr checks log read
 pr link
 pr status
 pr unlink

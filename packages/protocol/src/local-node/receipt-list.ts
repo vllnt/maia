@@ -108,6 +108,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "port.lease.acquire",
   "port.lease.release",
   "port.lease.renew",
+  "pr.checks.rerun.confirm",
   "pr.link",
   "pr.merge.confirm",
   "pr.unlink",

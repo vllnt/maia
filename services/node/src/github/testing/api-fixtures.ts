@@ -58,13 +58,22 @@ export const checkRunPayload = (input: {
   readonly conclusion?: string;
   readonly id: number;
   readonly name: string;
+  /** The run's own report, which a run no Actions job ran shows instead of a log. */
+  readonly output?: {
+    readonly summary?: string;
+    readonly text?: string;
+    readonly title?: string;
+  };
+  /** The app that ran it; an Actions job's run names `github-actions`. */
+  readonly slug?: string;
   readonly status?: string;
 }) => ({
-  ["app"]: { id: 15_368, slug: "example-ci" },
+  ["app"]: { id: 15_368, slug: input.slug ?? "example-ci" },
   conclusion: input.conclusion ?? NOT_YET,
   ["head_sha"]: HEAD_SHA,
   id: input.id,
   name: input.name,
+  output: input.output ?? { summary: NOT_YET, text: NOT_YET, title: NOT_YET },
   status: input.status ?? "completed",
 });
 

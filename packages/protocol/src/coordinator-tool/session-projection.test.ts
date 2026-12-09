@@ -272,6 +272,8 @@ describe("loading a group", () => {
       ),
     ).toEqual(PAGES);
     expect(groups.find(({ group }) => group === "pulls")?.tools).toEqual([
+      "pr_checks_log_read",
+      "pr_checks_rerun_preview",
       "pr_link",
       "pr_merge_preview",
       "pr_status",
