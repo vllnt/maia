@@ -150,7 +150,7 @@ it.effect(
         readWorkspaceSnapshot(database, registered.workspace.id),
       ).toThrow(/The Project is archived/u);
       expect(() => registerProject(database, registerInput("c2"), now)).toThrow(
-        `The Git repository belongs to the archived Project ${projectId}`,
+        `The repository belongs to the archived Project ${projectId}`,
       );
 
       expect(run(database, archived.confirm, later)).toMatchObject({
@@ -277,5 +277,93 @@ it.effect(
           projectId,
         }),
       ).toThrow("The Project is already archived.");
+    }),
+);
+
+it.effect(
+  "names the first five live Sessions and counts the rest when it refuses an archive",
+  () =>
+    withDatabase((database) => {
+      const registered = registerProject(database, registerInput("c1"), now);
+      const insert = database.prepare(
+        `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
+          runtime, profile, state, revision, created_at, updated_at)
+        VALUES (?, ?, 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
+      );
+      [1, 2, 3, 4, 5, 6, 7].forEach((index) => {
+        insert.run(
+          `session_${String(index)}`,
+          registered.workspace.id,
+          now,
+          now,
+        );
+      });
+      expect(() =>
+        run(database, {
+          method: "project.archive.preview",
+          parameters: {
+            commandId: "command_archive",
+            expectedRevision: "1",
+            projectId: registered.project.id,
+          },
+        }),
+      ).toThrow(
+        "The Project has Sessions that have not ended: session_1, session_2, session_3, session_4, session_5 and 2 more. Stop each one (maia session stop), then archive the Project.",
+      );
+    }),
+);
+
+it.effect(
+  "keeps an archived Project archived through a rename, in its result, replay and row",
+  () =>
+    withDatabase((database) => {
+      const registered = registerProject(database, registerInput("c1"), now);
+      const projectId = registered.project.id;
+      change(database, "archive", {
+        commandId: "command_archive",
+        expectedRevision: "1",
+        projectId,
+      });
+      const parameters = {
+        commandId: "command_rename",
+        containerId: `container_${projectId.slice(8)}`,
+        expectedRevision: "2",
+        name: "Shop archive",
+        projectId,
+      };
+      const preview = run(
+        database,
+        { method: "project.rename.preview", parameters },
+        later,
+      );
+      if (preview.method !== "project.rename.preview")
+        throw new Error("Unexpected preview.");
+      const confirm = {
+        method: "project.rename.confirm",
+        parameters: {
+          ...parameters,
+          inputDigest: preview.inputDigest,
+          proof: preview.proof,
+        },
+      } as const;
+      const renamed = run(database, confirm, later);
+      expect(renamed).toMatchObject({
+        delivery: "new",
+        project: {
+          archivedAt: now,
+          name: "Shop archive",
+          revision: "3",
+          updatedAt: later,
+        },
+      });
+      expect(run(database, confirm, later)).toEqual({
+        ...renamed,
+        delivery: "duplicate",
+      });
+      expect(showProject(database, projectId).project).toMatchObject({
+        archivedAt: now,
+        name: "Shop archive",
+        revision: "3",
+      });
     }),
 );

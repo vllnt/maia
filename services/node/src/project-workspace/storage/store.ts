@@ -267,7 +267,7 @@ const registeredRepositoryError = (database: DatabaseSync, projectId: string) =>
       )
       .get(projectId) === undefined
       ? "The Git repository is already registered as a Project; a worktree of it is a checkout of that Project, not a new one."
-      : `The Git repository belongs to the archived Project ${projectId}; restore it with \`maia project restore\` to keep its history.`,
+      : `The repository belongs to the archived Project ${projectId}. Restore it with \`maia project restore\` to keep its history.`,
   );
 
 const requireRepositoryIdentityAvailable = (

@@ -18,6 +18,7 @@ import {
   projectRestoreConfirmResultSchema,
   projectRestorePreviewResultSchema,
   projectShowResultSchema,
+  type RuntimeParser,
   workspaceContextShowResultSchema,
   workspaceListResultSchema,
   type WorkspaceMembershipAttachParameters,
@@ -408,103 +409,98 @@ type LifecycleTarget = {
   readonly expectedRevision: string;
   readonly projectId: string;
 };
+type LifecycleConfirmTarget = LifecycleTarget & {
+  readonly inputDigest: string;
+};
 /** An archive or restore preview echoes the Project and the revision the person saw. */
-const lifecyclePreviewMatches = (
-  result: LifecycleTarget,
+const lifecyclePreviewParser = <TResult extends LifecycleTarget>(
+  invalidResponse: InvalidProjectWorkspaceResponse,
+  schema: RuntimeParser<TResult>,
   parameters: LifecycleTarget,
-) =>
-  result.commandId === parameters.commandId &&
-  result.projectId === parameters.projectId &&
-  result.expectedRevision === parameters.expectedRevision;
+): RuntimeParser<TResult> => ({
+  parse: (value) => {
+    const result = schema.parse(value);
+    return result.commandId === parameters.commandId &&
+      result.projectId === parameters.projectId &&
+      result.expectedRevision === parameters.expectedRevision
+      ? result
+      : invalidResponse();
+  },
+});
+
 /** A confirmation also echoes the digest its preview gave. */
-const lifecycleConfirmMatches = (
-  result: Omit<LifecycleTarget, "projectId"> & {
-    readonly inputDigest: string;
+const lifecycleConfirmParser = <
+  TResult extends Omit<LifecycleConfirmTarget, "projectId"> & {
     readonly project: { readonly id: string };
   },
-  parameters: LifecycleTarget & { readonly inputDigest: string },
-) =>
-  result.commandId === parameters.commandId &&
-  result.project.id === parameters.projectId &&
-  result.expectedRevision === parameters.expectedRevision &&
-  result.inputDigest === parameters.inputDigest;
-const makeProjectArchivePreview = <TError>(
+>(
+  invalidResponse: InvalidProjectWorkspaceResponse,
+  schema: RuntimeParser<TResult>,
+  parameters: LifecycleConfirmTarget,
+): RuntimeParser<TResult> => ({
+  parse: (value) => {
+    const result = schema.parse(value);
+    return result.commandId === parameters.commandId &&
+      result.project.id === parameters.projectId &&
+      result.expectedRevision === parameters.expectedRevision &&
+      result.inputDigest === parameters.inputDigest
+      ? result
+      : invalidResponse();
+  },
+});
+
+const makeProjectLifecyclePreviews = <TError>(
   context: ProjectWorkspaceRequestContext<TError>,
 ): Pick<
   EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
-  "previewProjectArchive"
+  "previewProjectArchive" | "previewProjectRestore"
 > => ({
   previewProjectArchive: (parameters, options) =>
     context.request(
       { method: "project.archive.preview", parameters },
-      {
-        parse: (value) => {
-          const result = projectArchivePreviewResultSchema.parse(value);
-          return lifecyclePreviewMatches(result, parameters)
-            ? result
-            : context.invalidResponse();
-        },
-      },
+      lifecyclePreviewParser(
+        context.invalidResponse,
+        projectArchivePreviewResultSchema,
+        parameters,
+      ),
       options,
     ),
-});
-const makeProjectRestorePreview = <TError>(
-  context: ProjectWorkspaceRequestContext<TError>,
-): Pick<
-  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
-  "previewProjectRestore"
-> => ({
   previewProjectRestore: (parameters, options) =>
     context.request(
       { method: "project.restore.preview", parameters },
-      {
-        parse: (value) => {
-          const result = projectRestorePreviewResultSchema.parse(value);
-          return lifecyclePreviewMatches(result, parameters)
-            ? result
-            : context.invalidResponse();
-        },
-      },
+      lifecyclePreviewParser(
+        context.invalidResponse,
+        projectRestorePreviewResultSchema,
+        parameters,
+      ),
       options,
     ),
 });
-const makeProjectArchiveConfirmation = <TError>(
+
+const makeProjectLifecycleConfirmations = <TError>(
   context: ProjectWorkspaceRequestContext<TError>,
 ): Pick<
   EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
-  "confirmProjectArchive"
+  "confirmProjectArchive" | "confirmProjectRestore"
 > => ({
   confirmProjectArchive: (parameters, options) =>
     context.request(
       { method: "project.archive.confirm", parameters },
-      {
-        parse: (value) => {
-          const result = projectArchiveConfirmResultSchema.parse(value);
-          return lifecycleConfirmMatches(result, parameters)
-            ? result
-            : context.invalidResponse();
-        },
-      },
+      lifecycleConfirmParser(
+        context.invalidResponse,
+        projectArchiveConfirmResultSchema,
+        parameters,
+      ),
       options,
     ),
-});
-const makeProjectRestoreConfirmation = <TError>(
-  context: ProjectWorkspaceRequestContext<TError>,
-): Pick<
-  EffectClient<ProjectWorkspaceClient, MaiaClientError | TError>,
-  "confirmProjectRestore"
-> => ({
   confirmProjectRestore: (parameters, options) =>
     context.request(
       { method: "project.restore.confirm", parameters },
-      {
-        parse: (value) => {
-          const result = projectRestoreConfirmResultSchema.parse(value);
-          return lifecycleConfirmMatches(result, parameters)
-            ? result
-            : context.invalidResponse();
-        },
-      },
+      lifecycleConfirmParser(
+        context.invalidResponse,
+        projectRestoreConfirmResultSchema,
+        parameters,
+      ),
       options,
     ),
 });
@@ -529,10 +525,8 @@ export const makeProjectWorkspaceOperations = <TError>(
     ...makeProjectRenamePreview(context),
     ...makeProjectCreateConfirmation(confirmationContext),
     ...makeProjectRenameConfirmation(confirmationContext),
-    ...makeProjectArchivePreview(context),
-    ...makeProjectRestorePreview(context),
-    ...makeProjectArchiveConfirmation(confirmationContext),
-    ...makeProjectRestoreConfirmation(confirmationContext),
+    ...makeProjectLifecyclePreviews(context),
+    ...makeProjectLifecycleConfirmations(confirmationContext),
     ...makeProjectInstructionsPreview(context),
     ...makeProjectInstructionsShow(context),
     ...makeProjectInstructionsConfirmation(confirmationContext),

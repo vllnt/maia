@@ -26,16 +26,6 @@ import {
   type ProjectMetadataResult,
 } from "./output/index.js";
 
-const recoveryFor = (code: string, parameters: unknown) =>
-  code === "outcome_unknown" &&
-  typeof parameters === "object" &&
-  parameters !== null &&
-  "commandId" in parameters &&
-  "proof" in parameters &&
-  typeof parameters.commandId === "string"
-    ? { recovery: { commandId: parameters.commandId } }
-    : {};
-
 /**
  * Archive and restore keep the Node's own refusal (`storage_conflict`): it
  * names the Sessions that block an archive, or the archived Project. Every
@@ -44,9 +34,9 @@ const recoveryFor = (code: string, parameters: unknown) =>
 const writeResponse = (
   response: CliNodeResult<ProjectMetadataResult>,
   context: CommandContext,
-  options: { readonly nodeMessage?: boolean; readonly parameters?: unknown },
+  options: { readonly nodeMessage?: boolean },
 ) => {
-  const { nodeMessage = false, parameters } = options;
+  const { nodeMessage = false } = options;
   if (!response.ok) {
     const error = protocolErrorSchema.parse(response.error);
     return reportError(
@@ -56,7 +46,7 @@ const writeResponse = (
       {
         ...context,
         ...(response.recovery === undefined
-          ? recoveryFor(error.code, parameters)
+          ? {}
           : { recovery: response.recovery }),
       },
     );

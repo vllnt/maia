@@ -72,10 +72,10 @@ const maximumDeclarationBytes = 256 * 1024;
  * (`session.git.ship.*`, `pr.merge.*`) bring it to 2,475,426 B.
  * Project archive and restore (PROJECT-LIFECYCLE: four preview and confirm
  * schemas, and the optional archive time every Project result now expands)
- * beside it bring it to 2,489,623 B.
+ * beside it bring it to 2,488,475 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_489_623 + 8 * 1024;
+const maximumGraphBytes = 2_488_475 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

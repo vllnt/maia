@@ -2,6 +2,7 @@ export {
   type ActiveHoldMatch,
   findActiveHold,
   heldError,
+  requireActiveProject,
   requireAdmission,
 } from "./admission.js";
 export { executeHoldRequest } from "./application.js";

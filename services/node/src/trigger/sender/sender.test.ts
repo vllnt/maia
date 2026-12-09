@@ -517,6 +517,40 @@ describe("trigger wakes", () => {
       }),
   );
 
+  it.effect.each([false, true])(
+    "waits to deliver a person's wake until restore (already claimed: %s)",
+    (claimed) =>
+      Effect.gen(function* () {
+        const { arm, pass, sent, store } = yield* setup;
+        const persons = yield* arm("command_arm_01", {}, "person");
+        settleTurn(database, watched, "turn_watched_01");
+        stateTo("stopped");
+        const archive = (archivedAt = "") =>
+          database
+            .prepare(
+              `UPDATE projects SET archived_at = NULLIF(?, '') WHERE project_id =
+                 (SELECT project_id FROM workspaces WHERE workspace_id = 'workspace_01')`,
+            )
+            .run(archivedAt);
+        if (claimed) expect(yield* store.claimTriggerWake(owner)).toBeDefined();
+        archive(sessionTestRecordedAt);
+        yield* pass;
+        expect(sent).toEqual([]);
+        expect(yield* store.claimTriggerWake(owner)).toBeUndefined();
+        expect(firesOf(database, persons)).toMatchObject([
+          { outcome: "pending" },
+        ]);
+        archive();
+        yield* pass;
+        expect(sent).toHaveLength(1);
+        expect(sent[0]?.resume).toBe(true);
+        expect(sent[0]?.text).toContain(persons);
+        expect(firesOf(database, persons)).toMatchObject([
+          { outcome: "delivered" },
+        ]);
+      }),
+  );
+
   it.effect(
     "carries a Session's fires in one batch at a time, and a later fire in the next",
     () =>

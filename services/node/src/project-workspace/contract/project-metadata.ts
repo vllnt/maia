@@ -5,7 +5,7 @@ import {
   localNodeSuccessResultSchema,
 } from "@maiaos/protocol";
 
-const METHODS: ReadonlySet<string> = new Set([
+const METHOD_LIST = [
   "project.archive.confirm",
   "project.archive.preview",
   "project.create.confirm",
@@ -14,16 +14,9 @@ const METHODS: ReadonlySet<string> = new Set([
   "project.rename.preview",
   "project.restore.confirm",
   "project.restore.preview",
-]);
-type Method =
-  | "project.archive.confirm"
-  | "project.archive.preview"
-  | "project.create.confirm"
-  | "project.create.preview"
-  | "project.rename.confirm"
-  | "project.rename.preview"
-  | "project.restore.confirm"
-  | "project.restore.preview";
+] as const;
+type Method = (typeof METHOD_LIST)[number];
+const METHODS: ReadonlySet<string> = new Set(METHOD_LIST);
 export type ProjectMetadataRequest = Extract<
   LocalNodeRequestPayload,
   { method: Method }

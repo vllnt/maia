@@ -12,6 +12,7 @@ import {
   seedTriggersTableSql,
 } from "../../../testing/database.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../v150-v159/index.js";
 
 import { migrationOneHundredFortyNineSql } from "./v149.js";
 
@@ -26,7 +27,11 @@ const openBelow = () => {
   const database = new DatabaseSync(":memory:");
   configureDatabase(database);
   applyMigrations(database, VERSION - 1, now);
-  database.exec(seedTriggersTableSql + migrationOneHundredFortyNineSql);
+  database.exec(
+    seedTriggersTableSql +
+      migrationOneHundredFortyNineSql +
+      migrationOneHundredFiftyThreeSql,
+  );
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,
@@ -49,7 +54,11 @@ const openBelow = () => {
     ).session.id;
   };
   const sessions = { a: create("a"), b: create("b"), parent: create("parent") };
-  database.exec("DROP TABLE triggers; DROP TABLE session_background_marks;");
+  database.exec(`
+    DROP TABLE triggers;
+    DROP TABLE session_background_marks;
+    ALTER TABLE projects DROP COLUMN archived_at;
+  `);
   return { database, ...sessions };
 };
 

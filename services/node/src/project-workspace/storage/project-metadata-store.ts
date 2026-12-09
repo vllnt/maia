@@ -352,6 +352,10 @@ const confirmedProject = (
         )
       : undefined;
   return projectSchema.parse({
+    // A rename keeps an archived Project archived, in its result and replay.
+    ...(previous?.archivedAt === undefined
+      ? {}
+      : { archivedAt: previous.archivedAt }),
     createdAt: previous?.createdAt ?? context.now,
     id: proof.projectId,
     name: request.parameters.name,
@@ -428,14 +432,19 @@ const confirm = (
 };
 /** A refusal names up to five live Sessions and counts the rest. */
 const NAMED_SESSIONS = 5;
-const liveSessionRowSchema = Schema.Struct({
-  id: Schema.String,
-  title: Schema.NullOr(Schema.String),
-});
-const liveSessionsSql = `SELECT s.session_id AS id, s.title FROM sessions s
+const decodeLiveSessionRow = Schema.decodeUnknownSync(
+  Schema.Struct({
+    id: Schema.String,
+    title: Schema.NullOr(Schema.String),
+    total: Schema.Number,
+  }),
+);
+/** The first live Sessions, each row with the count of them all. */
+const liveSessionsSql = `SELECT s.session_id AS id, s.title,
+    count(*) OVER () AS total FROM sessions s
   JOIN workspaces w ON w.workspace_id = s.workspace_id
   WHERE w.project_id = ? AND s.state NOT IN ('stopped', 'failed')
-  ORDER BY s.sequence`;
+  ORDER BY s.sequence LIMIT ${String(NAMED_SESSIONS)}`;
 /**
  * Archive refuses a Project with a Session that has not ended: the person
  * stops each one first, so archiving never stops a Session itself.
@@ -447,17 +456,14 @@ const requireNoLiveSession = (
   const rows = database
     .prepare(liveSessionsSql)
     .all(projectId)
-    .map((row) => Schema.decodeUnknownSync(liveSessionRowSchema)(row));
-  if (rows.length === 0) return;
-  const named = rows
-    .slice(0, NAMED_SESSIONS)
-    .map(({ id, title }) =>
-      title === null ? id : `${id} "${title.slice(0, 40)}"`,
-    );
+    .map((row) => decodeLiveSessionRow(row));
+  const total = rows[0]?.total ?? 0;
+  if (total === 0) return;
+  const named = rows.map(({ id, title }) =>
+    title === null ? id : `${id} "${title.slice(0, 40)}"`,
+  );
   const more =
-    rows.length > NAMED_SESSIONS
-      ? ` and ${String(rows.length - NAMED_SESSIONS)} more`
-      : "";
+    total > rows.length ? ` and ${String(total - rows.length)} more` : "";
   throw makeNodeRuntimeError(
     "storage_conflict",
     `The Project has Sessions that have not ended: ${named.join(", ")}${more}. Stop each one (maia session stop), then archive the Project.`,

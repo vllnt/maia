@@ -58,6 +58,26 @@ export const heldError = (match: ActiveHoldMatch): NodeRuntimeError =>
   );
 
 /**
+ * An archived Project takes no new work until a person restores it: no new
+ * Session, and no resume, recovery or turn that would run a stopped one.
+ */
+export const requireActiveProject = (
+  database: DatabaseSync,
+  projectId: string,
+): void => {
+  const archived = database
+    .prepare(
+      "SELECT 1 FROM projects WHERE project_id = ? AND archived_at IS NOT NULL",
+    )
+    .get(projectId);
+  if (archived !== undefined)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The Project is archived. Restore it (maia project restore) before it takes new work.",
+    );
+};
+
+/**
  * Rejects new work on a held Project or account. Callers run it inside the
  * transaction that admits the work, so a committed hold is never missed.
  */

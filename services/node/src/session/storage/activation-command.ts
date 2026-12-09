@@ -379,8 +379,8 @@ type CommitSessionStartInput = {
 };
 
 /**
- * Resume admits a runtime again, so it passes the same hold and capacity checks.
- * A recovering Session already holds its slots, so the hold check is the rest.
+ * Resume admits a runtime again, so it passes the same admission and capacity
+ * checks as start. A recovering Session already holds its slots.
  */
 export const requireStartCapacity = (
   database: DatabaseSync,
