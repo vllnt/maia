@@ -7,12 +7,19 @@ import type {
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { DEFAULT_WORKSPACE_ID } from "../preview-shell";
 import { snapshotOf, usageResult, windowOf } from "../testing/usage-fixtures";
 
+import {
+  agentEntriesOf,
+  type LiveSnapshot,
+  routineEntriesOf,
+} from "./assemble";
 import {
   cliChangeOf,
   concernsSettings,
   existingOf,
+  sectionCountsOf,
   SETTINGS_PACE,
   type SettingsBase,
   settingsDataOf,
@@ -300,6 +307,39 @@ describe("settingsDataOf", () => {
         url: "https://hooks.example.com/hook_on",
       },
     ]);
+  });
+  it("omits unread Agents and Routines counts from Settings, while keeping 0 for empty reads", () => {
+    const unread: LiveSnapshot = {
+      byProject: new Map([["project_web", []]]),
+      projects: [{ id: "project_web", name: "Web" }],
+      readAt: BASE.now,
+    };
+    const unreadCounts = sectionCountsOf(
+      agentEntriesOf(unread, DEFAULT_WORKSPACE_ID),
+      routineEntriesOf(unread, DEFAULT_WORKSPACE_ID),
+    );
+    expect(unreadCounts).toEqual({});
+    expect(
+      settingsDataOf(NOTHING, { ...BASE, counts: unreadCounts }).counts,
+    ).toEqual({});
+
+    const empty: LiveSnapshot = { ...unread, agents: [], routines: [] };
+    const emptyCounts = sectionCountsOf(
+      agentEntriesOf(empty, DEFAULT_WORKSPACE_ID),
+      routineEntriesOf(empty, DEFAULT_WORKSPACE_ID),
+    );
+    expect(emptyCounts).toEqual({ agents: 0, routines: 0 });
+    expect(
+      settingsDataOf(NOTHING, { ...BASE, counts: emptyCounts }).counts,
+    ).toEqual({ agents: 0, routines: 0 });
+
+    const agentsOnly: LiveSnapshot = { ...unread, agents: [] };
+    expect(
+      sectionCountsOf(
+        agentEntriesOf(agentsOnly, DEFAULT_WORKSPACE_ID),
+        routineEntriesOf(agentsOnly, DEFAULT_WORKSPACE_ID),
+      ),
+    ).toEqual({ agents: 0 });
   });
 });
 

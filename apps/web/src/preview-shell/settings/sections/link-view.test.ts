@@ -18,6 +18,21 @@ describe("linkView", () => {
     expect(linkView("goals", COUNTS, "w1").summary).toBeUndefined();
   });
 
+  it("says when Agents or Routines were not counted, and keeps 0 for empty lists", () => {
+    expect(linkView("agents", {}, "w1").summary).toBe(
+      "Not counted on this page",
+    );
+    expect(linkView("routines", {}, "w1").summary).toBe(
+      "Not counted on this page",
+    );
+    expect(linkView("agents", { agents: 0, routines: 0 }, "w1").summary).toBe(
+      "0 Agents",
+    );
+    expect(linkView("routines", { agents: 0, routines: 0 }, "w1").summary).toBe(
+      "0 Routines",
+    );
+  });
+
   it("says when the inbox is empty and when one item waits", () => {
     expect(linkView("inbox", { ...COUNTS, inbox: 0 }, "w1").summary).toBe(
       "Nothing waiting",

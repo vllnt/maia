@@ -129,6 +129,19 @@ export const readSettings = Effect.all(
   { concurrency: "unbounded" },
 ).pipe(Effect.map((parts): SettingsReading => parts));
 
+/**
+ * The counts Settings shows for the Agents and Routines screens, from the
+ * Workspace's lists; an unread list stays absent so Settings shows "Not
+ * counted on this page" instead of zero.
+ */
+export const sectionCountsOf = (
+  agents?: readonly unknown[],
+  routines?: { readonly routines: readonly unknown[] },
+): SectionCounts => ({
+  ...(agents === undefined ? {} : { agents: agents.length }),
+  ...(routines === undefined ? {} : { routines: routines.routines.length }),
+});
+
 /** What the shell's snapshot already knows that Settings shows beside its own reads. */
 export type SettingsBase = {
   readonly counts: SectionCounts;

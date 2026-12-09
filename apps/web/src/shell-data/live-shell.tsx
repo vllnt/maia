@@ -86,6 +86,7 @@ import {
 } from "../preview-shell/routines";
 import {
   SCREENS,
+  type SectionCounts,
   type SettingsData,
   SettingsSourceProvider,
 } from "../preview-shell/settings";
@@ -161,6 +162,7 @@ import {
 } from "./send";
 import {
   readSettings,
+  sectionCountsOf,
   SETTINGS_PACE,
   settingsDataOf,
   type SettingsReading,
@@ -436,7 +438,7 @@ const settingsOf = (
     counts,
     workspaceId,
   }: {
-    readonly counts: { readonly agents: number; readonly routines: number };
+    readonly counts: SectionCounts;
     readonly workspaceId: string;
   },
 ): SettingsData => {
@@ -1149,10 +1151,7 @@ const LiveSource = memo(function LiveSource({
             reading === undefined
               ? undefined
               : settingsOf(reading, ready, {
-                  counts: {
-                    agents: agents?.length ?? 0,
-                    routines: routines?.routines.length ?? 0,
-                  },
+                  counts: sectionCountsOf(agents, routines),
                   workspaceId,
                 }),
           source: sourceWithFiles({
