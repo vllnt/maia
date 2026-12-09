@@ -16,6 +16,7 @@ import {
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   parseProjectMetadataRequest,
   parseProjectMetadataResult,
@@ -42,6 +43,18 @@ type ConfirmRequest = Extract<
 type Preview = Extract<
   ProjectMetadataResult,
   { method: "project.create.preview" | "project.rename.preview" }
+>;
+type LifecyclePreviewRequest = Extract<
+  ProjectMetadataRequest,
+  { method: "project.archive.preview" | "project.restore.preview" }
+>;
+type LifecycleConfirmRequest = Extract<
+  ProjectMetadataRequest,
+  { method: "project.archive.confirm" | "project.restore.confirm" }
+>;
+type LifecyclePreview = Extract<
+  ProjectMetadataResult,
+  { method: "project.archive.preview" | "project.restore.preview" }
 >;
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
@@ -154,7 +167,10 @@ const makePreview = (context: Context, request: PreviewRequest): Preview => {
     throw conflict();
   return value;
 };
-const retainPreview = (database: DatabaseSync, value: Preview): void => {
+const retainPreview = (
+  database: DatabaseSync,
+  value: LifecyclePreview | Preview,
+): void => {
   database
     .prepare("DELETE FROM project_metadata_previews WHERE expires_at <= ?")
     .run(value.issuedAt);
@@ -192,7 +208,7 @@ const preview = (
 };
 const readProof = (
   context: Context,
-  request: ConfirmRequest,
+  request: { readonly parameters: { readonly proof: string } },
 ): ProjectMetadataResult => {
   const row = context.database
     .prepare(
@@ -410,6 +426,246 @@ const confirm = (
   });
   return resultFromCommand(request.parameters.commandId, persisted);
 };
+/** A refusal names up to five live Sessions and counts the rest. */
+const NAMED_SESSIONS = 5;
+const liveSessionRowSchema = Schema.Struct({
+  id: Schema.String,
+  title: Schema.NullOr(Schema.String),
+});
+const liveSessionsSql = `SELECT s.session_id AS id, s.title FROM sessions s
+  JOIN workspaces w ON w.workspace_id = s.workspace_id
+  WHERE w.project_id = ? AND s.state NOT IN ('stopped', 'failed')
+  ORDER BY s.sequence`;
+/**
+ * Archive refuses a Project with a Session that has not ended: the person
+ * stops each one first, so archiving never stops a Session itself.
+ */
+const requireNoLiveSession = (
+  database: DatabaseSync,
+  projectId: string,
+): void => {
+  const rows = database
+    .prepare(liveSessionsSql)
+    .all(projectId)
+    .map((row) => Schema.decodeUnknownSync(liveSessionRowSchema)(row));
+  if (rows.length === 0) return;
+  const named = rows
+    .slice(0, NAMED_SESSIONS)
+    .map(({ id, title }) =>
+      title === null ? id : `${id} "${title.slice(0, 40)}"`,
+    );
+  const more =
+    rows.length > NAMED_SESSIONS
+      ? ` and ${String(rows.length - NAMED_SESSIONS)} more`
+      : "";
+  throw makeNodeRuntimeError(
+    "storage_conflict",
+    `The Project has Sessions that have not ended: ${named.join(", ")}${more}. Stop each one (maia session stop), then archive the Project.`,
+  );
+};
+const lifecycleBinding = (
+  actorId: string,
+  request: LifecycleConfirmRequest | LifecyclePreviewRequest,
+) => ({
+  actorId,
+  commandId: request.parameters.commandId,
+  expectedRevision: request.parameters.expectedRevision,
+  method: request.method.replace(".preview", ".confirm"),
+  projectId: request.parameters.projectId,
+});
+const lifecycleDigest = (
+  actorId: string,
+  request: LifecycleConfirmRequest | LifecyclePreviewRequest,
+) => `sha256:${hash(JSON.stringify(lifecycleBinding(actorId, request)))}`;
+const lifecycleIdentity = (
+  actorId: string,
+  request: LifecycleConfirmRequest,
+) => ({
+  actorId,
+  commandId: request.parameters.commandId,
+  method: request.method,
+  requestDigest: hash(
+    JSON.stringify({
+      ...lifecycleBinding(actorId, request),
+      inputDigest: request.parameters.inputDigest,
+      proof: request.parameters.proof,
+    }),
+  ),
+});
+const requireLifecycleState = (archiving: boolean, project: Project): void => {
+  if (archiving === (project.archivedAt !== undefined))
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      archiving
+        ? "The Project is already archived."
+        : "The Project is not archived.",
+    );
+};
+/** The Project at the revision the person saw, in the state the verb leaves. */
+const currentForLifecycle = (
+  context: Context,
+  request: LifecycleConfirmRequest | LifecyclePreviewRequest,
+): Project => {
+  const { method, parameters } = request;
+  const { database, now } = context;
+  const { project } = showProject(database, parameters.projectId);
+  requireForwardTime(now, project);
+  if (project.revision !== parameters.expectedRevision) throw conflict();
+  advanceSignedSqliteInteger(BigInt(project.revision));
+  const archiving = method.startsWith("project.archive.");
+  requireLifecycleState(archiving, project);
+  if (archiving) requireNoLiveSession(database, project.id);
+  return project;
+};
+const makeLifecyclePreview = (
+  context: Context,
+  request: LifecyclePreviewRequest,
+  project: Project,
+): LifecyclePreview => {
+  const value = parseProjectMetadataResult({
+    ...request.parameters,
+    actorId: context.actorId,
+    expiresAt: new Date(Date.parse(context.now) + 30_000).toISOString(),
+    inputDigest: lifecycleDigest(context.actorId, request),
+    issuedAt: context.now,
+    method: request.method,
+    name: project.name,
+    proof: randomBytes(32).toString("base64url"),
+  });
+  if (
+    value.method !== "project.archive.preview" &&
+    value.method !== "project.restore.preview"
+  )
+    throw conflict();
+  return value;
+};
+const previewLifecycle = (
+  context: Context,
+  request: LifecyclePreviewRequest,
+): ProjectMetadataResult =>
+  inImmediateTransaction(context.database, () => {
+    const project = currentForLifecycle(context, request);
+    const value = makeLifecyclePreview(context, request, project);
+    retainPreview(context.database, value);
+    return value;
+  });
+const requireLifecycleProof = (
+  context: Context,
+  request: LifecycleConfirmRequest,
+): void => {
+  const value = readProof(context, request);
+  const { method, parameters } = request;
+  const { actorId, now } = context;
+  if (
+    (value.method !== "project.archive.preview" &&
+      value.method !== "project.restore.preview") ||
+    value.method.replace(".preview", ".confirm") !== method ||
+    value.actorId !== actorId ||
+    value.commandId !== parameters.commandId ||
+    value.projectId !== parameters.projectId ||
+    value.expectedRevision !== parameters.expectedRevision ||
+    value.inputDigest !== lifecycleDigest(actorId, request) ||
+    value.inputDigest !== parameters.inputDigest ||
+    now < value.issuedAt ||
+    now >= value.expiresAt
+  )
+    throw conflict();
+};
+/** The Project the confirmation leaves: one revision on, archived or active. */
+const lifecycleProject = (
+  context: Context,
+  request: LifecycleConfirmRequest,
+  previous: Project,
+): Project =>
+  projectSchema.parse({
+    ...(request.method === "project.archive.confirm"
+      ? { archivedAt: context.now }
+      : {}),
+    createdAt: previous.createdAt,
+    id: previous.id,
+    name: previous.name,
+    revision: advanceSignedSqliteInteger(BigInt(previous.revision)).toString(),
+    schemaVersion: PROJECT_SCHEMA_VERSION,
+    updatedAt: context.now,
+  });
+/** Inside the command's transaction: proof and state again, then the row. */
+const writeLifecycle = (
+  context: Context,
+  request: LifecycleConfirmRequest,
+  project: Project,
+): void => {
+  requireLifecycleProof(context, request);
+  const previous = currentForLifecycle(context, request);
+  const { database, now } = context;
+  if (
+    database
+      .prepare(
+        "UPDATE projects SET archived_at = nullif(?, ''), revision = ?, updated_at = ? WHERE project_id = ? AND revision = ?",
+      )
+      .run(
+        project.archivedAt ?? "",
+        BigInt(project.revision),
+        now,
+        project.id,
+        BigInt(previous.revision),
+      ).changes !== 1 ||
+    database
+      .prepare("DELETE FROM project_metadata_previews WHERE proof_digest = ?")
+      .run(hash(request.parameters.proof)).changes !== 1
+  )
+    throw conflict();
+};
+const lifecycleCommand = (
+  context: Context,
+  request: LifecycleConfirmRequest,
+  project: Project,
+) => ({
+  ...lifecycleIdentity(context.actorId, request),
+  aggregateId: project.id,
+  aggregateType: "project",
+  eventPayloadJson: JSON.stringify({ projectId: project.id }),
+  eventType:
+    request.method === "project.archive.confirm"
+      ? "project.archived"
+      : "project.restored",
+  expectedRevision: BigInt(project.revision) - 1n,
+  resultJson: JSON.stringify({
+    actorId: context.actorId,
+    commandId: request.parameters.commandId,
+    expectedRevision: request.parameters.expectedRevision,
+    inputDigest: request.parameters.inputDigest,
+    method: request.method,
+    project,
+  }),
+  targetId: project.id,
+  targetType: "project",
+});
+const confirmLifecycle = (
+  context: Context,
+  request: LifecycleConfirmRequest,
+): ProjectMetadataResult => {
+  const existing = findPersistedCommand(
+    context.database,
+    lifecycleIdentity(context.actorId, request),
+  );
+  if (existing !== undefined)
+    return resultFromCommand(request.parameters.commandId, existing);
+  requireLifecycleProof(context, request);
+  const project = lifecycleProject(
+    context,
+    request,
+    currentForLifecycle(context, request),
+  );
+  const persisted = commitCommandWithMutation({
+    database: context.database,
+    input: lifecycleCommand(context, request, project),
+    mutate: () => {
+      writeLifecycle(context, request, project);
+    },
+    recordedAt: context.now,
+  });
+  return resultFromCommand(request.parameters.commandId, persisted);
+};
 export const executeProjectMetadataStoreRequest = (
   context: Context,
   raw: ProjectMetadataRequest,
@@ -422,5 +678,11 @@ export const executeProjectMetadataStoreRequest = (
     case "project.create.confirm":
     case "project.rename.confirm":
       return confirm(context, request);
+    case "project.archive.preview":
+    case "project.restore.preview":
+      return previewLifecycle(context, request);
+    case "project.archive.confirm":
+    case "project.restore.confirm":
+      return confirmLifecycle(context, request);
   }
 };

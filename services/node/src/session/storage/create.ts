@@ -128,6 +128,23 @@ const decodeWorkspaceSnapshotRow = Schema.decodeUnknownSync(
 const newSessionId = (): string =>
   `session_${randomUUID().replaceAll("-", "")}`;
 
+/** An archived Project takes no new Session until a person restores it. */
+const requireActiveProject = (
+  database: DatabaseSync,
+  projectId: string,
+): void => {
+  const archived = database
+    .prepare(
+      "SELECT 1 FROM projects WHERE project_id = ? AND archived_at IS NOT NULL",
+    )
+    .get(projectId);
+  if (archived !== undefined)
+    throw makeNodeRuntimeError(
+      "storage_conflict",
+      "The Project is archived; restore it (maia project restore) before starting a Session in it.",
+    );
+};
+
 export const readWorkspaceSnapshot = (
   database: DatabaseSync,
   workspaceId: string,
@@ -151,6 +168,7 @@ export const readWorkspaceSnapshot = (
       true,
     );
   }
+  requireActiveProject(database, workspace.projectId);
   return workspace;
 };
 

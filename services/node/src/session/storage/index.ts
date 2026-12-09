@@ -35,6 +35,7 @@ export {
   type CreateSessionInput,
   type CreateSessionWorktree,
   readSessionDefaults,
+  readWorkspaceSnapshot,
   sessionCreateResultFromCommand,
   type SessionDelegation,
 } from "./create.js";

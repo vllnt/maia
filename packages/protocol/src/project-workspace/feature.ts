@@ -10,6 +10,9 @@ import {
  * receives ahead of the Agent prompt. A person changes it in two phases, and
  * an agent never changes it, so every instructions operation needs a person.
  *
+ * A person archives a Project (off the list, no new Session, history kept)
+ * and restores it under the same ID, each after a preview (PROJECT-LIFECYCLE).
+ *
  * Discovery lists the Git repositories in the code folders of the Node's
  * machine that are no Project yet. It reads `.git` metadata alone and keeps
  * nothing; a person then registers the ones they pick. No coordinator or
@@ -931,6 +934,119 @@ export const PROJECT_WORKSPACE_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "confirmProjectRename" },
+  },
+  {
+    method: "project.archive.preview",
+    nodeHandler: "projectMetadata",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "A person reviews archiving a Project before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewProjectArchive" },
+  },
+  {
+    method: "project.archive.confirm",
+    nodeHandler: "projectMetadata",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person archives a Project.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmProjectArchive" },
+  },
+  {
+    method: "project.restore.preview",
+    nodeHandler: "projectMetadata",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "command-id",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason:
+          "A person reviews restoring an archived Project before confirming it.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewProjectRestore" },
+  },
+  {
+    method: "project.restore.confirm",
+    nodeHandler: "projectMetadata",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt"],
+    projections: {
+      agent: {
+        access: "human-only",
+        reason: "Only a person restores a Project.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: false,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmProjectRestore" },
   },
   {
     method: "workspace.membership.attach",

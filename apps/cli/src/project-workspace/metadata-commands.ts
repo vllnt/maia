@@ -1,8 +1,12 @@
 import {
+  projectArchiveConfirmParametersSchema,
+  projectArchivePreviewParametersSchema,
   projectCreateConfirmParametersSchema,
   projectCreatePreviewParametersSchema,
   projectRenameConfirmParametersSchema,
   projectRenamePreviewParametersSchema,
+  projectRestoreConfirmParametersSchema,
+  projectRestorePreviewParametersSchema,
   protocolErrorSchema,
 } from "@maiaos/sdk";
 import { Effect } from "effect";
@@ -32,15 +36,23 @@ const recoveryFor = (code: string, parameters: unknown) =>
     ? { recovery: { commandId: parameters.commandId } }
     : {};
 
+/**
+ * Archive and restore keep the Node's own refusal (`storage_conflict`): it
+ * names the Sessions that block an archive, or the archived Project. Every
+ * other failure, and every create or rename failure, keeps the generic text.
+ */
 const writeResponse = (
   response: CliNodeResult<ProjectMetadataResult>,
-  parameters: unknown,
   context: CommandContext,
+  options: { readonly nodeMessage?: boolean; readonly parameters?: unknown },
 ) => {
+  const { nodeMessage = false, parameters } = options;
   if (!response.ok) {
     const error = protocolErrorSchema.parse(response.error);
     return reportError(
-      { ...error, message: "Project operation failed." },
+      nodeMessage && error.code === "storage_conflict"
+        ? error
+        : { ...error, message: "Project operation failed." },
       {
         ...context,
         ...(response.recovery === undefined
@@ -89,7 +101,7 @@ export const runProjectCreate = (
     previewOnly: ["projectId"],
     previewSchema: projectCreatePreviewParametersSchema,
     tokens,
-    write: (result) => writeResponse(result, undefined, context),
+    write: (result) => writeResponse(result, context, {}),
   }).pipe(Effect.catch(reportFailure(context)));
 
 /** `maia project rename`: a new name after a preview. */
@@ -105,5 +117,39 @@ export const runProjectRename = (
     preview: context.dependencies.previewProjectRename,
     previewSchema: projectRenamePreviewParametersSchema,
     tokens,
-    write: (result) => writeResponse(result, undefined, context),
+    write: (result) => writeResponse(result, context, {}),
+  }).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia project archive`: off the list and closed to new Sessions, after a preview. */
+export const runProjectArchive = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmProjectArchive,
+    confirmSchema: projectArchiveConfirmParametersSchema,
+    context,
+    label: "Project input",
+    preview: context.dependencies.previewProjectArchive,
+    previewOnly: ["name"],
+    previewSchema: projectArchivePreviewParametersSchema,
+    tokens,
+    write: (result) => writeResponse(result, context, { nodeMessage: true }),
+  }).pipe(Effect.catch(reportFailure(context)));
+
+/** `maia project restore`: an archived Project back under its ID, after a preview. */
+export const runProjectRestore = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  runInputTwoPhase({
+    confirm: context.dependencies.confirmProjectRestore,
+    confirmSchema: projectRestoreConfirmParametersSchema,
+    context,
+    label: "Project input",
+    preview: context.dependencies.previewProjectRestore,
+    previewOnly: ["name"],
+    previewSchema: projectRestorePreviewParametersSchema,
+    tokens,
+    write: (result) => writeResponse(result, context, { nodeMessage: true }),
   }).pipe(Effect.catch(reportFailure(context)));
