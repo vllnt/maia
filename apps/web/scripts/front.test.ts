@@ -9,12 +9,49 @@ import { listen, type Upstream } from "./testing/upstream.ts";
 
 const SOCKET_TIMEOUT_MS = 5000;
 
+/** Runs a socket request under a hard total deadline so trickling traffic cannot extend it. */
+const withDeadline = <TValue>(
+  label: string,
+  run: (
+    onCancel: (cancel: (error: Error) => void) => void,
+    resolve: (value: TValue) => void,
+    reject: (error: Error) => void,
+  ) => void,
+): Promise<TValue> =>
+  new Promise<TValue>((resolve, reject) => {
+    const state: { cancel?: (error: Error) => void } = {};
+    const finish = (settle: () => void) => {
+      clearTimeout(timer);
+      settle();
+    };
+    const timer = setTimeout(() => {
+      const error = new Error(`Timed out ${label}`);
+      state.cancel?.(error);
+      reject(error);
+    }, SOCKET_TIMEOUT_MS);
+    run(
+      (cancel) => {
+        state.cancel = cancel;
+      },
+      (value) => {
+        finish(() => {
+          resolve(value);
+        });
+      },
+      (error) => {
+        finish(() => {
+          reject(error);
+        });
+      },
+    );
+  });
+
 /** The body of a GET through the front. */
 const get = (front: Front, path: string) =>
-  new Promise<string>((resolve, reject) => {
+  withDeadline<string>(`requesting ${path}`, (onCancel, resolve, reject) => {
     const outgoing = request(
       `${front.origin}${path}`,
-      { ca: front.certificate, timeout: SOCKET_TIMEOUT_MS },
+      { ca: front.certificate },
       (response) => {
         const chunks: Buffer[] = [];
         response.on("data", (chunk: Buffer) => chunks.push(chunk));
@@ -23,12 +60,8 @@ const get = (front: Front, path: string) =>
         });
       },
     );
-    outgoing
-      .on("timeout", () => {
-        outgoing.destroy(new Error(`Timed out requesting ${path}`));
-      })
-      .on("error", reject)
-      .end();
+    onCancel((error) => outgoing.destroy(error));
+    outgoing.on("error", reject).end();
   });
 
 const OPERATIONS = "/panel/api/operations";
@@ -54,8 +87,9 @@ const call = (
     readonly page?: boolean;
   },
 ) =>
-  new Promise<{ body: string; cookie?: string; status: number }>(
-    (resolve, reject) => {
+  withDeadline<{ body: string; cookie?: string; status: number }>(
+    `calling ${path}`,
+    (onCancel, resolve, reject) => {
       const outgoing = request(
         `${front.origin}${path}`,
         {
@@ -67,7 +101,6 @@ const call = (
               : {}),
           },
           method: options.body === undefined ? "GET" : "POST",
-          timeout: SOCKET_TIMEOUT_MS,
         },
         (response) => {
           const chunks: Buffer[] = [];
@@ -81,18 +114,15 @@ const call = (
             });
           });
         },
-      )
-        .on("timeout", () => {
-          outgoing.destroy(new Error(`Timed out calling ${path}`));
-        })
-        .on("error", reject);
-      outgoing.end(options.body);
+      );
+      onCancel((error) => outgoing.destroy(error));
+      outgoing.on("error", reject).end(options.body);
     },
   );
 
 /** An upgrade through the front, with `cookie` when given: sends "ping" once the tunnel opens and returns the echo. */
 const upgrade = (front: Front, path: string, cookie?: string) =>
-  new Promise<string>((resolve, reject) => {
+  withDeadline<string>(`upgrading ${path}`, (onCancel, resolve, reject) => {
     const outgoing = request(`${front.origin}${path}`, {
       ca: front.certificate,
       headers: {
@@ -100,8 +130,8 @@ const upgrade = (front: Front, path: string, cookie?: string) =>
         ...(cookie === undefined ? {} : { cookie }),
         upgrade: "websocket",
       },
-      timeout: SOCKET_TIMEOUT_MS,
     });
+    onCancel((error) => outgoing.destroy(error));
     outgoing
       .on("response", (response) => {
         response.resume();
@@ -113,11 +143,7 @@ const upgrade = (front: Front, path: string, cookie?: string) =>
         );
       })
       .on("upgrade", (_response, socket) => {
-        socket.setTimeout(SOCKET_TIMEOUT_MS, () => {
-          socket.destroy(
-            new Error(`Timed out waiting for upgrade echo on ${path}`),
-          );
-        });
+        onCancel((error) => socket.destroy(error));
         socket.once("error", reject);
         socket.once("close", () => {
           reject(new Error(`Upgrade socket closed before echo on ${path}`));
@@ -128,29 +154,27 @@ const upgrade = (front: Front, path: string, cookie?: string) =>
         });
         socket.write("ping");
       })
-      .on("timeout", () => {
-        outgoing.destroy(new Error(`Timed out upgrading ${path}`));
-      })
       .on("error", reject)
       .end();
   });
 
 /** The certificate the front presents in its TLS handshake. */
 const certificateOf = (front: Front) =>
-  new Promise<undefined | X509Certificate>((resolve, reject) => {
-    const { hostname, port } = new URL(front.origin);
-    const socket = connect(
-      { ca: front.certificate, host: hostname, port: Number(port) },
-      () => {
-        resolve(socket.getPeerX509Certificate());
-        socket.destroy();
-      },
-    );
-    socket.setTimeout(SOCKET_TIMEOUT_MS, () => {
-      socket.destroy(new Error("Timed out reading TLS certificate"));
-    });
-    socket.on("error", reject);
-  });
+  withDeadline<undefined | X509Certificate>(
+    "reading TLS certificate",
+    (onCancel, resolve, reject) => {
+      const { hostname, port } = new URL(front.origin);
+      const socket = connect(
+        { ca: front.certificate, host: hostname, port: Number(port) },
+        () => {
+          resolve(socket.getPeerX509Certificate());
+          socket.destroy();
+        },
+      );
+      onCancel((error) => socket.destroy(error));
+      socket.on("error", reject);
+    },
+  );
 
 describe("the development front", () => {
   let next: Upstream;
@@ -282,7 +306,9 @@ describe("the development front", () => {
       const pendingPage = await call(bound, "/sessions", {});
       expect(pendingPanel.status).toBe(503);
       expect(pendingPage.status).toBe(503);
-      await expect(upgrade(bound, "/panel/observe")).rejects.toThrow();
+      await expect(upgrade(bound, "/panel/observe")).rejects.toMatchObject({
+        code: "ECONNRESET",
+      });
       expect(() => {
         bound.setNodePort(0);
       }).toThrow(RangeError);

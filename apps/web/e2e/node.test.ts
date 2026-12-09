@@ -1,16 +1,21 @@
-import { type ChildProcess, spawn } from "node:child_process";
+import {
+  type ChildProcess,
+  type ChildProcessByStdio,
+  spawn,
+} from "node:child_process";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { Readable } from "node:stream";
 
 import { describe, expect, it } from "vitest";
 
-import { type NodeShutdownClient, openNode } from "./node.ts";
+import { type NodeShutdownClient, openNode, whenReady } from "./node.ts";
 
-/** Spawns a real child process that stays alive until signaled. */
-const spawnSleeper = (): ChildProcess =>
+/** Spawns a real child process with piped stdio that stays alive until signaled. */
+const spawnSleeper = (): ChildProcessByStdio<null, Readable, Readable> =>
   spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], {
-    stdio: "ignore",
+    stdio: ["ignore", "pipe", "pipe"],
   });
 
 /** Whether the OS process with `pid` still exists. */
@@ -113,6 +118,61 @@ describe("e2e test Node lifecycle", () => {
           root,
         }),
       ).rejects.toBe(prepareError);
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      remove();
+    }
+  });
+
+  it("reaps the child before rejecting and removes the folder on readiness timeout", async () => {
+    const { remove, root } = makeFolder();
+    const spawned: { child?: ChildProcess } = {};
+    try {
+      await expect(
+        openNode({
+          connect: () => Promise.reject(new Error("unreachable")),
+          environment: { ["NODE_ENV"]: "test" },
+          launch: () => {
+            const child = spawnSleeper();
+            spawned.child = child;
+            return whenReady(child, { text: "booting" }, 50);
+          },
+          prepare: () => Promise.resolve(),
+          remove,
+          root,
+        }),
+      ).rejects.toThrow(/not ready in time/u);
+      const pid = spawned.child?.pid ?? 0;
+      expect(pid).toBeGreaterThan(0);
+      expect(
+        spawned.child?.exitCode !== null || spawned.child?.signalCode !== null,
+      ).toBe(true);
+      expect(isAlive(pid)).toBe(false);
+      expect(existsSync(root)).toBe(false);
+    } finally {
+      spawned.child?.kill("SIGKILL");
+      remove();
+    }
+  });
+
+  it("handles spawn errors cleanly and removes the folder", async () => {
+    const { remove, root } = makeFolder();
+    try {
+      await expect(
+        openNode({
+          connect: () => Promise.reject(new Error("unreachable")),
+          environment: { ["NODE_ENV"]: "test" },
+          launch: () => {
+            const missing = spawn(join(root, "no-such-maia-binary"), [], {
+              stdio: ["ignore", "pipe", "pipe"],
+            });
+            return whenReady(missing, { text: "" }, 5000);
+          },
+          prepare: () => Promise.resolve(),
+          remove,
+          root,
+        }),
+      ).rejects.toMatchObject({ code: "ENOENT" });
       expect(existsSync(root)).toBe(false);
     } finally {
       remove();

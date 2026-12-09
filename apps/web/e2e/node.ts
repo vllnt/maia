@@ -176,28 +176,100 @@ const tailOf = (stream: Readable) => {
   return tail;
 };
 
-/** Resolves on the Node's ready line; rejects when it exits first or runs out of time. */
-const whenReady = (
+/** Kills `child` and rejects with a readiness timeout after the OS reaps it. */
+const reapOnTimeout = (
+  child: NodeChild,
+  stderr: { readonly text: string },
+  reject: (error: Error) => void,
+) => {
+  const exited = waitForExit(child);
+  child.kill("SIGKILL");
+  void exited.then(() => {
+    reject(new Error(`The Node was not ready in time.\n${stderr.text}`));
+  });
+};
+
+type ReadyCallbacks = {
+  readonly onData: () => void;
+  readonly onError: (error: Error) => void;
+  readonly onExit: (code: null | number) => void;
+};
+
+const detachReady = (
+  child: ChildProcessByStdio<null, Readable, Readable>,
+  timer: NodeJS.Timeout,
+  { onData, onError, onExit }: ReadyCallbacks,
+) => {
+  clearTimeout(timer);
+  child.stdout.off("data", onData);
+  child.off("error", onError);
+  child.off("exit", onExit);
+};
+
+type ReadyInput = {
+  readonly child: ChildProcessByStdio<null, Readable, Readable>;
+  readonly reject: (error: Error) => void;
+  readonly resolve: (value: ChildProcess) => void;
+  readonly settle: (action: () => void) => void;
+  readonly stderr: { readonly text: string };
+};
+
+const readyCallbacks = ({
+  child,
+  reject,
+  resolve,
+  settle,
+  stderr,
+}: ReadyInput): ReadyCallbacks => {
+  const stdout = tailOf(child.stdout);
+  return {
+    onData: () => {
+      if (stdout.text.includes(READY_LINE))
+        settle(() => {
+          resolve(child);
+        });
+    },
+    onError: (error) => {
+      settle(() => {
+        reject(error);
+      });
+    },
+    onExit: (code) => {
+      settle(() => {
+        reject(
+          new Error(`The Node exited with ${String(code)}.\n${stderr.text}`),
+        );
+      });
+    },
+  };
+};
+
+/** Resolves on the Node's ready line; rejects on spawn error, unexpected exit, or timeout after reaping. */
+export const whenReady = (
   child: ChildProcessByStdio<null, Readable, Readable>,
   stderr: { readonly text: string },
-) =>
+  timeoutMs = READY_TIMEOUT_MS,
+): Promise<ChildProcess> =>
   new Promise<ChildProcess>((resolve, reject) => {
-    const stdout = tailOf(child.stdout);
+    const settle = (action: () => void) => {
+      detachReady(child, timer, callbacks);
+      action();
+    };
+    const callbacks = readyCallbacks({
+      child,
+      reject,
+      resolve,
+      settle,
+      stderr,
+    });
     const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error(`The Node was not ready in time.\n${stderr.text}`));
-    }, READY_TIMEOUT_MS);
-    child.stdout.on("data", () => {
-      if (!stdout.text.includes(READY_LINE)) return;
-      clearTimeout(timer);
-      resolve(child);
-    });
-    child.once("exit", (code) => {
-      clearTimeout(timer);
-      reject(
-        new Error(`The Node exited with ${String(code)}.\n${stderr.text}`),
-      );
-    });
+      settle(() => {
+        reapOnTimeout(child, stderr, reject);
+      });
+    }, timeoutMs);
+    child.stdout.on("data", callbacks.onData);
+    child.once("error", callbacks.onError);
+    child.once("exit", callbacks.onExit);
   });
 
 /** Starts the Node under the root and waits for its ready line; its output also goes to the run's record. */
@@ -248,13 +320,23 @@ const terminateChild = (child: NodeChild): Promise<void> => {
  */
 const makeFolders = async () => {
   const root = makeTemporaryDirectory(join(nodeRootFolder(), "m-web-"));
-  const bin = makeTemporaryDirectory("/tmp/m-web-bin-");
-  await writeFile(join(bin.path, "maia"), maiaShimOf(), { mode: 0o700 });
-  const remove = () => {
+  try {
+    const bin = makeTemporaryDirectory("/tmp/m-web-bin-");
+    const remove = () => {
+      root.remove();
+      bin.remove();
+    };
+    try {
+      await writeFile(join(bin.path, "maia"), maiaShimOf(), { mode: 0o700 });
+    } catch (error: unknown) {
+      remove();
+      throw error;
+    }
+    return { bin: bin.path, remove, root: root.path };
+  } catch (error: unknown) {
     root.remove();
-    bin.remove();
-  };
-  return { bin: bin.path, remove, root: root.path };
+    throw error;
+  }
 };
 
 /** A launched process handle the fixture signals and waits on until exit. */

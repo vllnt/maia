@@ -69,23 +69,55 @@ const isRefused = (origin: string): Promise<boolean> =>
     });
   });
 
-/** A barrier that releases all `count` callers once the last arrives, or fails all on `abort`. */
-const barrierOf = (count: number) => {
-  const state = { arrived: 0, settled: false };
-  const gate = Promise.withResolvers<boolean>();
+type BarrierWaiter = {
+  readonly reject: (reason: Error) => void;
+  readonly resolve: () => void;
+};
+
+const asError = (reason: unknown): Error =>
+  reason instanceof Error ? reason : new Error(String(reason));
+
+/** A barrier that releases all `count` callers once the last arrives, or fails on `abort` or deadline. */
+const barrierOf = (count: number, timeoutMs = PROBE_TIMEOUT_MS) => {
+  const state: { arrived: number; error?: Error; settled: boolean } = {
+    arrived: 0,
+    settled: false,
+  };
+  const waiters: BarrierWaiter[] = [];
+  const settle = (error?: Error) => {
+    if (state.settled) return;
+    state.settled = true;
+    if (error !== undefined) state.error = error;
+    clearTimeout(timer);
+    waiters.splice(0).forEach((waiter) => {
+      if (error === undefined) waiter.resolve();
+      else waiter.reject(error);
+    });
+  };
+  const timer = setTimeout(() => {
+    settle(
+      new Error(
+        `Barrier timed out with ${String(state.arrived)}/${String(count)} arrived`,
+      ),
+    );
+  }, timeoutMs);
   return {
     abort: (reason: unknown) => {
-      if (state.settled) return;
-      state.settled = true;
-      gate.reject(reason);
+      settle(asError(reason));
     },
-    wait: async () => {
+    wait: () => {
+      if (state.settled)
+        return state.error === undefined
+          ? Promise.resolve()
+          : Promise.reject(state.error);
       state.arrived += 1;
-      if (state.arrived >= count && !state.settled) {
-        state.settled = true;
-        gate.resolve(true);
+      if (state.arrived >= count) {
+        settle();
+        return Promise.resolve();
       }
-      await gate.promise;
+      return new Promise<void>((resolve, reject) => {
+        waiters.push({ reject, resolve });
+      });
     },
   };
 };
@@ -238,5 +270,70 @@ describe("e2e stack lifecycle", () => {
     } finally {
       await upstream.close();
     }
+  });
+
+  it("rejects a colliding bind and closes all peer upstreams and bound fronts on partial failure", async () => {
+    const occupier = await listen("occupier");
+    const peerUpstreams: Upstream[] = [];
+    const peerOrigins: string[] = [];
+    const barrier = barrierOf(3);
+    const boom = new Error("early peer start failure");
+    try {
+      const bindResults = await Promise.allSettled([
+        listen("peer-0"),
+        listen("peer-1"),
+        listen("colliding", { port: occupier.port }),
+      ]);
+      expect(() => {
+        collectSettled(bindResults, peerUpstreams);
+      }).toThrow(/EADDRINUSE/u);
+      expect(peerUpstreams).toHaveLength(2);
+
+      const started = await Promise.allSettled([
+        openSeededStack({
+          nextPort: next.port,
+          seed: () => Promise.resolve("unused"),
+          startNode: (panelOrigin) => {
+            peerOrigins.push(panelOrigin);
+            return Promise.reject(boom);
+          },
+        }).catch((error: unknown) => {
+          barrier.abort(error);
+          throw error;
+        }),
+        ...peerUpstreams.map((upstream) =>
+          openSeededStack({
+            nextPort: next.port,
+            seed: async () => {
+              await barrier.wait();
+              return "seeded";
+            },
+            startNode: (panelOrigin) => {
+              peerOrigins.push(panelOrigin);
+              return Promise.resolve({
+                origin: `http://127.0.0.1:${String(upstream.port)}`,
+                stop: () => upstream.close(),
+              });
+            },
+          }),
+        ),
+      ]);
+      expect(started.every(({ status }) => status === "rejected")).toBe(true);
+    } finally {
+      await Promise.allSettled([
+        occupier.close(),
+        ...peerUpstreams.map((upstream) => upstream.close()),
+      ]);
+    }
+    const closedFronts = await Promise.all(
+      peerOrigins.map((origin) => isRefused(origin)),
+    );
+    const closedUpstreams = await Promise.all(
+      peerUpstreams.map(({ port }) =>
+        isRefused(`http://127.0.0.1:${String(port)}`),
+      ),
+    );
+    expect(closedFronts).toStrictEqual([true, true, true]);
+    expect(closedUpstreams).toStrictEqual([true, true]);
   });
 });
