@@ -427,6 +427,38 @@ describe.skipIf(process.platform !== "linux")(
         ),
       ));
 
+    it("names the required fields a call leaves out, and runs nothing", () =>
+      run(
+        withNode((node) =>
+          Effect.gen(function* () {
+            const reader = yield* node.addBot("reader", "front-desk");
+            const answer = yield* node.send(
+              node.loopback,
+              reader.token,
+              toolCall(READ_TOOL, {}),
+            );
+            expect(answer.status).toBe(200);
+            expect(toolText(answer)).toMatchObject({
+              error: {
+                code: "frame_invalid",
+                message: "The project_list input misses limit.",
+              },
+            });
+            // A field of the wrong type keeps the general refusal.
+            const wrong = yield* node.send(
+              node.loopback,
+              reader.token,
+              toolCall(READ_TOOL, { limit: "ten" }),
+            );
+            expect(toolText(wrong)).toMatchObject({
+              error: { code: "frame_invalid" },
+            });
+            expect(wrong.text).not.toContain("misses");
+            expect(node.delegated).toEqual([]);
+          }),
+        ),
+      ));
+
     it("proposes a bot's Session as a worker unless it names a role (D-480)", () =>
       run(
         withNode((node) =>

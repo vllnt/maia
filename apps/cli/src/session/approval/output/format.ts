@@ -195,6 +195,9 @@ export const describeProposal = (proposal: Proposal): string =>
       ? []
       : [
           `  by ${proposal.resolution.actorId} at ${proposal.resolution.resolvedAt}`,
+          ...(proposal.resolution.reason === undefined
+            ? []
+            : [`  reason: ${proposal.resolution.reason}`]),
         ]),
   ].join("\n");
 

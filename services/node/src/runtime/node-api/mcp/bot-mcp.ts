@@ -238,6 +238,34 @@ const checkThenPropose = (
   );
 };
 
+/** The required fields of a tool's input that a call left out, in the tool's order. */
+const missingFields = (
+  definition: CoordinatorToolDefinition,
+  payload: unknown,
+): readonly string[] => {
+  const { required } = definition.inputSchema;
+  if (!Array.isArray(required)) return [];
+  const given = typeof payload === "object" && payload !== null ? payload : {};
+  return required.filter(
+    (field): field is string => typeof field === "string" && !(field in given),
+  );
+};
+
+/** A call the schema refuses names the required fields it left out, when it left some out. */
+const invalidCall = (
+  definition: CoordinatorToolDefinition,
+  payload: unknown,
+  error: NodeRuntimeError,
+): NodeRuntimeError => {
+  const missing = missingFields(definition, payload);
+  return error.code !== "frame_invalid" || missing.length === 0
+    ? error
+    : makeNodeRuntimeError(
+        "frame_invalid",
+        `The ${definition.name} input misses ${missing.join(", ")}.`,
+      );
+};
+
 const toolHandler =
   (input: BotMcpInput, definition: CoordinatorToolDefinition) =>
   (payload: unknown) =>
@@ -247,7 +275,8 @@ const toolHandler =
         return textResult({ error: "No bot made this call." }, true);
       const { operation, readOnly } = definition;
       const parsed = yield* Effect.result(parseCall(operation, payload ?? {}));
-      if (parsed._tag === "Failure") return failure(parsed.failure);
+      if (parsed._tag === "Failure")
+        return failure(invalidCall(definition, payload, parsed.failure));
       if (!readOnly)
         return yield* checkThenPropose(
           input,
