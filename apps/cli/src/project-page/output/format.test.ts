@@ -125,6 +125,67 @@ void test("a metric nobody measured yet says so, and the Node's stale mark adds 
   assert.match(text, /\n {2}Not measured yet\.\n$/u);
 });
 
+void test("a callout, pairs, a chart and a sparkline print as plain text lines", () => {
+  const kept = { keeper: "node", revision: "1" } as const;
+  const text = formatProjectPageResult({
+    command: "project.page.show",
+    result: {
+      ...SHOWN,
+      live: {},
+      metrics: {},
+      page: {
+        ...HOME,
+        blocks: [
+          {
+            ...kept,
+            body: {
+              text: "Freeze\u001B[2J now.",
+              title: "Freeze",
+              tone: "warn",
+            },
+            id: "blk_freeze",
+            purpose: "What to know.",
+            type: "callout",
+          },
+          {
+            ...kept,
+            body: { items: [{ key: "Channel", value: "<b>canary</b>" }] },
+            id: "blk_env",
+            purpose: "Where it runs.",
+            type: "kv",
+          },
+          {
+            ...kept,
+            body: {
+              kind: "line",
+              series: [{ label: "p95", points: [14, 9, 11] }],
+              summary: "CI time fell.",
+              unit: "min",
+            },
+            id: "blk_trend",
+            purpose: "CI time.",
+            type: "chart",
+          },
+          {
+            ...kept,
+            body: { measuredAt: AT, sparkline: [3, 2], value: 2 },
+            id: "blk_bugs",
+            purpose: "Open bugs.",
+            type: "metric",
+          },
+        ],
+      },
+    },
+  });
+  assert.match(text, /\n {2}warn\tFreeze\tFreeze�\[2J now\.\n/u);
+  assert.match(text, /\n {2}Channel\t<b>canary<\/b>\n/u);
+  assert.match(
+    text,
+    /\n {2}CI time fell\.\n {2}p95\t9\.\.14\tlatest 11 min\n/u,
+  );
+  assert.match(text, /\n {2}2\tmeasured [^\t]+\ttrend 3 2\n$/u);
+});
+
 void test("a list has one aligned row per page, and says when there is none", () => {
   const { blocks: _blocks, ...summary } = HOME;
   const listed = formatProjectPageResult({
