@@ -48,11 +48,13 @@ export const listen = (
   name: string,
   options: ListenOptions = {},
 ): Promise<Upstream> =>
-  new Promise((resolve) => {
+  new Promise((resolve, reject) => {
     const hosts: string[] = [];
     const server = echoServer(name, hosts, options.delayMs ?? 0);
     const sockets = trackConnections(server);
+    server.once("error", reject);
     server.listen(options.port ?? 0, "127.0.0.1", () => {
+      server.off("error", reject);
       resolve({
         close: () =>
           new Promise<void>((done) => {
