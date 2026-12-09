@@ -1,16 +1,24 @@
 import { Option, Schema } from "effect";
 
 import {
-  DEFAULT_LAYOUT,
+  defaultLayoutOf,
   type Dock,
   type DockLayout,
+  type DockScope,
+  inScope,
   PANE_KINDS,
   type PaneKind,
   PINNED_PANES,
 } from "./layout";
 
-/** Where a browser keeps its dock layout. */
+/** Where a browser keeps the Project dock layout. */
 export const DOCK_STORAGE_KEY = "maia.preview.dock";
+
+/** Where a browser keeps each Session's dock layout. */
+export const SESSION_DOCK_STORAGE_KEY = "maia.preview.dock.session";
+
+/** The Sessions that keep their own layout, at most; the one seen longest ago goes first. */
+export const SESSION_TABS_KEPT = 50;
 
 /** The two calls of `Storage` the dock uses; `browser.ts` hands out the real one. */
 export type LayoutStorage = {
@@ -31,17 +39,15 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> =>
     ? (value as Record<string, unknown>)
     : {};
 
-/** One stored dock: known panes not already taken, a valid active tab, folded when empty. */
+/** One stored dock: known panes that `allowed` keeps, a valid active tab, folded when empty. */
 const dockFrom = (
   value: unknown,
   fallback: Dock,
-  taken: readonly PaneKind[],
+  allowed: (pane: PaneKind) => boolean,
 ): Dock => {
   const raw = recordOf(value);
   if (!Array.isArray(raw.panes)) return fallback;
-  const panes = [...new Set(raw.panes.filter(isPane))].filter(
-    (pane) => !taken.includes(pane),
-  );
+  const panes = [...new Set(raw.panes.filter(isPane))].filter(allowed);
   // The Page tab's pages live in Home now: a stored Page tab opens Home.
   const stored = raw.active === "page" ? "home" : raw.active;
   const active = isPane(stored) && panes.includes(stored) ? stored : panes[0];
@@ -53,9 +59,9 @@ const dockFrom = (
     : { active, collapsed, panes };
 };
 
-/** The right dock with every pinned pane that neither dock holds added at its end. */
-const withPinned = (right: Dock, bottom: Dock): Dock => {
-  const missing = PINNED_PANES.filter(
+/** The right dock with every pinned pane of the scope that neither dock holds added at its end. */
+const withPinned = (right: Dock, bottom: Dock, scope: DockScope): Dock => {
+  const missing = PINNED_PANES[scope].filter(
     (pane) => !right.panes.includes(pane) && !bottom.panes.includes(pane),
   );
   if (missing.length === 0) return right;
@@ -67,14 +73,22 @@ const withPinned = (right: Dock, bottom: Dock): Dock => {
 };
 
 /**
- * A stored value as a layout: pinned panes always come back, unknown panes drop, a pane in both docks stays
- * in the right one, and anything unreadable falls back to the default.
+ * A stored value as a layout of `scope`: pinned panes always come back,
+ * unknown panes and the other scope's drop, a pane in both docks stays in
+ * the right one, and anything unreadable falls back to the default.
  */
-export const layoutFrom = (value: unknown): DockLayout => {
+export const layoutFrom = (value: unknown, scope: DockScope): DockLayout => {
+  const fallback = defaultLayoutOf(scope);
   const raw = recordOf(value);
-  const right = dockFrom(raw.right, DEFAULT_LAYOUT.right, []);
-  const bottom = dockFrom(raw.bottom, DEFAULT_LAYOUT.bottom, right.panes);
-  const docks = { bottom, right: withPinned(right, bottom) };
+  const right = dockFrom(raw.right, fallback.right, (pane) =>
+    inScope(scope, pane),
+  );
+  const bottom = dockFrom(
+    raw.bottom,
+    fallback.bottom,
+    (pane) => inScope(scope, pane) && !right.panes.includes(pane),
+  );
+  const docks = { bottom, right: withPinned(right, bottom, scope) };
   const maximized = raw.maximized;
   return (maximized === "right" || maximized === "bottom") &&
     !docks[maximized].collapsed
@@ -82,25 +96,68 @@ export const layoutFrom = (value: unknown): DockLayout => {
     : docks;
 };
 
-/** The stored layout, or the default when storage holds none or holds junk. */
-export const readLayout = (storage?: LayoutStorage): DockLayout => {
+/** The parsed value under `key`, or none when storage holds none, holds junk or refuses. */
+const readJson = (key: string, storage?: LayoutStorage): unknown => {
   try {
-    const raw = storage?.getItem(DOCK_STORAGE_KEY);
-    if (typeof raw !== "string") return DEFAULT_LAYOUT;
-    return Option.match(decodeJson(raw), {
-      onNone: () => DEFAULT_LAYOUT,
-      onSome: layoutFrom,
-    });
+    const raw = storage?.getItem(key);
+    return typeof raw === "string"
+      ? Option.getOrUndefined(decodeJson(raw))
+      : undefined;
   } catch {
-    return DEFAULT_LAYOUT;
+    return undefined;
   }
 };
 
-/** Stores the layout; when the browser refuses, the layout lasts for this visit. */
-export const writeLayout = (layout: DockLayout, storage?: LayoutStorage) => {
+const writeJson = (key: string, value: unknown, storage?: LayoutStorage) => {
   try {
-    storage?.setItem(DOCK_STORAGE_KEY, encodeJson(layout));
+    storage?.setItem(key, encodeJson(value));
   } catch {
     // Private windows and full quotas refuse; the layout still works in memory.
   }
+};
+
+/** Upgrade the old shared layout using each known Session's tab and fold.
+ * The old maximize flag had no owner, so no Session inherits it.
+ */
+const sessionLayoutsOf = (
+  stored: unknown,
+): Readonly<Record<string, unknown>> => {
+  const raw = recordOf(stored);
+  if (raw.layouts !== undefined) return recordOf(raw.layouts);
+  const { bottom, right } = layoutFrom(raw.layout, "session");
+  return Object.fromEntries(
+    Object.entries(recordOf(raw.tabs)).map(([id, tab]) => {
+      const { active, collapsed } = recordOf(tab);
+      return [id, { bottom, right: { ...right, active, collapsed } }];
+    }),
+  );
+};
+
+/** Reads the layout of the page in view. */
+export const readLayout = (
+  storage?: LayoutStorage,
+  sessionId?: string,
+): DockLayout => {
+  if (sessionId === undefined)
+    return layoutFrom(readJson(DOCK_STORAGE_KEY, storage), "project");
+  const layouts = sessionLayoutsOf(readJson(SESSION_DOCK_STORAGE_KEY, storage));
+  return layoutFrom(layouts[sessionId], "session");
+};
+
+/** Read the other Sessions again at write time and keep the most recent entries. */
+export const writeLayout = (
+  layout: DockLayout,
+  storage?: LayoutStorage,
+  sessionId?: string,
+) => {
+  if (sessionId === undefined) {
+    writeJson(DOCK_STORAGE_KEY, layout, storage);
+    return;
+  }
+  const stored = sessionLayoutsOf(readJson(SESSION_DOCK_STORAGE_KEY, storage));
+  const others = Object.entries(stored).filter(([id]) => id !== sessionId);
+  const layouts = Object.fromEntries(
+    [...others, [sessionId, layout]].slice(-SESSION_TABS_KEPT),
+  );
+  writeJson(SESSION_DOCK_STORAGE_KEY, { layouts }, storage);
 };

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
 import { useSearchParams } from "next/navigation";
 
@@ -12,7 +12,7 @@ import {
   projectViewOf,
   type Route,
 } from "../frame";
-import { useReplace } from "../navigation";
+import { isClosingLayer, useReplace } from "../navigation";
 import { ProjectHome, type ProjectHomeProps } from "../project-page";
 
 const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
@@ -21,41 +21,52 @@ const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
   pane === "github" ||
   pane === "settings";
 
-/**
- * Keeps a Project page's `?panel=` and the dock's Project tab in step: the
- * URL picks the tab on arrival and on back/forward, and picking a tab
- * replaces the URL. The search param alone changes, so the chat in the
- * centre never remounts. It replaces the URL in place: a router navigation
- * landed late under load and pulled the dock back to the tab it named.
- */
+/** On arrival the URL chooses the tab. After that, a selection in either dock updates the URL. */
 export const ProjectPanelSync = ({ route }: { readonly route?: Route }) => {
-  const panel = projectViewOf(useSearchParams().get("panel") ?? undefined);
+  const named = useSearchParams().get("panel");
+  const panel = projectViewOf(named ?? undefined);
   const dock = useDock();
   const replace = useReplace();
   const project = route?.kind === "project" ? route : undefined;
-  const projectId = project?.projectId;
-  const active = [dock.layout.right.active, dock.layout.bottom.active].find(
-    isProjectView,
-  );
-  const seen = useRef(active);
-  const showPanel = useEffectEvent((view: ProjectView) => {
-    dock.activate(view);
+  const path =
+    project === undefined ? undefined : pathOf({ ...project, view: "home" });
+  const address =
+    named === null || path === undefined ? path : `${path}?panel=${named}`;
+  const lastAddress = useRef<string>(undefined);
+  const { layout, opened, ready } = dock;
+  const right = layout.right.active;
+  const bottom = layout.bottom.active;
+  const previous = useRef({ bottom, opened, right });
+  const sync = useEffectEvent(() => {
+    const last = previous.current;
+    previous.current = { bottom, opened, right };
+    if (!ready || project === undefined) {
+      lastAddress.current = undefined;
+      return;
+    }
+    if (address !== lastAddress.current) {
+      if (path === lastAddress.current?.split("?")[0] && isClosingLayer())
+        return;
+      lastAddress.current = address;
+      if (named === panel) dock.open(panel);
+      else dock.activate(panel);
+      return;
+    }
+    // An explicit pick wins even when that tab was already active in its own dock.
+    const selected = [
+      opened === last.opened ? undefined : opened?.pane,
+      bottom === last.bottom ? undefined : bottom,
+      right === last.right ? undefined : right,
+    ].find(isProjectView);
+    if (selected !== undefined && selected !== panel) {
+      const destination = pathOf({ ...project, view: selected });
+      lastAddress.current = destination;
+      replace(destination);
+    }
   });
-  const followTab = useEffectEvent((tab: ProjectView | undefined) => {
-    const changed = seen.current !== tab;
-    seen.current = tab;
-    if (!changed || project === undefined || tab === undefined) return;
-    if (tab !== panel) replace(pathOf({ ...project, view: tab }));
-  });
-  // Keyed on the Project's id, not the route object: the frame builds a new
-  // route on every store update, and `activate` always sets a new layout, so
-  // an object key re-ran this effect on each update until React gave up.
-  useEffect(() => {
-    if (projectId !== undefined) showPanel(panel);
-  }, [panel, projectId]);
-  useEffect(() => {
-    followTab(active);
-  }, [active]);
+  useLayoutEffect(() => {
+    sync();
+  }, [address, bottom, opened, ready, right]);
   return null;
 };
 

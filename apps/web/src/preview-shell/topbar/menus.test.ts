@@ -12,7 +12,6 @@ import {
   isTool,
   nativeMenusOf,
   TOOL_PANES,
-  toolsMenuOf,
 } from "./menus";
 
 describe("formatShortcut", () => {
@@ -145,53 +144,6 @@ const TOOL_KEYS = [
   ["p", "pullRequest"],
   ["l", "linkedPullRequests"],
 ] as const;
-
-describe("the right dock's Tools menu", () => {
-  it("lists exactly the seven tools, in order, with Device turned off, then the layout commands", () => {
-    const menu = toolsMenuOf(() => {
-      // The next test runs the rows.
-    }, false);
-    expect(menu.tools.map(({ label }) => label)).toEqual([
-      "Browser",
-      "Terminal",
-      "Files",
-      "Diff",
-      "Pull request",
-      "Linked pull requests",
-      "Device",
-    ]);
-    expect(
-      menu.tools.filter(({ disabled }) => disabled).map(({ id }) => id),
-    ).toEqual(["tool-device"]);
-    expect(menu.layout.map(({ label }) => label)).toEqual([
-      "Maximize panel",
-      "Toggle bottom panel",
-      "Toggle right panel",
-    ]);
-  });
-
-  it("names and keys every row as the command table does and runs it through the frame's runner", () => {
-    const ran: CommandId[] = [];
-    const menu = toolsMenuOf((id) => {
-      ran.push(id);
-    }, true);
-    const rows = [...menu.tools, ...menu.layout];
-    rows.forEach(({ id, label, run, shortcut }) => {
-      const command = commandOf(id as CommandId);
-      expect({ label, shortcut }).toEqual({
-        label: command.label,
-        shortcut: formatShortcut(command.keys, true),
-      });
-      run();
-    });
-    expect(ran).toEqual(rows.map(({ id }) => id));
-    expect(menu.layout.map(({ shortcut }) => shortcut)).toEqual([
-      "⌘⇧M",
-      "⌘J",
-      "⌘\\",
-    ]);
-  });
-});
 
 describe("the tools' keys", () => {
   it("opens each tool's pane with its single key", () => {

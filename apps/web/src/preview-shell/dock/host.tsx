@@ -6,6 +6,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
 } from "react";
@@ -20,9 +21,11 @@ import { isFocusTerminalKey } from "./drag";
 import {
   activatePane,
   closePane,
-  DEFAULT_LAYOUT,
+  defaultLayoutOf,
   type DockId,
   type DockLayout,
+  type DockScope,
+  inScope,
   isOpen,
   movePane,
   openPane,
@@ -31,6 +34,7 @@ import {
   setCollapsed,
   toggleDock,
   toggleMaximized,
+  unfoldDock,
 } from "./layout";
 import { TERMINAL_ID } from "./panes";
 import { readLayout, writeLayout } from "./storage";
@@ -53,6 +57,8 @@ export type PaneTarget = {
   readonly seq: number;
 };
 
+export type Opened = { readonly pane: PaneKind; readonly seq: number };
+
 /** What the dock offers the frame and its own areas. */
 export type DockApi = {
   readonly activate: (pane: PaneKind) => void;
@@ -65,12 +71,18 @@ export type DockApi = {
   readonly isOpen: (dock: DockId) => boolean;
   readonly layout: DockLayout;
   readonly move: (pane: PaneKind, place: Place) => void;
+  /** Brings a pane of the scope into sight; on a phone the frame shows the right panel's sheet for it (`opened`). */
   readonly open: (pane: PaneKind, dock?: DockId) => void;
   /** Opens a pane wherever it lives and asks it to show one file, at a line when given (a chat's file link opens Changes so). */
   readonly openAt: (
     pane: PaneKind,
     at: { readonly line?: number; readonly path: string },
   ) => void;
+  /** The pane `open` or `openAt` last brought into sight; `seq` grows with each. */
+  readonly opened?: Opened;
+  /** The browser's stored layout replaced the first frame's default; a URL that names a tab waits for it. */
+  readonly ready: boolean;
+  readonly scope: DockScope;
   readonly setCollapsed: (dock: DockId, collapsed: boolean) => void;
   readonly setDrag: (drag?: DragState) => void;
   /** The place `openAt` last asked a pane to show; absent until a surface asks. */
@@ -88,23 +100,36 @@ export const useDock = (): DockApi => {
   return api;
 };
 
-/** The layout, read from the browser once mounted and stored on every change. */
-const useStoredLayout = () => {
-  const [layout, setLayout] = useState(DEFAULT_LAYOUT);
-  const [loaded, setLoaded] = useState(false);
-  // Server HTML uses the default; the stored layout replaces it on the first frame after hydration.
-  useEffect(
+/** The layout, the Session it belongs to (none for a Project's), and whether the browser's copy has loaded. */
+type Held = {
+  readonly layout: DockLayout;
+  readonly loaded: boolean;
+  readonly sessionId?: string;
+};
+
+/** Read the new scope on the next frame and persist its layout after it loads. */
+const useStoredLayout = (sessionId?: string) => {
+  const fallback = defaultLayoutOf(
+    sessionId === undefined ? "project" : "session",
+  );
+  const [held, setHeld] = useState<Held>({ layout: fallback, loaded: false });
+  useLayoutEffect(
     () =>
       afterPaint(() => {
-        setLayout(readLayout(browserStorage()));
-        setLoaded(true);
+        const layout = readLayout(browserStorage(), sessionId);
+        setHeld({ layout, loaded: true, sessionId });
       }),
-    [],
+    [sessionId],
   );
   useEffect(() => {
-    if (loaded) writeLayout(layout, browserStorage());
-  }, [layout, loaded]);
-  return [layout, setLayout] as const;
+    if (held.loaded && held.sessionId === sessionId)
+      writeLayout(held.layout, browserStorage(), sessionId);
+  }, [held, sessionId]);
+  const setLayout = useCallback((step: (current: DockLayout) => DockLayout) => {
+    setHeld((current) => ({ ...current, layout: step(current.layout) }));
+  }, []);
+  const ready = held.loaded && held.sessionId === sessionId;
+  return { layout: ready ? held.layout : fallback, ready, setLayout };
 };
 
 /** Moves focus into the terminal on the frame after each request, once it shows. */
@@ -124,65 +149,135 @@ const useTerminalFocus = () => {
   }, []);
 };
 
+type Bump<TValue> = (step: (last?: TValue) => TValue) => void;
+
+/** The state `DockHost` holds, which the dock's API carries unchanged. */
+type DockState = Pick<
+  DockApi,
+  "drag" | "layout" | "opened" | "ready" | "scope" | "setDrag" | "target"
+>;
+
+/** The setters the dock's API calls. */
+type DockSetters = {
+  readonly requestTerminalFocus: () => void;
+  readonly setLayout: (step: (current: DockLayout) => DockLayout) => void;
+  readonly setOpened: Bump<Opened>;
+  readonly setTarget: Bump<PaneTarget>;
+};
+
+const nextSeq = (last?: { readonly seq: number }) => (last?.seq ?? 0) + 1;
+
+/** Opens a pane of the scope and records it in `opened`; a tool's key on a Project's page opens nothing. */
+const openerOf =
+  (scope: DockScope, { setLayout, setOpened }: DockSetters) =>
+  (pane: PaneKind, dock?: DockId) => {
+    if (!inScope(scope, pane)) return false;
+    setLayout((current) => openPane(current, pane, dock));
+    setOpened((last) => ({ pane, seq: nextSeq(last) }));
+    return true;
+  };
+
+const dockApiOf = (state: DockState, setters: DockSetters): DockApi => {
+  const { layout, scope } = state;
+  const { requestTerminalFocus, setLayout: apply } = setters;
+  const open = openerOf(scope, setters);
+  return {
+    ...state,
+    activate: (pane) => {
+      apply((current) => activatePane(current, pane));
+    },
+    apply,
+    close: (pane) => {
+      apply((current) => closePane(current, pane));
+    },
+    focusTerminal: () => {
+      if (open("terminal")) requestTerminalFocus();
+    },
+    isOpen: (dock) => isOpen(layout, dock),
+    move: (pane, place) => {
+      apply((current) => movePane(current, pane, place));
+    },
+    open: (pane, dock) => {
+      open(pane, dock);
+    },
+    openAt: (pane, { line, path }) => {
+      if (!open(pane)) return;
+      setters.setTarget((last) => ({
+        ...(line === undefined ? {} : { line }),
+        pane,
+        path,
+        seq: nextSeq(last),
+      }));
+    },
+    setCollapsed: (dock, collapsed) => {
+      apply((current) =>
+        collapsed
+          ? setCollapsed(current, dock, true)
+          : unfoldDock(current, dock, scope),
+      );
+    },
+    toggle: (dock) => {
+      apply((current) => toggleDock(current, dock, scope));
+    },
+    toggleMaximized: (dock) => {
+      apply((current) => toggleMaximized(current, dock));
+    },
+  };
+};
+
 /**
  * Owns the dock layout for everything under it: mount it once in the
  * Workspace layout, so the docks keep their tabs while a person moves
  * between Sessions. It listens for Ctrl+` (focus the terminal); the frame's
  * key map owns Mod+J and calls `toggle("bottom")`.
  */
-export const DockHost = ({ children }: { readonly children: ReactNode }) => {
-  const [layout, setLayout] = useStoredLayout();
+export const DockHost = ({
+  children,
+  sessionId,
+}: {
+  readonly children: ReactNode;
+  /** The Session the page shows: its panes, else the Project's. */
+  readonly sessionId?: string;
+}) => {
+  const scope: DockScope = sessionId === undefined ? "project" : "session";
+  const { layout, ready, setLayout } = useStoredLayout(sessionId);
   const [drag, setDrag] = useState<DragState>();
   const [target, setTarget] = useState<PaneTarget>();
+  const [opened, setOpened] = useState<Opened>();
   const requestTerminalFocus = useTerminalFocus();
+  const [previousSession, setPreviousSession] = useState(sessionId);
+  if (previousSession !== sessionId) {
+    setPreviousSession(sessionId);
+    setTarget(undefined);
+    setOpened(undefined);
+    setDrag(undefined);
+  }
 
-  const api = useMemo((): DockApi => {
-    const apply = (step: (current: DockLayout) => DockLayout) => {
-      setLayout(step);
-    };
-    return {
-      activate: (pane) => {
-        apply((current) => activatePane(current, pane));
-      },
-      apply,
-      close: (pane) => {
-        apply((current) => closePane(current, pane));
-      },
+  const api = useMemo(
+    () =>
+      dockApiOf(
+        {
+          layout,
+          ready,
+          scope,
+          setDrag,
+          ...(drag === undefined ? {} : { drag }),
+          ...(opened === undefined ? {} : { opened }),
+          ...(target === undefined ? {} : { target }),
+        },
+        { requestTerminalFocus, setLayout, setOpened, setTarget },
+      ),
+    [
       drag,
-      focusTerminal: () => {
-        apply((current) => openPane(current, "terminal"));
-        requestTerminalFocus();
-      },
-      isOpen: (dock) => isOpen(layout, dock),
       layout,
-      move: (pane, place) => {
-        apply((current) => movePane(current, pane, place));
-      },
-      open: (pane, dock) => {
-        apply((current) => openPane(current, pane, dock));
-      },
-      openAt: (pane, { line, path }) => {
-        apply((current) => openPane(current, pane));
-        setTarget((last) => ({
-          ...(line === undefined ? {} : { line }),
-          pane,
-          path,
-          seq: (last?.seq ?? 0) + 1,
-        }));
-      },
-      setCollapsed: (dock, collapsed) => {
-        apply((current) => setCollapsed(current, dock, collapsed));
-      },
-      setDrag,
-      toggle: (dock) => {
-        apply((current) => toggleDock(current, dock));
-      },
-      toggleMaximized: (dock) => {
-        apply((current) => toggleMaximized(current, dock));
-      },
-      ...(target === undefined ? {} : { target }),
-    };
-  }, [drag, layout, requestTerminalFocus, setLayout, target]);
+      opened,
+      ready,
+      requestTerminalFocus,
+      scope,
+      setLayout,
+      target,
+    ],
+  );
 
   const { focusTerminal } = api;
   useEffect(

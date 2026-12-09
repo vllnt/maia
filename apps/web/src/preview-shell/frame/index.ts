@@ -61,11 +61,13 @@ export {
   pathOf,
   PREVIEW_PATH,
   projectPageHrefOf,
+  projectPanelHrefOf,
   projectViewOf,
   railRouteOf,
   railTargetOf,
   routeOfSegments,
   sessionRouteOf,
+  shownSessionIdOf,
 } from "./routes";
 export type { SidebarContext } from "./sidebar";
 export {

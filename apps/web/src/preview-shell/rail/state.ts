@@ -46,19 +46,27 @@ export type RailTarget =
   | { readonly kind: "assistant" }
   | { readonly kind: "goals" }
   | { readonly kind: "inbox" }
-  | { readonly kind: "project"; readonly projectId: string }
+  | {
+      readonly kind: "project";
+      readonly projectId: string;
+      /** A Session row under the Project; absent for the Project's own row. */
+      readonly sessionId?: string;
+    }
   | { readonly kind: "routines" }
   | { readonly kind: "settings" }
   | { readonly kind: "workspace"; readonly workspaceId: string };
 
-/** Whether `target` is the page the centre shows. */
+/** Whether `target` is the page the centre shows: a Project and its nested Sessions are separate destinations. */
 export const isActiveTarget = (
   active: RailTarget | undefined,
   target: RailTarget,
 ): boolean => {
   if (active?.kind !== target.kind) return false;
   if (active.kind === "project" && target.kind === "project")
-    return active.projectId === target.projectId;
+    return (
+      active.projectId === target.projectId &&
+      target.sessionId === active.sessionId
+    );
   if (active.kind === "agent" && target.kind === "agent")
     return active.agentId === target.agentId;
   if (active.kind === "workspace" && target.kind === "workspace")
@@ -221,25 +229,28 @@ export const agentRowTargetOf = (
 /** The count of Agents a Project lists before "Show all". */
 export const AGENTS_SHOWN = 5;
 
+/** The count of active Sessions a Project lists before "All". */
+export const SESSIONS_SHOWN = 7;
+
 /**
- * The Agent rows a Project shows while folded: the first `AGENTS_SHOWN`,
- * plus the open Agent when it sits further down, so the highlight never
- * hides. `hidden` counts the rest; `showAll` lists every row.
+ * The rows a Project shows while folded: the first `limit` (its Agents by
+ * default), plus the open row when it sits further down, so the highlight
+ * never hides. `hidden` counts the rest; `showAll` lists every row.
  */
-export const shownAgentRowsOf = (
-  rows: readonly ProjectAgentRow[],
+export const shownAgentRowsOf = <TRow>(
+  rows: readonly TRow[],
   {
     isActive,
+    limit = AGENTS_SHOWN,
     showAll,
   }: {
-    readonly isActive: (row: ProjectAgentRow) => boolean;
+    readonly isActive: (row: TRow) => boolean;
+    readonly limit?: number;
     readonly showAll: boolean;
   },
-): { readonly hidden: number; readonly shown: readonly ProjectAgentRow[] } => {
-  if (showAll || rows.length <= AGENTS_SHOWN) return { hidden: 0, shown: rows };
-  const shown = rows.filter(
-    (row, index) => index < AGENTS_SHOWN || isActive(row),
-  );
+): { readonly hidden: number; readonly shown: readonly TRow[] } => {
+  if (showAll || rows.length <= limit) return { hidden: 0, shown: rows };
+  const shown = rows.filter((row, index) => index < limit || isActive(row));
   return { hidden: rows.length - shown.length, shown };
 };
 
