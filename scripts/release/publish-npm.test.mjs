@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
@@ -25,6 +26,7 @@ import {
   publishBudgetMilliseconds,
   publishCommandMilliseconds,
   publishOutcome,
+  publishRelease,
   publishSteps,
   publishTagProblem,
   publishUserConfig,
@@ -543,4 +545,224 @@ void test("stops pending sleeps when the wait ends, so a failure never holds the
   );
   assert.ok(held.sleeping);
   await assert.rejects(held.sleeping, { name: "AbortError" });
+});
+
+/**
+ * Runs a callback with two temporary tarballs and removes them once it settles.
+ * @param {(context: Readonly<{ packedById: ReadonlyMap<string, string>; steps: ReadonlyArray<import("./publish-npm.mjs").PublishStep> }>) => Promise<void>} callback
+ */
+const withTemporaryTarballs = async (callback) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-publish-step-"));
+  try {
+    const steps = ["@maiaos/protocol", "@maiaos/cli"].map((id, index) => {
+      const tarball = join(directory, `pkg-${String(index)}.tgz`);
+      writeFileSync(tarball, `tarball:${id}`);
+      return { id, tag: "canary", tarball };
+    });
+    const packedById = new Map(
+      steps.map(({ id, tarball }) => [
+        id,
+        `sha512-${createHash("sha512").update(readFileSync(tarball)).digest("base64")}`,
+      ]),
+    );
+    await callback({ packedById, steps });
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+/**
+ * @param {string[]} events
+ * @param {Readonly<{ integrity: (id: string) => string; tagged: (id: string) => string }>} readers
+ */
+const recordedLookups = (events, { integrity, tagged }) => ({
+  integrity: (/** @type {string} */ id) => {
+    events.push(`integrity:${id}`);
+    return Promise.resolve(integrity(id));
+  },
+  tagged: (/** @type {string} */ id) => {
+    events.push(`tagged:${id}`);
+    return Promise.resolve(tagged(id));
+  },
+});
+
+/**
+ * Builds a recorded `publishRelease` harness over `steps`.
+ * @param {Readonly<{ integrity?: (id: string) => string; publish: (id: string) => Readonly<{ status: number; stderr: string }>; steps: ReadonlyArray<import("./publish-npm.mjs").PublishStep>; tagged?: (id: string) => string }>} options
+ */
+const recordedPublish = ({
+  integrity = () => "",
+  publish,
+  steps,
+  tagged = () => "",
+}) => {
+  /** @type {string[]} */
+  const events = [];
+  /** @type {string[]} */
+  const lines = [];
+  const release = {
+    clock: fakeClock().clock,
+    deadline: publishBudgetMilliseconds,
+    lookups: recordedLookups(events, { integrity, tagged }),
+    publish: (/** @type {import("./publish-npm.mjs").PublishStep} */ step) => {
+      events.push(`publish:${step.id}`);
+      return publish(step.id);
+    },
+    report: (/** @type {string} */ line) => {
+      lines.push(line);
+    },
+    version,
+  };
+  return { events, lines, run: () => publishRelease(release, steps) };
+};
+
+void test("fresh publish checks dist-tags and publishes directly with zero integrity reads", async () => {
+  await withTemporaryTarballs(async ({ steps }) => {
+    const { events, lines, run } = recordedPublish({
+      publish: () => ({ status: 0, stderr: "" }),
+      steps,
+      tagged: () => "0.1.0-canary.6",
+    });
+    await run();
+    assert.deepEqual(events, [
+      "tagged:@maiaos/protocol",
+      "publish:@maiaos/protocol",
+      "tagged:@maiaos/cli",
+      "publish:@maiaos/cli",
+    ]);
+    assert.deepEqual(
+      events.filter((entry) => entry.startsWith("integrity:")),
+      [],
+    );
+    assert.deepEqual(lines, [
+      `@maiaos/protocol@${version}: published`,
+      `@maiaos/cli@${version}: published`,
+    ]);
+  });
+});
+
+void test("idempotent rerun reads integrity only after E403/E409 held and verifies bytes and tag", async () => {
+  await Promise.all(
+    heldFailures.map((stderr) =>
+      withTemporaryTarballs(async ({ packedById, steps }) => {
+        const { events, lines, run } = recordedPublish({
+          integrity: (id) => packedById.get(id) ?? "",
+          publish: () => ({ status: 1, stderr }),
+          steps,
+          tagged: () => version,
+        });
+        await run();
+        assert.deepEqual(events, [
+          "tagged:@maiaos/protocol",
+          "publish:@maiaos/protocol",
+          "integrity:@maiaos/protocol",
+          "tagged:@maiaos/protocol",
+          "tagged:@maiaos/cli",
+          "publish:@maiaos/cli",
+          "integrity:@maiaos/cli",
+          "tagged:@maiaos/cli",
+        ]);
+        assert.deepEqual(lines, [
+          `@maiaos/protocol@${version}: already published`,
+          `@maiaos/cli@${version}: already published`,
+        ]);
+      }),
+    ),
+  );
+});
+
+void test("held rerun fails closed on integrity mismatch before later packages", async () => {
+  await withTemporaryTarballs(async ({ steps }) => {
+    const mismatch = recordedPublish({
+      integrity: () => "sha512-other",
+      publish: () => ({ status: 1, stderr: heldFailures[0] ?? "" }),
+      steps,
+      tagged: () => version,
+    });
+    await assert.rejects(
+      mismatch.run(),
+      /npm already holds @maiaos\/protocol@0\.1\.0-canary\.7 with other bytes\./u,
+    );
+    assert.deepEqual(mismatch.events, [
+      "tagged:@maiaos/protocol",
+      "publish:@maiaos/protocol",
+      "integrity:@maiaos/protocol",
+    ]);
+  });
+});
+
+void test("held rerun fails closed on a stale channel tag before later packages", async () => {
+  await withTemporaryTarballs(async ({ packedById, steps }) => {
+    const staleTag = recordedPublish({
+      integrity: (id) => packedById.get(id) ?? "",
+      publish: () => ({ status: 1, stderr: heldFailures[1] ?? "" }),
+      steps,
+      tagged: () => "0.1.0-canary.3",
+    });
+    await assert.rejects(
+      staleTag.run(),
+      /@maiaos\/protocol: canary names 0\.1\.0-canary\.3, not 0\.1\.0-canary\.7 or newer\./u,
+    );
+    assert.deepEqual(staleTag.events, [
+      "tagged:@maiaos/protocol",
+      "publish:@maiaos/protocol",
+      "integrity:@maiaos/protocol",
+      "tagged:@maiaos/protocol",
+    ]);
+  });
+});
+
+void test("non-held publish error fails immediately with zero integrity reads", async () => {
+  await withTemporaryTarballs(async ({ steps }) => {
+    const failure =
+      "npm error code E500\nnpm error 500 Internal Server Error - registry down";
+    const { events, run } = recordedPublish({
+      publish: () => ({ status: 1, stderr: failure }),
+      steps,
+      tagged: () => "0.1.0-canary.6",
+    });
+    await assert.rejects(run(), /npm error code E500/u);
+    assert.deepEqual(events, [
+      "tagged:@maiaos/protocol",
+      "publish:@maiaos/protocol",
+    ]);
+  });
+});
+
+void test("under a newer channel tag, skips served matching packages without publishing", async () => {
+  await withTemporaryTarballs(async ({ packedById, steps }) => {
+    const rerun = recordedPublish({
+      integrity: (id) => packedById.get(id) ?? "",
+      publish: () => ({ status: 0, stderr: "" }),
+      steps,
+      tagged: () => newer,
+    });
+    await rerun.run();
+    assert.deepEqual(rerun.events, [
+      "tagged:@maiaos/protocol",
+      "integrity:@maiaos/protocol",
+      "tagged:@maiaos/cli",
+      "integrity:@maiaos/cli",
+    ]);
+    assert.deepEqual(rerun.lines, [
+      `@maiaos/protocol@${version}: already published`,
+      `@maiaos/cli@${version}: already published`,
+    ]);
+  });
+});
+
+void test("under a newer channel tag, fails closed on mismatched bytes without publishing", async () => {
+  await withTemporaryTarballs(async ({ steps }) => {
+    const mismatch = recordedPublish({
+      integrity: () => "sha512-other",
+      publish: () => ({ status: 0, stderr: "" }),
+      steps,
+      tagged: () => newer,
+    });
+    await assert.rejects(mismatch.run(), /with other bytes/u);
+    assert.deepEqual(mismatch.events, [
+      "tagged:@maiaos/protocol",
+      "integrity:@maiaos/protocol",
+    ]);
+  });
 });
