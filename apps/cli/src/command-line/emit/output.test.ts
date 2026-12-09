@@ -126,6 +126,7 @@ const EXIT_CODES: readonly (readonly [ProtocolError["code"], number])[] = [
   ["resource_not_found", 66],
   ["port_lease_not_found", 66],
   ["authentication_failed", 77],
+  ["authorization_failed", 77],
   ["context_override_forbidden", 77],
   ["role_denied", 77],
   ["session_command_refused", 77],

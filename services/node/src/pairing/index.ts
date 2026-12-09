@@ -4,6 +4,7 @@ export {
   makePanelSessions,
   pairedClientServices,
   type PairingRequestServices,
+  resolvePairedCredential,
 } from "./application.js";
 export {
   makePairingDatabaseOperations,

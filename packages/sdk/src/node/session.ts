@@ -17,6 +17,7 @@ import * as Option from "effect/Option";
 import type { LocalNodeEffectClient } from "../client/effect.js";
 import { MaiaClientError } from "../request/index.js";
 
+import { attachSessionAt } from "./attach.js";
 import { newMessageId } from "./discovery.js";
 import { createNodeApiEffectClient, resolveCredential } from "./http.js";
 
@@ -128,6 +129,8 @@ export type PairedNodeApiEffectOptions = {
 
 /** A Node API connection that acts as one paired client, within its role. */
 export type PairedNodeApiEffectConnection = {
+  /** One Session's frames over the Node's observation socket, as this paired client; the Node admits the operator role alone. */
+  readonly attachSession: ReturnType<typeof attachSessionAt>;
   readonly client: LocalNodeEffectClient;
   readonly status: LocalNodeStatusResult;
 };
@@ -186,7 +189,11 @@ export const connectPairedNodeApiEffect = (
     });
     const messageId = yield* newMessageId("discovery");
     const status = yield* client.status({ messageId });
-    return { client, status };
+    return {
+      attachSession: attachSessionAt(endpoint, options.credential),
+      client,
+      status,
+    };
   });
 
 const GROUP_OR_OTHER_WRITE = 0o022;

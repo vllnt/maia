@@ -14,7 +14,7 @@ import {
 } from "../../testing/fake-page";
 import type { Fork } from "../control";
 
-import { editorPortOf } from "./port";
+import { type EditorHost, editorPortOf } from "./port";
 
 const AT = "2026-12-07T12:00:00.000Z";
 
@@ -81,7 +81,13 @@ const nodeOf = (refusal?: string) =>
       : failedWith(sent, { code: "resource_not_found", message: refusal });
   });
 
-const portOn = (page: FakePage) => {
+const LOOPBACK_BROWSER: EditorHost = { loopback: true };
+const LOCAL_DESKTOP: EditorHost = {
+  ownNode: true,
+  shell: { capabilities: { pairing: false } },
+};
+
+const maybePortOn = (page: FakePage, host: EditorHost) => {
   const fork: Fork = (program, onDone) => {
     void Effect.runPromise(
       program.pipe(
@@ -92,7 +98,13 @@ const portOn = (page: FakePage) => {
     ).then(onDone);
     return constVoid;
   };
-  return editorPortOf(fork);
+  return editorPortOf(fork, host);
+};
+
+const portOn = (page: FakePage, host: EditorHost = LOOPBACK_BROWSER) => {
+  const port = maybePortOn(page, host);
+  if (port === undefined) throw new Error("Expected local editor port.");
+  return port;
 };
 
 const heard = <TValue>(
@@ -143,14 +155,39 @@ describe("editorPortOf", () => {
     });
   });
 
-  it("lists the editors the Node can open, the unavailable ones left out", async () => {
-    const choices = await heard<EditorChoices>((onList) => {
-      portOn(nodeOf()).list(onList);
-    });
-    expect(choices).toEqual({
-      defaultEditorId: "configured",
-      editors: [{ id: "configured", label: "my-editor" }],
-      status: "ready",
-    });
+  it("lists the editors the Node can open on loopback Browser and local Desktop, the unavailable ones left out", async () => {
+    await Promise.all(
+      [LOOPBACK_BROWSER, LOCAL_DESKTOP].map(async (host) => {
+        const page = nodeOf();
+        const choices = await heard<EditorChoices>((onList) => {
+          portOn(page, host).list(onList);
+        });
+        expect(choices).toEqual({
+          defaultEditorId: "configured",
+          editors: [{ id: "configured", label: "my-editor" }],
+          status: "ready",
+        });
+        expect(page.sent.map(payloadOf).map(({ method }) => method)).toEqual([
+          "editor.list",
+        ]);
+      }),
+    );
+  });
+
+  it("gates the editor port off on paired mobile shells, non-local paired browsers, and remote SSH Nodes", () => {
+    const page = nodeOf();
+    const hosts: readonly EditorHost[] = [
+      { shell: { capabilities: { pairing: true } } },
+      { ownNode: true, shell: { capabilities: { pairing: true } } },
+      {},
+      { shell: { capabilities: { pairing: false } } },
+    ];
+    expect(hosts.map((host) => maybePortOn(page, host))).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(page.sent).toHaveLength(0);
   });
 });
