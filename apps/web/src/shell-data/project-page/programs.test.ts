@@ -9,7 +9,13 @@ import {
   succeeded,
 } from "../../testing/fake-page";
 
-import { HISTORY_SIZE, readProjectPage } from "./programs";
+import {
+  changeProjectPage,
+  HISTORY_SIZE,
+  readHistory,
+  readProjectPage,
+  readProjectPages,
+} from "./programs";
 
 const PROJECT = `project_${"a".repeat(32)}`;
 const AT = "2026-12-05T10:00:00.000Z";
@@ -98,15 +104,28 @@ const pageNode = (sent: Sent) =>
         pageId: PROJECT,
       });
 
-const runOn = async (answer: (sent: Sent) => Response) => {
+const runProgram = async <TValue, TError>(
+  program: Effect.Effect<TValue, TError, Connection>,
+  answer: (sent: Sent) => Response,
+) => {
   const page = fakePage(answer);
   const exit = await Effect.runPromiseExit(
-    readProjectPage(PROJECT).pipe(
+    program.pipe(
       Effect.provide(Layer.succeed(Connection, makeConnection(page.platform))),
     ),
   );
   return { exit, sent: page.sent };
 };
+
+const runOn = (answer: (sent: Sent) => Response) =>
+  runProgram(readProjectPage(PROJECT), answer);
+
+/** The parameters of the first request a fake Node received. */
+const firstOf = (sent: readonly Sent[]): unknown => sent.map(parametersOf)[0];
+
+/** A Node that refuses every write: a test reads the request alone. */
+const refusing = (sent: Sent) =>
+  failedWith(sent, { code: "frame_invalid", message: "Not this time." });
 
 describe("readProjectPage", () => {
   it("reads the Home by its slug, with what the Node read for its live blocks, and its latest revisions by the Project's id", async () => {
@@ -124,7 +143,7 @@ describe("readProjectPage", () => {
     if (exit._tag !== "Success") return;
     expect(exit.value.page.revision).toBe("2");
     expect(exit.value.history.map(({ revision }) => revision)).toEqual(["2"]);
-    expect(exit.value.olderRevisions).toBe(true);
+    expect(exit.value.olderBefore).toBe("2");
     expect(exit.value.live).toEqual({
       [GOALS_BLOCK]: { refused: "role_denied" },
     });
@@ -141,5 +160,150 @@ describe("readProjectPage", () => {
         : pageNode(sent),
     );
     expect(exit._tag).toBe("Failure");
+  });
+});
+
+describe("the Home tab's other reads", () => {
+  it("lists archived pages too, and reads an older chunk of history before a revision", async () => {
+    const listed = await runProgram(readProjectPages(PROJECT), (sent) =>
+      succeeded(sent, { method: "project.page.list", pages: [] }),
+    );
+    expect(firstOf(listed.sent)).toEqual({
+      includeArchived: true,
+      projectId: PROJECT,
+    });
+    const older = await runProgram(
+      readHistory(PROJECT, "page_release", "21"),
+      (sent) =>
+        succeeded(sent, {
+          entries: [ENTRY],
+          method: "project.page.history",
+          pageId: "page_release",
+        }),
+    );
+    expect(firstOf(older.sent)).toEqual({
+      beforeRevision: "21",
+      limit: HISTORY_SIZE,
+      pageId: "page_release",
+      projectId: PROJECT,
+    });
+    expect(older.exit._tag === "Success" && older.exit.value).toEqual({
+      entries: [ENTRY],
+    });
+  });
+});
+
+describe("changeProjectPage", () => {
+  it("sends each change with a command ID and the revision it read", async () => {
+    const cases = [
+      [
+        {
+          kind: "create",
+          purpose: "Where it stands.",
+          slug: "release",
+          title: "Release",
+        },
+        {
+          projectId: PROJECT,
+          purpose: "Where it stands.",
+          slug: "release",
+          title: "Release",
+        },
+        "project.page.create",
+      ],
+      [
+        { kind: "archive", pageId: "page_release", revision: "4" },
+        { expectedRevision: "4", pageId: "page_release", projectId: PROJECT },
+        "project.page.archive",
+      ],
+      [
+        {
+          kind: "restore",
+          pageId: "page_release",
+          revision: "5",
+          toRevision: "4",
+        },
+        {
+          expectedRevision: "5",
+          pageId: "page_release",
+          projectId: PROJECT,
+          toRevision: "4",
+        },
+        "project.page.restore",
+      ],
+      [
+        { kind: "move", pageId: "page_release", place: { after: PROJECT } },
+        { after: PROJECT, pageId: "page_release", projectId: PROJECT },
+        "project.page.move",
+      ],
+    ] as const;
+    const runs = await Promise.all(
+      cases.map(async ([change]) =>
+        runProgram(changeProjectPage(PROJECT, change), refusing),
+      ),
+    );
+    expect(runs.map(({ sent }) => sent.map(methodOf))).toEqual(
+      cases.map((each) => [each[2]]),
+    );
+    expect(runs.map(({ sent }) => firstOf(sent))).toMatchObject(
+      cases.map(([, expected]) => expected),
+    );
+    expect(
+      runs.every(
+        ({ sent }) =>
+          typeof Reflect.get(new Object(firstOf(sent)), "commandId") ===
+          "string",
+      ),
+    ).toBe(true);
+  });
+
+  it("renames with page.set at the structure revision read, and keeps the person's text when someone changed the page first", async () => {
+    const rename = changeProjectPage(PROJECT, {
+      kind: "rename",
+      pageId: "page_release",
+      purpose: "Where the release stands.",
+      structureRevision: "3",
+      title: "Release board",
+    });
+    const renamed = await runProgram(rename, refusing);
+    expect(firstOf(renamed.sent)).toMatchObject({
+      expectedStructureRevision: "3",
+      ops: [
+        {
+          op: "page.set",
+          purpose: "Where the release stands.",
+          title: "Release board",
+        },
+      ],
+    });
+    const stale = await runProgram(rename, (sent) =>
+      succeeded(sent, {
+        code: "page_revision_conflict",
+        conflicts: [],
+        method: "project.page.patch",
+        outcome: "conflict",
+        pageId: "page_release",
+        pageRevision: "6",
+        structure: { current: "4", expected: "3" },
+      }),
+    );
+    expect(stale.exit._tag).toBe("Failure");
+    expect(JSON.stringify(stale.exit)).toContain("Maia kept your text");
+  });
+
+  it("says the Node's words when it refuses a change", async () => {
+    const { exit } = await runProgram(
+      changeProjectPage(PROJECT, {
+        kind: "move",
+        pageId: "page_release",
+        place: { before: PROJECT },
+      }),
+      (sent) =>
+        failedWith(sent, {
+          code: "page_home_required",
+          message: "The Home Page stays first.",
+        }),
+    );
+    expect(JSON.stringify(exit)).toContain("The Home Page stays first.");
   });
 });

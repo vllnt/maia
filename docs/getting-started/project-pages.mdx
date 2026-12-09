@@ -5,7 +5,7 @@ description: What a Project page is, the Home every Project starts with, and how
 
 A Project page is a short, living document the Node keeps for a Project: what the Project is for, a release checklist, a metric and how fresh it is, the open pull requests. A page is a list of typed blocks, and each block has a purpose and a keeper, the person or agent who keeps it current. People and Sessions write the same pages. The Node keeps every revision with who made it, so a page never loses its history.
 
-The page operations are a source candidate: the protocol, the SDK methods, the Node store, the CLI commands and the Session tools are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home, its live blocks and its history.
+The page operations are a source candidate: the protocol, the SDK methods, the Node store, the CLI commands and the Session tools are built and tested, but not release-qualified. So is the app's Home tab, which shows the Home and the Project's other pages as a row of page tabs, and lets a person add, rename, move, archive and restore them.
 
 ## The Home page
 
@@ -14,7 +14,7 @@ Every Project has a page with the slug `home`. A new Project gets it when the Pr
 - `blk_about`: a markdown block that says what the Project is for and what done looks like.
 - `blk_inbox`, `blk_sessions`, `blk_goal`, `blk_routines` and `blk_pull_requests`: `live` blocks bound to the reader's inbox and to the Project's Sessions, goals, routines and pull requests.
 
-The Home's page id is its Project's id. The Home can't be archived. Archive or change its blocks instead.
+The Home's page id is its Project's id. The Home can't be archived and always stays first: a move of the Home, or of another page before it, is refused with `page_home_required`. Archive or change its blocks instead.
 
 ## Blocks
 
@@ -64,7 +64,7 @@ A patch carries up to 16 changes, applied together or not at all: set a block's 
 
 Adding, moving or archiving a block, or setting the title or purpose, also names the page's structure revision, so two layout changes made at once can't both land. A block id is never used twice on a page, even after its block is archived.
 
-A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, and its answer lists the active pages in their new order.
+A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, never `before` the Home, and its answer lists the active pages in their new order.
 
 A block may name up to eight `editors` beside its keeper. A keeper or an editor is a grant: `person:<id>`, `session:<session-id>` or `agent:<agent-id>`. A new block that names no keeper is kept by its writer: the Session that adds it (`session:<session-id>`) or the person.
 
@@ -113,15 +113,26 @@ The file holds one JSON object: the operation's parameters without `projectId` a
 
 `maia project page patch --project <project-id> --file ops.json` prints the blocks it changed and the page's new revision. A conflict prints the blocks to read again with the revision each expected, and exits 0: nothing changed. `--json` prints the whole result, conflict included.
 
-## Read a page in the app
+## Pages in the app
 
-Each Project's dock has a pinned **Page** tab, in the web app and in Desktop. It shows the Project's Home:
+Each Project's dock has a pinned **Home** tab, in the web app and in Desktop; the Project's pages live inside it. An address with `?panel=page`, from before the Home took the Page tab in, opens the Home.
+
+Under the panel's tabs, the Home shows its own row of page tabs, drawn as small chips: **Home** first, then the Project's other active pages in their order, then **+** (New page) and **…** (All pages, which also lists the archived pages with Restore). The open page is in the address as `?page=<slug>`, so a link, a reload and Back keep it. On a phone the row scrolls sideways and each tab is 44 px tall.
+
+The open page shows:
 
 - its title and purpose, then its revision, who changed it last and how long ago;
-- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured and a **Stale** mark once the Node calls a measured one stale, and links. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words;
-- **History**: the latest 20 revisions, newest first, each with who made it, when and what it changed. The count reads `20+` when there are older ones; `maia project page history read --before` lists them.
+- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured and a **Stale** mark once the Node calls a measured one stale, and links. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words. On the Home, the Sessions block shows the panel's full Session list and the goals block its goals line;
+- **History** (the clock button): the latest 20 revisions, newest first, each with who made it, when and what it changed, **Older revisions** for the next 20, and **Restore** on each revision but the current one.
 
-The tab reads the page again every 15 seconds while it is open, so a change a person, a Session or a routine makes elsewhere appears without a reload. The tab only reads: change a page with the operations above.
+A person changes the pages from the Home tab, each change with its own command id and receipt:
+
+- **+** asks for a title and a one-sentence purpose and adds the page; its slug comes from the title (`Release board` makes `release-board`, then `release-board-2`).
+- The page's **…** menu offers **Rename** (title and purpose), **Move left**, **Move right** and **Archive**. A person also drags a tab onto another, or presses Alt+Left or Alt+Right on a focused tab. The Home neither moves nor archives.
+- **Archive** opens the Home with **Undo**, which restores the revision before the archive.
+- A rename names the page's structure revision. When someone changed the page first, the Node refuses it, the form keeps the person's text and names who changed the page last; **Save** again applies it.
+
+The tab follows the Node's page changes, so a page a Session or the CLI adds appears within about a second, without a reload, with a dot until the person opens it. Every change the app makes, the CLI makes with the commands above.
 
 ## History and restore
 

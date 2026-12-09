@@ -291,12 +291,17 @@ describe("what a Session may change on a Page (K1)", () => {
     () =>
       Effect.gen(function* () {
         const store = yield* makePageTestStore;
-        const created = yield* store.run(createRelease(), ORCHESTRATOR);
+        const first = yield* store.run(createRelease(), ORCHESTRATOR);
+        if (first.method !== "project.page.create") throw new Error("create");
+        const created = yield* store.run(
+          createRelease("command_create_runbook", "runbook"),
+          ORCHESTRATOR,
+        );
         if (created.method !== "project.page.create") throw new Error("create");
         const move = {
           method: "project.page.move",
           parameters: {
-            before: HOME_01,
+            before: first.page.id,
             commandId: "command_move",
             pageId: created.page.id,
             projectId: "project_01",
@@ -307,8 +312,9 @@ describe("what a Session may change on a Page (K1)", () => {
         expect(moved).toMatchObject({
           delivery: "new",
           pages: [
-            { order: 0, revision: "1", slug: "release" },
-            { order: 1, revision: "1", slug: "home" },
+            { order: 0, revision: "1", slug: "home" },
+            { order: 1, revision: "1", slug: "runbook" },
+            { order: 2, revision: "1", slug: "release" },
           ],
         });
         expect((yield* store.run(move, ORCHESTRATOR)).method).toBe(
@@ -443,6 +449,49 @@ describe("what a Session may change on a Page (K1)", () => {
       }),
   );
 
+  it.effect(
+    "keeps the Home first: refuses a Page before it and the Home itself",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makePageTestStore;
+        const created = yield* store.run(createRelease(), ORCHESTRATOR);
+        if (created.method !== "project.page.create") throw new Error("create");
+        const run = (
+          commandId: string,
+          pageId: string,
+          place: { readonly after: string } | { readonly before: string },
+        ) =>
+          store.run(
+            {
+              method: "project.page.move",
+              parameters: {
+                ...place,
+                commandId,
+                pageId,
+                projectId: "project_01",
+              },
+            },
+            ORCHESTRATOR,
+          );
+        const home = { code: "page_home_required" } as const;
+        expect(
+          yield* Effect.flip(
+            run("command_before_home", created.page.id, { before: HOME_01 }),
+          ),
+        ).toMatchObject(home);
+        expect(
+          yield* Effect.flip(
+            run("command_home_after", HOME_01, { after: created.page.id }),
+          ),
+        ).toMatchObject(home);
+        expect(
+          yield* run("command_after_home", created.page.id, { after: HOME_01 }),
+        ).toMatchObject({
+          pages: [{ slug: "home" }, { slug: "release" }],
+        });
+      }),
+  );
+
   it.effect("moves no Page of another Project", () =>
     Effect.gen(function* () {
       const store = yield* makePageTestStore;
@@ -451,7 +500,7 @@ describe("what a Session may change on a Page (K1)", () => {
           {
             method: "project.page.move",
             parameters: {
-              before: HOME_01,
+              after: HOME_01,
               commandId: "command_move_other",
               pageId: HOME_02,
               projectId: "project_01",
