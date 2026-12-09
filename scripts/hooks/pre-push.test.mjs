@@ -16,6 +16,7 @@ import {
   initializeFixtureRepository,
   runIsolatedGit,
 } from "../lib/process.mjs";
+import { runGate } from "../quality/check-changed.mjs";
 import { runStamped } from "../quality/gate-stamp.mjs";
 import {
   historyRootFile,
@@ -34,6 +35,7 @@ import {
   pushedSince,
   pushesCommits,
   quickChecksArguments,
+  quickChecksCommand,
   scanPush,
   trailersStep,
   unlocatedEnvironment,
@@ -105,6 +107,23 @@ void test("keeps Git's repository locators away from the gate", () => {
   );
 });
 
+/** @param {string} root */
+const writeWorkspaceManifests = (root) => {
+  copyFileSync(join(repositoryRoot, "turbo.json"), join(root, "turbo.json"));
+  writeFileSync(
+    join(root, "package.json"),
+    JSON.stringify({
+      name: "fixture",
+      packageManager: "pnpm@11.20.0",
+      private: true,
+    }),
+  );
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    "packages:\n  - packages/*\n",
+  );
+};
+
 /**
  * A fixture repository with commits `first` and `second` on its branch, and
  * `other` on a branch from the initial commit. The initial commit holds this
@@ -125,8 +144,8 @@ const pushRepository = (context) => {
     git(["commit", "--quiet", "--message", name]);
     return git(["rev-parse", "HEAD"]);
   };
-  copyFileSync(join(repositoryRoot, "turbo.json"), join(root, "turbo.json"));
-  git(["add", "turbo.json"]);
+  writeWorkspaceManifests(root);
+  git(["add", "turbo.json", "package.json", "pnpm-workspace.yaml"]);
   const initial = commitFile("initial");
   git(["switch", "--quiet", "--create", "other"]);
   const other = commitFile("other");
@@ -958,8 +977,15 @@ const growthRepository = (context) => {
     files: { ["big.mjs"]: "export const x = 1;\n".repeat(450) },
     message: "feat: big",
   });
-  const stamp = runStamped({ from: second, root, run: () => 0 }).stamp;
-  assert.notEqual(stamp, undefined, "the fixture's gate stamped the tree");
+  const exit = runGate({
+    base: initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+    since: second,
+  });
+  assert.equal(exit, 0, "the fixture's gate stamped the tree");
   return { big, initial, root, second };
 };
 
@@ -1038,12 +1064,15 @@ const signedCommit = (
  */
 const stampedFollowUp = (context) => {
   const repository = pushRepository(context);
-  const stamp = runStamped({
-    from: repository.second,
+  const exit = runGate({
+    base: repository.initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
     root: repository.root,
-    run: () => 0,
-  }).stamp;
-  assert.notEqual(stamp, undefined, "a follow-up gate checked since a commit");
+    since: repository.second,
+  });
+  assert.equal(exit, 0, "a follow-up gate checked since a commit");
   return repository;
 };
 
@@ -1070,6 +1099,125 @@ void test("skips the gate for an empty signed commit pushed after a gate since t
     [undefined],
     "a new branch needs the whole change, which the narrower gate did not check",
   );
+});
+
+/**
+ * Moves HEAD to a signed merge commit combining `firstParent` and
+ * `secondParent`.
+ * @param {string} root @param {string} firstParent @param {string} secondParent
+ */
+const signedMerge = (root, firstParent, secondParent) => {
+  const git = (
+    /** @type {ReadonlyArray<string>} */ arguments_,
+    /** @type {string} */ input = "",
+  ) => runIsolatedGit({ arguments: arguments_, cwd: root, input }).trim();
+  git(["merge", "--quiet", "--no-commit", "--no-ff", secondParent]);
+  const merged = git(
+    ["hash-object", "-w", "-t", "commit", "--stdin"],
+    [
+      `tree ${git(["write-tree"])}`,
+      `parent ${firstParent}`,
+      `parent ${secondParent}`,
+      `author ${person("Tooling")}`,
+      `committer ${person("Tooling")}`,
+      ...fakeSignature,
+      "",
+      "merge: sync base",
+      "",
+    ].join("\n"),
+  );
+  git(["update-ref", "HEAD", merged]);
+  git(["reset", "--quiet", "--hard", merged]);
+  return merged;
+};
+
+void test("reuses a coverage-backed base stamp on a repeat fast-forward push", async (context) => {
+  const { initial, root } = pushRepository(context);
+  runIsolatedGit({
+    arguments: ["reset", "--quiet", "--hard", initial],
+    cwd: root,
+  });
+  const first = signedCommit(root, initial, { files: { ["a.md"]: "a" } });
+  const second = signedCommit(root, first, { files: { ["b.md"]: "b" } });
+  const exit = runGate({
+    base: initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+  });
+  assert.equal(exit, 0);
+  const repeat = await decide(root, update(second, first), initial);
+  assert.deepEqual(repeat.gateCalls, [], "every required check already ran");
+  assert.deepEqual(
+    repeat.outcome.steps.map(({ name, problems }) => [name, problems.length]),
+    [
+      ["Commit signatures", 0],
+      ["Growth budget", 0],
+    ],
+  );
+  writeFileSync(join(root, "dirty"), "dirty\n");
+  const dirty = await decide(root, update(second, first), initial);
+  assert.deepEqual(dirty.gateCalls, [first], "dirty tree still misses");
+});
+
+void test("fails closed on multi-ref, HEAD+deletion, or same-tree non-HEAD pushes", async (context) => {
+  const { initial, root } = pushRepository(context);
+  runIsolatedGit({
+    arguments: ["reset", "--quiet", "--hard", initial],
+    cwd: root,
+  });
+  const first = signedCommit(root, initial, { files: { ["a.md"]: "a" } });
+  const sameTree = signedCommit(root, first, { files: { ["b.md"]: "b" } });
+  const head = signedCommit(root, sameTree);
+  const stamped = runGate({
+    base: initial,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+  });
+  assert.equal(stamped, 0);
+  const cases = [
+    update(head, sameTree) + `HEAD ${head} refs/heads/y ${sameTree}\n`,
+    update(head, sameTree) + `(delete) ${zero} refs/heads/old ${sameTree}\n`,
+    update(sameTree, first),
+  ];
+  const results = await Promise.all(
+    cases.map((input) => decide(root, input, initial)),
+  );
+  assert.deepEqual(
+    results.map(({ gateCalls }) => gateCalls),
+    [[undefined], [undefined], [undefined]],
+  );
+});
+
+void test("misses when a merged ESLint rule was not covered and names the --since command", async (context) => {
+  const { initial, root } = pushRepository(context);
+  const reset = (/** @type {string} */ rev) =>
+    runIsolatedGit({
+      arguments: ["reset", "--quiet", "--hard", rev],
+      cwd: root,
+    });
+  reset(initial);
+  const mainRule = signedCommit(root, initial, {
+    files: { ["eslint.config.mjs"]: "export default [];" },
+    message: "chore: add rule",
+  });
+  reset(initial);
+  const pushed = signedCommit(root, initial, { files: { ["own.md"]: "own" } });
+  const merged = signedMerge(root, pushed, mainRule);
+  const stamped = runGate({
+    base: mainRule,
+    dryRun: false,
+    execute: () => 0,
+    quick: true,
+    root,
+  });
+  assert.equal(stamped, 0);
+  const push = await decide(root, update(merged, pushed), mainRule);
+  assert.deepEqual(push.gateCalls, [pushed]);
+  assert.ok(push.outcome.summary.includes(quickChecksCommand(pushed)));
 });
 
 void test("runs the gate when a ref or a commit range of the push went unchecked", async (context) => {
@@ -1115,6 +1263,11 @@ void test("the hook runs the quick checks, never the gate that builds and tests"
     "--since",
     "abc123",
   ]);
+  assert.equal(quickChecksCommand(), "pnpm check:changed --quick");
+  assert.equal(
+    quickChecksCommand("abc123"),
+    "pnpm check:changed --quick --since abc123",
+  );
 });
 
 /**
