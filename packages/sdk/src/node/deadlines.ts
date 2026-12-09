@@ -1,6 +1,7 @@
-import type {
-  LocalNodeRequestMethod,
-  ProtocolRequestEnvelope,
+import {
+  type LocalNodeRequestMethod,
+  MAX_TERMINAL_OBSERVER_WAIT_MS,
+  type ProtocolRequestEnvelope,
 } from "@maiaos/protocol";
 
 /** What every Node API request gets unless it hashes a vendor binary. */
@@ -97,6 +98,9 @@ const SNAPSHOT_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "node.snapshot.restore.preview",
 ] satisfies readonly LocalNodeRequestMethod[]);
 
+/** A terminal wait bounds itself at `MAX_TERMINAL_OBSERVER_WAIT_MS`; outlast it so the Node answers `timeout` first. */
+export const TERMINAL_WAIT_DEADLINE_MS = MAX_TERMINAL_OBSERVER_WAIT_MS + 5000;
+
 /** The time one Node API request may take, by its method. */
 export const requestDeadlineMs = (
   envelope: ProtocolRequestEnvelope<unknown>,
@@ -110,6 +114,8 @@ export const requestDeadlineMs = (
     return USAGE_DEADLINE_MS;
   if (method === ("connection.login.complete" satisfies LocalNodeRequestMethod))
     return LOGIN_COMPLETE_DEADLINE_MS;
+  if (method === ("terminal.wait" satisfies LocalNodeRequestMethod))
+    return TERMINAL_WAIT_DEADLINE_MS;
   if (HARNESS_CHANGE_METHODS.has(method as LocalNodeRequestMethod))
     return HARNESS_CHANGE_DEADLINE_MS;
   if (SNAPSHOT_METHODS.has(method as LocalNodeRequestMethod))

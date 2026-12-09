@@ -6,9 +6,10 @@ import { Effect, type Semaphore } from "effect";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
-import { wrapStoreWrite } from "../storage/journal/index.js";
+import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import { sessionPageCaller } from "./caller.js";
+import * as memory from "./memory.js";
 import { executeProjectPageStoreRequest } from "./store.js";
 import type {
   ProjectPageCaller,
@@ -25,7 +26,10 @@ export type ProjectPageSessionPrincipal = {
   readonly sessionId: string;
 };
 
+type SessionOp<T> = (id: string) => Effect.Effect<T, NodeRuntimeError>;
+
 export type ProjectPageDatabaseOperations = {
+  readonly ensureSessionAgentMemoryPage: SessionOp<boolean>;
   /** One request at the Node's single writer lock, so a read sees whole revisions. */
   readonly executeProjectPageRequest: (
     caller: ProjectPageCaller,
@@ -39,6 +43,9 @@ export type ProjectPageDatabaseOperations = {
     session: ProjectPageSessionPrincipal,
     request: ProjectPageRequest,
   ) => Effect.Effect<ProjectPageResult, NodeRuntimeError>;
+  readonly readSessionAgentMemory: SessionOp<
+    ReturnType<typeof memory.readSessionAgentMemory>
+  >;
 };
 
 export type ProjectPageDatabaseInput = {
@@ -76,6 +83,10 @@ export const makeProjectPageDatabaseOperations = (
 ): ProjectPageDatabaseOperations => {
   const execute = executeUnderLock(input);
   return {
+    ensureSessionAgentMemoryPage: (id) =>
+      wrapStoreWrite(input.semaphore, Effect.void, (now) =>
+        memory.ensureSessionAgentMemoryPage(input.database, id, now),
+      ),
     executeProjectPageRequest: (caller, request) =>
       execute(() => caller, request),
     executeSessionPageRequest: (session, request) =>
@@ -87,5 +98,7 @@ export const makeProjectPageDatabaseOperations = (
           }),
         request,
       ),
+    readSessionAgentMemory: (id) =>
+      wrapStoreRead(() => memory.readSessionAgentMemory(input.database, id)),
   };
 };

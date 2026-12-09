@@ -14,15 +14,26 @@ import process from "node:process";
 import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { gitFixtureInjectedEnvironmentEntries } from "../lib/git-fixture-environment.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
 
 import {
   judgeRuns,
   relatedTests,
+  runRelatedTests,
   staleDependencies,
   testsOf,
   vitestLeftUnnamed,
   vitestPackages,
 } from "./related-tests.mjs";
+
+Object.assign(
+  process.env,
+  Object.fromEntries(gitFixtureInjectedEnvironmentEntries),
+);
 
 /**
  * The related tests of a change to `changed` in a repository of `files`.
@@ -348,5 +359,113 @@ void test("the reporter names a failed test with its suites, and an escaped erro
     // The suite failed because its test did: one line, for the test. The
     // error that escaped "leaks" after it ended gets a line with no name.
     assert.deepEqual(reportedNames(report), ["suite > fails", ""]);
+  });
+});
+
+void test("trailing-slash and single-segment folder literals require an exact slash boundary, and an empty diff selects nothing", () => {
+  const files = {
+    "packages/protocol/src/index.ts": "",
+    "scripts/one-segment.mjs": 'join(root, "packages");',
+    "scripts/one-segment.test.mjs": 'import "./one-segment.mjs";',
+    "scripts/trailing-slash.mjs": 'join(root, "packages/protocol/");',
+    "scripts/trailing-slash.test.mjs": 'import "./trailing-slash.mjs";',
+  };
+  assert.deepEqual(related(files, []), []);
+  assert.deepEqual(related(files, ["packages/protocol/src/index.ts"]), []);
+  assert.deepEqual(related(files, ["packages/protocol//index.ts"]), [
+    "2 scripts/trailing-slash.test.mjs",
+  ]);
+});
+
+const hundredFifteenModules = Array.from(
+  { length: 115 },
+  (_, index) => `services/node/src/m-${String(index)}.ts`,
+);
+
+/** @type {Readonly<Record<string, string>>} */
+const indexedSelectionFixture = {
+  ...Object.fromEntries(hundredFifteenModules.map((path) => [path, ""])),
+  "scripts/fixture.test.mjs":
+    'mkdir("packages/protocol"); glob(".github/workflows/*.yml");',
+  "scripts/folder.mjs": 'join(root, "packages/protocol");',
+  "scripts/folder.test.mjs": 'import "./folder.mjs";',
+  "scripts/glob.mjs": 'glob(".github/workflows/{ci,publish}.yml");',
+  "scripts/glob.test.mjs": 'import "./glob.mjs";',
+  "scripts/gone.test.mjs": 'read("scripts/gone.json");',
+  "services/node/src/a.integration.test.ts": 'import "./m-0.js";',
+  "services/node/src/built.test.ts": 'import "./built.js";',
+  "services/node/src/built.ts": 'const d = "../../dist/x"; import "./m-1.js";',
+  "services/node/src/direct.test.ts": "",
+  "services/node/src/unit.test.ts": 'import "./m-114.js";',
+};
+
+void test("orders selections, distances and builtCode across a 120-path diff of edits, deletions, globs, folders and fixtures", () => {
+  const changedPaths = [
+    ...hundredFifteenModules,
+    ".github/workflows/ci.yml",
+    "docs/index.mdx",
+    "packages/protocol/src/a.ts",
+    "scripts/gone.json",
+    "services/node/src/direct.test.ts",
+  ];
+  assert.equal(new Set(changedPaths).size, 120);
+  const selected = relatedTests({
+    changedPaths,
+    read: (path) => indexedSelectionFixture[path] ?? "",
+    trackedPaths: Object.keys(indexedSelectionFixture),
+  }).map(
+    ({ builtCode, distance, path }) =>
+      `${String(distance)} ${String(builtCode)} ${path}`,
+  );
+  assert.deepEqual(selected, [
+    "0 false services/node/src/direct.test.ts",
+    "1 false scripts/gone.test.mjs",
+    "1 true services/node/src/a.integration.test.ts",
+    "1 false services/node/src/unit.test.ts",
+    "2 false scripts/folder.test.mjs",
+    "2 false scripts/glob.test.mjs",
+    "2 true services/node/src/built.test.ts",
+  ]);
+});
+
+/** @returns {Readonly<Record<string, string>>} */
+const exitStatusFixture = () => ({
+  ".github/workflows/ci.yml": "name: CI\n",
+  "packages/protocol/src/a.ts": "export const a = 1;\n",
+  "scripts/bad.mjs": "export const bad = 1;\n",
+  "scripts/bad.test.mjs":
+    'import test from "node:test"; import "./bad.mjs"; test("bad", () => { throw new Error("fail"); });\n',
+  "scripts/fixture.test.mjs":
+    'import test from "node:test"; const d = "packages/protocol"; test("f", () => { throw new Error(d); });\n',
+  "scripts/gone.json": "{}\n",
+  "scripts/lib/test-environment.mjs": "export {};\n",
+  "scripts/ok.mjs":
+    'export const g = ".github/workflows/*.yml"; export const p = "packages/protocol";\n',
+  "scripts/ok.test.mjs":
+    'import test from "node:test"; import "./ok.mjs"; const r = "scripts/gone.json"; test("ok", () => { void r; });\n',
+  "scripts/quality/known-test-failures.json": '{"entries":[]}\n',
+  "scripts/quality/related-tests-reporter.mjs": readFileSync(
+    join(repositoryRoot, "scripts/quality/related-tests-reporter.mjs"),
+    "utf8",
+  ),
+});
+
+void test("runRelatedTests preserves exit statuses across empty, missing-base, edit, deletion, glob, directory and fixture diffs", () => {
+  withRepository(exitStatusFixture(), (root) => {
+    initializeFixtureRepository(root);
+    runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
+    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+    runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
+    assert.equal(runRelatedTests({ base: "main", root }), 0);
+    assert.equal(runRelatedTests({ base: "missing", root }), 0);
+    writeFileSync(join(root, ".github/workflows/ci.yml"), "name: CI\n# edit\n");
+    writeFileSync(
+      join(root, "packages/protocol/src/a.ts"),
+      "export const a = 2;\n",
+    );
+    rmSync(join(root, "scripts/gone.json"));
+    assert.equal(runRelatedTests({ base: "main", root }), 0);
+    writeFileSync(join(root, "scripts/bad.mjs"), "export const bad = 2;\n");
+    assert.equal(runRelatedTests({ base: "main", root }), 1);
   });
 });

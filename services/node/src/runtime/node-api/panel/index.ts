@@ -24,6 +24,5 @@ export {
   type PanelSessionGrant,
   panelTicket,
   type PanelTickets,
-  type ResolvedStreamGrant,
-  resolveStreamGrant,
+  takePanelTicket,
 } from "./session.js";

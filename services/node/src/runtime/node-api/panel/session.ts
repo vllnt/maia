@@ -124,39 +124,19 @@ export const panelTicket = (url: string): string | undefined => {
 const sha256Hex = (value: string): string =>
   createHash("sha256").update(value).digest("hex");
 
-export type ResolvedStreamGrant = {
-  readonly localCredential: string;
-  readonly principalId: string;
-  readonly role: PanelSessionGrant["role"];
-  readonly sessionEnded: Effect.Effect<void>;
-};
-
-type StreamGrant =
-  | { readonly kind: "pairing"; readonly secret?: string }
-  | {
-      readonly kind: "panel";
-      readonly ticket: string;
-      readonly tickets: PanelTickets;
-    };
-
-/** Resolves a panel observation ticket or a paired credential for an observation upgrade. */
-export const resolveStreamGrant = (
+/** Spends one panel observation ticket and resolves its live session. */
+export const takePanelTicket = (
   commits: CommitSignal,
   panel: NodeApiPanelInput | undefined,
-  grant: StreamGrant,
+  grant: { readonly ticket: string; readonly tickets: PanelTickets },
 ) =>
   Effect.gen(function* () {
-    const token = grant.kind === "pairing" ? grant.secret : grant.ticket;
-    const key =
-      grant.kind === "pairing"
-        ? token && `sha256:${sha256Hex(token)}`
-        : yield* grant.tickets.take(grant.ticket);
-    if (panel === undefined || key === undefined || token === undefined)
-      return Option.none<ResolvedStreamGrant>();
+    const key = yield* grant.tickets.take(grant.ticket);
+    if (panel === undefined || key === undefined) return Option.none();
     const live = yield* Effect.option(panel.sessions.resolve(key));
-    return Option.map(live, ({ role }): ResolvedStreamGrant => ({
-      localCredential: token,
-      principalId: `principal_${grant.kind}_${sha256Hex(key).slice(0, 32)}`,
+    return Option.map(live, ({ role }) => ({
+      localCredential: grant.ticket,
+      principalId: `principal_panel_${sha256Hex(key).slice(0, 32)}`,
       role,
       sessionEnded: panelSessionEnded(commits, panel.sessions, key),
     }));

@@ -33,6 +33,7 @@ const makeRecordingRuntime = (calls: RoutedCall[]) => {
     resize: route("resize"),
     showControllerRequest: route("showControllerRequest"),
     signal: route("signal"),
+    wait: route("wait"),
     write: route("write"),
   };
   return runtime;

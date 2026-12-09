@@ -344,6 +344,7 @@ terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
 terminal resize <terminal-id> --columns <2..500> --rows <2..300> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 terminal show <terminal-id>
 terminal signal <terminal-id> --signal <hangup|interrupt|terminate> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal wait <terminal-id> [--until <exit|pattern|quiet>] [--pattern <text>] [--regex] [--quiet-ms <100..30000>] [--timeout-ms <1..30000>] [--after <chunk-cursor>]
 trigger cancel <trigger-id>... [--command-id <id>]
 trigger create <session-id> --source <session|time|pull_request> [--target <session-id>] [--link <link-id>] [--topic <topic>...] [--until <merged>] [--at <timestamp>] [--every <duration>] [--max-fires <1..100>] [--repeat] [--delivery <steer|queue>] [--expires <duration>] [--note <text>] [--command-id <id>]
 trigger list [--session <session-id> | --project <project-id>] [--state <state>] [--limit <1..200>]

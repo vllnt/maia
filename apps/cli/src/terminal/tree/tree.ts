@@ -41,6 +41,13 @@ export const TERMINAL_TREE: TreeFragment = {
       { route: "<terminal-id>", run: [terminal, "runTerminalRead"] },
     ],
     [
+      "terminal wait <terminal-id> [--until <exit|pattern|quiet>] [--pattern <text>] [--regex] [--quiet-ms <100..30000>] [--timeout-ms <1..30000>] [--after <chunk-cursor>]",
+      1,
+      "terminal.wait",
+      "Wait for a terminal to exit, match output, or go quiet.",
+      { route: "<terminal-id>", run: [terminal, "runTerminalWait"] },
+    ],
+    [
       "terminal events list --terminal <terminal-id> [--limit <1..32>] [--after <terminal-cursor>]",
       1,
       "terminal.events.list",

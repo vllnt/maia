@@ -66,8 +66,11 @@ export const reportAt = (tree, node, message) => ({
   messageId: typeof message === "string" ? message : message.messageId,
 });
 
-/** Every node of the tree, depth first. @param {ts.Node} root @returns {ReadonlyArray<ts.Node>} */
-export const nodesOf = (root) => {
+/** @type {WeakMap<ts.SourceFile, ReadonlyArray<ts.Node>>} */
+const sourceNodes = new WeakMap();
+
+/** @param {ts.Node} root */
+const descendantsOf = (root) => {
   /** @type {Array<ts.Node>} */
   const nodes = [];
   /** @param {ts.Node} node */
@@ -76,6 +79,16 @@ export const nodesOf = (root) => {
     ts.forEachChild(node, visit);
   };
   ts.forEachChild(root, visit);
+  return nodes;
+};
+
+/** Descendants in depth-first order, shared per immutable source root. @param {ts.Node} root @returns {ReadonlyArray<ts.Node>} */
+export const nodesOf = (root) => {
+  if (!ts.isSourceFile(root)) return descendantsOf(root);
+  const cached = sourceNodes.get(root);
+  if (cached !== undefined) return cached;
+  const nodes = Object.freeze(descendantsOf(root));
+  sourceNodes.set(root, nodes);
   return nodes;
 };
 

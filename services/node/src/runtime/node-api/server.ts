@@ -60,7 +60,7 @@ import {
   Layer,
   Option,
   type Scope,
-  Semaphore,
+  type Semaphore,
 } from "effect";
 
 import {
@@ -74,23 +74,24 @@ import {
   hasSafeHeaders,
   makeNodeApiHeaderDeadline,
   makeNodeApiPipelineRejectionHandler,
+  makeNodeApiSlots,
   type PendingPermit,
+  racePeerDisconnect,
   readNodeApiHttpBody,
   rejectNodeApiUpgrade,
   singleHeader,
   takePendingPermit,
   withAdmission,
+  withNonControlAdmission,
   withStreamAdmission,
   writeNodeApiHttpBody,
 } from "./http/index.js";
 import type { LoopbackPortStore } from "./loopback-port.js";
 import { type BotMcpEndpoint, executeBotMcp } from "./mcp/index.js";
 import {
-  closeWhenSessionEnds,
   makeNodeApiObservationWebSocket,
   type NodeApiObservationInput,
   serveNodeApiObservation,
-  type SessionAttachInput,
 } from "./observation/index.js";
 import {
   clearedPanelCookie,
@@ -107,8 +108,7 @@ import {
   panelTicket,
   type PanelTickets,
   requestedWebSocketProtocols,
-  type ResolvedStreamGrant,
-  resolveStreamGrant,
+  takePanelTicket,
   validPanelUpgrade,
 } from "./panel/index.js";
 import type { NodeApiReachBind } from "./reach-bind/index.js";
@@ -140,13 +140,6 @@ const MAX_CONNECTIONS = 10;
 // A socket past MAX_CONNECTIONS still reaches admission and gets a `saturated`
 // answer. The listener drops a socket past this physical cap without one.
 const MAX_SOCKETS = MAX_CONNECTIONS + 4;
-// Observations must leave two connection slots for HTTP operations.
-const MAX_OBSERVATIONS = MAX_CONNECTIONS - 2;
-const MAX_NON_CONTROL = MAX_CONNECTIONS - 1;
-// A private-network upgrade holds one of these until its subscription
-// authenticates, and no connection or observation slot: the sockets past
-// MAX_CONNECTIONS.
-const MAX_PENDING_HANDSHAKES = MAX_SOCKETS - MAX_CONNECTIONS;
 const BEARER_PREFIX = "Bearer ";
 const SESSION_PREFIX = `${NODE_API_SESSION_CREDENTIAL_SCHEME} `;
 const PAIRING_PREFIX = `${NODE_API_PAIRING_SCHEME} `;
@@ -179,11 +172,18 @@ const COORDINATOR_TARGETS: ReadonlyMap<string, "sessionId" | "turnId"> =
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-export type NodeApiServerInput = {
-  /** The Session item streams; without them `session.attach` fails. */
-  readonly attach?: SessionAttachInput;
-  readonly cursorSigningKey: Uint8Array;
-  readonly database: NodeApiObservationInput["database"];
+/** What a listener passes to its observation sockets. */
+type ObservedInput = Pick<
+  NodeApiObservationInput,
+  | "attach"
+  | "cursorSigningKey"
+  | "database"
+  | "instanceId"
+  | "localCredential"
+  | "resolvePairedCredential"
+>;
+
+export type NodeApiServerInput = ObservedInput & {
   /** Requests a paired client authenticates with its one-time code or its credential; absent, they fail. */
   readonly executePairingRequest?: PairingCredentialRequestExecutor;
   readonly executeRequest: LocalNodeRequestExecutor;
@@ -201,8 +201,6 @@ export type NodeApiServerInput = {
   readonly guardCoordinatedSession?: (
     target: CoordinatedTarget,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  readonly instanceId: string;
-  readonly localCredential: string;
   /** Where the loopback listener keeps its port, so a restarted Node serves from the same origin; absent, every start takes a free port. */
   readonly loopbackPort?: LoopbackPortStore;
   /** The MCP endpoint of bot principals, on the loopback listener alone; absent, `/mcp` answers 404. */
@@ -267,6 +265,7 @@ type RequestAdmission = {
   readonly observations: Semaphore.Semaphore;
   readonly panelTickets: PanelTickets;
   readonly run: RequestRunner;
+  readonly terminalWaits: Semaphore.Semaphore;
   readonly unarySockets: WeakSet<Socket>;
 };
 
@@ -775,13 +774,13 @@ const executeParsedRequest = Effect.fn("NodeApiServer.executeParsed")(
     authentication: RequestAuthentication,
     { protocolVersion, request }: AdmittedRequest,
   ) {
-    // Operation handlers own post-dispatch interruption and reconciliation;
-    // the transport must neither time them out nor mask scoped shutdown.
-    const outcome = yield* executeAuthenticated(
-      context,
-      authentication,
-      request,
-    );
+    const executed = executeAuthenticated(context, authentication, request);
+    const settled =
+      request.payload.method === "terminal.wait"
+        ? yield* racePeerDisconnect(context.request, context.response, executed)
+        : Option.some(yield* executed);
+    if (Option.isNone(settled)) return { status: 499 };
+    const outcome = settled.value;
     const status = outcomeStatus(outcome);
     yield* writeJson(
       context.response,
@@ -805,15 +804,14 @@ const dispatchParsedRequest = (
   const execute = executeParsedRequest(context, authentication, admitted);
   return localNodeRequestChannel(admitted.request.payload) === "control"
     ? execute
-    : withAdmission(
-        context.admission.nonControl,
-        execute,
-        Effect.fail(
-          makeSaturatedError(
-            "admission",
-            "The Node API ordinary operation limit was reached.",
-          ),
-        ),
+    : withNonControlAdmission(
+        context.admission,
+        admitted.request.payload.method === "terminal.wait",
+        {
+          operation: execute,
+          saturated: (reason) =>
+            Effect.fail(makeSaturatedError("admission", reason)),
+        },
       );
 };
 
@@ -1613,8 +1611,17 @@ const observeWebSocket = (
     instanceId: input.instanceId,
     localCredential: input.localCredential,
     ...(principalId === undefined ? {} : { principalId }),
+    resolvePairedCredential: input.resolvePairedCredential,
     ...(role === undefined ? {} : { role }),
-  }).pipe(Effect.withSpan("maia.node.websocket.observation", { root: true }));
+  }).pipe(
+    Effect.ensuring(
+      Effect.sync(() => {
+        runtime.webSockets.delete(socket);
+        if (socket.readyState !== NodeWS.WebSocket.CLOSED) socket.terminate();
+      }),
+    ),
+    Effect.withSpan("maia.node.websocket.observation", { root: true }),
+  );
 };
 
 type UpgradeContext = {
@@ -1630,6 +1637,29 @@ type UpgradeContext = {
   readonly sessionEnded?: Effect.Effect<void>;
 };
 
+/** Closes the socket when its panel session ends, then lets the observation finish on the close. */
+const closeWhenSessionEnds = (
+  observe: Effect.Effect<void>,
+  socket: NodeWS.WebSocket,
+  sessionEnded: Effect.Effect<void> | undefined,
+) =>
+  sessionEnded === undefined
+    ? observe
+    : Effect.raceFirst(
+        observe,
+        sessionEnded.pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              socket.close(
+                NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+                "policy_revoked",
+              );
+            }),
+          ),
+          Effect.andThen(Effect.never),
+        ),
+      );
+
 const observeUpgrade = (
   context: UpgradeContext,
   upgrade: UpgradeRequest,
@@ -1641,14 +1671,6 @@ const observeUpgrade = (
         observeWebSocket(webSocket, context, admit),
         webSocket,
         context.sessionEnded,
-      ).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            context.runtime.webSockets.delete(webSocket);
-            if (webSocket.readyState !== NodeWS.WebSocket.CLOSED)
-              webSocket.terminate();
-          }),
-        ),
       ),
     ),
   );
@@ -1716,57 +1738,42 @@ const isPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
   !bind.reach &&
   request.url?.startsWith(`${NODE_API_PANEL_OBSERVATION_PATH}?`) === true;
 
-const admitGrantedUpgrade = (
+const bindPanelTicket = (
   context: UpgradeContext,
-  upgrade: UpgradeRequest,
-  outcome: {
-    readonly admitted: Option.Option<ResolvedStreamGrant>;
-    readonly held?: PendingPermit;
-    readonly reason: string;
-  },
+  grant: Effect.Success<ReturnType<typeof takePanelTicket>>,
 ) =>
-  Option.isSome(outcome.admitted)
-    ? admitUpgrade(
-        {
-          ...context,
-          input: {
-            ...context.input,
-            localCredential: outcome.admitted.value.localCredential,
-          },
-          principalId: outcome.admitted.value.principalId,
-          role: outcome.admitted.value.role,
-          sessionEnded: outcome.admitted.value.sessionEnded,
-        },
-        upgrade,
-        outcome.held,
-      )
-    : rejectNodeApiUpgrade(upgrade.socket, 401, outcome.reason);
+  Option.map(grant, (value): UpgradeContext => ({
+    ...context,
+    ...value,
+    input: { ...context.input, localCredential: value.localCredential },
+  }));
 
 const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
   function* (context: UpgradeContext, upgrade: UpgradeRequest) {
     const ticket = panelTicket(upgrade.request.url ?? "");
+    const { host } = context.bind;
     if (
       ticket === undefined ||
-      !validPanelUpgrade(
-        upgrade.request,
-        context.bind.host,
-        context.input.panel?.origin,
-      )
+      !validPanelUpgrade(upgrade.request, host, context.input.panel?.origin)
     )
       return yield* rejectNodeApiUpgrade(
         upgrade.socket,
         400,
         "Invalid Node API panel observation upgrade.",
       );
-    const admitted = yield* resolveStreamGrant(
+    const grant = yield* takePanelTicket(
       context.input.database.observationCommits,
       context.input.panel,
-      { kind: "panel", ticket, tickets: context.admission.panelTickets },
+      { ticket, tickets: context.admission.panelTickets },
     );
-    yield* admitGrantedUpgrade(context, upgrade, {
-      admitted,
-      reason: "The panel observation ticket is not valid.",
-    });
+    const admitted = bindPanelTicket(context, grant);
+    yield* Option.isSome(admitted)
+      ? admitUpgrade(admitted.value, upgrade)
+      : rejectNodeApiUpgrade(
+          upgrade.socket,
+          401,
+          "The panel observation ticket is not valid.",
+        );
   },
 );
 
@@ -1782,6 +1789,27 @@ const pairedUpgradeSecret = (request: IncomingMessage) => {
     : Effect.void;
 };
 
+const bindPairedUpgrade = (
+  context: UpgradeContext,
+  secret: string,
+  resolve: NonNullable<NodeApiObservationInput["resolvePairedCredential"]>,
+): UpgradeContext => ({
+  ...context,
+  input: {
+    ...context.input,
+    localCredential: "\u0000",
+    resolvePairedCredential: (token) =>
+      localNodeCredentialsMatch(secret, token)
+        ? resolve(token)
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "authentication_failed",
+              "Node API pairing authentication failed.",
+            ),
+          ),
+  },
+});
+
 const admitPairedUpgrade = Effect.fn("NodeApiServer.admitPairedUpgrade")(
   function* (context: UpgradeContext, upgrade: UpgradeRequest) {
     const held = context.bind.reach
@@ -1794,16 +1822,18 @@ const admitPairedUpgrade = Effect.fn("NodeApiServer.admitPairedUpgrade")(
         "The Node API pending observation limit was reached.",
       );
     const secret = yield* pairedUpgradeSecret(upgrade.request);
-    const admitted = yield* resolveStreamGrant(
-      context.input.database.observationCommits,
-      context.input.panel,
-      { kind: "pairing", ...(secret === undefined ? {} : { secret }) },
-    );
-    yield* admitGrantedUpgrade(context, upgrade, {
-      admitted,
-      ...(held === undefined ? {} : { held }),
-      reason: "Node API pairing authentication failed.",
-    });
+    const resolve = context.input.resolvePairedCredential;
+    const live =
+      secret !== undefined && resolve !== undefined
+        ? yield* Effect.option(resolve(secret))
+        : Option.none();
+    yield* Option.isSome(live) && secret !== undefined && resolve !== undefined
+      ? admitUpgrade(bindPairedUpgrade(context, secret, resolve), upgrade, held)
+      : rejectNodeApiUpgrade(
+          upgrade.socket,
+          401,
+          "Node API pairing authentication failed.",
+        );
   },
   Effect.scoped,
 );
@@ -1896,14 +1926,12 @@ const makeWebSocketServer = (
 
 const makeAdmission = Effect.gen(function* () {
   const workers = yield* makeNodeApiWorkers;
+  const slots = yield* makeNodeApiSlots(MAX_CONNECTIONS, MAX_SOCKETS);
   return {
     ...workers,
-    connections: yield* Semaphore.make(MAX_CONNECTIONS),
+    ...slots,
     dropPipeline: yield* makeNodeApiPipelineRejectionHandler,
-    handshakes: yield* Semaphore.make(MAX_PENDING_HANDSHAKES),
     headers: yield* makeNodeApiHeaderDeadline,
-    nonControl: yield* Semaphore.make(MAX_NON_CONTROL),
-    observations: yield* Semaphore.make(MAX_OBSERVATIONS),
     panelTickets: makePanelTickets(),
     unarySockets: new WeakSet<Socket>(),
   } satisfies RequestAdmission;

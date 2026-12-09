@@ -4,5 +4,4 @@ export {
   type NodeApiObservationInput,
   serveNodeApiObservation,
 } from "./observation.js";
-export { closeWhenSessionEnds } from "./socket.js";
 export { writeNodeApiObservationText } from "./write.js";

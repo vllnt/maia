@@ -7,18 +7,22 @@ import {
   type LocalNodeRequestPayload,
   PAIRING_AGGREGATE_TYPE,
   PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
+  PROJECT_PAGE_AGGREGATE_TYPE,
   ROUTINE_AGGREGATE_TYPE,
   SESSION_GOAL_TARGET_TYPE,
+  type SessionRole,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
+import { agentMemoryDeliveryFor } from "../project-page/index.js";
 import {
   type CallerGate,
   CallerOperations,
   OPERATOR_CALLER,
 } from "../runtime/node-api/request/index.js";
+import { seedTestAgent } from "../testing/agent.js";
 
 import { createBoardTask } from "./testing/board-session.js";
 import {
@@ -385,7 +389,10 @@ describe("change records (OBS-1)", () => {
           const agentId = created.agent.id;
           const agent = (revision: number) =>
             signal(AGENT_AGGREGATE_TYPE, agentId, revision);
-          expect(first).toEqual([agent(1)]);
+          expect(first).toEqual([
+            signal(PROJECT_PAGE_AGGREGATE_TYPE, agentId, 1),
+            agent(1),
+          ]);
           yield* quiet(node, call(node, create));
 
           const revising = (instruction: string) =>
@@ -1367,6 +1374,140 @@ describe("Project Page live blocks through the Node's own handlers (K2)", () => 
               method: "goal.list",
               parameters: {
                 projectId: yield* registerOtherProject(node.database),
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "persists Agent X memory across Sessions with Session 1 provenance and refuses Agent Y writes",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        yield* fixture.connection(4);
+        const launchAs = (
+          agentId: string,
+          commandId: string,
+          role: SessionRole,
+        ) =>
+          Effect.gen(function* () {
+            const created = yield* fixture.operator({
+              method: "session.create",
+              parameters: {
+                agentId,
+                commandId,
+                expectedRevision: "0",
+                ...(role === "orchestrator"
+                  ? { labels: { owner: "mem" } }
+                  : {}),
+                role,
+                workspaceId: fixture.workspaceId,
+              },
+            });
+            const sessionId =
+              created.method === "session.create" ? created.session.id : "";
+            fixture.run(sessionId);
+            return { ...(yield* fixture.launch(sessionId)), sessionId };
+          });
+        const agentX = `agent_${"d".repeat(32)}`;
+        const agentY = `agent_${"e".repeat(32)}`;
+        seedTestAgent(fixture.raw, {
+          agentId: agentX,
+          projectId: fixture.projectId,
+        });
+        seedTestAgent(fixture.raw, {
+          agentId: agentY,
+          projectId: fixture.projectId,
+        });
+        const session1 = yield* launchAs(agentX, "command_mem_s1", "worker");
+        const session2 = yield* launchAs(agentX, "command_mem_s2", "worker");
+        const sessionY = yield* launchAs(
+          agentY,
+          "command_mem_sy",
+          "orchestrator",
+        );
+        expect(
+          yield* fixture.database.ensureSessionAgentMemoryPage(
+            session1.sessionId,
+          ),
+        ).toBe(true);
+        const patched = yield* fixture.asSession(session1.credential, {
+          method: "project.page.patch",
+          parameters: {
+            commandId: "command_mem_patch_s1",
+            ops: [
+              {
+                blockId: "blk_memory",
+                body: { text: "Keep migrations additive and atomic." },
+                expectedRevision: "1",
+                op: "block.set",
+                type: "markdown",
+              },
+            ],
+            pageId: agentX,
+            projectId: fixture.projectId,
+          },
+        });
+        expect(patched).toMatchObject({
+          ok: true,
+          result: { outcome: "applied" },
+        });
+        const delivery = agentMemoryDeliveryFor(
+          yield* fixture.database.readSessionAgentMemory(session2.sessionId),
+        );
+        expect(delivery?.revision).toBe("2");
+        expect(delivery?.block).toContain(
+          `<maia-agent-memory project="${fixture.projectId}" agent="${agentX}" page="${agentX}"`,
+        );
+        expect(delivery?.block).toContain(
+          `updated-by-session="${session1.sessionId}"`,
+        );
+        expect(delivery?.block).toContain(
+          "Keep migrations additive and atomic.",
+        );
+        expect(
+          yield* errorOf(
+            fixture.asSession(sessionY.credential, {
+              method: "project.page.patch",
+              parameters: {
+                commandId: "command_mem_y_set",
+                ops: [
+                  {
+                    blockId: "blk_memory",
+                    body: { text: "Poisoned." },
+                    expectedRevision: "2",
+                    op: "block.set",
+                    type: "markdown",
+                  },
+                ],
+                pageId: agentX,
+                projectId: fixture.projectId,
+              },
+            }),
+          ),
+        ).toBe("role_denied");
+        expect(
+          yield* errorOf(
+            fixture.asSession(sessionY.credential, {
+              method: "project.page.patch",
+              parameters: {
+                commandId: "command_mem_y_add",
+                expectedStructureRevision: "1",
+                ops: [
+                  {
+                    block: {
+                      body: { text: "Injected." },
+                      id: "blk_notes",
+                      purpose: "Notes.",
+                      type: "markdown",
+                    },
+                    op: "block.add",
+                  },
+                ],
+                pageId: agentX,
+                projectId: fixture.projectId,
               },
             }),
           ),

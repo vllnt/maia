@@ -1,0 +1,40 @@
+---
+title: Terminals and waiting on output
+description: Create live terminals on a Node, read their output ring, and wait for exit, a pattern, or quiet output from the CLI or SDK.
+---
+
+A Maia **Node** owns live terminals in a Workspace and keeps their recent output in a bounded in-memory ring. Output never writes to SQLite. Clients read and wait on a terminal through the Node API, locally or on a paired or SSH-registered remote Node with `--node <name>`. Live terminals are a **source candidate**: built and tested, not release-qualified.
+
+## Wait on a terminal
+
+`maia terminal wait` holds one bounded request on the Node until a terminal exits, emits matching text, goes quiet, or reaches its timeout:
+
+```sh
+maia terminal wait terminal_01
+maia terminal wait terminal_01 --until pattern --pattern "listening on" --timeout-ms 15000
+maia terminal wait terminal_01 --until pattern --pattern "listening on :(\d+)" --regex
+maia terminal wait terminal_01 --until quiet --quiet-ms 500 --after 12 --json
+```
+
+If `--until` is omitted, it defaults to `pattern` when `--pattern` is set, `quiet` when `--quiet-ms` is set, and `exit` otherwise.
+
+### Options
+
+| Option          | Meaning                                                                                                   |
+| --------------- | --------------------------------------------------------------------------------------------------------- |
+| `--until`       | `exit`, `pattern`, or `quiet`.                                                                            |
+| `--pattern`     | Required for `pattern`. Literal substring by default, at most 256 characters.                             |
+| `--regex`       | Match `--pattern` with a linear-time bounded regular expression (no backreferences or lookarounds).       |
+| `--quiet-ms`    | Quiet window for `--until quiet`, from `100` to `30000` milliseconds (default `1000`).                    |
+| `--timeout-ms`  | Maximum wait time, from `1` to `30000` milliseconds (default `30000`).                                    |
+| `--after`       | Output chunk cursor to start scanning from, matching `maia terminal read --after`.                        |
+| `--json`        | Print the structured JSON envelope (`reason`, `cursor`, `excerpt`, optional `exitCode`, `signal`, `gap`). |
+| `--node <name>` | Route the wait to a paired or SSH-registered Node.                                                        |
+
+### Bounds and behaviour
+
+- **Excerpt cap and sanitization.** Both pattern matching and the returned `excerpt` strip ANSI escape sequences and control characters. The excerpt keeps at most 4,096 UTF-8 bytes from the tail, cut on a codepoint boundary.
+- **Regex grammar (`--regex`).** Supports literals, `.` (any Unicode code point except `\r` and `\n`), `^`/`$` anchored to the rolling candidate ends, `[...]` code-point ranges (shorthand escapes cannot be range endpoints), `(...)`/`(?:...)` groups (depth up to 16), `|`, `*`/`+`/`?`/`{m,n}` (bound up to 64, lazy variants accepted), and `\d`/`\D`/`\w`/`\W`/`\s`/`\S`/`\n`/`\r`/`\t` plus escaped punctuation. Backreferences, lookarounds, Unicode `\u`/`\p` escapes, patterns over 256 characters, and patterns exceeding the 512-state or compilation step cap are rejected.
+- **Cursor replay and gaps.** Supplying `--after <cursor>` replays held chunks after that cursor before waiting for live output. If the in-memory ring evicted chunks after that cursor, the answer includes a `cursor_expired` gap naming `oldestAvailableCursor`. A cursor ahead of the terminal's head fails with `storage_conflict`.
+- **Already-ended terminals.** A terminal that has already exited or disconnected answers immediately with `reason: "exit"` (unless a buffered `--pattern` matched first) and its recorded `exitCode` or `signal` when known.
+- **Global concurrency bound.** A Node serves at most 32 active terminal long-polls at once and fails closed with `saturated` when full. Cancelling or interrupting a wait releases its slot immediately.

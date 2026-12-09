@@ -11,7 +11,10 @@ import {
   terminalEventsListResultSchema,
   terminalReadResultSchema,
   terminalSchema,
+  terminalWaitParametersSchema,
+  terminalWaitResultSchema,
 } from "./contract.js";
+import { compileTerminalWaitRegex } from "./policy.js";
 
 const recordedAt = "2026-08-11T18:00:00.000Z";
 const terminal = {
@@ -250,5 +253,152 @@ describe("terminal contract", () => {
         false,
       );
     });
+  });
+
+  test("validates terminal.wait parameters, safe regexes, and bounded results", () => {
+    assert.deepEqual(
+      terminalWaitParametersSchema.parse({
+        terminalId: "terminal_01",
+        until: "exit",
+      }),
+      { terminalId: "terminal_01", until: "exit" },
+    );
+    assert.equal(
+      terminalWaitParametersSchema.safeParse({
+        afterCursor: "4",
+        pattern: "listening on :(\\d+)",
+        patternMode: "regex",
+        terminalId: "terminal_01",
+        timeoutMs: 30_000,
+        until: "pattern",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalWaitParametersSchema.safeParse({
+        pattern: "(a+)+",
+        terminalId: "terminal_01",
+        until: "pattern",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalWaitParametersSchema.safeParse({
+        quietMs: 100,
+        terminalId: "terminal_01",
+        timeoutMs: 30_000,
+        until: "quiet",
+      }).success,
+      true,
+    );
+    [
+      { terminalId: "terminal_01", until: "pattern" },
+      { pattern: "", terminalId: "terminal_01", until: "pattern" },
+      { pattern: "x".repeat(257), terminalId: "terminal_01", until: "pattern" },
+      { pattern: "ok", terminalId: "terminal_01", until: "exit" },
+      { quietMs: 500, terminalId: "terminal_01", until: "exit" },
+      { quietMs: 99, terminalId: "terminal_01", until: "quiet" },
+      { quietMs: 30_001, terminalId: "terminal_01", until: "quiet" },
+      { terminalId: "terminal_01", timeoutMs: 0, until: "exit" },
+      { terminalId: "terminal_01", timeoutMs: 30_001, until: "exit" },
+      ...(
+        [
+          "(a)\\1",
+          "(?<x>a)\\k<x>",
+          "(?=a)",
+          "(?!a)",
+          "(?<=a)",
+          "(?<!a)",
+          "a{1,500}",
+          "(a{60}){10}",
+          "[unclosed",
+        ] as const
+      ).map((pattern) => ({
+        pattern,
+        patternMode: "regex",
+        terminalId: "terminal_01",
+        until: "pattern",
+      })),
+    ].forEach((invalid) => {
+      assert.equal(
+        terminalWaitParametersSchema.safeParse(invalid).success,
+        false,
+        JSON.stringify(invalid),
+      );
+    });
+    assert.equal(
+      terminalWaitResultSchema.safeParse({
+        cursor: "2",
+        excerpt: "ok\n",
+        exitCode: 0,
+        method: "terminal.wait",
+        reason: "exit",
+        terminalId: "terminal_01",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalWaitResultSchema.safeParse({
+        cursor: "2",
+        excerpt: "a".repeat(4097),
+        method: "terminal.wait",
+        reason: "quiet",
+        terminalId: "terminal_01",
+      }).success,
+      false,
+    );
+    assert.equal(
+      terminalWaitResultSchema.safeParse({
+        cursor: "2",
+        excerpt: "ok",
+        exitCode: 0,
+        method: "terminal.wait",
+        reason: "timeout",
+        terminalId: "terminal_01",
+      }).success,
+      false,
+    );
+  });
+
+  test("executes adversarial regex patterns in linear time with zero backtracking", () => {
+    const evilInput = `${"a".repeat(2000)}!`;
+    (["(a+)+$", "(a|a)+$", "(a|ab)+$"] as const).forEach((pattern) => {
+      const match = compileTerminalWaitRegex(pattern);
+      assert.ok(match !== undefined, pattern);
+      const started = performance.now();
+      assert.equal(match(evilInput), false);
+      const elapsedMs = performance.now() - started;
+      assert.ok(elapsedMs < 50, `${pattern} took ${String(elapsedMs)}ms`);
+      assert.equal(match("aaaa"), true);
+    });
+    const anchored = compileTerminalWaitRegex("^ready:\\s+[0-9]{2,4}$");
+    assert.ok(anchored !== undefined);
+    assert.equal(anchored("ready: 8080"), true);
+    assert.equal(anchored("x ready: 8080"), false);
+
+    // Nested nullable repetitions simplify to empty in O(1) without stalling.
+    const startedEmpty = performance.now();
+    const emptyNested = compileTerminalWaitRegex("(((()?){64}){64}){64}");
+    assert.ok(emptyNested !== undefined);
+    assert.ok(performance.now() - startedEmpty < 25);
+    assert.equal(emptyNested(""), true);
+
+    // Non-empty combinatorial repetitions hit the compile step/state budget fast.
+    const startedBoom = performance.now();
+    assert.equal(compileTerminalWaitRegex("((a?){64}){64}"), undefined);
+    assert.ok(performance.now() - startedBoom < 25);
+
+    // Any over-budget alternation branch rejects the entire pattern.
+    assert.equal(compileTerminalWaitRegex("ok|(a{60}){10}"), undefined);
+    assert.equal(compileTerminalWaitRegex("(a{60}){10}|ok"), undefined);
+
+    // Shorthand class escapes cannot form character-class ranges.
+    assert.equal(compileTerminalWaitRegex("[\\d-z]"), undefined);
+    assert.equal(compileTerminalWaitRegex("[a-\\d]"), undefined);
+    assert.equal(compileTerminalWaitRegex("[\\w-\\s]"), undefined);
+    const trailingHyphen = compileTerminalWaitRegex("^[\\d-]+$");
+    assert.ok(trailingHyphen !== undefined);
+    assert.equal(trailingHyphen("42-7"), true);
+    assert.equal(trailingHyphen("a"), false);
   });
 });

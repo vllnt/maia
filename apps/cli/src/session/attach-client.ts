@@ -23,7 +23,7 @@ export type SessionAttachStream = Stream.Stream<
   SecureRandom.SecureRandom
 >;
 
-/** The remote Node's attach stream over its SSH bridge; a paired Node's connection carries none. */
+/** The remote Node's attach stream over its SSH bridge or its pairing; a connection that carries none refuses. */
 const attachOverBridge = (
   { attachSession }: CliNodeConnection,
   input: AttachSessionInput,
@@ -34,7 +34,7 @@ const attachOverBridge = (
           error: {
             code: "command_not_implemented",
             message:
-              "Session attach is unavailable over Node pairing: run it on the Node's host, or reach the Node over SSH.",
+              "This Node connection carries no Session stream: run 'maia session attach' on the Node's host, or update this CLI and the Node.",
             retryable: false,
           },
         }),
