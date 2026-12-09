@@ -64,13 +64,14 @@ describe("a bot's proposal while it waits", () => {
     );
   });
 
-  it("offers Approve as the primary choice and Decline, and no reason field", () => {
+  it("offers Approve as the primary choice, and Decline with an optional reason the bot reads back", () => {
     const markup = view(makeProposal(1));
     expect(buttonOf(markup, "Approve")).toBe(
       ' class="inbox-primary" type="button"',
     );
-    expect(buttonOf(markup, "Decline")).toBe(' type="button"');
-    expect(markup).not.toContain("<input");
+    expect(buttonOf(markup, "Decline")).toBe(' type="submit"');
+    expect(markup).toContain("Reason for declining (optional)");
+    expect(markup).toMatch(/<input id="[^"]+" type="text" value=""\/>/u);
   });
 
   it("says why the person is asked", () => {
@@ -113,7 +114,7 @@ describe("a bot's proposal once decided", () => {
     );
     expect(markup).toContain('data-state="approved"');
     expect(markup).toContain("<dt>Outcome</dt><dd>Approved</dd>");
-    expect(markup).toContain("<dt>Decided by</dt><dd>actor_local_user</dd>");
+    expect(markup).toContain("<dt>Decided by</dt><dd>You</dd>");
     expect(markup).not.toContain(">Approve</button>");
     expect(markup).not.toContain("Waiting for approval");
     expect(markup).toContain('data-status="done" role="status">Approved.</p>');
@@ -129,6 +130,21 @@ describe("a bot's proposal once decided", () => {
       status: "confirmed",
     });
     expect(view(ran)).toContain("<dt>Receipt</dt><dd>receipt_ran</dd>");
+  });
+
+  it("shows the reason the person gave for a denial", () => {
+    const denied = makeProposal(1, {
+      resolution: {
+        actorId: "actor_local_user",
+        reason: "Not now: the docs stay.",
+        resolvedAt: "2026-11-23T10:04:00.000Z",
+      },
+      status: "denied",
+    });
+    const markup = view(denied);
+    expect(markup).toContain("<dt>Outcome</dt><dd>Denied</dd>");
+    expect(markup).toContain("<dt>Reason</dt><dd>Not now: the docs stay.</dd>");
+    expect(markup).not.toContain(">Decline</button>");
   });
 
   it("shows an expired proposal as expired, with no choice", () => {

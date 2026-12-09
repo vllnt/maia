@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import { TOUCH_TARGET } from "../../rows";
+import { type Point, usePointAnchor } from "../session-card";
 
 import type { RowActionId } from "./session-row";
 
@@ -56,6 +57,8 @@ export type RowMenuProps = {
   readonly onOpen: () => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
+  /** Where a right-click opened the menu; absent, it opens under the "…" button. */
+  readonly point?: Point;
   /** The Session's title, for the buttons' names. */
   readonly title: string;
 };
@@ -201,8 +204,9 @@ const OpenItems = ({ href, onOpen }: Pick<RowMenuProps, "href" | "onOpen">) => (
 /**
  * The row's actions: the ones that fit the row's width as buttons, then the
  * "…" button and its menu with Open, Open in new tab and every action with
- * its key. The row opens the same menu on right-click, the menu key or
- * Shift+F10, so the row holds the menu's open state.
+ * its key. The row opens the same menu on right-click, at the pointer, and
+ * on the menu key or Shift+F10, under the "…" button, so the row holds the
+ * menu's open state and where it opened.
  */
 export const RowMenu = ({
   actions,
@@ -210,39 +214,58 @@ export const RowMenu = ({
   onOpen,
   onOpenChange,
   open,
+  point,
   title,
-}: RowMenuProps) => (
-  <span className="flex items-center gap-x-0.5">
-    {INLINE.flatMap(({ fits, id }) => {
-      const action = actions.find((each) => each.id === id);
-      return action === undefined
-        ? []
-        : [<ActionButton action={action} fits={fits} key={id} title={title} />];
-    })}
-    <DropdownMenu onOpenChange={onOpenChange} open={open}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          aria-label={`More for ${title}`}
-          className={BUTTON}
-          size="icon"
-          // The list stays one Tab stop: the keyboard opens this menu with the menu key or Shift+F10 on the row.
-          tabIndex={-1}
-          type="button"
-          variant="ghost"
+}: RowMenuProps) => {
+  const at = usePointAnchor(point);
+  return (
+    <span className="flex items-center gap-x-0.5">
+      {INLINE.flatMap(({ fits, id }) => {
+        const action = actions.find((each) => each.id === id);
+        return action === undefined
+          ? []
+          : [
+              <ActionButton
+                action={action}
+                fits={fits}
+                key={id}
+                title={title}
+              />,
+            ];
+      })}
+      <DropdownMenu onOpenChange={onOpenChange} open={open}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            aria-label={`More for ${title}`}
+            className={BUTTON}
+            size="icon"
+            // The list stays one Tab stop: the keyboard opens this menu with the menu key or Shift+F10 on the row.
+            tabIndex={-1}
+            type="button"
+            variant="ghost"
+          >
+            <Ellipsis
+              aria-hidden="true"
+              className="h-4 w-4"
+              strokeWidth={1.5}
+            />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          className="min-w-52 font-[family-name:var(--shell-font-sans)]"
+          // At the pointer the menu opens below and right of it; the placement flips it near an edge.
+          {...(at.anchor === undefined
+            ? { align: "end" as const }
+            : { align: "start" as const, anchor: at.anchor, sideOffset: 2 })}
         >
-          <Ellipsis aria-hidden="true" className="h-4 w-4" strokeWidth={1.5} />
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent
-        align="end"
-        className="min-w-52 font-[family-name:var(--shell-font-sans)]"
-      >
-        <OpenItems href={href} onOpen={onOpen} />
-        {actions.length === 0 ? null : <DropdownMenuSeparator />}
-        {actions.map((action) => (
-          <ActionItem action={action} key={action.id} />
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
-  </span>
-);
+          <OpenItems href={href} onOpen={onOpen} />
+          {actions.length === 0 ? null : <DropdownMenuSeparator />}
+          {actions.map((action) => (
+            <ActionItem action={action} key={action.id} />
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {at.mark}
+    </span>
+  );
+};

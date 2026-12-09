@@ -28,7 +28,7 @@ export const RECEIPT_FEATURE_OPERATIONS = [
       cli: true,
       coordinator: {
         description:
-          "Show the receipt of a command id; use it before retrying after an unknown outcome.",
+          "Show a command id's receipt before a retry; a denied proposal's id gives its reason.",
         destructive: false,
         readOnly: true,
       },

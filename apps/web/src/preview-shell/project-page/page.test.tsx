@@ -5,17 +5,23 @@ import { describe, expect, it, vi } from "vitest";
 import { PreviewStoreProvider } from "../frame";
 import { PREVIEW_DATA } from "../testing/workspace";
 
+import { HistoryDrawer } from "./history";
+import { ProjectHome } from "./home";
 import {
   agoOf,
+  archivedPagesOf,
   authorOf,
+  dropOf,
   liveRowsOf,
   pageChoicesOf,
   type PageRead,
   type PagesRead,
+  type PageWriter,
   refusalText,
+  slugFor,
+  stepOf,
 } from "./model";
-import { ProjectPage } from "./page";
-import { PageReaderProvider } from "./slot";
+import { type PageReader, PageReaderProvider } from "./slot";
 
 const PROJECT = "project_01";
 const NOW = Date.parse("2026-12-05T10:20:00.000Z");
@@ -148,7 +154,7 @@ const READY: PageRead & { readonly status: "ready" } = {
       blk_sessions: { refused: "role_denied" },
     },
     metrics: { blk_coverage: { stale: false } },
-    olderRevisions: true,
+    olderBefore: "2",
     page: HOME,
   },
 };
@@ -170,26 +176,68 @@ const summaryOf = ({ blocks: _blocks, ...page }: Page): ProjectPageSummary =>
 const pageNamed = (
   slug: string,
   title: string,
-  state: ProjectPageSummary["state"] = "active",
+  { order = 1, state = "active" }: Partial<ProjectPageSummary> = {},
 ): ProjectPageSummary => ({
   ...summaryOf(HOME),
   id: `page_${slug}`,
+  order,
   slug,
   state,
   title,
 });
-const ONLY_HOME: PagesRead = { pages: [summaryOf(HOME)], status: "ready" };
+/** The Home and one other page, which the tests below open, so its blocks show as read. */
+const WITH_BOARD: PagesRead = {
+  pages: [summaryOf(HOME), pageNamed("board", "Board")],
+  status: "ready",
+};
 
-const markupOf = (read: PageRead, pages: PagesRead = ONLY_HOME) =>
+const READ_ONLY: PageWriter = {
+  offered: false,
+  reset: vi.fn(),
+  run: vi.fn(),
+  state: { status: "idle" },
+};
+
+const readerOf = (
+  read: PageRead,
+  { pages = WITH_BOARD, writer = READ_ONLY }: Omit<Shown, "open"> = {},
+): PageReader => ({
+  useHistory: () => ({ status: "loading" }),
+  useNow: () => NOW,
+  usePage: () => read,
+  usePages: () => pages,
+  useWriter: () => writer,
+});
+
+const homeOf = (openSlug?: string) => (
+  <ProjectHome
+    goals={<p>Goals line</p>}
+    onOpenSlug={vi.fn()}
+    projectId={PROJECT}
+    sessions={<p>Sessions list</p>}
+    {...(openSlug === undefined ? {} : { openSlug })}
+  />
+);
+
+type Shown = {
+  /** The open page's slug: the board by default, the Home for `null`. */
+  readonly open?: null | string;
+  readonly pages?: PagesRead;
+  readonly writer?: PageWriter;
+};
+
+/** The Home tab with `pages` and the page `open` names, `read` as that page. */
+const markupOf = (
+  read: PageRead,
+  { open = "board", pages = WITH_BOARD, writer }: Shown = {},
+) =>
   renderToStaticMarkup(
-    <PageReaderProvider
-      reader={{ useNow: () => NOW, usePage: () => read, usePages: () => pages }}
-    >
-      <ProjectPage projectId={PROJECT} />
+    <PageReaderProvider reader={readerOf(read, { pages, writer })}>
+      {homeOf(open ?? undefined)}
     </PageReaderProvider>,
   );
 
-describe("the Page tab", () => {
+describe("an open page", () => {
   it("says which revision shows, who last changed it and how long ago", () => {
     expect(markupOf(READY)).toMatch(
       /data-testid="page-updated">Revision 3, last changed by <span class="inline-block" data-author="session_keeper" title="session_keeper">Agent Triage<\/span> <time[^>]*dateTime="2026-12-05T10:15:00.000Z"[^>]*>5 min ago<\/time>/u,
@@ -204,15 +252,33 @@ describe("the Page tab", () => {
     expect(html).toMatch(/92 %[^]*measured 5 min ago/u);
   });
 
-  it("lists the latest revisions newest first, with who made each, and says when there are older ones", () => {
-    const html = markupOf(READY);
-    expect(html).toMatch(/History<span[^>]*>2\+<\/span>/u);
+  it("lists the latest revisions newest first, with who made each, and offers older ones and Restore", () => {
+    const html = renderToStaticMarkup(
+      <PageReaderProvider reader={readerOf(READY)}>
+        <HistoryDrawer
+          id="history"
+          now={NOW}
+          onRestore={vi.fn()}
+          view={READY.view}
+        />
+      </PageReaderProvider>,
+    );
+    expect(html).toContain('aria-label="History"');
     expect(html.indexOf('data-revision="3"')).toBeLessThan(
       html.indexOf('data-revision="2"'),
     );
     expect(html).toMatch(
       /Revision 2<\/span><span[^>]*> · <span class="inline-block">A person<\/span> · 20 min ago/u,
     );
+    expect(html).toContain("Older revisions");
+    expect(html).toContain('aria-label="Restore revision 2"');
+    expect(html).not.toContain('aria-label="Restore revision 3"');
+  });
+
+  it("keeps the History folded under its button until the person opens it", () => {
+    const html = markupOf(READY);
+    expect(html).toMatch(/aria-expanded="false" aria-label="History"/u);
+    expect(html).not.toContain("Revisions, newest first");
   });
 
   it("shows why there is no page, and offers a retry only where there is a Node to ask", () => {
@@ -229,7 +295,7 @@ describe("the Page tab", () => {
   });
 });
 
-describe("the Page tab's author", () => {
+describe("an open page's author", () => {
   it("names a Session the frame lists by its title, opens its card, and keeps its id on hover", () => {
     const listed = PREVIEW_DATA.projects.flatMap(({ sessions }) => sessions)[0];
     if (listed === undefined) throw new Error("The sample lists no Session.");
@@ -252,14 +318,8 @@ describe("the Page tab's author", () => {
           toggleSession: vi.fn(),
         }}
       >
-        <PageReaderProvider
-          reader={{
-            useNow: () => NOW,
-            usePage: () => read,
-            usePages: () => ONLY_HOME,
-          }}
-        >
-          <ProjectPage projectId={PROJECT} />
+        <PageReaderProvider reader={readerOf(read)}>
+          {homeOf("board")}
         </PageReaderProvider>
       </PreviewStoreProvider>,
     );
@@ -271,38 +331,100 @@ describe("the Page tab's author", () => {
   });
 });
 
-describe("the Page tab's page list", () => {
-  it("lists the Home first, then the other active pages by title, the Home open", () => {
+const chipsOf = (html: string) =>
+  [...html.matchAll(/data-page-chip="([^"]+)"/gu)].map(([, slug]) => slug);
+
+describe("the Home tab's page tabs", () => {
+  it("gives each Project a Home of its own, so no form, Undo bar or new-page dot carries over to the next", () => {
+    const home = { onOpenSlug: vi.fn(), projectId: "project_a" };
+    expect(ProjectHome(home).key).toBe("project_a");
+    expect(ProjectHome({ ...home, projectId: "project_b" }).key).toBe(
+      "project_b",
+    );
+  });
+
+  it("lists the Home first, then the other active pages in the Project's order, the Home open", () => {
     const html = markupOf(READY, {
-      pages: [
-        pageNamed("zeta", "Zeta board"),
-        pageNamed("old", "Old notes", "archived"),
-        summaryOf(HOME),
-        pageNamed("alpha", "Alpha dashboard"),
-      ],
-      status: "ready",
+      open: null,
+      pages: {
+        pages: [
+          pageNamed("zeta", "Zeta board", { order: 1 }),
+          pageNamed("old", "Old notes", { order: 3, state: "archived" }),
+          summaryOf(HOME),
+          pageNamed("alpha", "Alpha dashboard", { order: 2 }),
+        ],
+        status: "ready",
+      },
     });
-    expect(html).toMatch(/aria-label="Pages"[^]*Pages<span[^>]*>3<\/span>/u);
-    const titles = [...html.matchAll(/<button[^>]*><span[^>]*>([^<]+)</gu)].map(
-      ([, title]) => title,
-    );
-    expect(titles).toEqual(["Home", "Alpha dashboard", "Zeta board"]);
-    expect(html).toMatch(/aria-current="page"[^>]*><span[^>]*>Home</u);
-    expect(html).not.toContain("Old notes");
+    expect(html).toContain('aria-label="Project pages"');
+    expect(chipsOf(html)).toEqual(["home", "zeta", "alpha"]);
+    expect(html).toMatch(/aria-current="page"[^>]*data-page-chip="home"/u);
+    expect(html).not.toContain('role="tab"');
   });
 
-  it("shows no list for a Project with only its Home, or while the list loads", () => {
-    expect(markupOf(READY)).not.toContain('aria-label="Pages"');
-    expect(markupOf(READY, { status: "loading" })).not.toContain(
-      'aria-label="Pages"',
+  it("shows the Home's Sessions and goals in place of its Sessions and goals blocks, and its other blocks as read", () => {
+    const html = markupOf(READY, { open: null });
+    expect(html).toMatch(/data-block="blk_sessions"[^]*Sessions list/u);
+    expect(html).toMatch(/data-block="blk_goals"[^]*Goals line/u);
+    expect(html).not.toContain("Not shown: You may not read this.");
+    expect(html).toContain("Ship the page.");
+  });
+
+  it("still lists the Home's Sessions and goals when its page cannot be read, and says why", () => {
+    const html = markupOf(
+      { retry: vi.fn(), status: "failed", text: "The Node did not answer." },
+      { open: null },
+    );
+    expect(html).toContain("The Node did not answer.");
+    expect(html).toContain("Sessions list");
+    expect(html).toContain("Goals line");
+  });
+});
+
+describe("the Home tab's open page", () => {
+  it("opens the page the address names, and the Home for a slug no active page has", () => {
+    expect(markupOf(READY)).toMatch(
+      /aria-current="page"[^>]*data-page-chip="board"/u,
+    );
+    expect(markupOf(READY, { open: "gone" })).toMatch(
+      /aria-current="page"[^>]*data-page-chip="home"/u,
     );
   });
 
-  it("says why there is no list, offers a retry, and still shows the open page", () => {
+  it("offers New page and the page actions only where there is a Node to change them", () => {
+    const writable: PageWriter = { ...READ_ONLY, offered: true };
+    const html = markupOf(READY, { writer: writable });
+    expect(html).toContain('aria-label="New page"');
+    expect(html).toContain('aria-label="Page actions for Home"');
+    expect(html).toContain('draggable="true"');
+    const plain = markupOf(READY);
+    expect(plain).not.toContain('aria-label="New page"');
+    expect(plain).not.toContain("Page actions");
+    expect(plain).not.toContain('draggable="true"');
+  });
+
+  it("says why a change was refused, in the Node's words", () => {
+    const refused: PageWriter = {
+      ...READ_ONLY,
+      offered: true,
+      state: { status: "failed", text: "The Home Page stays first." },
+    };
+    expect(markupOf(READY, { writer: refused })).toContain(
+      "The Home Page stays first.",
+    );
+  });
+
+  it("shows no tabs while the list loads, and says why there is no list while still showing the Home", () => {
+    expect(
+      markupOf(READY, { open: null, pages: { status: "loading" } }),
+    ).not.toContain('aria-label="Project pages"');
     const html = markupOf(READY, {
-      retry: vi.fn(),
-      status: "failed",
-      text: "The Node did not answer.",
+      open: null,
+      pages: {
+        retry: vi.fn(),
+        status: "failed",
+        text: "The Node did not answer.",
+      },
     });
     expect(html).toContain(
       "Maia could not list the Project&#x27;s pages. The Node did not answer.",
@@ -310,20 +432,51 @@ describe("the Page tab's page list", () => {
     expect(html).toContain("Try again");
     expect(html).toContain('data-testid="page-updated"');
   });
+});
 
-  it("orders pages by title alone after the Home, and keeps no archived page", () => {
-    expect(
-      pageChoicesOf([
-        pageNamed("b", "Beta"),
-        pageNamed("a", "Alpha"),
-        summaryOf(HOME),
-      ]).map(({ title }) => title),
-    ).toEqual(["Home", "Alpha", "Beta"]);
-    expect(pageChoicesOf([pageNamed("gone", "Gone", "archived")])).toEqual([]);
+describe("the page tabs' order and moves", () => {
+  const PAGES = [
+    summaryOf(HOME),
+    pageNamed("a", "Alpha", { order: 1 }),
+    pageNamed("b", "Beta", { order: 2 }),
+    pageNamed("gone", "Gone", { order: 3, state: "archived" }),
+  ];
+
+  it("keeps the Home first and the others in the Project's order; archived pages apart", () => {
+    expect(pageChoicesOf([...PAGES].reverse()).map(({ slug }) => slug)).toEqual(
+      ["home", "a", "b"],
+    );
+    expect(archivedPagesOf(PAGES).map(({ slug }) => slug)).toEqual(["gone"]);
+  });
+
+  it("moves a page one step left or right, never left of the Home and never the Home", () => {
+    const tabs = pageChoicesOf(PAGES);
+    expect(stepOf(tabs, "page_b", "left")).toEqual({ before: "page_a" });
+    expect(stepOf(tabs, "page_a", "right")).toEqual({ after: "page_b" });
+    expect(stepOf(tabs, "page_a", "left")).toBeUndefined();
+    expect(stepOf(tabs, "page_b", "right")).toBeUndefined();
+    expect(stepOf(tabs, PROJECT, "right")).toBeUndefined();
+  });
+
+  it("drops a page before a tab it came from the right of, after one it came from the left of, and right after the Home", () => {
+    const tabs = pageChoicesOf(PAGES);
+    expect(dropOf(tabs, "page_b", "page_a")).toEqual({ before: "page_a" });
+    expect(dropOf(tabs, "page_a", "page_b")).toEqual({ after: "page_b" });
+    expect(dropOf(tabs, "page_b", PROJECT)).toEqual({ after: PROJECT });
+    expect(dropOf(tabs, PROJECT, "page_b")).toBeUndefined();
+    expect(dropOf(tabs, "page_a", "page_a")).toBeUndefined();
+  });
+
+  it("derives a new page's slug from its title, unique among the Project's pages", () => {
+    expect(slugFor("Release board", [])).toBe("release-board");
+    expect(slugFor("  Résumé & notes!  ", [])).toBe("resume-notes");
+    expect(slugFor("Release", ["release", "release-2"])).toBe("release-3");
+    expect(slugFor("???", [])).toBe("page");
+    expect(slugFor("x".repeat(80), []).length).toBeLessThanOrEqual(48);
   });
 });
 
-describe("the Page tab's live and metric blocks", () => {
+describe("an open page's live and metric blocks", () => {
   it("shows a live block's rows as the Node read them, a table for the table view, and nothing made up for an empty read", () => {
     const html = markupOf(READY);
     expect(html).toMatch(

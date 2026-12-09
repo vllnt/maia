@@ -9,6 +9,7 @@ import { Meta, type MetaItem, Moment } from "../../screens/index.js";
 
 import { AnswerView } from "./answer.js";
 import {
+  decidedBy,
   RiskNote,
   useFocusWhen,
   WaitingLine,
@@ -41,9 +42,6 @@ const askedFacts = (
   ["Asked", <Moment iso={approval.createdAt} key="asked" />],
   ["Expires", <Moment iso={approval.expiresAt} key="expires" />],
 ];
-
-const decidedBy = (actorId: string): string =>
-  actorId === "node" ? "The Node" : actorId;
 
 const resolutionFacts = ({
   resolution,

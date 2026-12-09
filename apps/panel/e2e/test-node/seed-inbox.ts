@@ -536,9 +536,14 @@ const decide = (kept: ProposalKept, parameters: unknown): Override => {
     return { result: decidedResult(kept, commandId, "duplicate") };
   const refusal = refusalOf(kept, parameters);
   if (refusal !== undefined) return { refusal };
+  const reason = field(parameters, "reason");
   kept.proposal = {
     ...kept.proposal,
-    resolution: { actorId: PERSON, resolvedAt: DECIDED },
+    resolution: {
+      actorId: PERSON,
+      ...(typeof reason === "string" ? { reason } : {}),
+      resolvedAt: DECIDED,
+    },
     status:
       field(parameters, "decision") === "approve" ? "confirmed" : "denied",
   };

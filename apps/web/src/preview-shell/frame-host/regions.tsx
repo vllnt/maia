@@ -1,7 +1,8 @@
 "use client";
 
+import { type ReactNode, Suspense } from "react";
+
 import { cn } from "@vllnt/ui";
-import type { ReactNode } from "react";
 
 import { useRailCustom } from "../customize";
 import {
@@ -35,7 +36,6 @@ import {
 import { previewGoalLinksOf, ProjectGoalsLine } from "../goals";
 import { useNavigate } from "../navigation";
 import { ProjectGithub } from "../project-github";
-import { ProjectPage } from "../project-page";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
 import {
@@ -59,6 +59,7 @@ import {
 } from "../topbar";
 import { UsageOf } from "../usage-slot";
 
+import { ProjectHomeAt } from "./project-panel";
 import { useRailAgents } from "./rail-agents";
 import { useRailNewProject } from "./rail-new-project";
 import { usageLevelOf } from "./usage-level";
@@ -228,6 +229,52 @@ type FrameDockProps = {
   readonly store: PreviewStore;
 };
 
+/**
+ * The Project's own panes: GitHub, the goals line, Home with its page tabs
+ * (the open page in the address) and Settings.
+ */
+const projectPanesOf = (
+  store: PreviewStore,
+  {
+    projectId,
+    projectName,
+    workspaceId,
+  }: {
+    readonly projectId: string;
+    readonly projectName: string;
+    readonly workspaceId: string;
+  },
+) => {
+  const goals = (
+    <ProjectGoalsLine projectId={projectId} workspaceId={workspaceId} />
+  );
+  return {
+    github: (
+      <ProjectGithub
+        projectId={projectId}
+        sessionHref={(sessionId) => sessionHrefOf(store, sessionId)}
+      />
+    ),
+    home: (
+      <Suspense fallback={null}>
+        <ProjectHomeAt
+          goals={goals}
+          projectId={projectId}
+          sessions={<DockSessions store={store} />}
+          {...(store.route === undefined ? {} : { route: store.route })}
+        />
+      </Suspense>
+    ),
+    settings: (
+      <ProjectSettings
+        projectId={projectId}
+        projectName={projectName}
+        workspaceId={workspaceId}
+      />
+    ),
+  };
+};
+
 /** One dock with the frame's content for the Project panes (Home, GitHub and Settings) and Usage. */
 export const FrameDock = ({
   className,
@@ -266,28 +313,11 @@ export const FrameDock = ({
       {...(onSwitch === undefined ? {} : { onSwitch })}
       {...(projectId === undefined
         ? {}
-        : {
-            github: (
-              <ProjectGithub
-                projectId={projectId}
-                sessionHref={(sessionId) => sessionHrefOf(store, sessionId)}
-              />
-            ),
-            goals: (
-              <ProjectGoalsLine
-                projectId={projectId}
-                workspaceId={workspaceId}
-              />
-            ),
-            page: <ProjectPage projectId={projectId} />,
-            settings: (
-              <ProjectSettings
-                projectId={projectId}
-                projectName={project?.name ?? "Project"}
-                workspaceId={workspaceId}
-              />
-            ),
-          })}
+        : projectPanesOf(store, {
+            projectId,
+            projectName: project?.name ?? "Project",
+            workspaceId,
+          }))}
       {...(homeRoutines === undefined ? {} : { routines: homeRoutines })}
       {...(panelTools === undefined ? {} : { tools: panelTools })}
       {...(live ? { toolPanes: livePanesOf(dock, sessionId, target) } : {})}

@@ -30,6 +30,7 @@ import {
   findSecretSet,
   findSecretUse,
   readRequestScopes,
+  readSecretAnswered,
   readSecretBinding,
   readSecretRevision,
   readSecretUser,
@@ -60,6 +61,11 @@ export type SecretAsker = {
  * the value goes to the secret store and nowhere else.
  */
 export type SecretRecords = {
+  /** Whether the set of the name answered a card of this Session while the Session ran. */
+  readonly answered: (
+    name: string,
+    sessionId: string,
+  ) => Effect.Effect<boolean, NodeRuntimeError>;
   /** Where a set secret may go; undefined while the name holds no value. */
   readonly binding: (
     name: string,
@@ -156,6 +162,8 @@ const secretReads = (
   SecretRecords,
   "recordSet" | "recordUse" | "request" | "settleUnfinishedUses" | "startUse"
 > => ({
+  answered: (name, sessionId) =>
+    wrapStoreRead(() => readSecretAnswered(database, { name, sessionId })),
   binding: (name) => wrapStoreRead(() => readSecretBinding(database, name)),
   findSet: (actorId, parameters) =>
     wrapStoreRead(() => findSecretSet(database, actorId, parameters)).pipe(

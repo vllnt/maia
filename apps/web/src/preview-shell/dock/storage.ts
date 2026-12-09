@@ -42,8 +42,9 @@ const dockFrom = (
   const panes = [...new Set(raw.panes.filter(isPane))].filter(
     (pane) => !taken.includes(pane),
   );
-  const active =
-    isPane(raw.active) && panes.includes(raw.active) ? raw.active : panes[0];
+  // The Page tab's pages live in Home now: a stored Page tab opens Home.
+  const stored = raw.active === "page" ? "home" : raw.active;
+  const active = isPane(stored) && panes.includes(stored) ? stored : panes[0];
   const collapsed =
     panes.length === 0 ||
     (typeof raw.collapsed === "boolean" ? raw.collapsed : fallback.collapsed);
