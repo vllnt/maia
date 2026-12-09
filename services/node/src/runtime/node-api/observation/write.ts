@@ -3,13 +3,29 @@ import {
   MAX_NODE_API_OBSERVATION_FRAME_BYTES,
   NODE_API_OBSERVATION_QUEUE_BYTES,
 } from "@maiaos/protocol";
-import { Cause, Clock, Effect, Exit, Metric, Result } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Metric,
+  Option,
+  Result,
+} from "effect";
 
 import {
   asNodeRuntimeError,
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../errors/index.js";
+
+/** The socket owner's signal to interrupt writers before its policy close. */
+export class PairingRevocation extends Context.Service<
+  PairingRevocation,
+  Deferred.Deferred<boolean>
+>()("@maiaos/node/observation/PairingRevocation") {}
 
 const WRITE_DEADLINE = "5 seconds";
 // Uncompressed server frames need no mask and at most ten header bytes.
@@ -265,11 +281,16 @@ const writeFrame = Effect.fn("NodeApiObservation.writeFrame")(function* (
     Effect.timeoutOrElse({ duration: WRITE_DEADLINE, orElse: writeTimeout }),
     Effect.onExit((exit) =>
       Effect.gen(function* () {
-        // Failed writes may occupy native buffers; never append uncertain frames.
-        if (!Exit.isSuccess(exit))
-          yield* Effect.sync(() => {
-            socket.terminate();
-          });
+        if (Exit.isFailure(exit)) {
+          const signal = yield* Effect.serviceOption(PairingRevocation);
+          // On revocation, ws queues the bounded close behind any frame already
+          // submitted. Other failures and cancellations still abort the socket.
+          const policyClose =
+            Cause.hasInterruptsOnly(exit.cause) &&
+            Option.isSome(signal) &&
+            (yield* Deferred.isDone(signal.value));
+          if (!policyClose) socket.terminate();
+        }
         yield* recordWrite(sample, writeOutcome(exit), started);
       }),
     ),

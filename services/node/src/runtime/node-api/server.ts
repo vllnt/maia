@@ -93,7 +93,6 @@ import {
   makeNodeApiObservationWebSocket,
   type NodeApiObservationInput,
   serveNodeApiObservation,
-  type SessionAttachInput,
 } from "./observation/index.js";
 import {
   clearedPanelCookie,
@@ -171,11 +170,18 @@ const COORDINATOR_TARGETS: ReadonlyMap<string, "sessionId" | "turnId"> =
 // Preserve a leading BOM for JSON rejection; never replace malformed bytes.
 const bodyDecoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
-export type NodeApiServerInput = {
-  /** The Session item streams; without them `session.attach` fails. */
-  readonly attach?: SessionAttachInput;
-  readonly cursorSigningKey: Uint8Array;
-  readonly database: NodeApiObservationInput["database"];
+/** What a listener passes to its observation sockets. */
+type ObservedInput = Pick<
+  NodeApiObservationInput,
+  | "attach"
+  | "cursorSigningKey"
+  | "database"
+  | "instanceId"
+  | "localCredential"
+  | "resolvePairedCredential"
+>;
+
+export type NodeApiServerInput = ObservedInput & {
   /** Requests a paired client authenticates with its one-time code or its credential; absent, they fail. */
   readonly executePairingRequest?: PairingCredentialRequestExecutor;
   readonly executeRequest: LocalNodeRequestExecutor;
@@ -193,8 +199,6 @@ export type NodeApiServerInput = {
   readonly guardCoordinatedSession?: (
     target: CoordinatedTarget,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  readonly instanceId: string;
-  readonly localCredential: string;
   /** Where the loopback listener keeps its port, so a restarted Node serves from the same origin; absent, every start takes a free port. */
   readonly loopbackPort?: LoopbackPortStore;
   /** The MCP endpoint of bot principals, on the loopback listener alone; absent, `/mcp` answers 404. */
@@ -1611,6 +1615,7 @@ const observeWebSocket = (
     instanceId: input.instanceId,
     localCredential: input.localCredential,
     ...(principalId === undefined ? {} : { principalId }),
+    resolvePairedCredential: input.resolvePairedCredential,
     ...(role === undefined ? {} : { role }),
   }).pipe(
     Effect.ensuring(
