@@ -1,11 +1,12 @@
 import type { StatusTone } from "@maiaos/client-core/status-tone";
-import type {
-  ProjectPage,
-  ProjectPageActor,
-  ProjectPageHistoryResult,
-  ProjectPageLive,
-  ProjectPageShowResult,
-  ProjectPageSummary,
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPage,
+  type ProjectPageActor,
+  type ProjectPageHistoryResult,
+  type ProjectPageLive,
+  type ProjectPageShowResult,
+  type ProjectPageSummary,
 } from "@maiaos/protocol";
 
 export type PageHistoryEntry = ProjectPageHistoryResult["entries"][number];
@@ -188,7 +189,7 @@ export const refusalText = (code: string): string => {
   return "Maia could not read it.";
 };
 
-/** What the Page tab shows: the page, a read in flight, or why there is none. */
+/** What the open page shows: the page, a read in flight, or why there is none. */
 export type PageRead =
   | {
       /** Reads again now; absent where there is no Node to ask. */
@@ -220,15 +221,12 @@ export type PagesRead =
     }
   | { readonly status: "loading" };
 
-/** The Home's slug: the one page each Project has from its start. */
-export const HOME_SLUG = "home";
-
 const homeFirst = (
   left: ProjectPageSummary,
   right: ProjectPageSummary,
 ): number =>
-  Number(right.slug === HOME_SLUG) - Number(left.slug === HOME_SLUG) ||
-  left.order - right.order;
+  Number(right.slug === PROJECT_PAGE_HOME_SLUG) -
+    Number(left.slug === PROJECT_PAGE_HOME_SLUG) || left.order - right.order;
 
 /** The page tabs: the active pages, the Home first, then the others in the Project's order. */
 export const pageChoicesOf = (
@@ -280,9 +278,11 @@ export const stepOf = (
   direction: "left" | "right",
 ): Extract<PageChange, { readonly kind: "move" }>["place"] | undefined => {
   const index = pages.findIndex(({ id }) => id === pageId);
-  if (index < 0 || pages[index]?.slug === HOME_SLUG) return undefined;
+  if (index < 0 || pages[index]?.slug === PROJECT_PAGE_HOME_SLUG)
+    return undefined;
   const neighbour = pages[direction === "left" ? index - 1 : index + 1];
-  if (neighbour === undefined || neighbour.slug === HOME_SLUG) return undefined;
+  if (neighbour === undefined || neighbour.slug === PROJECT_PAGE_HOME_SLUG)
+    return undefined;
   return direction === "left"
     ? { before: neighbour.id }
     : { after: neighbour.id };
@@ -300,9 +300,14 @@ export const dropOf = (
 ): Extract<PageChange, { readonly kind: "move" }>["place"] | undefined => {
   const from = pages.findIndex(({ id }) => id === pageId);
   const to = pages.findIndex(({ id }) => id === targetId);
-  if (from < 0 || to < 0 || from === to || pages[from]?.slug === HOME_SLUG)
+  if (
+    from < 0 ||
+    to < 0 ||
+    from === to ||
+    pages[from]?.slug === PROJECT_PAGE_HOME_SLUG
+  )
     return undefined;
-  if (pages[to]?.slug === HOME_SLUG) return { after: targetId };
+  if (pages[to]?.slug === PROJECT_PAGE_HOME_SLUG) return { after: targetId };
   return from > to ? { before: targetId } : { after: targetId };
 };
 

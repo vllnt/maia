@@ -2,7 +2,10 @@
 
 import { type KeyboardEvent, useEffect, useRef } from "react";
 
-import type { ProjectPageSummary } from "@maiaos/protocol";
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPageSummary,
+} from "@maiaos/protocol";
 import {
   cn,
   DropdownMenu,
@@ -15,8 +18,6 @@ import {
 import { Ellipsis, Plus } from "lucide-react";
 
 import { FOCUS_RING, HOVER, META_TEXT, MUTED, PAD_X, SELECTED } from "../dock";
-
-import { HOME_SLUG } from "./model";
 
 /** The drag payload of a page tab: its page id, under a type no other drop target reads. */
 const DRAG_TYPE = "application/x-maia-page";
@@ -67,7 +68,7 @@ const Chip = ({
   readonly open: boolean;
   readonly page: ProjectPageSummary;
 }) => {
-  const home = page.slug === HOME_SLUG;
+  const home = page.slug === PROJECT_PAGE_HOME_SLUG;
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const direction = STEP_KEYS[event.key];
     if (!event.altKey || direction === undefined || !movable || home) return;

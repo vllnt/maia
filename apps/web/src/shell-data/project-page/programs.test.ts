@@ -12,7 +12,7 @@ import {
 import {
   changeProjectPage,
   HISTORY_SIZE,
-  readOlderHistory,
+  readHistory,
   readProjectPage,
   readProjectPages,
 } from "./programs";
@@ -173,7 +173,7 @@ describe("the Home tab's other reads", () => {
       projectId: PROJECT,
     });
     const older = await runProgram(
-      readOlderHistory(PROJECT, "page_release", "21"),
+      readHistory(PROJECT, "page_release", "21"),
       (sent) =>
         succeeded(sent, {
           entries: [ENTRY],

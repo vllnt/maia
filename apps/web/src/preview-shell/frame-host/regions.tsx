@@ -255,7 +255,6 @@ const projectPanesOf = (
         sessionHref={(sessionId) => sessionHrefOf(store, sessionId)}
       />
     ),
-    goals,
     home: (
       <Suspense fallback={null}>
         <ProjectHomeAt

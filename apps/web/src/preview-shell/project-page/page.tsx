@@ -2,10 +2,11 @@
 
 import { type ReactNode, useState } from "react";
 
-import type {
-  ProjectPage,
-  ProjectPageBlock,
-  ProjectPageLive,
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPage,
+  type ProjectPageBlock,
+  type ProjectPageLive,
 } from "@maiaos/protocol";
 import {
   cn,
@@ -16,14 +17,21 @@ import {
 } from "@vllnt/ui";
 import { Ellipsis, History as HistoryIcon } from "lucide-react";
 
-import { FOCUS_RING, HOVER, META_TEXT, MUTED, PAD_X, ROW_TEXT } from "../dock";
+import {
+  FOCUS_RING,
+  HOVER,
+  META_TEXT,
+  MUTED,
+  PAD_X,
+  ROW_TEXT,
+  SESSION_LIST_INLINE,
+} from "../dock";
 import { StatusChip } from "../settings";
 
 import { Author } from "./author";
 import { HistoryDrawer } from "./history";
 import {
   agoOf,
-  HOME_SLUG,
   liveRowsOf,
   type PageView,
   refusalText,
@@ -252,10 +260,6 @@ const sharedOf = (block: ProjectPageBlock, shared?: HomeShared) => {
   return block.body.operation === "goal.list" ? shared.goals : undefined;
 };
 
-/** The Session list without its own header, as one column with the page. */
-const SHARED_LIST =
-  "[&>section>div]:overflow-visible [&>section>header]:hidden [&>section]:h-auto";
-
 const Block = ({
   block,
   evaluated,
@@ -294,7 +298,7 @@ const Block = ({
           {...(now === undefined ? {} : { now })}
         />
       ) : (
-        <div className={SHARED_LIST}>{instead}</div>
+        <div className={SESSION_LIST_INLINE}>{instead}</div>
       )}
     </article>
   );
@@ -335,7 +339,7 @@ const ActionsMenu = ({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
-        {page.slug === HOME_SLUG ? null : (
+        {page.slug === PROJECT_PAGE_HOME_SLUG ? null : (
           <>
             <DropdownMenuItem
               disabled={onMoveLeft === undefined}

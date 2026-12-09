@@ -25,7 +25,7 @@ import type {
 
 import {
   changeProjectPage,
-  readOlderHistory,
+  readHistory,
   readProjectPage,
   readProjectPages,
 } from "./programs";
@@ -76,7 +76,7 @@ export const useLivePageHistory = (
   beforeRevision: string,
 ): HistoryRead => {
   const read = useMemo(
-    () => readOlderHistory(projectId, pageId, beforeRevision),
+    () => readHistory(projectId, pageId, beforeRevision),
     [beforeRevision, pageId, projectId],
   );
   const { refresh, state } = useFollowed(read, "offline");

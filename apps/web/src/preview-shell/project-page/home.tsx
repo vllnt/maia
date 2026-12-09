@@ -2,7 +2,10 @@
 
 import { useState } from "react";
 
-import type { ProjectPageSummary } from "@maiaos/protocol";
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPageSummary,
+} from "@maiaos/protocol";
 import { cn } from "@vllnt/ui";
 
 import { META_TEXT, PAD_X } from "../dock";
@@ -13,7 +16,6 @@ import { PageForm } from "./forms";
 import {
   archivedPagesOf,
   dropOf,
-  HOME_SLUG,
   pageChoicesOf,
   type PagesRead,
   type PageWriter,
@@ -107,8 +109,9 @@ const useHome = (projectId: string, onOpenSlug: (slug?: string) => void) => {
   const open = (page: ProjectPageSummary) => {
     seen.markSeen(page.id);
     setForm(undefined);
+    setArchived(undefined);
     writer.reset();
-    onOpenSlug(page.slug === HOME_SLUG ? undefined : page.slug);
+    onOpenSlug(page.slug === PROJECT_PAGE_HOME_SLUG ? undefined : page.slug);
   };
   return {
     all,
@@ -237,17 +240,8 @@ export type ProjectHomeProps = HomeShared & {
   readonly projectId: string;
 };
 
-/**
- * A Project's Home tab: its own row of page tabs (the Home first, then the
- * pages people and agents added, in order), then the open page. The Home
- * shows its blocks with the panel's Session list and goals line in place of
- * its Sessions and goals blocks. A person adds a page with `+`, renames,
- * moves and archives it from its header (with Undo), drags or Alt+Arrow
- * moves its tab, and restores an older revision from its History. Every
- * read follows the Node's changes, so a page an agent adds appears at once,
- * with a dot until opened.
- */
-export const ProjectHome = ({
+/** One Project's Home: its forms, Undo and the pages seen so far belong to that Project alone. */
+const HomeOf = ({
   onOpenSlug,
   openSlug,
   projectId,
@@ -257,10 +251,10 @@ export const ProjectHome = ({
   const { archived, form, listed, pages, run, setArchived, setForm, writer } =
     home;
   const target =
-    openSlug === HOME_SLUG
+    openSlug === PROJECT_PAGE_HOME_SLUG
       ? undefined
       : pages.find(({ slug }) => slug === openSlug);
-  const homeId = pages.find(({ slug }) => slug === HOME_SLUG)?.id;
+  const homeId = pages.find(({ slug }) => slug === PROJECT_PAGE_HOME_SLUG)?.id;
   const undo = (page: Archived) => {
     const change = { kind: "restore", pageId: page.pageId } as const;
     const restore = {
@@ -307,3 +301,18 @@ export const ProjectHome = ({
     </div>
   );
 };
+
+/**
+ * A Project's Home tab: its own row of page tabs (the Home first, then the
+ * pages people and agents added, in order), then the open page. The Home
+ * shows its blocks with the panel's Session list and goals line in place of
+ * its Sessions and goals blocks. A person adds a page with `+`, renames,
+ * moves and archives it from its header (with Undo), drags or Alt+Arrow
+ * moves its tab, and restores an older revision from its History. Every
+ * read follows the Node's changes, so a page an agent adds appears at once,
+ * with a dot until opened. Another Project gets a Home of its own: nothing
+ * the person did on one Project's Home shows on the next.
+ */
+export const ProjectHome = (props: ProjectHomeProps) => (
+  <HomeOf key={props.projectId} {...props} />
+);

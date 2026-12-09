@@ -1,4 +1,3 @@
-import { cn } from "@vllnt/ui";
 import type { ReactNode } from "react";
 
 import { AgentsSection } from "./agents";
@@ -8,11 +7,13 @@ import type { AgentView, HomeRoutines } from "..";
 
 const NO_ROUTINES: HomeRoutines = { list: [] };
 
+/** The Session list without its own header, as one column with what is around it. */
+export const SESSION_LIST_INLINE =
+  "[&>section>div]:overflow-visible [&>section>header]:hidden [&>section]:h-auto";
+
 export type HomePaneProps = {
-  /** The Project's Home with its page tabs, when the page is a Project's; absent shows the Sessions and the goals line alone. */
+  /** The Project's Home with its page tabs, when the page is a Project's; absent shows the Sessions alone. */
   readonly content?: ReactNode;
-  /** The goals line: the goals view's `ProjectGoalsLine` for the Project; absent hides it. */
-  readonly goals?: ReactNode;
   /** The Project's Sessions: the panel builder's `SessionsPanel`, shown without its own header. */
   readonly sessions: ReactNode;
 };
@@ -45,25 +46,14 @@ export const AutomationPane = ({
 
 /**
  * The Project's Home: the frame's Home with its page tabs, or, outside a
- * Project, its Sessions by group, then a line on its goals, in one
- * scrolling column. Its Agents and Routines sit on Automation. Every part
- * comes from the frame's data, the same the rail reads.
+ * Project, its Sessions by group in one scrolling column. Its Agents and
+ * Routines sit on Automation. Every part comes from the frame's data, the
+ * same the rail reads.
  */
-export const HomePane = ({ content, goals, sessions }: HomePaneProps) =>
+export const HomePane = ({ content, sessions }: HomePaneProps) =>
   content ?? (
     <div className="h-full min-h-0 overflow-y-auto overscroll-contain pb-3">
       {/* The tab names the pane, so the panel's own header steps aside, and the column scrolls as one. */}
-      <div className="[&>section>div]:overflow-visible [&>section>header]:hidden [&>section]:h-auto">
-        {sessions}
-      </div>
-      {goals === undefined ? null : (
-        <div
-          className={cn(
-            "mt-[var(--shell-thread-group-gap)] border-t border-[oklch(var(--shell-divider))] px-[var(--shell-thread-pad-x)] pt-1",
-          )}
-        >
-          {goals}
-        </div>
-      )}
+      <div className={SESSION_LIST_INLINE}>{sessions}</div>
     </div>
   );

@@ -216,7 +216,7 @@ export const PROJECT_PAGE_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Reorder your Project's Pages: projectId, pageId, before or after another active Page's id (never before the Home, which stays first), and a unique commandId. Another move undoes it; a replay returns the first receipt.",
+          "Reorder your Project's Pages, the Home first: projectId, pageId, before or after another active Page's id, and a unique commandId. A replay returns the first receipt.",
         group: "pages",
         readOnly: false,
       },

@@ -1,4 +1,7 @@
-import { PROJECT_PAGE_REVISION_CONFLICT } from "@maiaos/protocol";
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  PROJECT_PAGE_REVISION_CONFLICT,
+} from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -18,7 +21,7 @@ import type {
 export const HISTORY_SIZE = 20;
 
 /** One chunk of a page's revisions, newest first, before `beforeRevision` when given. */
-const readHistory = (
+export const readHistory = (
   projectId: string,
   pageId: string,
   beforeRevision?: string,
@@ -55,7 +58,7 @@ export const readProjectPage = (projectId: string, pageId?: string) =>
       readNode((client, options) =>
         client.showProjectPage(
           pageId === undefined
-            ? { projectId, slug: "home" }
+            ? { projectId, slug: PROJECT_PAGE_HOME_SLUG }
             : { pageId, projectId },
           options,
         ),
@@ -74,9 +77,6 @@ export const readProjectPage = (projectId: string, pageId?: string) =>
       page: shown.page,
     })),
   );
-
-/** Older revisions of a page (`project.page.history` before a revision), for the History drawer's next chunk. */
-export const readOlderHistory = readHistory;
 
 /** Every page of a Project, archived ones too (`project.page.list`), for the page tabs and the archived list. */
 export const readProjectPages = (projectId: string) =>

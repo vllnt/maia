@@ -292,8 +292,6 @@ export type DockAreaProps = {
   readonly dock: DockId;
   /** What the GitHub tab shows: the Project's pull requests and issues; absent shows a note. */
   readonly github?: ReactNode;
-  /** Home's goals line: the goals view's `ProjectGoalsLine` for the Project; absent hides it. */
-  readonly goals?: ReactNode;
   /** What the Home tab shows on a Project's page: the Project's Home with its page tabs; absent shows the Sessions and the goals line. */
   readonly home?: ReactNode;
   /** "+" showed a pane that lives in the other dock: a drawer covering that dock closes. */
@@ -390,7 +388,6 @@ const PaneBody = ({
   agents,
   dock,
   github,
-  goals,
   home,
   pane,
   routines,
@@ -401,8 +398,7 @@ const PaneBody = ({
   tools,
   usage,
 }: BodyProps) => {
-  if (pane === "home")
-    return <HomePane content={home} goals={goals} sessions={sessions} />;
+  if (pane === "home") return <HomePane content={home} sessions={sessions} />;
   if (pane === "automation")
     return (
       <AutomationPane

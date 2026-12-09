@@ -1,16 +1,19 @@
 "use client";
 
-import type { ProjectPage, ProjectPageSummary } from "@maiaos/protocol";
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPage,
+  type ProjectPageSummary,
+} from "@maiaos/protocol";
 import { cn } from "@vllnt/ui";
 
-import { META_TEXT, PAD_X } from "../dock";
+import { META_TEXT, PAD_X, SESSION_LIST_INLINE } from "../dock";
 import { SkeletonRows } from "../onboarding";
 import { ActionButton, Notice } from "../settings";
 
 import { Author } from "./author";
 import { PageForm } from "./forms";
 import {
-  HOME_SLUG,
   type PageChange,
   type PageChanged,
   type PageRead,
@@ -40,14 +43,10 @@ export type OpenPageProps = {
   readonly writer: PageWriter;
 };
 
-/** The Session list without its own header, as one column with the page. */
-const SHARED_LIST =
-  "[&>section>div]:overflow-visible [&>section>header]:hidden [&>section]:h-auto";
-
 /** The Home's Sessions and goals while its page reads or when it cannot: the Home always lists them. */
 const SharedOnly = ({ shared }: { readonly shared: HomeShared }) => (
   <>
-    <div className={SHARED_LIST}>{shared.sessions}</div>
+    <div className={SESSION_LIST_INLINE}>{shared.sessions}</div>
     {shared.goals === undefined ? null : (
       <div className="mt-[var(--shell-thread-group-gap)] border-t border-[oklch(var(--shell-divider))] px-[var(--shell-thread-pad-x)] pt-1">
         {shared.goals}
@@ -143,7 +142,7 @@ const actionsOf = (
     },
     ...step("left"),
     ...step("right"),
-    ...(summary === undefined || page.slug === HOME_SLUG
+    ...(summary === undefined || page.slug === PROJECT_PAGE_HOME_SLUG
       ? {}
       : {
           onArchive: () => {

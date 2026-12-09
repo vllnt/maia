@@ -335,6 +335,14 @@ const chipsOf = (html: string) =>
   [...html.matchAll(/data-page-chip="([^"]+)"/gu)].map(([, slug]) => slug);
 
 describe("the Home tab's page tabs", () => {
+  it("gives each Project a Home of its own, so no form, Undo bar or new-page dot carries over to the next", () => {
+    const home = { onOpenSlug: vi.fn(), projectId: "project_a" };
+    expect(ProjectHome(home).key).toBe("project_a");
+    expect(ProjectHome({ ...home, projectId: "project_b" }).key).toBe(
+      "project_b",
+    );
+  });
+
   it("lists the Home first, then the other active pages in the Project's order, the Home open", () => {
     const html = markupOf(READY, {
       open: null,
