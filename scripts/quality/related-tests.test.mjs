@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, posix } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
@@ -362,304 +362,87 @@ void test("the reporter names a failed test with its suites, and an escaped erro
   });
 });
 
-const referenceCodePattern = /\.(?:[cm]?[jt]sx?)$/u;
-const referenceTestPattern = /\.test\.(?:[cm]?[jt]sx?)$/u;
-const referenceBuiltPattern = /["'`](?:\.\.\/)+dist\//u;
-const referenceImportPattern =
-  /(?:\bfrom|\bimport|\brequire)\s*\(?\s*["'](\.{1,2}\/[^"'\n]+)["']/gu;
-const referenceLiteralPattern =
-  /["'`]((?:\.{1,2}\/)*\.?[\w@-][\w@.*{},-]*(?:\/[\w@.*{},-]*)*)["'`]/gu;
-
-/** @param {string} path @param {ReadonlySet<string>} tracked @returns {string} */
-const referencePackageRoot = (path, tracked) => {
-  const folder = posix.dirname(path);
-  if (folder === ".") return "";
-  return tracked.has(`${folder}/package.json`)
-    ? folder
-    : referencePackageRoot(folder, tracked);
-};
-
-/** @param {string} from @param {string} specifier @param {ReadonlySet<string>} tracked */
-const referenceResolveImport = (from, specifier, tracked) => {
-  const path = posix.join(posix.dirname(from), specifier);
-  const typed = path.replace(/\.([cm]?)js(x?)$/u, ".$1ts$2");
-  return [
-    path,
-    typed,
-    typed.replace(/\.ts$/u, ".tsx"),
-    `${path}.ts`,
-    `${path}.tsx`,
-    `${path}/index.ts`,
-    `${path}/index.tsx`,
-  ].find((candidate) => tracked.has(candidate));
-};
-
-/**
- * Unindexed reference literal matcher (`changed.filter` over every candidate).
- * @param {Readonly<{ module: string; packageRoot: string }>} source
- * @param {string} literal
- * @param {ReadonlyArray<string>} changed
- */
-const referenceNamedPaths = ({ module, packageRoot }, literal, changed) => {
-  const glob = literal.search(/[*{]/u);
-  const text =
-    glob === -1 ? literal : literal.slice(0, literal.lastIndexOf("/", glob));
-  const folder = posix.dirname(module);
-  const candidates = /^\.{1,2}\//u.test(literal)
-    ? [posix.join(folder, text)]
-    : [text, posix.join(packageRoot, text), posix.join(folder, text)];
-  const folders = !referenceTestPattern.test(module);
-  return changed.filter((path) =>
-    candidates.some(
-      (candidate) =>
-        path === candidate ||
-        (folders &&
-          candidate.split("/").length >= 2 &&
-          path.startsWith(`${candidate}/`)),
-    ),
-  );
-};
-
-/**
- * @typedef {Readonly<{ path: string; spreads: boolean }>} ReferenceReached
- * @typedef {Map<string, Set<string>>} ReferenceEdges
- * @typedef {Readonly<{ built: Array<string>; importers: ReferenceEdges; readers: ReferenceEdges }>} ReferenceGraph
- */
-
-/** @param {ReferenceEdges} edges @param {string} target @param {string} module */
-const addReferenceEdge = (edges, target, module) => {
-  edges.set(target, (edges.get(target) ?? new Set()).add(module));
-};
-
-/**
- * @param {Readonly<{ changed: ReadonlyArray<string>; paths: ReadonlyArray<string>; read: (path: string) => string }>} input
- * @returns {ReferenceGraph}
- */
-const buildReferenceGraph = ({ changed, paths, read }) => {
-  const tracked = new Set(paths);
-  /** @type {ReferenceGraph} */
-  const graph = { built: [], importers: new Map(), readers: new Map() };
-  paths
-    .filter((path) => referenceCodePattern.test(path))
-    .forEach((module) => {
-      const text = read(module);
-      const source = {
-        module,
-        packageRoot: referencePackageRoot(module, tracked),
-      };
-      if (referenceBuiltPattern.test(text)) graph.built.push(module);
-      [...text.matchAll(referenceImportPattern)].forEach(
-        ([, specifier = ""]) => {
-          const target = referenceResolveImport(module, specifier, tracked);
-          if (target !== undefined && target !== module)
-            addReferenceEdge(graph.importers, target, module);
-        },
-      );
-      [...text.matchAll(referenceLiteralPattern)]
-        .map(([, literal = ""]) => literal)
-        .filter((literal) => literal.includes("/") || /\.\w+$/u.test(literal))
-        .flatMap((literal) => referenceNamedPaths(source, literal, changed))
-        .filter((path) => path !== module)
-        .forEach((path) => {
-          addReferenceEdge(graph.readers, path, module);
-        });
-    });
-  return graph;
-};
-
-/**
- * @param {ReadonlyArray<ReferenceReached>} frontier @param {number} steps
- * @param {Readonly<{ distance: Map<string, number>; graph: ReferenceGraph; seen: Set<string> }>} state
- * @returns {Map<string, number>}
- */
-const referenceWalk = (frontier, steps, state) => {
-  const { distance, graph, seen } = state;
-  const fresh = frontier.filter(
-    ({ path, spreads }) =>
-      !seen.has(`true:${path}`) && !seen.has(`${String(spreads)}:${path}`),
-  );
-  if (fresh.length === 0) return distance;
-  fresh.forEach(({ path, spreads }) => {
-    seen.add(`${String(spreads)}:${path}`);
-    if (!distance.has(path)) distance.set(path, steps);
-  });
-  const next = fresh.flatMap(({ path, spreads }) => [
-    ...[...(graph.importers.get(path) ?? [])]
-      .filter((module) => spreads || referenceTestPattern.test(module))
-      .map((module) => ({ path: module, spreads: true })),
-    ...[...(graph.readers.get(path) ?? [])].map((module) => ({
-      path: module,
-      spreads: false,
-    })),
+void test("trailing-slash and single-segment folder literals require an exact slash boundary, and an empty diff selects nothing", () => {
+  const files = {
+    "packages/protocol/src/index.ts": "",
+    "scripts/one-segment.mjs": 'join(root, "packages");',
+    "scripts/one-segment.test.mjs": 'import "./one-segment.mjs";',
+    "scripts/trailing-slash.mjs": 'join(root, "packages/protocol/");',
+    "scripts/trailing-slash.test.mjs": 'import "./trailing-slash.mjs";',
+  };
+  assert.deepEqual(related(files, []), []);
+  assert.deepEqual(related(files, ["packages/protocol/src/index.ts"]), []);
+  assert.deepEqual(related(files, ["packages/protocol//index.ts"]), [
+    "2 scripts/trailing-slash.test.mjs",
   ]);
-  return referenceWalk(next, steps + 1, state);
-};
+});
 
-/**
- * Unindexed reference oracle for byte-for-byte parity checks.
- * @param {Readonly<{ changedPaths: ReadonlyArray<string>; read: (path: string) => string; trackedPaths: ReadonlyArray<string> }>} input
- */
-const referenceRelatedTests = ({ changedPaths, read, trackedPaths }) => {
-  const paths = [...new Set([...trackedPaths, ...changedPaths])];
-  const changed = [...new Set(changedPaths)];
-  const graph = buildReferenceGraph({ changed, paths, read });
-  const distance = referenceWalk(
-    changed.map((path) => ({ path, spreads: true })),
-    0,
-    { distance: new Map(), graph, seen: new Set() },
-  );
-  const builtUsers = referenceWalk(
-    graph.built.map((path) => ({ path, spreads: true })),
-    0,
-    {
-      distance: new Map(),
-      graph: { ...graph, readers: new Map() },
-      seen: new Set(),
-    },
-  );
-  return [...distance]
-    .filter(([path]) => referenceTestPattern.test(path))
-    .map(([path, steps]) => ({
-      builtCode: builtUsers.has(path) || path.includes(".integration.test."),
-      distance: steps,
-      path,
-    }))
-    .toSorted(
-      (left, right) =>
-        left.distance - right.distance || left.path.localeCompare(right.path),
-    );
-};
+const hundredFifteenModules = Array.from(
+  { length: 115 },
+  (_, index) => `services/node/src/m-${String(index)}.ts`,
+);
 
 /** @type {Readonly<Record<string, string>>} */
-const parityBaseFiles = {
-  ".github/workflows/ci.yml": "name: CI\n",
-  "apps/desktop/package.json": "{}",
-  "apps/desktop/README.md": "# Desktop\n",
-  "apps/desktop/scripts/readme.test.mjs": 'read("README.md");',
-  "apps/web/package.json": "{}",
-  "apps/web/src/panel.test.tsx": 'import { Panel } from "./panel";',
-  "apps/web/src/panel/index.tsx": "export const Panel = 1;",
-  "package.json": "{}",
-  "packages/protocol/package.json": "{}",
-  "packages/protocol/src/session/contract.test.ts":
-    'import { c } from "./contract.js";',
-  "packages/protocol/src/session/contract.ts": "export const c = 1;",
-  "scripts/fixture-builder.test.mjs":
-    'mkdir("packages/protocol"); glob(".github/workflows/*.yml"); read("packages/protocol/exact.json");',
-  "scripts/folder-reader.mjs":
-    'join(root, "packages/protocol"); join(root, "scripts");',
-  "scripts/folder-reader.test.mjs": 'import "./folder-reader.mjs";',
-  "scripts/glob-brace.mjs": 'glob("packages/protocol/src/**/*.{ts,tsx}");',
-  "scripts/glob-brace.test.mjs": 'import "./glob-brace.mjs";',
-  "scripts/glob-workflow.mjs": 'glob(".github/workflows/*.yml");',
-  "scripts/glob-workflow.test.mjs": 'import "./glob-workflow.mjs";',
-  "scripts/gone-consumer.test.mjs":
-    'import "./gone.mjs"; read("scripts/gone.json");',
-  "scripts/relative-reader.mjs": 'read("../packages/protocol/src/session");',
-  "scripts/relative-reader.test.mjs": 'import "./relative-reader.mjs";',
-  "services/node/package.json": "{}",
-  "services/node/src/a.integration.test.ts": 'import "./core.js";',
-  "services/node/src/built-helper.ts":
-    'const d = "../../dist/bin/node.js"; import "./core.js";',
-  "services/node/src/built.test.ts": 'import "./built-helper.js";',
-  "services/node/src/core.ts": "export const core = 1;",
-  "services/node/src/unit.test.ts": 'import "./core.js";',
+const indexedSelectionFixture = {
+  ...Object.fromEntries(hundredFifteenModules.map((path) => [path, ""])),
+  "scripts/fixture.test.mjs":
+    'mkdir("packages/protocol"); glob(".github/workflows/*.yml");',
+  "scripts/folder.mjs": 'join(root, "packages/protocol");',
+  "scripts/folder.test.mjs": 'import "./folder.mjs";',
+  "scripts/glob.mjs": 'glob(".github/workflows/{ci,publish}.yml");',
+  "scripts/glob.test.mjs": 'import "./glob.mjs";',
+  "scripts/gone.test.mjs": 'read("scripts/gone.json");',
+  "services/node/src/a.integration.test.ts": 'import "./m-0.js";',
+  "services/node/src/built.test.ts": 'import "./built.js";',
+  "services/node/src/built.ts": 'const d = "../../dist/x"; import "./m-1.js";',
+  "services/node/src/direct.test.ts": "",
+  "services/node/src/unit.test.ts": 'import "./m-114.js";',
 };
 
-/** Rich multi-package fixture exercising edits, deletions, globs, folders, test fixtures and built code. */
-const parityRepository = () => {
-  /** @type {Record<string, string>} */
-  const files = { ...parityBaseFiles };
-  Array.from({ length: 100 }, (_, index) => {
-    const id = String(index);
-    files[`services/node/src/mod-${id}.ts`] = 'import "./core.js";';
-    files[`services/node/src/mod-${id}.test.ts`] = `import "./mod-${id}.js";`;
-  });
-  return files;
-};
-
-/** @type {ReadonlyArray<readonly [string, ReadonlyArray<string>]>} */
-const parityDiffCases = [
-  ["empty", []],
-  [
-    "edits",
-    [
-      "services/node/src/core.ts",
-      "apps/web/src/panel/index.tsx",
-      "apps/desktop/README.md",
-      "services/node/src/unit.test.ts",
-    ],
-  ],
-  ["deletions", ["scripts/gone.mjs", "scripts/gone.json"]],
-  [
-    "globs",
-    [".github/workflows/ci.yml", "packages/protocol/src/session/contract.ts"],
-  ],
-  ["directories", ["packages/protocol/src/new-feature/index.ts"]],
-  [
-    "test-fixtures",
-    [
-      "packages/protocol/src/unmatched-by-fixture.ts",
-      "packages/protocol/exact.json",
-    ],
-  ],
-  [
-    "large-120-path-diff",
-    [
-      ...Array.from(
-        { length: 112 },
-        (_, index) => `services/node/src/mod-${String(index % 100)}.ts`,
-      ),
-      ".github/workflows/ci.yml",
-      "apps/desktop/README.md",
-      "apps/web/src/panel/index.tsx",
-      "packages/protocol/exact.json",
-      "packages/protocol/src/session/contract.ts",
-      "scripts/gone.json",
-      "scripts/gone.mjs",
-      "services/node/src/core.ts",
-    ],
-  ],
-];
-
-void test("indexed lookup matches unindexed selection, distance and builtCode byte for byte across all diff kinds and a 120-path diff", () => {
-  const files = parityRepository();
-  const trackedPaths = Object.keys(files);
-  const read = (/** @type {string} */ path) => files[path] ?? "";
-  parityDiffCases.forEach(([label, changedPaths]) => {
-    const actual = relatedTests({ changedPaths, read, trackedPaths });
-    const expected = referenceRelatedTests({
-      changedPaths,
-      read,
-      trackedPaths,
-    });
-    assert.equal(JSON.stringify(actual), JSON.stringify(expected), label);
-  });
+void test("orders selections, distances and builtCode across a 120-path diff of edits, deletions, globs, folders and fixtures", () => {
+  const changedPaths = [
+    ...hundredFifteenModules,
+    ".github/workflows/ci.yml",
+    "docs/index.mdx",
+    "packages/protocol/src/a.ts",
+    "scripts/gone.json",
+    "services/node/src/direct.test.ts",
+  ];
+  assert.equal(new Set(changedPaths).size, 120);
+  const selected = relatedTests({
+    changedPaths,
+    read: (path) => indexedSelectionFixture[path] ?? "",
+    trackedPaths: Object.keys(indexedSelectionFixture),
+  }).map(
+    ({ builtCode, distance, path }) =>
+      `${String(distance)} ${String(builtCode)} ${path}`,
+  );
+  assert.deepEqual(selected, [
+    "0 false services/node/src/direct.test.ts",
+    "1 false scripts/gone.test.mjs",
+    "1 true services/node/src/a.integration.test.ts",
+    "1 false services/node/src/unit.test.ts",
+    "2 false scripts/folder.test.mjs",
+    "2 false scripts/glob.test.mjs",
+    "2 true services/node/src/built.test.ts",
+  ]);
 });
 
 /** @returns {Readonly<Record<string, string>>} */
-const relatedRunFiles = () => ({
+const exitStatusFixture = () => ({
   ".github/workflows/ci.yml": "name: CI\n",
-  "packages/protocol/package.json": "{}",
-  "packages/protocol/src/index.ts": "export const x = 1;\n",
-  "scripts/broken.mjs": "export const broken = true;\n",
-  "scripts/broken.test.mjs":
-    'import test from "node:test"; import "./broken.mjs"; test("fails", () => { throw new Error("boom"); });\n',
-  "scripts/core.mjs": "export const ok = 1;\n",
-  "scripts/core.test.mjs":
-    'import assert from "node:assert/strict"; import test from "node:test"; import { ok } from "./core.mjs"; test("ok", () => { assert.equal(ok, 1); });\n',
+  "packages/protocol/src/a.ts": "export const a = 1;\n",
+  "scripts/bad.mjs": "export const bad = 1;\n",
+  "scripts/bad.test.mjs":
+    'import test from "node:test"; import "./bad.mjs"; test("bad", () => { throw new Error("fail"); });\n',
   "scripts/fixture.test.mjs":
-    'import test from "node:test"; const dir = "packages/protocol"; test("fixture folder must not trigger", () => { throw new Error(dir); });\n',
-  "scripts/folder.mjs": 'export const target = "packages/protocol";\n',
-  "scripts/folder.test.mjs":
-    'import assert from "node:assert/strict"; import test from "node:test"; import { target } from "./folder.mjs"; test("folder", () => { assert.ok(target); });\n',
-  "scripts/glob.mjs": 'export const pattern = ".github/workflows/*.yml";\n',
-  "scripts/glob.test.mjs":
-    'import assert from "node:assert/strict"; import test from "node:test"; import { pattern } from "./glob.mjs"; test("glob", () => { assert.ok(pattern); });\n',
-  "scripts/gone.mjs": "export const gone = 1;\n",
-  "scripts/gone.test.mjs":
-    'import assert from "node:assert/strict"; import test from "node:test"; const path = "scripts/gone.mjs"; test("deletion", () => { assert.ok(path); });\n',
+    'import test from "node:test"; const d = "packages/protocol"; test("f", () => { throw new Error(d); });\n',
+  "scripts/gone.json": "{}\n",
   "scripts/lib/test-environment.mjs": "export {};\n",
+  "scripts/ok.mjs":
+    'export const g = ".github/workflows/*.yml"; export const p = "packages/protocol";\n',
+  "scripts/ok.test.mjs":
+    'import test from "node:test"; import "./ok.mjs"; const r = "scripts/gone.json"; test("ok", () => { void r; });\n',
   "scripts/quality/known-test-failures.json": '{"entries":[]}\n',
   "scripts/quality/related-tests-reporter.mjs": readFileSync(
     join(repositoryRoot, "scripts/quality/related-tests-reporter.mjs"),
@@ -667,44 +450,22 @@ const relatedRunFiles = () => ({
   ),
 });
 
-/** Writes `files` into `root` and commits them as `main`. @param {string} root @param {Readonly<Record<string, string>>} files */
-const initializeRelatedFixture = (root, files) => {
-  Object.entries(files).forEach(([path, text]) => {
-    mkdirSync(dirname(join(root, path)), { recursive: true });
-    writeFileSync(join(root, path), text);
-  });
-  initializeFixtureRepository(root);
-  runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
-  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
-  runIsolatedGit({
-    arguments: ["commit", "--quiet", "--message", "base"],
-    cwd: root,
-  });
-};
-
 void test("runRelatedTests preserves exit statuses across empty, missing-base, edit, deletion, glob, directory and fixture diffs", () => {
-  const root = mkdtempSync(join(tmpdir(), "maia-run-related-"));
-  try {
-    initializeRelatedFixture(root, relatedRunFiles());
+  withRepository(exitStatusFixture(), (root) => {
+    initializeFixtureRepository(root);
+    runIsolatedGit({ arguments: ["branch", "-M", "main"], cwd: root });
+    runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+    runIsolatedGit({ arguments: ["commit", "-qm", "base"], cwd: root });
     assert.equal(runRelatedTests({ base: "main", root }), 0);
     assert.equal(runRelatedTests({ base: "missing", root }), 0);
-    writeFileSync(
-      join(root, "scripts/core.mjs"),
-      "export const ok = 1;\n// edit\n",
-    );
     writeFileSync(join(root, ".github/workflows/ci.yml"), "name: CI\n# edit\n");
     writeFileSync(
-      join(root, "packages/protocol/src/index.ts"),
-      "export const x = 2;\n",
+      join(root, "packages/protocol/src/a.ts"),
+      "export const a = 2;\n",
     );
-    rmSync(join(root, "scripts/gone.mjs"));
+    rmSync(join(root, "scripts/gone.json"));
     assert.equal(runRelatedTests({ base: "main", root }), 0);
-    writeFileSync(
-      join(root, "scripts/broken.mjs"),
-      "export const broken = false;\n",
-    );
+    writeFileSync(join(root, "scripts/bad.mjs"), "export const bad = 2;\n");
     assert.equal(runRelatedTests({ base: "main", root }), 1);
-  } finally {
-    rmSync(root, { force: true, recursive: true });
-  }
+  });
 });
