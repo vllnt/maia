@@ -860,9 +860,13 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     "runs a %s worker with only the CLI's base URL and helper, in a private settings file Maia removes",
     async (access) => {
       const { environment, helper, ran } = await cliHome();
-      const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
+      const socketRoom = await mkdtemp(join("/tmp", "mc-"));
+      /* A linked runtime folder: the settings file's sandbox denies the temporary root where it lies too. */
+      await mkdir(join(socketRoom, "t"));
+      await symlink(join(socketRoom, "t"), join(socketRoom, "l"));
+      const realRoot = join(await realpath(join(socketRoom, "t")), "ct");
       const launch = await launchHost({
-        activation: { runtimeDirectory: join(socketRoom, "r") },
+        activation: { runtimeDirectory: join(socketRoom, "l", "r") },
         dependencies: {
           environment,
           sessionCredential: launchCredential,
@@ -888,6 +892,11 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
         apiKeyHelper: helper,
         env: { ["ANTHROPIC_BASE_URL"]: endpoint },
       });
+      expect(
+        JSON.stringify(launch.flagSettings?.sandbox ?? {}).includes(
+          JSON.stringify(realRoot),
+        ),
+      ).toBe(access === "write");
       expect(launch.flagSettings?.env).toEqual({
         ["ANTHROPIC_BASE_URL"]: endpoint,
       });

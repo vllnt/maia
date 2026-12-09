@@ -1,10 +1,7 @@
-import { realpathSync } from "node:fs";
 import {
   chmod,
-  link,
   lstat,
   mkdir,
-  mkdtemp,
   readdir,
   readFile,
   realpath,
@@ -16,15 +13,8 @@ import {
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Connection, SessionStreamRecord } from "@maiaos/protocol";
-import {
-  ConfigProvider,
-  Effect,
-  FileSystem,
-  Redacted,
-  Semaphore,
-} from "effect";
+import { ConfigProvider, Effect, Redacted, Semaphore } from "effect";
 import { afterAll, describe, expect, it } from "vitest";
 
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
@@ -61,7 +51,6 @@ import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
   openClaudeConversation,
-  unsafeLinkIn,
 } from "./session.js";
 import {
   claudeSessionLaunchRequest,
@@ -83,7 +72,6 @@ import {
   unrecognisedDriverPath,
   useSessionFixture,
 } from "./testing/session-fixture.js";
-import { ClaudeTurns } from "./turns.js";
 
 useSessionFixture();
 
@@ -346,7 +334,7 @@ describe("Claude Code Session conversation", () => {
       await realpath(runtime),
       auth,
       join(await realpath(home), "auth.json"),
-      join(context.root, "state", "session-credentials"),
+      join(context.root, "state"),
     ];
     expect(coding?.sandbox?.filesystem?.denyRead).toEqual(
       expect.arrayContaining(located),
@@ -717,10 +705,10 @@ describe("Claude Code Session conversation", () => {
           "/media",
           join(context.root, "state"),
           join(context.root, "ct"),
-          join(context.root, "state", "session-credentials"),
           dirname(directory),
           dirname(dirname(directory)),
         ],
+        denyWrite: [join(context.root, "state")],
       },
       network: { allowedDomains: [] },
     });
@@ -1452,86 +1440,6 @@ describe("Claude Code Session on a gateway Connection", () => {
       ),
     ).rejects.toMatchObject({ code: "configuration_invalid" });
     expect(fake.requests).toHaveLength(before);
-  });
-});
-
-describe("Claude coding worker guard on disk", () => {
-  it("refuses a write through a link to nothing and allows a real new file", async () => {
-    const worktree = await realpath(await mkdtemp(join(directory, "guard-")));
-    await symlink(
-      join(worktree, "..", "missing-outside"),
-      join(worktree, "escape"),
-    );
-    await symlink("../nowhere", join(worktree, "ghost-dir"));
-    const files = Effect.runSync(
-      FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
-    );
-    const guard = new ClaudeTurns().guard({
-      access: "write",
-      realpath: (path) => {
-        try {
-          return realpathSync(path);
-        } catch {
-          return;
-        }
-      },
-      unsafeLink: unsafeLinkIn(files),
-      worktree,
-    });
-    const decide = (path: string) =>
-      guard(
-        Object.fromEntries([
-          ["cwd", worktree],
-          ["hook_event_name", "PreToolUse"],
-          ["session_id", "s"],
-          [
-            "tool_input",
-            Object.fromEntries([
-              ["content", "x"],
-              ["file_path", path],
-            ]),
-          ],
-          ["tool_name", "Write"],
-          ["tool_use_id", "t"],
-          ["transcript_path", ""],
-        ]) as Parameters<typeof guard>[0],
-        undefined,
-        { signal: new AbortController().signal },
-      );
-    await writeFile(join(directory, "shared-store.js"), "shared\n", "utf8");
-    await link(join(directory, "shared-store.js"), join(worktree, "linked.js"));
-    const decisions = await Promise.all(
-      ["escape", "ghost-dir/new.ts", "linked.js", "src/new.ts"].map(decide),
-    );
-    expect(decisions.map((output) => JSON.stringify(output))).toEqual([
-      expect.stringContaining('"deny"'),
-      expect.stringContaining('"deny"'),
-      expect.stringContaining('"deny"'),
-      JSON.stringify({ continue: true }),
-    ]);
-  });
-
-  it("denies the call when its link probe fails", async () => {
-    const guard = new ClaudeTurns().guard({
-      access: "write",
-      realpath: () => void 0,
-      unsafeLink: () => Effect.die(new Error("probe failed")),
-      worktree: directory,
-    });
-    const output = await guard(
-      Object.fromEntries([
-        ["cwd", directory],
-        ["hook_event_name", "PreToolUse"],
-        ["session_id", "s"],
-        ["tool_input", Object.fromEntries([["file_path", "a.ts"]])],
-        ["tool_name", "Write"],
-        ["tool_use_id", "t"],
-        ["transcript_path", ""],
-      ]) as Parameters<typeof guard>[0],
-      undefined,
-      { signal: new AbortController().signal },
-    );
-    expect(JSON.stringify(output)).toContain('"deny"');
   });
 });
 

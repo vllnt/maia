@@ -13,8 +13,10 @@ import {
   codexAdmittedMcpServers,
   codexHostLaunch,
   codexInstructions,
+  codexLaunchDirectory,
   codexSessionLaunch,
   codexSyncedSkillsInstructions,
+  codexUntrustedFolders,
   codexWorkerArguments,
 } from "./session-launch.js";
 
@@ -213,17 +215,31 @@ describe("Codex project trust", () => {
       executable: "/usr/bin/codex",
       prefixArguments: [],
       profile: { access: "write", asks: false, grants, sandbox },
+      untrustedFolders: codexUntrustedFolders([codexLaunchDirectory(input)]),
     });
 
-  it("trusts a system-default Session's folder at launch, so Codex never records it in the person's config", () => {
+  it("sets a system-default worker's folder and each folder above it untrusted at launch, so Codex applies no repository config and never records trust in the person's config", () => {
     const launch = sessionLaunch(activation);
     expect(launch.environment.CODEX_HOME).toBeUndefined();
     expect(trust(launch.arguments_)).toEqual([
-      'projects={"/work/app"={trust_level="trusted"}}',
+      'projects={"/work/app"={trust_level="untrusted"},"/work"={trust_level="untrusted"},"/"={trust_level="untrusted"}}',
     ]);
   });
 
-  it("trusts the start directory a thread opens in, and a host-authority Session's folder", () => {
+  it("untrusts every spelling of the start folder and each folder above one, once", () => {
+    expect(
+      codexUntrustedFolders(["/work/link/app/", "/work/real/app"]),
+    ).toEqual([
+      "/work/link/app",
+      "/work/link",
+      "/work",
+      "/",
+      "/work/real/app",
+      "/work/real",
+    ]);
+  });
+
+  it("sets the start directory a worker's thread opens in untrusted, and trusts a host-authority Session's folder", () => {
     expect(
       trust(
         sessionLaunch({
@@ -231,7 +247,9 @@ describe("Codex project trust", () => {
           startDirectory: { path: "/work/app/packages" },
         } as ExecutorSessionActivationInput).arguments_,
       ),
-    ).toEqual(['projects={"/work/app/packages"={trust_level="trusted"}}']);
+    ).toEqual([
+      'projects={"/work/app/packages"={trust_level="untrusted"},"/work/app"={trust_level="untrusted"},"/work"={trust_level="untrusted"},"/"={trust_level="untrusted"}}',
+    ]);
     expect(
       trust(
         codexHostLaunch({
@@ -278,6 +296,7 @@ describe("Codex selected MCP servers", () => {
       executable: "/usr/bin/codex",
       prefixArguments: [],
       profile: { access: "read", sandbox },
+      untrustedFolders: ["/untrusted"],
     }).arguments_.filter((value) => /^mcp_servers\.[^.]+=\{/u.test(value));
 
   it("launches exactly the selected servers under their Maia keys, after any table of the person's under that key", () => {

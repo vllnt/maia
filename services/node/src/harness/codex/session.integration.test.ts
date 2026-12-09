@@ -1,7 +1,15 @@
-import { mkdir, mkdtemp, readFile, realpath, rm, stat } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rm,
+  stat,
+  symlink,
+} from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Turn } from "@maiaos/protocol";
@@ -9,7 +17,10 @@ import { Effect, FileSystem } from "effect";
 import { constVoid } from "effect/Function";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { failureDetailOf } from "../../runtime/errors/index.js";
+import {
+  failureDetailOf,
+  NodeRuntimeError,
+} from "../../runtime/errors/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
@@ -24,6 +35,10 @@ import {
 import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
+import {
+  codexSessionCacheDirectory,
+  codexSessionGitConfigFile,
+} from "./session-launch.js";
 import {
   askedTurn,
   askingConversation,
@@ -840,5 +855,269 @@ describe("Codex's own turn ID", () => {
       ),
     );
     expect(nativeTurnId).toBe("turn_native");
+  });
+});
+
+/** The filesystem table of a launch's worker profile. */
+const filesystemOf = (argv: readonly string[]) =>
+  argv.find((argument) =>
+    /^permissions\.maia-(?:read|write)\.filesystem=/u.test(argument),
+  );
+
+/** The project trust a launch's arguments set. */
+const trustOf = (argv: readonly string[]) =>
+  argv.filter((value) => value.startsWith("projects="));
+
+/** The developer instructions a launch's arguments set, one `-c` value for each. */
+const developerInstructionsOf = (argv: readonly string[]) =>
+  argv.filter((value) => value.startsWith("developer_instructions="));
+
+/**
+ * The app-server arguments of a launch whose worktree is the fixture's root,
+ * which holds the Node's state folder; `prepare` writes into it first.
+ */
+const launchAtRoot = async (
+  access: ExecutorSessionActivationInput["access"],
+  prepare: (
+    root: string,
+  ) => Promise<Partial<ExecutorSessionActivationInput> | undefined> = () =>
+    Promise.resolve(undefined),
+): Promise<{ readonly argv: string[]; readonly root: string }> => {
+  const { dependencies, harness } = await setup("mcp");
+  const overrides = await prepare(harness.root);
+  await Effect.runPromise(
+    Effect.scoped(
+      openCodexConversation({
+        activation: {
+          ...activation(harness.root),
+          access,
+          workingDirectory: harness.root,
+          ...overrides,
+        },
+        dependencies,
+      }),
+    ),
+  );
+  const { argv } = JSON.parse(
+    await readFile(`${harness.log}.launch`, "utf8"),
+  ) as { argv: string[] };
+  return { argv, root: harness.root };
+};
+
+/** The folders a launch's `projects` override marks untrusted, sorted. */
+const untrustedOf = (argv: readonly string[]) =>
+  [
+    ...trustOf(argv)
+      .join("")
+      .matchAll(/("(?:[^"\\]|\\.)*")=\{trust_level="untrusted"\}/gu),
+  ]
+    .map((match) => JSON.parse(match[1] ?? '""') as string)
+    .toSorted();
+
+/** A folder and each folder above it, sorted. */
+const ancestorsOf = (...paths: readonly string[]) =>
+  [
+    ...new Set(
+      paths.flatMap((path) =>
+        path
+          .split(sep)
+          .map((_, index, parts) => parts.slice(0, index + 1).join(sep) || sep),
+      ),
+    ),
+  ].toSorted();
+
+describe("Codex worker folder trust and the Node's state folder", () => {
+  it("untrusts the start folder where it lies and every folder above it, so trust a person gave an ancestor or a link never applies", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await mkdir(join(root, "packages"));
+      await symlink(root, join(root, "link"));
+      const { dev, ino } = await stat(join(root, "packages"));
+      return {
+        startDirectory: {
+          dev,
+          ino,
+          path: join(root, "link", "packages"),
+        },
+      };
+    });
+    expect(untrustedOf(argv)).toEqual(
+      ancestorsOf(join(root, "link", "packages"), join(root, "packages")),
+    );
+  });
+
+  it("refuses a coding worker whose worktree or start folder is one of the Node's private folders or lies in one", async () => {
+    const { dependencies, harness } = await setup("mcp");
+    const state = join(harness.root, "state");
+    const runtime = join(harness.root, "runtime");
+    await mkdir(join(state, "accounts"), { recursive: true });
+    await mkdir(runtime);
+    const accounts = await stat(join(state, "accounts"));
+    const codeFor = (overrides: Partial<ExecutorSessionActivationInput>) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: {
+              ...activation(harness.root),
+              access: "write",
+              ...overrides,
+            },
+            dependencies: { ...dependencies, readDenials: [runtime] },
+          }).pipe(
+            Effect.flip,
+            Effect.map((error) => error.code),
+          ),
+        ),
+      );
+    expect(
+      await Promise.all([
+        codeFor({ workingDirectory: state }),
+        codeFor({ workingDirectory: join(state, "accounts") }),
+        codeFor({ workingDirectory: runtime }),
+        codeFor({
+          startDirectory: {
+            dev: accounts.dev,
+            ino: accounts.ino,
+            path: join(state, "accounts"),
+          },
+          workingDirectory: harness.root,
+        }),
+      ]),
+    ).toEqual(Array.from({ length: 4 }, () => "configuration_invalid"));
+  });
+
+  it("untrusts the worktree as named and where it lies too, when the start folder is elsewhere in it", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await mkdir(join(root, "tree", "packages"), { recursive: true });
+      await symlink(join(root, "tree"), join(root, "tree-link"));
+      const { dev, ino } = await stat(join(root, "tree", "packages"));
+      return {
+        startDirectory: { dev, ino, path: join(root, "tree", "packages") },
+        workingDirectory: join(root, "tree-link"),
+      };
+    });
+    expect(untrustedOf(argv)).toEqual(
+      ancestorsOf(join(root, "tree-link"), join(root, "tree", "packages")),
+    );
+  });
+
+  it("refuses a worktree that does not exist yet, a link to a private folder not made yet, and one past a step up below a missing name", async () => {
+    const { dependencies, harness } = await setup("mcp");
+    const pending = join(harness.root, "pending");
+    await symlink(
+      join(activation(harness.root).nodePrivateRoot, "harness", "next"),
+      pending,
+    );
+    const codeFor = (workingDirectory: string) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: {
+              ...activation(harness.root),
+              access: "write",
+              workingDirectory,
+            },
+            dependencies,
+          }).pipe(
+            Effect.flip,
+            Effect.map((error) => error.code),
+          ),
+        ),
+      );
+    expect(
+      await Promise.all([
+        codeFor(pending),
+        codeFor(join(harness.root, "not-yet")),
+        codeFor(`${harness.root}/missing/..`),
+      ]),
+    ).toEqual(Array.from({ length: 3 }, () => "configuration_invalid"));
+  });
+
+  it("checks the worktree again right before the spawn and refuses one swapped for a link into the state folder", async () => {
+    const { dependencies, harness } = await setup("mcp");
+    const worktree = join(harness.root, "tree");
+    const state = activation(harness.root).nodePrivateRoot;
+    await mkdir(worktree);
+    await mkdir(state, { recursive: true });
+    const code = await Effect.runPromise(
+      Effect.scoped(
+        openCodexConversation({
+          activation: {
+            ...activation(harness.root),
+            access: "write",
+            workingDirectory: worktree,
+          },
+          dependencies: {
+            ...dependencies,
+            resolveExecutable: () =>
+              Effect.promise(async () => {
+                await rm(worktree, { recursive: true });
+                await symlink(state, worktree);
+              }).pipe(Effect.andThen(dependencies.resolveExecutable())),
+          },
+        }).pipe(
+          Effect.flip,
+          Effect.map((error) => error.code),
+        ),
+      ),
+    );
+    expect(code).toBe("configuration_invalid");
+  });
+
+  it("takes the state folder where it lies for its denial, cache and Git configuration, and refuses a relative one", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await mkdir(join(root, "real-state"));
+      await symlink(join(root, "real-state"), join(root, "state-link"));
+      return { nodePrivateRoot: join(root, "state-link") };
+    });
+    const real = {
+      ...activation(root),
+      access: "write" as const,
+      nodePrivateRoot: join(root, "real-state"),
+    };
+    expect(filesystemOf(argv)).toContain(
+      `${JSON.stringify(codexSessionCacheDirectory(real))}="write"`,
+    );
+    expect(filesystemOf(argv)).toContain(
+      `${JSON.stringify(codexSessionGitConfigFile(real))}="read"`,
+    );
+    const relative = await launchAtRoot("write", () =>
+      Promise.resolve({ nodePrivateRoot: "state" }),
+    ).then(
+      () => "launched",
+      (error: unknown) =>
+        error instanceof NodeRuntimeError ? error.code : String(error),
+    );
+    expect(relative).toBe("configuration_invalid");
+  });
+
+  it("opens a worker's folder untrusted and passes the repository's AGENTS.md as developer instructions itself", async () => {
+    const { argv, root } = await launchAtRoot("write", async (root) => {
+      await writeFile(join(root, "AGENTS.md"), "Run the linter.\n");
+      return;
+    });
+    expect(untrustedOf(argv)).toEqual(ancestorsOf(root));
+    expect(developerInstructionsOf(argv)).toEqual([
+      `developer_instructions=${JSON.stringify("Instructions from the repository's AGENTS.md:\n\nRun the linter.")}`,
+    ]);
+  });
+
+  it("denies the Node's state folder a worktree holds, keeping the Session's cache and Git configuration granted", async () => {
+    const writing = await launchAtRoot("write");
+    const coding = { ...activation(writing.root), access: "write" as const };
+    const state = JSON.stringify(join(writing.root, "state"));
+    expect(filesystemOf(writing.argv)).toContain(`${state}="deny"`);
+    expect(filesystemOf(writing.argv)).toContain(
+      `${JSON.stringify(codexSessionCacheDirectory(coding))}="write"`,
+    );
+    expect(filesystemOf(writing.argv)).toContain(
+      `${JSON.stringify(codexSessionGitConfigFile(coding))}="read"`,
+    );
+    expect(filesystemOf(writing.argv)).toContain(
+      '":workspace_roots"={"."="write"}',
+    );
+    const reading = await launchAtRoot("read");
+    expect(filesystemOf(reading.argv)).toContain(
+      `${JSON.stringify(join(reading.root, "state"))}="deny"`,
+    );
   });
 });
