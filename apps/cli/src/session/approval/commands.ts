@@ -17,6 +17,7 @@ import * as Schema from "effect/Schema";
 import { listEach, writeMerged } from "../../address-space/index.js";
 import {
   CliArgumentError,
+  CliRefusalError,
   type CommandContext,
   type CommandEffect,
   parseOptions,
@@ -151,10 +152,53 @@ const requirePerson = (
   command = "session approval",
 ): void => {
   if (context.io.interactive !== true || context.io.prompt === undefined)
-    throw new CliArgumentError(
-      `Only a person can ${verb}: run 'maia ${command} ${verb}' at an interactive terminal, or answer from Desktop.`,
-    );
+    throw new CliRefusalError({
+      error: {
+        code: "permission_denied",
+        message: `Only a person can ${verb}: run 'maia ${command} ${verb}' at an interactive terminal, or answer from Desktop.`,
+        retryable: false,
+      },
+    });
 };
+
+/*
+ * The leaves' gates: the CLI runs them before it routes a leaf or resolves
+ * its references, so a refusal reaches no Node. The runners check again.
+ */
+
+/** `session approval approve|deny|answer`: a person, unless `--as-coordinator`, or a Session credential that answers. */
+export const gateApprovalDecision = (
+  tokens: readonly string[],
+  context: CommandContext,
+  path: readonly string[],
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const verb = path.at(-1) ?? "";
+    if (tokens.includes("--as-coordinator")) return;
+    if (verb === "answer" && (yield* holdsSessionCredential)) return;
+    requirePerson(context, verb);
+  });
+
+/** `inbox approve|deny|answer`: a person. */
+export const gateInboxDecision = (
+  _tokens: readonly string[],
+  context: CommandContext,
+  path: readonly string[],
+): Effect.Effect<void> =>
+  Effect.sync(() => {
+    requirePerson(context, path.at(-1) ?? "", "inbox");
+  });
+
+/** `session answer`: a person, unless `--as-coordinator` or a Session credential; the prompt's own checks follow on the Node. */
+export const gateSessionAnswer = (
+  tokens: readonly string[],
+  context: CommandContext,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    if (tokens.includes("--as-coordinator")) return;
+    if (yield* holdsSessionCredential) return;
+    requirePerson(context, "answer", "session");
+  });
 
 type Decision = Pick<
   ApprovalRespondParameters,

@@ -41,6 +41,27 @@ credential and proves the Node's identity before it returns the client. A
 mutation takes a revision and a command ID you choose; after an unknown outcome,
 retry with the same command ID and read the receipt with `client.getReceipt`.
 
+In an Effect program, `@maiaos/sdk/node/effect` returns the same client with
+Effect values. Its message IDs come from the `SecureRandom` service, so provide
+a layer; an SDK failure is a `MaiaClientError` that `Effect.catchTag` matches:
+
+```ts
+import { connectNodeApiEffect } from "@maiaos/sdk/node/effect";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Effect from "effect/Effect";
+
+const projects = Effect.gen(function* () {
+  const { client } = yield* connectNodeApiEffect({ profile: "default" });
+  return yield* client.listProjects(
+    { afterCursor: "0", limit: 20 },
+    { messageId: "request_projects_1" },
+  );
+}).pipe(
+  Effect.catchTag("MaiaClientError", (error) => Effect.die(error.message)),
+  Effect.provide(SecureRandom.layerWebCrypto),
+);
+```
+
 Every call takes request options: a `messageId`, an optional `signal` to cancel
 and an optional `deadlineAt`, a `bigint` on your own `Clock.monotonicTimeNanos`
 for an in-process requester that bounds its waiting. The SDK's own requesters

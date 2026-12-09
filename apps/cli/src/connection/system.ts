@@ -522,7 +522,9 @@ const writeDryRun = (context: CommandContext, plan: SetupPlan): number => {
   write(
     context,
     { command: "connection.system.preview", result: markPreview(plan) },
-    `${previewText(plan)}Confirm with: maia --json setup${config} --dry-run | maia setup${config} --confirm-stdin\n`,
+    hasWork(plan)
+      ? `${previewText(plan)}Confirm with: maia --json setup${config} --dry-run | maia setup${config} --confirm-stdin\n`
+      : `${previewText(plan)}Nothing to confirm.\n`,
   );
   return 0;
 };
@@ -535,6 +537,19 @@ const confirmPiped = (
   Effect.gen(function* () {
     const piped = yield* readPipedPreview(context);
     const carried = yield* pipedPlan(piped, choices);
+    if (
+      carried !== undefined &&
+      !carried.steps.some((step) => step.state === "change") &&
+      personError(carried) === undefined
+    )
+      return reportError(
+        {
+          code: "resource_not_found",
+          message: "The piped preview has nothing to confirm.",
+          retryable: false,
+        },
+        context,
+      );
     const applied = yield* confirm(context, piped, carried);
     return writeConfirmed(context, applied, { carried });
   });

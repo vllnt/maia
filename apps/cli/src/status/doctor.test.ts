@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import type { ConnectionDetectResult, ConnectionListResult } from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 
-import type {
-  CliDependencies,
-  CliDependencyResolver,
-  CliIo,
+import {
+  type CliDependencies,
+  type CliDependencyResolver,
+  type CliIo,
+  makeCli,
 } from "../index.js";
-import { makeTestCli } from "../testing/cli.js";
+import {
+  makeTestCli,
+  runtimeRootHome,
+  testEnvironment,
+} from "../testing/cli.js";
 import { NODE_STATUS } from "../testing/node-status.js";
 
 const codex = (
@@ -105,6 +113,51 @@ void test("doctor passes when the Node runs and a worker has an account and an a
   ]);
 });
 
+/** Runs a refused doctor with `home` as its `MAIA_HOME`, never the run's own config. */
+const doctorIn = async (home: string, argv: readonly string[]) => {
+  const stdout: string[] = [];
+  const io: CliIo = { stderr: constVoid, stdout: (text) => stdout.push(text) };
+  const node: Partial<CliDependencies> = {
+    readStatus: () => Effect.fail(new Error("refused")),
+  };
+  await Effect.runPromise(
+    makeCli(node as CliDependencies)(argv, "1.0.0", io).pipe(
+      Effect.provide(testEnvironment([["MAIA_HOME", home]])),
+    ),
+  );
+  return stdout.join("");
+};
+
+void test("doctor tells a person the Node's runtime and state folders, and JSON names no path", async () => {
+  const empty = await mkdtemp(join(tmpdir(), "maia-doctor-home-"));
+  const root = await mkdtemp(join(tmpdir(), "maia-doctor-"));
+  const rooted = runtimeRootHome(root);
+  try {
+    assert.match(
+      await doctorIn(empty, ["doctor"]),
+      /runtime folder \(this machine\): \S+\n {2}state folder \(this machine\): \S+[/\\]state[/\\][0-9a-f]+\n$/u,
+    );
+    const folder = `${root}[/\\\\][0-9a-f]+`;
+    assert.match(
+      await doctorIn(rooted, ["doctor"]),
+      new RegExp(
+        `runtime folder \\(this machine\\): ${folder}\n {2}state folder \\(this machine\\): ${folder}\n`,
+        "u",
+      ),
+    );
+    assert.doesNotMatch(
+      await doctorIn(rooted, ["--json", "doctor"]),
+      /folder|maia-doctor-/u,
+    );
+  } finally {
+    await Promise.all(
+      [empty, root, rooted].map((path) =>
+        rm(path, { force: true, recursive: true }),
+      ),
+    );
+  }
+});
+
 void test("doctor names the next command for each failure, and stops at an unreachable Node", async () => {
   const missing = await run(
     {
@@ -136,6 +189,7 @@ void test("doctor names the next command for each failure, and stops at an unrea
     readStatus: () => Effect.fail(new Error("refused")),
   });
   assert.equal(offline.code, 70);
+  assert.equal((JSON.parse(offline.stdout) as { ok: boolean }).ok, false);
   assert.deepEqual(checksOf(offline.stdout), [
     ["cli", true],
     ["node", false],

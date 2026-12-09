@@ -35,6 +35,7 @@ export {
   argumentLimitBreach,
   type ArgumentToken,
   CliArgumentError,
+  CliRefusalError,
   LABEL_OPTION,
   LOCAL_NODE,
   missingArgument,

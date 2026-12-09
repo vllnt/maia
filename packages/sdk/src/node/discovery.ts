@@ -7,7 +7,7 @@ import {
   type Stats,
 } from "node:fs";
 import { type FileHandle, lstat, open } from "node:fs/promises";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 
 import {
   type InvocationContextShowResult,
@@ -27,12 +27,15 @@ import {
 } from "@maiaos/protocol";
 import { INVOCATION_ATTACHMENT_CREDENTIAL_BYTES } from "@maiaos/protocol/invocation-context-candidate";
 import {
+  currentLocalNodeStateRoot,
   type LocalNodeProfileLocation,
   resolveCurrentLocalNodeProfileLocation,
 } from "@maiaos/protocol/node-profile";
+import * as Config from "effect/Config";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Data from "effect/Data";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
@@ -644,6 +647,36 @@ const resolveDiscoveryLocation = Effect.fn(
   });
 });
 
+/** Where this machine's Node keeps a profile's files: `runtime.root` keeps them all in `runtime`. */
+export type LocalNodeFolders = {
+  /** The socket, descriptor and token discovery reads. */
+  readonly runtime: string;
+  /** The database. */
+  readonly state: string;
+};
+
+/**
+ * The folders of the profile's Node, so a person sees where the CLI looks
+ * for it; none when the profile or root is invalid.
+ */
+export const localNodeFolders = (
+  options: NodeApiEffectDiscoveryOptions,
+): Effect.Effect<LocalNodeFolders | undefined> =>
+  Effect.gen(function* () {
+    const location = yield* resolveDiscoveryLocation(options);
+    const xdgState = yield* Config.option(Config.String("XDG_STATE_HOME"));
+    const stateRoot = currentLocalNodeStateRoot(
+      Option.getOrUndefined(xdgState),
+    );
+    return {
+      runtime: location.runtimeDirectory,
+      state:
+        options.runtimeRootOverride === undefined
+          ? join(stateRoot, location.profileHash)
+          : location.runtimeDirectory,
+    };
+  }).pipe(Effect.orElseSucceed(() => void 0));
+
 /** A refusal at the connection limit, correlated or not: the Node never ran the request. */
 const isAdmissionSaturation = (error: MaiaClientError): boolean =>
   error.code === "saturated" ||
@@ -908,12 +941,18 @@ export const connectDiscoveredNodeApi = <TClient>(
     }),
   );
 
-/** The public error of a failed discovery; deadline, unknown outcome and saturation keep their codes. */
+/**
+ * The public error of a failed discovery, naming the step that failed (its
+ * sentence carries no path); deadline, unknown outcome and saturation keep
+ * their codes.
+ */
 export const discoveryFailure = (error: unknown): MaiaClientError =>
   classifiedDiscoveryError(error) ??
   new MaiaClientError(
     "transport_failure",
-    "The Maia Node API could not be discovered.",
+    error instanceof LocalNodeTransportError
+      ? `The Maia Node API could not be discovered: ${error.message}`
+      : "The Maia Node API could not be discovered.",
     { cause: error },
   );
 

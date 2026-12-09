@@ -34,7 +34,7 @@ export const SET_FLAGS: ReadonlySet<string> = new Set([
 export const readSecretSet = (parsed: ParsedOptions) => {
   requirePositionals(parsed.positionals, 1);
   const [name = ""] = parsed.positionals;
-  const header = parsed.options.get("--header");
+  const header = parsed.options.get("--header")?.toLowerCase();
   const origin = parsed.options.get("--origin");
   const projectId = parsed.options.get("--project");
   const workspaceId = parsed.options.get("--workspace");

@@ -2,6 +2,7 @@ import type {
   localNodeRequestPayloadSchema,
   SessionAttachFrame,
 } from "@maiaos/sdk";
+import type * as Effect from "effect/Effect";
 
 import type { CommandContext, CommandEffect } from "../command-line/index.js";
 
@@ -35,8 +36,19 @@ export type LeafRunner = (
 ) => CommandEffect;
 
 /**
- * A leaf's runner: the feature module that exports it, loaded when the leaf
- * runs, and its export name.
+ * Checks a leaf on this machine alone, with its path and the tokens after
+ * it, before the CLI routes the leaf or resolves its references; it throws a
+ * refusal, so the CLI asks no Node.
+ */
+export type LeafGate = (
+  tokens: readonly string[],
+  context: CommandContext,
+  path: readonly string[],
+) => Effect.Effect<void>;
+
+/**
+ * A leaf's runner, or gate: the feature module that exports it, loaded when
+ * the leaf runs, and its export name.
  */
 export type RunnerReference = readonly [
   load: () => Promise<object>,
@@ -45,6 +57,8 @@ export type RunnerReference = readonly [
 
 export type LeafExtra = {
   readonly example?: string;
+  /** A local check that runs before the CLI routes the leaf or resolves its references, so a refusal reaches no Node. */
+  readonly gate?: RunnerReference;
   /** The CLI refuses the global `--json` for this leaf, from this mark alone: it prints a script or hands the terminal to the agent. */
   readonly json?: false;
   readonly kind?: Exclude<TreeLeafKind, "operation">;

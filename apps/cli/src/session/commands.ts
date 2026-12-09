@@ -1090,7 +1090,7 @@ export const runSessionDefaultsShow = (
         command: "session.defaults.show" as const,
         result: value,
       }),
-      toText: ({ result: value }) => describeDefaults(value),
+      toText: ({ result: value }) => `${describeDefaults(value)}\n`,
     });
   });
 

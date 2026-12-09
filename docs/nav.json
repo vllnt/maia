@@ -61,7 +61,11 @@
   },
   {
     "id": "operations",
-    "pages": ["operations/coexistence", "operations/backup-and-restore"],
+    "pages": [
+      "operations/coexistence",
+      "operations/backup-and-restore",
+      "operations/emergency-hold"
+    ],
     "title": "Operations"
   },
   {

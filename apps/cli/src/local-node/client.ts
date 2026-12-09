@@ -145,7 +145,7 @@ export const connectLocalNode: CliNodeConnector = (options) =>
  * A local failure that is already the protocol error the command reports; a
  * failed discovery keeps the SDK's reason beside it.
  */
-class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
+export class CliLocalNodeError extends Data.TaggedError("CliLocalNodeError")<{
   readonly error: ProtocolError;
   readonly reason?: NodeDiscoveryFailure["reason"];
 }> {}
@@ -863,6 +863,28 @@ export const discoveryOptionsFor = (
     ...options,
     ...(profile === undefined ? {} : { profile }),
   }));
+
+/**
+ * This machine's Node folders for a person, as text lines: none when the
+ * profile or root is invalid. `MAIA_HOME` moves none of them; `runtime.root`
+ * in `config.toml` keeps them all in one folder.
+ */
+export const localNodeFoldersText = (
+  profile: string | undefined,
+): Effect.Effect<string> =>
+  discoveryOptionsFor(profile).pipe(
+    Effect.flatMap((options) =>
+      Effect.promise(() => import("@maiaos/sdk/node/effect")).pipe(
+        Effect.flatMap((sdk) => sdk.localNodeFolders(options)),
+      ),
+    ),
+    Effect.map((folders) =>
+      folders === undefined
+        ? ""
+        : `  runtime folder (this machine): ${folders.runtime}\n  state folder (this machine): ${folders.state}\n`,
+    ),
+    Effect.orElseSucceed(() => ""),
+  );
 
 /** Loads a command module on first use and runs one of its Node operations. */
 export const runLazyNodeDependency = <TModule, TClient>(
