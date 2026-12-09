@@ -257,7 +257,7 @@
       "services/node/src/connection/usage/service.ts": 1,
       "services/node/src/execution/file-reader.ts": 1,
       "services/node/src/execution/worktree-git-adapter.ts": 1,
-      "services/node/src/harness/claude/session.ts": 2,
+      "services/node/src/harness/claude/session.ts": 1,
       "services/node/src/harness/codex/lifecycle.ts": 1,
       "services/node/src/harness/codex/probe.ts": 1,
       "services/node/src/harness/codex/session.ts": 1,

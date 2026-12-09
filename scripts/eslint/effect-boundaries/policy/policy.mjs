@@ -152,6 +152,16 @@ const boundaryAdapters = [
       "The suspend-aware clock ends each sample with a read after which no fiber waits. Effect's FileSystem completes through the event loop, where a suspend can fall between the kernel's capture and the reading's use.",
   },
   {
+    adapter: "Worker folder resolver",
+    allows: [
+      "restricted-imports/fileSystem",
+      "restricted-imports/secureFileSystem",
+    ],
+    files: ["services/node/src/harness/worker-folders/worker-folders.ts"],
+    reason:
+      "Claude's file-tool guard decides inside a synchronous hook, and Effect's FileSystem has no native real path, no bigint device and inode, and no per-name link walk. Codex's folder trust and the worker sandboxes compare the spelling the file system stores, which only fs.realpath.native returns; this file only reads link targets and file identities with node:fs and lifts its checks into Effect.",
+  },
+  {
     adapter: "Agent context file read",
     allows: [
       "restricted-imports/fileSystem",

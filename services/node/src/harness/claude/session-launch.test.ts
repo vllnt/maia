@@ -552,6 +552,16 @@ describe("Claude coding sandbox", () => {
     expect(sandbox).not.toHaveProperty("enableWeakerNestedSandbox");
   });
 
+  it("denies writes to the Node's state folder too, so the worktree's write grant never reopens it", () => {
+    const sandbox = claudeWorkerSandbox({
+      activation: coding,
+      readDenials: ["/home/user/checkout/.maia-state"],
+    });
+    expect(sandbox.filesystem?.denyWrite).toEqual([
+      "/home/user/checkout/.maia-state",
+    ]);
+  });
+
   it("re-allows the per-process environment files and pins Claude's own procfs when it applies", () => {
     const sandbox = claudeWorkerSandbox({
       activation: coding,
