@@ -62,6 +62,8 @@ export type PathLocation = {
   readonly foldsCase: boolean;
   /** The root's identity, then each folder's down to `existing`. */
   readonly identities: readonly FileIdentity[];
+  /** A link on the way leads to a name that does not exist: a write through it lands wherever the link points. */
+  readonly linkToNothing: boolean;
   /** The names below `existing` that do not exist yet. */
   readonly tail: readonly string[];
 };
@@ -200,12 +202,19 @@ const volumeFoldsCase = (
   }
 };
 
-type Walk = { readonly existing: string; readonly tail: readonly string[] };
+type Walk = Pick<PathLocation, "linkToNothing" | "tail"> & {
+  readonly existing: string;
+};
 
-/** What a walk holds between names: the folder reached, the names left and the links followed. */
+/**
+ * What a walk holds between names: the folder reached, the names left, the
+ * links followed, and the count of the last names left that the path itself
+ * spells rather than a link.
+ */
 type WalkState = {
   readonly current: string;
   readonly hops: number;
+  readonly named: number;
   readonly pending: readonly string[];
 };
 
@@ -229,10 +238,19 @@ const linkTarget = (path: string, files: ResolverFiles): string | undefined => {
   }
 };
 
-/** The names from a missing one on; a `..` among them has no folder to step up from. */
-const missingTail = (current: string, names: readonly string[]) => {
-  const tail = names.filter((name) => name !== ".");
-  return tail.includes("..") ? undefined : { existing: current, tail };
+/**
+ * The names from a missing one on; a `..` among them has no folder to step
+ * up from. A missing name a link spells makes that link lead to nothing.
+ */
+const missingTail = (state: WalkState): undefined | Walk => {
+  const tail = state.pending.filter((name) => name !== ".");
+  return tail.includes("..")
+    ? undefined
+    : {
+        existing: state.current,
+        linkToNothing: state.pending.length > state.named,
+        tail,
+      };
 };
 
 /** The walk after a link: its target's names come before the names left. */
@@ -251,6 +269,7 @@ const followLink = (
       current:
         absolute === undefined ? state.current : pathApi.parse(absolute).root,
       hops: state.hops + 1,
+      named: state.named,
       pending: [
         ...componentsOf(absolute ?? `${pathApi.sep}${target}`, pathApi),
         ...state.pending,
@@ -269,8 +288,13 @@ const followLink = (
 const walkFrom = (state: WalkState, resolver: Resolver): undefined | Walk => {
   const { files, pathApi } = resolver;
   const [name, ...rest] = state.pending;
-  if (name === undefined) return { existing: state.current, tail: [] };
-  const after = { ...state, pending: rest };
+  if (name === undefined)
+    return { existing: state.current, linkToNothing: false, tail: [] };
+  const after = {
+    ...state,
+    named: Math.min(state.named, rest.length),
+    pending: rest,
+  };
   if (name === ".") return walkFrom(after, resolver);
   if (name === "..")
     return walkFrom(
@@ -280,21 +304,24 @@ const walkFrom = (state: WalkState, resolver: Resolver): undefined | Walk => {
   const next = pathApi.join(state.current, name);
   const entry = entryAt(next, files);
   if (entry === undefined) return undefined;
-  if (entry === "missing") return missingTail(state.current, state.pending);
+  if (entry === "missing") return missingTail(state);
   return entry === "link"
     ? followLink(after, next, resolver)
     : walkFrom({ ...after, current: next }, resolver);
 };
 
-const walk = (path: string, resolver: Resolver): undefined | Walk =>
-  walkFrom(
+const walk = (path: string, resolver: Resolver): undefined | Walk => {
+  const pending = componentsOf(path, resolver.pathApi);
+  return walkFrom(
     {
       current: resolver.pathApi.parse(path).root,
       hops: 0,
-      pending: componentsOf(path, resolver.pathApi),
+      named: pending.length,
+      pending,
     },
     resolver,
   );
+};
 
 /**
  * Where an absolute path lies (see `PathLocation`), or undefined when the
@@ -323,6 +350,7 @@ export const locatePath = (
     existing,
     foldsCase: volumeFoldsCase(existing, resolver),
     identities,
+    linkToNothing: walked.linkToNothing,
     tail: walked.tail,
   };
 };
@@ -398,18 +426,18 @@ const dataVolumeSpelling = (
 };
 
 /**
- * Whether `path` lies in one of `denials` or holds one (a search from it
- * would reach it), each denial in every spelling that names it. It locates
- * every denial again at each call, so one created after the launch counts
- * as soon as it exists.
+ * Whether a path, or where a caller located it, lies in one of `denials`
+ * or holds one (a search from it would reach it), each denial in every
+ * spelling that names it. It locates every denial again at each call, so
+ * one created after the launch counts as soon as it exists.
  */
 export const reachesDenial = (
-  path: string,
+  path: PathLocation | string,
   denials: readonly string[],
   options: ResolverPlatform = {},
 ): DenialReach => {
   if (denials.length === 0) return "clear";
-  const target = locatePath(path, options);
+  const target = typeof path === "string" ? locatePath(path, options) : path;
   if (target === undefined) return "unresolved";
   const located = denials.map((denial) => locatePath(denial, options));
   if (!located.every(Predicate.isNotUndefined)) return "unresolved";

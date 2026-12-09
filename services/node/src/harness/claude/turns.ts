@@ -51,7 +51,7 @@ import {
 } from "./messages.js";
 import {
   type DenialReach,
-  editPathChain,
+  editTarget,
   guardToolUse,
   placeCall,
   type ToolDecision,
@@ -183,6 +183,8 @@ export type ClaudeGuardInput = {
   readonly approvals?: ClaudeApprovals;
   /** Locates a call's path against the read denials by file identity. */
   readonly denialReach?: DenialReach;
+  /** Whether the file an edit lands on has another hard link, which shares its content with a path outside the worktree. */
+  readonly hardLinked: (path: string) => Effect.Effect<boolean>;
   /** Where Claude started, which a relative path falls back to; the worktree when absent. */
   readonly launchDirectory?: string;
   readonly mcpServerTools?: readonly string[];
@@ -192,11 +194,6 @@ export type ClaudeGuardInput = {
   readonly resolver?: ResolverPlatform;
   /** The plugin-qualified Skills Maia injected for the Skill tool. */
   readonly skills?: readonly string[];
-  /**
-   * Whether an edit through these paths, outermost first, could land outside
-   * the worktree through a link.
-   */
-  readonly unsafeLink: (paths: readonly string[]) => Effect.Effect<boolean>;
   readonly worktree: string;
 };
 
@@ -315,6 +312,9 @@ const denial = (outcome: WorkerApprovalOutcome): string =>
     ? outcome.reason
     : "A person did not approve this call.";
 
+const hardLinkedTarget = (input: ClaudeGuardInput, target?: string) =>
+  target === undefined ? Effect.succeed(false) : input.hardLinked(target);
+
 /**
  * Maia's worktree guard on one call, its path located once against
  * Claude's working folder at the call; a guard that cannot decide refuses.
@@ -328,13 +328,11 @@ const checkCall = (
       placeCall({ ...input, cwd: call.cwd }, call.tool, call.toolInput),
     ).pipe(
       Effect.flatMap((place) =>
-        input
-          .unsafeLink(editPathChain(call.tool, place))
-          .pipe(
-            Effect.map((unsafeLink) =>
-              guardToolUse({ ...input, ...call, place, unsafeLink }),
-            ),
+        hardLinkedTarget(input, editTarget(call.tool, place)).pipe(
+          Effect.map((hardLinked) =>
+            guardToolUse({ ...input, ...call, hardLinked, place }),
           ),
+        ),
       ),
       Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
     ),

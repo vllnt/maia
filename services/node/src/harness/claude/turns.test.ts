@@ -79,7 +79,7 @@ const setup = (access: "read" | "write" = "write") => {
   const guard = turns.guard({
     access,
     approvals: person,
-    unsafeLink: () => Effect.succeed(false),
+    hardLinked: () => Effect.succeed(false),
     worktree,
   });
   const call = (

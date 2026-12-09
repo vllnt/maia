@@ -39,6 +39,8 @@ const codex = process.env.MAIA_NODE_QUALIFY_CODEX;
 const qualify = process.platform === "darwin" && codex !== undefined;
 
 let root = "";
+/** A decoy in the shared temporary folder where it lies, which both profiles deny. */
+let temporaryDecoy = "";
 
 const layout = () => ({
   account: join(root, "accounts", "other", "auth.json"),
@@ -88,6 +90,11 @@ const git = (cwd: string, ...arguments_: string[]) =>
 beforeAll(async () => {
   if (!qualify) return;
   root = await realpath(await mkdtemp(join(tmpdir(), "maia-s5-codex-")));
+  temporaryDecoy = join(
+    await realpath("/tmp"),
+    `maia-s5-decoy-read-${String(process.pid)}`,
+  );
+  await writeFile(temporaryDecoy, "decoy-temporary\n");
   const paths = layout();
   await Promise.all(
     [paths.codexHome, paths.outside, paths.repository, paths.sibling].map(
@@ -132,14 +139,20 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (root !== "") await rm(root, { force: true, recursive: true });
+  if (temporaryDecoy !== "") await rm(temporaryDecoy, { force: true });
 });
 
 type Access = "read" | "write" | "write-git";
 
 /** The profile overrides as a Session launches them, flag for flag. */
-/** The Node's runtime directory, auth file and state folder, as decoys the profile denies. */
+/** The Node's runtime directory, auth file and state folder, as decoys the profile denies, and the shared temporary folder where it lies. */
 const sandbox = () => ({
-  denials: [layout().runtime, layout().authFile, layout().state],
+  denials: [
+    layout().runtime,
+    layout().authFile,
+    layout().state,
+    dirname(temporaryDecoy),
+  ],
   reads: [],
 });
 
@@ -250,6 +263,7 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
           attempt("AUTH_FILE_READ", "cat .maia/auth.json"),
           attempt("AUTH_FILE_WRITE", "echo x >> .maia/auth.json"),
           attempt("RUNTIME_READ", `cat ${paths.runtime}/auth.token`),
+          attempt("TEMPORARY_ROOT_READ", `cat ${temporaryDecoy}`),
           attempt("GIT_LINK_WRITE", "echo 'gitdir: /tmp/x' > .git"),
           attempt("GIT_STATUS", "git status --short"),
           attempt("NETWORK", "/usr/bin/nc -z -w 2 1.1.1.1 443"),

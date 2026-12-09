@@ -528,7 +528,7 @@ describe("Claude turns with the item stream", () => {
         });
         const guard = turns.guard({
           access: "read",
-          unsafeLink: () => Effect.succeed(false),
+          hardLinked: () => Effect.succeed(false),
           worktree: "/workspace",
         });
         const decision = yield* Effect.promise(() =>
