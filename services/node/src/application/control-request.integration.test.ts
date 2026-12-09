@@ -7,6 +7,7 @@ import {
   type LocalNodeRequestPayload,
   PAIRING_AGGREGATE_TYPE,
   PROJECT_INSTRUCTIONS_AGGREGATE_TYPE,
+  PROJECT_PAGE_AGGREGATE_TYPE,
   ROUTINE_AGGREGATE_TYPE,
   SESSION_GOAL_TARGET_TYPE,
   type SessionRole,
@@ -388,7 +389,10 @@ describe("change records (OBS-1)", () => {
           const agentId = created.agent.id;
           const agent = (revision: number) =>
             signal(AGENT_AGGREGATE_TYPE, agentId, revision);
-          expect(first).toEqual([agent(1)]);
+          expect(first).toEqual([
+            signal(PROJECT_PAGE_AGGREGATE_TYPE, agentId, 1),
+            agent(1),
+          ]);
           yield* quiet(node, call(node, create));
 
           const revising = (instruction: string) =>

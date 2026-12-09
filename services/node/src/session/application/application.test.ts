@@ -810,3 +810,107 @@ it.effect(
       ).toEqual(["project-instructions", "project-knowledge", "goal"]);
     }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "a resumed Agent-bound Session withdraws archived memory on a fresh delivery map while a fresh start stays silent",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* knowledgeFixture;
+      const agentId = "agent_aabbccddeeff00112233445566778899";
+      const raw = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+      try {
+        seedTestAgent(raw, {
+          agentId,
+          projectId: fixture.projectId,
+          spec: { name: "Resume Agent" },
+        });
+      } finally {
+        raw.close();
+      }
+      const makeBound = () => {
+        const parameters = {
+          agentId,
+          commandId: unique("command_resume_bound"),
+          expectedRevision: "0" as const,
+          workspaceId: fixture.workspaceId,
+        };
+        return fixture.database.createSession({
+          actorId: OPERATOR,
+          parameters,
+          requestDigest: sessionCreateRequestDigest(parameters),
+        });
+      };
+      const operatorCaller = {
+        actor: { principal: { id: OPERATOR, kind: "person" as const } },
+        actorId: OPERATOR,
+      };
+      // Seed the Agent's memory Page and complete one turn on `resumed` so its prior thread is non-empty
+      const resumed = yield* makeBound();
+      yield* fixture.database.ensureSessionAgentMemoryPage(resumed.session.id);
+      yield* fixture.start(resumed.session.id);
+      yield* fixture.ready(resumed.session.id);
+      const firstTurn = yield* fixture.send(
+        resumed.session.id,
+        (yield* fixture.database.showSession(resumed.session.id)).session
+          .revision,
+      );
+      yield* fixture.database.claimNextQueuedTurn(resumed.session.id);
+      yield* fixture.database.markTurnRunning({
+        runtimeTurnId: "runtime_turn_prior",
+        turnId: firstTurn.turn.id,
+      });
+      yield* fixture.database.completeTurn({
+        responseText: "Earlier turn completed.",
+        turnId: firstTurn.turn.id,
+      });
+
+      // Archive the Agent's memory Page while stopped/before next activation
+      yield* fixture.database.executeProjectPageRequest(operatorCaller, {
+        method: "project.page.archive",
+        parameters: {
+          commandId: unique("cmd_resume_arch"),
+          expectedRevision: "1",
+          pageId: agentId,
+          projectId: fixture.projectId,
+        },
+      });
+
+      // Fresh never-started Session stays silent when memory is already archived
+      const fresh = yield* makeBound();
+      yield* fixture.start(fresh.session.id);
+      yield* scheduleNewSessionActivation(fixture.services, fresh.session.id);
+      const freshLaunch = firstLaunch(yield* fixture.launches);
+      expect(freshLaunch.request.kind).toBe("start");
+      expect(
+        yield* messageOf(
+          freshLaunch,
+          openTurnContext(freshLaunch.turnContext),
+          "fresh turn",
+        ),
+      ).not.toContain("<maia-agent-memory");
+
+      // Truly resumed Session reopening a prior non-empty thread emits one withdrawal on a fresh map
+      yield* fixture.send(
+        resumed.session.id,
+        (yield* fixture.database.showSession(resumed.session.id)).session
+          .revision,
+      );
+      yield* reconcileSessionActivations(fixture.services);
+      const launches = yield* fixture.launches;
+      const resumedLaunch = launches.at(-1);
+      if (resumedLaunch === undefined) throw new Error("No resumed launch.");
+      expect(resumedLaunch.request.kind).toBe("resume");
+      expect(
+        resumedLaunch.request.kind === "resume"
+          ? resumedLaunch.request.empty
+          : undefined,
+      ).toBeUndefined();
+      const freshMap = openTurnContext(resumedLaunch.turnContext);
+      const afterResume = yield* messageOf(resumedLaunch, freshMap, "resumed");
+      expect(afterResume).toContain("<maia-agent-memory");
+      expect(afterResume).toContain('withdrawn="true"');
+      expect(
+        yield* messageOf(resumedLaunch, freshMap, "second after resume"),
+      ).not.toContain("<maia-agent-memory");
+    }).pipe(Effect.scoped),
+);

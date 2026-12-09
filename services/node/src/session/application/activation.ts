@@ -803,11 +803,15 @@ const makeProjectTurnContext = (
   projectKnowledgeSource(services, sessionId),
 ];
 
-/** What each turn of a Claude Code or Codex Session may lead with: instructions, knowledge, bound Agent memory, then goal. */
+/** What each turn of an executor Session may lead with: instructions, knowledge, bound Agent memory, then goal. */
 const makeExecutorTurnContext = (
   services: SessionActivationServices,
   sessionId: string,
-  options: { readonly boundAgent: boolean; readonly launched?: string },
+  options: {
+    readonly boundAgent: boolean;
+    readonly launched?: string;
+    readonly resumed: boolean;
+  },
 ): readonly TurnContextSource[] => [
   ...makeProjectTurnContext(services, sessionId, options.launched),
   ...(options.boundAgent
@@ -815,7 +819,8 @@ const makeExecutorTurnContext = (
         turnContextSource(
           "agent-memory",
           services.database.readSessionAgentMemory(sessionId),
-          agentMemoryDeliveryFor,
+          (record, delivered) =>
+            agentMemoryDeliveryFor(record, delivered, options.resumed),
         ),
       ]
     : []),
@@ -868,6 +873,7 @@ const executorInstructionsInput = Effect.fn(
     turnContext: makeExecutorTurnContext(services, sessionId, {
       boundAgent,
       ...(launched === undefined ? {} : { launched }),
+      resumed: request.kind === "resume" && request.empty !== true,
     }),
   };
 });

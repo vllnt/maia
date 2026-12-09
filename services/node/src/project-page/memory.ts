@@ -160,11 +160,9 @@ const redactPem = (s: string) => {
   const { out, pos } = [...s.matchAll(PEM_OPEN)].reduce(
     (a, m) => {
       if (m.index < a.pos) return a;
-      const body = m.index + m[0].length,
-        rest = s.slice(body);
-      const end = PEM_CLOSE.exec(rest) ?? /(\r?\n)\1/u.exec(rest);
-      const step = end?.[0].startsWith("-") ? end[0].length : 0;
-      const next = end === null ? s.length : body + end.index + step;
+      const body = m.index + m[0].length;
+      const end = PEM_CLOSE.exec(s.slice(body));
+      const next = end === null ? s.length : body + end.index + end[0].length;
       return { out: `${a.out}${s.slice(a.pos, m.index)}[REDACTED]`, pos: next };
     },
     { out: "", pos: 0 },
@@ -172,11 +170,11 @@ const redactPem = (s: string) => {
   return out + s.slice(pos);
 };
 const PREFIXED =
-  /\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{12,255}|github_pat_[A-Za-z0-9_]{12,255}|xox[abposr]-[A-Za-z0-9-]{10,255}|sk-[A-Za-z0-9_-]{16,255}|npm_[A-Za-z0-9]{12,255}|[rs]k_live_[A-Za-z0-9]{12,255}|AIza[0-9A-Za-z_-]{20,255})\b/gu;
+  /\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{16,}|npm_[A-Za-z0-9]{12,}|[rs]k_live_[A-Za-z0-9]{12,}|AIza[0-9A-Za-z_-]{20,})\b/gu;
 const BEARER =
-  /\b(bearer)([ \t]+)(?:"[^"\r\n]{1,4096}"|'[^'\r\n]{1,4096}'|[^\s"',;}\]]{4,4096})/giu;
+  /\b(bearer)([ \t]+)(?:"[^"\r\n]+"?|'[^'\r\n]+'?|[^\s"',;}\]]{4,})/giu;
 const ASSIGN =
-  /((?:["'])?[A-Za-z0-9_.-]{0,32}(?:api[_-]?key|private[_-]?key|secret(?:[_-]?key)?|password|passwd|token|bearer)(?:["'])?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.){1,4096}"|'(?:[^'\\\r\n]|\\.){1,4096}'|[^\r\n,;}\]]{1,4096})/giu;
+  /((?:["'])?[A-Za-z0-9_.-]{0,32}(?:api[_-]?key|private[_-]?key|secret(?:[_-]?key)?|password|passwd|token|bearer)(?:["'])?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)+"?|'(?:[^'\\\r\n]|\\.)+'?|[^\r\n,;}\]]+)/giu;
 const maskAssign = (_: string, pre: string, v: string) => {
   const q = /^['"]/u.exec(v)?.[0] ?? "";
   return `${pre}${q}[REDACTED]${q}`;
@@ -202,15 +200,18 @@ const clipUtf8 = (text: string, max: number) =>
   ).out;
 const openTag = (r: MemoryRecord, flag?: string) => {
   const [s] = r.blocks.length === 1 ? r.blocks : [];
-  const by = s?.updatedBy === r.updatedBy ? undefined : s?.updatedBy;
-  return `<maia-agent-memory${kv("project", r.projectId)}${kv("agent", r.agentId)}${kv("page", r.agentId)}${kv("slug", r.slug)}${kv("revision", r.revision)}${kv("block", s?.id)}${kv("block-revision", s?.revision)}${kv("block-updated-by", by)}${kv("updated-at", r.updatedAt)}${kv("updated-by", r.updatedBy)}${kv("updated-by-session", r.sessionId)}${flag === undefined ? "" : ` ${flag}="true"`}>`;
+  const pageBy = redactMemorySecrets(r.updatedBy);
+  const blockBy =
+    s === undefined ? undefined : redactMemorySecrets(s.updatedBy);
+  const by = blockBy === pageBy ? undefined : blockBy;
+  return `<maia-agent-memory${kv("project", r.projectId)}${kv("agent", r.agentId)}${kv("page", r.agentId)}${kv("slug", r.slug)}${kv("revision", r.revision)}${kv("block", s?.id)}${kv("block-revision", s?.revision)}${kv("block-updated-by", by)}${kv("updated-at", r.updatedAt)}${kv("updated-by", pageBy)}${kv("updated-by-session", r.sessionId)}${flag === undefined ? "" : ` ${flag}="true"`}>`;
 };
 /** Renders an active Agent memory Page within the 8,192 UTF-8 byte context cap. */
 export const renderAgentMemory = (r: MemoryRecord): string => {
   const [s] = r.blocks.length === 1 ? r.blocks : [];
   const empty = s?.id === BLK && s.text.trim() === DEFAULT_AGENT_MEMORY_TEXT;
   const fmt = (b: MemoryRecord["blocks"][number]) =>
-    `### ${b.id} (revision ${b.revision}, updated by ${b.updatedBy})\n${redactMemorySecrets(b.text)}`;
+    `### ${b.id} (revision ${b.revision}, updated by ${redactMemorySecrets(b.updatedBy)})\n${redactMemorySecrets(b.text)}`;
   const excerpt = inert(
     s ? redactMemorySecrets(s.text) : r.blocks.map(fmt).join("\n\n"),
   );
@@ -222,14 +223,19 @@ export const renderAgentMemory = (r: MemoryRecord): string => {
   return wrap(`${clipUtf8(excerpt, budget)}${SUF}`, "truncated");
 };
 /** Turn-context delivery for Agent memory, with one `:withdrawn` notice on archive/clear. */
-export const agentMemoryDeliveryFor = (r?: MemoryRecord, previous?: string) => {
+export const agentMemoryDeliveryFor = (
+  r?: MemoryRecord,
+  previous?: string,
+  resumed = false,
+) => {
   if (r === undefined) return;
   const { archived, blocks, revision } = r;
   if (!archived && blocks.some((b) => b.text.trim() !== ""))
     return revision === previous
       ? undefined
       : { block: renderAgentMemory(r), revision };
-  if (previous === undefined || previous.endsWith(":withdrawn")) return;
+  if (previous === undefined ? !resumed : previous.endsWith(":withdrawn"))
+    return;
   const block = `${openTag(r, "withdrawn")}\n${WITHDRAWN_NOTICE}\n</maia-agent-memory>`;
   return { block, revision: `${revision}:withdrawn` };
 };
