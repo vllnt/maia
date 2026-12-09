@@ -103,6 +103,7 @@ type FieldState = {
   readonly fieldWidth: number;
   readonly focused: boolean;
   readonly heights: readonly number[];
+  readonly radius: string;
   /** The field is the textarea the test first marked: no remount. */
   readonly same: boolean;
   readonly value: string;
@@ -138,6 +139,7 @@ const fieldStateOf = (page: Page): Promise<FieldState> =>
       fieldWidth: field.getBoundingClientRect().width,
       focused: document.activeElement === field,
       heights,
+      radius: getComputedStyle(box).borderTopLeftRadius,
       same: Reflect.get(window, "markedField") === field,
       value: field.value,
     };
@@ -155,6 +157,7 @@ const expectField = async (
   expect(state.caret, "caret kept").toBe(want.caret);
   expect(state.compact).toBe(want.compact);
   expect(new Set(state.heights).size, "steady across frames").toBe(1);
+  expect(state.radius).toBe(want.compact ? "9999px" : "16px");
   if (want.compact)
     expect(state.heights[0] ?? 99, "one-line box").toBeLessThanOrEqual(52);
   else expect(state.fieldWidth).toBeGreaterThanOrEqual(0.88 * state.boxWidth);
@@ -189,7 +192,14 @@ test(
       await field.click();
       await markField(page);
       await expectField(page, { caret: 0, compact: true, value: "" });
-      // The placeholder, longer than the one line, ends in an ellipsis.
+      const placeholder = field.locator("..").locator('[aria-hidden="true"]');
+      await expect(placeholder).toBeVisible();
+      await expect(placeholder).toHaveCSS("text-overflow", "ellipsis");
+      expect(
+        await placeholder.evaluate(
+          (element) => element.scrollWidth > element.clientWidth,
+        ),
+      ).toBe(true);
       await expectLayoutHolds(page);
       await shotOf(page, `typed-composer-empty-${String(size.width)}`, "light");
 

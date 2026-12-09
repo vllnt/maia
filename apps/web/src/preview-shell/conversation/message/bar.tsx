@@ -64,6 +64,8 @@ export type MessageBarProps = {
   readonly onOpenChange: (open: boolean) => void;
   /** Whether the "More" menu is open: the message opens it on a long press too. */
   readonly open: boolean;
+  /** A phone tap has opened this row. */
+  readonly revealed: boolean;
   /** Which side the row sits on: the person's own messages sit right. */
   readonly side: "end" | "start";
 };
@@ -206,22 +208,19 @@ const ROW =
   "mt-1 flex items-center gap-x-0.5 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within/message:opacity-100 [@media(hover:hover)]:group-hover/message:opacity-100";
 
 /**
- * On a phone the row takes no room until the message holds the focus: a
- * tap on the message or Tab to its More button. Shut, the row is visually
- * hidden but stays in the tab order, its icons out of it.
+ * A tap reveals the row independently of focus. Tab to More also shows
+ * the row. In a closed row the icons hide and More keeps its Tab stop.
  */
 const PHONE_ROW =
-  "max-md:sr-only max-md:group-focus-within/message:not-sr-only max-md:group-focus-within/message:mt-1";
-const PHONE_ICON =
-  "max-md:hidden max-md:group-focus-within/message:inline-flex";
+  "max-md:sr-only max-md:group-focus-within/message:focus-within:not-sr-only max-md:focus-within:mt-1";
+const PHONE_ICON = "max-md:hidden max-md:group-focus-within/bar:inline-flex";
 
 /**
  * The actions of one message: Copy, Copy prompt and the link as icons, and
  * every action in the "More" menu, where a disabled one says what it needs.
  * The row shows on hover or focus where a pointer hovers, and always on
  * touch wider than a phone, where a long press on the message opens the
- * menu too. On a phone it shows once the message holds the focus or its
- * menu is open (`PHONE_ROW`).
+ * menu too. A phone keeps the row visible for its menu and copy feedback.
  */
 export const MessageBar = ({
   index,
@@ -230,6 +229,7 @@ export const MessageBar = ({
   onFork,
   onOpenChange,
   open,
+  revealed,
   side,
 }: MessageBarProps) => {
   const actions = actionsOf(messages, index, { fork: onFork !== undefined });
@@ -247,10 +247,11 @@ export const MessageBar = ({
   const labelOf = (action: MessageAction) =>
     state?.key === action.id ? doneLabel(state.ok) : action.label;
   if (actions.length === 0) return null;
+  const shown = revealed || open || state !== undefined;
   const shared = { actions, labelOf, run };
   return (
     <div
-      className={`${ROW} ${open ? "[@media(hover:hover)]:opacity-100" : PHONE_ROW} ${side === "end" ? "justify-end" : ""}`}
+      className={`group/bar ${ROW} ${shown ? "[@media(hover:hover)]:opacity-100" : PHONE_ROW} ${side === "end" ? "justify-end" : ""}`}
       {...{ [BAR_ATTRIBUTE]: "" }}
       aria-label="Message actions"
       onKeyDownCapture={moveBetweenBars}
@@ -258,7 +259,7 @@ export const MessageBar = ({
     >
       <RowButtons
         {...shared}
-        className={open ? undefined : PHONE_ICON}
+        className={shown ? undefined : PHONE_ICON}
         {...(state?.ok === true ? { copied: state.key } : {})}
       />
       <MoreMenu

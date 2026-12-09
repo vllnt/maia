@@ -153,6 +153,62 @@ test.describe(
       expectQuiet(watched);
     });
 
+    test(
+      "phone taps reveal Copy and More, then open the fork preview",
+      { tag: "@phone-actions" },
+      async ({ browserName, context, page }) => {
+        test.skip(
+          !isMobile(page),
+          "The collapsed action row belongs to phones.",
+        );
+        if (browserName === "chromium")
+          await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+        await openIn(page, await projectUrl("web", "/s/new"));
+        await composer(page).fill(
+          "Read this example.\n```js\nconst value = 1;\n```",
+        );
+        await page.getByRole("button", { name: "Send message" }).tap();
+        const reply = conversation(page)
+          .getByRole("article", { name: "Reply" })
+          .last();
+        const prose = reply.getByText("Heard: Read this example.", {
+          exact: true,
+        });
+        const copy = reply.getByRole("button", { name: "Copy message" });
+        await prose.tap();
+        await copy.tap();
+        await expect(
+          reply.getByRole("button", { exact: true, name: "Copied" }),
+        ).toBeVisible();
+        await expect(copy).toBeVisible();
+        await prose.tap();
+        await expect(copy).toBeHidden();
+        await prose.tap();
+        await composer(page).tap();
+        await expect(copy).toBeHidden();
+        await prose.tap();
+        await page.keyboard.press("Escape");
+        await expect(copy).toBeHidden();
+
+        // The highlighter mounts after the plain fallback.
+        const pre = reply.locator("pre:has(code span)");
+        await pre.tap();
+        await expect(copy).toBeHidden();
+        await Promise.all(
+          [pre, pre.locator("code")].map(async (element) => {
+            await expect(element).toHaveCSS("font-size", "12px");
+            await expect(element).toHaveCSS("line-height", "19px");
+          }),
+        );
+        await prose.tap();
+        await reply.getByRole("button", { name: "More message actions" }).tap();
+        await page.getByRole("menuitem", { name: "Fork from here" }).tap();
+        await expect(
+          page.getByRole("dialog", { name: "Fork this Session" }),
+        ).toBeVisible();
+      },
+    );
+
     test("reaches a message's actions by tap and by keyboard alone: Copy copies the exact text and Fork opens its preview", async ({
       page,
     }) => {
@@ -178,6 +234,10 @@ test.describe(
         .getByRole("article", { name: "Reply" })
         .first()
         .getByRole("button", { name: "More message actions" });
+      await composer(page).click();
+      await expect(
+        prompt.getByRole("button", { exact: true, name: "Copied" }),
+      ).toBeHidden();
       await firstMore.focus();
       await pressTab(page, isMobile(page) ? 1 : 3);
       await expect(more).toBeFocused();
@@ -215,6 +275,18 @@ test.describe(
         prompt.locator("[data-message-bar] button:focus"),
       ).toHaveCount(1);
       await expect(page.getByRole("menu")).toHaveCount(0);
+
+      const bars = conversation(page).getByRole("button", {
+        name: "More message actions",
+      });
+      const staysAtEdge = async (edge: Locator, arrow: string) => {
+        await edge.focus();
+        await page.keyboard.press(arrow);
+        await expect(edge).toBeFocused();
+        await expect(page.getByRole("menu")).toHaveCount(0);
+      };
+      await staysAtEdge(bars.first(), "ArrowUp");
+      await staysAtEdge(bars.last(), "ArrowDown");
 
       // Fork from the first reply, whose turn the Node names, by the keys
       // opens its preview. A live read can draw the message again while its

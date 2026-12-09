@@ -52,7 +52,8 @@ export const moveBetweenBars = (event: {
   )
     return;
   const log = event.currentTarget.closest('[role="log"]');
-  if (log === null) return;
+  if (log === null || stepOf(event.key) === undefined) return;
+  event.preventDefault();
   const bars = [...log.querySelectorAll<HTMLElement>(`[${BAR_ATTRIBUTE}]`)];
   const next = stepTo(
     event.key,
@@ -60,6 +61,5 @@ export const moveBetweenBars = (event: {
     bars.length,
   );
   if (next === undefined) return;
-  event.preventDefault();
   firstShown(bars[next])?.focus();
 };

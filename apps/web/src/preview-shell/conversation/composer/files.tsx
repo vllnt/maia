@@ -105,7 +105,7 @@ const filesOf = (transfer: DataTransfer | null): readonly File[] =>
  * text as the box changes shape.
  */
 const ONE_LINE =
-  "max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-1 max-md:px-1";
+  "max-md:rounded-full max-md:grid max-md:grid-cols-[auto_minmax(0,1fr)_auto] max-md:items-center max-md:gap-x-1 max-md:px-1";
 
 /**
  * The composer's box: the field across its whole width, and under it one
@@ -140,7 +140,7 @@ export const FileBox = ({
       <FileChips {...(attach === undefined ? {} : { attach })} />
       <FileProblem {...(attach === undefined ? {} : { attach })} />
       <div
-        className={`group/composer flex min-h-[var(--shell-composer-h)] flex-col rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))] max-md:rounded-3xl ${compact ? ONE_LINE : ""}`}
+        className={`group/composer flex min-h-[var(--shell-composer-h)] flex-col rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))] ${compact ? ONE_LINE : "max-md:rounded-[1rem]"}`}
         data-compact={compact ? "" : undefined}
         data-composer-box=""
         onDragOver={(event) => {

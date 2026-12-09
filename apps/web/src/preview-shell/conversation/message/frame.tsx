@@ -87,12 +87,60 @@ const EditPrompt = ({ onCancel, onSend, text }: EditPromptProps) => {
 const textOf = (message: ConversationMessage | undefined) =>
   message?.kind === "person" ? message.text : "";
 
+/** A phone tap toggles the row; Tab reaches More through the toolbar's focus styles. */
+const useTapActions = () => {
+  const article = useRef<HTMLElement>(null);
+  const [revealed, setRevealed] = useState(false);
+  useEffect(() => {
+    const element = article.current;
+    if (!element) return;
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    element.addEventListener(
+      "click",
+      (event) => {
+        if (
+          event.detail > 0 &&
+          window.matchMedia("(width < 768px)").matches &&
+          event.target instanceof Element &&
+          !event.target.closest(
+            'a, button, summary, input, textarea, pre, [role="button"], [data-message-bar]',
+          )
+        )
+          setRevealed((shown) => !shown);
+      },
+      { signal },
+    );
+    if (revealed) {
+      document.addEventListener(
+        "pointerdown",
+        (event) => {
+          if (event.target instanceof Node && !element.contains(event.target))
+            setRevealed(false);
+        },
+        { capture: true, signal },
+      );
+      document.addEventListener(
+        "keydown",
+        (event) => {
+          if (event.key === "Escape") setRevealed(false);
+        },
+        { capture: true, signal },
+      );
+    }
+    return () => {
+      listeners.abort();
+    };
+  }, [revealed]);
+  return { article, revealed };
+};
+
 /**
  * One message with its actions below it: an article a permalink opens and
  * focuses (`#m-<id>`). Tab reaches the actions; from them, the up and down
  * arrows move to the message above or below. A long press on touch opens
  * the actions menu in place of the browser's; on a phone a tap on the
- * message focuses it, which shows its actions. Edit shows the person's text
+ * message toggles its actions. Edit shows the person's text
  * in a field in place of the message until the person sends or cancels it.
  */
 export const MessageFrame = ({
@@ -104,6 +152,7 @@ export const MessageFrame = ({
   side,
 }: MessageFrameProps) => {
   const [open, setOpen] = useState(false);
+  const { article, revealed } = useTapActions();
   const [editing, setEditing] = useState<ForkPoint>();
   const message = messages[index];
   const id = message?.id ?? String(index);
@@ -117,6 +166,7 @@ export const MessageFrame = ({
         event.preventDefault();
         setOpen(true);
       }}
+      ref={article}
       tabIndex={-1}
     >
       {editing === undefined || onFork === undefined ? (
@@ -139,6 +189,7 @@ export const MessageFrame = ({
         onEdit={setEditing}
         onOpenChange={setOpen}
         open={open}
+        revealed={revealed}
         side={side}
         {...(onFork === undefined ? {} : { onFork })}
       />
