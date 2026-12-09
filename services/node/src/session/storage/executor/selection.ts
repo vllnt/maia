@@ -127,7 +127,7 @@ const pendingSessions = (
   decodeCount(
     database
       .prepare(
-        `SELECT count(*) AS value FROM session_executor_bindings AS binding
+        `SELECT count(*) AS value FROM session_current_binding AS binding
          JOIN sessions USING (session_id)
          LEFT JOIN session_runtime_activations AS activation USING (session_id)
          WHERE binding.connection_id = ?

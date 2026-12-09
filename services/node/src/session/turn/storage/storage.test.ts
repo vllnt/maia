@@ -20,17 +20,21 @@ import {
 } from "../../../testing/database.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import {
+  claimQueuedSessionActivation,
+  completeSessionActivation,
   createSession,
   failSessionActivation,
   listSessionEvents,
   listSessions,
   showSession,
+  startSession,
 } from "../../storage/index.js";
 import {
   lastTurnFailedSql,
   readSession,
   reportUnreadableFailures,
   sessionCreateRequestDigest,
+  sessionStartRequestDigest,
   type UnreadableFailure,
 } from "../../storage/record/index.js";
 
@@ -805,22 +809,61 @@ describe("durable session turns", () => {
       id: "project_01",
       kind: "project",
     });
-    database
-      .prepare(
-        `INSERT INTO session_executor_bindings(session_id, executor,
-           connection_id, model, created_at)
-         VALUES (?, 'claude-code', ?, 'claude-chosen', ?)`,
-      )
-      .run(sessionId, connectionId, sessionTestRecordedAt);
+    const createParameters = {
+      commandId: "command_vendor_create_usage",
+      connectionId,
+      expectedRevision: "0",
+      model: "claude-chosen",
+      workspaceId: "workspace_01",
+    } as const;
+    const vendorSessionId = createSession(
+      database,
+      {
+        actorId,
+        parameters: createParameters,
+        requestDigest: sessionCreateRequestDigest(createParameters),
+      },
+      sessionTestRecordedAt,
+    ).session.id;
+    const startParameters = {
+      commandId: "command_vendor_start_usage",
+      expectedRevision: "1",
+      sessionId: vendorSessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId,
+        maximumActiveSessions: 64,
+        parameters: startParameters,
+        requestDigest: sessionStartRequestDigest(startParameters),
+      },
+      "2026-08-10T08:00:01.000Z",
+    );
+    claimQueuedSessionActivation(
+      database,
+      vendorSessionId,
+      "2026-08-10T08:00:02.000Z",
+    );
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "runtime_session_usage",
+        runtimeThreadId: "runtime_thread_usage",
+        sessionId: vendorSessionId,
+      },
+      "2026-08-10T08:00:03.000Z",
+    );
     const run = (commandId: string, revision: string, at: number) => {
       const sent = send(database, {
         commandId,
         expectedRevision: revision,
-        sessionId,
+        sessionId: vendorSessionId,
       }).turn;
       claimNextQueuedTurn(
         database,
-        sessionId,
+        vendorSessionId,
         `2026-08-10T08:00:${String(at)}.000Z`,
       );
       markTurnRunning(
@@ -881,9 +924,9 @@ describe("durable session turns", () => {
         .prepare(
           `SELECT connection_id AS connectionId, harness, model,
              reported_cost_usd AS cost, reported_session_cost_usd AS total
-           FROM session_turns ORDER BY sequence`,
+           FROM session_turns WHERE session_id = ? ORDER BY sequence`,
         )
-        .all(),
+        .all(vendorSessionId),
     ).toEqual([
       {
         connectionId: "connection_usage",

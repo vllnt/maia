@@ -75,6 +75,7 @@ import {
 } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
+  addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,
   addSessionStatusColumnsSql,
   downgradeLegacyJournal,
@@ -83,6 +84,7 @@ import {
   dropProjectArchivedAtSql,
   dropRuntimeFailureColumnsSql,
   dropSessionArchivedAtSql,
+  dropSessionBindingSequenceSql,
   dropSessionExecutorSettingsSql,
   dropSessionLabelsSql,
   dropSessionPinnedAtSql,
@@ -554,7 +556,8 @@ describe("session activation application recovery", () => {
               migrationOneHundredFortyFourSql +
               migrationOneHundredFortyNineSql +
               seedTriggersTableSql +
-              migrationOneHundredFiftyThreeSql,
+              migrationOneHundredFiftyThreeSql +
+              addSessionBindingSequenceSql,
           );
         } finally {
           fixtureSchema.close();
@@ -594,6 +597,7 @@ describe("session activation application recovery", () => {
       ${dropSessionUsageLimitSql}
       DROP TABLE triggers;
       DROP TABLE session_agent_definitions;
+      ${dropSessionBindingSequenceSql}
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;
       DROP TABLE hold_targets;

@@ -12,7 +12,10 @@ import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
 } from "../../../testing/database.js";
-import { addSessionExecutorSettingsSql } from "../../../testing/legacy-session.js";
+import {
+  addSessionBindingSequenceSql,
+  addSessionExecutorSettingsSql,
+} from "../../../testing/legacy-session.js";
 import { makeReadySession } from "../../../testing/ready-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import {
@@ -49,6 +52,7 @@ const openBelow = (): DatabaseSync => {
   database.exec(migrationOneHundredFortyNineSql);
   database.exec(seedTriggersTableSql);
   database.exec(migrationOneHundredFiftyThreeSql);
+  database.exec(addSessionBindingSequenceSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,

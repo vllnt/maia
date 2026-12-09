@@ -43,7 +43,7 @@ const readOwned = (database: DatabaseSync) =>
         `SELECT binding.executor AS executor,
            activation.runtime_thread_id AS nativeId
          FROM session_runtime_activations AS activation
-         JOIN session_executor_bindings AS binding
+         JOIN session_current_binding AS binding
            ON binding.session_id = activation.session_id
          WHERE activation.runtime_thread_id IS NOT NULL
            AND NOT EXISTS (
@@ -208,7 +208,7 @@ export const readNativeIdentity = (
          connections.config_root_kind AS rootKind,
          connections.config_root_path AS rootPath,
          gateway.connection_id IS NOT NULL AS gateway
-       FROM session_executor_bindings AS binding
+       FROM session_current_binding AS binding
        JOIN connections ON connections.connection_id = binding.connection_id
        LEFT JOIN connection_gateways AS gateway
          ON gateway.connection_id = connections.connection_id

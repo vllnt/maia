@@ -263,7 +263,7 @@ export const requireGoalSession = (
   requireSession(database, sessionId);
   const bound = database
     .prepare(
-      "SELECT 1 AS bound FROM session_executor_bindings WHERE session_id = ?",
+      "SELECT 1 AS bound FROM session_current_binding WHERE session_id = ?",
     )
     .get(sessionId);
   if (bound === undefined)

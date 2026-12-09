@@ -10,7 +10,7 @@ import {
   type Turn,
   type TurnTokenUsage,
 } from "@maiaos/protocol";
-import { Predicate } from "effect";
+import { Predicate, Schema } from "effect";
 
 import {
   makeNodeRuntimeError,
@@ -254,12 +254,26 @@ const requireState = (
 type DispatchingTurn = {
   readonly adopted: boolean;
   readonly row: TurnRow;
+  readonly runtimeThreadId: string;
   readonly session: Session;
 };
 
+const setDispatchingSql = `UPDATE session_turns SET state = 'dispatching',
+  harness = (SELECT executor FROM session_current_binding
+    WHERE session_id = session_turns.session_id),
+  connection_id = (SELECT connection_id FROM session_current_binding
+    WHERE session_id = session_turns.session_id),
+  model = (SELECT COALESCE(sessions.executor_model, binding.model)
+    FROM sessions LEFT JOIN session_current_binding AS binding
+      ON binding.session_id = sessions.session_id
+    WHERE sessions.session_id = session_turns.session_id),
+  runtime_thread_id = ?,
+  revision = ?, session_revision = ?, updated_at = ?
+  WHERE turn_id = ? AND state = 'queued' AND revision = ?`;
+
 const setDispatching = (
   database: DatabaseSync,
-  { adopted, row, session }: DispatchingTurn,
+  { adopted, row, runtimeThreadId, session }: DispatchingTurn,
   recordedAt: string,
 ): Turn =>
   appendTurnEvent(database, {
@@ -268,12 +282,9 @@ const setDispatching = (
     mutateTurn: ({ nextRevision, nextSessionRevision }) => {
       if (adopted) moveTurnToQueueFront(database, row.id);
       const result = database
-        .prepare(
-          `UPDATE session_turns SET state = 'dispatching',
-           revision = ?, session_revision = ?, updated_at = ?
-           WHERE turn_id = ? AND state = 'queued' AND revision = ?`,
-        )
+        .prepare(setDispatchingSql)
         .run(
+          runtimeThreadId,
           nextRevision,
           nextSessionRevision,
           recordedAt,
@@ -287,14 +298,19 @@ const setDispatching = (
     row,
   });
 
+const readyActivationSchema = Schema.Struct({
+  runtimeThreadId: Schema.String,
+});
+const decodeReadyActivation = Schema.decodeUnknownSync(readyActivationSchema);
+
 const requireDispatchableSession = (
   database: DatabaseSync,
   sessionId: string,
-): Session => {
+): { readonly runtimeThreadId: string; readonly session: Session } => {
   const session = readSession(database, sessionId);
   const activation = database
     .prepare(
-      `SELECT 1 AS value FROM session_runtime_activations
+      `SELECT runtime_thread_id AS runtimeThreadId FROM session_runtime_activations
        WHERE session_id = ? AND status = 'ready'`,
     )
     .get(sessionId);
@@ -305,7 +321,10 @@ const requireDispatchableSession = (
       true,
     );
   }
-  return session;
+  return {
+    runtimeThreadId: decodeReadyActivation(activation).runtimeThreadId,
+    session,
+  };
 };
 
 /**
@@ -393,15 +412,17 @@ const hasActiveTurn = (database: DatabaseSync, sessionId: string) =>
     )
     .get(sessionId) !== undefined;
 
+type ClaimInput = {
+  readonly adoptedTurnId?: string;
+  readonly recordedAt: string;
+};
+
 const claimQueuedTurn = (
   database: DatabaseSync,
   sessionId: string,
-  {
-    adoptedTurnId,
-    recordedAt,
-  }: { readonly adoptedTurnId?: string; readonly recordedAt: string },
+  { adoptedTurnId, recordedAt }: ClaimInput,
 ): ClaimedTurn | undefined => {
-  const session = requireDispatchableSession(database, sessionId);
+  const ready = requireDispatchableSession(database, sessionId);
   if (hasActiveTurn(database, sessionId)) return;
   if (waitsOnPerson(database, sessionId, recordedAt)) return;
   if (findSessionGrantRefusal(database, sessionId) !== undefined) {
@@ -411,16 +432,13 @@ const claimQueuedTurn = (
   }
   if (waitsOnUsageLimit(database, sessionId)) return;
   const row = findQueuedTurn(database, sessionId, adoptedTurnId);
-  return row === undefined
-    ? undefined
-    : withResumeText(
-        row,
-        setDispatching(
-          database,
-          { adopted: adoptedTurnId !== undefined, row, session },
-          recordedAt,
-        ),
-      );
+  if (row === undefined) return;
+  const turn = setDispatching(
+    database,
+    { ...ready, adopted: adoptedTurnId !== undefined, row },
+    recordedAt,
+  );
+  return withResumeText(row, turn);
 };
 export const claimNextQueuedTurn = (
   database: DatabaseSync,
@@ -638,29 +656,33 @@ const reportedModel = (model: string | undefined): string =>
 const reportedTotal = (cost: number | undefined): number | undefined =>
   cost !== undefined && Number.isFinite(cost) && cost >= 0 ? cost : undefined;
 
-/** The running cost the Session's last completed turn recorded, when one did. */
+/** The running cost the native conversation generation's last completed turn recorded, when one did. */
 const previousSessionCost = (
   database: DatabaseSync,
-  sessionId: string,
+  row: TurnRow,
 ): number | undefined => {
-  const row = database
+  const prior = database
     .prepare(
       `SELECT reported_session_cost_usd AS cost FROM session_turns
        WHERE session_id = ? AND state = 'completed'
          AND reported_session_cost_usd IS NOT NULL
+         AND runtime_thread_id IS ?
+         AND harness IS ?
+         AND connection_id IS ?
        ORDER BY sequence DESC LIMIT 1`,
     )
-    .get(sessionId);
-  return typeof row?.cost === "number" ? row.cost : undefined;
+    .get(row.sessionId, row.runtimeThreadId, row.harness, row.connectionId);
+  return typeof prior?.cost === "number" ? prior.cost : undefined;
 };
 
 /**
  * The turn's own cost and the running total, as update bindings (empty text
  * binds as none). Claude reports a running total for its native session,
  * kept across a resume, so the turn's own cost is the rise since the last
- * total the Session recorded. A total below that one is a new count (a new
- * native session) and is the turn's own. A turn that never completed records
- * nothing, so its cost lands on the next completed turn.
+ * total the same generation recorded. A new native conversation or a total
+ * below the last one starts a new count and is the turn's own. A turn that
+ * never completed records nothing, so its cost lands on the next completed
+ * turn.
  */
 const costBindings = (
   database: DatabaseSync,
@@ -668,7 +690,7 @@ const costBindings = (
 ): readonly [number | string, number | string] => {
   const total = reportedTotal(input.input.reportedSessionCostUsd);
   if (total === undefined) return ["", ""];
-  const previous = previousSessionCost(database, input.row.sessionId);
+  const previous = previousSessionCost(database, input.row);
   const own =
     previous === undefined || total < previous ? total : total - previous;
   return [own, total];
@@ -691,11 +713,12 @@ const completedTurnBindings = (
 ];
 
 /**
- * Settles a running turn and records what it used: the Session's executor and
- * account, the reported model or else the Session's chosen one, the turn's
+ * Settles a running turn and records what it used: the claimed turn's executor
+ * and account (falling back to the live current binding for a legacy unclaimed
+ * row), the reported model or else the claimed turn's chosen one, the turn's
  * own cost and the vendor's running total. Empty text binds as none, and a
- * Session bound to no executor keeps the executor and account none. The
- * prompt itself is never part of the record.
+ * Session bound to no executor keeps the executor and account none. The prompt
+ * itself is never part of the record.
  */
 const updateCompletedTurn = (
   database: DatabaseSync,
@@ -705,14 +728,18 @@ const updateCompletedTurn = (
     .prepare(
       `UPDATE session_turns SET state = 'completed',
        response_text = ?, token_usage_json = ?,
-       harness = (SELECT executor FROM session_executor_bindings
-         WHERE session_id = session_turns.session_id),
-       connection_id = (SELECT connection_id FROM session_executor_bindings
-         WHERE session_id = session_turns.session_id),
-       model = COALESCE(NULLIF(?, ''), (SELECT COALESCE(sessions.executor_model, binding.model)
-         FROM sessions LEFT JOIN session_executor_bindings AS binding
-           ON binding.session_id = sessions.session_id
-         WHERE sessions.session_id = session_turns.session_id)),
+       harness = CASE WHEN runtime_thread_id IS NOT NULL THEN harness
+         ELSE (SELECT executor FROM session_current_binding
+           WHERE session_id = session_turns.session_id) END,
+       connection_id = CASE WHEN runtime_thread_id IS NOT NULL THEN connection_id
+         ELSE (SELECT connection_id FROM session_current_binding
+           WHERE session_id = session_turns.session_id) END,
+       model = COALESCE(NULLIF(?, ''),
+         CASE WHEN runtime_thread_id IS NOT NULL THEN model
+         ELSE (SELECT COALESCE(sessions.executor_model, binding.model)
+           FROM sessions LEFT JOIN session_current_binding AS binding
+             ON binding.session_id = sessions.session_id
+           WHERE sessions.session_id = session_turns.session_id) END),
        reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
        revision = ?, session_revision = ?, updated_at = ?
        WHERE turn_id = ? AND state = 'running' AND revision = ?`,

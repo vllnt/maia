@@ -19,15 +19,20 @@ export const readRefusedModels = (
   database
     .prepare(
       `SELECT model FROM (
-         SELECT binding.model AS model, turn.state AS state,
+         SELECT COALESCE(turn.model, legacy.model) AS model, turn.state AS state,
            ROW_NUMBER() OVER (
-             PARTITION BY binding.model
+             PARTITION BY COALESCE(turn.model, legacy.model)
              ORDER BY turn.updated_at DESC, turn.state = 'failed' DESC,
                turn.sequence DESC
            ) AS latest
-         FROM session_executor_bindings AS binding
-         JOIN session_turns AS turn ON turn.session_id = binding.session_id
-         WHERE binding.connection_id = ? AND binding.model IS NOT NULL
+         FROM session_turns AS turn
+         LEFT JOIN session_executor_bindings AS legacy
+           ON turn.connection_id IS NULL
+           AND turn.runtime_thread_id IS NULL
+           AND legacy.session_id = turn.session_id
+           AND legacy.sequence = 1
+         WHERE COALESCE(turn.connection_id, legacy.connection_id) = ?
+           AND COALESCE(turn.model, legacy.model) IS NOT NULL
            AND (turn.state = 'completed' OR (turn.state = 'failed'
              AND turn.failure_code = 'model_rejected'))
        )
