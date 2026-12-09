@@ -12,52 +12,12 @@ const ignore = () => {
 };
 
 describe("the state chips", () => {
-  it("show nothing for an idle or working turn with no queue", () => {
-    expect(stateChipsOf({ kind: "idle" }, 0)).toEqual([]);
-    expect(stateChipsOf({ kind: "working" }, 0)).toEqual([]);
+  it("show nothing with no queue: a waiting request shows as its own card", () => {
+    expect(stateChipsOf(0)).toEqual([]);
   });
 
-  it("name a question, an approval and the queue, each with where it jumps", () => {
-    expect(
-      stateChipsOf({ kind: "question", question: "Which branch?" }, 2),
-    ).toEqual([
-      { jump: "turn", label: "Question for you" },
-      { jump: "queue", label: "2 queued" },
-    ]);
-    expect(
-      stateChipsOf(
-        {
-          kind: "question",
-          question: "Run the deploy?",
-          wait: { kind: "approval", requestId: "request_1" },
-        },
-        0,
-      ),
-    ).toEqual([{ jump: "turn", label: "Approval for you" }]);
-  });
-
-  it("name the wait by its kind, whether or not it holds a request", () => {
-    const labelOf = (kind: "approval" | "plan" | "question") =>
-      stateChipsOf(
-        { kind: "question", question: "Go on?", wait: { kind } },
-        0,
-      )[0]?.label;
-    const kinds = ["approval", "plan", "question"] as const;
-    expect(kinds.map((kind) => labelOf(kind))).toEqual([
-      "Approval for you",
-      "Plan for you",
-      "Question for you",
-    ]);
-    expect(
-      stateChipsOf(
-        {
-          kind: "question",
-          question: "Which branch?",
-          wait: { kind: "question", requestId: "request_2" },
-        },
-        0,
-      ),
-    ).toEqual([{ jump: "turn", label: "Question for you" }]);
+  it("name the queue, with where it jumps", () => {
+    expect(stateChipsOf(2)).toEqual([{ jump: "queue", label: "2 queued" }]);
   });
 
   it("render each chip as a button with its label", () => {

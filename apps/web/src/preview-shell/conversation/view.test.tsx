@@ -163,9 +163,9 @@ describe("ConversationView composer and picker", () => {
 });
 
 describe("ConversationView targets and turn states", () => {
-  it("names the target when a child Session fills the centre", () => {
+  it("names no target over the box once the page names the Session", () => {
     const html = markup({ kind: "session", sessionId: "pantry-sync" });
-    expect(html).toContain("To: ");
+    expect(html).not.toContain("To: ");
     expect(html).toContain("Fix the sync retry on slow networks");
     expect(markup(PANTRY)).not.toContain("To: ");
   });

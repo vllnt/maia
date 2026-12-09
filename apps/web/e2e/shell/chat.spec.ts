@@ -97,13 +97,16 @@ test.describe(
       page,
     }) => {
       await openSession(page, "review");
-      // A finished tool call shows its name and keeps its output folded; opening it shows the command.
-      const call = conversation(page)
-        .getByRole("group")
+      // A finished tool call is one line, a verb and its target, with its output folded; opening it shows the output.
+      const step = conversation(page)
+        .locator("[data-step-row]")
         .filter({ hasText: "git status" })
         .first();
-      await call.getByText("Tool output").click();
-      await expect(call.getByText("git status")).toBeVisible();
+      await expect(step).toContainText("Ran");
+      await step.click();
+      const detail = conversation(page).locator("[data-step-detail]").first();
+      await expect(detail).toBeVisible();
+      await expect(detail).toContainText("git status");
       // The tool call is the agent's, never a message of the person's.
       await expect(
         conversation(page)

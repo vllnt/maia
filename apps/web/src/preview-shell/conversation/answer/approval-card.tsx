@@ -77,8 +77,27 @@ const NUMBER =
   "ml-1.5 text-[length:var(--shell-fs-meta)] tabular-nums opacity-60";
 const META =
   "m-0 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
+/** The exact request and its input as plain monospace inside the card: the card is the one box. */
 const CODE =
-  "m-0 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-[var(--radius-control)] bg-[oklch(var(--shell-bubble-bg))] p-2 font-mono text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-primary))]";
+  "m-0 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words font-mono text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-primary))]";
+
+/** An input of three lines or fewer shows open; a longer one folds. */
+const OPEN_INPUT_LINES = 3;
+
+/** The call's exact input, folded under "Input" when long. */
+const InputBlock = ({ input }: { readonly input: string }) => (
+  <details
+    className={`${META} mt-2`}
+    open={input.split("\n").length <= OPEN_INPUT_LINES}
+  >
+    <summary className="cursor-pointer select-none rounded-[var(--radius-control)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]">
+      Input
+    </summary>
+    <pre aria-label="Input" className={CODE}>
+      {input}
+    </pre>
+  </details>
+);
 
 /** The disclosure that says why the person decides: the whole rule, who asks and the kind of request. */
 const WhyAsked = ({
@@ -172,11 +191,7 @@ export const ApprovalCard = ({
       <pre aria-label="Request" className={CODE}>
         {summary}
       </pre>
-      {input === undefined ? null : (
-        <pre aria-label="Input" className={CODE}>
-          {input}
-        </pre>
-      )}
+      {input === undefined ? null : <InputBlock input={input} />}
       {risk === undefined ? null : (
         <p
           className={`${META} mt-2 truncate text-[oklch(var(--shell-text-muted))]`}

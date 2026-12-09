@@ -10,7 +10,6 @@ import {
   notSentText,
   PersonMessage,
   ReceiptLine,
-  ToolMessage,
 } from "./messages";
 
 const SOURCE = mentionSourceOf(PREVIEW_DATA, "pantry", SAMPLE_DIRECTORY);
@@ -165,44 +164,6 @@ describe("a message this page sent", () => {
       }),
     ).toBe("No answer from the Node. Your text is back in the box.");
     expect(notSentText({ status: "failed", text: "" })).toBe("Not sent.");
-  });
-});
-
-describe("ToolMessage", () => {
-  it("shows a tool call by name with its output, and says when the Node cut it short", () => {
-    const html = renderToStaticMarkup(
-      <ToolMessage
-        message={{
-          id: "t",
-          kind: "tool",
-          name: "read_file",
-          output: "export const a = 1;",
-          truncated: true,
-        }}
-      />,
-    );
-    expect(html).toContain("read_file");
-    expect(html).toContain("The Node cut this message short.");
-    expect(html).not.toContain("<iframe");
-  });
-
-  it("offers each HTML block its output fences as a preview that starts on its source, running nothing", () => {
-    const html = renderToStaticMarkup(
-      <ToolMessage
-        message={{
-          id: "t",
-          kind: "tool",
-          name: "write_file",
-          output:
-            "wrote page.html\n```html\n<p>one</p><script>alert(1)</script>\n```\n```ts\nconst a = 1;\n```",
-          truncated: false,
-        }}
-      />,
-    );
-    expect(html.match(/aria-label="HTML preview"/gu)).toHaveLength(1);
-    expect(html).not.toContain("<iframe");
-    expect(html).not.toContain("<script>");
-    expect(html).toContain("alert");
   });
 });
 

@@ -78,13 +78,16 @@ test.describe("a Session's page on the seeded Node", () => {
     async ({ page }) => {
       await openSession(page, "web", "review");
       // Every plain turn of the stand-in runs `git status` before it replies; the finished
-      // tool call keeps its output folded until a click opens it.
-      const call = conversation(page)
-        .getByRole("group")
+      // tool call is one "Ran git status" line whose output stays folded until a click opens it.
+      const step = conversation(page)
+        .locator("[data-step-row]")
         .filter({ hasText: "git status" })
         .first();
-      await call.getByText("Tool output").click();
-      await expect(call.getByText("git status")).toBeVisible();
+      await expect(step).toContainText("Ran");
+      await step.click();
+      const detail = conversation(page).locator("[data-step-detail]").first();
+      await expect(detail).toBeVisible();
+      await expect(detail).toContainText("git status");
     },
   );
 

@@ -107,6 +107,84 @@ describe("flowOf connectors", () => {
   });
 });
 
+const tool = (
+  id: string,
+  outcome?: "failed" | "succeeded",
+  turnId = "turn_1",
+): ConversationMessage => ({
+  id,
+  kind: "tool",
+  name: "Bash",
+  output: id,
+  turnId,
+  ...(outcome === undefined ? {} : { outcome }),
+});
+
+const approval = (id: string): ConversationMessage => ({
+  approval: {
+    at: "2026-12-07T10:42:00.000Z",
+    by: "You",
+    outcome: "approved",
+    summary: "Bash",
+  },
+  id,
+  kind: "approval",
+});
+
+/** Each item as its id, or its steps' ids joined by "+". */
+const shape = (
+  messages: readonly ConversationMessage[],
+  working = false,
+  previews = (_text: string) => false,
+) =>
+  flowOf(messages, { previews, working }).map(
+    ({ message, steps }) => steps?.map(({ id }) => id).join("+") ?? message.id,
+  );
+
+describe("flowOf steps", () => {
+  const ok = "succeeded";
+
+  it("keeps a run of two apart and folds three or more of one turn", () => {
+    expect(shape([tool("a", ok), tool("b", ok)])).toEqual(["a", "b"]);
+    expect(
+      shape([person("p"), tool("a", ok), tool("b", ok), tool("c", ok)]),
+    ).toEqual(["p", "a+b+c"]);
+  });
+
+  it("ends a run at a failed or unknown step, an approval and another turn", () => {
+    const run = [tool("a", ok), tool("b", ok), tool("c", ok)];
+    expect(shape([...run, tool("f", "failed"), ...run])).toEqual([
+      "a+b+c",
+      "f",
+      "a+b+c",
+    ]);
+    expect(
+      shape([tool("a", ok), tool("u"), tool("b", ok), tool("c", ok)]),
+    ).toEqual(["a", "u", "b", "c"]);
+    expect(
+      shape([tool("a", ok), tool("b", ok), approval("x"), tool("c", ok)]),
+    ).toEqual(["a", "b", "x", "c"]);
+    expect(
+      shape([tool("a", ok), tool("b", ok), tool("c", ok, "turn_2")]),
+    ).toEqual(["a", "b", "c"]);
+  });
+
+  it("keeps the steps of a running turn open and a previewing step apart", () => {
+    const run = [tool("a", ok), tool("b", ok), tool("c", ok)];
+    expect(shape([person("p"), ...run], true)).toEqual(["p", "a", "b", "c"]);
+    expect(shape([...run, assistant("r")], true)).toEqual(["a+b+c", "r"]);
+    expect(shape(run, false, (text) => text === "b")).toEqual(["a", "b", "c"]);
+  });
+
+  it("stacks steps with no space between them", () => {
+    expect(gaps([assistant("r"), tool("a"), tool("b")])).toEqual([
+      "none",
+      "paragraph",
+      "none",
+    ]);
+  });
+});
+
 describe("isAway", () => {
   it("is false at the latest message and within the threshold", () => {
     expect(isAway(0)).toBe(false);

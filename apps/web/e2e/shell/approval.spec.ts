@@ -470,7 +470,12 @@ test.describe(
       await expect(declined).toContainText("Declined by You", {
         timeout: 30_000,
       });
-      await expect(declined).toContainText(`Feedback: ${FEEDBACK}`);
+      // The settled request is one line; its feedback waits in the detail a click opens.
+      await expect(declined).not.toContainText(`Feedback: ${FEEDBACK}`);
+      await declined.locator("[data-step-row]").click();
+      await expect(declined.locator("[data-step-detail]")).toContainText(
+        `Feedback: ${FEEDBACK}`,
+      );
       await expect(earlier).toContainText("Approved by You");
       expect(fake.methods).not.toContain("turn.send");
       expectQuiet(watched);

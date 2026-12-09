@@ -3,6 +3,8 @@
  * glyphs. Literal strings, so the Tailwind scanner sees every arbitrary value.
  */
 
+import { TOUCH_TARGET } from "../../rows";
+
 /**
  * The shell's type family. The bar sets it for itself, and each menu and
  * popover sets it again, because those render in a portal under `body`.
@@ -20,14 +22,14 @@ export const FOCUS =
 export const ICON =
   "h-[var(--shell-header-icon)] w-[var(--shell-header-icon)] shrink-0";
 
-/** A 24 px ghost icon button: secondary glyph, a hover fill, a filled state while its menu is open. */
-export const ICON_BUTTON = `${FOCUS} inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:bg-[oklch(var(--shell-row-hover))] data-[state=open]:text-[oklch(var(--shell-text-primary))]`;
+/** A 24 px ghost icon button (44 px on a touch screen): secondary glyph, a hover fill, a filled state while its menu is open. */
+export const ICON_BUTTON = `${FOCUS} ${TOUCH_TARGET} inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] data-[state=open]:bg-[oklch(var(--shell-row-hover))] data-[state=open]:text-[oklch(var(--shell-text-primary))]`;
 
 /** A 24 px bordered control on the composer's surface: the search field. */
 export const FIELD = `${FOCUS} flex h-6 items-center rounded-md border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] hover:border-[oklch(var(--shell-text-muted))]`;
 
-/** A name in the menu strip: a flat 24 px target that fills while its menu is open or focused. */
-export const MENU_TRIGGER = `${FOCUS} h-6 gap-0 rounded-md px-2 py-0 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus:bg-[oklch(var(--shell-row-hover))] focus:text-[oklch(var(--shell-text-primary))] data-[state=open]:bg-[oklch(var(--shell-row-hover))] data-[state=open]:text-[oklch(var(--shell-text-primary))]`;
+/** A name in the menu strip: a flat 24 px target (44 px on a touch screen) that fills while its menu is open or focused. */
+export const MENU_TRIGGER = `${FOCUS} ${TOUCH_TARGET} h-6 gap-0 rounded-md px-2 py-0 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus:bg-[oklch(var(--shell-row-hover))] focus:text-[oklch(var(--shell-text-primary))] data-[state=open]:bg-[oklch(var(--shell-row-hover))] data-[state=open]:text-[oklch(var(--shell-text-primary))]`;
 
 /** Caps label of a menu or popover section: 11/16, 600, tracked. */
 export const CAPS =

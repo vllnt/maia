@@ -225,21 +225,17 @@ test.describe(
       expectQuiet(guards);
     });
 
-    test("the question chip jumps to the question, in the dark theme", async ({
+    test("a question shows once, at the composer, with no chip repeating it, in the dark theme", async ({
       page,
     }) => {
       const guards = watchPage(page);
       await askIn(page, ownWords("Ask: Ship the chips?"));
-      const question = chips(page).getByRole("button", {
-        name: "Question for you",
-      });
-      await expect(question).toBeVisible({ timeout: 30_000 });
-      await expectThumbRow(page);
-      await shoot(page, "chips-question-dark");
-      await question.click();
       const footer = page.locator("[data-turn-footer]");
-      await expect(footer).toBeFocused();
-      await expect(footer).toBeInViewport();
+      await expect(footer).toBeInViewport({ timeout: 30_000 });
+      await expect(
+        chips(page).getByRole("button", { name: "Question for you" }),
+      ).toHaveCount(0);
+      await shoot(page, "chips-question-dark");
       await expectLayoutHolds(page);
       expectQuiet(guards);
     });

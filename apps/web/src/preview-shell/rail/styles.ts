@@ -3,9 +3,9 @@
  * Tailwind scanner sees every arbitrary value.
  */
 
-/** Every focusable rail row: the hover fill, the rounded focus ring and no outline. */
+/** Every focusable rail row: the hover fill, the rounded focus ring, no outline, and 44 px on a touch screen. */
 export const ROW_BASE =
-  "flex w-full items-center rounded-[var(--shell-rail-row-radius)] border border-transparent text-left outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
+  "flex w-full items-center rounded-[var(--shell-rail-row-radius)] border border-transparent text-left outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] [@media(pointer:coarse)]:min-h-11";
 
 /** The selected row: the active fill and its 1px edge. */
 export const ROW_ACTIVE =

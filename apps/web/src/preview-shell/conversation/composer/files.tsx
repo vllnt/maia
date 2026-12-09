@@ -1,11 +1,11 @@
 import { ImageIcon, Plus, X } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { TOUCH_TARGET } from "../../../rows";
 import { TONE_TEXT } from "../../settings";
 import type { ComposerAttach } from "../attachments";
 
-const SIDE =
-  "mb-[0.6875rem] inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full outline-none";
+const SIDE = `inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full outline-none ${TOUCH_TARGET}`;
 
 const LINE =
   "m-0 px-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
@@ -73,7 +73,7 @@ const FileChips = ({ attach }: { readonly attach?: ComposerAttach }) =>
           </span>
           <button
             aria-label={`Remove ${name}`}
-            className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`}
             onClick={() => {
               attach.onRemove(id);
             }}
@@ -99,17 +99,22 @@ const filesOf = (transfer: DataTransfer | null): readonly File[] =>
   transfer === null ? [] : [...transfer.files];
 
 /**
- * The composer's box with the "+" first and, over it, the held files and
- * why the last add left one out. Files dropped on the box or pasted into
- * it go to the attach's `onAdd`; with no attach, a drop or a paste keeps
- * its default.
+ * The composer's box: the field across its whole width, and under it one
+ * row with the "+" on the left and `controls` on the right. Over the box,
+ * the held files and why the last add left one out. Files dropped on the
+ * box or pasted into it go to the attach's `onAdd`; with no attach, a drop
+ * or a paste keeps its default.
  */
 export const FileBox = ({
   attach,
   children,
+  controls,
 }: {
   readonly attach?: ComposerAttach;
+  /** The field. */
   readonly children: ReactNode;
+  /** The actions on the right of the row under the field. */
+  readonly controls: ReactNode;
 }) => {
   const take = (transfer: DataTransfer | null, prevent: () => void) => {
     const files = filesOf(transfer);
@@ -122,7 +127,8 @@ export const FileBox = ({
       <FileChips {...(attach === undefined ? {} : { attach })} />
       <FileProblem {...(attach === undefined ? {} : { attach })} />
       <div
-        className="flex min-h-[var(--shell-composer-h)] items-end gap-x-2 rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))]"
+        className="flex min-h-[var(--shell-composer-h)] flex-col rounded-[var(--shell-composer-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] px-3 focus-within:border-[oklch(var(--shell-text-muted))]"
+        data-composer-box=""
         onDragOver={(event) => {
           if (
             attach !== undefined &&
@@ -141,8 +147,13 @@ export const FileBox = ({
           });
         }}
       >
-        <AttachButton {...(attach === undefined ? {} : { attach })} />
         {children}
+        <div className="flex items-center gap-x-2 pb-2">
+          <AttachButton {...(attach === undefined ? {} : { attach })} />
+          <div className="ml-auto flex min-w-0 items-center gap-x-2">
+            {controls}
+          </div>
+        </div>
       </div>
     </>
   );

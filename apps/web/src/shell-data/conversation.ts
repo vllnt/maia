@@ -30,24 +30,24 @@ const carried = (
 /** The title of a Session the page read, by id; none for one it did not. */
 type TitleOf = (sessionId: string) => string | undefined;
 
+/** What every kind of message keeps: that the Node cut it, and its turn. */
+const marksOf = ({
+  truncated,
+  turnId,
+}: Pick<SessionHistoryMessage, "truncated" | "turnId">) => ({
+  ...(truncated ? { truncated } : {}),
+  ...(turnId === undefined ? {} : { turnId }),
+});
+
 /**
  * One history message as the conversation shows it: the person's, a reply,
  * a tool the agent ran with its output, or the line where the executor
  * compacted the context.
  */
-const messageOf = ({
-  files,
-  images,
-  index,
-  role,
-  text,
-  toolName,
-  truncated,
-  turnId,
-}: SessionHistoryMessage): ConversationMessage => {
+const messageOf = (message: SessionHistoryMessage): ConversationMessage => {
+  const { files, images, index, role, text, toolName, toolOutcome } = message;
   const id = `msg-${String(index)}`;
-  const cut = truncated ? { truncated } : {};
-  const named = turnId === undefined ? cut : { ...cut, turnId };
+  const named = marksOf(message);
   switch (role) {
     case "user":
       return { id, kind: "person", text, ...named, ...carried(images, files) };
@@ -59,7 +59,8 @@ const messageOf = ({
         kind: "tool",
         name: toolName ?? "Tool",
         output: text,
-        ...cut,
+        ...named,
+        ...(toolOutcome === undefined ? {} : { outcome: toolOutcome }),
       };
     case "compaction":
       return { id, kind: "receipt", text: "Context compacted" };

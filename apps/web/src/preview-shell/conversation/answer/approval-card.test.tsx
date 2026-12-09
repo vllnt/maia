@@ -8,7 +8,8 @@ import {
   askedLineOf,
   riskNoteOf,
 } from "./approval-card";
-import { SettledApprovalRow, settledLineOf } from "./settled";
+import { askOf } from "./request";
+import { settledLineOf } from "./settled";
 
 const ignore = () => {
   // The markup alone is under test: nothing happens on a press.
@@ -96,23 +97,38 @@ describe("riskNoteOf and askedLineOf", () => {
   });
 });
 
-describe("SettledApprovalRow", () => {
-  it("keeps how the request ended, who decided, when and the decline's feedback", () => {
+describe("askOf", () => {
+  it("splits the headline from the exact input and names a doubled tool once", () => {
+    expect(askOf('Bash on Bash\n{\n  "command": "ls"\n}')).toEqual({
+      input: '{\n  "command": "ls"\n}',
+      summary: "Bash",
+    });
+    expect(askOf("Write on /tmp/x\n{}")).toEqual({
+      input: "{}",
+      summary: "Write on /tmp/x",
+    });
+    expect(askOf("git push origin main")).toEqual({
+      summary: "git push origin main",
+    });
+    expect(askOf("Bash on Bashful")).toEqual({ summary: "Bash on Bashful" });
+  });
+
+  it("leaves no card text that names a tool twice", () => {
+    expect(markup(askOf('Read on Read\n{"file":"a"}'))).not.toMatch(
+      /(\S+) on \1\b/u,
+    );
+  });
+});
+
+describe("settledLineOf", () => {
+  it("says how the request ended and who ended it", () => {
     const approval = {
       at: "2026-12-07T10:42:00.000Z",
       by: "You",
       outcome: "declined",
-      reason: "Push to a branch first.",
       summary: "git push origin main",
     } as const;
-    const html = renderToStaticMarkup(
-      <SettledApprovalRow approval={approval} />,
-    );
-    expect(html).toContain('data-approval-outcome="declined"');
-    expect(html).toContain("Declined by You");
-    expect(html).toContain('dateTime="2026-12-07T10:42:00.000Z"');
-    expect(html).toContain("git push origin main");
-    expect(html).toContain("Feedback: Push to a branch first.");
+    expect(settledLineOf(approval)).toBe("Declined by You");
     expect(settledLineOf({ ...approval, outcome: "expired" })).toBe("Expired");
     expect(settledLineOf({ ...approval, outcome: "answered" })).toBe(
       "Answered by You",

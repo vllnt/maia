@@ -257,6 +257,9 @@ export type SpokenMessage = {
   readonly role: "assistant" | "tool" | "user";
   readonly text: string;
   readonly toolName?: string;
+  /** How a tool call ended, as the history reads it from the executor's log. */
+  readonly toolOutcome?: "failed" | "succeeded";
+  readonly turnId?: string;
 };
 
 /**

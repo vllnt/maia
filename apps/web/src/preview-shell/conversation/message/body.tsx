@@ -143,10 +143,17 @@ const Fenced = ({
   );
 
 /**
- * The previews of the HTML blocks a tool's output fences, in order; nothing
- * when it fences none. Like every preview, each starts on its source and
- * runs once a person opens the page, so reading a transcript runs none of it.
+ * Whether a tool's output fences an HTML block, which shows a preview. Like
+ * every preview, each starts on its source and runs once a person opens the
+ * page, so reading a transcript runs none of it.
  */
+export const hasHtmlPreview = (text: string): boolean =>
+  blocksOf(text).some(
+    (block) =>
+      block.kind === "code" && previewsAsHtml(block.language, block.code),
+  );
+
+/** The previews `hasHtmlPreview` finds, each under its source. */
 export const HtmlPreviews = ({ text }: { readonly text: string }) =>
   blocksOf(text).flatMap((block) =>
     block.kind === "code" && previewsAsHtml(block.language, block.code)

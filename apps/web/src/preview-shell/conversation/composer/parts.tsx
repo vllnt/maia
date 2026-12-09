@@ -8,12 +8,12 @@ import {
 } from "lucide-react";
 import type { ReactNode } from "react";
 
+import { TOUCH_TARGET } from "../../../rows";
 import type { SendMode } from "../..";
 
 import type { ComposerAction } from "./send-intent";
 
-const SIDE_BUTTON =
-  "mb-1 inline-flex size-11 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] md:mb-[0.6875rem] md:size-7";
+const SIDE_BUTTON = `inline-flex size-7 shrink-0 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`;
 
 const LINE =
   "m-0 px-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
@@ -24,23 +24,21 @@ const SEND_LABELS: Readonly<Record<SendMode, string>> = {
 };
 
 /**
- * The lines over the box: who the message goes to ("To: <Session>"), or
- * what a new chat's first message starts ("New Session in <Project>"), and
- * what a command still needs.
+ * The lines over the box: what a new chat's first message starts ("New
+ * Session in <Project>"), and what a command still needs. A Session's own
+ * page names it already, so its message box names no target.
  */
 export const Lead = ({
   hint,
   target,
-  targetIsNew = false,
 }: {
   readonly hint?: string;
   readonly target?: ReactNode;
-  readonly targetIsNew?: boolean;
 }) => (
   <>
     {target === undefined ? null : (
       <p className={LINE}>
-        {targetIsNew ? "New Session in " : "To: "}
+        New Session in{" "}
         <span className="font-[var(--shell-fw-medium)]">{target}</span>
       </p>
     )}
@@ -178,7 +176,7 @@ export const ModeSwitch = ({
   <button
     aria-label={`Enter ${mode === "queue" ? "queues behind" : "steers"} the running turn. Switch to ${mode === "queue" ? "steer" : "queue"}`}
     aria-pressed={mode === "steer"}
-    className="mb-[0.6875rem] inline-flex h-7 shrink-0 items-center rounded-full border border-[oklch(var(--shell-composer-border))] px-2.5 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+    className={`inline-flex h-7 shrink-0 items-center justify-center rounded-full border border-[oklch(var(--shell-composer-border))] px-2.5 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`}
     onClick={onToggle}
     type="button"
   >

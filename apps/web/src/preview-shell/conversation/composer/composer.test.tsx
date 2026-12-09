@@ -112,7 +112,6 @@ describe("Composer with no room on the Node", () => {
           ...(reason === undefined ? {} : { reason }),
           text: "This machine cannot start a Session with that executor now.",
         }}
-        targetIsNew
         turn={{ kind: "idle" }}
       />,
     );

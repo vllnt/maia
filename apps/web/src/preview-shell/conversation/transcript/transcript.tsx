@@ -12,7 +12,7 @@ import type {
   TurnState,
 } from "../..";
 import { RequestPeekCard } from "../../requests";
-import { type Answer, AnswerCard, SettledApprovalRow } from "../answer";
+import { type Answer, AnswerCard } from "../answer";
 import {
   FindRow,
   type HistoryMatch,
@@ -20,6 +20,7 @@ import {
   messageKeyOf,
 } from "../find";
 import {
+  hasHtmlPreview,
   type LinkContext,
   MessageFrame,
   MessageRuntimeProvider,
@@ -35,9 +36,9 @@ import {
   PersonMessage,
   ReceiptLine,
   speakerOf,
-  ToolMessage,
 } from "./messages";
 import { TurnNotice } from "./notice";
+import { SettledStep, StepGroup, StepRow } from "./step-row";
 import { ThreadCard } from "./thread-card";
 
 export type TranscriptProps = Pick<
@@ -138,6 +139,8 @@ type EntryProps = Pick<
 > & {
   readonly cards: boolean;
   readonly commandNames?: ReadonlySet<string> | undefined;
+  /** The step group that holds a find's hit or a linked message, which shows open. */
+  readonly holder?: string | undefined;
   /** The place of the message in the conversation, for its actions. */
   readonly index: number;
   readonly item: FlowItem;
@@ -153,6 +156,7 @@ type EntryProps = Pick<
 const Entry = ({
   cards,
   commandNames,
+  holder,
   index,
   item,
   links,
@@ -164,7 +168,9 @@ const Entry = ({
   running,
   ...row
 }: EntryProps) => {
-  const { connector, message } = item;
+  const { connector, message, steps } = item;
+  if (steps !== undefined)
+    return <StepGroup held={holder === message.id} steps={steps} />;
   if (message.kind === "child-session") {
     const props = {
       running: running.includes(message.session.id),
@@ -178,9 +184,9 @@ const Entry = ({
     );
   }
   if (message.kind === "approval")
-    return <SettledApprovalRow approval={message.approval} />;
+    return <SettledStep approval={message.approval} />;
   if (message.kind === "receipt") return <ReceiptLine text={message.text} />;
-  if (message.kind === "tool") return <ToolMessage message={message} />;
+  if (message.kind === "tool") return <StepRow step={message} />;
   const frame = {
     index,
     label: speakerOf(mentions, message),
@@ -300,9 +306,16 @@ const Conversation = (props: TranscriptProps) => {
   const { away, scroller, setAway } = useScroll();
   const anchored = useAnchoredMessage();
   const found = findHit === undefined ? undefined : messageKeyOf(findHit);
-  const kept = found ?? anchored;
-  const flow = useMemo(() => flowOf(messages), [messages]);
-  const shared = entryPropsOf(props);
+  const working = turn.kind === "working";
+  const flow = useMemo(
+    () => flowOf(messages, { previews: hasHtmlPreview, working }),
+    [messages, working],
+  );
+  const named = found ?? anchored;
+  const holder = flow.find(({ steps }) => steps?.some(({ id }) => id === named))
+    ?.message.id;
+  const kept = holder ?? named;
+  const shared = { ...entryPropsOf(props), holder };
   return (
     <div className="relative min-h-0 flex-1">
       <div
