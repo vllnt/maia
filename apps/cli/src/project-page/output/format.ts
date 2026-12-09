@@ -103,7 +103,29 @@ const metricText = ({ body }: BlockOf<"metric">, stale: boolean): string =>
             ? []
             : [`fresh for ${body.freshness}`]),
           ...(stale ? ["stale"] : []),
+          ...(body.sparkline === undefined || body.sparkline.length === 0
+            ? []
+            : [`trend ${body.sparkline.join(" ")}`]),
         ]),
+  ]);
+
+const calloutText = ({ body }: BlockOf<"callout">): string =>
+  listed([tab([body.tone, ...optional(body.title), cell(body.text)])]);
+
+const kvText = ({ body }: BlockOf<"kv">): string =>
+  listed(body.items.map((item) => tab([cell(item.key), cell(item.value)])));
+
+/** The chart's summary, then one line per series: its label, range and latest point. */
+const chartText = ({ body }: BlockOf<"chart">): string =>
+  listed([
+    cell(body.summary),
+    ...body.series.map(({ label, points }) =>
+      tab([
+        cell(label),
+        `${String(Math.min(...points))}..${String(Math.max(...points))}`,
+        `latest ${[String(points.at(-1)), ...optional(body.unit)].join(" ")}`,
+      ]),
+    ),
   ]);
 
 const linksText = ({ body }: BlockOf<"links">): string =>
@@ -193,6 +215,12 @@ const bodyText = (
       return metricText(entry, shown.metrics[entry.id]?.stale === true);
     case "links":
       return linksText(entry);
+    case "callout":
+      return calloutText(entry);
+    case "kv":
+      return kvText(entry);
+    case "chart":
+      return chartText(entry);
     case "live":
       return liveText(entry, shown.live[entry.id]);
   }

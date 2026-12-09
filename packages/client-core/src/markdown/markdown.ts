@@ -2,7 +2,7 @@
  * The Markdown an agent writes, read as plain data: headings, lists (task
  * items too), quotes, rules and paragraphs, with inline code and bold inside.
  * Nothing here is HTML: raw tags stay text, so a reply can never inject
- * markup or run code. Tables and nested lists stay paragraphs for now.
+ * markup or run code. Nested lists stay paragraphs for now.
  */
 
 /** A run of inline text: plain (links and mentions still apply), bold, or inline code. */
@@ -28,15 +28,50 @@ export type MarkdownBlock =
   | { readonly kind: "heading"; readonly level: number; readonly text: string }
   | { readonly kind: "paragraph"; readonly text: string }
   | { readonly kind: "quote"; readonly text: string }
-  | { readonly kind: "rule" };
+  | { readonly kind: "rule" }
+  | {
+      readonly kind: "table";
+      /** The header row first; every row holds one cell per header cell. */
+      readonly rows: readonly (readonly string[])[];
+    };
 
-const HEADING = /^(?<marks>#{1,6})[ \t]+(?<text>.*?)[ \t]*#*[ \t]*$/u;
-const BULLET = /^[ \t]{0,3}[-*+][ \t]+(?<text>.*)$/u;
-const ORDERED = /^[ \t]{0,3}(?<number>\d{1,9})[.)][ \t]+(?<text>.*)$/u;
+/**
+ * A heading's marks and the rest of its line. `headingTextOf` trims the rest
+ * in code: one pattern for the blanks around the text and the closing `#`s
+ * can split the blanks in quadratic or worse ways, so a long line hangs.
+ */
+const HEADING = /^(?<marks>#{1,6})[ \t](?<rest>.*)$/u;
+const LEADING_BLANKS = /^[ \t]+/u;
+/** The run of blanks that ends a text; the lookbehind starts it at the run's first blank, so the search stays linear. */
+const TRAILING_BLANKS = /(?<![ \t])[ \t]*$/u;
+/** The run of `#`s that ends a text, read the same way. */
+const TRAILING_MARKS = /(?<!#)#*$/u;
+/*
+ * A list item's text starts at a character that is neither a blank nor a
+ * line break (`.` without space and tab), so the blanks before it match one
+ * way and a long line fails in linear time.
+ */
+const BULLET = /^[ \t]{0,3}[-*+][ \t]+(?<text>(?:[^ \t\n\r\u2028\u2029].*)?)$/u;
+const ORDERED =
+  /^[ \t]{0,3}(?<number>\d{1,9})[.)][ \t]+(?<text>(?:[^ \t\n\r\u2028\u2029].*)?)$/u;
 const QUOTE = /^[ \t]{0,3}>[ \t]?(?<text>.*)$/u;
 const RULE =
   /^[ \t]{0,3}(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})$/u;
 const TASK = /^\[(?<mark>[ xX])\][ \t]+(?<text>.*)$/u;
+
+const trailingStart = (text: string, run: RegExp): number =>
+  run.exec(text)?.index ?? text.length;
+
+/** A heading's text: the rest of its line without leading blanks or the optional closing blanks, `#`s and blanks. */
+const headingTextOf = (rest: string): string => {
+  const text = rest.replace(LEADING_BLANKS, "");
+  const marksEnd = trailingStart(text, TRAILING_BLANKS);
+  const marksStart = trailingStart(text.slice(0, marksEnd), TRAILING_MARKS);
+  return text.slice(
+    0,
+    trailingStart(text.slice(0, marksStart), TRAILING_BLANKS),
+  );
+};
 
 const itemOf = (text: string): ListItem => {
   const task = TASK.exec(text)?.groups;
@@ -62,7 +97,7 @@ const lineOf = (line: string): Line => {
     return {
       kind: "heading",
       level: heading.marks.length,
-      text: heading.text ?? "",
+      text: headingTextOf(heading.rest ?? ""),
     };
   const bullet = BULLET.exec(line)?.groups?.text;
   if (bullet !== undefined) return { kind: "bullet", text: bullet };
@@ -154,13 +189,80 @@ const grow = (
   }
 };
 
+/** A table row's cells: the outer pipes dropped, split at each pipe no backslash escapes. */
+const cellsOf = (row: string): readonly string[] =>
+  row
+    .trim()
+    .replace(/^\|/u, "")
+    .replace(/(?<!\\)\|$/u, "")
+    .split(/(?<!\\)\|/u)
+    .map((cell) => cell.trim().replaceAll("\\|", "|"));
+
+/** The most cells one table holds, its header included; the rows past it stay prose. */
+const MAX_TABLE_CELLS = 1000;
+
+/** The header's cells when `next` holds one `---`, `:--`, `--:` or `:-:` cell under each; none otherwise. */
+const headerOf = (line: string, next = ""): readonly string[] => {
+  const header = line.includes("|") ? cellsOf(line) : [];
+  const under = next.includes("-") ? cellsOf(next) : [];
+  const fits =
+    header.length <= MAX_TABLE_CELLS && under.length === header.length;
+  return fits && under.every((cell) => /^:?-+:?$/u.test(cell)) ? header : [];
+};
+
+/** A body row: one cell per header cell, padded or cut to fit. */
+const rowOf = (line: string, width: number): readonly string[] => {
+  const cells = cellsOf(line);
+  return Array.from({ length: width }, (_, at) => cells[at] ?? "");
+};
+
+/**
+ * A paragraph as tables and the prose around them, in one forward pass: a
+ * row with pipes over a delimiter row opens a table, which takes each next
+ * line holding a pipe while it has room.
+ */
+const tablesOf = (text: string): readonly MarkdownBlock[] => {
+  const lines = text.split("\n");
+  const blocks: MarkdownBlock[] = [];
+  const open: { delimiter: number; rows: (readonly string[])[] } = {
+    delimiter: -1,
+    rows: [],
+  };
+  lines.forEach((line, index) => {
+    if (index === open.delimiter) return;
+    const last = blocks.at(-1);
+    const width = last?.kind === "table" ? (open.rows[0]?.length ?? 0) : 0;
+    const room = (open.rows.length + 1) * width <= MAX_TABLE_CELLS;
+    if (line.includes("|") && width > 0 && room) {
+      open.rows.push(rowOf(line, width));
+      return;
+    }
+    const header = headerOf(line, lines[index + 1]);
+    if (header.length > 0) {
+      open.delimiter = index + 1;
+      open.rows = [header];
+      blocks.push({ kind: "table", rows: open.rows });
+    } else if (last?.kind === "paragraph") {
+      blocks[blocks.length - 1] = {
+        kind: "paragraph",
+        text: `${last.text}\n${line}`,
+      };
+    } else blocks.push({ kind: "paragraph", text: line });
+  });
+  return blocks;
+};
+
 /** A stretch of prose (no fenced code) as Markdown blocks, in order. */
 export const markdownOf = (prose: string): readonly MarkdownBlock[] => {
   const lines = prose.split("\n").map(lineOf);
-  return lines.reduce<readonly MarkdownBlock[]>(
-    (blocks, line, index) => grow(blocks, line, lines[index - 1]),
-    [],
-  );
+  return lines
+    .reduce<readonly MarkdownBlock[]>(
+      (blocks, line, index) => grow(blocks, line, lines[index - 1]),
+      [],
+    )
+    .flatMap((block) =>
+      block.kind === "paragraph" ? tablesOf(block.text) : [block],
+    );
 };
 
 /** Inline code first (its content stays literal), then `**bold**` in what remains. */

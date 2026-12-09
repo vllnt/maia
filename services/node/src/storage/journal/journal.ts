@@ -19,7 +19,8 @@ import {
 
 import { advanceSignedSqliteInteger } from "./sqlite-integer.js";
 
-const MAX_JSON_BYTES = 64 * 1024;
+/** The most bytes a command's request, result or event JSON may hold. */
+export const MAX_JSON_BYTES = 64 * 1024;
 
 const digestSchema = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const jsonTextSchema = Schema.String.check(Schema.isMaxLength(MAX_JSON_BYTES));

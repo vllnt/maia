@@ -134,11 +134,10 @@ describe("proxy and certificate authority", () => {
       new Set([`${REGISTRY}:443`, `${GATEWAY}:443`]),
     );
     expect(
-      world.requests.every(
-        (request) =>
-          request.startsWith(REGISTRY) || request.startsWith(GATEWAY),
+      new Set(
+        world.requests.map((request) => new URL(`https://${request}`).hostname),
       ),
-    ).toBe(true);
+    ).toEqual(new Set([REGISTRY, GATEWAY]));
   });
 
   it("fails every route naming the setting when the authority is not trusted", async () => {

@@ -1,4 +1,5 @@
 import { mkdir } from "node:fs/promises";
+import { isAbsolute } from "node:path";
 
 import {
   type Connection,
@@ -12,10 +13,12 @@ import {
   Effect,
   FiberSet,
   type FileSystem,
+  Option,
   Ref,
   type Scope,
 } from "effect";
 
+import { readRepositoryInstructions } from "../../repository-files/index.js";
 import {
   makeNodeRuntimeError,
   makeProviderUsageLimitError,
@@ -44,7 +47,15 @@ import {
   type WorkerApprovals,
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
-import { denialLocations, type ExecutorHost } from "../sandbox-host/index.js";
+import type { ExecutorHost } from "../sandbox-host/index.js";
+import {
+  type CheckedFolder,
+  denialSpellings,
+  requireFoldersUnchanged,
+  requireWorkerOutsideDenials,
+  resolvedLocation,
+  temporaryRootLocation,
+} from "../worker-folders/index.js";
 import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
@@ -91,6 +102,7 @@ import {
   codexSessionLaunch,
   codexSessionTemporaryDirectory,
   codexSyncedSkillsInstructions,
+  codexUntrustedFolders,
   type CodexWorkerProfile,
   type CodexWriteGrants,
 } from "./session-launch.js";
@@ -182,6 +194,15 @@ type OpenInput = {
   readonly signals?: TurnSignalSink;
   /** Where the conversation reports a background command that ended after its turn. */
   readonly wakes?: ConversationWakeSink;
+  /**
+   * A sandboxed worker's folders where the Node checked them, and the
+   * spellings the activation gave them; the activation then names the
+   * checked ones.
+   */
+  readonly workerFolders?: {
+    readonly checked: readonly CheckedFolder[];
+    readonly named: readonly string[];
+  };
 };
 
 const privateDirectory = (path: string) =>
@@ -1289,8 +1310,8 @@ type PreparedLaunch = Omit<
 const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
   Effect.scoped(
     Effect.gen(function* () {
-      const owned = yield* acquireCodexSessionProcess(
-        input.dependencies.manager,
+      const owned = yield* acquireCheckedProcess(
+        input,
         codexSessionLaunch({ ...launch, disabledMcpServers: [] }),
       );
       const channel = new CodexSessionChannel(owned.transport);
@@ -1313,10 +1334,12 @@ const discoverMcpServers = (input: OpenInput, launch: PreparedLaunch) =>
 /**
  * The injected worker Skill's instructions for a coding worker or an
  * orchestrator, under a line naming the Skill since Codex's own Skills list
- * stays off (D-234), its synced Skills, then its Project's, then its Agent's.
+ * stays off (D-234), its synced Skills, then its Project's, then the
+ * repository's `AGENTS.md`, then its Agent's.
  */
 const workerInstructions = (
   input: OpenInput,
+  repositoryInstructions: string | undefined,
 ): Pick<CodexWorkerProfile, "instructions"> =>
   codexInstructions([
     workerSkillInjected(input.preparation?.skills ?? [])
@@ -1324,8 +1347,23 @@ const workerInstructions = (
       : undefined,
     codexSyncedSkillsInstructions(input.preparation?.syncedSkills ?? []),
     input.activation.projectInstructions,
+    repositoryInstructions,
     input.activation.executor.instruction,
   ]);
+
+/** The instruction file Codex reads itself in a folder it trusts. */
+const CODEX_INSTRUCTION_FILES = ["AGENTS.md"] as const;
+
+/**
+ * The repository's `AGENTS.md` files, as Codex reads them: Codex trusts no
+ * worker's folder, so it skips them and the Node reads them instead.
+ */
+const repositoryInstructionsFor = (input: OpenInput) =>
+  readRepositoryInstructions(input.dependencies.fileSystem, {
+    names: CODEX_INSTRUCTION_FILES,
+    root: input.activation.workingDirectory,
+    start: codexLaunchDirectory(input.activation),
+  }).pipe(Effect.map(Option.getOrUndefined));
 
 /**
  * A coding worker's profile grants its Session's cache folder and, when the
@@ -1351,10 +1389,9 @@ const workerProfile = (
             : { gitRead: input.preparation.gitRead }),
           platform,
         },
-        ...workerInstructions(input),
         sandbox,
       }
-    : { access: "read", ...workerInstructions(input), sandbox };
+    : { access: "read", sandbox };
 };
 
 const workerFilesFailed = () =>
@@ -1416,12 +1453,126 @@ const acquireSessionFiles = (
     ? acquireWorkerFiles(fileSystem, profile.grants)
     : Effect.void;
 
-/** The read denials as named and where they lie. */
+/**
+ * The read denials and the Node's private state, as named and where they
+ * lie, so a link in either path (macOS's `/var`, a linked home folder or
+ * auth file) cannot route a read around Codex's `deny` entry. The state
+ * folder holds the database, accounts and secret stores, even when the
+ * worktree holds it. The Session's own cache folder inside it stays
+ * writable. Its Git configuration stays readable on macOS; Codex 0.172's
+ * Linux sandbox lifts no read grant under a deny, so there Git finds no
+ * global file and reads none, as the profile's masked home leaves it.
+ * The profile also denies the shared temporary folder where it lies:
+ * Codex names it `/tmp`, which on macOS is a link to `/private/tmp`.
+ */
 const profileDenials = (input: OpenInput) =>
-  denialLocations(
-    input.dependencies.fileSystem,
-    input.dependencies.readDenials ?? [],
+  denialSpellings([
+    ...(input.dependencies.readDenials ?? []),
+    input.activation.nodePrivateRoot,
+  ]).pipe(
+    Effect.flatMap((denials) =>
+      temporaryRootLocation().pipe(
+        Effect.map((temporary) => [...new Set([...denials, temporary])]),
+      ),
+    ),
   );
+
+/**
+ * The activation with the Node's state folder where it lies, so its denial
+ * and every Session folder under it (cache, Git configuration, temporary
+ * folder, home) name one real path. The Node refuses a relative one, and
+ * one it cannot locate.
+ */
+const withRealState = (
+  input: OpenInput,
+): Effect.Effect<OpenInput, NodeRuntimeError> =>
+  isAbsolute(input.activation.nodePrivateRoot)
+    ? resolvedLocation(input.activation.nodePrivateRoot).pipe(
+        Effect.map((nodePrivateRoot) => ({
+          ...input,
+          activation: { ...input.activation, nodePrivateRoot },
+        })),
+      )
+    : Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "The Node's state folder is not an absolute path.",
+        ),
+      );
+
+/** A sandboxed worker's worktree and start folder, and what each lies outside. */
+const workerFoldersOf = (input: OpenInput) => ({
+  denials: input.dependencies.readDenials ?? [],
+  folders: [
+    input.activation.workingDirectory,
+    codexLaunchDirectory(input.activation),
+  ],
+  stateRoot: input.activation.nodePrivateRoot,
+});
+
+/**
+ * A sandboxed worker's activation with its worktree and start folder
+ * where the Node checked them: each an existing folder outside every
+ * folder private to the Node, spelled as the operating system stores it,
+ * so Codex, its sandbox and the spawn all name the checked folder.
+ */
+const withCheckedFolders = Effect.fn("CodexSession.checkedFolders")(function* (
+  input: OpenInput,
+) {
+  if (input.activation.hostAuthority !== undefined) return input;
+  const named = workerFoldersOf(input).folders;
+  const checked = yield* requireWorkerOutsideDenials(workerFoldersOf(input));
+  const [worktree, start] = checked;
+  const { startDirectory, workingDirectory } = input.activation;
+  return {
+    ...input,
+    activation: {
+      ...input.activation,
+      workingDirectory: worktree?.path ?? workingDirectory,
+      ...(startDirectory === undefined || start === undefined
+        ? {}
+        : { startDirectory: { ...startDirectory, path: start.path } }),
+    },
+    workerFolders: { checked, named },
+  };
+});
+
+/**
+ * Checks a worker's folders again right before a spawn, after the Node
+ * made its per-Session folders: they still lie where they did, outside
+ * every private folder.
+ */
+const requireCheckedFolders = (input: OpenInput) =>
+  input.workerFolders === undefined
+    ? Effect.void
+    : requireFoldersUnchanged(
+        workerFoldersOf(input),
+        input.workerFolders.checked,
+      );
+
+/** Spawns a worker's process once its folders still lie where the Node checked them. */
+const acquireCheckedProcess = (
+  input: OpenInput,
+  request: Parameters<typeof acquireCodexSessionProcess>[1],
+) =>
+  requireCheckedFolders(input).pipe(
+    Effect.andThen(
+      acquireCodexSessionProcess(input.dependencies.manager, request),
+    ),
+  );
+
+/**
+ * The folders a worker launch marks untrusted: its worktree and start
+ * folder as named and where they lie as the operating system spells them
+ * (the letter case and Unicode form Codex's own canonical path has), and
+ * each folder above.
+ */
+const untrustedFoldersFor = (input: OpenInput) =>
+  codexUntrustedFolders([
+    ...(input.workerFolders?.named ?? []),
+    input.activation.workingDirectory,
+    codexLaunchDirectory(input.activation),
+  ]);
 
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
@@ -1429,6 +1580,7 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
   const denials = yield* profileDenials(input);
+  const repositoryInstructions = yield* repositoryInstructionsFor(input);
   const leasedPorts = yield* input.dependencies.leasedPorts?.(
     input.activation.sessionId,
   ) ?? Effect.succeed([]);
@@ -1439,7 +1591,11 @@ const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
     connection,
     ...(gateway === undefined ? {} : { gateway }),
     leasedPorts,
-    profile: workerProfile(input, resolved.executable, denials),
+    profile: {
+      ...workerProfile(input, resolved.executable, denials),
+      ...workerInstructions(input, repositoryInstructions),
+    },
+    untrustedFolders: untrustedFoldersFor(input),
   };
 });
 
@@ -1525,8 +1681,8 @@ const launchCodexProcess = Effect.fn("CodexSession.launch")(function* (
     yield* launchCredential(input),
     mcpServers,
   );
-  const owned = yield* acquireCodexSessionProcess(
-    input.dependencies.manager,
+  const owned = yield* acquireCheckedProcess(
+    input,
     codexSessionLaunch({
       ...launch,
       disabledMcpServers: mcpServers,
@@ -1599,11 +1755,13 @@ const observeProcess = (
 
 /** Opens one Codex app-server thread for a durable Maia Session. */
 export const openCodexConversation = Effect.fn("CodexSession.open")(function* (
-  input: OpenInput,
+  opened: OpenInput,
 ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+  const input = yield* withCheckedFolders(yield* withRealState(opened));
   const { activation, dependencies } = input;
   const { channel, gateway, owned } = yield* launchCodexProcess(input);
   const executableVersion = yield* handshake(channel, dependencies.maiaVersion);
+  yield* requireCheckedFolders(input);
   const thread = yield* openThread(channel, activation);
   channel.startIdle();
   const context = promptContext({

@@ -210,12 +210,14 @@ const sandboxReadDenials = (input: {
   readonly activation: ExecutorSessionActivationInput;
   readonly home?: string;
   readonly readDenials?: readonly string[];
+  readonly temporaryRoots?: readonly string[];
 }): string[] => [
   ...new Set([
     ...(input.home === undefined ? [] : [input.home]),
     ...USER_ROOTS,
     input.activation.nodePrivateRoot,
     sessionTemporaryRoot(input.activation.runtimeDirectory),
+    ...(input.temporaryRoots ?? []),
     ...(input.readDenials ?? []),
     dirname(input.activation.workingDirectory),
     dirname(dirname(input.activation.workingDirectory)),
@@ -230,7 +232,8 @@ const SANDBOX_DENIED_VARIABLES = [
 
 /**
  * The Bash sandbox of a coding worker: commands write to the worktree and the
- * Session's private temp and nowhere else, cannot read the user's home, the
+ * Session's private temp and nowhere else, cannot read or write the Node's
+ * private files even inside the worktree, cannot read the user's home, the
  * Node's state (other accounts' roots), sibling Sessions' temporary folders
  * or sibling worktrees, never see a
  * gateway's bearer token (`ANTHROPIC_AUTH_TOKEN`) or the endpoint's base URL
@@ -238,35 +241,48 @@ const SANDBOX_DENIED_VARIABLES = [
  * never run outside the sandbox. Claude's own tools stay under the
  * PreToolUse guard instead.
  */
-export const claudeWorkerSandbox = (input: {
+type WorkerSandboxInput = {
   readonly activation: ExecutorSessionActivationInput;
   readonly home?: string;
   /** Re-allow the per-process environment files (see `PROC_ENVIRON_ALLOWS`) and pin Claude's own procfs. */
   readonly procEnvironMitigation?: boolean;
   readonly readDenials?: readonly string[];
-}): NonNullable<Options["sandbox"]> => {
+  /** The root of every Session's temporary folder, as named and where it lies. */
+  readonly temporaryRoots?: readonly string[];
+};
+
+/** Where a coding worker's commands read and write; the Node's private files stay denied both ways. */
+const workerFilesystem = (input: WorkerSandboxInput) => {
   const worktree = input.activation.workingDirectory;
   const temporary = claudeSessionTemporaryDirectory(input.activation);
-  const mitigated = input.procEnvironMitigation === true;
   return {
-    allowUnsandboxedCommands: false,
-    autoAllowBashIfSandboxed: true,
-    credentials: { envVars: [...SANDBOX_DENIED_VARIABLES] },
-    ...(mitigated ? { enableWeakerNestedSandbox: false } : {}),
-    enabled: true,
-    failIfUnavailable: true,
-    filesystem: {
-      allowRead: [
-        worktree,
-        temporary,
-        ...(mitigated ? PROC_ENVIRON_ALLOWS : []),
-      ],
-      allowWrite: [worktree, temporary],
-      denyRead: sandboxReadDenials(input),
-    },
-    network: { allowedDomains: [] },
+    allowRead: [
+      worktree,
+      temporary,
+      ...(input.procEnvironMitigation === true ? PROC_ENVIRON_ALLOWS : []),
+    ],
+    allowWrite: [worktree, temporary],
+    denyRead: sandboxReadDenials(input),
+    ...(input.readDenials === undefined
+      ? {}
+      : { denyWrite: [...input.readDenials] }),
   };
 };
+
+export const claudeWorkerSandbox = (
+  input: WorkerSandboxInput,
+): NonNullable<Options["sandbox"]> => ({
+  allowUnsandboxedCommands: false,
+  autoAllowBashIfSandboxed: true,
+  credentials: { envVars: [...SANDBOX_DENIED_VARIABLES] },
+  ...(input.procEnvironMitigation === true
+    ? { enableWeakerNestedSandbox: false }
+    : {}),
+  enabled: true,
+  failIfUnavailable: true,
+  filesystem: workerFilesystem(input),
+  network: { allowedDomains: [] },
+});
 
 /**
  * Claude's own permission rules for a coding worker: its file tools never
@@ -281,7 +297,11 @@ const claudeDenialRules = (
 
 type SandboxInput = Pick<
   ClaudeSessionOptionsInput,
-  "activation" | "environment" | "procEnvironMitigation" | "readDenials"
+  | "activation"
+  | "environment"
+  | "procEnvironMitigation"
+  | "readDenials"
+  | "temporaryRoots"
 >;
 
 /** A coding worker's Bash runs in its sandbox; a reading worker has no Bash. */
@@ -298,6 +318,9 @@ const sandboxFor = (input: SandboxInput): Pick<Options, "sandbox"> => {
       ...(input.readDenials === undefined
         ? {}
         : { readDenials: input.readDenials }),
+      ...(input.temporaryRoots === undefined
+        ? {}
+        : { temporaryRoots: input.temporaryRoots }),
     }),
   };
 };
@@ -518,6 +541,8 @@ type ClaudeSessionOptionsInput = {
   /** The file `claudeEndpointSettings` filled, for a worker on a `cli-config` account. */
   readonly settingsFile?: string;
   readonly spawn: NonNullable<Options["spawnClaudeCodeProcess"]>;
+  /** The root of every Session's temporary folder, as named and where it lies, which a coding worker's Bash never reads. */
+  readonly temporaryRoots?: readonly string[];
   readonly workerMcp?: WorkerMcpLaunch;
   /** Maia's worker Skill plugin folder and the Skills it carries. */
   readonly workerPlugin?: ClaudeWorkerPlugin;

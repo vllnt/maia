@@ -608,6 +608,132 @@ describe("Project Pages store", () => {
       }),
   );
 
+  it.effect(
+    "lets a Session create, patch and restore callout, kv and chart blocks and refuses unbounded series",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makePageTestStore;
+        const run = (request: Parameters<typeof store.run>[0]) =>
+          store.run(request, SESSION_OF_PROJECT_01);
+        const chart = {
+          body: {
+            kind: "line",
+            series: [{ label: "p95", points: [12, 9, 9] }],
+            summary: "CI time fell from 12 to 9 minutes.",
+          },
+          id: "blk_trend",
+          purpose: "How CI time moves.",
+          type: "chart",
+        } as const;
+        const created = as(
+          "project.page.create",
+          yield* run({
+            method: "project.page.create",
+            parameters: {
+              blocks: [
+                {
+                  body: { text: "Freeze on Friday.", tone: "warn" },
+                  id: "blk_note",
+                  purpose: "What the team must know.",
+                  type: "callout",
+                },
+                {
+                  body: { items: [{ key: "Channel", value: "canary" }] },
+                  id: "blk_env",
+                  purpose: "Where the release runs.",
+                  type: "kv",
+                },
+                chart,
+                {
+                  body: {
+                    measuredAt: "2026-12-03T09:00:00.000Z",
+                    sparkline: [14, 12, 9],
+                    value: 9,
+                  },
+                  id: "blk_ci",
+                  purpose: "How long CI takes.",
+                  type: "metric",
+                },
+              ],
+              commandId: "command_visual",
+              projectId: "project_01",
+              purpose: "Release health at a glance.",
+              slug: "health",
+              title: "Health",
+            },
+          }),
+        ).page;
+        const setChart = (points: readonly number[], commandId: string) =>
+          patch(
+            commandId,
+            [
+              {
+                blockId: "blk_trend",
+                body: { ...chart.body, series: [{ label: "p95", points }] },
+                expectedRevision: "1",
+                op: "block.set",
+                type: "chart",
+              },
+            ],
+            { pageId: created.id },
+          );
+        const refused = yield* Effect.forEach(
+          [
+            [Number.NaN],
+            [Number.POSITIVE_INFINITY],
+            Array.from({ length: 61 }, () => 1),
+          ],
+          (points, index) =>
+            Effect.flip(run(setChart(points, `command_bad_${String(index)}`))),
+        );
+        expect(refused).toMatchObject([
+          { code: "frame_invalid" },
+          { code: "frame_invalid" },
+          { code: "frame_invalid" },
+        ]);
+        applied(yield* run(setChart([8, 7], "command_chart")));
+        const restored = as(
+          "project.page.restore",
+          yield* run({
+            method: "project.page.restore",
+            parameters: {
+              commandId: "command_back",
+              expectedRevision: "2",
+              pageId: created.id,
+              projectId: "project_01",
+              toRevision: "1",
+            },
+          }),
+        );
+        expect(projectPageRestoreResultSchema.parse(restored)).toEqual(
+          restored,
+        );
+        const shown = as(
+          "project.page.show",
+          yield* store.run({
+            method: "project.page.show",
+            parameters: { projectId: "project_01", slug: "health" },
+          }),
+        );
+        expect(projectPageShowResultSchema.parse(shown)).toEqual(shown);
+        expect(blockOf(shown.page, "blk_trend")).toMatchObject({
+          body: chart.body,
+          keeper: "session:session_child",
+          revision: "3",
+        });
+        expect(shown.page.updatedBy).toMatchObject({
+          agent: "builder",
+          sessionId: "session_child",
+        });
+        expect(shown.page.blocks.map(({ type }) => type)).toEqual([
+          "callout",
+          "kv",
+          "chart",
+          "metric",
+        ]);
+      }),
+  );
+
   it.effect("keeps the Home of a Project whose id has 128 characters", () =>
     Effect.gen(function* () {
       const store = yield* makePageTestStore;

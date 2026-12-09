@@ -250,6 +250,7 @@ test("requires native confirmation exactly for consequential and destructive ris
       "integration.remove.grok-cli",
       "session.pause.confirm",
       "inbox.respond",
+      "node.snapshot.restore.confirm",
       "node.update.rollback.confirm",
       "node.update.apply.confirm",
       "skills.sync.confirm",

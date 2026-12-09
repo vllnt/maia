@@ -4,8 +4,8 @@ export {
   type AutomationPaneProps,
   HomePane,
   type HomePaneProps,
+  SESSION_LIST_INLINE,
 } from "./home";
-export { PagePane } from "./page";
 export { HomeSection } from "./section";
 export { SettingsPane } from "./settings";
 export { UsagePane } from "./usage";

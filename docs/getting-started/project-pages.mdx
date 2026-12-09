@@ -5,7 +5,7 @@ description: What a Project page is, the Home every Project starts with, and how
 
 A Project page is a short, living document the Node keeps for a Project: what the Project is for, a release checklist, a metric and how fresh it is, the open pull requests. A page is a list of typed blocks, and each block has a purpose and a keeper, the person or agent who keeps it current. People and Sessions write the same pages. The Node keeps every revision with who made it, so a page never loses its history.
 
-The page operations are a source candidate: the protocol, the SDK methods, the Node store, the CLI commands and the Session tools are built and tested, but not release-qualified. So is the app's Page tab, which shows the Home, its live blocks and its history.
+The page operations are a source candidate: the protocol, the SDK methods, the Node store, the CLI commands and the Session tools are built and tested, but not release-qualified. So is the app's Home tab, which shows the Home and the Project's other pages as a row of page tabs, and lets a person add, rename, move, archive and restore them.
 
 ## The Home page
 
@@ -14,18 +14,87 @@ Every Project has a page with the slug `home`. A new Project gets it when the Pr
 - `blk_about`: a markdown block that says what the Project is for and what done looks like.
 - `blk_inbox`, `blk_sessions`, `blk_goal`, `blk_routines` and `blk_pull_requests`: `live` blocks bound to the reader's inbox and to the Project's Sessions, goals, routines and pull requests.
 
-The Home's page id is its Project's id. The Home can't be archived. Archive or change its blocks instead.
+The Home's page id is its Project's id. The Home can't be archived and always stays first: a move of the Home, or of another page before it, is refused with `page_home_required`. Archive or change its blocks instead.
 
 ## Blocks
 
 A block has an id such as `blk_release_notes`, a type, a purpose, a keeper and a body. The types are:
 
-- `markdown`: text, at most 16 KiB. No HTML.
+- `markdown`: text, at most 16 KiB, with headings, lists, quotes, code blocks and tables. No HTML: a tag stays text, and fenced HTML shows as code, never runs.
 - `status`: up to 20 items, each a label with a tone and an optional detail and link.
 - `table`: up to 12 columns and 50 rows.
-- `metric`: a value with its unit, when it was measured and how long it stays fresh.
+- `metric`: a value with its unit, when it was measured and how long it stays fresh, and an optional `sparkline` of up to 32 recent values, oldest first.
 - `links`: up to 20 labelled links.
+- `callout`: a notice with a tone (`info`, `ok`, `warn` or `danger`), an optional title and a line of text.
+- `kv`: 1 to 20 `key` and `value` pairs, such as a channel, an owner or a version.
+- `chart`: a `line` or `bar` chart of 1 to 4 series of 1 to 60 numbers each, optional `labels` along its axis (up to 60, oldest first; the app shows the first and last), an optional `unit` and a required one-sentence `summary` that text clients and screen readers read.
 - `live`: a binding to one of the reads `board.task.list`, `goal.list`, `inbox.list`, `pr.status`, `routine.list` or `session.list`, shown as one of the views `board`, `goal`, `inbox`, `pull-requests`, `routines`, `sessions`, `status` or `table`. The Node evaluates it as the reader, so a page never shows its reader more than they may already see. `goal.show` stays accepted in the pages that name it and reads as `goal.list`.
+
+Every number in a `chart`, a `sparkline` or a `metric` value is finite. The Node refuses a create, patch or restore that breaks a bound with `frame_invalid`. For example, `maia project page create --project <project-id> --file health.json` (or a Session's `project_page_create` with the same fields) makes a release page with every visual block, where `health.json` holds:
+
+```json
+{
+  "blocks": [
+    {
+      "body": {
+        "text": "| Check | Owner | State |\n| --- | --- | --- |\n| ci | agent:release-manager | green |\n| docs | person | waiting |"
+      },
+      "id": "blk_checks",
+      "purpose": "Every check the release waits on.",
+      "type": "markdown"
+    },
+    {
+      "body": {
+        "text": "Freeze on Friday.",
+        "title": "Release freeze",
+        "tone": "warn"
+      },
+      "id": "blk_freeze",
+      "purpose": "What the team must know this week.",
+      "type": "callout"
+    },
+    {
+      "body": {
+        "items": [
+          { "key": "Channel", "value": "canary" },
+          { "key": "Owner", "value": "agent:release-manager" }
+        ]
+      },
+      "id": "blk_release",
+      "purpose": "Where the release runs and who keeps it.",
+      "type": "kv"
+    },
+    {
+      "body": {
+        "kind": "line",
+        "labels": ["Mon", "Fri"],
+        "series": [{ "label": "p95", "points": [14, 12, 11, 9, 9] }],
+        "summary": "CI time fell from 14 to 9 minutes this week.",
+        "unit": "min"
+      },
+      "id": "blk_ci_trend",
+      "purpose": "How long CI takes, day by day.",
+      "type": "chart"
+    },
+    {
+      "body": {
+        "measuredAt": "2026-12-09T09:00:00.000Z",
+        "sparkline": [14, 12, 9],
+        "unit": "min",
+        "value": 9
+      },
+      "id": "blk_ci",
+      "purpose": "How long CI takes now.",
+      "type": "metric"
+    }
+  ],
+  "purpose": "Release health at a glance.",
+  "slug": "health",
+  "title": "Health"
+}
+```
+
+A patch adds the same blocks to a page that exists, each as `{ "block": { ... }, "op": "block.add" }` with the page's `expectedStructureRevision`.
 
 A page holds at most 32 blocks. A Project holds at most 32 active pages and 128 pages in all. A restore that would make a 33rd page active is refused.
 
@@ -64,7 +133,7 @@ A patch carries up to 16 changes, applied together or not at all: set a block's 
 
 Adding, moving or archiving a block, or setting the title or purpose, also names the page's structure revision, so two layout changes made at once can't both land. A block id is never used twice on a page, even after its block is archived.
 
-A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, and its answer lists the active pages in their new order.
+A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, never `before` the Home, and its answer lists the active pages in their new order.
 
 A block may name up to eight `editors` beside its keeper. A keeper or an editor is a grant: `person:<id>`, `session:<session-id>` or `agent:<agent-id>`. A new block that names no keeper is kept by its writer: the Session that adds it (`session:<session-id>`) or the person.
 
@@ -79,7 +148,7 @@ maia project page history read --project <project-id> [--page <page-id>] [--befo
 ```
 
 - `list` prints one row per page: its slug, title, state, revision, when it last changed and its id. `--state all` adds the archived pages after the active ones.
-- `show` prints the Home unless `--page` or `--slug` names another page: its revision, when it changed and who changed it, then each block with its id, type, revision, keeper and purpose, and its body as text. A `live` block names its read, then one line per row the Node read, `No rows.`, or `Refused: <code>.`; a measured metric past its freshness ends its line with `stale`, and one nobody measured says `Not measured yet.` `--json` carries `live` and `metrics` as the Node returned them.
+- `show` prints the Home unless `--page` or `--slug` names another page: its revision, when it changed and who changed it, then each block with its id, type, revision, keeper and purpose, and its body as text. A `live` block names its read, then one line per row the Node read, `No rows.`, or `Refused: <code>.`; a measured metric past its freshness ends its line with `stale`, one with a sparkline adds `trend` and its values, and one nobody measured says `Not measured yet.` A `callout` prints its tone, title and text, a `kv` one pair per line, and a `chart` its summary, then each series with its lowest and highest value and its latest one. `--json` carries `live` and `metrics` as the Node returned them.
 - `history read` lists a page's revisions, newest first, 20 at a time unless `--limit` says otherwise: the revision, when, the operation, who made it and what it changed. With no `--page` it reads the Home's history. When there are older revisions, the last line says which `--before` continues.
 
 Each command takes `--json` and then prints the Node's result as the SDK returns it. Text output replaces control characters with a replacement mark, so text a person or agent wrote never moves the cursor.
@@ -113,15 +182,26 @@ The file holds one JSON object: the operation's parameters without `projectId` a
 
 `maia project page patch --project <project-id> --file ops.json` prints the blocks it changed and the page's new revision. A conflict prints the blocks to read again with the revision each expected, and exits 0: nothing changed. `--json` prints the whole result, conflict included.
 
-## Read a page in the app
+## Pages in the app
 
-Each Project's dock has a pinned **Page** tab, in the web app and in Desktop. It shows the Project's Home:
+Each Project's dock has a pinned **Home** tab, in the web app and in Desktop; the Project's pages live inside it. An address with `?panel=page`, from before the Home took the Page tab in, opens the Home.
+
+Under the panel's tabs, the Home shows its own row of page tabs, drawn as small chips: **Home** first, then the Project's other active pages in their order, then **+** (New page) and **…** (All pages, which also lists the archived pages with Restore). The open page is in the address as `?page=<slug>`, so a link, a reload and Back keep it. On a phone the row scrolls sideways and each tab is 44 px tall.
+
+The open page shows:
 
 - its title and purpose, then its revision, who changed it last and how long ago;
-- each block under its purpose: text as text, status items with their tone, tables, metrics with when they were measured and a **Stale** mark once the Node calls a measured one stale, and links. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words;
-- **History**: the latest 20 revisions, newest first, each with who made it, when and what it changed. The count reads `20+` when there are older ones; `maia project page history read --before` lists them.
+- each block under its purpose: Markdown with its headings, lists, code and tables, status items with their tone, tables, metrics with their sparkline, when they were measured and a **Stale** mark once the Node calls a measured one stale, links, callouts headed by their tone, key and value pairs, and charts drawn from their numbers, each with its summary, legend and range. A `live` block lists its first five rows, each with its state, as a table for the `table` view, and counts the rest; a refused one says why in plain words. On the Home, the Sessions block shows the panel's full Session list and the goals block its goals line;
+- **History** (the clock button): the latest 20 revisions, newest first, each with who made it, when and what it changed, **Older revisions** for the next 20, and **Restore** on each revision but the current one.
 
-The tab reads the page again every 15 seconds while it is open, so a change a person, a Session or a routine makes elsewhere appears without a reload. The tab only reads: change a page with the operations above.
+A person changes the pages from the Home tab, each change with its own command id and receipt:
+
+- **+** asks for a title and a one-sentence purpose and adds the page; its slug comes from the title (`Release board` makes `release-board`, then `release-board-2`).
+- The page's **…** menu offers **Rename** (title and purpose), **Move left**, **Move right** and **Archive**. A person also drags a tab onto another, or presses Alt+Left or Alt+Right on a focused tab. The Home neither moves nor archives.
+- **Archive** opens the Home with **Undo**, which restores the revision before the archive.
+- A rename names the page's structure revision. When someone changed the page first, the Node refuses it, the form keeps the person's text and names who changed the page last; **Save** again applies it.
+
+The tab follows the Node's page changes, so a page a Session or the CLI adds appears within about a second, without a reload, with a dot until the person opens it. Every change the app makes, the CLI makes with the commands above.
 
 ## History and restore
 

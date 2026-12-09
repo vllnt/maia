@@ -5,13 +5,18 @@ import {
   EXECUTOR_IDS,
   type LocalNodeStatusResult,
 } from "@maiaos/protocol";
-import { Effect, FileSystem, type PlatformError } from "effect";
+import { Effect, FileSystem } from "effect";
 
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { VendorExecutorKind } from "../registry/index.js";
+import {
+  locatePath,
+  locationWithin,
+  type ResolverPlatform,
+} from "../worker-folders/index.js";
 
 export type ExecutorHost = NonNullable<LocalNodeStatusResult["executorHost"]>;
 
@@ -22,6 +27,8 @@ export type ExecutorHostSources = {
   readonly profiles?: string;
   /** The paths every worker profile denies; none read, none reported. */
   readonly readDenials?: readonly string[];
+  /** How the Node locates the read denials; tests pass a fake file system. */
+  readonly resolver?: ResolverPlatform;
   readonly restrictSysctl?: string;
 };
 
@@ -106,104 +113,38 @@ export const readUserNamespaces = (
   sources: UserNamespaceSources = {},
 ) => userNamespaces(fileSystem, sources);
 
-/** More links than Linux follows in one path (`MAXSYMLINKS`) is a loop. */
-const MAXIMUM_LINK_HOPS = 40;
-
-const unresolvedDenial = () =>
-  makeNodeRuntimeError(
-    "path_invalid",
-    "The Node cannot tell where a worker read denial lies: a link in its runtime folder or Maia's auth file path cannot be resolved.",
-  );
-
-const notFound = (error: PlatformError.PlatformError): boolean =>
-  error.reason._tag === "NotFound";
-
 /**
- * Where a path lies: its deepest existing ancestor with links resolved,
- * then the part that does not exist yet. The walk follows a dangling link to
- * where it leads, so a link to a folder not made yet still counts. Any
- * failure but a missing path, or a loop of links, fails: the caller cannot
- * know where the path lies.
+ * Where the denials lie, with the worker profile's resolver (`locatePath`):
+ * `unreadable` when it cannot locate one or `/tmp`, which refuses like
+ * `/tmp`. Codex's Linux sandbox mounts `/tmp` unwritable before it mounts a
+ * denial, so bubblewrap cannot make the mount point of one inside it
+ * ("Can't mkdir parents for /tmp/...", measured on Codex 0.153.4 and
+ * 0.172.0). A denial counts as named and where it lies, through links and
+ * bind mounts.
  */
-const realLocation = (
-  fileSystem: FileSystemService,
-  path: string,
-  hops = 0,
-): Effect.Effect<string, NodeRuntimeError> =>
-  hops > MAXIMUM_LINK_HOPS
-    ? Effect.fail(unresolvedDenial())
-    : fileSystem
-        .realPath(path)
-        .pipe(
-          Effect.catch((error) =>
-            notFound(error)
-              ? missingLocation(fileSystem, path, hops)
-              : Effect.fail(unresolvedDenial()),
-          ),
-        );
-
-/** A path that does not resolve: a dangling link, or a path whose folder lies somewhere. */
-const missingLocation = (
-  fileSystem: FileSystemService,
-  path: string,
-  hops: number,
-): Effect.Effect<string, NodeRuntimeError> =>
-  fileSystem.readLink(path).pipe(
-    Effect.matchEffect({
-      onFailure: (error) => {
-        if (!notFound(error)) return Effect.fail(unresolvedDenial());
-        return posix.dirname(path) === path
-          ? Effect.succeed(path)
-          : realLocation(fileSystem, posix.dirname(path), hops).pipe(
-              Effect.map((parent) => posix.join(parent, posix.basename(path))),
-            );
-      },
-      onSuccess: (target) =>
-        realLocation(
-          fileSystem,
-          posix.resolve(posix.dirname(path), target),
-          hops + 1,
-        ),
-    }),
-  );
-
-/**
- * The read denials as named and where they lie, so a link in either
- * path (macOS's `/var`, a linked home folder or auth file) cannot route a
- * read around a vendor sandbox's `deny` entry. It fails when the Node cannot
- * resolve a link.
- */
-export const denialLocations = (
-  fileSystem: FileSystemService,
-  denials: readonly string[],
-): Effect.Effect<readonly string[], NodeRuntimeError> =>
-  Effect.forEach(denials, (path) =>
-    realLocation(fileSystem, posix.resolve(path)).pipe(
-      Effect.map((real) => (real === path ? [path] : [path, real])),
-    ),
-  ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
-
-/**
- * Codex's Linux sandbox mounts `/tmp` unwritable before it mounts a denial, so
- * bubblewrap cannot make the mount point of one inside it ("Can't mkdir
- * parents for /tmp/...", measured on Codex 0.153.4 and 0.172.0).
- */
-const insideTemporaryRoot = (path: string): boolean =>
-  posix.resolve(path).startsWith("/tmp/");
-
-/** Where the denials lie; `unreadable` when the Node cannot resolve a link, which refuses like `/tmp`. */
 const readDenialsOnHost = (
-  fileSystem: FileSystemService,
   denials: readonly string[],
-) =>
-  denialLocations(fileSystem, denials).pipe(
-    Effect.map((paths) =>
-      paths.some(insideTemporaryRoot)
-        ? ("inside_tmp" as const)
-        : ("outside_tmp" as const),
-    ),
-    Effect.orElseSucceed(() => "unreadable" as const),
-  );
+  resolver: ResolverPlatform,
+): NonNullable<ExecutorHost["readDenials"]> => {
+  const temporaryRoot = locatePath("/tmp", resolver);
+  const located = denials.map((denial) => ({
+    denial,
+    location: locatePath(denial, resolver),
+  }));
+  // As `temporaryRootLocation` does: `/tmp` must be an existing folder.
+  if (temporaryRoot === undefined || temporaryRoot.tail.length > 0)
+    return "unreadable";
+  if (located.some(({ location }) => location === undefined))
+    return "unreadable";
+  return located.some(
+    ({ denial, location }) =>
+      posix.resolve(denial).startsWith("/tmp/") ||
+      (location !== undefined &&
+        locationWithin(temporaryRoot, location, resolver)),
+  )
+    ? "inside_tmp"
+    : "outside_tmp";
+};
 
 /**
  * What a Linux host gives the vendors' own sandboxes, read without running
@@ -219,7 +160,11 @@ export const readExecutorHost = Effect.fn("ExecutorHost.read")(function* (
     bubblewrap: yield* onPath(fileSystem, directories, "bwrap"),
     ...(denials.length === 0
       ? {}
-      : { readDenials: yield* readDenialsOnHost(fileSystem, denials) }),
+      : {
+          readDenials: yield* Effect.sync(() =>
+            readDenialsOnHost(denials, sources.resolver ?? {}),
+          ),
+        }),
     socat: yield* onPath(fileSystem, directories, "socat"),
     userNamespaces: yield* userNamespaces(fileSystem, sources),
   } satisfies ExecutorHost;

@@ -17,3 +17,15 @@ export {
   type SnapshotDatabaseOperations,
   type TableRowCounts,
 } from "./snapshot.js";
+export {
+  copyPayload,
+  digestFile,
+  listSecretReferences,
+  type PayloadDigest,
+  type PendingRestore,
+  readPendingRestore,
+  RESTORE_METHOD,
+  RESTORE_STREAM,
+  stagedRestorePath,
+  writePendingRestore,
+} from "./snapshot-restore.js";

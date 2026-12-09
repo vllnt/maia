@@ -10,6 +10,8 @@ import {
 export const PROJECT_PAGE_SCHEMA_VERSION = "maia.page/v1";
 /** Receipts and journal events of a Page name this target type and the Page's id. */
 export const PROJECT_PAGE_AGGREGATE_TYPE = "project_page";
+/** A Project's Page order keeps its own revision: a move's journal event names this type and the Project's id. */
+export const PROJECT_PAGE_ORDER_AGGREGATE_TYPE = "project_page_order";
 /** The slug of the Page the Node creates with every Project; nobody archives it. */
 export const PROJECT_PAGE_HOME_SLUG = "home";
 
@@ -66,6 +68,9 @@ export const PROJECT_PAGE_LIVE_VIEWS = [
 ] as const;
 
 export const PROJECT_PAGE_BLOCK_TYPES = [
+  "callout",
+  "chart",
+  "kv",
   "links",
   "live",
   "markdown",
@@ -73,6 +78,12 @@ export const PROJECT_PAGE_BLOCK_TYPES = [
   "status",
   "table",
 ] as const;
+
+/** The series a `chart` draws and the points each series holds. */
+const MAX_PROJECT_PAGE_CHART_SERIES = 4;
+const MAX_PROJECT_PAGE_CHART_POINTS = 60;
+/** The points a `metric` sparkline holds, oldest first. */
+const MAX_PROJECT_PAGE_SPARKLINE_POINTS = 32;
 
 const utf8 = new TextEncoder();
 
@@ -224,6 +235,11 @@ const metricBody = Schema.Struct({
   ),
   measuredAt: Schema.optional(recordedAtEffectSchema),
   source: Schema.optional(line(MAX_PROJECT_PAGE_PURPOSE_LENGTH)),
+  sparkline: Schema.optional(
+    Schema.Array(Schema.Finite).check(
+      Schema.isMaxLength(MAX_PROJECT_PAGE_SPARKLINE_POINTS),
+    ),
+  ),
   tone: Schema.optional(toneEffectSchema),
   unit: Schema.optional(line(MAX_UNIT_LENGTH)),
   value: Schema.optional(Schema.Finite),
@@ -234,6 +250,40 @@ const metricBody = Schema.Struct({
     { expected: "a value together with the time it was measured" },
   ),
 );
+/** A notice above the Page's other blocks: a blocker, a release or a warning. */
+const calloutBody = Schema.Struct({
+  text: line(MAX_TEXT_LENGTH),
+  title: Schema.optional(line(MAX_PROJECT_PAGE_TITLE_LENGTH)),
+  tone: Schema.Literals(["danger", "info", "ok", "warn"]),
+});
+/** Named values in a short list: environments, owners, versions. */
+const kvBody = Schema.Struct({
+  items: Schema.Array(
+    Schema.Struct({ key: line(64), value: line(MAX_TEXT_LENGTH) }),
+  ).check(Schema.isBetweenLength(1, MAX_PROJECT_PAGE_ITEMS)),
+});
+/**
+ * A stored series of numbers the app draws as lines or bars. `summary` says
+ * in one sentence what the chart shows; text clients print it.
+ */
+const chartBody = Schema.Struct({
+  kind: Schema.Literals(["bar", "line"]),
+  labels: Schema.optional(
+    Schema.Array(line(MAX_UNIT_LENGTH)).check(
+      Schema.isMaxLength(MAX_PROJECT_PAGE_CHART_POINTS),
+    ),
+  ),
+  series: Schema.Array(
+    Schema.Struct({
+      label: line(64),
+      points: Schema.Array(Schema.Finite).check(
+        Schema.isBetweenLength(1, MAX_PROJECT_PAGE_CHART_POINTS),
+      ),
+    }),
+  ).check(Schema.isBetweenLength(1, MAX_PROJECT_PAGE_CHART_SERIES)),
+  summary: line(MAX_PROJECT_PAGE_PURPOSE_LENGTH),
+  unit: Schema.optional(line(MAX_UNIT_LENGTH)),
+});
 const linksBody = Schema.Struct({
   items: Schema.Array(
     Schema.Struct({
@@ -280,6 +330,9 @@ const content = <TType extends string, TBody extends Schema.Top>(
 /** One member per block type, each with `fields` beside its typed body; a block never changes its type. */
 const perType = <TFields extends Schema.Struct.Fields>(fields: TFields) =>
   Schema.Union([
+    Schema.Struct({ ...fields, ...content("callout", calloutBody) }),
+    Schema.Struct({ ...fields, ...content("chart", chartBody) }),
+    Schema.Struct({ ...fields, ...content("kv", kvBody) }),
     Schema.Struct({ ...fields, ...content("links", linksBody) }),
     Schema.Struct({ ...fields, ...content("live", liveBody) }),
     Schema.Struct({ ...fields, ...content("markdown", markdownBody) }),

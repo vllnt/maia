@@ -515,7 +515,7 @@ describe("Codex app-server Session conversation", () => {
     expect(launches.at(-1)?.argv).toEqual(
       expect.arrayContaining([
         ...codexWriteProfileArguments(grants, {
-          denials: [],
+          denials: [join(harness.root, "state"), await realpath("/tmp")],
           reads: codexProgramReads(process.execPath, process.platform),
         }),
       ]),
@@ -801,6 +801,7 @@ describe("Codex app-server Session conversation", () => {
         access: "read",
         sandbox: { denials: readDenials, reads: ["/usr/bin/codex"] },
       },
+      untrustedFolders: ["/untrusted"],
     });
     expect(launch).not.toHaveProperty("readDenials");
     expect(launch.arguments_).toContain(
@@ -818,6 +819,7 @@ describe("Codex app-server Session conversation", () => {
       executable: "/usr/bin/codex",
       prefixArguments: [],
       profile: { access: "read", sandbox: { denials: [], reads: [] } },
+      untrustedFolders: ["/untrusted"],
     }).maximumMemoryBytes;
     const host = codexHostLaunch({
       activation: { ...activation(harness.root), hostAuthority: {} },
@@ -847,6 +849,7 @@ describe("Codex app-server Session conversation", () => {
         connection: connection(harness.root),
         disabledMcpServers: [],
         executable: "/usr/bin/codex",
+        untrustedFolders: ["/untrusted"],
         ...(gateway === undefined ? {} : { gateway }),
         prefixArguments: [],
         profile: { access: "read", sandbox: { denials: [], reads: [] } },
@@ -922,6 +925,9 @@ describe("Codex app-server Session conversation", () => {
     );
     expect(filesystem).toContain(
       `${JSON.stringify(join(await realpath(realHome), ".maia", "auth.json"))}="deny"`,
+    );
+    expect(filesystem).toContain(
+      `${JSON.stringify(await realpath("/tmp"))}="deny"`,
     );
   });
 
@@ -1763,7 +1769,7 @@ describe("Codex rejecting a request", () => {
     const failure = failureDetailOf(error);
     expect(failure?.code).toBe("codex_thread_start_rejected");
     expect(failure?.message).toMatch(
-      /^Codex rejected thread\/start: its sandbox helper failed \('maia status' checks the host\)\. It said: "fs sandbox helper failed: bwrap: Failed to make \/ slave: Operation not permitted \(execvp of codex failed\) api_key=\[redacted\] Authorization: \[redacted\]/u,
+      /^Codex rejected thread\/start: its sandbox helper failed \('maia status' checks the host\)\. It said: "fs sandbox helper failed: bwrap: Failed to make \/ slave: Operation not permitted \(execvp of codex failed\) api_key[=]\[redacted\] Authorization: \[redacted\]/u,
     );
     expect(logged).toContain("maia.node.codex_request_rejected");
     expect(logged).toContain('"method":"thread/start"');

@@ -20,12 +20,11 @@ const LIST = Array.from({ length: ROUTINES_FOLD + 2 }, (_, index) =>
 const NEW_HREF = "/preview/w/home/p/pantry?new=1";
 
 describe("the dock's Home", () => {
-  it("holds the Sessions and the goals line, and leaves the Agents and Routines to Automation", () => {
+  it("holds the Sessions, and leaves the Agents and Routines to Automation", () => {
     const html = renderToStaticMarkup(
-      <HomePane goals={<p>Goals line</p>} sessions={<p>Sessions list</p>} />,
+      <HomePane sessions={<p>Sessions list</p>} />,
     );
     expect(html).toContain("Sessions list");
-    expect(html).toContain("Goals line");
     expect(html).not.toContain("Agents");
     expect(html).not.toContain("Routines");
   });

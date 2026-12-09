@@ -1,6 +1,14 @@
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, sep } from "node:path";
 
 import { Predicate } from "effect";
+
+import {
+  locatePath,
+  locationPath,
+  locationWithin,
+  type PathLocation,
+  type ResolverPlatform,
+} from "../worker-folders/index.js";
 
 /** The built-in tools a reading worker may call; every other tool is off. */
 export const READ_ONLY_TOOLS = ["Glob", "Grep", "Read"] as const;
@@ -53,38 +61,57 @@ export type ToolDecision =
       readonly updatedInput?: Readonly<Record<string, unknown>>;
     };
 
-/** Resolves symlinks; undefined when the path does not exist. */
-export type Realpath = (path: string) => string | undefined;
+/**
+ * Whether a located path lies in one of the read denials or holds one,
+ * every denial located again at the call: `unresolved` when the Node
+ * cannot locate a denial.
+ */
+export type DenialReach = (
+  location: PathLocation,
+  denials: readonly string[],
+) => "clear" | "denied" | "unresolved";
 
-type GuardInput = {
+/** Where Claude resolves a call's relative path, and how the guard locates paths. */
+export type PathBase = {
+  /** Claude's working folder at the call, as its hook reports it. */
+  readonly cwd?: string;
+  /** Where Claude started; the worktree when absent. */
+  readonly launchDirectory?: string;
+  /** The host's file system and platform, unless a test passes others. */
+  readonly resolver?: ResolverPlatform;
+  readonly worktree: string;
+};
+
+type GuardInput = PathBase & {
   readonly access?: "read" | "write";
+  /** Locates a call's path against the read denials by file identity; the guard also compares paths. */
+  readonly denialReach?: DenialReach;
+  /** The edit's target is a file with another hard link, which shares its content with a path outside the worktree. */
+  readonly hardLinked?: boolean;
   /** The tool-name prefix of each registered MCP server the Session selected. */
   readonly mcpServerTools?: readonly string[];
   /** The worker MCP tools Maia injected, whatever the access; none otherwise. */
   readonly mcpTools?: readonly string[];
+  /** Where the call's path lies, when the caller located it already. */
+  readonly place?: CallPlace;
   /**
    * Paths no worker may read, as named and where they lie: the Node's
    * runtime directory and auth file. The guard refuses a call that reaches
    * one and asks no person.
    */
   readonly readDenials?: readonly string[];
-  readonly realpath: Realpath;
   /** The Skills Maia injected; the Skill tool loads these and no other. */
   readonly skills?: readonly string[];
   readonly tool: string;
   readonly toolInput: unknown;
-  /**
-   * An edit target is a hard-linked file, or it or a folder on its way is a
-   * link to nothing: either would let the edit land outside the worktree.
-   */
-  readonly unsafeLink?: boolean;
-  readonly worktree: string;
 };
 
 const allowed: ToolDecision = { allowed: true };
 const deny = (reason: string): ToolDecision => ({ allowed: false, reason });
 const OUTSIDE_WORKTREE = "The path is outside the Session worktree.";
 const NODE_PRIVATE = "The path belongs to the Maia Node; no Session reads it.";
+const UNRESOLVED =
+  "Maia cannot tell where the path lies, so no Session reaches it.";
 const KERNEL_ROOT = "/sys";
 const KERNEL_PRIVATE =
   "Files under /sys belong to the kernel; no Session edits them.";
@@ -113,53 +140,68 @@ const within = (root: string, path: string): boolean => {
   );
 };
 
-/**
- * The real location of a path that may not exist yet: the nearest existing
- * ancestor resolved through its symlinks, then the missing tail.
- */
-export const realLocation = (realpath: Realpath, path: string): string => {
-  const real = realpath(path);
-  if (real !== undefined) return real;
-  const parent = dirname(path);
-  return parent === path
-    ? path
-    : resolve(realLocation(realpath, parent), relative(parent, path));
-};
-
-/**
- * Claude expands a leading `~` to the user's home itself, so a path that
- * starts with one never counts as worktree-relative.
- */
-const insideWorktree = (input: GuardInput, candidate: unknown): boolean => {
-  if (candidate === undefined) return true;
-  if (
-    typeof candidate !== "string" ||
-    candidate.length === 0 ||
-    candidate.startsWith("~")
-  )
-    return false;
-  const absolute = resolve(input.worktree, candidate);
-  return (
-    within(input.worktree, absolute) &&
-    within(input.worktree, realLocation(input.realpath, absolute))
-  );
-};
-
 const namesGitMetadata = (worktree: string, path: string): boolean =>
   relative(worktree, path)
     .split(/[/\\]/u)
     .some((segment) => segment.toLowerCase() === ".git");
 
 /**
- * Git metadata stays Maia's: no edit may touch a `.git` entry, by any case
- * (the filesystem may ignore case) or through a link that leads to one.
+ * Where a call's path lies, located once: the path as Claude names it,
+ * where it lies, whether Claude names it in the worktree and it lies there, and the
+ * worktree's own location.
  */
-const touchesGitMetadata = (input: GuardInput, path: string): boolean => {
-  const absolute = resolve(input.worktree, path);
-  return (
-    namesGitMetadata(input.worktree, absolute) ||
-    namesGitMetadata(input.worktree, realLocation(input.realpath, absolute))
+export type ToolPlace = {
+  /** The path as Claude opens it: unnormalized, so a link comes before a `..`. */
+  readonly absolute: string;
+  readonly at: string;
+  /** Named in the worktree, its start folder or the folder a relative path starts from, and lies in the worktree. */
+  readonly inside: boolean;
+  readonly location: PathLocation;
+  readonly worktree: string;
+};
+
+/**
+ * The folder Claude resolves a relative path against: its working folder
+ * when that lies in the worktree or is the launch folder, the launch folder
+ * when the hook names none. Undefined otherwise, which refuses the path.
+ */
+const relativeBase = (
+  input: PathBase,
+  worktree: PathLocation,
+): string | undefined => {
+  const launch = input.launchDirectory ?? input.worktree;
+  if (input.cwd === undefined || input.cwd === launch) return launch;
+  const cwd = locatePath(input.cwd, input.resolver);
+  return cwd !== undefined && locationWithin(worktree, cwd, input.resolver)
+    ? input.cwd
+    : undefined;
+};
+
+/**
+ * Locates the worktree and a path once each, every link expanded before
+ * the names after it, so `link/..` steps up from where the link leads. A
+ * path named outside the worktree counts as outside wherever it leads.
+ * Undefined when the Node cannot tell where either lies, or where a
+ * relative path starts.
+ */
+const placeOf = (input: PathBase, path: string): ToolPlace | undefined => {
+  const worktree = locatePath(input.worktree, input.resolver);
+  if (worktree === undefined) return undefined;
+  const base = isAbsolute(path) ? "" : relativeBase(input, worktree);
+  if (base === undefined) return undefined;
+  const absolute = base === "" ? path : `${base}${sep}${path}`;
+  const location = locatePath(absolute, input.resolver);
+  if (location === undefined) return undefined;
+  const named = [input.worktree, input.launchDirectory, base].some(
+    (root) => root !== undefined && root !== "" && within(root, absolute),
   );
+  return {
+    absolute,
+    at: locationPath(location),
+    inside: named && locationWithin(worktree, location, input.resolver),
+    location,
+    worktree: locationPath(worktree),
+  };
 };
 
 /** A pattern read as a path: each backslash-escaped character as itself. */
@@ -236,23 +278,42 @@ const pathFor = (tool: string, toolInput: unknown): unknown => {
     : field(toolInput, "path");
 };
 
-/**
- * The paths an edit would pass through inside the worktree, outermost first:
- * the caller checks each for a link to nothing before the guard decides.
- */
-export const editPathChain = (
-  worktree: string,
+/** A path the guard can place: a non-empty string not starting with `~`, which Claude expands itself. */
+const placeable = (path: unknown): path is string =>
+  typeof path === "string" && path.length > 0 && !path.startsWith("~");
+
+/** Where a call's path lies, `none` when it names none the guard can place, `unresolved` when the Node cannot tell. */
+export type CallPlace = "none" | "unresolved" | ToolPlace;
+
+/** Locates a call's path once; a search without one starts at the worktree. */
+export const placeCall = (
+  input: PathBase,
   tool: string,
   toolInput: unknown,
-): readonly string[] => {
-  const path = EDIT_TOOLS.has(tool) ? pathFor(tool, toolInput) : undefined;
-  if (typeof path !== "string" || path.length === 0) return [];
-  const segments = relative(worktree, resolve(worktree, path)).split(sep);
-  if (segments[0] === ".." || isAbsolute(segments.join(sep))) return [];
-  return segments.map((_, index) =>
-    resolve(worktree, ...segments.slice(0, index + 1)),
-  );
+): CallPlace => {
+  const path =
+    pathFor(tool, toolInput) ??
+    (tool === "Read" || EDIT_TOOLS.has(tool) ? undefined : input.worktree);
+  return placeable(path) ? (placeOf(input, path) ?? "unresolved") : "none";
 };
+
+/**
+ * The file an edit lands on when it stays in the worktree: the caller
+ * checks it for another hard link before the guard decides.
+ */
+export const editTarget = (
+  tool: string,
+  place: CallPlace,
+): string | undefined =>
+  EDIT_TOOLS.has(tool) && typeof place !== "string" && place.inside
+    ? place.at
+    : undefined;
+
+/** Both spellings of a placed path: as Claude names it and where it lies. */
+const spellings = (place: ToolPlace): readonly string[] => [
+  place.absolute,
+  place.at,
+];
 
 /** Whether a path lies in a read denial, or a search from it would reach one. */
 const reachesDenial = (input: GuardInput, path: string): boolean =>
@@ -260,34 +321,51 @@ const reachesDenial = (input: GuardInput, path: string): boolean =>
     (denial) => within(denial, path) || within(path, denial),
   );
 
-/** Whether a call's path, as named or where it lies, reaches a read denial. */
-const readsDenial = (input: GuardInput, path: unknown): boolean => {
-  if (typeof path !== "string" || path.length === 0) return false;
-  const lexical = resolve(input.worktree, path);
-  return (
-    reachesDenial(input, lexical) ||
-    reachesDenial(input, realLocation(input.realpath, lexical))
-  );
+/**
+ * Why the guard refuses a placed path: either spelling reaches a read
+ * denial, or the identity check finds it denied or cannot locate one.
+ */
+const denialReason = (
+  input: GuardInput,
+  place: ToolPlace,
+): string | undefined => {
+  if (spellings(place).some((path) => reachesDenial(input, path)))
+    return NODE_PRIVATE;
+  const reach =
+    input.denialReach?.(place.location, input.readDenials ?? []) ?? "clear";
+  if (reach === "clear") return undefined;
+  return reach === "denied" ? NODE_PRIVATE : UNRESOLVED;
 };
 
 /**
- * A path outside the worktree, named by its real location; a person may
- * allow it unless it reaches Git metadata, an edit under `/sys`, or starts
- * with `~`, which Claude expands itself.
+ * A path outside the worktree, named by where it lies; a person may allow
+ * it unless either spelling reaches Git metadata or an edit under `/sys`.
  */
-const outside = (input: GuardInput, path: unknown): ToolDecision => {
-  if (typeof path !== "string" || path.length === 0 || path.startsWith("~"))
-    return deny(OUTSIDE_WORKTREE);
-  const lexical = resolve(input.worktree, path);
-  const target = realLocation(input.realpath, lexical);
+const outside = (input: GuardInput, place: ToolPlace): ToolDecision => {
   if (
     EDIT_TOOLS.has(input.tool) &&
-    (within(KERNEL_ROOT, lexical) || within(KERNEL_ROOT, target))
+    spellings(place).some((path) => within(KERNEL_ROOT, path))
   )
     return deny(KERNEL_PRIVATE);
-  return namesGitMetadata("/", lexical) || namesGitMetadata("/", target)
+  return spellings(place).some((path) => namesGitMetadata("/", path))
     ? deny(OUTSIDE_WORKTREE)
-    : { allowed: false, outsideAt: target, reason: OUTSIDE_WORKTREE };
+    : { allowed: false, outsideAt: place.at, reason: OUTSIDE_WORKTREE };
+};
+
+/**
+ * The checks on a call's path, from one location: the Node can locate it,
+ * it reaches no read denial, an edit leads through no link to nothing, and
+ * it lies in the worktree. The place when it passes, else the decision.
+ */
+const placed = (input: GuardInput): ToolDecision | ToolPlace => {
+  const place = input.place ?? placeCall(input, input.tool, input.toolInput);
+  if (place === "none") return deny(OUTSIDE_WORKTREE);
+  if (place === "unresolved") return deny(UNRESOLVED);
+  const denied = denialReason(input, place);
+  if (denied !== undefined) return deny(denied);
+  if (EDIT_TOOLS.has(input.tool) && place.location.linkToNothing)
+    return deny(OUTSIDE_WORKTREE);
+  return place.inside ? place : outside(input, place);
 };
 
 const guardReadTool = (input: GuardInput): ToolDecision => {
@@ -296,9 +374,8 @@ const guardReadTool = (input: GuardInput): ToolDecision => {
     field(input.toolInput, "file_path") === undefined
   )
     return deny("Read needs a file path inside the worktree.");
-  const path = pathFor(input.tool, input.toolInput);
-  if (readsDenial(input, path ?? input.worktree)) return deny(NODE_PRIVATE);
-  if (!insideWorktree(input, path)) return outside(input, path);
+  const place = placed(input);
+  if ("allowed" in place) return place;
   const patterns = [
     field(input.toolInput, "pattern"),
     field(input.toolInput, "glob"),
@@ -310,14 +387,16 @@ const guardReadTool = (input: GuardInput): ToolDecision => {
     : deny("The glob filter leaves the Session worktree.");
 };
 
+/** Git metadata stays Maia's: no edit lands in a `.git` entry, by any case or through a link. */
 const guardEditTool = (input: GuardInput): ToolDecision => {
   const path = pathFor(input.tool, input.toolInput);
   if (typeof path !== "string" || path.length === 0)
     return deny(`${input.tool} needs a file path inside the worktree.`);
-  if (input.unsafeLink === true) return deny(OUTSIDE_WORKTREE);
-  if (readsDenial(input, path)) return deny(NODE_PRIVATE);
-  if (!insideWorktree(input, path)) return outside(input, path);
-  return touchesGitMetadata(input, path)
+  if (input.hardLinked === true) return deny(OUTSIDE_WORKTREE);
+  const place = placed(input);
+  if ("allowed" in place) return place;
+  return namesGitMetadata(input.worktree, place.absolute) ||
+    namesGitMetadata(place.worktree, place.at)
     ? deny("Git metadata belongs to Maia; edit the files, not .git.")
     : allowed;
 };

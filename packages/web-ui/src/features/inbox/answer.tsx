@@ -4,7 +4,8 @@ import type { Approval, ApprovalRespondResult } from "@maiaos/sdk";
 
 import type { CommandState } from "../../command/index.js";
 
-import { answering, type Decision, denial } from "./respond.js";
+import { DenyForm } from "./decision/index.js";
+import { answering, type Decision } from "./respond.js";
 import { failureText, STATUS_LABEL } from "./words.js";
 
 type Choose = (decision: Decision) => void;
@@ -114,43 +115,6 @@ const QuestionForm = ({
       <div className="inbox-actions">
         <button disabled={busy || decision === undefined} type="submit">
           Send answer
-        </button>
-      </div>
-    </form>
-  );
-};
-
-const DenyForm = ({
-  busy,
-  onChoose,
-}: {
-  readonly busy: boolean;
-  readonly onChoose: Choose;
-}) => {
-  const id = useId();
-  const [reason, setReason] = useState("");
-  return (
-    <form
-      className="inbox-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onChoose(denial(reason));
-      }}
-    >
-      <div className="inbox-field">
-        <label htmlFor={id}>Reason for declining (optional)</label>
-        <input
-          id={id}
-          onChange={(event) => {
-            setReason(event.currentTarget.value);
-          }}
-          type="text"
-          value={reason}
-        />
-      </div>
-      <div className="inbox-actions">
-        <button disabled={busy} type="submit">
-          Decline
         </button>
       </div>
     </form>
