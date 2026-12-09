@@ -5,6 +5,8 @@ import {
   nodeSnapshotCreateParametersEffectSchema,
   nodeSnapshotCreateResultEffectSchema,
   nodeSnapshotManifestEffectSchema,
+  nodeSnapshotRestoreConfirmParametersEffectSchema,
+  nodeSnapshotRestoreConfirmResultEffectSchema,
   nodeSnapshotRestorePreviewParametersEffectSchema,
   nodeSnapshotRestorePreviewResultEffectSchema,
 } from "./effect-schema.js";
@@ -45,11 +47,32 @@ export const nodeSnapshotRestorePreviewResultSchema = make(
 export type NodeSnapshotRestorePreviewResult = InferRuntimeSchema<
   typeof nodeSnapshotRestorePreviewResultSchema
 >;
+export const nodeSnapshotRestoreConfirmParametersSchema = make(
+  nodeSnapshotRestoreConfirmParametersEffectSchema,
+);
+export type NodeSnapshotRestoreConfirmParameters = InferRuntimeSchema<
+  typeof nodeSnapshotRestoreConfirmParametersSchema
+>;
+export const nodeSnapshotRestoreConfirmResultSchema = make(
+  nodeSnapshotRestoreConfirmResultEffectSchema,
+);
+export type NodeSnapshotRestoreConfirmResult = InferRuntimeSchema<
+  typeof nodeSnapshotRestoreConfirmResultSchema
+>;
+/** The Node snapshot results, as the Node API answers them. */
+export type NodeSnapshotResult =
+  | NodeSnapshotCreateResult
+  | NodeSnapshotRestoreConfirmResult
+  | NodeSnapshotRestorePreviewResult;
 /** The Node snapshot requests, as the Node API takes them. */
 export type NodeSnapshotRequestPayload =
   | {
       readonly method: "node.snapshot.create";
       readonly parameters: NodeSnapshotCreateParameters;
+    }
+  | {
+      readonly method: "node.snapshot.restore.confirm";
+      readonly parameters: NodeSnapshotRestoreConfirmParameters;
     }
   | {
       readonly method: "node.snapshot.restore.preview";

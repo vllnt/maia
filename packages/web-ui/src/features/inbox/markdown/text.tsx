@@ -87,6 +87,12 @@ const Block = ({ block }: { readonly block: MarkdownBlock }) => {
       );
     case "rule":
       return <hr />;
+    case "table":
+      return (
+        <p>
+          <Inline text={block.rows.map((row) => row.join(" | ")).join("\n")} />
+        </p>
+      );
   }
 };
 

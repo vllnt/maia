@@ -16,7 +16,7 @@ import { SURFACE_DESKTOP_ONLY } from "./desktop-only";
 import { SURFACE_EXEMPT } from "./exempt";
 
 /** The baseline's entry count; lower it as entries leave. A new operation's own pull request is the one change that raises it (D-391). */
-const BASELINE_SIZE = 188;
+const BASELINE_SIZE = 189;
 
 const MAP = JSON.parse(readFileSync(PLACEMENTS_FILE, "utf8")) as Placements;
 const PAIRED = new Map(

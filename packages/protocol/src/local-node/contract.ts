@@ -322,9 +322,8 @@ import type {
   MigrationPlanCheckResult,
 } from "../migration/index.js";
 import type {
-  NodeSnapshotCreateResult,
   NodeSnapshotRequestPayload,
-  NodeSnapshotRestorePreviewResult,
+  NodeSnapshotResult,
 } from "../node-snapshot/index.js";
 import type {
   NodeUpdateApplyConfirmParameters,
@@ -1658,8 +1657,7 @@ export type LocalNodeSuccessResult =
   | McpServersResultPayload
   | MigrationPlanCheckResult
   | MonitorBootstrapCreateResult
-  | NodeSnapshotCreateResult
-  | NodeSnapshotRestorePreviewResult
+  | NodeSnapshotResult
   | NodeUpdateApplyConfirmResult
   | NodeUpdateApplyPreviewResult
   | NodeUpdateCheckResult

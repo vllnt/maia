@@ -99,6 +99,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "node.remote.install.confirm",
   "node.remote.register.confirm",
   "node.remote.remove.confirm",
+  "node.snapshot.restore.confirm",
   "node.update.apply.confirm",
   "node.update.pause",
   "node.update.policy.set",

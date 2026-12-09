@@ -86,12 +86,14 @@ export const LOGIN_COMPLETE_DEADLINE_MS = 35_000;
 /**
  * A Node snapshot copies the whole database (at most 512 MiB) through SQLite,
  * rewrites the copy without stored terminal output and hashes it; the
- * restore preview hashes it again. Each pass over the largest store takes
- * tens of seconds on a busy host; five minutes leaves room for both.
+ * restore preview hashes it again, and the restore confirmation hashes and
+ * copies it. Each pass over the largest store takes tens of seconds on a
+ * busy host; five minutes leaves room for two.
  */
 export const SNAPSHOT_DEADLINE_MS = 300_000;
 const SNAPSHOT_METHODS: ReadonlySet<LocalNodeRequestMethod> = new Set([
   "node.snapshot.create",
+  "node.snapshot.restore.confirm",
   "node.snapshot.restore.preview",
 ] satisfies readonly LocalNodeRequestMethod[]);
 

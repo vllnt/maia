@@ -61,12 +61,15 @@ const maximumDeclarationBytes = 256 * 1024;
  * `.cancel.preview`/`.confirm`) beside it bring it to 2,426,369 B.
  * A person's Session triage (`session.read.mark`, `session.snooze.set` and
  * `clear`, with `unread` and `snoozedUntil`) beside it brings it to
- * 2,438,160 B. Shipping a Session's work and merging a pull request behind
- * a person's confirmation (`session.git.ship.*`, `pr.merge.*`) bring it to
- * 2,461,510 B.
+ * 2,438,160 B.
+ * The Node snapshot restore confirmation (`node.snapshot.restore.confirm`,
+ * and the preview's confirmation, live Sessions and secret references)
+ * beside it brings it to 2,447,846 B. Shipping a Session's work and
+ * merging a pull request behind a person's confirmation
+ * (`session.git.ship.*`, `pr.merge.*`) bring it to 2,465,159 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_461_510 + 8 * 1024;
+const maximumGraphBytes = 2_465_159 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

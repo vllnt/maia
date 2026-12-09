@@ -10,6 +10,7 @@ export {
   getAggregateRevision,
   getPersistedCommand,
   markReceiptProposedBy,
+  MAX_JSON_BYTES,
   type PersistedCommand,
   type PersistedCommandResult,
   persistedCommandSchema,

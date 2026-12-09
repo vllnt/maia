@@ -122,6 +122,7 @@ export const SURFACE_BASELINE: Partial<
   ["node.remote.remove.confirm"]: "SP-R19",
   ["node.remote.remove.preview"]: "SP-R19",
   ["node.snapshot.create"]: "SP-R19",
+  ["node.snapshot.restore.confirm"]: "SP-R19",
   ["node.snapshot.restore.preview"]: "SP-R19",
   ["port.lease.list"]: "SP-W33",
   ["pr.merge.confirm"]: "SP-W45",

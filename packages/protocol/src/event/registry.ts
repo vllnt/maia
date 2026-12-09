@@ -329,6 +329,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "principal.changed",
       "reach.changed",
       "memory.changed",
+      "snapshot.restored",
       "update.apply-requested",
       "update.paused",
       "update.policy-set",
