@@ -43,6 +43,7 @@ import {
   scopeForPaths,
   selectPackages,
 } from "./change-scope.mjs";
+import { planGate } from "./check-changed.mjs";
 
 const eventVariable = "GITHUB_EVENT_NAME";
 
@@ -215,6 +216,7 @@ void test("a repository file that no package task reads selects the tooling alon
     ".gitleaks.toml",
     ".mailmap",
     ".prettierignore",
+    "llms.txt",
   ].forEach((path) => {
     assert.equal(classify([path]).kind, "tooling", path);
   });
@@ -232,6 +234,7 @@ void test("a file with a listed name inside a package belongs to that package", 
     "apps/cli/.gitleaks.toml",
     "apps/cli/.mailmap",
     "apps/cli/.prettierignore",
+    "apps/cli/llms.txt",
   ].forEach((path) => {
     assert.deepEqual(classify([path]), {
       kind: "packages",
@@ -250,6 +253,7 @@ void test("a repository file outside that list still selects every package", () 
     ".github/workflows/publish.yml",
     ".gitignore",
     ".node-version",
+    "docs-site/llms.txt",
     // Third-party and package licenses share its name, so no test can prove who reads it.
     "LICENSE",
     "package.json",
@@ -2047,5 +2051,146 @@ void test("a script a package task reaches runs the plans of the packages that r
   } finally {
     rmSync(root, { force: true, recursive: true });
     rmSync(directory, { force: true, recursive: true });
+  }
+});
+
+const documentationIndexPaths = [
+  "docs/contributing/development.mdx",
+  "docs/contributing/effect.mdx",
+  "docs/contributing/source-organization.mdx",
+  "docs/operations/coexistence.mdx",
+  "llms.txt",
+];
+
+const workflowPlanMatrix = [
+  ["--github-output", "packages", "plan"],
+  ["--include", "a", "--github-output", "node", "plan"],
+  ["--include", "c", "--github-output", "web", "plan"],
+  [
+    "--path",
+    "packages/a/native/**",
+    "--path",
+    "pnpm-lock.yaml",
+    "--github-output",
+    "native",
+    "plan",
+  ],
+];
+
+/**
+ * Runs the CI workflow's package, product and native plans for one diff.
+ * @param {string} root
+ * @param {Readonly<{ base?: string; environment?: Readonly<NodeJS.ProcessEnv> }>} options
+ */
+const workflowPlans = (root, { base, environment = {} }) => {
+  const directory = mkdtempSync(join(tmpdir(), "maia-workflow-plans-"));
+  const output = join(directory, "output");
+  const prefix = base === undefined ? [] : ["--base", base];
+  const workflowEnvironment = { ...environment, ["GITHUB_OUTPUT"]: output };
+  try {
+    workflowPlanMatrix.forEach((plan) => {
+      assert.equal(
+        runChangeScope({
+          arguments_: [...prefix, ...plan],
+          environment: workflowEnvironment,
+          root,
+        }),
+        0,
+      );
+    });
+    return readFileSync(output, "utf8");
+  } finally {
+    rmSync(directory, { force: true, recursive: true });
+  }
+};
+
+void test("a documentation and llms.txt diff keeps documentation and tooling gate checks without package builds", () => {
+  const scope = classify(documentationIndexPaths);
+  assert.deepEqual(scope, {
+    kind: "tooling",
+    reason: "5 changed path(s) touch tooling that no package task reaches",
+  });
+  const gateSteps = new Set(
+    planGate({
+      base: "origin/main",
+      changedPaths: documentationIndexPaths,
+      environment: {},
+      root: repositoryRoot,
+      scope,
+    }).map(({ name }) => name),
+  );
+  assert.ok(gateSteps.has("documentation contract"));
+  assert.ok(gateSteps.has("tooling tests"));
+  assert.ok(!gateSteps.has("packages: lint, typecheck, build, test"));
+});
+
+/** Merges a feature branch touching `documentationIndexPaths` into `main` and returns the base commit. @param {string} root */
+const mergeDocumentationIndexBranch = (root) => {
+  const base = git(root, ["rev-parse", "HEAD"]).trim();
+  git(root, ["switch", "--quiet", "--create", "docs-index"]);
+  documentationIndexPaths.forEach((path) => {
+    put(root, path, "# docs\n");
+  });
+  commitAll(root, "docs and llms.txt");
+  git(root, ["switch", "--quiet", "main"]);
+  git(root, ["merge", "--quiet", "--no-ff", "--no-edit", "docs-index"]);
+  return base;
+};
+
+void test("a documentation and llms.txt pull request skips product plans while main still tests every package", (context) => {
+  const root = createWorkspace();
+  const messages = collectInfo(context);
+  try {
+    const base = mergeDocumentationIndexBranch(root);
+    const pullRequest = { [eventVariable]: "pull_request" };
+    assert.equal(
+      workflowPlans(root, { environment: pullRequest }),
+      "packages=true\nnode=false\nweb=false\nnative=false\n",
+    );
+    assert.equal(
+      runChangeScope({
+        arguments_: ["turbo", "run", "probe"],
+        environment: pullRequest,
+        root,
+      }),
+      0,
+    );
+    assert.match(messages.join("\n"), /Skipping turbo run probe/u);
+    assert.equal(
+      workflowPlans(root, {
+        environment: { [baseVariable]: base, [eventVariable]: "push" },
+      }),
+      "packages=true\nnode=true\nweb=true\nnative=false\n",
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("mixed package, missing-base and lockfile diffs alongside llms.txt preserve package and global scopes", () => {
+  const root = createWorkspace();
+  const expectedAll = "packages=true\nnode=true\nweb=true\nnative=true\n";
+  try {
+    [...documentationIndexPaths, "packages/a/index.js"].forEach((path) => {
+      put(root, path, "export {};\n");
+    });
+    assert.deepEqual(
+      resolveChangeScope({ base: "main", environment: {}, root }),
+      {
+        kind: "packages",
+        names: ["a", "b"],
+        reason: "6 changed path(s) touch a and the tooling",
+        tooling: true,
+      },
+    );
+    assert.equal(
+      workflowPlans(root, { base: "main" }),
+      "packages=true\nnode=true\nweb=false\nnative=false\n",
+    );
+    assert.equal(workflowPlans(root, { base: "missing" }), expectedAll);
+    put(root, "pnpm-lock.yaml", "lockfileVersion: '9.0'\n");
+    assert.equal(workflowPlans(root, { base: "main" }), expectedAll);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
   }
 });
