@@ -58,8 +58,6 @@ export type Realpath = (path: string) => string | undefined;
 
 type GuardInput = {
   readonly access?: "read" | "write";
-  /** The file system ignores letter case (macOS, Windows): a denial matches the path in any case. */
-  readonly foldCase?: boolean;
   /** The tool-name prefix of each registered MCP server the Session selected. */
   readonly mcpServerTools?: readonly string[];
   /** The worker MCP tools Maia injected, whatever the access; none otherwise. */
@@ -257,15 +255,10 @@ export const editPathChain = (
 };
 
 /** Whether a path lies in a read denial, or a search from it would reach one. */
-const reachesDenial = (input: GuardInput, path: string): boolean => {
-  const spelled = (value: string) =>
-    input.foldCase === true ? value.toLowerCase() : value;
-  return (input.readDenials ?? []).some(
-    (denial) =>
-      within(spelled(denial), spelled(path)) ||
-      within(spelled(path), spelled(denial)),
+const reachesDenial = (input: GuardInput, path: string): boolean =>
+  (input.readDenials ?? []).some(
+    (denial) => within(denial, path) || within(path, denial),
   );
-};
 
 /** Whether a call's path, as named or where it lies, reaches a read denial. */
 const readsDenial = (input: GuardInput, path: unknown): boolean => {

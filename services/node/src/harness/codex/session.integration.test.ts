@@ -9,7 +9,7 @@ import {
 } from "node:fs/promises";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, sep } from "node:path";
+import { join, sep } from "node:path";
 
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { Turn } from "@maiaos/protocol";
@@ -945,37 +945,44 @@ describe("Codex worker folder trust and the Node's state folder", () => {
     );
   });
 
-  it("untrusts the folders in the letter case they have on disk where the file system ignores case", async () => {
+  it("refuses a coding worker whose worktree or start folder is one of the Node's private folders or lies in one", async () => {
     const { dependencies, harness } = await setup("mcp");
-    const disk = basename(harness.root).toUpperCase();
-    const files = dependencies.fileSystem;
-    await Effect.runPromise(
-      Effect.scoped(
-        openCodexConversation({
-          activation: {
-            ...activation(harness.root),
-            access: "write",
-            workingDirectory: harness.root,
-          },
-          dependencies: {
-            ...dependencies,
-            fileSystem: {
-              ...files,
-              readDirectory: (path, options) =>
-                path === dirname(harness.root)
-                  ? Effect.succeed([disk])
-                  : files.readDirectory(path, options),
+    const state = join(harness.root, "state");
+    const runtime = join(harness.root, "runtime");
+    await mkdir(join(state, "accounts"), { recursive: true });
+    await mkdir(runtime);
+    const accounts = await stat(join(state, "accounts"));
+    const codeFor = (overrides: Partial<ExecutorSessionActivationInput>) =>
+      Effect.runPromise(
+        Effect.scoped(
+          openCodexConversation({
+            activation: {
+              ...activation(harness.root),
+              access: "write",
+              ...overrides,
             },
-            platform: "darwin",
+            dependencies: { ...dependencies, readDenials: [runtime] },
+          }).pipe(
+            Effect.flip,
+            Effect.map((error) => error.code),
+          ),
+        ),
+      );
+    expect(
+      await Promise.all([
+        codeFor({ workingDirectory: state }),
+        codeFor({ workingDirectory: join(state, "accounts") }),
+        codeFor({ workingDirectory: runtime }),
+        codeFor({
+          startDirectory: {
+            dev: accounts.dev,
+            ino: accounts.ino,
+            path: join(state, "accounts"),
           },
+          workingDirectory: harness.root,
         }),
-      ),
-    );
-    const { argv } = JSON.parse(
-      await readFile(`${harness.log}.launch`, "utf8"),
-    ) as { argv: string[] };
-    expect(untrustedOf(argv)).toContain(join(dirname(harness.root), disk));
-    expect(untrustedOf(argv)).toContain(harness.root);
+      ]),
+    ).toEqual(Array.from({ length: 4 }, () => "configuration_invalid"));
   });
 
   it("takes the state folder where it lies for its denial, cache and Git configuration, and refuses a relative one", async () => {

@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, sep } from "node:path";
+import { dirname, join } from "node:path";
 
 import type {
   Options,
@@ -60,6 +59,10 @@ import {
 import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
 import { hostAuthorityEnvironment } from "../host-authority/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
+import {
+  nativeRealpath,
+  requireWorkerOutsideDenials,
+} from "../worker-folders/index.js";
 import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
@@ -204,14 +207,7 @@ type OpenInput = {
 
 const INITIALIZE_TIMEOUT = "60 seconds";
 
-/** A path with its links resolved, spelled as the operating system stores it (letter case included). */
-const realpath = (path: string): string | undefined => {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    return undefined;
-  }
-};
+const realpath = nativeRealpath;
 
 const fileSystem = FileSystem.FileSystem.pipe(
   Effect.provide(NodeFileSystem.layer),
@@ -616,7 +612,7 @@ const mcpToolNames = (
  * spawner, with the Skills Maia injected for the guard and the Skill tool.
  */
 const queryOptions = (
-  { activation, dependencies }: OpenInput,
+  { activation }: OpenInput,
   { approvals, bridge, files, turns, ...launch }: QueryLaunch,
   workerPlugin: ClaudeWorkerPlugin | undefined,
 ) =>
@@ -628,9 +624,6 @@ const queryOptions = (
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
       ...mcpToolNames(activation, launch.workerMcp),
-      foldCase: CASE_FOLDING_PLATFORMS.has(
-        dependencies.platform ?? process.platform,
-      ),
       readDenials: launch.readDenials,
       realpath,
       skills: workerPlugin?.skills ?? [],
@@ -816,50 +809,31 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   };
 });
 
-/** Platforms whose usual file systems ignore letter case. */
-const CASE_FOLDING_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set([
-  "darwin",
-  "win32",
-]);
-
 /**
- * A worker's worktree must lie outside the Node's state folder: the Bash
- * sandbox lets the worktree's grants reopen a denial they contain, and the
- * guard would refuse every read of the worktree. A relative state folder is
- * refused too.
+ * A coding worker's worktree and start folder lie outside every folder
+ * private to the Node: the Bash sandbox lets the worktree's grants reopen
+ * a denial they contain, and the guard would refuse every read there.
  */
-const requireWorktreeOutsideState = (
-  activation: OpenInput["activation"],
-): Effect.Effect<void, NodeRuntimeError> => {
-  const { nodePrivateRoot, workingDirectory } = activation;
-  if (!isAbsolute(nodePrivateRoot))
-    return Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "The Node's state folder is not an absolute path.",
-      ),
-    );
-  const state = realLocation(realpath, nodePrivateRoot);
-  const worktree = realLocation(realpath, workingDirectory);
-  const relation = relative(state, worktree);
-  return relation === "" ||
-    (relation !== ".." &&
-      !relation.startsWith(`..${sep}`) &&
-      !isAbsolute(relation))
-    ? Effect.fail(
-        makeNodeRuntimeError(
-          "configuration_invalid",
-          "A coding Session's worktree cannot be the Node's state folder or lie in it.",
-        ),
-      )
-    : Effect.void;
-};
+const requireOutsidePrivateFolders = ({
+  activation,
+  dependencies,
+}: OpenInput) =>
+  requireWorkerOutsideDenials({
+    denials: dependencies.readDenials ?? [],
+    folders: [
+      activation.workingDirectory,
+      ...(activation.startDirectory === undefined
+        ? []
+        : [activation.startDirectory.path]),
+    ],
+    stateRoot: activation.nodePrivateRoot,
+  });
 
 const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
   function* (
     input: OpenInput,
   ): Effect.fn.Return<PreparedQuery, NodeRuntimeError, Scope.Scope> {
-    yield* requireWorktreeOutsideState(input.activation);
+    yield* requireOutsidePrivateFolders(input);
     const account: ClaudeAccount = yield* requireClaudeConnection(input);
     const approvals = yield* personApprovals(input);
     const launch = {

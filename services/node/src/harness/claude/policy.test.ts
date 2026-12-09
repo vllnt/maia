@@ -15,18 +15,6 @@ const links = new Map([
 /** Claude's Read input names its path `file_path`. */
 const read = (path: unknown) => Object.fromEntries([["file_path", path]]);
 
-/** A Read of the state folder's database, named in another letter case. */
-const readInOtherCase = (foldCase: boolean) =>
-  guardToolUse({
-    access: "write",
-    foldCase,
-    readDenials: ["/root/state"],
-    realpath: (path) => path,
-    tool: "Read",
-    toolInput: read("/root/STATE/node.sqlite"),
-    worktree: "/root",
-  });
-
 const decide = (tool: string, toolInput: unknown) =>
   guardToolUse({
     realpath: (path) => links.get(path),
@@ -383,11 +371,6 @@ describe("Claude worker guard with the Node's read denials", () => {
         worktree,
       }),
     ).toEqual(NODE_PRIVATE);
-  });
-
-  it("matches a denial in any letter case where the file system ignores case", () => {
-    expect(readInOtherCase(true)).toEqual(NODE_PRIVATE);
-    expect(readInOtherCase(false)).toEqual({ allowed: true });
   });
 
   it("still lets a person decide other paths outside the worktree", () => {

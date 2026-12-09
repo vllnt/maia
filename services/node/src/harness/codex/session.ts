@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { basename, dirname, isAbsolute, join, sep } from "node:path";
+import { isAbsolute } from "node:path";
 
 import {
   type Connection,
@@ -48,6 +48,10 @@ import {
 } from "../conversation/index.js";
 import { resolveGatewayLaunch } from "../gateway/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
+import {
+  nativeLocation,
+  requireWorkerOutsideDenials,
+} from "../worker-folders/index.js";
 import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
@@ -1437,26 +1441,6 @@ const acquireSessionFiles = (
     : Effect.void;
 
 /**
- * Where a path lies: its deepest existing ancestor with links resolved,
- * then the part that does not exist yet.
- */
-const realLocation = (
-  fileSystem: FileSystem.FileSystem,
-  path: string,
-): Effect.Effect<string> =>
-  fileSystem
-    .realPath(path)
-    .pipe(
-      Effect.catch(() =>
-        dirname(path) === path
-          ? Effect.succeed(path)
-          : realLocation(fileSystem, dirname(path)).pipe(
-              Effect.map((parent) => join(parent, basename(path))),
-            ),
-      ),
-    );
-
-/**
  * The read denials and the Node's private state, as named and where they
  * lie, so a link in either path (macOS's `/var`, a linked home folder or
  * auth file) cannot route a read around Codex's `deny` entry. The state
@@ -1467,16 +1451,14 @@ const realLocation = (
  * global file and reads none, as the profile's masked home leaves it.
  */
 const profileDenials = (input: OpenInput) =>
-  Effect.forEach(
-    [
-      ...(input.dependencies.readDenials ?? []),
-      input.activation.nodePrivateRoot,
-    ],
-    (path) =>
-      realLocation(input.dependencies.fileSystem, path).pipe(
-        Effect.map((real) => (real === path ? [path] : [path, real])),
-      ),
-  ).pipe(Effect.map((paths) => [...new Set(paths.flat())]));
+  Effect.sync(() => [
+    ...new Set(
+      [
+        ...(input.dependencies.readDenials ?? []),
+        input.activation.nodePrivateRoot,
+      ].flatMap((path) => [path, nativeLocation(path)]),
+    ),
+  ]);
 
 /**
  * The activation with the Node's state folder where it lies, so its denial
@@ -1487,15 +1469,13 @@ const withRealState = (
   input: OpenInput,
 ): Effect.Effect<OpenInput, NodeRuntimeError> =>
   isAbsolute(input.activation.nodePrivateRoot)
-    ? realLocation(
-        input.dependencies.fileSystem,
-        input.activation.nodePrivateRoot,
-      ).pipe(
-        Effect.map((nodePrivateRoot) => ({
-          ...input,
-          activation: { ...input.activation, nodePrivateRoot },
-        })),
-      )
+    ? Effect.sync(() => ({
+        ...input,
+        activation: {
+          ...input.activation,
+          nodePrivateRoot: nativeLocation(input.activation.nodePrivateRoot),
+        },
+      }))
     : Effect.fail(
         makeNodeRuntimeError(
           "configuration_invalid",
@@ -1503,60 +1483,32 @@ const withRealState = (
         ),
       );
 
-/** Platforms whose usual file systems ignore letter case. */
-const CASE_FOLDING_PLATFORMS: ReadonlySet<NodeJS.Platform> = new Set([
-  "darwin",
-  "win32",
-]);
-
-/** A folder's entry under the name it has on disk: its own, else the one equal to it in any letter case. */
-const diskName = (
-  fileSystem: FileSystem.FileSystem,
-  parent: string,
-  name: string,
-): Effect.Effect<string> =>
-  fileSystem.readDirectory(parent).pipe(
-    Effect.map(
-      (names) =>
-        (names.includes(name)
-          ? name
-          : names.find(
-              (entry) => entry.toLowerCase() === name.toLowerCase(),
-            )) ?? name,
-    ),
-    Effect.orElseSucceed(() => name),
-  );
-
 /**
- * An absolute path in the letter case its folders have on disk, as Codex's
- * own canonical path has it on a file system that ignores case.
+ * The folders a worker launch marks untrusted: its start folder as named
+ * and where it lies as the operating system spells it (the letter case and
+ * Unicode form Codex's own canonical path has), and each folder above.
  */
-const diskSpelling = (fileSystem: FileSystem.FileSystem, path: string) =>
-  Effect.reduce(
-    path.split(sep).filter((name) => name !== ""),
-    (): string => sep,
-    (parent, name) =>
-      Effect.map(diskName(fileSystem, parent, name), (entry) =>
-        join(parent, entry),
-      ),
-  );
-
-/** The folders a worker launch marks untrusted: its start folder as named, where it lies, in its disk spelling, and each folder above. */
-const untrustedFoldersFor = Effect.fn("CodexSession.untrustedFolders")(
-  function* (input: OpenInput) {
-    const { fileSystem, platform } = input.dependencies;
+const untrustedFoldersFor = (input: OpenInput) =>
+  Effect.sync(() => {
     const directory = codexLaunchDirectory(input.activation);
-    const real = yield* realLocation(fileSystem, directory);
-    const spelled = CASE_FOLDING_PLATFORMS.has(platform ?? process.platform)
-      ? [yield* diskSpelling(fileSystem, real)]
-      : [];
-    return codexUntrustedFolders([directory, real, ...spelled]);
-  },
-);
+    return codexUntrustedFolders([directory, nativeLocation(directory)]);
+  });
+
+/** A sandboxed worker's worktree and start folder lie outside every folder private to the Node. */
+const requireOutsidePrivateFolders = (input: OpenInput) =>
+  requireWorkerOutsideDenials({
+    denials: input.dependencies.readDenials ?? [],
+    folders: [
+      input.activation.workingDirectory,
+      codexLaunchDirectory(input.activation),
+    ],
+    stateRoot: input.activation.nodePrivateRoot,
+  });
 
 const prepareLaunch = Effect.fn("CodexSession.prepareLaunch")(function* (
   input: OpenInput,
 ) {
+  yield* requireOutsidePrivateFolders(input);
   const { connection, gateway } = yield* requireCodexConnection(input);
   const resolved = yield* input.dependencies.resolveExecutable();
   const denials = yield* profileDenials(input);

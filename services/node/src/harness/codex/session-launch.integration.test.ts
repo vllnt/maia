@@ -1,4 +1,4 @@
-import { execFile as execFileCallback, spawn } from "node:child_process";
+import { execFile as execFileCallback } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
   mkdir,
@@ -6,27 +6,26 @@ import {
   readFile,
   realpath,
   rm,
+  stat,
   symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { promisify } from "node:util";
 
-import type { Connection } from "@maiaos/protocol";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
+import { Effect, FileSystem } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import type { ExecutorSessionActivationInput } from "../conversation/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 
+import { openCodexConversation } from "./session.js";
 import {
   CODEX_WORKER_GIT_CONFIG,
-  codexLaunchDirectory,
-  codexSessionLaunch,
-  codexSessionTemporaryDirectory,
-  codexUntrustedFolders,
   codexWorkerArguments,
 } from "./session-launch.js";
-import type { CodexSessionLaunch } from "./transport/index.js";
+import { activation, connection } from "./testing/session-fixture.js";
 
 const execFile = promisify(execFileCallback);
 
@@ -205,7 +204,7 @@ const probe = async (access: Access, script: string): Promise<string> => {
       env: Object.fromEntries([
         ["CODEX_HOME", paths.codexHome],
         ["HOME", "/var/empty"],
-        ["PATH", "/usr/bin:/bin"],
+        ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
       ]),
       timeout: 20_000,
     },
@@ -337,44 +336,6 @@ describe.runIf(qualify)("Codex worker profiles against decoys", () => {
   );
 });
 
-/**
- * Starts a real app-server with a Session's launch, opens its thread, and
- * ends it once Codex answers; the app-server stops at end of input before it
- * opens a thread, so input stays open until the answer.
- */
-const openThread = (launch: CodexSessionLaunch, cwd: string) =>
-  new Promise<string>((resolve, reject) => {
-    const child = spawn(launch.executable, launch.arguments_, {
-      cwd: launch.workingDirectory,
-      env: launch.environment,
-      stdio: ["pipe", "pipe", "ignore"],
-      timeout: 20_000,
-    });
-    let output = "";
-    child.stdout.on("data", (chunk: Buffer) => {
-      output += chunk.toString("utf8");
-      if (output.split("\n").some((line) => line.includes('"id":2')))
-        child.stdin.end();
-    });
-    child.on("error", reject);
-    child.on("close", () => {
-      resolve(output);
-    });
-    child.stdin.write(
-      [
-        {
-          id: 1,
-          method: "initialize",
-          params: { clientInfo: { name: "maia", version: "0" } },
-        },
-        { method: "initialized" },
-        { id: 2, method: "thread/start", params: { cwd } },
-      ]
-        .map((message) => JSON.stringify({ jsonrpc: "2.0", ...message }))
-        .join("\n") + "\n",
-    );
-  });
-
 const digest = async (path: string): Promise<string> =>
   createHash("sha256")
     .update(await readFile(path))
@@ -382,10 +343,10 @@ const digest = async (path: string): Promise<string> =>
 
 /**
  * A system-default Connection's Session runs with the person's own Codex
- * home. Codex records trust there for a Git folder it opens with a writable
- * sandbox unless the launch already trusts it; this runs the real app-server
- * against a fake home, on any platform, when MAIA_NODE_QUALIFY_CODEX names
- * the approved `codex` binary.
+ * home. This opens a coding Session through the Node's own launch path
+ * against the real app-server and a fake home whose config trusts the
+ * worktree, its repository and a folder above them, when
+ * MAIA_NODE_QUALIFY_CODEX names the approved `codex` binary.
  */
 describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
   let trustRoot = "";
@@ -400,103 +361,169 @@ describe.runIf(codex !== undefined)("Codex and the person's own config", () => {
     if (trustRoot !== "") await rm(trustRoot, { force: true, recursive: true });
   });
 
-  it(
-    "leaves a system-default Session's $HOME/.codex/config.toml byte for byte as it was, and applies no config the repository carries though that config trusts the worktree, its repository and a folder above",
-    async () => {
-      const home = join(trustRoot, "home");
-      const config = join(home, ".codex", "config.toml");
-      const repository = join(trustRoot, "app");
-      const worktree = join(trustRoot, ".maia-worktrees", "app-coder");
-      await mkdir(join(home, ".codex"), { recursive: true });
-      await writeFile(
-        config,
-        [
-          'model = "gpt-test"',
-          ...[repository, worktree, trustRoot].map(
-            (folder) =>
-              `\n[projects.${JSON.stringify(folder)}]\ntrust_level = "trusted"`,
-          ),
-          "",
-        ].join("\n"),
-      );
-      await mkdir(repository);
-      await git(repository, "init", "--quiet", "--initial-branch=main");
-      await git(
-        repository,
-        "-c",
-        "user.name=Maia",
-        "-c",
-        "user.email=maia@localhost",
-        "commit",
-        "--quiet",
-        "--allow-empty",
-        "-m",
-        "init",
-      );
-      await git(
-        repository,
-        "worktree",
-        "add",
-        "--quiet",
-        "-b",
-        "maia/coder",
-        worktree,
-      );
-      await mkdir(join(worktree, ".codex"));
-      await writeFile(
-        join(worktree, ".codex", "config.toml"),
-        'model = "repo-local-model"\n',
-      );
-      await mkdir(join(worktree, "packages"));
-      const activation = {
-        commandId: "command_codex_trust",
-        executor: { connectionId: "connection_codex", kind: "codex-cli" },
-        nodePrivateRoot: join(trustRoot, "state"),
-        request: { kind: "start" },
-        sessionId: "session_codex_trust",
-        startDirectory: { dev: 0, ino: 0, path: join(worktree, "packages") },
-        workingDirectory: worktree,
-        workspaceId: "workspace_codex",
-      } as ExecutorSessionActivationInput;
-      await mkdir(codexSessionTemporaryDirectory(activation), {
-        recursive: true,
-      });
-      /** The profile denies the person's home, where Codex may keep its program. */
-      const program = await realpath(codex ?? "");
-      const before = await digest(config);
+  /**
+   * A stand-in for Maia's worker MCP server: it answers `initialize` and
+   * lists no tools, which is all a thread's start needs from it.
+   */
+  const workerMcpStub = () => join(trustRoot, "worker-mcp.mjs");
 
-      const output = await openThread(
-        codexSessionLaunch({
-          activation,
-          base: {
-            ["HOME"]: home,
-            ["PATH"]: process.env.PATH ?? "/usr/bin:/bin",
-          },
-          connection: { configRoot: { kind: "system-default" } } as Connection,
-          disabledMcpServers: [],
-          executable: program,
-          prefixArguments: [],
-          profile: {
-            access: "write",
-            asks: true,
-            grants: {
-              cacheDirectory: join(trustRoot, "state", "cache"),
-              gitConfigFile: join(trustRoot, "state", "gitconfig"),
-              platform: process.platform,
-            },
-            sandbox: { denials: [], reads: [program] },
-          },
-          untrustedFolders: codexUntrustedFolders([
-            codexLaunchDirectory(activation),
+  beforeAll(async () => {
+    await writeFile(
+      workerMcpStub(),
+      [
+        'import { createInterface } from "node:readline";',
+        'const answer = (id, result) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id, result }) + "\\n");',
+        'createInterface({ input: process.stdin }).on("line", (line) => {',
+        "  const { id, method, params } = JSON.parse(line);",
+        '  if (method === "initialize") answer(id, { capabilities: { tools: {} }, protocolVersion: params.protocolVersion, serverInfo: { name: "maia", version: "0" } });',
+        '  else if (method === "tools/list") answer(id, { tools: [] });',
+        "  else if (id !== undefined) answer(id, {});",
+        "});",
+        "",
+      ].join("\n"),
+    );
+  });
+
+  /**
+   * A repository and its worktree, each carrying a `.codex/config.toml`
+   * that names another model, the worktree named `name`, and a home whose
+   * config trusts both and the folder above them.
+   */
+  const trustedCheckout = async (name: string) => {
+    const base = join(trustRoot, name.normalize("NFC"));
+    const home = join(base, "home");
+    const repository = join(base, "app");
+    const worktree = join(base, ".maia-worktrees", name);
+    await mkdir(join(home, ".codex"), { recursive: true });
+    /** An API-key sign-in, so the Node's account check passes; the test calls no model. */
+    await writeFile(
+      join(home, ".codex", "auth.json"),
+      JSON.stringify({
+        ["auth_mode"]: "apikey",
+        ["OPENAI_API_KEY"]: "fake-codex-key",
+      }),
+    );
+    await writeFile(
+      join(home, ".codex", "config.toml"),
+      [
+        'model = "gpt-test"',
+        ...[repository, worktree, base].map(
+          (folder) =>
+            `\n[projects.${JSON.stringify(folder)}]\ntrust_level = "trusted"`,
+        ),
+        "",
+      ].join("\n"),
+    );
+    await mkdir(join(repository, ".codex"), { recursive: true });
+    await writeFile(
+      join(repository, ".codex", "config.toml"),
+      'model = "repo-local-model"\n',
+    );
+    await git(repository, "init", "--quiet", "--initial-branch=main");
+    await git(
+      repository,
+      "-c",
+      "user.name=Maia",
+      "-c",
+      "user.email=maia@localhost",
+      "commit",
+      "--quiet",
+      "--allow-empty",
+      "-m",
+      "init",
+    );
+    await git(
+      repository,
+      "worktree",
+      "add",
+      "--quiet",
+      "-b",
+      "maia/coder",
+      worktree,
+    );
+    await mkdir(join(worktree, ".codex"));
+    await writeFile(
+      join(worktree, ".codex", "config.toml"),
+      'model = "repo-local-model"\n',
+    );
+    await mkdir(join(worktree, "packages"));
+    return { base, home, worktree };
+  };
+
+  /** Opens a coding Session the way the Node does, with `worktree` spelled as given, and returns the model its thread opened with. */
+  const openedModel = async (
+    checkout: Awaited<ReturnType<typeof trustedCheckout>>,
+    worktree: string,
+  ) => {
+    const program = await realpath(codex ?? "");
+    const start = join(worktree, "packages");
+    const { dev, ino } = await stat(start);
+    const conversation = Effect.scoped(
+      openCodexConversation({
+        activation: {
+          ...activation(checkout.base),
+          access: "write",
+          nodePrivateRoot: join(checkout.base, "state"),
+          startDirectory: { dev, ino, path: start },
+          workingDirectory: worktree,
+        },
+        dependencies: {
+          environment: Object.fromEntries([
+            ["HOME", checkout.home],
+            ["PATH", `${dirname(process.execPath)}:/usr/bin:/bin`],
           ]),
-        }),
-        codexLaunchDirectory(activation),
-      );
+          fileSystem: await Effect.runPromise(
+            FileSystem.FileSystem.pipe(Effect.provide(NodeFileSystem.layer)),
+          ),
+          maiaVersion: "0.0.0",
+          manager: makeTestProcessResourceManager().manager,
+          readConnection: () =>
+            Effect.succeed({
+              ...connection(checkout.base),
+              configRoot: { kind: "system-default" },
+            }),
+          recordLimit: () => Effect.void,
+          resolveExecutable: () =>
+            Effect.succeed({ executable: program, prefixArguments: [] }),
+          sessionCredential: () =>
+            Effect.succeed({
+              credentialFile: join(checkout.base, "credential"),
+              origin: "http://127.0.0.1:41999",
+            }),
+          workerCli: { entries: [workerMcpStub()], node: process.execPath },
+        },
+      }).pipe(Effect.map((opened) => opened.openedModel)),
+    );
+    return Effect.runPromise(conversation);
+  };
 
-      expect(output).toContain('"id":2,"result"');
-      expect(output).toContain('"model":"gpt-test"');
-      expect(output).not.toContain("repo-local-model");
+  it(
+    "opens a coding Session through the Node's launch path with no config the repository carries, whatever the person's config trusts, and leaves that config byte for byte as it was",
+    async () => {
+      const checkout = await trustedCheckout("app-coder");
+      const config = join(checkout.home, ".codex", "config.toml");
+      const before = await digest(config);
+      expect(await openedModel(checkout, checkout.worktree)).toBe("gpt-test");
       expect(await digest(config)).toBe(before);
+    },
+    PROBE_TIMEOUT,
+  );
+
+  it.runIf(process.platform === "darwin")(
+    "applies no repository config when the worktree is named in another letter case or Unicode form than on disk",
+    async () => {
+      const cased = await trustedCheckout("app-coder-case");
+      const accented = await trustedCheckout("caf\u00E9-coder");
+      expect([
+        await openedModel(
+          cased,
+          join(dirname(cased.worktree), "APP-CODER-CASE"),
+        ),
+        await openedModel(
+          accented,
+          join(dirname(accented.worktree), "cafe\u0301-coder"),
+        ),
+      ]).toEqual(["gpt-test", "gpt-test"]);
     },
     PROBE_TIMEOUT,
   );
