@@ -1,0 +1,42 @@
+---
+title: Place an emergency hold
+description: Stop new work on one Project or one account at once, with a preview, a reason and a receipt.
+---
+
+Status: **Source candidate**.
+
+## What a hold does
+
+A hold stops new work on exact targets: a Project, an account (a Connection), or both. The Node refuses new work on a held target, such as a new Session or run, with the error code `held`, until someone releases the hold. A hold never targets `all`.
+
+By default, Sessions already running on the target keep running. Add `--stop` to stop them too.
+
+Example: an account's credential leaked. You hold that account, so no Session starts on it while you rotate the credential.
+
+## Place a hold
+
+A hold needs at least one target and a reason:
+
+- `--project <project-id>`: the Project to hold.
+- `--connection <connection-id>`: the account to hold.
+- `--reason <text>`: why, shown in the hold and its receipt.
+
+Preview first. The preview lists the Sessions running on the targets and changes nothing:
+
+```sh
+maia hold place --project project_01 --reason 'Credential leak' --dry-run
+```
+
+Then place it. `--yes` previews and confirms in one command, through the same checks:
+
+```sh
+maia hold place --project project_01 --reason 'Credential leak' --yes
+```
+
+Without a target or a reason, the command stops before it sends anything, with exit code 64.
+
+The options take one Project and one account. To hold more targets at once, write the whole request as JSON and pipe it to `maia hold place --input-stdin --dry-run`.
+
+## Release a hold
+
+`maia hold list --state active` shows each hold with its ID and revision. Release one with `maia hold release --input-stdin`, which reads the hold ID and its revision.

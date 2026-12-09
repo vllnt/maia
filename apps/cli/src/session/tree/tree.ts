@@ -826,7 +826,6 @@ export const SESSION_TREE: TreeFragment = {
         example:
           "maia session approval approve approval_1 --command-id approve-1",
         kind: "discriminant",
-        route: "<approval-id>",
         run: [approval, "runApprovalApprove"],
       },
     ],
@@ -837,7 +836,6 @@ export const SESSION_TREE: TreeFragment = {
       "Deny a worker's request.",
       {
         kind: "discriminant",
-        route: "<approval-id>",
         run: [approval, "runApprovalDeny"],
       },
     ],
@@ -848,7 +846,6 @@ export const SESSION_TREE: TreeFragment = {
       "Answer a worker's question.",
       {
         kind: "discriminant",
-        route: "<approval-id>",
         run: [approval, "runApprovalAnswer"],
       },
     ],
@@ -874,7 +871,6 @@ export const SESSION_TREE: TreeFragment = {
       {
         example: "maia inbox approve inbox_1 --command-id approve-1",
         kind: "discriminant",
-        route: "<inbox-id>",
         run: [approval, "runInboxApprove"],
       },
     ],
@@ -885,7 +881,6 @@ export const SESSION_TREE: TreeFragment = {
       "Deny the request an inbox item holds.",
       {
         kind: "discriminant",
-        route: "<inbox-id>",
         run: [approval, "runInboxDeny"],
       },
     ],
@@ -896,7 +891,6 @@ export const SESSION_TREE: TreeFragment = {
       "Answer the question an inbox item holds.",
       {
         kind: "discriminant",
-        route: "<inbox-id>",
         run: [approval, "runInboxAnswer"],
       },
     ],
@@ -921,7 +915,6 @@ export const SESSION_TREE: TreeFragment = {
       "Answer a Session's prompt.",
       {
         kind: "discriminant",
-        route: "<session-id>",
         run: [approval, "runSessionAnswer"],
       },
     ],

@@ -109,22 +109,28 @@ void test("doctor passes when the Node runs and a worker has an account and an a
   ]);
 });
 
-void test("doctor tells a person the folder runtime.root holds the Node's files in, and JSON names no path", async () => {
+void test("doctor tells a person the Node's runtime and state folders, and JSON names no path", async () => {
+  const node = { readStatus: () => Effect.fail(new Error("refused")) };
+  const platform = await run(node, ["doctor"]);
+  assert.match(
+    platform.stdout,
+    /runtime folder \(this machine\): \S+\n {2}state folder \(this machine\): \S+[/\\]state[/\\][0-9a-f]+\n$/u,
+  );
   const config = join(process.env.MAIA_HOME ?? "", "config.toml");
   const root = await mkdtemp(join(tmpdir(), "maia-doctor-"));
   await writeFile(config, `[runtime]\nroot = "${root}"\n`);
   try {
-    const node = { readStatus: () => Effect.fail(new Error("refused")) };
     const text = await run(node, ["doctor"]);
+    const folder = `${root}[/\\\\][0-9a-f]+`;
     assert.match(
       text.stdout,
       new RegExp(
-        `folders \\(this machine\\): every file of the profile in ${root}/`,
+        `runtime folder \\(this machine\\): ${folder}\n {2}state folder \\(this machine\\): ${folder}\n`,
         "u",
       ),
     );
     const json = await run(node);
-    assert.doesNotMatch(json.stdout, /folders|maia-doctor-/u);
+    assert.doesNotMatch(json.stdout, /folder|maia-doctor-/u);
   } finally {
     await rm(config, { force: true });
     await rm(root, { force: true, recursive: true });

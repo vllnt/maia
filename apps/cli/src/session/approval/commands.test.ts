@@ -743,13 +743,12 @@ void test("session answer to a command request takes approve or deny, and a pers
       );
       const stderr = (yield* Ref.get(noPerson.stderr)).join("");
       assert.match(stderr, /"code":"permission_denied"/u);
-      assert.match(stderr, /Only a person can approve/u);
-      assert.doesNotMatch(stderr, /"usage"/u);
-      assert.ok(
-        !(yield* Ref.get(noPerson.requests)).some(
-          (payload) => methodOf(payload) === "approval.respond",
-        ),
+      assert.match(
+        stderr,
+        /Only a person can answer: run 'maia session answer'/u,
       );
+      assert.doesNotMatch(stderr, /"usage"/u);
+      assert.deepEqual(yield* Ref.get(noPerson.requests), []);
     }),
   ));
 

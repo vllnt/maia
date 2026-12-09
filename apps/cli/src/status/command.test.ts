@@ -224,6 +224,21 @@ void test("status names the Node's version and source commit, for humans and JSO
   assert.equal("commit" in bare || "version" in bare, false);
 });
 
+void test("text status ends with this machine's runtime and state folders", async () => {
+  const text = createIo();
+  const status = runNodeStatus([], {
+    dependencies: makeDependencies(() => Effect.succeed(NODE_STATUS)),
+    io: text.io,
+    json: false,
+    version: "0.0.0",
+  });
+  assert.equal(await runWithCliServices(status), 0);
+  assert.match(
+    text.stdout.join(""),
+    /\n {2}runtime folder \(this machine\): \S+\n {2}state folder \(this machine\): \S+[/\\]state[/\\][0-9a-f]+\n$/u,
+  );
+});
+
 void test("status names a dev Node's checkout, for humans and JSON, and a detached one without a branch", () => {
   const commit = "0123456789abcdef0123456789abcdef01234567";
   const branched = {

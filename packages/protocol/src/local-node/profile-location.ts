@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { tmpdir, userInfo } from "node:os";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { posix, win32 } from "node:path";
 
 const MAX_IDENTITY_LENGTH = 256;
@@ -175,3 +175,34 @@ export const resolveCurrentLocalNodeProfileLocation = (
     systemTemporaryDirectory: tmpdir(),
     xdgRuntimeDirectory: process.env.XDG_RUNTIME_DIR,
   });
+
+/**
+ * The platform folder that holds one state folder per profile, named by its
+ * hash, when no `runtime.root` keeps the profile's files together. The
+ * caller reads `XDG_STATE_HOME`; neither macOS nor Windows uses it.
+ */
+export const currentLocalNodeStateRoot = (
+  xdgStateDirectory: string | undefined,
+): string => {
+  const path = pathForPlatform(process.platform);
+  if (process.platform === "win32") {
+    const { runtimeRoot } = resolveCurrentLocalNodeProfileLocation({
+      profile: "default",
+    });
+    return path.join(runtimeRoot, "..", "state");
+  }
+  if (process.platform === "darwin") {
+    return path.join(
+      homedir(),
+      "Library",
+      "Application Support",
+      "Maia",
+      "state",
+    );
+  }
+  const stateRoot =
+    xdgStateDirectory !== undefined && path.isAbsolute(xdgStateDirectory)
+      ? xdgStateDirectory
+      : path.join(homedir(), ".local", "state");
+  return path.join(stateRoot, "maia", "state");
+};

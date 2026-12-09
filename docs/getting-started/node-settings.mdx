@@ -177,8 +177,9 @@ folder is there, use a private `MAIA_HOME` outside it. Restart the Node with
 the corrected setting.
 
 `MAIA_HOME` holds `config.toml` and the CLI's own credentials; it moves none
-of the Node's files. `maia doctor` prints the folder this machine's CLI looks
-for its Node in. To isolate a Node, set `runtime.root`: it puts all of a
+of the Node's files. `maia doctor` and `maia status` print the runtime folder
+(socket and token) and the state folder (database) of this machine's Node.
+To isolate a Node, set `runtime.root`: it puts all of a
 profile's files in one folder you can remove:
 
 ```toml

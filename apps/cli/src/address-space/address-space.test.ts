@@ -1609,16 +1609,15 @@ void test("an agent caller is still refused on a remote approval, and nothing an
     refusal(output.stderr).error.message,
     /^Only a person can approve/u,
   );
-  assert.ok(!calls.some((call) => call.includes("approval.respond")));
-  // The CLI asks the Nodes before the person check, so a silent Node refuses first; nothing answers either way.
+  assert.deepEqual(calls, []);
   const silent = fleet({
     alpha: { held: [approvalId] },
     beta: { reach: "down" },
     local: {},
   });
   const unanswered = await run(silent.resolver, approve);
-  assert.equal(unanswered.code, 69);
-  assert.ok(!silent.calls.some((call) => call.includes("approval.respond")));
+  assert.equal(unanswered.code, 77, "the person check comes before any Node");
+  assert.deepEqual(silent.calls, []);
 });
 
 void test("an approval ID two Nodes hold, or that a silent Node could hold, refuses before anything answers it", async () => {

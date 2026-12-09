@@ -476,10 +476,7 @@ void test("approve refuses a script and answers nothing when the person declines
     /"permission_denied".*Only a person can approve/u,
   );
   assert.doesNotMatch(script.stderr, /"usage"/u);
-  assert.ok(
-    ledger.calls.every((call) => call.includes(" inbox.show ")),
-    "only the lookup of the Node that holds the item ran",
-  );
+  assert.equal(ledger.calls.length, 0, "the refusal reads no Node");
   const declined = await invoke(
     resolver,
     ["--json", "inbox", "approve", approvalItemId],
