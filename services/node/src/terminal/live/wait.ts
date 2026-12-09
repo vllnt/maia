@@ -217,6 +217,22 @@ const reconcile = (context: LiveTerminalWaitContext, state: WaitState) =>
     return Option.none();
   });
 
+const settleAtDeadline = (
+  context: LiveTerminalWaitContext,
+  state: WaitState,
+  signal: Deferred.Deferred<true>,
+) =>
+  Effect.gen(function* () {
+    if (yield* Deferred.isDone(signal)) return Option.none();
+    const finalSignal = yield* context.output.registerWaiter(state.terminal.id);
+    const finalCheck = yield* reconcile(context, state);
+    if (Option.isSome(finalCheck)) return finalCheck;
+    if (yield* Deferred.isDone(finalSignal)) return Option.none();
+    if ((yield* Clock.currentTimeMillis) < currentLimit(state))
+      return Option.none();
+    return Option.some(finishDeadline(state));
+  });
+
 const stepOnce = (context: LiveTerminalWaitContext, state: WaitState) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -225,13 +241,7 @@ const stepOnce = (context: LiveTerminalWaitContext, state: WaitState) =>
       if (Option.isSome(settled)) return settled;
       const now = yield* Clock.currentTimeMillis;
       const limit = currentLimit(state);
-      if (now >= limit) {
-        const finalCheck = yield* reconcile(context, state);
-        if (Option.isSome(finalCheck)) return finalCheck;
-        if ((yield* Clock.currentTimeMillis) < currentLimit(state))
-          return Option.none();
-        return Option.some(finishDeadline(state));
-      }
+      if (now >= limit) return yield* settleAtDeadline(context, state, signal);
       yield* Effect.timeoutOption(
         Deferred.await(signal),
         Duration.millis(limit - now),

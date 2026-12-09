@@ -15,14 +15,31 @@ type Predicate = (character: string) => boolean;
 type Expr =
   | {
       readonly body: Expr;
+      readonly empty: boolean;
       readonly kind: "rep";
       readonly maximum?: number;
       readonly minimum: number;
     }
-  | { readonly items: readonly Expr[]; readonly kind: "alt" }
-  | { readonly items: readonly Expr[]; readonly kind: "seq" }
-  | { readonly kind: "anchor"; readonly side: "end" | "start" }
-  | { readonly kind: "pred"; readonly test: Predicate };
+  | {
+      readonly empty: boolean;
+      readonly items: readonly Expr[];
+      readonly kind: "alt";
+    }
+  | {
+      readonly empty: boolean;
+      readonly items: readonly Expr[];
+      readonly kind: "seq";
+    }
+  | {
+      readonly empty: false;
+      readonly kind: "anchor";
+      readonly side: "end" | "start";
+    }
+  | {
+      readonly empty: false;
+      readonly kind: "pred";
+      readonly test: Predicate;
+    };
 type Node =
   | {
       readonly kind: "anchor";
@@ -118,6 +135,7 @@ const parseClass = (cursor: Cursor): Expr | undefined => {
   const items = parseClassItems(cursor, []);
   if (items === undefined) return undefined;
   return {
+    empty: false,
     kind: "pred",
     test: negated
       ? (character) => !items.some((item) => item(character))
@@ -159,14 +177,7 @@ const parseBraceBounds = (
     : { maximum, minimum };
 };
 
-const EMPTY_EXPR: Expr = { items: [], kind: "seq" };
-
-const isEmptyExpr = (expr: Expr): boolean => {
-  if (expr.kind === "seq" || expr.kind === "alt")
-    return expr.items.every(isEmptyExpr);
-  if (expr.kind === "rep") return isEmptyExpr(expr.body);
-  return false;
-};
+const EMPTY_EXPR: Expr = { empty: true, items: [], kind: "seq" };
 
 const applyQuantifier = (cursor: Cursor, body: Expr): Expr | undefined => {
   const mark = cursor.characters[cursor.index];
@@ -184,7 +195,9 @@ const applyQuantifier = (cursor: Cursor, body: Expr): Expr | undefined => {
   if (cursor.characters[cursor.index] === "?") cursor.index += 1;
   const next = cursor.characters[cursor.index];
   if (next === "*" || next === "+" || next === "?" || next === "{") return;
-  return isEmptyExpr(body) ? EMPTY_EXPR : { body, kind: "rep", ...bounds };
+  return body.empty || bounds.maximum === 0
+    ? EMPTY_EXPR
+    : { body, empty: false, kind: "rep", ...bounds };
 };
 
 const parseGroup = (cursor: Cursor, depth: number): Expr | undefined => {
@@ -209,6 +222,7 @@ const parseAtomEscape = (cursor: Cursor): Expr | undefined => {
   const atom = escapeAtom(escaped);
   if (atom === undefined) return;
   return {
+    empty: false,
     kind: "pred",
     test: atom.kind === "pred" ? atom.test : (c) => c === atom.character,
   };
@@ -221,37 +235,48 @@ const parseAtom = (cursor: Cursor, depth: number): Expr | undefined => {
   if (current === "(") return parseGroup(cursor, depth);
   if (current === "[") return parseClass(cursor);
   if (current === ".")
-    return { kind: "pred", test: (c) => c !== "\n" && c !== "\r" };
-  if (current === "^") return { kind: "anchor", side: "start" };
-  if (current === "$") return { kind: "anchor", side: "end" };
+    return {
+      empty: false,
+      kind: "pred",
+      test: (c) => c !== "\n" && c !== "\r",
+    };
+  if (current === "^") return { empty: false, kind: "anchor", side: "start" };
+  if (current === "$") return { empty: false, kind: "anchor", side: "end" };
   if (current === "\\") return parseAtomEscape(cursor);
-  return { kind: "pred", test: (c) => c === current };
+  return { empty: false, kind: "pred", test: (c) => c === current };
 };
 
 const parseSequence = (
   cursor: Cursor,
   depth: number,
-  items: readonly Expr[],
+  state: { readonly empty: boolean; readonly items: readonly Expr[] },
 ): Expr | undefined => {
   const current = cursor.characters[cursor.index];
   if (current === undefined || current === "|" || current === ")")
-    return { items, kind: "seq" };
+    return state.empty
+      ? EMPTY_EXPR
+      : { empty: false, items: state.items, kind: "seq" };
   const atom = parseAtom(cursor, depth);
-  if (atom === undefined) return undefined;
+  if (atom === undefined) return;
   const quantified = applyQuantifier(cursor, atom);
   return quantified === undefined
     ? undefined
-    : parseSequence(cursor, depth, [...items, quantified]);
+    : parseSequence(cursor, depth, {
+        empty: state.empty && quantified.empty,
+        items: quantified.empty ? state.items : [...state.items, quantified],
+      });
 };
 
 const parseAlternation = (cursor: Cursor, depth: number): Expr | undefined => {
-  const first = parseSequence(cursor, depth, []);
-  if (first === undefined) return undefined;
+  const first = parseSequence(cursor, depth, { empty: true, items: [] });
+  if (first === undefined) return;
   if (cursor.characters[cursor.index] !== "|") return first;
   cursor.index += 1;
   const rest = parseAlternation(cursor, depth);
-  if (rest === undefined) return undefined;
+  if (rest === undefined) return;
+  if (first.empty && rest.empty) return EMPTY_EXPR;
   return {
+    empty: false,
     items: rest.kind === "alt" ? [first, ...rest.items] : [first, rest],
     kind: "alt",
   };
@@ -300,7 +325,7 @@ const lowerRepeated = (
   next: number,
   compiler: Compiler,
 ): number | undefined => {
-  if (isEmptyExpr(expr.body)) return next;
+  if (expr.body.empty) return next;
   const tail = lowerTail(expr, next, compiler);
   return Array.from({ length: expr.minimum }).reduce<number | undefined>(
     (current) =>

@@ -5,7 +5,7 @@ import {
   MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
   MAX_TERMINAL_WAIT_EXCERPT_BYTES,
 } from "@maiaos/protocol";
-import { Effect, Exit, Fiber, Semaphore } from "effect";
+import { Deferred, Effect, Exit, Fiber, Semaphore } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
@@ -610,6 +610,67 @@ describe("live terminal wait", () => {
         });
         expect(replayed.reason).toBe("pattern");
         expect(replayed.cursor).toBe("34");
+      }),
+  );
+
+  it.effect(
+    "observes exit notified during the final deadline replay yield instead of returning timeout",
+    () =>
+      Effect.gen(function* () {
+        const { context, markExited, output, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_deadline_replay_race");
+        const finalReplayStarted = yield* Deferred.make<true>();
+        let snapshots = 0;
+        const racingContext: LiveTerminalWaitContext = {
+          ...context,
+          output: {
+            ...output,
+            snapshot: (terminal, afterCursor) =>
+              Effect.gen(function* () {
+                snapshots += 1;
+                if (snapshots === 4) {
+                  // Fourth snapshot is settleAtDeadline's finalCheck: return 20
+                  // chunks so consume yields after chunk 16 while finalSignal is
+                  // still pending, letting racer mark exit + notify mid-replay.
+                  yield* Deferred.succeed(finalReplayStarted, true);
+                  return {
+                    chunks: Array.from({ length: 20 }, (_, index) => ({
+                      bytes: Buffer.from(`filler-${String(index)}\n`, "utf8"),
+                      cursor: BigInt(index + 1),
+                    })),
+                    head: 20n,
+                  };
+                }
+                if (snapshots > 4) return { chunks: [], head: 20n };
+                return yield* output.snapshot(terminal, afterCursor);
+              }),
+          },
+        };
+        const waiting = yield* Effect.forkChild(
+          waitLiveTerminal(racingContext, {
+            pattern: "NEVER_MATCHES",
+            terminalId: id,
+            timeoutMs: 100,
+            until: "pattern",
+          }),
+        );
+        const racer = yield* Effect.forkChild(
+          Deferred.await(finalReplayStarted).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                markExited(id, { code: 0 });
+              }),
+            ),
+            Effect.andThen(output.notifyExit(id)),
+          ),
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("100 millis");
+        yield* Fiber.join(racer);
+        const result = yield* Fiber.join(waiting);
+        expect(result.reason).toBe("exit");
+        expect(result.exitCode).toBe(0);
+        expect(output.waiterCount()).toBe(0);
       }),
   );
 });
