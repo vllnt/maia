@@ -1,31 +1,5 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
-import {
-  type LiveTerminalCloseParameters,
-  type LiveTerminalCloseResult,
-  liveTerminalCloseResultSchema,
-  type LiveTerminalControllerAcquireParameters,
-  type LiveTerminalControllerAcquireResult,
-  type LiveTerminalControllerReleaseParameters,
-  type LiveTerminalControllerReleaseResult,
-  type LiveTerminalControllerRequestParameters,
-  type LiveTerminalControllerRequestResult,
-  type LiveTerminalControllerRequestShowParameters,
-  type LiveTerminalControllerRequestShowResult,
-  type LiveTerminalCreateParameters,
-  type LiveTerminalCreateResult,
-  type LiveTerminalResizeParameters,
-  type LiveTerminalResizeResult,
-  liveTerminalResizeResultSchema,
-  type LiveTerminalSignalParameters,
-  type LiveTerminalSignalResult,
-  liveTerminalSignalResultSchema,
-  type LiveTerminalWriteParameters,
-  type LiveTerminalWriteResult,
-  liveTerminalWriteResultSchema,
-  MAX_TERMINAL_LAUNCH_CONCURRENCY,
-  type TerminalReadParameters,
-  type TerminalReadResult,
-} from "@maiaos/protocol";
+import * as P from "@maiaos/protocol";
 import { Context, Deferred, Effect, FiberSet, Scope, Semaphore } from "effect";
 
 import type { RepositoryInspector } from "../../project-workspace/repository/index.js";
@@ -48,40 +22,48 @@ import {
   signalLiveTerminalFatal,
 } from "./runtime-state.js";
 import { releaseLiveTerminals } from "./supervision.js";
+import { waitLiveTerminal } from "./wait.js";
 
 export type LiveTerminalRuntimeService = {
   readonly acquireController: (
-    parameters: LiveTerminalControllerAcquireParameters,
-  ) => Effect.Effect<LiveTerminalControllerAcquireResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalControllerAcquireParameters,
+  ) => Effect.Effect<P.LiveTerminalControllerAcquireResult, NodeRuntimeError>;
   readonly close: (
-    parameters: LiveTerminalCloseParameters,
-  ) => Effect.Effect<LiveTerminalCloseResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalCloseParameters,
+  ) => Effect.Effect<P.LiveTerminalCloseResult, NodeRuntimeError>;
   readonly create: (
-    parameters: LiveTerminalCreateParameters,
-  ) => Effect.Effect<LiveTerminalCreateResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalCreateParameters,
+  ) => Effect.Effect<P.LiveTerminalCreateResult, NodeRuntimeError>;
   readonly failure: Effect.Effect<never, NodeRuntimeError>;
   /** `terminal.read`: this runtime's memory holds the output, never storage. */
   readonly read: (
-    parameters: TerminalReadParameters,
-  ) => Effect.Effect<TerminalReadResult, NodeRuntimeError>;
+    parameters: P.TerminalReadParameters,
+  ) => Effect.Effect<P.TerminalReadResult, NodeRuntimeError>;
   readonly releaseController: (
-    parameters: LiveTerminalControllerReleaseParameters,
-  ) => Effect.Effect<LiveTerminalControllerReleaseResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalControllerReleaseParameters,
+  ) => Effect.Effect<P.LiveTerminalControllerReleaseResult, NodeRuntimeError>;
   readonly requestController: (
-    parameters: LiveTerminalControllerRequestParameters,
-  ) => Effect.Effect<LiveTerminalControllerRequestResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalControllerRequestParameters,
+  ) => Effect.Effect<P.LiveTerminalControllerRequestResult, NodeRuntimeError>;
   readonly resize: (
-    parameters: LiveTerminalResizeParameters,
-  ) => Effect.Effect<LiveTerminalResizeResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalResizeParameters,
+  ) => Effect.Effect<P.LiveTerminalResizeResult, NodeRuntimeError>;
   readonly showControllerRequest: (
-    parameters: LiveTerminalControllerRequestShowParameters,
-  ) => Effect.Effect<LiveTerminalControllerRequestShowResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalControllerRequestShowParameters,
+  ) => Effect.Effect<
+    P.LiveTerminalControllerRequestShowResult,
+    NodeRuntimeError
+  >;
   readonly signal: (
-    parameters: LiveTerminalSignalParameters,
-  ) => Effect.Effect<LiveTerminalSignalResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalSignalParameters,
+  ) => Effect.Effect<P.LiveTerminalSignalResult, NodeRuntimeError>;
+  /** `terminal.wait`: bounded long-poll over the live output ring and exit. */
+  readonly wait: (
+    parameters: P.TerminalWaitParameters,
+  ) => Effect.Effect<P.TerminalWaitResult, NodeRuntimeError>;
   readonly write: (
-    parameters: LiveTerminalWriteParameters,
-  ) => Effect.Effect<LiveTerminalWriteResult, NodeRuntimeError>;
+    parameters: P.LiveTerminalWriteParameters,
+  ) => Effect.Effect<P.LiveTerminalWriteResult, NodeRuntimeError>;
 };
 
 const reconcileControllerPolicies = (state: LiveTerminalRuntimeState) =>
@@ -118,116 +100,114 @@ type RuntimeInput = {
   readonly records?: KeptTerminalRecords;
 };
 
-const nativeResult = <TResult>(input: {
-  readonly method:
-    | "terminal.input.write"
-    | "terminal.session.close"
-    | "terminal.session.resize"
-    | "terminal.session.signal";
-  readonly parameters:
-    | LiveTerminalCloseParameters
-    | LiveTerminalResizeParameters
-    | LiveTerminalSignalParameters
-    | LiveTerminalWriteParameters;
-  readonly parse: (value: unknown) => TResult;
-  readonly state: LiveTerminalRuntimeState;
-}) =>
-  performLiveTerminalNative(input.state, input.method, input.parameters).pipe(
-    Effect.map(input.parse),
-  );
+type NativeParameters =
+  | P.LiveTerminalCloseParameters
+  | P.LiveTerminalResizeParameters
+  | P.LiveTerminalSignalParameters
+  | P.LiveTerminalWriteParameters;
 
-const controllerRequestOperations = (
+const bindNative =
+  <TResult>(
+    state: LiveTerminalRuntimeState,
+    method:
+      | "terminal.input.write"
+      | "terminal.session.close"
+      | "terminal.session.resize"
+      | "terminal.session.signal",
+    parse: (value: unknown) => TResult,
+  ) =>
+  (parameters: NativeParameters) =>
+    performLiveTerminalNative(state, method, parameters).pipe(
+      Effect.map(parse),
+    );
+
+const controllerCommand =
+  <TParameters, TResult>(
+    method:
+      | "terminal.controller.acquire"
+      | "terminal.controller.release"
+      | "terminal.controller.request",
+    run: (input: {
+      readonly parameters: TParameters;
+      readonly requestDigest: string;
+    }) => Effect.Effect<TResult, NodeRuntimeError>,
+  ) =>
+  (parameters: TParameters) =>
+    run({
+      parameters,
+      requestDigest: liveTerminalCommandRequestDigest(method, parameters),
+    });
+
+const controllerOperations = (
   input: RuntimeInput,
 ): Pick<
   LiveTerminalRuntimeService,
-  "requestController" | "showControllerRequest"
+  | "acquireController"
+  | "releaseController"
+  | "requestController"
+  | "showControllerRequest"
 > => ({
-  requestController: (parameters) =>
-    input.database.requestLiveTerminalController({
-      parameters,
-      requestDigest: liveTerminalCommandRequestDigest(
-        "terminal.controller.request",
-        parameters,
-      ),
-    }),
-  showControllerRequest: (parameters) =>
-    input.database.showLiveTerminalControllerRequest(parameters),
+  acquireController: controllerCommand(
+    "terminal.controller.acquire",
+    input.database.acquireLiveTerminalController,
+  ),
+  releaseController: controllerCommand(
+    "terminal.controller.release",
+    input.database.releaseLiveTerminalController,
+  ),
+  requestController: controllerCommand(
+    "terminal.controller.request",
+    input.database.requestLiveTerminalController,
+  ),
+  showControllerRequest: input.database.showLiveTerminalControllerRequest,
 });
 
-const controllerLeaseOperations = (
-  input: RuntimeInput,
-): Pick<
-  LiveTerminalRuntimeService,
-  "acquireController" | "releaseController"
-> => ({
-  acquireController: (parameters) =>
-    input.database.acquireLiveTerminalController({
-      parameters,
-      requestDigest: liveTerminalCommandRequestDigest(
-        "terminal.controller.acquire",
-        parameters,
-      ),
-    }),
-  releaseController: (parameters) =>
-    input.database.releaseLiveTerminalController({
-      parameters,
-      requestDigest: liveTerminalCommandRequestDigest(
-        "terminal.controller.release",
-        parameters,
-      ),
-    }),
-});
-
-const nativeSessionOperations = (
+const nativeOperations = (
   state: LiveTerminalRuntimeState,
-): Pick<LiveTerminalRuntimeService, "close" | "resize" | "signal"> => ({
-  close: (parameters) =>
-    nativeResult({
-      method: "terminal.session.close",
-      parameters,
-      parse: liveTerminalCloseResultSchema.parse,
-      state,
-    }),
-  resize: (parameters) =>
-    nativeResult({
-      method: "terminal.session.resize",
-      parameters,
-      parse: liveTerminalResizeResultSchema.parse,
-      state,
-    }),
-  signal: (parameters) =>
-    nativeResult({
-      method: "terminal.session.signal",
-      parameters,
-      parse: liveTerminalSignalResultSchema.parse,
-      state,
-    }),
+): Pick<
+  LiveTerminalRuntimeService,
+  "close" | "resize" | "signal" | "write"
+> => ({
+  close: bindNative(
+    state,
+    "terminal.session.close",
+    P.liveTerminalCloseResultSchema.parse,
+  ),
+  resize: bindNative(
+    state,
+    "terminal.session.resize",
+    P.liveTerminalResizeResultSchema.parse,
+  ),
+  signal: bindNative(
+    state,
+    "terminal.session.signal",
+    P.liveTerminalSignalResultSchema.parse,
+  ),
+  write: bindNative(
+    state,
+    "terminal.input.write",
+    P.liveTerminalWriteResultSchema.parse,
+  ),
 });
 
 const runtimeService = (
   state: LiveTerminalRuntimeState,
   input: RuntimeInput,
+  waitAdmission: Semaphore.Semaphore,
 ): LiveTerminalRuntimeService => ({
-  ...controllerLeaseOperations(input),
-  ...controllerRequestOperations(input),
-  ...nativeSessionOperations(state),
+  ...controllerOperations(input),
+  ...nativeOperations(state),
   create: (parameters) => createLiveTerminal(state, parameters),
   failure: Deferred.await(state.fatal),
   read: (parameters) =>
-    input.database
-      .showTerminal(parameters.terminalId)
-      .pipe(
-        Effect.flatMap(({ terminal }) =>
-          state.output.read(terminal, parameters),
-        ),
-      ),
-  write: (parameters) =>
-    nativeResult({
-      method: "terminal.input.write",
+    Effect.flatMap(input.database.showTerminal(parameters.terminalId), (row) =>
+      state.output.read(row.terminal, parameters),
+    ),
+  wait: (parameters) =>
+    waitLiveTerminal(
+      { database: input.database, output: state.output, waitAdmission },
       parameters,
-      parse: liveTerminalWriteResultSchema.parse,
-      state,
-    }),
+    ),
 });
 
 /**
@@ -250,16 +230,19 @@ export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
       fatal: yield* Deferred.make<never, NodeRuntimeError>(),
       fibers: yield* FiberSet.make<unknown, never>(),
       inspector: input.inspector,
-      launchAdmission: yield* Semaphore.make(MAX_TERMINAL_LAUNCH_CONCURRENCY),
+      launchAdmission: yield* Semaphore.make(P.MAX_TERMINAL_LAUNCH_CONCURRENCY),
       manager: input.manager,
       output: yield* makeLiveTerminalOutput(),
       ...(input.records === undefined ? {} : { records: input.records }),
       scope: terminals,
     };
+    const waitAdmission = yield* Semaphore.make(
+      P.MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
+    );
     yield* Effect.addFinalizer(() => releaseLiveTerminals(state, terminals));
     yield* adoptKeptTerminals(state);
     yield* FiberSet.run(state.fibers, runControllerPolicyClock(state));
-    return runtimeService(state, input);
+    return runtimeService(state, input, waitAdmission);
   },
 );
 

@@ -389,6 +389,7 @@ const inventoryRows = [
   [1, "terminal.read", "readTerminal"],
   [1, "terminal.session.resize", "resizeTerminal"],
   [1, "terminal.show", "showTerminal"],
+  [1, "terminal.wait", "waitTerminal"],
   [1, "terminal.session.signal", "signalTerminal"],
   [1, "terminal.session.close", "closeTerminal"],
   [4, "terminal.session.delete"],

@@ -254,6 +254,7 @@ const terminalRuntime: LiveTerminalRuntimeService = {
   showControllerRequest: () =>
     routedFailure("terminal.controller.request.show"),
   signal: () => routedFailure("terminal.session.signal"),
+  wait: () => routedFailure("terminal.wait"),
   write: () => routedFailure("terminal.input.write"),
 };
 

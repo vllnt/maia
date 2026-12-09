@@ -325,6 +325,10 @@ describe("pairing credential request executor", () => {
       expect(error.code).toBe(SESSION_ROLE_DENIED_ERROR_CODE);
     });
     expect(readerRun.calls.delegate).toEqual([...MOVE_READS]);
+    await operatorRun.run(methodOnly("terminal.wait"));
+    await readerRun.run(methodOnly("terminal.wait"));
+    expect(operatorRun.calls.delegate.at(-1)).toBe("terminal.wait");
+    expect(readerRun.calls.delegate.at(-1)).toBe("terminal.wait");
     const notes = [operator, reader].map(async (principal) => {
       const { calls, refused } = fixture(principal);
       const denied = await refused(methodOnly("project.context.record"));

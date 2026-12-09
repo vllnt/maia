@@ -1,18 +1,7 @@
 import { Buffer } from "node:buffer";
 
-import {
-  MAX_TERMINAL_DURABLE_SCROLLBACK_BYTES_GLOBAL,
-  MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
-  MAX_TERMINAL_SCROLLBACK_BYTES,
-  MAX_TERMINAL_SCROLLBACK_LINES,
-  type Terminal,
-  terminalChunkSchema,
-  type TerminalReadParameters,
-  terminalReadParametersSchema,
-  type TerminalReadResult,
-  terminalReadResultSchema,
-} from "@maiaos/protocol";
-import { DateTime, Effect, type Scope } from "effect";
+import * as Protocol from "@maiaos/protocol";
+import { DateTime, Effect, PubSub, type Scope } from "effect";
 
 import {
   asNodeRuntimeError,
@@ -45,11 +34,11 @@ export type LiveTerminalOutputPolicy = {
 
 export const liveTerminalOutputPolicy: LiveTerminalOutputPolicy = {
   generationCursors: 2n ** 47n,
-  globalBytes: MAX_TERMINAL_DURABLE_SCROLLBACK_BYTES_GLOBAL,
+  globalBytes: Protocol.MAX_TERMINAL_DURABLE_SCROLLBACK_BYTES_GLOBAL,
   globalChunks: 131_072,
-  terminalBytes: MAX_TERMINAL_SCROLLBACK_BYTES,
+  terminalBytes: Protocol.MAX_TERMINAL_SCROLLBACK_BYTES,
   terminalChunks: 50_000,
-  terminalLines: MAX_TERMINAL_SCROLLBACK_LINES,
+  terminalLines: Protocol.MAX_TERMINAL_SCROLLBACK_LINES,
 };
 
 /** `bytesBefore` and `linesBefore` count what the terminal appended before this chunk. */
@@ -78,11 +67,26 @@ type TerminalOutput = {
 };
 
 type OutputState = {
+  readonly events: PubSub.PubSub<LiveTerminalOutputEvent>;
   order: number;
   readonly policy: LiveTerminalOutputPolicy;
   retainedBytes: number;
   retainedChunks: number;
   readonly terminals: Map<string, TerminalOutput>;
+};
+
+export type LiveTerminalOutputEvent = {
+  readonly kind: "chunk" | "exit";
+  readonly terminalId: string;
+};
+
+export type LiveTerminalOutputSnapshot = {
+  readonly chunks: readonly {
+    readonly bytes: Uint8Array;
+    readonly cursor: bigint;
+  }[];
+  readonly gap?: Protocol.TerminalReadResult["gap"];
+  readonly head: bigint;
 };
 
 export type LiveTerminalOutputChunk = {
@@ -96,6 +100,7 @@ export type LiveTerminalOutputService = {
   readonly append: (
     chunk: LiveTerminalOutputChunk,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly notifyExit: (terminalId: string) => Effect.Effect<void>;
   /**
    * Starts holding output for a generation. `earlierCursors` is the most
    * cursors an earlier Node process issued for it: the buffer starts above
@@ -110,9 +115,18 @@ export type LiveTerminalOutputService = {
   ) => Effect.Effect<void, NodeRuntimeError>;
   /** Serves `terminal.read` for an exact terminal record from memory. */
   readonly read: (
-    terminal: Terminal,
-    parameters: TerminalReadParameters,
-  ) => Effect.Effect<TerminalReadResult, NodeRuntimeError>;
+    terminal: Protocol.Terminal,
+    parameters: Protocol.TerminalReadParameters,
+  ) => Effect.Effect<Protocol.TerminalReadResult, NodeRuntimeError>;
+  readonly snapshot: (
+    terminal: Protocol.Terminal,
+    afterCursor?: string,
+  ) => Effect.Effect<LiveTerminalOutputSnapshot, NodeRuntimeError>;
+  readonly subscribe: () => Effect.Effect<
+    PubSub.Subscription<LiveTerminalOutputEvent>,
+    never,
+    Scope.Scope
+  >;
 };
 
 /** The first index in [low, high) where the monotonic `test` holds, else `high`. */
@@ -294,11 +308,15 @@ const appendPiece = (
 
 const pieces = (bytes: Uint8Array): readonly Uint8Array[] =>
   Array.from(
-    { length: Math.ceil(bytes.byteLength / MAX_TERMINAL_OUTPUT_CHUNK_BYTES) },
+    {
+      length: Math.ceil(
+        bytes.byteLength / Protocol.MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+      ),
+    },
     (_, index) =>
       bytes.subarray(
-        index * MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
-        (index + 1) * MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+        index * Protocol.MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
+        (index + 1) * Protocol.MAX_TERMINAL_OUTPUT_CHUNK_BYTES,
       ),
   );
 
@@ -335,6 +353,10 @@ const appendOutput = (state: OutputState) =>
     parts.forEach((bytes) => {
       appendPiece(state, output, { bytes, generation, recordedAt });
     });
+    yield* PubSub.publish(state.events, {
+      kind: "chunk" as const,
+      terminalId,
+    });
   });
 
 type OutputView = { readonly head: bigint; readonly lostThrough: bigint };
@@ -351,7 +373,7 @@ type OutputView = { readonly head: bigint; readonly lostThrough: bigint };
  */
 const viewWithoutOutput = (
   policy: LiveTerminalOutputPolicy,
-  terminal: Terminal,
+  terminal: Protocol.Terminal,
 ): OutputView => {
   if (!("generation" in terminal)) return { head: 0n, lostThrough: 0n };
   const floor = generationFloor(
@@ -380,8 +402,8 @@ const chunksAfter = (
     .filter((chunk): chunk is OutputChunk => chunk !== undefined);
 };
 
-const projectChunk = (terminal: Terminal, chunk: OutputChunk) =>
-  terminalChunkSchema.parse({
+const projectChunk = (terminal: Protocol.Terminal, chunk: OutputChunk) =>
+  Protocol.terminalChunkSchema.parse({
     bytesBase64: Buffer.from(chunk.bytes).toString("base64"),
     capability: "capability" in terminal ? terminal.capability : undefined,
     cursor: chunk.cursor.toString(),
@@ -391,38 +413,7 @@ const projectChunk = (terminal: Terminal, chunk: OutputChunk) =>
     terminalId: terminal.id,
   });
 
-/** A page after a lost cursor starts at the oldest held chunk and says so. */
-const projectPage = (
-  terminal: Terminal,
-  source: { readonly output?: TerminalOutput; readonly view: OutputView },
-  parameters: TerminalReadParameters,
-): TerminalReadResult => {
-  const after = BigInt(parameters.afterChunkCursor);
-  const rows = chunksAfter(source.output, after, parameters.limit + 1);
-  const visible = rows.slice(0, parameters.limit);
-  const last = visible.at(-1);
-  const oldest = rows[0]?.cursor ?? source.view.head;
-  return terminalReadResultSchema.parse({
-    ...(after < source.view.lostThrough
-      ? {
-          gap: {
-            oldestAvailableCursor: oldest.toString(),
-            reason: "cursor_expired",
-            recovery: "resync-required",
-          },
-        }
-      : {}),
-    headChunkCursor: source.view.head.toString(),
-    items: visible.map((chunk) => projectChunk(terminal, chunk)),
-    method: "terminal.read",
-    ...(rows.length > parameters.limit && last !== undefined
-      ? { nextChunkCursor: last.cursor.toString() }
-      : {}),
-    terminalId: terminal.id,
-  });
-};
-
-const parseReadParameters = (parameters: TerminalReadParameters) =>
+const parseReadParameters = (parameters: Protocol.TerminalReadParameters) =>
   Effect.try({
     catch: (error) =>
       asNodeRuntimeError(
@@ -430,62 +421,125 @@ const parseReadParameters = (parameters: TerminalReadParameters) =>
         "frame_invalid",
         "The terminal read parameters are invalid.",
       ),
-    try: () => terminalReadParametersSchema.parse(parameters),
+    try: () => Protocol.terminalReadParametersSchema.parse(parameters),
   });
 
-/**
- * A page of the output this Node process holds. A cursor whose following
- * output the buffer evicted, or an earlier Node process held, gets a
- * `cursor_expired` gap; a cursor past the head is a conflict.
- */
-const readOutput = (state: OutputState) =>
-  Effect.fn("LiveTerminalOutput.read")(function* (
-    terminal: Terminal,
-    rawParameters: TerminalReadParameters,
-  ) {
-    const parameters = yield* parseReadParameters(rawParameters);
-    const output = state.terminals.get(terminal.id);
-    const view = output ?? viewWithoutOutput(state.policy, terminal);
-    if (BigInt(parameters.afterChunkCursor) > view.head) {
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "storage_conflict",
-          "The terminal chunk cursor is ahead of the terminal output head.",
-        ),
-      );
-    }
-    return yield* Effect.try({
-      catch: (error) =>
-        asNodeRuntimeError(
-          error,
-          "storage_failed",
-          "The terminal output page could not be projected.",
-        ),
-      try: () => projectPage(terminal, { output, view }, parameters),
-    });
+const readRange = (
+  state: OutputState,
+  terminal: Protocol.Terminal,
+  query: { readonly after?: bigint; readonly limit?: number },
+) => {
+  const output = state.terminals.get(terminal.id);
+  const view = output ?? viewWithoutOutput(state.policy, terminal);
+  if (query.after !== undefined && query.after > view.head)
+    return Effect.fail(
+      makeNodeRuntimeError(
+        "storage_conflict",
+        "The terminal chunk cursor is ahead of the terminal output head.",
+      ),
+    );
+  const max = output === undefined ? 0 : output.chunks.length - output.start;
+  const chunks = chunksAfter(output, query.after ?? -1n, query.limit ?? max);
+  const gap =
+    query.after !== undefined && query.after < view.lostThrough
+      ? {
+          oldestAvailableCursor: (chunks[0]?.cursor ?? view.head).toString(),
+          reason: "cursor_expired" as const,
+          recovery: "resync-required" as const,
+        }
+      : undefined;
+  return Effect.succeed({
+    chunks,
+    ...(gap === undefined ? {} : { gap }),
+    head: view.head,
   });
+};
+
+const projectPage = (
+  terminal: Protocol.Terminal,
+  range: Omit<LiveTerminalOutputSnapshot, "chunks"> & {
+    readonly chunks: readonly OutputChunk[];
+  },
+  limit: number,
+) => {
+  const visible = range.chunks.slice(0, limit);
+  const last = visible.at(-1);
+  return Protocol.terminalReadResultSchema.parse({
+    ...(range.gap === undefined ? {} : { gap: range.gap }),
+    headChunkCursor: range.head.toString(),
+    items: visible.map((chunk) => projectChunk(terminal, chunk)),
+    method: "terminal.read",
+    ...(range.chunks.length > limit && last !== undefined
+      ? { nextChunkCursor: last.cursor.toString() }
+      : {}),
+    terminalId: terminal.id,
+  });
+};
+
+const readOutput =
+  (state: OutputState): LiveTerminalOutputService["read"] =>
+  (terminal, rawParameters) =>
+    Effect.gen(function* () {
+      const { afterChunkCursor, limit } =
+        yield* parseReadParameters(rawParameters);
+      const range = yield* readRange(state, terminal, {
+        after: BigInt(afterChunkCursor),
+        limit: limit + 1,
+      });
+      return yield* Effect.try({
+        catch: (error) =>
+          asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The terminal output page could not be projected.",
+          ),
+        try: () => projectPage(terminal, range, limit),
+      });
+    });
+
+const snapshotOutput =
+  (state: OutputState): LiveTerminalOutputService["snapshot"] =>
+  (terminal, afterCursor) =>
+    readRange(
+      state,
+      terminal,
+      afterCursor === undefined ? {} : { after: BigInt(afterCursor) },
+    );
+
+const closeOutput = (state: OutputState) =>
+  PubSub.shutdown(state.events).pipe(
+    Effect.andThen(
+      Effect.sync(() => {
+        state.terminals.clear();
+      }),
+    ),
+  );
 
 /** The bounded output buffer of every live terminal, released with its scope. */
 export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
   function* (
     policy: LiveTerminalOutputPolicy = liveTerminalOutputPolicy,
   ): Effect.fn.Return<LiveTerminalOutputService, never, Scope.Scope> {
+    const events = yield* PubSub.unbounded<LiveTerminalOutputEvent>();
     const state: OutputState = {
+      events,
       order: 0,
       policy,
       retainedBytes: 0,
       retainedChunks: 0,
       terminals: new Map(),
     };
-    yield* Effect.addFinalizer(() =>
-      Effect.sync(() => {
-        state.terminals.clear();
-      }),
-    );
+    yield* Effect.addFinalizer(() => closeOutput(state));
     return {
       append: appendOutput(state),
+      notifyExit: (terminalId) =>
+        PubSub.publish(events, { kind: "exit" as const, terminalId }).pipe(
+          Effect.asVoid,
+        ),
       open: openOutput(state),
       read: readOutput(state),
+      snapshot: snapshotOutput(state),
+      subscribe: () => PubSub.subscribe(events),
     };
   },
 );

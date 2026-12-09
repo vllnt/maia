@@ -1099,3 +1099,109 @@ void test("enforces viewport and lease caps and rejects unexposed methods", asyn
   assert.equal(createCalls, 1);
   assert.equal(requestCalls, 1);
 });
+
+void test("maia terminal wait forwards options, prints text and JSON, and refuses invalid flags", async () => {
+  const seen: unknown[] = [];
+  const io = createIo();
+  const cli = makeTestCli(
+    makeDependencies({
+      waitTerminal: (input) => {
+        seen.push(input);
+        return Effect.succeed({
+          ok: true as const,
+          value: {
+            cursor: "7",
+            excerpt: "listening on :8080\n",
+            method: "terminal.wait" as const,
+            reason:
+              input.until === "exit" ? ("exit" as const) : ("pattern" as const),
+            ...(input.until === "exit" ? { exitCode: 0 } : {}),
+            terminalId: input.terminalId,
+          },
+        });
+      },
+    }),
+  );
+  assert.equal(
+    await cli(
+      [
+        "terminal",
+        "wait",
+        "terminal_01",
+        "--until",
+        "pattern",
+        "--pattern",
+        "listening on :(\\d+)",
+        "--regex",
+        "--timeout-ms",
+        "5000",
+        "--after",
+        "2",
+      ],
+      "0.0.0",
+      io.io,
+    ),
+    0,
+  );
+  assert.deepEqual(seen[0], {
+    afterCursor: "2",
+    pattern: "listening on :(\\d+)",
+    patternMode: "regex",
+    terminalId: "terminal_01",
+    timeoutMs: 5000,
+    until: "pattern",
+  });
+  assert.equal(io.stdout.join(""), "pattern\t7\nlistening on :8080\n");
+
+  const jsonIo = createIo();
+  assert.equal(
+    await cli(
+      ["--json", "terminal", "wait", "terminal_01"],
+      "0.0.0",
+      jsonIo.io,
+    ),
+    0,
+  );
+  assert.deepEqual(seen[1], { terminalId: "terminal_01", until: "exit" });
+  assert.deepEqual(JSON.parse(jsonIo.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "terminal.wait",
+      result: {
+        cursor: "7",
+        excerpt: "listening on :8080\n",
+        exitCode: 0,
+        method: "terminal.wait",
+        reason: "exit",
+        terminalId: "terminal_01",
+      },
+    },
+  });
+
+  const badIo = createIo();
+  assert.equal(
+    await cli(
+      ["terminal", "wait", "terminal_01", "--pattern", "(a+)+", "--regex"],
+      "0.0.0",
+      badIo.io,
+    ),
+    64,
+  );
+  assert.equal(
+    await cli(
+      [
+        "terminal",
+        "wait",
+        "terminal_01",
+        "--until",
+        "quiet",
+        "--quiet-ms",
+        "50",
+      ],
+      "0.0.0",
+      badIo.io,
+    ),
+    64,
+  );
+  assert.equal(seen.length, 2);
+});

@@ -1,41 +1,5 @@
-import type {
-  LiveTerminalCloseParameters,
-  LiveTerminalCloseResult,
-  LiveTerminalControllerAcquireParameters,
-  LiveTerminalControllerAcquireResult,
-  LiveTerminalControllerReleaseParameters,
-  LiveTerminalControllerReleaseResult,
-  LiveTerminalControllerRequestParameters,
-  LiveTerminalControllerRequestResult,
-  LiveTerminalControllerRequestShowParameters,
-  LiveTerminalControllerRequestShowResult,
-  LiveTerminalResizeParameters,
-  LiveTerminalResizeResult,
-  LiveTerminalSignalParameters,
-  LiveTerminalSignalResult,
-  LiveTerminalWriteParameters,
-  LiveTerminalWriteResult,
-  TerminalCreateResult,
-  TerminalEventsListResult,
-  TerminalListResult,
-  TerminalReadResult,
-  TerminalShowResult,
-} from "@maiaos/sdk";
-import {
-  liveTerminalCloseParametersSchema,
-  liveTerminalControllerAcquireParametersSchema,
-  liveTerminalControllerReleaseParametersSchema,
-  liveTerminalControllerRequestParametersSchema,
-  liveTerminalControllerRequestShowParametersSchema,
-  liveTerminalResizeParametersSchema,
-  liveTerminalSignalParametersSchema,
-  liveTerminalWriteParametersSchema,
-  terminalCreateParametersSchema,
-  terminalEventsListParametersSchema,
-  terminalListParametersSchema,
-  terminalReadParametersSchema,
-  terminalShowParametersSchema,
-} from "@maiaos/sdk";
+import type { TerminalCreateResult } from "@maiaos/sdk";
+import * as Sdk from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 
 import {
@@ -63,13 +27,16 @@ export type CreateTerminalInput =
       readonly workspaceId: string;
     };
 
-// eslint-disable-next-line max-lines-per-function -- Mechanical binding keeps every Node operation on one explicit invocation connector.
-export const makeTerminalClient = (node: CliNodeOperations) => {
-  const createTerminal = (
-    input: CreateTerminalInput,
-  ): CliNodeEffect<TerminalCreateResult> => {
-    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
-      return node.runValidatedNodeOperation(
+type OptionalCommandId<T extends { readonly commandId: string }> = Omit<
+  T,
+  "commandId"
+> & { readonly commandId?: string };
+
+const makeCreateTerminal =
+  (node: CliNodeOperations) =>
+  (input: CreateTerminalInput): CliNodeEffect<TerminalCreateResult> =>
+    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+      node.runValidatedNodeOperation(
         input.interactive === true
           ? {
               columns: input.columns,
@@ -87,183 +54,106 @@ export const makeTerminalClient = (node: CliNodeOperations) => {
               expectedRevision: "0",
               workspaceId: input.workspaceId,
             },
-        terminalCreateParametersSchema,
-        (client, parameters, options) =>
-          client.createTerminal(parameters, options),
+        Sdk.terminalCreateParametersSchema,
+        (c, p, o) => c.createTerminal(p, o),
         { commandId },
-      );
-    });
-  };
+      ),
+    );
 
-  type OptionalCommandId<TParameters extends { readonly commandId: string }> =
-    Omit<TParameters, "commandId"> & { readonly commandId?: string };
-
-  const runValidatedTerminalMutation = <
-    TParameters extends { readonly commandId: string },
-    TResult,
-  >(
-    input: OptionalCommandId<TParameters>,
+const makeMutate =
+  (node: CliNodeOperations) =>
+  <TParameters extends { readonly commandId: string }, TResult>(
     schema: Parameters<
       typeof node.runValidatedNodeOperation<TParameters, TResult>
     >[1],
     operation: Parameters<
       typeof node.runValidatedNodeOperation<TParameters, TResult>
     >[2],
-  ): CliNodeEffect<TResult> => {
-    return Effect.flatMap(commandIdentifier(input.commandId), (commandId) => {
-      return node.runValidatedNodeOperation(
+  ) =>
+  (input: OptionalCommandId<TParameters>): CliNodeEffect<TResult> =>
+    Effect.flatMap(commandIdentifier(input.commandId), (commandId) =>
+      node.runValidatedNodeOperation(
         { ...input, commandId },
         schema,
         operation,
-        {
-          commandId,
-        },
-      );
-    });
-  };
-
-  const requestTerminalController = (
-    input: OptionalCommandId<LiveTerminalControllerRequestParameters>,
-  ): CliNodeEffect<LiveTerminalControllerRequestResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalControllerRequestParametersSchema,
-      (client, parameters, options) =>
-        client.requestTerminalController(parameters, options),
+        { commandId },
+      ),
     );
 
-  const showTerminalControllerRequest = (
-    input: LiveTerminalControllerRequestShowParameters,
-  ): CliNodeEffect<LiveTerminalControllerRequestShowResult> => {
-    return node.runValidatedNodeOperation(
-      input,
-      liveTerminalControllerRequestShowParametersSchema,
-      (client, parameters, options) =>
-        client.showTerminalControllerRequest(parameters, options),
-    );
-  };
+const makeRead =
+  (node: CliNodeOperations) =>
+  <TParameters, TResult>(
+    schema: Parameters<
+      typeof node.runValidatedNodeOperation<TParameters, TResult>
+    >[1],
+    operation: Parameters<
+      typeof node.runValidatedNodeOperation<TParameters, TResult>
+    >[2],
+  ) =>
+  (input: TParameters): CliNodeEffect<TResult> =>
+    node.runValidatedNodeOperation(input, schema, operation);
 
-  const acquireTerminalController = (
-    input: OptionalCommandId<LiveTerminalControllerAcquireParameters>,
-  ): CliNodeEffect<LiveTerminalControllerAcquireResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalControllerAcquireParametersSchema,
-      (client, parameters, options) =>
-        client.acquireTerminalController(parameters, options),
-    );
+type Binders = {
+  readonly mutate: ReturnType<typeof makeMutate>;
+  readonly read: ReturnType<typeof makeRead>;
+};
 
-  const releaseTerminalController = (
-    input: OptionalCommandId<LiveTerminalControllerReleaseParameters>,
-  ): CliNodeEffect<LiveTerminalControllerReleaseResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalControllerReleaseParametersSchema,
-      (client, parameters, options) =>
-        client.releaseTerminalController(parameters, options),
-    );
+const makeControllerClient = ({ mutate, read }: Binders) => ({
+  acquireTerminalController: mutate(
+    Sdk.liveTerminalControllerAcquireParametersSchema,
+    (c, p, o) => c.acquireTerminalController(p, o),
+  ),
+  releaseTerminalController: mutate(
+    Sdk.liveTerminalControllerReleaseParametersSchema,
+    (c, p, o) => c.releaseTerminalController(p, o),
+  ),
+  requestTerminalController: mutate(
+    Sdk.liveTerminalControllerRequestParametersSchema,
+    (c, p, o) => c.requestTerminalController(p, o),
+  ),
+  showTerminalControllerRequest: read(
+    Sdk.liveTerminalControllerRequestShowParametersSchema,
+    (c, p, o) => c.showTerminalControllerRequest(p, o),
+  ),
+});
 
-  const writeTerminalInput = (
-    input: OptionalCommandId<LiveTerminalWriteParameters>,
-  ): CliNodeEffect<LiveTerminalWriteResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalWriteParametersSchema,
-      (client, parameters, options) =>
-        client.writeTerminalInput(parameters, options),
-    );
+const makeIoClient = ({ mutate, read }: Binders) => ({
+  closeTerminal: mutate(Sdk.liveTerminalCloseParametersSchema, (c, p, o) =>
+    c.closeTerminal(p, o),
+  ),
+  resizeTerminal: mutate(Sdk.liveTerminalResizeParametersSchema, (c, p, o) =>
+    c.resizeTerminal(p, o),
+  ),
+  signalTerminal: mutate(Sdk.liveTerminalSignalParametersSchema, (c, p, o) =>
+    c.signalTerminal(p, o),
+  ),
+  waitTerminal: read(Sdk.terminalWaitParametersSchema, (c, p, o) =>
+    c.waitTerminal(p, o),
+  ),
+  writeTerminalInput: mutate(Sdk.liveTerminalWriteParametersSchema, (c, p, o) =>
+    c.writeTerminalInput(p, o),
+  ),
+});
 
-  const resizeTerminal = (
-    input: OptionalCommandId<LiveTerminalResizeParameters>,
-  ): CliNodeEffect<LiveTerminalResizeResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalResizeParametersSchema,
-      (client, parameters, options) =>
-        client.resizeTerminal(parameters, options),
-    );
-
-  const signalTerminal = (
-    input: OptionalCommandId<LiveTerminalSignalParameters>,
-  ): CliNodeEffect<LiveTerminalSignalResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalSignalParametersSchema,
-      (client, parameters, options) =>
-        client.signalTerminal(parameters, options),
-    );
-
-  const closeTerminal = (
-    input: OptionalCommandId<LiveTerminalCloseParameters>,
-  ): CliNodeEffect<LiveTerminalCloseResult> =>
-    runValidatedTerminalMutation(
-      input,
-      liveTerminalCloseParametersSchema,
-      (client, parameters, options) =>
-        client.closeTerminal(parameters, options),
-    );
-
-  const listTerminals = (input: {
-    readonly afterCursor: string;
-    readonly limit: number;
-    readonly workspaceId: string;
-  }): CliNodeEffect<TerminalListResult> => {
-    return node.runValidatedNodeOperation(
-      input,
-      terminalListParametersSchema,
-      (client, parameters, options) =>
-        client.listTerminals(parameters, options),
-    );
-  };
-
-  const showTerminal = (
-    terminalId: string,
-  ): CliNodeEffect<TerminalShowResult> => {
-    return node.runValidatedNodeOperation(
-      { terminalId },
-      terminalShowParametersSchema,
-      (client, parameters, options) => client.showTerminal(parameters, options),
-    );
-  };
-
-  const listTerminalEvents = (input: {
-    readonly afterTerminalCursor: string;
-    readonly limit: number;
-    readonly terminalId: string;
-  }): CliNodeEffect<TerminalEventsListResult> => {
-    return node.runValidatedNodeOperation(
-      input,
-      terminalEventsListParametersSchema,
-      (client, parameters, options) =>
-        client.listTerminalEvents(parameters, options),
-    );
-  };
-
-  const readTerminal = (input: {
-    readonly afterChunkCursor: string;
-    readonly limit: number;
-    readonly terminalId: string;
-  }): CliNodeEffect<TerminalReadResult> => {
-    return node.runValidatedNodeOperation(
-      input,
-      terminalReadParametersSchema,
-      (client, parameters, options) => client.readTerminal(parameters, options),
-    );
-  };
-
+export const makeTerminalClient = (node: CliNodeOperations) => {
+  const binders: Binders = { mutate: makeMutate(node), read: makeRead(node) };
   return {
-    acquireTerminalController,
-    closeTerminal,
-    createTerminal,
-    listTerminalEvents,
-    listTerminals,
-    readTerminal,
-    releaseTerminalController,
-    requestTerminalController,
-    resizeTerminal,
-    showTerminal,
-    showTerminalControllerRequest,
-    signalTerminal,
-    writeTerminalInput,
+    ...makeControllerClient(binders),
+    ...makeIoClient(binders),
+    createTerminal: makeCreateTerminal(node),
+    listTerminalEvents: binders.read(
+      Sdk.terminalEventsListParametersSchema,
+      (c, p, o) => c.listTerminalEvents(p, o),
+    ),
+    listTerminals: binders.read(Sdk.terminalListParametersSchema, (c, p, o) =>
+      c.listTerminals(p, o),
+    ),
+    readTerminal: binders.read(Sdk.terminalReadParametersSchema, (c, p, o) =>
+      c.readTerminal(p, o),
+    ),
+    showTerminal: (terminalId: string) =>
+      binders.read(Sdk.terminalShowParametersSchema, (c, p, o) =>
+        c.showTerminal(p, o),
+      )({ terminalId }),
   };
 };

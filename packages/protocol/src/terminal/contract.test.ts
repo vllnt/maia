@@ -11,6 +11,8 @@ import {
   terminalEventsListResultSchema,
   terminalReadResultSchema,
   terminalSchema,
+  terminalWaitParametersSchema,
+  terminalWaitResultSchema,
 } from "./contract.js";
 
 const recordedAt = "2026-08-11T18:00:00.000Z";
@@ -250,5 +252,115 @@ describe("terminal contract", () => {
         false,
       );
     });
+  });
+
+  test("validates terminal.wait parameters, safe regexes, and bounded results", () => {
+    assert.deepEqual(
+      terminalWaitParametersSchema.parse({
+        terminalId: "terminal_01",
+        until: "exit",
+      }),
+      { terminalId: "terminal_01", until: "exit" },
+    );
+    assert.equal(
+      terminalWaitParametersSchema.safeParse({
+        afterCursor: "4",
+        pattern: "listening on :(\\d+)",
+        patternMode: "regex",
+        terminalId: "terminal_01",
+        timeoutMs: 30_000,
+        until: "pattern",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalWaitParametersSchema.safeParse({
+        pattern: "(a+)+",
+        terminalId: "terminal_01",
+        until: "pattern",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalWaitParametersSchema.safeParse({
+        quietMs: 100,
+        terminalId: "terminal_01",
+        timeoutMs: 30_000,
+        until: "quiet",
+      }).success,
+      true,
+    );
+    [
+      { terminalId: "terminal_01", until: "pattern" },
+      { pattern: "", terminalId: "terminal_01", until: "pattern" },
+      { pattern: "x".repeat(257), terminalId: "terminal_01", until: "pattern" },
+      { pattern: "ok", terminalId: "terminal_01", until: "exit" },
+      { quietMs: 500, terminalId: "terminal_01", until: "exit" },
+      { quietMs: 99, terminalId: "terminal_01", until: "quiet" },
+      { quietMs: 30_001, terminalId: "terminal_01", until: "quiet" },
+      { terminalId: "terminal_01", timeoutMs: 0, until: "exit" },
+      { terminalId: "terminal_01", timeoutMs: 30_001, until: "exit" },
+      ...(
+        [
+          "(a+)+",
+          "(a*)*",
+          "((a+))+",
+          "([a-z]+)+",
+          "(a|aa)+",
+          "(?:ready|done)+",
+          "(a)\\1",
+          "(?<x>a)\\k<x>",
+          "(?=a)",
+          "(?!a)",
+          "(?<=a)",
+          "(?<!a)",
+          "a{1,500}",
+          "[unclosed",
+        ] as const
+      ).map((pattern) => ({
+        pattern,
+        patternMode: "regex",
+        terminalId: "terminal_01",
+        until: "pattern",
+      })),
+    ].forEach((invalid) => {
+      assert.equal(
+        terminalWaitParametersSchema.safeParse(invalid).success,
+        false,
+        JSON.stringify(invalid),
+      );
+    });
+    assert.equal(
+      terminalWaitResultSchema.safeParse({
+        cursor: "2",
+        excerpt: "ok\n",
+        exitCode: 0,
+        method: "terminal.wait",
+        reason: "exit",
+        terminalId: "terminal_01",
+      }).success,
+      true,
+    );
+    assert.equal(
+      terminalWaitResultSchema.safeParse({
+        cursor: "2",
+        excerpt: "a".repeat(4097),
+        method: "terminal.wait",
+        reason: "quiet",
+        terminalId: "terminal_01",
+      }).success,
+      false,
+    );
+    assert.equal(
+      terminalWaitResultSchema.safeParse({
+        cursor: "2",
+        excerpt: "ok",
+        exitCode: 0,
+        method: "terminal.wait",
+        reason: "timeout",
+        terminalId: "terminal_01",
+      }).success,
+      false,
+    );
   });
 });
