@@ -384,6 +384,9 @@ export const PROJECT_PAGE_AGGREGATE_TYPE: "project_page" = aggregateType;
 export const PROJECT_PAGE_ORDER_AGGREGATE_TYPE: "project_page_order" =
   orderAggregateType;
 export const PROJECT_PAGE_BLOCK_TYPES: readonly [
+  "callout",
+  "chart",
+  "kv",
   "links",
   "live",
   "markdown",
