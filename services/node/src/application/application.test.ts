@@ -1595,15 +1595,16 @@ const outcomeOf = (call: Effect.Effect<unknown, { readonly code: string }>) =>
     onSuccess: () => "ok",
   });
 
-/** A person previews and confirms `SECRET` with the scope the preview resolved, or the one they name. */
+/** A person previews and confirms `name` with the scope the preview resolved, or the one they name. */
 const setSecret = (
   fixture: Fixture,
   scope: { readonly projectId?: string; readonly workspaceId?: string } = {},
+  name = SECRET,
 ) =>
   Effect.gen(function* () {
     const preview = yield* fixture.operator({
       method: "secret.set.preview",
-      parameters: { ...scope, name: SECRET, origin: SECRET_ORIGIN },
+      parameters: { ...scope, name, origin: SECRET_ORIGIN },
     });
     if (preview.method !== "secret.set.preview")
       return yield* Effect.die("Expected a secret preview.");
@@ -1617,19 +1618,38 @@ const setSecret = (
       method: "secret.set.confirm",
       parameters: {
         ...confirmed,
-        commandId: "command_secret_set",
+        commandId: `command_secret_set_${name}`,
         secretValue: "fake-value-not-real",
       },
     });
   });
 
-const askReference = (fixture: Fixture, session: { credential: Uint8Array }) =>
+const scopeOf = (fixture: Fixture) => ({
+  projectId: fixture.projectId,
+  workspaceId: fixture.workspaceId,
+});
+
+const askReference = (
+  fixture: Fixture,
+  session: { credential: Uint8Array },
+  name = SECRET,
+) =>
   outcomeOf(
     fixture.asSession(session.credential, {
       method: "secret.reference",
-      parameters: { name: SECRET },
+      parameters: { name },
     }),
   );
+
+/** The Session posts a `secret_request` card for `SECRET`. */
+const askForSecret = (
+  fixture: Fixture,
+  session: { credential: Uint8Array; sessionId: string },
+) =>
+  fixture.asSession(session.credential, {
+    method: "secret.request",
+    parameters: { commandId: `command_ask_${session.sessionId}`, name: SECRET },
+  });
 
 /** Moves a created Session into a second Workspace of the fixture's own Project. */
 const moveToSiblingWorkspace = (fixture: Fixture, sessionId: string) => {
@@ -1648,13 +1668,23 @@ const moveToSiblingWorkspace = (fixture: Fixture, sessionId: string) => {
   fixture.raw.exec("PRAGMA foreign_keys = ON");
 };
 
-/** Gives a created Session host authority, which a create would have fixed (D-198). */
-const grantHostAuthority = (fixture: Fixture, sessionId: string) => {
-  fixture.raw.exec("DROP TRIGGER sessions_host_authority_immutable");
-  fixture.raw
-    .prepare("UPDATE sessions SET host_authority = 1 WHERE session_id = ?")
-    .run(sessionId);
+/** Gives created Sessions host authority, which a create would have fixed (D-198). */
+const grantHostAuthority = (fixture: Fixture, ...sessionIds: string[]) => {
+  fixture.raw.exec("DROP TRIGGER IF EXISTS sessions_host_authority_immutable");
+  sessionIds.forEach((sessionId) =>
+    fixture.raw
+      .prepare("UPDATE sessions SET host_authority = 1 WHERE session_id = ?")
+      .run(sessionId),
+  );
 };
+
+/** Moves a Session to a durable state, as its lifecycle would. */
+const setState = (fixture: Fixture, sessionId: string, state: string) =>
+  fixture.raw
+    .prepare(
+      "UPDATE sessions SET state = ?, revision = revision + 1 WHERE session_id = ?",
+    )
+    .run(state, sessionId);
 
 describe("a Session's use of a named secret", () => {
   it.effect(
@@ -1713,7 +1743,100 @@ describe("a Session's use of a named secret", () => {
   );
 
   it.effect(
-    "refuses a host-authority Session a reference and a request, before any value is read or sent",
+    "lets a host-authority Session use the secret it asked for, and refuses it every other secret and every other host Session",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const host = yield* launched(fixture, "command_host");
+        const otherHost = yield* launched(fixture, "command_other_host");
+        const sandboxed = yield* launched(fixture, "command_sandboxed");
+        grantHostAuthority(fixture, host.sessionId, otherHost.sessionId);
+        yield* askForSecret(fixture, host);
+        yield* setSecret(fixture);
+        yield* setSecret(fixture, scopeOf(fixture), "unasked_key");
+        expect([
+          yield* askReference(fixture, host),
+          yield* askReference(fixture, host, "unasked_key"),
+          yield* askReference(fixture, otherHost),
+          yield* askReference(fixture, sandboxed),
+          yield* askReference(fixture, sandboxed, "unasked_key"),
+        ]).toEqual([
+          "ok",
+          "secret_session_refused",
+          "secret_session_refused",
+          "ok",
+          "ok",
+        ]);
+        const { reference } = (
+          (yield* fixture.asSession(host.credential, {
+            method: "secret.reference",
+            parameters: { name: SECRET },
+          })) as { readonly result: { readonly reference: string } }
+        ).result;
+        const sent = yield* fixture.asSession(host.credential, {
+          method: "secret.http",
+          parameters: {
+            commandId: "command_host_use",
+            method: "GET",
+            reference,
+            url: `${SECRET_ORIGIN}/v1/me`,
+          },
+        });
+        expect(sent).toMatchObject({ result: { name: SECRET, status: 200 } });
+        expect(fixture.secretHttp.map(({ url }) => url)).toEqual([
+          `${SECRET_ORIGIN}/v1/me`,
+        ]);
+        expect(
+          fixture.raw
+            .prepare(
+              "SELECT payload_json AS payload FROM domain_events WHERE event_type = 'secret.used'",
+            )
+            .all()
+            .map(({ payload }) => JSON.parse(String(payload)) as unknown),
+        ).toEqual([expect.objectContaining({ sessionId: host.sessionId })]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "keeps a secret answered after the asking host-authority Session ended unusable to it",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const host = yield* launched(fixture, "command_host");
+        grantHostAuthority(fixture, host.sessionId);
+        yield* askForSecret(fixture, host);
+        setState(fixture, host.sessionId, "stopped");
+        yield* setSecret(fixture);
+        setState(fixture, host.sessionId, "running");
+        expect(yield* askReference(fixture, host)).toBe(
+          "secret_session_refused",
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a host-authority asker a secret set for another Workspace",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* sessionPrincipalFixture;
+        const host = yield* launched(fixture, "command_host");
+        const moved = yield* launched(fixture, "command_moved");
+        moveToSiblingWorkspace(fixture, moved.sessionId);
+        grantHostAuthority(fixture, host.sessionId);
+        yield* askForSecret(fixture, host);
+        yield* setSecret(fixture, {
+          projectId: fixture.projectId,
+          workspaceId: "workspace_sibling",
+        });
+        expect([
+          yield* askReference(fixture, host),
+          yield* askReference(fixture, moved),
+        ]).toEqual(["secret_session_refused", "ok"]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "refuses a host-authority Session that did not ask a reference and a request, before any value is read or sent",
     () =>
       Effect.gen(function* () {
         const fixture = yield* sessionPrincipalFixture;
@@ -1736,7 +1859,7 @@ describe("a Session's use of a named secret", () => {
         );
         expect([yield* askReference(fixture, host), http]).toEqual([
           "secret_session_refused",
-          "secret_session_refused",
+          "secret_reference_invalid",
         ]);
         expect(fixture.secretHttp).toEqual([]);
       }).pipe(Effect.scoped),

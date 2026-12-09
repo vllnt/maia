@@ -199,6 +199,19 @@ export const pathOf = (route: Route): string => {
 };
 
 /**
+ * The address of a Project's Home with one of its pages open: the Home tab,
+ * then `?page=<slug>`; without a slug, the Home page itself. `?panel=page`,
+ * the address of the Page tab that Home took in, opens the Home too.
+ */
+export const projectPageHrefOf = (
+  route: Extract<Route, { readonly kind: "project" }>,
+  slug?: string,
+): string => {
+  const home = pathOf({ ...route, view: "home" });
+  return slug === undefined ? home : `${home}?page=${encodeURIComponent(slug)}`;
+};
+
+/**
  * Whether a page has the right panel: a Project, a Session (in a Project,
  * in none, or an Agent's) and an Agent's chat do; the Workspace home, the
  * Inbox, Goals, Agents, Routines and Settings do not, so their own views

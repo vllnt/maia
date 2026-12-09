@@ -1,12 +1,19 @@
 "use client";
 
-import { useEffect, useEffectEvent, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { useSearchParams } from "next/navigation";
 
 import { type PaneKind, useDock } from "../dock";
-import { pathOf, type ProjectView, projectViewOf, type Route } from "../frame";
+import {
+  pathOf,
+  projectPageHrefOf,
+  type ProjectView,
+  projectViewOf,
+  type Route,
+} from "../frame";
 import { useReplace } from "../navigation";
+import { ProjectHome, type ProjectHomeProps } from "../project-page";
 
 const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
   pane === "home" ||
@@ -50,4 +57,47 @@ export const ProjectPanelSync = ({ route }: { readonly route?: Route }) => {
     followTab(active);
   }, [active]);
   return null;
+};
+
+/**
+ * A Project's Home with the page its address names: on a Project's page the
+ * open page lives in `?page=<slug>`, so a link, a reload and Back keep it,
+ * and opening another replaces the address in place. Elsewhere (a Session
+ * beside its Project's panel) the Home keeps the open page itself.
+ */
+export const ProjectHomeAt = ({
+  route,
+  ...props
+}: Omit<ProjectHomeProps, "onOpenSlug" | "openSlug"> & {
+  readonly route?: Route;
+}) => {
+  const addressed = useSearchParams().get("page") ?? undefined;
+  const replace = useReplace();
+  const [kept, setKept] = useState<{
+    readonly projectId: string;
+    readonly slug?: string;
+  }>();
+  if (route?.kind === "project")
+    return (
+      <ProjectHome
+        {...props}
+        onOpenSlug={(slug) => {
+          replace(projectPageHrefOf(route, slug));
+        }}
+        {...(addressed === undefined ? {} : { openSlug: addressed })}
+      />
+    );
+  const slug = kept?.projectId === props.projectId ? kept.slug : undefined;
+  return (
+    <ProjectHome
+      {...props}
+      onOpenSlug={(next) => {
+        setKept({
+          projectId: props.projectId,
+          ...(next === undefined ? {} : { slug: next }),
+        });
+      }}
+      {...(slug === undefined ? {} : { openSlug: slug })}
+    />
+  );
 };
