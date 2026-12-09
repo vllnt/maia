@@ -93,17 +93,14 @@ const Block = ({ block }: { readonly block: MarkdownBlock }) => {
           <tbody>
             {[block.header, ...block.rows].map((row, at) => (
               <tr key={at}>
-                {row.map((cell, index) =>
-                  at === 0 ? (
-                    <th key={index} scope="col">
+                {row.map((cell, index) => {
+                  const Cell = at === 0 ? "th" : "td";
+                  return (
+                    <Cell key={index} {...(at === 0 ? { scope: "col" } : {})}>
                       <Inline text={cell} />
-                    </th>
-                  ) : (
-                    <td key={index}>
-                      <Inline text={cell} />
-                    </td>
-                  ),
-                )}
+                    </Cell>
+                  );
+                })}
               </tr>
             ))}
           </tbody>
