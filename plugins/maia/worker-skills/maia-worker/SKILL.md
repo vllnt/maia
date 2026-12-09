@@ -23,9 +23,9 @@ Tools below load by group.
 - `port_lease_acquire`: `commandId`, `purpose`, `count: 1`. Bind only
   leased ports.
 - `port_lease_list`
-- `port_lease_renew`: `leaseId`, `expectedRevision`.
+- `port_lease_renew`
 - `port_lease_release`
-- `session_message_send`: `recipientSessionId`, `subject`, `body`.
+- `session_message_send`
 - `session_inbox_check`
 - `session_inbox_ack`
 - `board_task_create`: `commandId`, `workspaceId`, `path`, `text`.
@@ -78,9 +78,11 @@ Board work:
 
 - Create or claim a task before you start work.
 - Log progress in the task's thread with `board_message_reply`.
-- Settle: `board_task_complete` with a `result` naming the pull request,
-  commit or other evidence; `board_task_fail` with a `reason`.
-- Release a task you will not finish: `board_task_release`.
+- Settle with an evidence link: `board_task_complete` with a `result` naming
+  the pull request, commit or other evidence; `board_task_fail` with a
+  `reason`.
+- Never hold work without a task. `board_task_release` a task you will not
+  finish.
 
 Git: in a coding Session the worktree's Git directory is read-only, so
 `git commit` fails. Leave changes uncommitted: `session archive` commits
