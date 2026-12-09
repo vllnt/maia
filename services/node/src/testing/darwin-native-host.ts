@@ -697,9 +697,17 @@ export const exactTarget = async (
   vouchPolicyRevision: "adr-009-g2-v1",
 });
 
+/**
+ * Hang guard for the fixture build: four native binaries from about 19
+ * sequential child processes. It takes about 2.4 s on a healthy hosted macOS
+ * runner and about 6 s on a slow one, where it also crossed Vitest's 10 s hook
+ * default (8 December 2026). Ten times the slow case, per the testing guide.
+ */
+const FIXTURE_BUILD_TIMEOUT_MS = 60_000;
+
 beforeAll(async () => {
   if (supportsDarwinHost) fixture = await buildFixture();
-});
+}, FIXTURE_BUILD_TIMEOUT_MS);
 
 /**
  * A failed test can leave its host or an escaped descendant running: the host

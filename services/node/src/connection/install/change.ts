@@ -23,7 +23,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type { PersistedCommandResult } from "../../storage/journal/index.js";
 
-import type { ChangeKind, PlanServices } from "./plan.js";
+import type { ChangeKind, ChangeMode, PlanServices } from "./plan.js";
 import { planChange } from "./plan.js";
 import { CHANGE_METHOD, changeDigest, type ChangeRequest } from "./store.js";
 
@@ -114,6 +114,8 @@ const CONFIRM_SCHEMA: Record<ChangeKind, Parser<ConfirmResult>> = {
 
 type PreviewRequest = {
   readonly kind: ChangeKind;
+  /** Set when the Node previews on its own: its plan runs no install script. */
+  readonly mode?: ChangeMode;
   readonly parameters: HarnessInstallPreviewParameters;
 };
 
@@ -126,8 +128,12 @@ export const previewChange = Effect.fn("HarnessChange.preview")(function* (
   actorId: string,
   change: PreviewRequest,
 ): Effect.fn.Return<PreviewResult, NodeRuntimeError> {
-  const { kind, parameters } = change;
-  const outcome = yield* planChange(services, kind, parameters.executor);
+  const { kind, mode = "person", parameters } = change;
+  const outcome = yield* planChange(services, {
+    executor: parameters.executor,
+    kind,
+    mode,
+  });
   const { method, schema } = PREVIEW[kind];
   const common = { actorId, ...parameters, method };
   if (outcome.state === "blocked")
@@ -204,7 +210,11 @@ const unchangedPlan = (
   actorId: string,
   change: ChangeRequest,
 ) =>
-  planChange(services, change.kind, change.parameters.executor).pipe(
+  planChange(services, {
+    executor: change.parameters.executor,
+    kind: change.kind,
+    mode: change.mode ?? "person",
+  }).pipe(
     Effect.flatMap((outcome) =>
       outcome.state === "ready" &&
       changeDigest(actorId, change, outcome.plan) ===
@@ -222,6 +232,7 @@ const runPlan = Effect.fn("HarnessChange.run")(function* (
 ) {
   const plan = yield* unchangedPlan(services, actorId, change);
   yield* services.installer.install({
+    ...(change.mode === "unattended" ? { ignoreScripts: true } : {}),
     package: plan.package,
     prefix: plan.prefix,
     version: plan.version,
