@@ -43,6 +43,7 @@ type WaitState = {
   gap: Protocol.TerminalWaitResult["gap"];
   readonly matcher?: (text: string) => boolean;
   readonly parameters: Protocol.TerminalWaitParameters;
+  postDeadlinePasses: number;
   quietAtMs: number;
   readonly quietMs: number;
   readonly terminal: Protocol.Terminal;
@@ -217,19 +218,31 @@ const reconcile = (context: LiveTerminalWaitContext, state: WaitState) =>
     return Option.none();
   });
 
+const MAX_POST_DEADLINE_PASSES = 1;
+
 const settleAtDeadline = (
   context: LiveTerminalWaitContext,
   state: WaitState,
   signal: Deferred.Deferred<true>,
 ) =>
   Effect.gen(function* () {
-    if (yield* Deferred.isDone(signal)) return Option.none();
+    const canRetry = (now: number) =>
+      now < state.deadlineMs ||
+      state.postDeadlinePasses < MAX_POST_DEADLINE_PASSES;
+    const consumeRetry = (now: number) => {
+      if (now >= state.deadlineMs) state.postDeadlinePasses += 1;
+      return Option.none();
+    };
+    const now = yield* Clock.currentTimeMillis;
+    if ((yield* Deferred.isDone(signal)) && canRetry(now))
+      return consumeRetry(now);
     const finalSignal = yield* context.output.registerWaiter(state.terminal.id);
     const finalCheck = yield* reconcile(context, state);
     if (Option.isSome(finalCheck)) return finalCheck;
-    if (yield* Deferred.isDone(finalSignal)) return Option.none();
-    if ((yield* Clock.currentTimeMillis) < currentLimit(state))
-      return Option.none();
+    const afterNow = yield* Clock.currentTimeMillis;
+    if (afterNow < currentLimit(state)) return Option.none();
+    if ((yield* Deferred.isDone(finalSignal)) && canRetry(afterNow))
+      return consumeRetry(afterNow);
     return Option.some(finishDeadline(state));
   });
 
@@ -274,6 +287,7 @@ const makeWaitState = (
       gap: initial.gap,
       ...(matcher === undefined ? {} : { matcher }),
       parameters,
+      postDeadlinePasses: 0,
       quietAtMs: start + quietMs,
       quietMs,
       terminal,

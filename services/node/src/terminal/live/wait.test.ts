@@ -673,4 +673,43 @@ describe("live terminal wait", () => {
         expect(output.waiterCount()).toBe(0);
       }),
   );
+
+  it.effect(
+    "terminates with timeout under sustained unmatched output past timeoutMs",
+    () =>
+      Effect.gen(function* () {
+        const { append, context, output, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_sustained_noise");
+        let reads = 0;
+        const noisyContext: LiveTerminalWaitContext = {
+          ...context,
+          output: {
+            ...output,
+            snapshot: (terminal, afterCursor) =>
+              Effect.gen(function* () {
+                reads += 1;
+                // After the initial wait suspends, every reconcile snapshot
+                // also appends fresh unmatched output so the signal always
+                // completes during every post-deadline replay.
+                if (reads >= 3) yield* append(id, `noise-${String(reads)}\n`);
+                return yield* output.snapshot(terminal, afterCursor);
+              }),
+          },
+        };
+        const waiting = yield* Effect.forkChild(
+          waitLiveTerminal(noisyContext, {
+            pattern: "NEVER_MATCHES",
+            terminalId: id,
+            timeoutMs: 100,
+            until: "pattern",
+          }),
+        );
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("100 millis");
+        const result = yield* Fiber.join(waiting);
+        expect(result.reason).toBe("timeout");
+        expect(reads).toBeLessThanOrEqual(6);
+        expect(output.waiterCount()).toBe(0);
+      }),
+  );
 });
