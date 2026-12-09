@@ -129,7 +129,7 @@ const usageText = ({ cpuPercent, rssBytes }: Contributor) =>
 
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
-const ROW = `flex w-full min-w-0 items-center gap-2 rounded-[var(--shell-rail-row-radius)] py-1 pl-4 pr-1 text-left ${META} text-[oklch(var(--shell-rail-text))] outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] [@media(pointer:coarse)]:min-h-11`;
+const ROW = `flex w-full min-w-0 flex-col items-start rounded-[var(--shell-rail-row-radius)] py-1 pl-4 pr-1 text-left ${META} text-[oklch(var(--shell-rail-text))] outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] [@media(pointer:coarse)]:min-h-11`;
 
 /** One Session behind a host's pressure: the Node switch selects its Node first; on a lone Node it opens in this Workspace. */
 const ContributorRow = ({
@@ -155,8 +155,8 @@ const ContributorRow = ({
       }}
       type="button"
     >
-      <span className="min-w-0 flex-1 truncate">{title ?? sessionId}</span>
-      <span className="shrink-0 tabular-nums text-[oklch(var(--shell-rail-text-dim))]">
+      <span className="w-full truncate">{title ?? sessionId}</span>
+      <span className="tabular-nums text-[oklch(var(--shell-rail-text-dim))]">
         {usageText(contributor)}
       </span>
     </button>
