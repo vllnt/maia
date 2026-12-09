@@ -860,7 +860,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
     "runs a %s worker with only the CLI's base URL and helper, in a private settings file Maia removes",
     async (access) => {
       const { environment, helper, ran } = await cliHome();
-      const socketRoom = await mkdtemp(join(tmpdir(), "mc-"));
+      const socketRoom = await mkdtemp(join("/tmp", "mc-"));
       /* A linked runtime folder: the settings file's sandbox denies the temporary root where it lies too. */
       await mkdir(join(socketRoom, "t"));
       await symlink(join(socketRoom, "t"), join(socketRoom, "l"));
