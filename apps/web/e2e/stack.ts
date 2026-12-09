@@ -86,27 +86,41 @@ const freePort = () =>
 export const startStack = async (
   options?: NodeOptions,
   appPort: number = webPorts().e2e.next,
+  fixtures = false,
 ): Promise<Stack> =>
   startSeeded(
     async (node) =>
       seedNode(node, { codex: options?.codexDriver !== undefined }),
     options,
-    appPort,
+    { fixtures, port: appPort },
   );
 
-/** A stack whose Node `seed` fills: the front starts once the seed ends (the list benchmark seeds its own). */
+/**
+ * Where the front sends the app's paths (`port`, Next's standalone server
+ * by default) and whether a page's `?mock=` lays a named fixture over the
+ * Node (`src/connection/fixtures`).
+ */
+export type AppOptions = {
+  readonly fixtures?: boolean;
+  readonly port?: number;
+};
+
+/**
+ * A stack whose Node `seed` fills: the front starts once the seed ends (the
+ * list benchmark seeds its own).
+ */
 export const startSeeded = async <TSeeded>(
   seed: (node: TestNode) => Promise<TSeeded>,
   options?: NodeOptions,
-  appPort: number = webPorts().e2e.next,
+  { fixtures = false, port: nextPort = webPorts().e2e.next }: AppOptions = {},
 ): Promise<StackOf<TSeeded>> => {
-  const nextPort = appPort;
   const port = await freePort();
   const node = await startNode(`https://127.0.0.1:${String(port)}`, options);
   try {
     const seeded = await seed(node);
     const nodePort = Number(new URL(node.origin).port);
     const front = await startFront({
+      fixtures,
       nextPort,
       nodePort,
       onRefusedUpgrade: (answer) => {
@@ -156,10 +170,16 @@ const SHARED_FILE = fileURLToPath(
 /**
  * Starts the one stack the shell specs share, with the stand-in Codex, and
  * writes its view for the workers. Returns what stops it: Playwright's
- * global setup runs this and calls the result at the end of the run.
+ * global setup runs this and calls the result at the end of the run. The
+ * Next server's stack takes `?mock=` fixtures; the export's static host,
+ * `appPort`, takes none, as a served build would.
  */
 export const startSharedStack = async (appPort?: number) => {
-  const stack = await startStack({ codexDriver: CODEX_DRIVER_SOURCE }, appPort);
+  const stack = await startStack(
+    { codexDriver: CODEX_DRIVER_SOURCE },
+    appPort,
+    appPort === undefined,
+  );
   const view: StackView = {
     front: { origin: stack.front.origin },
     node: {

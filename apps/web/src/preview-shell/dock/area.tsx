@@ -1,5 +1,7 @@
 "use client";
 
+import { Fragment, type ReactNode } from "react";
+
 import {
   Button,
   cn,
@@ -22,7 +24,6 @@ import {
   Wrench,
   X,
 } from "lucide-react";
-import type { ReactNode } from "react";
 
 import { CliOnly } from "../node-flow";
 
@@ -203,7 +204,7 @@ const MoreMenu = ({ pane }: { readonly pane: PaneKind }) => {
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>{PANE_INFO[pane].label}</DropdownMenuLabel>
         {paneActionsOf(api.layout, pane).map((action) => (
-          <div key={action.id}>
+          <Fragment key={action.id}>
             {action.id === "close" ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem
               disabled={action.disabled}
@@ -213,7 +214,7 @@ const MoreMenu = ({ pane }: { readonly pane: PaneKind }) => {
             >
               {action.label}
             </DropdownMenuItem>
-          </div>
+          </Fragment>
         ))}
       </DropdownMenuContent>
     </DropdownMenu>

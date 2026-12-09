@@ -31,6 +31,7 @@ const next = spawn(
   { cwd: appRoot, stdio: "inherit" },
 );
 const front = await startFront({
+  fixtures: true,
   nextPort,
   nodePort: upstreamPort,
   port: frontPort,

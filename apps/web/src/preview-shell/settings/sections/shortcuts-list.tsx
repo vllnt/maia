@@ -69,7 +69,8 @@ const Combo = ({
 }) => (
   <span className="inline-flex flex-wrap items-center gap-1">
     {parseCombo(combo).map((step, index) => (
-      <Fragment key={step.join("+")}>
+      // A sequence may repeat a step, such as "g g": its place keys it.
+      <Fragment key={`${String(index)}:${step.join("+")}`}>
         {index === 0 ? null : (
           <span className={cn(META_TEXT, MUTED)}>then</span>
         )}

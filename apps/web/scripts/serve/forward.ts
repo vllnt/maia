@@ -22,8 +22,10 @@ export const isPanelPath = (url: string | undefined): boolean => {
  * connection: a pooled one to a server that has since stopped (a colour after
  * a swap, a Node after a restart) would fail the next request that reused it.
  * A browser that leaves before the answer drops the upstream request with it.
+ * The caller writes the body: `forward` streams it, and a caller that read
+ * it already ends the upstream request with it.
  */
-export const forward = (
+export const upstreamOf = (
   request: IncomingMessage,
   response: ServerResponse,
   port: number,
@@ -50,7 +52,16 @@ export const forward = (
   response.once("close", () => {
     if (!response.writableFinished) upstream.destroy();
   });
-  request.pipe(upstream);
+  return upstream;
+};
+
+/** One request to the upstream, its body streamed as it arrives (`upstreamOf`). */
+export const forward = (
+  request: IncomingMessage,
+  response: ServerResponse,
+  port: number,
+) => {
+  request.pipe(upstreamOf(request, response, port));
 };
 
 /** The request line and headers of an upgrade, byte for byte as the browser sent them. */
