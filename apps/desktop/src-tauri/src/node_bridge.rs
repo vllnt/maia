@@ -3848,8 +3848,6 @@ mod tests {
             "session.spawn",
             "session.message.send",
             "session.agent-permission.confirm",
-            "connection.create",
-            "connection.login.start",
             "interaction.create",
             "execution.command.run",
             "turn.list",

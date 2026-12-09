@@ -1481,7 +1481,7 @@ export const SESSION_FEATURE_OPERATIONS = [
         readOnly: false,
         target: "turnId",
       },
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {
@@ -1514,7 +1514,7 @@ export const SESSION_FEATURE_OPERATIONS = [
       },
       cli: true,
       coordinator: false,
-      desktop: false,
+      desktop: "reviewed-renderer-local-node",
       mobile: false,
       paired: true,
       session: {

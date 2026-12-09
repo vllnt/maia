@@ -11,10 +11,12 @@ board.task.create
 board.task.list
 board.task.reopen
 board.task.show
+connection.create
 connection.detect
 connection.gateway.create
 connection.github.show
 connection.list
+connection.login.start
 connection.models.list
 connection.system.confirm
 connection.system.preview
@@ -34,6 +36,7 @@ editor.open
 goal.clear
 goal.set
 goal.show
+goal.transition
 goal.update
 harness.install.confirm
 harness.install.preview
@@ -49,6 +52,7 @@ interaction.cancel
 interaction.list
 interaction.respond
 interaction.show
+mcp.servers.list
 node.pairing.show
 node.reach.show
 node.remote.list
@@ -138,6 +142,8 @@ session.history.read
 session.history.search
 session.list
 session.observe
+session.pause.confirm
+session.pause.preview
 session.pin
 session.placement.show
 session.read.mark
@@ -175,7 +181,9 @@ turn.attachment.policy
 turn.attachment.read
 turn.cancel
 turn.interrupt
+turn.queue.edit
 turn.queue.list
+turn.queue.promote
 turn.send
 turn.show
 turn.steer.confirm
@@ -184,6 +192,9 @@ turn.wait
 webhooks.change.confirm
 webhooks.change.preview
 webhooks.list
+workspace.code-host.access.show
+workspace.code-host.issues.list
+workspace.code-host.pull-requests.list
 workspace.context.show
 workspace.list
 workspace.select

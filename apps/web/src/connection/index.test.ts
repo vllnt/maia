@@ -85,6 +85,24 @@ const DESKTOP_ONLY = new Map<string, string>(
   Object.entries(SURFACE_DESKTOP_ONLY),
 );
 
+/**
+ * Live web operations the Desktop bridge intentionally holds back today
+ * (`apps/desktop/src-tauri/src/node_methods.rs`): task claim tokens (D-383),
+ * Node updater confirmations that can target a remote machine (D-387), and
+ * skill sync confirmations whose base64 payload exceeds the native sheet.
+ */
+const DESKTOP_HELD: ReadonlySet<string> = new Set([
+  "board.task.claim",
+  "board.task.release",
+  "node.update.apply.confirm",
+  "node.update.rollback.confirm",
+  "skills.sync.confirm",
+]);
+
+const MAP = JSON.parse(
+  readFileSync(resolve(SOURCE, "surface/placements.generated.json"), "utf8"),
+) as { readonly live: Readonly<Record<string, readonly string[]>> };
+
 /** Whether `SURFACE_DESKTOP_ONLY` lets the call send the method from its file. */
 const desktopOnlyIn = (
   call: Call,
@@ -140,6 +158,28 @@ describe("the web app's Node requests", () => {
     );
     expect(
       [...SKIPPED_UNTIL_PAIRED].filter((method) => paired.has(method)),
+    ).toStrictEqual([]);
+  });
+
+  it("projects every live web operation outside DESKTOP_ONLY and DESKTOP_HELD to Desktop", () => {
+    const desktop = new Set<string>(
+      MAIA_FEATURE_OPERATIONS.filter(
+        ({ projections }) => projections.desktop !== false,
+      ).map(({ method }) => method),
+    );
+    const live = Object.keys(MAP.live).toSorted();
+    expect(
+      live.filter(
+        (method) =>
+          !DESKTOP_ONLY.has(method) &&
+          !DESKTOP_HELD.has(method) &&
+          !desktop.has(method),
+      ),
+    ).toStrictEqual([]);
+    expect(
+      [...DESKTOP_HELD].filter(
+        (method) => !Object.hasOwn(MAP.live, method) || desktop.has(method),
+      ),
     ).toStrictEqual([]);
   });
 });
