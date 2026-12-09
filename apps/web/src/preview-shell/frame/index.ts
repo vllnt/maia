@@ -60,6 +60,7 @@ export {
   panelOf,
   pathOf,
   PREVIEW_PATH,
+  projectPageHrefOf,
   projectViewOf,
   railRouteOf,
   railTargetOf,

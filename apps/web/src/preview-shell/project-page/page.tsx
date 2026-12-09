@@ -1,42 +1,42 @@
 "use client";
 
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
-import type {
-  ProjectPageActor,
-  ProjectPageBlock,
-  ProjectPageLive,
-  ProjectPageSummary,
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPage,
+  type ProjectPageBlock,
+  type ProjectPageLive,
 } from "@maiaos/protocol";
-import { cn } from "@vllnt/ui";
+import {
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@vllnt/ui";
+import { Ellipsis, History as HistoryIcon } from "lucide-react";
 
 import {
   FOCUS_RING,
-  HomeSection,
   HOVER,
   META_TEXT,
   MUTED,
   PAD_X,
   ROW_TEXT,
-  SELECTED,
+  SESSION_LIST_INLINE,
 } from "../dock";
-import { useFrameData } from "../frame";
-import { SkeletonRows } from "../onboarding";
-import { listedSessionOf, SessionHoverCard } from "../session-card";
-import { ActionButton, Notice, StatusChip } from "../settings";
+import { StatusChip } from "../settings";
 
+import { Author } from "./author";
+import { HistoryDrawer } from "./history";
 import {
   agoOf,
-  authorOf,
-  HOME_SLUG,
   liveRowsOf,
-  pageChoicesOf,
-  type PageHistoryEntry,
   type PageView,
   refusalText,
   TONE_OF,
 } from "./model";
-import { usePageReader } from "./slot";
 
 type BlockOf<TType extends ProjectPageBlock["type"]> = Extract<
   ProjectPageBlock,
@@ -243,249 +243,193 @@ const BlockBody = ({
   }
 };
 
+/**
+ * What the Home shows in place of two of its live blocks: the panel's full
+ * Session list for its Sessions block and the goals line for its goals
+ * block, the same the rail reads, rather than a short read of each.
+ */
+export type HomeShared = {
+  readonly goals?: ReactNode;
+  readonly sessions?: ReactNode;
+};
+
+/** The shared view a Home block shows instead of its own read, if any. */
+const sharedOf = (block: ProjectPageBlock, shared?: HomeShared) => {
+  if (shared === undefined || block.type !== "live") return;
+  if (block.body.operation === "session.list") return shared.sessions;
+  return block.body.operation === "goal.list" ? shared.goals : undefined;
+};
+
 const Block = ({
   block,
   evaluated,
   now,
+  shared,
 }: {
   readonly block: ProjectPageBlock;
   readonly evaluated: Evaluated;
   readonly now?: number;
-}) => (
-  <article
-    aria-label={block.purpose}
-    className={cn(PAD_X, ROW_TEXT, "space-y-1 py-2")}
-    data-block={block.id}
-  >
-    <h4 className={cn(META_TEXT, MUTED)}>{block.purpose}</h4>
-    <BlockBody
-      block={block}
-      evaluated={evaluated}
-      {...(now === undefined ? {} : { now })}
-    />
-  </article>
-);
-
-/**
- * Who made a change, by name, with the Session's id on hover; a Session the
- * page lists also opens its card, as in every Session list.
- */
-const Author = ({ actor }: { readonly actor: ProjectPageActor }) => {
-  const data = useFrameData();
-  const { sessionId } = actor;
-  const session =
-    sessionId === undefined || data === undefined
-      ? undefined
-      : listedSessionOf(data, sessionId);
-  const name = authorOf(actor, session?.title);
+  readonly shared?: HomeShared;
+}) => {
+  const instead = sharedOf(block, shared);
   return (
-    <span className="inline-block" data-author={sessionId} title={sessionId}>
-      {session === undefined ? (
-        name
-      ) : (
-        <SessionHoverCard session={session}>{name}</SessionHoverCard>
+    <article
+      aria-label={block.purpose}
+      className={cn(
+        ROW_TEXT,
+        "space-y-1 py-2",
+        instead === undefined ? PAD_X : undefined,
       )}
-    </span>
+      data-block={block.id}
+    >
+      <h4
+        className={cn(
+          META_TEXT,
+          MUTED,
+          instead === undefined ? undefined : PAD_X,
+        )}
+      >
+        {block.purpose}
+      </h4>
+      {instead === undefined ? (
+        <BlockBody
+          block={block}
+          evaluated={evaluated}
+          {...(now === undefined ? {} : { now })}
+        />
+      ) : (
+        <div className={SESSION_LIST_INLINE}>{instead}</div>
+      )}
+    </article>
   );
 };
 
-const Revision = ({
-  entry,
-  now,
-}: {
-  readonly entry: PageHistoryEntry;
-  readonly now?: number;
-}) => (
-  <li className={cn(PAD_X, ROW_TEXT, "py-1")} data-revision={entry.revision}>
-    <span className="tabular-nums">Revision {entry.revision}</span>
-    <span className={MUTED}>
-      {" "}
-      · <Author actor={entry.actor} />
-      {now === undefined ? "" : ` · ${agoOf(entry.at, now)}`}
-    </span>
-    <p className={cn(META_TEXT, MUTED, "break-words")}>{entry.diffSummary}</p>
-  </li>
+/** What a person can do to the open page, from its header; the Home neither moves nor archives. */
+export type PageActions = {
+  readonly onArchive?: () => void;
+  readonly onMoveLeft?: () => void;
+  readonly onMoveRight?: () => void;
+  readonly onRename: () => void;
+};
+
+const MENU_BUTTON = cn(
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] md:size-7",
+  HOVER,
+  FOCUS_RING,
 );
 
-const Ready = ({
+const ActionsMenu = ({
+  actions,
+  page,
+}: {
+  readonly actions: PageActions;
+  readonly page: ProjectPage;
+}) => {
+  const { onArchive, onMoveLeft, onMoveRight, onRename } = actions;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button
+          aria-label={`Page actions for ${page.title}`}
+          className={MENU_BUTTON}
+          type="button"
+        >
+          <Ellipsis aria-hidden="true" className="size-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={onRename}>Rename</DropdownMenuItem>
+        {page.slug === PROJECT_PAGE_HOME_SLUG ? null : (
+          <>
+            <DropdownMenuItem
+              disabled={onMoveLeft === undefined}
+              onSelect={onMoveLeft}
+            >
+              Move left
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={onMoveRight === undefined}
+              onSelect={onMoveRight}
+            >
+              Move right
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onArchive}>Archive</DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+};
+
+/**
+ * One page: its title and purpose, when and by whom it last changed, its
+ * blocks, and its History drawer, folded until the person opens it. With
+ * `actions`, the header offers Rename, Move and Archive; with `onRestore`,
+ * each older revision offers Restore.
+ */
+export const PageBody = ({
+  actions,
   now,
+  onRestore,
+  shared,
   view,
 }: {
+  readonly actions?: PageActions;
   readonly now?: number;
+  readonly onRestore?: (toRevision: string) => void;
+  readonly shared?: HomeShared;
   readonly view: PageView;
 }) => {
-  const { history, olderRevisions, page } = view;
+  const [history, setHistory] = useState(false);
+  const { page } = view;
   return (
     <div className="pb-3">
-      <header className={cn(PAD_X, "space-y-1 py-3")}>
-        <h3 className="text-base font-medium">{page.title}</h3>
-        <p className={cn(META_TEXT, MUTED)}>{page.purpose}</p>
-        <div className={META_TEXT} data-testid="page-updated">
-          Revision {page.revision}, last changed by{" "}
-          <Author actor={page.updatedBy} />{" "}
-          <time dateTime={page.updatedAt} title={page.updatedAt}>
-            {agoOf(page.updatedAt, now)}
-          </time>
+      <header className={cn(PAD_X, "flex items-start gap-x-2 py-3")}>
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3 className="text-base font-medium break-words">{page.title}</h3>
+          <p className={cn(META_TEXT, MUTED)}>{page.purpose}</p>
+          <div className={META_TEXT} data-testid="page-updated">
+            Revision {page.revision}, last changed by{" "}
+            <Author actor={page.updatedBy} />{" "}
+            <time dateTime={page.updatedAt} title={page.updatedAt}>
+              {agoOf(page.updatedAt, now)}
+            </time>
+          </div>
         </div>
+        <button
+          aria-controls={`history-${page.id}`}
+          aria-expanded={history}
+          aria-label="History"
+          className={MENU_BUTTON}
+          onClick={() => {
+            setHistory(!history);
+          }}
+          title="History"
+          type="button"
+        >
+          <HistoryIcon aria-hidden="true" className="size-4" />
+        </button>
+        {actions === undefined ? null : (
+          <ActionsMenu actions={actions} page={page} />
+        )}
       </header>
+      {history ? (
+        <HistoryDrawer
+          id={`history-${page.id}`}
+          view={view}
+          {...(now === undefined ? {} : { now })}
+          {...(onRestore === undefined ? {} : { onRestore })}
+        />
+      ) : null}
       {page.blocks.map((block) => (
         <Block
           block={block}
           evaluated={view}
           key={block.id}
           {...(now === undefined ? {} : { now })}
+          {...(shared === undefined ? {} : { shared })}
         />
       ))}
-      <HomeSection
-        count={`${String(history.length)}${olderRevisions ? "+" : ""}`}
-        title="History"
-      >
-        <ol aria-label="Revisions, newest first">
-          {history.map((entry) => (
-            <Revision
-              entry={entry}
-              key={entry.revision}
-              {...(now === undefined ? {} : { now })}
-            />
-          ))}
-        </ol>
-      </HomeSection>
     </div>
-  );
-};
-
-/** The Project's pages as rows, the open one marked; a row opens its page. */
-const PageList = ({
-  onPick,
-  open,
-  pages,
-}: {
-  readonly onPick: (pageId: string) => void;
-  /** The open page's id; the Home's until the person picks another. */
-  readonly open?: string;
-  readonly pages: readonly ProjectPageSummary[];
-}) => {
-  const selected =
-    open ?? pages.find(({ slug }) => slug === HOME_SLUG)?.id ?? "";
-  return (
-    <HomeSection count={pages.length} title="Pages">
-      <ul className={cn(PAD_X, "space-y-0.5")}>
-        {pages.map((page) => (
-          <li key={page.id}>
-            <button
-              aria-current={page.id === selected ? "page" : undefined}
-              className={cn(
-                ROW_TEXT,
-                HOVER,
-                FOCUS_RING,
-                "flex min-h-8 w-full items-center rounded-[var(--radius-control)] px-2 text-left",
-                page.id === selected ? SELECTED : undefined,
-              )}
-              onClick={() => {
-                onPick(page.id);
-              }}
-              type="button"
-            >
-              <span className="min-w-0 truncate">{page.title}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </HomeSection>
-  );
-};
-
-/**
- * The page list above the open page, when the Project has more than its
- * Home; while it loads, nothing, and when the Node could not list, why.
- */
-const Pages = ({
-  onPick,
-  open,
-  projectId,
-}: {
-  readonly onPick: (pageId: string) => void;
-  readonly open?: string;
-  readonly projectId: string;
-}) => {
-  const read = usePageReader().usePages(projectId);
-  if (read.status === "loading") return null;
-  if (read.status === "failed") {
-    const { retry, text } = read;
-    return (
-      <div className={cn(PAD_X, "space-y-2 pt-3")}>
-        <Notice live>
-          {`Maia could not list the Project's pages. ${text}`}
-        </Notice>
-        {retry === undefined ? null : (
-          <ActionButton onClick={retry}>Try again</ActionButton>
-        )}
-      </div>
-    );
-  }
-  const pages = pageChoicesOf(read.pages);
-  return pages.length < 2 ? null : (
-    <PageList
-      onPick={onPick}
-      pages={pages}
-      {...(open === undefined ? {} : { open })}
-    />
-  );
-};
-
-/** One page: a read in flight, why there is none, or the page itself. */
-const OpenPage = ({
-  pageId,
-  projectId,
-}: {
-  readonly pageId?: string;
-  readonly projectId: string;
-}) => {
-  const reader = usePageReader();
-  const read = reader.usePage(projectId, pageId);
-  const now = reader.useNow();
-  if (read.status === "loading") return <SkeletonRows />;
-  if (read.status === "failed") {
-    const { retry, text } = read;
-    return (
-      <div className={cn(PAD_X, "space-y-2 py-3")}>
-        <Notice live>{text}</Notice>
-        {retry === undefined ? null : (
-          <ActionButton onClick={retry}>Try again</ActionButton>
-        )}
-      </div>
-    );
-  }
-  return <Ready view={read.view} {...(now === undefined ? {} : { now })} />;
-};
-
-/**
- * A Project's Page tab: its pages as people and agents keep them, the Home
- * first, then the open page, when and by whom it last changed, and its
- * latest revisions. The tab reads again while it shows, so a routine's
- * rebuild appears without a reload.
- */
-export const ProjectPage = ({ projectId }: { readonly projectId: string }) => {
-  const [picked, setPicked] = useState<{
-    readonly pageId: string;
-    readonly projectId: string;
-  }>();
-  // A page picked in another Project does not follow the tab to this one.
-  const pageId = picked?.projectId === projectId ? picked.pageId : undefined;
-  return (
-    <>
-      <Pages
-        onPick={(next) => {
-          setPicked({ pageId: next, projectId });
-        }}
-        projectId={projectId}
-        {...(pageId === undefined ? {} : { open: pageId })}
-      />
-      <OpenPage
-        key={pageId ?? "home"}
-        projectId={projectId}
-        {...(pageId === undefined ? {} : { pageId })}
-      />
-    </>
   );
 };

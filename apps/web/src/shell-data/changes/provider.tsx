@@ -59,7 +59,9 @@ import {
 } from "../project-github";
 import { LIVE_LINKS_READER, useLiveProjectLinkChange } from "../project-links";
 import {
+  useLivePageHistory,
   useLivePageNow,
+  useLivePageWriter,
   useLiveProjectPage,
   useLiveProjectPages,
 } from "../project-page";
@@ -86,11 +88,13 @@ const GITHUB_READER: GithubReader = {
   useWorkspace: useLiveGithubWorkspace,
 };
 
-/** The Page tab's reads of the Node. */
+/** The Home tab's page reads and writes through the Node. */
 const PAGE_READER: PageReader = {
+  useHistory: useLivePageHistory,
   useNow: useLivePageNow,
   usePage: useLiveProjectPage,
   usePages: useLiveProjectPages,
+  useWriter: useLivePageWriter,
 };
 
 /** This browser's sign-out at the Node and its keep-signed-in choice, through the page's connection. */
@@ -104,7 +108,7 @@ const accountActionsOf = (page: PageConnection): AccountActions => ({
 });
 
 /**
- * The GitHub, Page and Session tabs' reads, the Session rows' background
+ * The GitHub, Home and Session tabs' reads, the Session rows' background
  * jobs, Add Project's search, the launcher's search of what Sessions say,
  * setting a secret where the page may take its value, and the Project's
  * links on every machine.

@@ -87,7 +87,13 @@ project.links.change.confirm
 project.links.change.preview
 project.links.list
 project.list
+project.page.archive
+project.page.create
 project.page.history
+project.page.list
+project.page.move
+project.page.patch
+project.page.restore
 project.page.show
 project.register
 project.show

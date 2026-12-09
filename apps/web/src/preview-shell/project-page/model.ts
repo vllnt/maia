@@ -1,11 +1,12 @@
 import type { StatusTone } from "@maiaos/client-core/status-tone";
-import type {
-  ProjectPage,
-  ProjectPageActor,
-  ProjectPageHistoryResult,
-  ProjectPageLive,
-  ProjectPageShowResult,
-  ProjectPageSummary,
+import {
+  PROJECT_PAGE_HOME_SLUG,
+  type ProjectPage,
+  type ProjectPageActor,
+  type ProjectPageHistoryResult,
+  type ProjectPageLive,
+  type ProjectPageShowResult,
+  type ProjectPageSummary,
 } from "@maiaos/protocol";
 
 export type PageHistoryEntry = ProjectPageHistoryResult["entries"][number];
@@ -21,9 +22,86 @@ export type PageView = {
   readonly live: ProjectPageShowResult["live"];
   /** Each metric that declares a freshness: whether it reads stale now. */
   readonly metrics: ProjectPageShowResult["metrics"];
-  /** There are older revisions than the ones `history` holds. */
-  readonly olderRevisions: boolean;
+  /** The revision the next older chunk of history starts before; absent when `history` reaches the first. */
+  readonly olderBefore?: string;
   readonly page: ProjectPage;
+};
+
+/** One chunk of a page's revisions, newest first, and where the next older chunk starts. */
+export type HistoryChunk = {
+  readonly entries: readonly PageHistoryEntry[];
+  readonly olderBefore?: string;
+};
+
+/** An older chunk of a page's history: read, in flight, or why there is none. */
+export type HistoryRead =
+  | { readonly chunk: HistoryChunk; readonly status: "ready" }
+  | {
+      readonly retry?: () => void;
+      readonly status: "failed";
+      readonly text: string;
+    }
+  | { readonly status: "loading" };
+
+/**
+ * One change a person makes to the Project's pages. Each is reversible:
+ * another move undoes a move, a restore undoes an archive, and every change
+ * keeps a revision the History drawer restores.
+ */
+export type PageChange =
+  | {
+      readonly kind: "archive";
+      readonly pageId: string;
+      /** The page's revision as read: the Node refuses an archive of a page that changed since. */
+      readonly revision: string;
+    }
+  | {
+      readonly kind: "create";
+      readonly purpose: string;
+      readonly slug: string;
+      readonly title: string;
+    }
+  | {
+      readonly kind: "move";
+      readonly pageId: string;
+      readonly place: { readonly after: string } | { readonly before: string };
+    }
+  | {
+      readonly kind: "rename";
+      readonly pageId: string;
+      readonly purpose: string;
+      /** The page's structure revision as read: the Node refuses a rename of a page renamed since. */
+      readonly structureRevision: string;
+      readonly title: string;
+    }
+  | {
+      readonly kind: "restore";
+      readonly pageId: string;
+      readonly revision: string;
+      readonly toRevision: string;
+    };
+
+/** What a change left: the page at its new revision; a move names none. */
+export type PageChanged = { readonly page?: ProjectPage };
+
+/** Where a person's change stands: not sent, in flight, made, or refused with the Node's words. */
+export type PageWriteState =
+  | { readonly status: "done"; readonly value: PageChanged }
+  | { readonly status: "failed"; readonly text: string }
+  | { readonly status: "idle" }
+  | { readonly status: "running" };
+
+/** A person's changes to the Project's pages, one at a time. */
+export type PageWriter = {
+  /** Whether there is a Node to change the pages through; without one the tab offers no change. */
+  readonly offered: boolean;
+  /** Forgets the last answer, so a refusal's words leave the screen. */
+  readonly reset: () => void;
+  readonly run: (
+    change: PageChange,
+    onDone?: (changed: PageChanged) => void,
+  ) => void;
+  readonly state: PageWriteState;
 };
 
 /** One row of a live block: what names it, its state and a short detail. */
@@ -111,7 +189,7 @@ export const refusalText = (code: string): string => {
   return "Maia could not read it.";
 };
 
-/** What the Page tab shows: the page, a read in flight, or why there is none. */
+/** What the open page shows: the page, a read in flight, or why there is none. */
 export type PageRead =
   | {
       /** Reads again now; absent where there is no Node to ask. */
@@ -129,31 +207,109 @@ export type PageRead =
 /** The Project's pages the tab can open, or why it has no list. */
 export type PagesRead =
   | {
+      /** Every page, archived ones too. */
+      readonly pages: readonly ProjectPageSummary[];
+      /** Reads again now, after a change of this tab's own. */
+      readonly refresh?: () => void;
+      readonly status: "ready";
+    }
+  | {
       /** Reads again now; absent where there is no Node to ask. */
       readonly retry?: () => void;
       readonly status: "failed";
       readonly text: string;
     }
-  | {
-      readonly pages: readonly ProjectPageSummary[];
-      readonly status: "ready";
-    }
   | { readonly status: "loading" };
 
-/** The Home's slug: the one page each Project has from its start. */
-export const HOME_SLUG = "home";
+const homeFirst = (
+  left: ProjectPageSummary,
+  right: ProjectPageSummary,
+): number =>
+  Number(right.slug === PROJECT_PAGE_HOME_SLUG) -
+    Number(left.slug === PROJECT_PAGE_HOME_SLUG) || left.order - right.order;
 
-/** The pages the tab offers: the active ones, the Home first, then the others by title. */
+/** The page tabs: the active pages, the Home first, then the others in the Project's order. */
 export const pageChoicesOf = (
   pages: readonly ProjectPageSummary[],
 ): readonly ProjectPageSummary[] =>
-  pages
-    .filter(({ state }) => state === "active")
-    .sort(
-      (left, right) =>
-        Number(right.slug === HOME_SLUG) - Number(left.slug === HOME_SLUG) ||
-        left.title.localeCompare(right.title),
-    );
+  pages.filter(({ state }) => state === "active").sort(homeFirst);
+
+/** The archived pages, in the Project's order: a restore brings each back. */
+export const archivedPagesOf = (
+  pages: readonly ProjectPageSummary[],
+): readonly ProjectPageSummary[] =>
+  pages.filter(({ state }) => state === "archived").sort(homeFirst);
+
+/** The longest slug the Node takes. */
+const SLUG_LENGTH = 48;
+
+/**
+ * The slug of a new page, from its title: lowercase letters and digits
+ * joined by single hyphens, as the Node requires, with `-2`, `-3`… when a
+ * page of the Project, archived or not, holds it already. A title with no
+ * letter or digit gives `page`.
+ */
+export const slugFor = (title: string, taken: readonly string[]): string => {
+  const base =
+    title
+      .normalize("NFKD")
+      .replaceAll(/\p{M}/gu, "")
+      .toLowerCase()
+      .replaceAll(/[^a-z0-9]+/gu, "-")
+      .slice(0, SLUG_LENGTH - 4)
+      .replaceAll(/^-+|-+$/gu, "") || "page";
+  const used = new Set(taken);
+  if (!used.has(base)) return base;
+  const free = Array.from(
+    { length: taken.length + 1 },
+    (_, index) => `${base}-${String(index + 2)}`,
+  ).find((slug) => !used.has(slug));
+  return free ?? `${base}-${String(taken.length + 2)}`;
+};
+
+/**
+ * Where a page goes one step left or right among the page tabs: before the
+ * page on its left, or after the page on its right. None past either end,
+ * and never left of the Home, which stays first.
+ */
+export const stepOf = (
+  pages: readonly ProjectPageSummary[],
+  pageId: string,
+  direction: "left" | "right",
+): Extract<PageChange, { readonly kind: "move" }>["place"] | undefined => {
+  const index = pages.findIndex(({ id }) => id === pageId);
+  if (index < 0 || pages[index]?.slug === PROJECT_PAGE_HOME_SLUG)
+    return undefined;
+  const neighbour = pages[direction === "left" ? index - 1 : index + 1];
+  if (neighbour === undefined || neighbour.slug === PROJECT_PAGE_HOME_SLUG)
+    return undefined;
+  return direction === "left"
+    ? { before: neighbour.id }
+    : { after: neighbour.id };
+};
+
+/**
+ * Where a page dropped on another tab goes: before it when it came from the
+ * right, after it when it came from the left. Dropped on the Home, it goes
+ * right after the Home; dropped on itself, nowhere.
+ */
+export const dropOf = (
+  pages: readonly ProjectPageSummary[],
+  pageId: string,
+  targetId: string,
+): Extract<PageChange, { readonly kind: "move" }>["place"] | undefined => {
+  const from = pages.findIndex(({ id }) => id === pageId);
+  const to = pages.findIndex(({ id }) => id === targetId);
+  if (
+    from < 0 ||
+    to < 0 ||
+    from === to ||
+    pages[from]?.slug === PROJECT_PAGE_HOME_SLUG
+  )
+    return undefined;
+  if (pages[to]?.slug === PROJECT_PAGE_HOME_SLUG) return { after: targetId };
+  return from > to ? { before: targetId } : { after: targetId };
+};
 
 /**
  * Who made a revision, by name: the name the Node gives it, the Session's
