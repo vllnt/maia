@@ -188,12 +188,14 @@ export type SessionWaitParameters = InferRuntimeSchema<
   typeof sessionWaitParametersSchema
 >;
 
-export const sessionWaitResultSchema = makeEffectRuntimeSchema(
-  sessionWaitResultEffectSchema,
+export type SessionWaitResult = {
+  readonly method: "session.wait";
+  readonly satisfied: boolean;
+  readonly session: Session;
+};
+export const sessionWaitResultSchema = namedRuntimeSchema<SessionWaitResult>()(
+  makeEffectRuntimeSchema(sessionWaitResultEffectSchema),
 );
-export type SessionWaitResult = InferRuntimeSchema<
-  typeof sessionWaitResultSchema
->;
 
 export const sessionEventsListParametersSchema = makeEffectRuntimeSchema(
   sessionEventsListParametersEffectSchema,
@@ -258,12 +260,16 @@ export type SessionStartParameters = InferRuntimeSchema<
   typeof sessionStartParametersSchema
 >;
 
-export const sessionStartResultSchema = makeEffectRuntimeSchema(
-  sessionStartResultEffectSchema,
-);
-export type SessionStartResult = InferRuntimeSchema<
-  typeof sessionStartResultSchema
->;
+export type SessionStartResult = {
+  readonly delivery: "duplicate" | "new";
+  readonly method: "session.start";
+  readonly receipt: CommandReceipt;
+  readonly session: Session;
+};
+export const sessionStartResultSchema =
+  namedRuntimeSchema<SessionStartResult>()(
+    makeEffectRuntimeSchema(sessionStartResultEffectSchema),
+  );
 
 export type SessionResult =
   | SessionArchiveResult
