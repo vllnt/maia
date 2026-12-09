@@ -53,6 +53,44 @@ void describe("markdownOf", () => {
   });
 });
 
+/** Milliseconds a long crafted line may take: linear parsing needs about one. */
+const BUDGET_MS = 100;
+
+const elapsedMs = (run: () => unknown): number => {
+  const start = performance.now();
+  run();
+  return performance.now() - start;
+};
+
+void describe("markdownOf on long lines", () => {
+  void it("keeps a heading's text without its blanks and closing marks", () => {
+    assert.deepEqual(markdownOf("##  Plan  ## \n# C# #\n#   \n### #"), [
+      { kind: "heading", level: 2, text: "Plan" },
+      { kind: "heading", level: 1, text: "C#" },
+      { kind: "heading", level: 1, text: "" },
+      { kind: "heading", level: 3, text: "" },
+    ]);
+  });
+
+  void it("reads a heading with a long run of blanks within its budget", () => {
+    const line = `# a${" ".repeat(2000)}b`;
+    assert.ok(elapsedMs(() => markdownOf(line)) < BUDGET_MS);
+    assert.deepEqual(markdownOf(line), [
+      { kind: "heading", level: 1, text: line.slice(2) },
+    ]);
+  });
+
+  void it("rejects a bullet line that cannot match within its budget", () => {
+    const line = `- ${" ".repeat(50_000)}\r`;
+    assert.ok(elapsedMs(() => markdownOf(line)) < BUDGET_MS);
+  });
+
+  void it("rejects an ordered line that cannot match within its budget", () => {
+    const line = `1. ${" ".repeat(50_000)}\r`;
+    assert.ok(elapsedMs(() => markdownOf(line)) < BUDGET_MS);
+  });
+});
+
 void describe("inlineOf", () => {
   void it("splits inline code first, so its content stays literal, then bold", () => {
     assert.deepEqual(inlineOf("Run `pnpm **test**` then **check** it"), [
