@@ -139,22 +139,61 @@ const finishWait = (
   });
 };
 
-const consume = (state: WaitState, snapshot: LiveTerminalOutputSnapshot) => {
-  if (snapshot.gap !== undefined) {
-    state.gap ??= snapshot.gap;
-    state.window.reset();
-  }
-  const hit = snapshot.chunks.find((chunk) => {
-    state.cursor = chunk.cursor;
-    const candidate = state.window.push(chunk.bytes);
-    const matched = state.matcher?.(candidate) === true;
-    state.window.trim();
-    return matched;
-  });
-  if (hit !== undefined) return finishWait(state, "pattern");
-  if (snapshot.head > state.cursor) state.cursor = snapshot.head;
-  return;
+const REPLAY_YIELD_EVERY = 16;
+
+const consumeChunk = (
+  state: WaitState,
+  chunk: LiveTerminalOutputSnapshot["chunks"][number],
+): boolean => {
+  state.cursor = chunk.cursor;
+  const candidate = state.window.push(chunk.bytes);
+  const matched = state.matcher?.(candidate) === true;
+  state.window.trim();
+  return matched;
 };
+
+const consume = (state: WaitState, snapshot: LiveTerminalOutputSnapshot) =>
+  Effect.gen(function* () {
+    if (snapshot.gap !== undefined) {
+      state.gap ??= snapshot.gap;
+      state.window.reset();
+    }
+    const batches = Array.from(
+      { length: Math.ceil(snapshot.chunks.length / REPLAY_YIELD_EVERY) },
+      (_, index) =>
+        snapshot.chunks.slice(
+          index * REPLAY_YIELD_EVERY,
+          (index + 1) * REPLAY_YIELD_EVERY,
+        ),
+    );
+    const matched = yield* batches.reduce<Effect.Effect<boolean>>(
+      (previous, batch, batchIndex) =>
+        Effect.flatMap(previous, (found) => {
+          if (found) return Effect.succeed(true);
+          const hit = batch.some((chunk) => consumeChunk(state, chunk));
+          return hit || batchIndex + 1 === batches.length
+            ? Effect.succeed(hit)
+            : Effect.as(Effect.yieldNow, false);
+        }),
+      Effect.succeed(false),
+    );
+    if (matched) return finishWait(state, "pattern");
+    if (snapshot.head > state.cursor) state.cursor = snapshot.head;
+    return;
+  });
+
+const currentLimit = (state: WaitState): number =>
+  state.parameters.until === "quiet"
+    ? Math.min(state.deadlineMs, state.quietAtMs)
+    : state.deadlineMs;
+
+const finishDeadline = (state: WaitState) =>
+  finishWait(
+    state,
+    state.parameters.until === "quiet" && state.quietAtMs <= state.deadlineMs
+      ? "quiet"
+      : "timeout",
+  );
 
 const reconcile = (context: LiveTerminalWaitContext, state: WaitState) =>
   Effect.gen(function* () {
@@ -166,38 +205,40 @@ const reconcile = (context: LiveTerminalWaitContext, state: WaitState) =>
       terminal,
       state.cursor.toString(),
     );
-    const hit = consume(state, snapshot);
+    const hit = yield* consume(state, snapshot);
     if (hit !== undefined) return Option.some(hit);
     if (ENDED.has(terminal.state))
       return Option.some(finishWait(state, "exit", terminal));
-    if (state.parameters.until === "quiet" && snapshot.head > before)
-      state.quietAtMs = (yield* Clock.currentTimeMillis) + state.quietMs;
+    if (state.parameters.until === "quiet" && snapshot.head > before) {
+      const activityAtMs =
+        snapshot.lastOutputAtMs ?? (yield* Clock.currentTimeMillis);
+      state.quietAtMs = Math.max(state.quietAtMs, activityAtMs + state.quietMs);
+    }
     return Option.none();
   });
 
 const stepOnce = (context: LiveTerminalWaitContext, state: WaitState) =>
-  Effect.gen(function* () {
-    const signal = yield* context.output.nextSignal(state.terminal.id);
-    const settled = yield* reconcile(context, state);
-    if (Option.isSome(settled)) return settled;
-    const now = yield* Clock.currentTimeMillis;
-    const quiet = state.parameters.until === "quiet";
-    const limit = quiet
-      ? Math.min(state.deadlineMs, state.quietAtMs)
-      : state.deadlineMs;
-    if (now >= limit)
-      return Option.some(
-        finishWait(
-          state,
-          quiet && state.quietAtMs <= state.deadlineMs ? "quiet" : "timeout",
-        ),
+  Effect.scoped(
+    Effect.gen(function* () {
+      const signal = yield* context.output.registerWaiter(state.terminal.id);
+      const settled = yield* reconcile(context, state);
+      if (Option.isSome(settled)) return settled;
+      const now = yield* Clock.currentTimeMillis;
+      const limit = currentLimit(state);
+      if (now >= limit) {
+        const finalCheck = yield* reconcile(context, state);
+        if (Option.isSome(finalCheck)) return finalCheck;
+        if ((yield* Clock.currentTimeMillis) < currentLimit(state))
+          return Option.none();
+        return Option.some(finishDeadline(state));
+      }
+      yield* Effect.timeoutOption(
+        Deferred.await(signal),
+        Duration.millis(limit - now),
       );
-    yield* Effect.timeoutOption(
-      Deferred.await(signal),
-      Duration.millis(limit - now),
-    );
-    return Option.none();
-  });
+      return Option.none();
+    }),
+  );
 
 const matcherOf = (parameters: Protocol.TerminalWaitParameters) => {
   const pattern = parameters.pattern;
@@ -243,7 +284,7 @@ const runWait = (
       parameters.afterCursor,
     );
     const state = yield* makeWaitState(parameters, terminal, initial);
-    const hit = consume(state, initial);
+    const hit = yield* consume(state, initial);
     if (hit !== undefined) return hit;
     if (ENDED.has(terminal.state)) return finishWait(state, "exit", terminal);
     return Option.getOrThrow(

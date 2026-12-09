@@ -517,4 +517,99 @@ describe("live terminal wait", () => {
         yield* Effect.forEach(fibers.slice(1), Fiber.interrupt);
       }),
   );
+
+  it.effect(
+    "clears all waiter registrations after terminal exit and after cancellation",
+    () =>
+      Effect.gen(function* () {
+        const { context, markExited, output, seed } = yield* makeFixture();
+        const id = yield* seed("terminal_waiter_cleanup");
+        const onExit = yield* Effect.forkChild(
+          waitLiveTerminal(context, {
+            terminalId: id,
+            timeoutMs: 5000,
+            until: "exit",
+          }),
+        );
+        yield* Effect.yieldNow;
+        expect(output.waiterCount()).toBe(1);
+        markExited(id, { code: 0 });
+        yield* output.notifyExit(id);
+        expect((yield* Fiber.join(onExit)).reason).toBe("exit");
+        expect(output.waiterCount()).toBe(0);
+
+        const id2 = yield* seed("terminal_waiter_cancel");
+        const cancelled = yield* Effect.forkChild(
+          waitLiveTerminal(context, {
+            terminalId: id2,
+            timeoutMs: 5000,
+            until: "exit",
+          }),
+        );
+        yield* Effect.yieldNow;
+        expect(output.waiterCount()).toBe(1);
+        yield* Fiber.interrupt(cancelled);
+        expect(output.waiterCount()).toBe(0);
+      }),
+  );
+
+  it.effect(
+    "uses output time for quiet deadlines, reconciles boundary exit, and yields across long replays",
+    () =>
+      Effect.gen(function* () {
+        const { append, context, markExited, output, seed } =
+          yield* makeFixture();
+        const quietId = yield* seed("terminal_quiet_boundary");
+        const delayedContext: LiveTerminalWaitContext = {
+          ...context,
+          database: {
+            showTerminal: (terminalId) =>
+              TestClock.adjust("50 millis").pipe(
+                Effect.andThen(context.database.showTerminal(terminalId)),
+              ),
+          },
+        };
+        const quietWait = yield* Effect.forkChild(
+          waitLiveTerminal(delayedContext, {
+            quietMs: 200,
+            terminalId: quietId,
+            timeoutMs: 1000,
+            until: "quiet",
+          }),
+        );
+        yield* Effect.yieldNow;
+        // Start time was t=50 (after initial showTerminal), quietAtMs=250.
+        // Output lands at t=100; showTerminal delays observation to t=150,
+        // but quiet deadline uses output time (100+200=300), not 150+200=350.
+        yield* TestClock.adjust("50 millis");
+        yield* append(quietId, "output at 100\n");
+        yield* Effect.yieldNow;
+        yield* TestClock.adjust("149 millis");
+        expect(quietWait.pollUnsafe()).toBeUndefined();
+        // Exit lands right before the t=300 quiet boundary without notifyExit;
+        // coherent final reconciliation reports exit instead of quiet.
+        markExited(quietId, { code: 0 });
+        yield* TestClock.adjust("1 millis");
+        const settled = yield* Fiber.join(quietWait);
+        expect(settled.reason).toBe("exit");
+        expect(output.waiterCount()).toBe(0);
+
+        // Long replay (>16 chunks) matches cleanly across yield batches.
+        const replayId = yield* seed("terminal_long_replay");
+        yield* Effect.forEach(Array.from({ length: 35 }), (_, index) =>
+          append(
+            replayId,
+            index === 33 ? "TARGET_LINE\n" : `line-${String(index)}\n`,
+          ),
+        );
+        const replayed = yield* waitLiveTerminal(context, {
+          pattern: "TARGET_LINE",
+          terminalId: replayId,
+          timeoutMs: 1000,
+          until: "pattern",
+        });
+        expect(replayed.reason).toBe("pattern");
+        expect(replayed.cursor).toBe("34");
+      }),
+  );
 });

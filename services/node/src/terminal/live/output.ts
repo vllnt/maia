@@ -62,6 +62,7 @@ type TerminalOutput = {
   appendedLines: number;
   readonly chunks: (OutputChunk | undefined)[];
   head: bigint;
+  lastOutputAtMs?: number;
   lostThrough: bigint;
   start: number;
 };
@@ -72,7 +73,7 @@ type OutputState = {
   retainedBytes: number;
   retainedChunks: number;
   readonly terminals: Map<string, TerminalOutput>;
-  readonly waiters: Map<string, Deferred.Deferred<true>>;
+  readonly waiters: Map<string, Set<Deferred.Deferred<true>>>;
 };
 
 export type LiveTerminalOutputSnapshot = {
@@ -82,6 +83,7 @@ export type LiveTerminalOutputSnapshot = {
   }[];
   readonly gap?: Protocol.TerminalReadResult["gap"];
   readonly head: bigint;
+  readonly lastOutputAtMs?: number;
 };
 
 export type LiveTerminalOutputChunk = {
@@ -95,9 +97,6 @@ export type LiveTerminalOutputService = {
   readonly append: (
     chunk: LiveTerminalOutputChunk,
   ) => Effect.Effect<void, NodeRuntimeError>;
-  readonly nextSignal: (
-    terminalId: string,
-  ) => Effect.Effect<Deferred.Deferred<true>>;
   readonly notifyExit: (terminalId: string) => Effect.Effect<void>;
   /**
    * Starts holding output for a generation. `earlierCursors` is the most
@@ -116,10 +115,14 @@ export type LiveTerminalOutputService = {
     terminal: Protocol.Terminal,
     parameters: Protocol.TerminalReadParameters,
   ) => Effect.Effect<Protocol.TerminalReadResult, NodeRuntimeError>;
+  readonly registerWaiter: (
+    terminalId: string,
+  ) => Effect.Effect<Deferred.Deferred<true>, never, Scope.Scope>;
   readonly snapshot: (
     terminal: Protocol.Terminal,
     afterCursor?: string,
   ) => Effect.Effect<LiveTerminalOutputSnapshot, NodeRuntimeError>;
+  readonly waiterCount: () => number;
 };
 
 /** The first index in [low, high) where the monotonic `test` holds, else `high`. */
@@ -334,7 +337,8 @@ const appendOutput = (state: OutputState) =>
   Effect.fn("LiveTerminalOutput.append")(function* (
     chunk: LiveTerminalOutputChunk,
   ) {
-    const recordedAt = DateTime.formatIso(yield* DateTime.now);
+    const now = yield* DateTime.now;
+    const recordedAt = DateTime.formatIso(now);
     const parts = pieces(chunk.bytes);
     const { generation, terminalId } = chunk;
     const output = terminalOutput(
@@ -343,6 +347,7 @@ const appendOutput = (state: OutputState) =>
       generationFloor(state.policy, generation),
     );
     yield* enterGeneration(state, output, { count: parts.length, generation });
+    output.lastOutputAtMs = DateTime.toEpochMillis(now);
     parts.forEach((bytes) => {
       appendPiece(state, output, { bytes, generation, recordedAt });
     });
@@ -414,6 +419,19 @@ const parseReadParameters = (parameters: Protocol.TerminalReadParameters) =>
     try: () => Protocol.terminalReadParametersSchema.parse(parameters),
   });
 
+const readGap = (
+  after: bigint | undefined,
+  view: OutputView,
+  oldestCursor: bigint | undefined,
+) =>
+  after !== undefined && after < view.lostThrough
+    ? {
+        oldestAvailableCursor: (oldestCursor ?? view.head).toString(),
+        reason: "cursor_expired" as const,
+        recovery: "resync-required" as const,
+      }
+    : undefined;
+
 const readRange = (
   state: OutputState,
   terminal: Protocol.Terminal,
@@ -430,18 +448,14 @@ const readRange = (
     );
   const max = output === undefined ? 0 : output.chunks.length - output.start;
   const chunks = chunksAfter(output, query.after ?? -1n, query.limit ?? max);
-  const gap =
-    query.after !== undefined && query.after < view.lostThrough
-      ? {
-          oldestAvailableCursor: (chunks[0]?.cursor ?? view.head).toString(),
-          reason: "cursor_expired" as const,
-          recovery: "resync-required" as const,
-        }
-      : undefined;
+  const gap = readGap(query.after, view, chunks[0]?.cursor);
   return Effect.succeed({
     chunks,
     ...(gap === undefined ? {} : { gap }),
     head: view.head,
+    ...(output?.lastOutputAtMs === undefined
+      ? {}
+      : { lastOutputAtMs: output.lastOutputAtMs }),
   });
 };
 
@@ -496,31 +510,51 @@ const snapshotOutput =
       afterCursor === undefined ? {} : { after: BigInt(afterCursor) },
     );
 
+const removeWaiter = (
+  state: OutputState,
+  terminalId: string,
+  waiter: Deferred.Deferred<true>,
+) => {
+  const set = state.waiters.get(terminalId);
+  if (set === undefined) return;
+  set.delete(waiter);
+  if (set.size === 0) state.waiters.delete(terminalId);
+};
+
 const notifyTerminal = (state: OutputState, terminalId: string) =>
   Effect.suspend(() => {
-    const waiter = state.waiters.get(terminalId);
-    if (waiter === undefined) return Effect.void;
+    const set = state.waiters.get(terminalId);
+    if (set === undefined) return Effect.void;
     state.waiters.delete(terminalId);
-    return Effect.asVoid(Deferred.succeed(waiter, true));
-  });
-
-const nextSignal = (state: OutputState, terminalId: string) =>
-  Effect.suspend(() => {
-    const existing = state.waiters.get(terminalId);
-    if (existing !== undefined) return Effect.succeed(existing);
-    return Deferred.make<true>().pipe(
-      Effect.map((created) => {
-        const current = state.waiters.get(terminalId);
-        if (current !== undefined) return current;
-        state.waiters.set(terminalId, created);
-        return created;
-      }),
+    return Effect.forEach(
+      [...set],
+      (waiter) => Effect.asVoid(Deferred.succeed(waiter, true)),
+      { discard: true },
     );
   });
 
+const registerWaiter = (state: OutputState, terminalId: string) =>
+  Effect.acquireRelease(
+    Deferred.make<true>().pipe(
+      Effect.tap((waiter) =>
+        Effect.sync(() => {
+          const set = state.waiters.get(terminalId) ?? new Set();
+          set.add(waiter);
+          state.waiters.set(terminalId, set);
+        }),
+      ),
+    ),
+    (waiter) =>
+      Effect.sync(() => {
+        removeWaiter(state, terminalId, waiter);
+      }),
+  );
+
 const closeOutput = (state: OutputState) =>
-  Effect.forEach([...state.waiters.values()], (waiter) =>
-    Effect.asVoid(Deferred.succeed(waiter, true)),
+  Effect.forEach(
+    [...state.waiters.values()].flatMap((set) => [...set]),
+    (waiter) => Effect.asVoid(Deferred.succeed(waiter, true)),
+    { discard: true },
   ).pipe(
     Effect.andThen(
       Effect.sync(() => {
@@ -546,11 +580,12 @@ export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
     yield* Effect.addFinalizer(() => closeOutput(state));
     return {
       append: appendOutput(state),
-      nextSignal: (terminalId) => nextSignal(state, terminalId),
       notifyExit: (terminalId) => notifyTerminal(state, terminalId),
       open: openOutput(state),
       read: readOutput(state),
+      registerWaiter: (terminalId) => registerWaiter(state, terminalId),
       snapshot: snapshotOutput(state),
+      waiterCount: () => state.waiters.size,
     };
   },
 );

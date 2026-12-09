@@ -7,6 +7,7 @@ export const MAX_TERMINAL_WAIT_PATTERN_LENGTH = 256;
 export const MAX_TERMINAL_WAIT_EXCERPT_BYTES = 4096;
 
 const MAX_NFA_STATES = 512;
+const MAX_COMPILE_STEPS = 2048;
 const MAX_QUANTIFIER = 64;
 const MAX_GROUP_DEPTH = 16;
 
@@ -90,15 +91,15 @@ const parseClassItems = (
     return items.length > 0 ? items : undefined;
   }
   const first = readClassAtom(cursor);
-  if (first === undefined) return undefined;
+  if (first === undefined) return;
   if (
-    first.kind === "char" &&
     cursor.characters[cursor.index] === "-" &&
     cursor.characters[cursor.index + 1] !== "]"
   ) {
+    if (first.kind !== "char") return;
     cursor.index += 1;
     const second = readClassAtom(cursor);
-    if (second?.kind !== "char") return undefined;
+    if (second?.kind !== "char") return;
     const range = rangePredicate(first.character, second.character);
     return range === undefined
       ? undefined
@@ -158,10 +159,19 @@ const parseBraceBounds = (
     : { maximum, minimum };
 };
 
+const EMPTY_EXPR: Expr = { items: [], kind: "seq" };
+
+const isEmptyExpr = (expr: Expr): boolean => {
+  if (expr.kind === "seq" || expr.kind === "alt")
+    return expr.items.every(isEmptyExpr);
+  if (expr.kind === "rep") return isEmptyExpr(expr.body);
+  return false;
+};
+
 const applyQuantifier = (cursor: Cursor, body: Expr): Expr | undefined => {
   const mark = cursor.characters[cursor.index];
   if (mark !== "*" && mark !== "+" && mark !== "?" && mark !== "{") return body;
-  if (body.kind === "anchor") return undefined;
+  if (body.kind === "anchor") return;
   cursor.index += 1;
   const bounds =
     mark === "{"
@@ -170,12 +180,11 @@ const applyQuantifier = (cursor: Cursor, body: Expr): Expr | undefined => {
           ...(mark === "?" ? { maximum: 1 } : {}),
           minimum: mark === "+" ? 1 : 0,
         };
-  if (bounds === undefined) return undefined;
+  if (bounds === undefined) return;
   if (cursor.characters[cursor.index] === "?") cursor.index += 1;
   const next = cursor.characters[cursor.index];
-  if (next === "*" || next === "+" || next === "?" || next === "{")
-    return undefined;
-  return { body, kind: "rep", ...bounds };
+  if (next === "*" || next === "+" || next === "?" || next === "{") return;
+  return isEmptyExpr(body) ? EMPTY_EXPR : { body, kind: "rep", ...bounds };
 };
 
 const parseGroup = (cursor: Cursor, depth: number): Expr | undefined => {
@@ -248,69 +257,103 @@ const parseAlternation = (cursor: Cursor, depth: number): Expr | undefined => {
   };
 };
 
-const pushNode = (nodes: Node[], node: Node): number | undefined => {
-  if (nodes.length >= MAX_NFA_STATES) return undefined;
-  nodes.push(node);
-  return nodes.length - 1;
+type Compiler = { readonly nodes: Node[]; steps: number };
+
+const tickCompiler = (compiler: Compiler): boolean => {
+  compiler.steps += 1;
+  return compiler.steps <= MAX_COMPILE_STEPS;
+};
+
+const pushNode = (compiler: Compiler, node: Node): number | undefined => {
+  if (!tickCompiler(compiler) || compiler.nodes.length >= MAX_NFA_STATES)
+    return;
+  compiler.nodes.push(node);
+  return compiler.nodes.length - 1;
+};
+
+const lowerTail = (
+  expr: Extract<Expr, { readonly kind: "rep" }>,
+  next: number,
+  compiler: Compiler,
+): number | undefined => {
+  if (expr.maximum === undefined) {
+    const split = pushNode(compiler, { kind: "match" });
+    if (split === undefined) return;
+    const body = lowerExpr(expr.body, split, compiler);
+    if (body === undefined) return;
+    compiler.nodes[split] = { kind: "split", outA: body, outB: next };
+    return split;
+  }
+  return Array.from({ length: expr.maximum - expr.minimum }).reduce<
+    number | undefined
+  >((current) => {
+    if (current === undefined || !tickCompiler(compiler)) return;
+    const body = lowerExpr(expr.body, current, compiler);
+    return body === undefined
+      ? undefined
+      : pushNode(compiler, { kind: "split", outA: body, outB: next });
+  }, next);
 };
 
 const lowerRepeated = (
   expr: Extract<Expr, { readonly kind: "rep" }>,
   next: number,
-  nodes: Node[],
+  compiler: Compiler,
 ): number | undefined => {
-  let tail: number | undefined = next;
-  if (expr.maximum === undefined) {
-    const split = pushNode(nodes, { kind: "match" });
-    if (split === undefined) return undefined;
-    const body = lowerExpr(expr.body, split, nodes);
-    if (body === undefined) return undefined;
-    nodes[split] = { kind: "split", outA: body, outB: next };
-    tail = split;
-  } else {
-    tail = Array.from({ length: expr.maximum - expr.minimum }).reduce<
-      number | undefined
-    >((current) => {
-      if (current === undefined) return;
-      const body = lowerExpr(expr.body, current, nodes);
-      return body === undefined
-        ? undefined
-        : pushNode(nodes, { kind: "split", outA: body, outB: next });
-    }, tail);
-  }
+  if (isEmptyExpr(expr.body)) return next;
+  const tail = lowerTail(expr, next, compiler);
   return Array.from({ length: expr.minimum }).reduce<number | undefined>(
     (current) =>
-      current === undefined ? undefined : lowerExpr(expr.body, current, nodes),
+      current === undefined || !tickCompiler(compiler)
+        ? undefined
+        : lowerExpr(expr.body, current, compiler),
     tail,
   );
+};
+
+const lowerAlternation = (
+  items: readonly Expr[],
+  next: number,
+  compiler: Compiler,
+): number | undefined => {
+  const entries = items.reduce<readonly number[] | undefined>(
+    (collected, item) => {
+      if (collected === undefined) return;
+      const entry = lowerExpr(item, next, compiler);
+      return entry === undefined ? undefined : [...collected, entry];
+    },
+    [],
+  );
+  if (entries === undefined || entries.length === 0) return;
+  return entries
+    .slice(0, -1)
+    .reduceRight<number | undefined>(
+      (right, left) =>
+        right === undefined
+          ? undefined
+          : pushNode(compiler, { kind: "split", outA: left, outB: right }),
+      entries.at(-1),
+    );
 };
 
 const lowerExpr = (
   expr: Expr,
   next: number,
-  nodes: Node[],
+  compiler: Compiler,
 ): number | undefined => {
+  if (!tickCompiler(compiler)) return;
   if (expr.kind === "pred")
-    return pushNode(nodes, { kind: "pred", out: next, test: expr.test });
+    return pushNode(compiler, { kind: "pred", out: next, test: expr.test });
   if (expr.kind === "anchor")
-    return pushNode(nodes, { kind: "anchor", out: next, side: expr.side });
+    return pushNode(compiler, { kind: "anchor", out: next, side: expr.side });
   if (expr.kind === "seq")
     return expr.items.reduceRight<number | undefined>(
       (tail, item) =>
-        tail === undefined ? undefined : lowerExpr(item, tail, nodes),
+        tail === undefined ? undefined : lowerExpr(item, tail, compiler),
       next,
     );
-  if (expr.kind === "alt") {
-    const start: number | undefined = undefined;
-    return expr.items.reduceRight<number | undefined>((right, item) => {
-      const left = lowerExpr(item, next, nodes);
-      if (left === undefined) return;
-      return right === undefined
-        ? left
-        : pushNode(nodes, { kind: "split", outA: left, outB: right });
-    }, start);
-  }
-  return lowerRepeated(expr, next, nodes);
+  if (expr.kind === "alt") return lowerAlternation(expr.items, next, compiler);
+  return lowerRepeated(expr, next, compiler);
 };
 
 type StepContext = {
@@ -405,9 +448,9 @@ export const compileTerminalWaitRegex = (
   const expr = parseAlternation(cursor, 0);
   if (expr === undefined || cursor.index !== cursor.characters.length)
     return undefined;
-  const nodes: Node[] = [{ kind: "match" }];
-  const start = lowerExpr(expr, 0, nodes);
+  const compiler: Compiler = { nodes: [{ kind: "match" }], steps: 0 };
+  const start = lowerExpr(expr, 0, compiler);
   return start === undefined
     ? undefined
-    : (text: string) => runNfa(nodes, start, text);
+    : (text: string) => runNfa(compiler.nodes, start, text);
 };

@@ -375,5 +375,30 @@ describe("terminal contract", () => {
     assert.ok(anchored !== undefined);
     assert.equal(anchored("ready: 8080"), true);
     assert.equal(anchored("x ready: 8080"), false);
+
+    // Nested nullable repetitions simplify to empty in O(1) without stalling.
+    const startedEmpty = performance.now();
+    const emptyNested = compileTerminalWaitRegex("(((()?){64}){64}){64}");
+    assert.ok(emptyNested !== undefined);
+    assert.ok(performance.now() - startedEmpty < 25);
+    assert.equal(emptyNested(""), true);
+
+    // Non-empty combinatorial repetitions hit the compile step/state budget fast.
+    const startedBoom = performance.now();
+    assert.equal(compileTerminalWaitRegex("((a?){64}){64}"), undefined);
+    assert.ok(performance.now() - startedBoom < 25);
+
+    // Any over-budget alternation branch rejects the entire pattern.
+    assert.equal(compileTerminalWaitRegex("ok|(a{60}){10}"), undefined);
+    assert.equal(compileTerminalWaitRegex("(a{60}){10}|ok"), undefined);
+
+    // Shorthand class escapes cannot form character-class ranges.
+    assert.equal(compileTerminalWaitRegex("[\\d-z]"), undefined);
+    assert.equal(compileTerminalWaitRegex("[a-\\d]"), undefined);
+    assert.equal(compileTerminalWaitRegex("[\\w-\\s]"), undefined);
+    const trailingHyphen = compileTerminalWaitRegex("^[\\d-]+$");
+    assert.ok(trailingHyphen !== undefined);
+    assert.equal(trailingHyphen("42-7"), true);
+    assert.equal(trailingHyphen("a"), false);
   });
 });
