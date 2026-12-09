@@ -298,17 +298,56 @@ type HoldStopInput = {
   readonly sessionId: string;
 };
 
-const holdStopEvent = (input: HoldStopInput, next: StoredSession) => ({
-  aggregateId: input.sessionId,
+type CommandStop = {
+  readonly cause: Readonly<Record<string, string>>;
+  readonly commandId: string;
+  readonly sessionId: string;
+};
+
+/** The stop event of `next`, citing the command; `cause` joins its payload. */
+const stoppedEvent = (
+  next: StoredSession,
+  { cause, commandId }: CommandStop,
+) => ({
+  aggregateId: next.id,
   aggregateType: SESSION_AGGREGATE_TYPE,
-  commandId: input.commandId,
+  commandId,
   eventPayloadJson: JSON.stringify({
     ...sessionRuntimeProfile(next),
-    holdId: input.holdId,
+    ...cause,
   }),
   eventType: "session.stopped",
   expectedRevision: BigInt(next.revision) - 1n,
 });
+
+/**
+ * Stops one Session inside a command's open transaction: queued turns fail,
+ * in-flight turns settle outcome-unknown, and the stop event cites the
+ * command, whose receipt covers every stop.
+ */
+const stopSessionForCommand = (
+  database: DatabaseSync,
+  input: CommandStop,
+  recordedAt: string,
+): void => {
+  const { sessionId } = input;
+  rejectPendingSessionTurns(database, sessionId, recordedAt);
+  clearSessionUsageLimit(database, sessionId);
+  const next = nextSession(readSession(database, sessionId), {
+    recordedAt,
+    state: "stopped",
+  });
+  appendFollowUpEventWithMutation({
+    database,
+    event: stoppedEvent(next, input),
+    mutate: () => {
+      updateSessionState(database, next, recordedAt);
+      markSessionStopped(database, next);
+      markActivationStopped(database, sessionId, recordedAt);
+    },
+    recordedAt,
+  });
+};
 
 /**
  * Stops one Session for an emergency hold inside the hold's open transaction:
@@ -320,24 +359,38 @@ export const stopSessionForHold = (
   input: HoldStopInput,
   recordedAt: string,
 ): void => {
-  const { sessionId } = input;
-  if (!HOLD_FENCED_STATES.has(readSession(database, sessionId).state))
+  if (!HOLD_FENCED_STATES.has(readSession(database, input.sessionId).state))
     throw conflict("The session stopped running before the hold.");
-  rejectPendingSessionTurns(database, sessionId, recordedAt);
-  clearSessionUsageLimit(database, sessionId);
-  const next = nextSession(readSession(database, sessionId), {
-    recordedAt,
-    state: "stopped",
-  });
-  appendFollowUpEventWithMutation({
+  stopSessionForCommand(
     database,
-    event: holdStopEvent(input, next),
-    mutate: () => {
-      updateSessionState(database, next, recordedAt);
-      markSessionStopped(database, next);
-      markActivationStopped(database, sessionId, recordedAt);
+    {
+      cause: { holdId: input.holdId },
+      commandId: input.commandId,
+      sessionId: input.sessionId,
     },
     recordedAt,
+  );
+};
+
+/**
+ * Stops the Sessions a restored database left live, inside the restore's
+ * open transaction, so the Node's first start on it launches no runtime and
+ * continues no turn. Each stop event cites the restore's command.
+ */
+export const stopSessionsForRestore = (
+  database: DatabaseSync,
+  input: {
+    readonly commandId: string;
+    readonly sessionIds: readonly string[];
+  },
+  recordedAt: string,
+): void => {
+  input.sessionIds.forEach((sessionId) => {
+    stopSessionForCommand(
+      database,
+      { cause: { reason: "restored" }, commandId: input.commandId, sessionId },
+      recordedAt,
+    );
   });
 };
 

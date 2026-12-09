@@ -1,9 +1,9 @@
 ---
-title: Back up a Node and preview a restore
-description: Take a snapshot of a Node's store while it runs, then check a snapshot file and see what a restore would replace, without writing a byte.
+title: Back up a Node and restore it
+description: Take a snapshot of a Node's store while it runs, preview what a restore would replace, then restore the snapshot onto a Node at its next start.
 ---
 
-Status: `maia node snapshot create` and `maia node snapshot restore --preview` are a **Source candidate**: built and tested, but not release-qualified. The restore itself is **Planned**: no command replaces a Node's store with a snapshot yet.
+Status: `maia node snapshot create` and `maia node snapshot restore` (preview and confirmation) are a **Source candidate**: built and tested, but not release-qualified.
 
 ## Take a snapshot
 
@@ -35,7 +35,7 @@ Removing the file undoes a snapshot. The Node keeps no receipt for it.
 
 A snapshot holds every table of the Node's store: Projects, Workspaces, Sessions, transcripts, turns, receipts, Routines, settings and the rest.
 
-It never holds a secret value. Maia keeps secret values in the machine's secret store (the macOS Keychain, systemd credentials on Linux, or owner-private files) and never in the store, which keeps their names and digests alone. Every manifest says so with `"excluded": ["secret-values"]`. A Node restored from a snapshot on a new machine needs its secrets entered again.
+It never holds a secret value. Maia keeps secret values in the machine's secret store (the macOS Keychain, systemd credentials on Linux, or owner-private files) and never in the store, which keeps their names and digests alone. Every manifest says so with `"excluded": ["secret-values"]`. A Node restored from a snapshot on a new machine needs its secrets entered again: the restore preview and its receipt list each one, by reference and never by value.
 
 A snapshot still holds transcripts, Project paths and everything your agents wrote, so treat the file as sensitive. The Node creates it readable by its owner alone (mode `0600`). Keep it that way, and store it where you would store the machine's own disk.
 
@@ -64,10 +64,10 @@ A snapshot file is one line of JSON, the **manifest**, a newline, then the **pay
 ## Preview a restore
 
 ```sh
-maia node snapshot restore --preview ~/backups/node.maia-snapshot
+maia node snapshot restore ~/backups/node.maia-snapshot --dry-run
 ```
 
-The preview checks the file and compares it with the Node you ask. It writes nothing: not to the snapshot, not to the store, not to any other file.
+The preview checks the file and compares it with the Node you ask. It writes nothing: not the snapshot, not the store, not a file beside it. The earlier spelling `--preview <path>` still reads as `--dry-run` for one canary.
 
 ```text
 Snapshot  $HOME/backups/node.maia-snapshot
@@ -75,13 +75,18 @@ Digest    sha256:3f1c… (verified)
 Created   2026-12-08T10:00:00.000Z by 0.1.0-canary.240
 Schema    146, migrated to 147 at the next start
 Replaces  this Node's store: 1910 rows on 0.1.0-canary.241, with 1873 rows
+Live Sessions  none
 Written   nothing; this is a preview
 
 TABLE     NOW  SNAPSHOT
 sessions  15   12
 ```
 
-The table lists each table whose row count differs between the Node's store now and the snapshot. `--json` prints `{ path, manifest, current, migrates }`, where `current` holds the Node's own counts, schema version and Maia version.
+The table lists each table whose row count differs between the Node's store now and the snapshot. `--json` prints `{ path, manifest, current, migrates, liveSessions }` and the confirmation fields beside them:
+
+- `current` holds the Node's own counts, schema version and Maia version.
+- `liveSessions` lists the Sessions on this Node that are neither stopped nor failed. A restore replaces the whole store, so it refuses while any is listed.
+- `commandId`, `digest`, `inputDigest`, `proof`, `revision` and `validUntil` are what the restore repeats: the command, the payload digest, the input digest, the proof, the revision of the Node's restore stream and the expiry, five minutes after the preview. The preview takes the command ID; the CLI draws one unless you pass `--command-id <id>`.
 
 The preview checks, in order:
 
@@ -97,13 +102,69 @@ Each failure after the manifest names the digest the manifest expects. A truncat
 The snapshot does not match its digest sha256:3f1c…: its payload holds 4096 of the 8192 bytes the manifest names and hashes to sha256:9a0e…. Someone truncated or changed the file; take a new snapshot.
 ```
 
+## Restore a snapshot
+
+```sh
+maia node snapshot restore ~/backups/node.maia-snapshot
+```
+
+The command previews the restore, asks you to confirm, then sends the confirmation. `--yes` confirms without asking. `--json --dry-run` prints the preview, and `--confirm-stdin` confirms a preview piped to it, with the preview's command. `--command-id <id>` names the command on the preview, so a retry replays it; `--confirm-stdin` refuses it.
+
+The Node checks the confirmation in this order and refuses at the first check that fails, naming it:
+
+1. **Replay.** A confirmation with the same command ID, actor, snapshot digest and path answers what the first one did, with `replayed: true`, and writes nothing, even from a fresh preview. The same command ID with another snapshot conflicts. A different command waits while a restore is staged. The Node takes one confirmation at a time.
+2. **`stale`.** The proof must match the preview this Node made for you, the preview must not have expired, and no other restore may have landed since. Code `storage_conflict`.
+3. **`live_session`.** No Session on this Node may be live. The message lists their IDs. Code `storage_conflict`.
+4. **`digest_mismatch`.** The file's manifest must still name the payload you previewed. The message names both digests. Code `storage_corrupt`.
+5. **Schema.** A snapshot from a newer schema fails with `storage_incompatible`.
+
+Then the Node **stages** the restore. It copies the payload to `snapshot-restore/staged-<command>.sqlite` beside its store (mode `0600`), hashing it on the way: a copy whose size, digest or schema differs from the manifest fails like a changed file. It lists the secrets the copy names and writes `snapshot-restore/pending.json`, which holds the command and the result it answers. The running Node keeps serving its current store:
+
+```text
+Snapshot  $HOME/backups/node.maia-snapshot
+Digest    sha256:3f1c…
+Receipt   receipt_7d…
+State     staged; restart this Node to apply it
+Secrets stay in the store of the profile that took the snapshot. Restored onto that profile, they need nothing; onto any other profile, on this machine or another, replace each:
+named/deploy-token
+  no command yet; a named secret is set once
+connection/connection_01/gateway-key
+  maia connection disable connection_01 --expected-revision <revision from 'maia connection show connection_01'>
+  maia login gateway --name <new name> --base-url <url> --api-key-stdin
+  maia connection grant set <new connection> --project <project-id> --yes
+```
+
+### At the next start
+
+Stop the Node and start it again (`maia node start`, or the service manager that runs it). Before it opens its store, the Node:
+
+1. hashes the staged copy again;
+2. refuses when a Session on the current store became live after the confirmation;
+3. moves the store, its `-wal` and its `-shm` into `snapshot-restore/replaced-<time>/`;
+4. renames the staged copy into place, then opens, migrates and checks it;
+5. records the receipt in the restored store and stops every Session the snapshot left live, so the start continues no turn and launches no runtime. Open approvals and inbox items stay as they were; answering an approval later is your action.
+
+On success it removes `pending.json` and keeps `replaced-<time>/` as the rollback copy; a retry of the confirmation then answers `state: "applied"` with the folder's path in `replaced`. Any failure puts the previous store back, renames `pending.json` to `failed-<time>.json` and stops the start with the step it failed at; the next start opens the previous store. A start that dies part way leaves `pending.json`, and the next start puts any moved file back before it tries again.
+
+### Secrets
+
+Secret values never travel. Each profile has its own secret store, marked in the profile's state folder: systemd credentials are bound to their machine, the Keychain to its Mac, and a fresh profile on the same machine makes a new store that holds none of the old values. The result's `secretsToReEnter` lists, as `{ scope, id, name }`, each secret the restored store names: each named secret a person set, each gateway key the store holds (not one an environment variable names), each active GitHub App key and each active trigger's signing secret.
+
+- **The profile that took the snapshot.** Nothing to do: its store still holds every value, and each reference derives from the same scope, ID and name. This holds for a restore onto the same profile on the same machine, with its state folder kept.
+- **Any other profile**, a fresh one on the same machine included. Replace each secret in its own scope. A name stays taken after its connection is disabled or revoked, so each replacement takes a new name and gets a new connection ID:
+  - a gateway key: disable the old connection with `maia connection disable <connection> --expected-revision <revision>` (`maia connection show <connection>` prints the revision), add the gateway again with `maia login gateway --name <new name> --base-url <url> --api-key-stdin`, then grant the new connection where the old one worked with `maia connection grant set <new connection> (--project <project-id> | --container <container-id>) --yes`, and name it in `maia connection pool set` where a pool named the old one;
+  - a GitHub App key: `maia connection github revoke <github-id> --expected-revision <revision>` (`maia connection github show <github-id>` prints the revision, App ID and installation ID), then `maia connection github create --name <new name> --app-id <app-id> --installation-id <installation-id> --private-key-stdin`;
+  - a trigger's signing secret: `maia routine trigger disable <trigger-id> --expected-revision <revision>` (`maia routine trigger list --routine <routine-id>` prints the revision), then `maia routine trigger add <routine-id> --yes --secret-stdin`;
+  - a named secret: no command yet. A named secret is set once, so entering one again is a **Planned** operation.
+
 ## Who can run them
 
-Both commands read the whole store and name files on the Node's disk, so the profile's operator alone runs them: over loopback, or with the operator's credential on the Node's private-network listener. Either way, the path names a file on the Node's machine. A paired client, a coordinator and an Agent cannot call them, and neither works over `--remote`. Both are part of the protocol registry as `node.snapshot.create` and `node.snapshot.restore.preview`, with the SDK methods `createNodeSnapshot` and `previewNodeSnapshotRestore`.
+These commands read or replace the whole store and name files on the Node's disk, so the profile's operator alone runs them: over loopback, or with the operator's credential on the Node's private-network listener. Either way, the path names a file on the Node's machine. A paired client, a coordinator and an Agent cannot call them, and none works over `--remote`. They are part of the protocol registry as `node.snapshot.create`, `node.snapshot.restore.preview` and `node.snapshot.restore.confirm` (risk consequential, one receipt), with the SDK methods `createNodeSnapshot`, `previewNodeSnapshotRestore` and `confirmNodeSnapshotRestore`.
 
 Exit codes:
 
-- `0`: the snapshot is written, or the preview passed.
-- `64`: a usage error: `restore` without `--preview`, an extra argument, an unknown option or an empty `--out`.
-- `66`: no file at the preview path.
-- `70`: the Node refused: a file already at `--out`, a missing folder, or a snapshot that is corrupt, changed or from a newer schema.
+- `0`: the snapshot is written, the preview passed, or the restore is staged.
+- `1`: you declined the confirmation; nothing changed.
+- `64`: a usage error: `restore` without a path, a restore no one can confirm here (no terminal and no `--yes`), `--command-id` beside `--confirm-stdin`, an extra argument, an unknown option or an empty `--out`.
+- `66`: no file at the snapshot path.
+- `70`: the Node refused: a file already at `--out`, a missing folder, a snapshot that is corrupt, changed or from a newer schema, a stale confirmation or a live Session.

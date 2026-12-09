@@ -96,12 +96,14 @@ void test("finishing a Claude Code sign-in outlasts the Node's 20 s bound, and t
   assert.ok(bridgeDeadlineMs(complete) > requestDeadlineMs(complete));
 });
 
-void test("a Node snapshot and its restore preview get the snapshot deadline over the whole store", () => {
-  ["node.snapshot.create", "node.snapshot.restore.preview"].forEach(
-    (method) => {
-      const snapshot = envelope(method);
-      assert.equal(requestDeadlineMs(snapshot), SNAPSHOT_DEADLINE_MS);
-      assert.ok(bridgeDeadlineMs(snapshot) > requestDeadlineMs(snapshot));
-    },
-  );
+void test("a Node snapshot, its restore preview and its confirmation get the snapshot deadline over the whole store", () => {
+  [
+    "node.snapshot.create",
+    "node.snapshot.restore.confirm",
+    "node.snapshot.restore.preview",
+  ].forEach((method) => {
+    const snapshot = envelope(method);
+    assert.equal(requestDeadlineMs(snapshot), SNAPSHOT_DEADLINE_MS);
+    assert.ok(bridgeDeadlineMs(snapshot) > requestDeadlineMs(snapshot));
+  });
 });
