@@ -7,10 +7,11 @@ import * as P from "@maiaos/protocol";
 import {
   Clock,
   Effect,
+  Exit,
   FileSystem,
   Layer,
   Path,
-  type Scope,
+  Scope,
   Semaphore,
 } from "effect";
 import { ChildProcessSpawner } from "effect/process/ChildProcessSpawner";
@@ -269,11 +270,18 @@ const ensureSidecar = (
   Effect.uninterruptibleMask((restore) =>
     Effect.gen(function* () {
       if (runtime.active !== undefined) return runtime.active;
+      const childScope = yield* Scope.fork(runtime.scope, "sequential");
       const handle = yield* restore(
-        spawnScreenSidecar(runtime.options).pipe(
+        spawnScreenSidecar(runtime.options, childScope).pipe(
           Effect.provideService(ChildProcessSpawner, runtime.spawner),
           Effect.provideService(FileSystem.FileSystem, runtime.fileSystem),
           Effect.provideService(Path.Path, runtime.path),
+        ),
+      ).pipe(
+        Effect.onExit((exit) =>
+          Exit.isFailure(exit)
+            ? Scope.close(childScope, Exit.void)
+            : Effect.void,
         ),
       );
       runtime.active = handle;

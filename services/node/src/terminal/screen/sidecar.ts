@@ -131,27 +131,68 @@ const directoryStatError = (stat: FileSystem.File.Info): string | undefined => {
   return undefined;
 };
 
-const verifyAncestors = (
+const verifyAncestorsToRoot = (
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
-  walk: { readonly directory: string; readonly stopAt: string },
+  directory: string,
 ): Effect.Effect<void, NodeRuntimeError> =>
-  fileSystem.lstat(walk.directory).pipe(
+  fileSystem.lstat(directory).pipe(
     Effect.mapError(() =>
       transport("Could not inspect the maia-screen parent directory.", false),
     ),
     Effect.flatMap((stat) => {
       const error = directoryStatError(stat);
       if (error !== undefined) return Effect.fail(transport(error, false));
-      const parent = path.dirname(walk.directory);
-      return walk.directory === walk.stopAt || parent === walk.directory
+      const parent = path.dirname(directory);
+      return parent === directory
         ? Effect.void
-        : verifyAncestors(fileSystem, path, {
-            directory: parent,
-            stopAt: walk.stopAt,
-          });
+        : verifyAncestorsToRoot(fileSystem, path, parent);
     }),
   );
+
+const resolveRealPath = (
+  fileSystem: FileSystem.FileSystem,
+  target: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  fileSystem
+    .realPath(target)
+    .pipe(
+      Effect.mapError(() =>
+        transport("Could not resolve the maia-screen canonical path.", false),
+      ),
+    );
+
+const verifyCanonicalPath = Effect.fn("TerminalScreen.verifyCanonicalPath")(
+  function* (spec: CandidateSpec) {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const canonical = yield* resolveRealPath(fileSystem, spec.candidate);
+    const trustedCanonical = yield* resolveRealPath(
+      fileSystem,
+      spec.trustedRoot,
+    );
+    if (
+      path.relative(trustedCanonical, canonical) !==
+      path.relative(spec.trustedRoot, spec.candidate)
+    ) {
+      return yield* Effect.fail(
+        transport("The maia-screen path must not traverse a symlink.", false),
+      );
+    }
+    yield* verifyAncestorsToRoot(fileSystem, path, path.dirname(canonical));
+    const stat = yield* fileSystem
+      .lstat(canonical)
+      .pipe(
+        Effect.mapError(() =>
+          transport("Could not inspect the maia-screen binary.", false),
+        ),
+      );
+    const error = binaryStatError(stat);
+    return error === undefined
+      ? canonical
+      : yield* Effect.fail(transport(error, false));
+  },
+);
 
 const verifyCandidate = Effect.fn("TerminalScreen.verifyCandidate")(function* (
   spec: CandidateSpec,
@@ -161,7 +202,6 @@ const verifyCandidate = Effect.fn("TerminalScreen.verifyCandidate")(function* (
   FileSystem.FileSystem | Path.Path
 > {
   const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
   const info = yield* fileSystem.lstat(spec.candidate).pipe(
     Effect.map(Option.some),
     Effect.catchTag("PlatformError", (error) =>
@@ -173,14 +213,10 @@ const verifyCandidate = Effect.fn("TerminalScreen.verifyCandidate")(function* (
     ),
   );
   if (Option.isNone(info)) return undefined;
-  yield* verifyAncestors(fileSystem, path, {
-    directory: path.dirname(spec.candidate),
-    stopAt: spec.trustedRoot,
-  });
-  const error = binaryStatError(info.value);
-  return error === undefined
-    ? spec.candidate
-    : yield* Effect.fail(transport(error, false));
+  const leafError = binaryStatError(info.value);
+  if (leafError !== undefined)
+    return yield* Effect.fail(transport(leafError, false));
+  return yield* verifyCanonicalPath(spec);
 });
 
 /** Explicit development checkout root for non-release Node builds. */
@@ -511,12 +547,12 @@ const spawnInScope = (
     );
 
 export const spawnScreenSidecar = Effect.fn("TerminalScreen.spawnSidecar")(
-  function* (options: ScreenSidecarOptions) {
+  function* (options: ScreenSidecarOptions, ownerScope?: Scope.Closeable) {
     const spawner = yield* ChildProcessSpawner;
     return yield* Effect.uninterruptibleMask((restore) =>
       Effect.gen(function* () {
         const binary = yield* restore(resolveScreenBinary(options));
-        const childScope = yield* Scope.make("sequential");
+        const childScope = ownerScope ?? (yield* Scope.make("sequential"));
         const stdin = yield* Queue.unbounded<Uint8Array, Cause.Done>();
         const replies = yield* Queue.unbounded<LineOutcome>();
         const handle = yield* restore(

@@ -44,6 +44,10 @@ import {
   type KeptTerminalRecords,
   makeKeptTerminalRecords,
 } from "../kept/index.js";
+import type {
+  ScreenReplayData,
+  TerminalScreenService,
+} from "../screen/index.js";
 
 import {
   type LiveTerminalRuntimeService,
@@ -192,6 +196,7 @@ const leaveTerminals = Effect.fn("LiveTerminalAdoptionTest.leave")(function* (
 const startNode = Effect.fn("LiveTerminalAdoptionTest.start")(function* (
   paths: ResolvedProfilePaths,
   adopt: ProcessResourceManagerAdopt,
+  screen?: TerminalScreenService,
 ) {
   const database = yield* acquireDatabase(paths);
   const records = yield* makeKeptTerminalRecords(
@@ -202,6 +207,7 @@ const startNode = Effect.fn("LiveTerminalAdoptionTest.start")(function* (
     inspector: yield* RepositoryInspector,
     manager: managerAdopting(adopt),
     records,
+    ...(screen === undefined ? {} : { screen }),
   });
   return { database, records, runtime };
 });
@@ -531,6 +537,70 @@ it.live(
                 terminalId: keptId,
               },
             ]);
+          }),
+        ),
+      ),
+    ),
+  30_000,
+);
+
+it.live(
+  "seeds adopted screen replay from the current database viewport and marks prior history truncated",
+  () =>
+    withTemporaryProfile((paths) =>
+      inProfile(
+        Effect.scoped(
+          Effect.gen(function* () {
+            const helper = yield* helperAnswering(0n);
+            yield* leaveTerminals(paths, [[keptId, "valid"]]);
+            // Resize stored session beyond launch geometry (80x24 -> 132x40) before restart.
+            const database = new DatabaseSync(paths.databasePath);
+            database
+              .prepare(
+                `UPDATE terminal_live_sessions
+                 SET columns = 132, rows = 40
+                 WHERE terminal_id = ?`,
+              )
+              .run(keptId);
+            database.close();
+
+            let captured: ScreenReplayData | undefined;
+            const screen: TerminalScreenService = {
+              evict: () => Effect.void,
+              snapshot: (terminal, output) =>
+                output.screenReplay(terminal).pipe(
+                  Effect.map((replay) => {
+                    captured = replay;
+                    return {
+                      altScreen: false,
+                      cols: replay.headViewport?.columns ?? 80,
+                      cursor: { col: 0, row: 0, visible: true },
+                      cursorSeq: replay.head.toString(),
+                      method: "terminal.screen" as const,
+                      rows: [],
+                      rowsCount: replay.headViewport?.rows ?? 24,
+                      terminalId: terminal.id,
+                      title: "",
+                      truncated: replay.truncated,
+                    };
+                  }),
+                ),
+            };
+            const node = yield* startNode(paths, helper.adopt, screen);
+            yield* Deferred.await(helper.printed);
+            const result = yield* node.runtime.screen({ terminalId: keptId });
+
+            expect(captured?.initialViewport).toEqual({
+              columns: 132,
+              rows: 40,
+            });
+            expect(captured?.headViewport).toEqual({
+              columns: 132,
+              rows: 40,
+            });
+            expect(result.cols).toBe(132);
+            expect(result.rowsCount).toBe(40);
+            expect(result.truncated).toBe(true);
           }),
         ),
       ),

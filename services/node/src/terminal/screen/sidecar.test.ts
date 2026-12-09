@@ -2,6 +2,7 @@ import {
   chmod,
   mkdir,
   mkdtemp,
+  realpath,
   rm,
   symlink,
   writeFile,
@@ -139,13 +140,27 @@ describe("maia-screen binary resolution and safety", () => {
     await symlink(targetReal, join(root, "target"));
     await checkRejected({ developmentRoot: root }, /symlink/iu);
 
-    // Safe 0755 regular binary in 0700 owner directory passes verification.
+    // Reject an untrusted group-writable ancestor ABOVE trustedRoot (full walk to /).
+    const writableGrandparent = join(root, "writable-grandparent");
+    const safeChild = join(writableGrandparent, "safe-child");
+    const nestedBin = join(safeChild, "maia-screen");
+    await mkdir(safeChild, { recursive: true });
+    await writeFile(nestedBin, "#!/bin/sh\n");
+    await chmod(nestedBin, 0o755);
+    await chmod(safeChild, 0o700);
+    await chmod(writableGrandparent, 0o775);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(nestedBin) },
+      /group- or world-writable/iu,
+    );
+
+    // Safe 0755 regular binary in 0700 owner directory returns canonical realpath.
     const resolved = await Effect.runPromise(
       resolveScreenBinary({
         resolveBinary: () => Effect.succeed(realBin),
       }).pipe(Effect.provide(platformLayer)),
     );
-    expect(resolved).toBe(realBin);
+    expect(resolved).toBe(await realpath(realBin));
   });
 
   it("fails closed when file owner UID is unavailable on POSIX", async () => {
@@ -167,6 +182,7 @@ describe("maia-screen binary resolution and safety", () => {
           type: candidate.endsWith("maia-screen") ? "File" : "Directory",
           uid: Option.none(),
         }),
+      realPath: (candidate) => Effect.succeed(candidate),
     });
     const result = await Effect.runPromise(
       Effect.result(

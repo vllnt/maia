@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -130,6 +131,8 @@ type RecordedOp = {
 const makeFakeSpawner = (
   options: {
     readonly failNextSnapshot?: boolean;
+    readonly finishSpawn?: Deferred.Deferred<boolean>;
+    readonly spawnStarted?: Deferred.Deferred<boolean>;
     readonly stallEvict?: Deferred.Deferred<boolean>;
   } = {},
 ) => {
@@ -137,6 +140,7 @@ const makeFakeSpawner = (
   const ops: RecordedOp[] = [];
   let failOnce = options.failNextSnapshot === true;
   let closedCount = 0;
+  let blockFirstSpawn = options.spawnStarted !== undefined;
 
   const spawner = ChildProcessSpawner.of({
     exitCode: () => Effect.succeed(0 as never),
@@ -145,6 +149,18 @@ const makeFakeSpawner = (
       Effect.gen(function* () {
         spawns.push(String(command));
         const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            closedCount += 1;
+          }).pipe(Effect.andThen(Queue.end(stdout))),
+        );
+        if (blockFirstSpawn && options.spawnStarted !== undefined) {
+          blockFirstSpawn = false;
+          yield* Deferred.succeed(options.spawnStarted, true);
+          if (options.finishSpawn !== undefined) {
+            yield* Effect.uninterruptible(Deferred.await(options.finishSpawn));
+          }
+        }
         const stdinStream =
           command._tag === "StandardCommand" &&
           command.options.stdin !== undefined &&
@@ -243,11 +259,6 @@ const makeFakeSpawner = (
               }
             }),
           ),
-          Effect.ensuring(
-            Effect.sync(() => {
-              closedCount += 1;
-            }).pipe(Effect.andThen(Queue.end(stdout))),
-          ),
           Effect.forkScoped,
         );
         return {
@@ -297,6 +308,11 @@ describe("TerminalScreenService", () => {
             generation: 1,
             terminalId: "terminal_01",
           });
+          // Clean read before any resize or eviction reports truncated=false.
+          const clean = yield* screen.snapshot(
+            makeTerminal({ viewport: { columns: 8, rows: 3 } }),
+            output,
+          );
           yield* output.recordResize("terminal_01", 1, {
             columns: 12,
             rows: 4,
@@ -312,16 +328,18 @@ describe("TerminalScreenService", () => {
           });
           const first = yield* screen.snapshot(staleTerminal, output);
           const second = yield* screen.snapshot(staleTerminal, output);
-          return { first, second };
+          return { clean, first, second };
         }),
       ).pipe(Effect.provide(nodePlatformLayer)),
     );
 
+    expect(result.clean.truncated).toBe(false);
     expect(result.first.cols).toBe(12);
     expect(result.first.rowsCount).toBe(4);
     expect(result.first.rows[0]).toBe("O:8x3|F:first|R:12x4|F:second");
     expect(result.first.title).toBe("stub");
-    expect(result.first.truncated).toBe(false);
+    // Resize-boundary replay reports truncated=true.
+    expect(result.first.truncated).toBe(true);
     expect(result.second).toEqual(result.first);
   });
 
@@ -424,14 +442,80 @@ describe("TerminalScreenService", () => {
             generation: 1,
             terminalId: "terminal_01",
           });
-          const snapshot = yield* screen.snapshot(
-            makeTerminal({ viewport: { columns: 14, rows: 4 } }),
-            output,
-          );
-          // Ring eviction drops pre-resize bytes and sets truncated=true.
+          const terminal = makeTerminal({ viewport: { columns: 14, rows: 4 } });
+          const snapshot = yield* screen.snapshot(terminal, output);
+          const readResult = yield* output.read(terminal, {
+            afterChunkCursor: "0",
+            limit: 8,
+            terminalId: terminal.id,
+          });
+          // Screen skips pre-resize bytes and sets truncated=true without evicting terminal.read bytes.
           expect(snapshot.truncated).toBe(true);
           expect(snapshot.rows[0]).not.toContain("before");
           expect(snapshot.rows[0]).toContain("after");
+          expect(readResult.gap).toBeUndefined();
+          const readText = readResult.items
+            .map((item) =>
+              Buffer.from(item.bytesBase64, "base64").toString("utf8"),
+            )
+            .join("");
+          expect(readText).toBe("beforeafter");
+        }),
+      ).pipe(Effect.provide(layer)),
+    );
+  });
+
+  it("closes a newly spawned sidecar when startup is interrupted right after spawn resolves", async () => {
+    const stubBin = await makeStubBinary();
+    const spawnStarted = Effect.runSync(Deferred.make<boolean>());
+    const finishSpawn = Effect.runSync(Deferred.make<boolean>());
+    const fake = makeFakeSpawner({ finishSpawn, spawnStarted });
+    const layer = Layer.mergeAll(
+      NodeFileSystem.layer,
+      NodePath.layer,
+      fake.layer,
+    );
+
+    await Effect.runPromise(
+      Effect.scoped(
+        Effect.gen(function* () {
+          const output = yield* makeLiveTerminalOutput();
+          const screen = yield* makeTerminalScreenService({
+            resolveBinary: () => Effect.succeed(stubBin),
+          });
+          yield* output.open("terminal_01", 1, 0n);
+          yield* output.recordInitialViewport("terminal_01", 1, {
+            columns: 8,
+            rows: 3,
+          });
+          yield* output.append({
+            bytes: new TextEncoder().encode("ready"),
+            generation: 1,
+            terminalId: "terminal_01",
+          });
+          const terminal = makeTerminal();
+
+          // Start snapshot, wait until spawn acquires the child, queue an interrupt,
+          // then let spawn complete so the pending interrupt fires before registration.
+          const fiber = yield* Effect.forkChild(
+            screen.snapshot(terminal, output),
+          );
+          yield* Deferred.await(spawnStarted);
+          const interruptFiber = yield* Effect.forkChild(
+            Fiber.interrupt(fiber),
+          );
+          yield* Deferred.succeed(finishSpawn, true);
+          yield* Fiber.await(interruptFiber);
+          yield* Fiber.await(fiber);
+
+          expect(fake.spawns.length).toBe(1);
+          expect(fake.closedCount).toBe(1);
+
+          // Next snapshot cleanly spawns a fresh sidecar.
+          const recovered = yield* screen.snapshot(terminal, output);
+          expect(fake.spawns.length).toBe(2);
+          expect(recovered.rows[0]).toBe("ready");
+          expect(recovered.truncated).toBe(false);
         }),
       ).pipe(Effect.provide(layer)),
     );
@@ -485,7 +569,7 @@ describe("TerminalScreenService", () => {
           const recovered = yield* screen.snapshot(terminal, output);
           expect(fake.spawns.length).toBe(2);
           expect(recovered.rows[0]).toBe("A[R:10x3]B");
-          expect(recovered.truncated).toBe(false);
+          expect(recovered.truncated).toBe(true);
 
           // Interrupt an in-flight evict: must tear down the active sidecar cleanly.
           const evictFiber = yield* Effect.forkChild(

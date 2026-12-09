@@ -93,9 +93,10 @@ type TerminalOutput = {
   lastOutputAtMs?: number;
   latestViewport?: LiveTerminalViewport;
   lostThrough: bigint;
-  resizeHistoryLost: boolean;
   resizes: LiveTerminalResizeEvent[];
   resizeSeq: number;
+  screenFloor: bigint;
+  screenTruncated: boolean;
   start: number;
 };
 
@@ -129,6 +130,10 @@ export type LiveTerminalOutputService = {
   readonly append: (
     chunk: LiveTerminalOutputChunk,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly markScreenTruncated: (
+    terminalId: string,
+    generation: number,
+  ) => Effect.Effect<void>;
   readonly notifyExit: (terminalId: string) => Effect.Effect<void>;
   /**
    * Starts holding output for a generation. `earlierCursors` is the most
@@ -293,11 +298,7 @@ const pruneResizesBefore = (output: TerminalOutput, cursor: bigint): void => {
   output.resizes.splice(0, dropCount);
 };
 
-const evictOverflowResizes = (
-  state: OutputState,
-  output: TerminalOutput,
-  generation: number,
-): void => {
+const evictOverflowResizes = (output: TerminalOutput): void => {
   if (output.resizes.length <= MAX_RETAINED_RESIZES) return;
   const dropped = output.resizes.splice(
     0,
@@ -306,20 +307,12 @@ const evictOverflowResizes = (
   const last = dropped.at(-1);
   if (last === undefined) return;
   output.initialViewport = last.viewport;
-  const floor = generationFloor(state.policy, generation);
-  if (last.afterCursor <= floor) return;
-  // Advance the joint replay boundary past pre-resize chunks so replay cannot
-  // feed bytes written before the dropped resize at the newer dimensions.
-  const keep = lowerBound(
-    output.start,
-    output.chunks.length,
-    (index) => (output.chunks[index]?.cursor ?? 0n) > last.afterCursor,
-  );
-  evictBefore(state, output, keep);
-  if (output.lostThrough < last.afterCursor) {
-    output.lostThrough = last.afterCursor;
+  // Advance the screen replay floor so terminal.read and terminal.wait
+  // keep every retained byte while screen replay skips pre-resize chunks.
+  if (output.screenFloor < last.afterCursor) {
+    output.screenFloor = last.afterCursor;
   }
-  output.resizeHistoryLost = true;
+  output.screenTruncated = true;
 };
 
 /**
@@ -340,9 +333,10 @@ const terminalOutput = (
     generation: 1,
     head: startCursor,
     lostThrough: startCursor,
-    resizeHistoryLost: false,
     resizes: [],
     resizeSeq: 0,
+    screenFloor: startCursor,
+    screenTruncated: false,
     start: 0,
   };
   state.terminals.set(terminalId, created);
@@ -422,8 +416,10 @@ const openOutput =
           );
           if (output.generation !== generation) {
             output.generation = generation;
-            output.resizeHistoryLost = false;
             output.resizes = [];
+            output.screenFloor =
+              generationFloor(state.policy, generation) + earlierCursors;
+            output.screenTruncated = false;
             delete output.initialViewport;
             delete output.latestViewport;
           }
@@ -444,30 +440,38 @@ const recordInitialViewportOutput =
       output.latestViewport ??= viewport;
     });
 
+const markScreenTruncatedOutput =
+  (state: OutputState): LiveTerminalOutputService["markScreenTruncated"] =>
+  (terminalId, generation) =>
+    Effect.sync(() => {
+      const output = state.terminals.get(terminalId);
+      if (output?.generation === generation) output.screenTruncated = true;
+    });
+
 const recordResizeOutput =
   (state: OutputState): LiveTerminalOutputService["recordResize"] =>
   (terminalId, generation, viewport) =>
     Effect.sync(() => {
-      const output = terminalOutput(
-        state,
-        terminalId,
-        generationFloor(state.policy, generation),
-      );
+      const floor = generationFloor(state.policy, generation);
+      const output = terminalOutput(state, terminalId, floor);
       if (output.generation !== generation) {
         output.generation = generation;
-        output.resizeHistoryLost = false;
         output.resizes = [];
+        output.screenFloor = floor;
         delete output.initialViewport;
       }
       output.latestViewport = viewport;
       output.resizeSeq += 1;
+      // Native TIOCSWINSZ and stdout drain run independently; flag uncertain
+      // resize-boundary replay as truncated rather than claiming exact order.
+      output.screenTruncated = true;
       output.resizes.push({
         afterCursor: output.head,
         generation,
         seq: output.resizeSeq,
         viewport,
       });
-      evictOverflowResizes(state, output, generation);
+      evictOverflowResizes(output);
     });
 
 const appendOutput = (state: OutputState) =>
@@ -667,6 +671,11 @@ const replayWithoutOutput = (
   };
 };
 
+const effectiveScreenFloor = (output: TerminalOutput): bigint =>
+  output.screenFloor > output.lostThrough
+    ? output.screenFloor
+    : output.lostThrough;
+
 const replayEntries = (
   output: TerminalOutput,
   input: {
@@ -675,9 +684,10 @@ const replayEntries = (
     readonly resyncRequired: boolean;
   },
 ) => {
+  const floor = effectiveScreenFloor(output);
   const startAfter = input.resyncRequired
-    ? output.lostThrough
-    : (input.after?.cursor ?? output.lostThrough);
+    ? floor
+    : (input.after?.cursor ?? floor);
   const max = output.chunks.length - output.start;
   const chunks = chunksAfter(output, startAfter, max)
     .filter((c) => c.generation === input.generation && c.cursor <= output.head)
@@ -698,7 +708,7 @@ const needsResync = (
   const oldestResize = output.resizes[0];
   return (
     after === undefined ||
-    after.cursor < output.lostThrough ||
+    after.cursor < effectiveScreenFloor(output) ||
     (oldestResize !== undefined && after.resizeSeq + 1 < oldestResize.seq)
   );
 };
@@ -740,8 +750,8 @@ const replayWithOutput = (
     resizes,
     resyncRequired,
     truncated:
-      output.lostThrough > generationFloor(state.policy, generation) ||
-      output.resizeHistoryLost,
+      effectiveScreenFloor(output) >
+        generationFloor(state.policy, generation) || output.screenTruncated,
   };
 };
 
@@ -828,6 +838,7 @@ export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
     yield* Effect.addFinalizer(() => closeOutput(state));
     return {
       append: appendOutput(state),
+      markScreenTruncated: markScreenTruncatedOutput(state),
       notifyExit: (terminalId) => notifyTerminal(state, terminalId),
       open: openOutput(state),
       read: readOutput(state),
