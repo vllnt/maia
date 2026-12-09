@@ -157,7 +157,7 @@ const expectField = async (
   expect(state.caret, "caret kept").toBe(want.caret);
   expect(state.compact).toBe(want.compact);
   expect(new Set(state.heights).size, "steady across frames").toBe(1);
-  expect(state.radius).toBe(want.compact ? "9999px" : "16px");
+  expect(state.radius, "Maia surface radius").toBe("6px");
   if (want.compact)
     expect(state.heights[0] ?? 99, "one-line box").toBeLessThanOrEqual(52);
   else expect(state.fieldWidth).toBeGreaterThanOrEqual(0.88 * state.boxWidth);
