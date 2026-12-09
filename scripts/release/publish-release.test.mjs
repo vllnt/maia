@@ -23,7 +23,7 @@ import {
  * @typedef {import("./publish-npm.mjs").Release} Release
  * @typedef {import("./publish-npm.mjs").Latest} Latest
  * @typedef {Map<string, { integrity: string; visibleAt: number }>} Documents
- * @typedef {{ lines: string[]; publishes: Array<{ at: number; id: string; timeoutMilliseconds: number }>; reads: Array<{ at: number; timeoutMilliseconds: number }> }} Seen
+ * @typedef {{ lines: string[]; publishes: Array<{ at: number; id: string; timeoutMilliseconds: number }>; reads: Array<{ at: number; id: string; kind: "integrity" | "tagged"; timeoutMilliseconds: number }> }} Seen
  * @typedef {Readonly<{ documents: Documents; publishMilliseconds: number; readMilliseconds: number; scripts: Readonly<Record<string, Script>>; seen: Seen; state: Time; tags: Map<string, Record<string, string>> }>} World
  */
 
@@ -130,7 +130,12 @@ const seeded = (scripts) => {
  */
 const lookupsOf = ({ documents, readMilliseconds, seen, state, tags }) => ({
   integrity: (id, _version, timeoutMilliseconds) => {
-    seen.reads.push({ at: state.time, timeoutMilliseconds });
+    seen.reads.push({
+      at: state.time,
+      id,
+      kind: "integrity",
+      timeoutMilliseconds,
+    });
     const found = documents.get(id);
     const answer =
       found !== undefined && state.time >= found.visibleAt
@@ -140,7 +145,12 @@ const lookupsOf = ({ documents, readMilliseconds, seen, state, tags }) => ({
     return Promise.resolve(answer);
   },
   tagged: (id, tag, timeoutMilliseconds) => {
-    seen.reads.push({ at: state.time, timeoutMilliseconds });
+    seen.reads.push({
+      at: state.time,
+      id,
+      kind: "tagged",
+      timeoutMilliseconds,
+    });
     state.time += readMilliseconds;
     return Promise.resolve(tags.get(id)?.[tag] ?? "");
   },
@@ -216,7 +226,7 @@ const simulate = (scripts, publishMilliseconds = 0, readMilliseconds = 0) => {
 /** @param {{ at: number; id: string }} publish */
 const secondsAt = ({ at, id }) => `${String(at / 1000)} s ${id}`;
 
-void test("publishes the unpublished, skips the served and checks a held one before the packages after it", async () => {
+void test("publishes the unpublished, verifies held and served ones, and checks a held one before the packages after it", async () => {
   const world = simulate({
     [cli.id]: { lag: 60_000 },
     [node.id]: { already: { visibleAt: 300_000 } },
@@ -225,6 +235,7 @@ void test("publishes the unpublished, skips the served and checks a held one bef
   });
   await world.run();
   assert.deepEqual(world.seen.publishes.map(secondsAt), [
+    `0 s ${protocol.id}`,
     `0 s ${sdk.id}`,
     `0 s ${node.id}`,
     `300 s ${cli.id}`,
@@ -235,10 +246,21 @@ void test("publishes the unpublished, skips the served and checks a held one bef
     `${node.id}@${version}: npm already held it`,
     `${cli.id}@${version}: published`,
   ]);
+  assert.deepEqual(
+    world.seen.reads
+      .filter(({ kind }) => kind === "integrity")
+      .map(({ id }) => id)
+      .filter((id) => id === sdk.id || id === cli.id),
+    [],
+  );
   assert.equal(world.state.time, 300_000);
 });
 
-void test("with nothing held, publishes every tarball without waiting; the wait then follows the slowest", async () => {
+/** @param {Seen} seen */
+const integrityReads = (seen) =>
+  seen.reads.filter(({ kind }) => kind === "integrity");
+
+void test("with nothing held, publishes every tarball without waiting or pre-reading version docs; the wait then follows the slowest", async () => {
   const world = simulate(
     {
       [cli.id]: { lag: 150_000 },
@@ -249,6 +271,7 @@ void test("with nothing held, publishes every tarball without waiting; the wait 
     5000,
   );
   await world.run();
+  assert.deepEqual(integrityReads(world.seen), []);
   assert.deepEqual(
     world.seen.publishes.map(secondsAt),
     steps.map(({ id }, index) => `${String(index * 5)} s ${id}`),
@@ -305,7 +328,7 @@ void test("publishes nothing after a held package turns out to hold other bytes"
   assert.equal(world.state.time, 300_000);
 });
 
-void test("refuses a served package that fails the byte or tag checks, before publishing anything", async () => {
+void test("refuses a held served package that fails the byte or tag checks, before publishing any later package", async () => {
   const cases = [
     { already: { other: true, visibleAt: 0 }, failure: /with other bytes/u },
     {
@@ -318,7 +341,10 @@ void test("refuses a served package that fails the byte or tag checks, before pu
     cases.map(async ({ already, failure }) => {
       const world = simulate({ [protocol.id]: { already } });
       await assert.rejects(world.run(), failure);
-      assert.deepEqual(world.seen.publishes, []);
+      assert.deepEqual(
+        world.seen.publishes.map(({ id }) => id),
+        [protocol.id],
+      );
     }),
   );
 });
@@ -412,10 +438,10 @@ void test("starts no registry read once the budget is spent", async () => {
 });
 
 void test("starts no npm publish once a slow read has spent the budget", async () => {
-  // Three packages, each two reads and a publish, then the two reads of the
-  // fourth take the budget's last millisecond.
+  // Three packages, each one dist-tag read and a publish, then the dist-tag
+  // read of the fourth takes the budget's last millisecond.
   const read = 30_000;
-  const world = simulate({}, (publishBudgetMilliseconds - 8 * read) / 3, read);
+  const world = simulate({}, (publishBudgetMilliseconds - 4 * read) / 3, read);
   await assert.rejects(
     world.run(),
     /budget ran out before publishing @maiaos\/cli\./u,

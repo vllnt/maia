@@ -361,17 +361,16 @@ export const publishTagProblem = ({ channel, tagged, version }) =>
     : "";
 
 /**
- * Checks the channel tag before a step; a failed read fails the step.
- * @param {Reads} reads @param {PublishStep} step
- * @param {Readonly<{ held: boolean; version: string }>} release
+ * Checks that the channel tag names `version` or a newer release of its
+ * channel before skipping a served package; a failed read fails the step.
+ * @param {Reads} reads @param {PublishStep} step @param {string} version
  */
-const assertTags = async (reads, step, { held, version }) => {
-  const tags = {
+const assertRerunTags = async (reads, step, version) => {
+  const problem = rerunTagProblem({
     channel: step.tag,
     tagged: await reads.tagged(step.id, step.tag),
     version,
-  };
-  const problem = held ? rerunTagProblem(tags) : publishTagProblem(tags);
+  });
   if (problem !== "") throw new Error(`${step.id}: ${problem}`);
 };
 
@@ -399,7 +398,48 @@ const outcomeWords = {
 };
 
 /**
- * Publishes one tarball unless npm serves it already, and reports which.
+ * When the channel tag already names a newer release, never publish: skip when
+ * npm already serves this version with the packed bytes.
+ * @param {Reads} reads @param {PublishStep} step
+ * @param {Readonly<{ expected: string; problem: string; version: string }>} check
+ * @returns {Promise<"served">}
+ */
+const verifyUnderNewerTag = async (
+  reads,
+  step,
+  { expected, problem, version },
+) => {
+  const served = packedOrEmpty(
+    await reads.integrity(step.id, version),
+    expected,
+    `${step.id}@${version}`,
+  );
+  if (served === "") throw new Error(`${step.id}: ${problem}`);
+  return "served";
+};
+
+/**
+ * Publishes one tarball directly, reading its version document after npm
+ * reports that the version is already held (E403/E409).
+ * @param {Release} release @param {Reads} reads @param {Packed} packed
+ * @returns {Promise<"held" | "published" | "served">}
+ */
+const publishOrVerifyHeld = async (release, reads, { expected, step }) => {
+  if (publishOnce(release, step) === "published") return "published";
+  const served = packedOrEmpty(
+    await reads.integrity(step.id, release.version),
+    expected,
+    `${step.id}@${release.version}`,
+  );
+  if (served === "") return "held";
+  await assertRerunTags(reads, step, release.version);
+  return "served";
+};
+
+/**
+ * Publishes one tarball without reading its version document first, so npm's
+ * CDN never caches a pre-publish 404. A newer channel tag or a held publish
+ * reads the version document to verify an idempotent rerun.
  * @param {Release} release @param {Reads} reads @param {PublishStep} step
  * @returns {Promise<Pending>}
  */
@@ -407,13 +447,12 @@ const publishStep = async (release, reads, step) => {
   const { report, version } = release;
   const spec = `${step.id}@${version}`;
   const expected = integrityOf(step.tarball);
-  const served = packedOrEmpty(
-    await reads.integrity(step.id, version),
-    expected,
-    spec,
-  );
-  await assertTags(reads, step, { held: served !== "", version });
-  const status = served === "" ? publishOnce(release, step) : "served";
+  const tagged = await reads.tagged(step.id, step.tag);
+  const problem = publishTagProblem({ channel: step.tag, tagged, version });
+  const status =
+    problem === ""
+      ? await publishOrVerifyHeld(release, reads, { expected, step })
+      : await verifyUnderNewerTag(reads, step, { expected, problem, version });
   report(`${spec}: ${outcomeWords[status]}`);
   return { expected, status, step };
 };
