@@ -27,7 +27,7 @@ const orderOf = (page: Page) =>
     .locator("[data-page-chip]")
     .evaluateAll((chips) => chips.map((chip) => chip.dataset.pageChip ?? ""));
 
-/** A title and slug of its own, short enough that four tabs fit a 1280 px window's panel. */
+/** A title and slug of its own, short enough that three page tabs fit a 1280 px window's panel. */
 const ownPage = (word: string) => {
   const stamp = crypto.randomUUID().replaceAll("-", "").slice(0, 6);
   const title = `${word} ${stamp}`;
