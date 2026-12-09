@@ -24,7 +24,7 @@ const manifest = {
   schemaVersion: 146,
 } as const;
 
-const fixture = (answer: (path: string) => ScriptedAnswer) => {
+const fixture = (answer: (path: string, method: string) => ScriptedAnswer) => {
   const requests: { readonly method: string; readonly parameters: unknown }[] =
     [];
   const stdout: string[] = [];
@@ -51,6 +51,7 @@ const fixture = (answer: (path: string) => ScriptedAnswer) => {
                     "path",
                   ),
                 ),
+                String(Reflect.get(new Object(payload), "method")),
               ),
             requests,
           ),
@@ -71,20 +72,57 @@ const created = (path: string): ScriptedAnswer => ({
   result: { bytes: 8400, manifest, method: "node.snapshot.create", path },
 });
 
+const confirmation = {
+  commandId: "command_restore_cli",
+  digest,
+  inputDigest: "b".repeat(64),
+  proof: "p".repeat(43),
+  revision: "0",
+  validUntil: "2026-12-08T10:05:00.000Z",
+};
+
 const previewed = (path: string): ScriptedAnswer => ({
   ok: true,
   result: {
+    confirmation,
     current: {
       counts: { projects: 1, sessions: 5, workspaces: 1 },
       nodeVersion: "0.1.0-canary.241",
       schemaVersion: 147,
     },
+    liveSessions: [],
     manifest,
     method: "node.snapshot.restore.preview",
     migrates: true,
     path,
+    secretsToReEnter: [
+      { id: "deploy-token", name: "value", scope: "named" },
+      { id: "connection_01", name: "gateway-key", scope: "connection" },
+    ],
   },
 });
+
+const restored = (path: string, method: string): ScriptedAnswer =>
+  method === "node.snapshot.restore.preview"
+    ? previewed(path)
+    : {
+        ok: true,
+        result: {
+          digest,
+          method: "node.snapshot.restore.confirm",
+          path,
+          receiptId: `receipt_${"c".repeat(32)}`,
+          replayed: false,
+          secretsToReEnter: [
+            { id: "deploy-token", name: "value", scope: "named" },
+          ],
+          state: "staged",
+        },
+      };
+
+/** The command ID the CLI drew for the preview: random, so the tests read it back. */
+const commandIdOf = (request: undefined | { readonly parameters: unknown }) =>
+  String(Reflect.get(new Object(request?.parameters), "commandId"));
 
 void test("node snapshot create sends an absolute --out path and prints the digest", async () => {
   const output = fixture(created);
@@ -120,11 +158,19 @@ void test("node snapshot restore --preview prints what a restore would replace a
   assert.deepEqual(output.requests, [
     {
       method: "node.snapshot.restore.preview",
-      parameters: { path: "/b/n.snap" },
+      parameters: {
+        commandId: commandIdOf(output.requests[0]),
+        path: "/b/n.snap",
+      },
     },
   ]);
   const text = output.stdout.join("");
   assert.match(text, /\(verified\)/u);
+  assert.match(text, /Live Sessions: +none/u);
+  assert.match(
+    text,
+    /Secrets to re-enter: +named\/deploy-token, connection\/connection_01\/gateway-key/u,
+  );
   assert.match(text, /146, migrated to 147 at the next start/u);
   assert.match(text, /sessions +5 +2/u);
   assert.match(text, /Written: +nothing; this is a preview/u);
@@ -150,10 +196,39 @@ void test("node snapshot restore --preview prints what a restore would replace a
   });
 });
 
-void test("node snapshot grammar refuses a missing --preview, a positional and an unknown option with exit 64", async () => {
+void test("node snapshot restore <path> --yes previews, then confirms the preview's confirmation", async () => {
+  const output = fixture(restored);
+  assert.equal(
+    await output.run(["node", "snapshot", "restore", "/b/n.snap", "--yes"]),
+    0,
+  );
+  assert.deepEqual(
+    output.requests.map(({ method }) => method),
+    ["node.snapshot.restore.preview", "node.snapshot.restore.confirm"],
+  );
+  assert.deepEqual(output.requests[1]?.parameters, {
+    ...confirmation,
+    path: "/b/n.snap",
+  });
+  const text = output.stdout.join("");
+  assert.match(text, /State: +staged; restart this Node to apply it/u);
+  assert.match(text, /Secrets to re-enter: +named\/deploy-token \(set each/u);
+  const dry = fixture(restored);
+  assert.equal(
+    await dry.run(["node", "snapshot", "restore", "/b/n.snap", "--dry-run"]),
+    0,
+  );
+  assert.deepEqual(
+    dry.requests.map(({ method }) => method),
+    ["node.snapshot.restore.preview"],
+  );
+});
+
+void test("node snapshot grammar refuses a missing path, an unconfirmed restore, a flag beside --preview and an unknown option with exit 64", async () => {
   const cases = [
     ["node", "snapshot", "restore"],
     ["node", "snapshot", "restore", "/b/n.snap"],
+    ["node", "snapshot", "restore", "--preview", "/b/n.snap", "--yes"],
     ["node", "snapshot", "create", "extra"],
     ["node", "snapshot", "create", "--force"],
     ["node", "snapshot", "create", "--out", ""],

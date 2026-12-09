@@ -3,6 +3,7 @@ import type {
   LocalNodeRequestPayload,
   LocalNodeSuccessResult,
   NodeSnapshotCreateResult,
+  NodeSnapshotRestorePreviewParameters,
   NodeSnapshotRestorePreviewResult,
 } from "@maiaos/protocol";
 import { DateTime, Effect } from "effect";
@@ -14,7 +15,8 @@ import {
 } from "../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
-import { readSnapshot, writeSnapshot } from "./file.js";
+import { checkSnapshot, writeSnapshot } from "./file.js";
+import { confirmRestore, previewRestore, requireReadable } from "./restore.js";
 
 export type NodeSnapshotRequestServices = {
   readonly database: Pick<NodeDatabaseResource, "health" | "snapshot">;
@@ -56,29 +58,30 @@ const create = (
 /**
  * Checks the file and compares it with this Node. This Node cannot restore a
  * snapshot whose schema is newer than the one it reads, so the preview fails;
- * the next start migrates an older one.
+ * the next start migrates an older one. It names the live Sessions that block
+ * a restore and the secrets a person enters again after one; with a command
+ * it carries the confirmation.
  */
 const preview = (
   services: NodeSnapshotRequestServices,
-  path: string,
+  actorId: string,
+  { commandId, path }: NodeSnapshotRestorePreviewParameters,
 ): Effect.Effect<NodeSnapshotRestorePreviewResult, NodeRuntimeError> =>
   Effect.gen(function* () {
-    const manifest = yield* readSnapshot(path);
+    const { manifest, offset } = yield* checkSnapshot(path);
     const { schemaVersion } = services.database.health();
-    if (manifest.schemaVersion > schemaVersion)
-      return yield* Effect.fail(
-        makeNodeRuntimeError(
-          "storage_incompatible",
-          `The snapshot with digest ${manifest.payload.digest} has schema version ${String(manifest.schemaVersion)}, newer than the ${String(schemaVersion)} this Node reads. Update this Node to ${manifest.nodeVersion} or later before you restore it.`,
-        ),
-      );
+    yield* requireReadable(manifest, schemaVersion);
     const counts = yield* services.database.snapshot.countRows;
+    const restore = yield* previewRestore(services.database, {
+      actorId,
+      ...(commandId === undefined ? {} : { commandId }),
+      manifest,
+      offset,
+      path,
+    });
     return {
-      current: {
-        counts,
-        nodeVersion: services.maiaVersion,
-        schemaVersion,
-      },
+      ...restore,
+      current: { counts, nodeVersion: services.maiaVersion, schemaVersion },
       manifest,
       method: "node.snapshot.restore.preview" as const,
       migrates: manifest.schemaVersion < schemaVersion,
@@ -103,7 +106,16 @@ export const executeNodeSnapshotRequest = Effect.fn(
   const client = yield* showAuthenticatedClientContext(services.profile);
   if (client.attachmentUsed || client.principal.kind !== "client")
     return yield* Effect.fail(operatorRequired());
-  return request.method === "node.snapshot.create"
-    ? yield* create(services, request.parameters.path)
-    : yield* preview(services, request.parameters.path);
+  switch (request.method) {
+    case "node.snapshot.create":
+      return yield* create(services, request.parameters.path);
+    case "node.snapshot.restore.preview":
+      return yield* preview(services, client.actorId, request.parameters);
+    case "node.snapshot.restore.confirm":
+      return yield* confirmRestore(
+        services.database,
+        client.actorId,
+        request.parameters,
+      ).pipe(Effect.provide(NodeFileSystem.layer));
+  }
 });

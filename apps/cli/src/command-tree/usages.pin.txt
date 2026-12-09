@@ -149,7 +149,7 @@ node reach show
 node register <host> [--launcher <path>] [--name <name>] [--remote-profile <name>] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 node remove <node> [--purge] [--command-id <id>] [--dry-run | --confirm-stdin | --yes]
 node snapshot create [--out <path>]
-node snapshot restore --preview <path>
+node snapshot restore (<path> [--command-id <id>] [--dry-run | --yes] | --preview <path> | --confirm-stdin)
 node start
 node status
 node update apply (<node> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)

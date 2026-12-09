@@ -1,5 +1,9 @@
 import { resolve } from "node:path";
 
+import {
+  nodeSnapshotRestoreConfirmParametersSchema,
+  type NodeSnapshotRestorePreviewResult,
+} from "@maiaos/sdk";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -10,10 +14,18 @@ import {
 } from "../command-line/emit/index.js";
 import {
   CliArgumentError,
+  type OptionSpec,
   parseOptions,
+  parseOptionsWith,
   requirePositionals,
 } from "../command-line/input/index.js";
-import type { CliNodeResult } from "../local-node/index.js";
+import {
+  confirmParameters,
+  readTwoPhaseMode,
+  runTwoPhase,
+  TWO_PHASE_FLAGS,
+} from "../command-line/two-phase/index.js";
+import { type CliNodeResult, commandIdentifier } from "../local-node/index.js";
 
 import type { NodeSnapshotCliDependencies } from "./client.js";
 import {
@@ -75,29 +87,82 @@ export const runNodeSnapshotCreate = (
     );
   });
 
+const RESTORE_OPTIONS: OptionSpec = {
+  allowed: new Set(["--command-id", "--preview"]),
+  allowedFlags: new Set(TWO_PHASE_FLAGS),
+  repeatable: new Set(),
+};
+
+const RESTORE_PROMPT = {
+  describe: (preview: NodeSnapshotRestorePreviewResult): string =>
+    formatNodeSnapshotResult({ command: preview.method, result: preview }),
+  question:
+    "Replace this Node's store with this snapshot at the Node's next start?",
+};
+
+/** A piped or printed preview's confirmation and path: what the confirm takes. */
+const confirmationOfPreview = (preview: object) =>
+  confirmParameters(nodeSnapshotRestoreConfirmParametersSchema, {
+    ...("confirmation" in preview &&
+    typeof preview.confirmation === "object" &&
+    preview.confirmation !== null
+      ? preview.confirmation
+      : {}),
+    path: "path" in preview ? preview.path : undefined,
+  });
+
+type ParsedRestore = ReturnType<typeof parseOptionsWith>;
+
+/** The two-phase mode and the snapshot path the restore tokens name. */
+const restoreModeAndPath = (parsed: ParsedRestore, context: CommandContext) => {
+  const previewOnly = parsed.options.get("--preview");
+  if (previewOnly !== undefined && parsed.flags.size > 0)
+    throw new CliArgumentError(
+      "'--preview <path>' only previews; use '<path> --dry-run' or '<path> --yes'.",
+    );
+  const mode =
+    previewOnly === undefined
+      ? readTwoPhaseMode(parsed.flags, context)
+      : "dry-run";
+  requirePositionals(
+    parsed.positionals,
+    mode === "confirm-stdin" || previewOnly !== undefined ? 0 : 1,
+  );
+  const path = previewOnly ?? parsed.positionals[0] ?? "";
+  if (mode !== "confirm-stdin" && path.length === 0)
+    throw new CliArgumentError("Name the snapshot file to restore.");
+  return { mode, path: resolve(process.cwd(), path) };
+};
+
 /**
- * `maia node snapshot restore --preview <path>`: checks a snapshot file and
- * names what a restore would replace, without writing anything. The restore
- * itself is not available yet, so the leaf requires `--preview`.
+ * `maia node snapshot restore <path>`: previews the restore, asks (or takes
+ * `--yes`), then confirms it. The Node stages a checked copy and swaps it in
+ * at its next start. `--dry-run` and REC-1a's `--preview <path>` stop at the
+ * preview; `--confirm-stdin` confirms a preview piped from `--json --dry-run`.
  */
 export const runNodeSnapshotRestore = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect =>
   Effect.gen(function* () {
-    const { options, positionals } = parseOptions(
-      tokens,
-      new Set(["--preview"]),
-    );
-    requirePositionals(positionals, 0);
-    const path = options.get("--preview");
-    if (path === undefined || path.length === 0)
-      throw new CliArgumentError(
-        "Name the snapshot file with '--preview <path>'. This release previews a restore; it does not run one yet.",
-      );
-    const { previewNodeSnapshotRestore } = context.dependencies;
-    if (previewNodeSnapshotRestore === undefined) return yield* missingClient();
-    return write(context)(
-      yield* previewNodeSnapshotRestore({ path: resolve(process.cwd(), path) }),
-    );
+    const parsed = parseOptionsWith(tokens, RESTORE_OPTIONS);
+    const { mode, path } = restoreModeAndPath(parsed, context);
+    const { confirmNodeSnapshotRestore: confirm, previewNodeSnapshotRestore } =
+      context.dependencies;
+    if (confirm === undefined || previewNodeSnapshotRestore === undefined)
+      return yield* missingClient();
+    return yield* runTwoPhase({
+      confirm: (preview: object) =>
+        Effect.flatMap(confirmationOfPreview(preview), confirm),
+      context,
+      mode,
+      preview: () =>
+        Effect.flatMap(
+          commandIdentifier(parsed.options.get("--command-id")),
+          (commandId) => previewNodeSnapshotRestore({ commandId, path }),
+        ),
+      prompt: RESTORE_PROMPT,
+      writeConfirm: write(context),
+      writePreview: write(context),
+    });
   });

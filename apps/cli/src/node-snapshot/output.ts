@@ -1,12 +1,15 @@
 import type {
   NodeSnapshotCreateResult,
+  NodeSnapshotRestoreConfirmResult,
   NodeSnapshotRestorePreviewResult,
 } from "@maiaos/sdk";
 
 import { fields, formatRows, tab } from "../command-line/emit/index.js";
 
 export type NodeSnapshotResult =
-  NodeSnapshotCreateResult | NodeSnapshotRestorePreviewResult;
+  | NodeSnapshotCreateResult
+  | NodeSnapshotRestoreConfirmResult
+  | NodeSnapshotRestorePreviewResult;
 
 /** JSON output is the lossless SDK result; text names the file, its digest and what a restore would change. */
 export type CliNodeSnapshotResult = {
@@ -46,8 +49,21 @@ const createText = (result: NodeSnapshotCreateResult): string =>
     ["Excluded", result.manifest.excluded.join(", ")],
   ]);
 
+type SecretReferences = NodeSnapshotRestorePreviewResult["secretsToReEnter"];
+
+/** `named/<id>`, `connection/<id>/<name>`: one secret a person sets again, never its value. */
+const secretsText = (secrets: SecretReferences): string =>
+  secrets.length === 0
+    ? "none"
+    : secrets
+        .map(({ id, name, scope }) =>
+          scope === "named" ? `named/${id}` : `${scope}/${id}/${name}`,
+        )
+        .join(", ");
+
 const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
-  const { current, manifest, migrates, path } = result;
+  const { current, liveSessions, manifest, migrates, path, secretsToReEnter } =
+    result;
   const schema = migrates
     ? `${String(manifest.schemaVersion)}, migrated to ${String(current.schemaVersion)} at the next start`
     : String(manifest.schemaVersion);
@@ -60,6 +76,13 @@ const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
       "Replaces",
       `this Node's store: ${String(total(current.counts))} rows on ${current.nodeVersion}, with ${String(total(manifest.counts))} rows`,
     ],
+    [
+      "Live Sessions",
+      liveSessions.length === 0
+        ? "none"
+        : `${liveSessions.join(", ")} (stop them before you restore)`,
+    ],
+    ["Secrets to re-enter", secretsText(secretsToReEnter)],
     ["Written", "nothing; this is a preview"],
   ])}${formatRows(
     changes(current.counts, manifest.counts),
@@ -68,9 +91,33 @@ const previewText = (result: NodeSnapshotRestorePreviewResult): string => {
   )}`;
 };
 
+const confirmText = (result: NodeSnapshotRestoreConfirmResult): string =>
+  fields([
+    ["Snapshot", result.path],
+    ["Digest", result.digest],
+    ["Receipt", `${result.receiptId}${result.replayed ? " (replayed)" : ""}`],
+    [
+      "State",
+      result.state === "staged"
+        ? "staged; restart this Node to apply it"
+        : "applied at the Node's last start",
+    ],
+    ["Previous store", result.replaced],
+    [
+      "Secrets to re-enter",
+      `${secretsText(result.secretsToReEnter)}${result.secretsToReEnter.length === 0 ? "" : " (set each with 'maia secret set')"}`,
+    ],
+  ]);
+
 export const formatNodeSnapshotResult = ({
   result,
-}: CliNodeSnapshotResult): string =>
-  result.method === "node.snapshot.create"
-    ? createText(result)
-    : previewText(result);
+}: CliNodeSnapshotResult): string => {
+  switch (result.method) {
+    case "node.snapshot.create":
+      return createText(result);
+    case "node.snapshot.restore.preview":
+      return previewText(result);
+    case "node.snapshot.restore.confirm":
+      return confirmText(result);
+  }
+};

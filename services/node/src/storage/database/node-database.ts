@@ -522,6 +522,13 @@ import {
   type SnapshotDatabaseOperations,
 } from "./snapshot.js";
 import {
+  type AppliedRestore,
+  applyPendingRestore,
+  clearPendingRestore,
+  recordAppliedRestore,
+  undoAppliedRestore,
+} from "./snapshot-restore.js";
+import {
   makeVoicePiRelayDatabaseOperations,
   type VoicePiRelayDatabaseOperations,
 } from "./voice-pi-relay-operations.js";
@@ -2885,6 +2892,7 @@ const resourceCore = (
   const stores = resourceStores(input, autoResumeLimit);
   return {
     ...stores,
+    ...makeSnapshotDatabaseOperations(input.database, input.paths.databasePath),
     commit: makeCommit(input.database, input.semaphore),
     findCommand: makeCommandReader(input.database),
     getReceipt: makeReceiptReader(input.database),
@@ -2993,7 +3001,6 @@ const makeProjectPolicyOperations = (
   ...makePrincipalDatabaseOperations(database, semaphore),
   ...makeReachDatabaseOperations(database, semaphore),
   ...makeNodeUpdateDatabaseOperations(database, semaphore),
-  ...makeSnapshotDatabaseOperations(database),
   ...makeSkillsSyncDatabaseOperations(database, semaphore),
   ...makeWebhooksDatabaseOperations(database, semaphore),
   ...makeMcpServersDatabaseOperations(database, semaphore),
@@ -3105,10 +3112,27 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   } satisfies NodeDatabaseResource;
 });
 
+const recordRestore = (
+  database: DatabaseSync,
+  restore: AppliedRestore,
+  appliedAt: string,
+) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The restored database could not record the restore.",
+      ),
+    try: () => {
+      recordAppliedRestore(database, restore, appliedAt);
+    },
+  });
+
 const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
-  target: OpenTarget,
+  target: OpenTarget & { readonly restore?: AppliedRestore },
 ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
   const targetVersion = target.schemaVersion;
   const appliedAt = DateTime.formatIso(yield* DateTime.now);
@@ -3120,6 +3144,8 @@ const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
     targetVersion,
   });
   yield* migrateAndVerify(database, targetVersion, appliedAt);
+  if (target.restore !== undefined)
+    yield* recordRestore(database, target.restore, appliedAt);
   yield* scrubBackupsIfPending(database, paths);
   if (targetVersion >= 14) {
     yield* Effect.try({
@@ -3171,6 +3197,56 @@ const prepareDatabase = (
     try: () => step(paths.databasePath),
   });
 
+/**
+ * Opens a restored database. A failure to open, migrate or record it puts
+ * the previous database back and names the step; success clears the
+ * pending restore and keeps the replaced set as the rollback copy.
+ */
+const finishRestore = (
+  databasePath: string,
+  {
+    restore,
+    startedAt,
+  }: { readonly restore: AppliedRestore; readonly startedAt: string },
+  opened: Effect.Effect<NodeDatabaseResource, NodeRuntimeError>,
+): Effect.Effect<NodeDatabaseResource, NodeRuntimeError> =>
+  opened.pipe(
+    Effect.catch((error) =>
+      undoAppliedRestore(databasePath, restore, startedAt).pipe(
+        Effect.andThen(
+          Effect.fail(
+            makeNodeRuntimeError(
+              error.code,
+              `The snapshot restore stopped at open; the Node put its previous database back. ${error.message}`,
+            ),
+          ),
+        ),
+      ),
+    ),
+    Effect.tap(() => clearPendingRestore(databasePath)),
+    Effect.provide(NodeFileSystem.layer),
+  );
+
+/** Applies a pending restore before `open` runs, then lets the open finish or undo it. */
+const withPendingRestore = (
+  databasePath: string,
+  open: (
+    restore?: AppliedRestore,
+  ) => Effect.Effect<NodeDatabaseResource, NodeRuntimeError>,
+) =>
+  Effect.gen(function* () {
+    const startedAt = DateTime.formatIso(yield* DateTime.now);
+    const restore = yield* applyPendingRestore(databasePath, startedAt).pipe(
+      Effect.provide(NodeFileSystem.layer),
+    );
+    if (restore === undefined) return yield* open();
+    return yield* finishRestore(
+      databasePath,
+      { restore, startedAt },
+      open(restore),
+    );
+  });
+
 const makeAcquireAtVersion = (
   openDatabase: ReturnType<typeof makeOpenDatabase>,
 ) =>
@@ -3180,14 +3256,19 @@ const makeAcquireAtVersion = (
     options: AcquireOptions = {},
   ): Effect.fn.Return<NodeDatabaseResource, NodeRuntimeError> {
     yield* validateTargetVersion(targetVersion);
-    yield* prepareDatabase(paths, prepareDatabaseFile);
-    yield* requireCompatibleStorage(paths.databasePath, targetVersion);
-    yield* prepareDatabase(paths, ensureOwnedRegularFile);
-    const database = yield* openDatabase(paths.databasePath);
-    return yield* initializeDatabase(database, paths, {
-      ...options,
-      schemaVersion: targetVersion,
-    }).pipe(Effect.onError(() => closeAfterFailedInitialization(database)));
+    return yield* withPendingRestore(paths.databasePath, (restore) =>
+      Effect.gen(function* () {
+        yield* prepareDatabase(paths, prepareDatabaseFile);
+        yield* requireCompatibleStorage(paths.databasePath, targetVersion);
+        yield* prepareDatabase(paths, ensureOwnedRegularFile);
+        const database = yield* openDatabase(paths.databasePath);
+        return yield* initializeDatabase(database, paths, {
+          ...options,
+          ...(restore === undefined ? {} : { restore }),
+          schemaVersion: targetVersion,
+        }).pipe(Effect.onError(() => closeAfterFailedInitialization(database)));
+      }),
+    );
   });
 
 const makeNodeDatabase = Effect.gen(function* () {

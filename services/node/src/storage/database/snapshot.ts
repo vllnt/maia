@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 
 import { Effect, Schema } from "effect";
@@ -6,7 +7,15 @@ import {
   asNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
+import {
+  findPersistedCommand,
+  getAggregateRevision,
+  type PersistedCommand,
+  type PersistedCommandResult,
+} from "../journal/index.js";
 import { readPragmaNumber, verifyIntegrity } from "../schema/index.js";
+
+import { listLiveSessions, RESTORE_STREAM } from "./snapshot-restore.js";
 
 /** Rows per table, keyed by table name; the snapshot manifest's `counts`. */
 export type TableRowCounts = Readonly<Record<string, number>>;
@@ -48,8 +57,30 @@ export type SnapshotDatabaseOperations = {
       path: string,
     ) => Effect.Effect<void, NodeRuntimeError>;
     readonly countRows: Effect.Effect<TableRowCounts, NodeRuntimeError>;
+    /** What a restore of this database reads of it. */
+    readonly restore: {
+      readonly databasePath: string;
+      /** The receipt of a restore this database recorded, if any. */
+      readonly findReceipt: (
+        identity: Pick<
+          PersistedCommand,
+          "actorId" | "commandId" | "method" | "requestDigest"
+        >,
+      ) => Effect.Effect<PersistedCommandResult | undefined, NodeRuntimeError>;
+      readonly liveSessions: Effect.Effect<readonly string[], NodeRuntimeError>;
+      /** Keys the restore previews' proofs; made once per open, never stored. */
+      readonly proofKey: Uint8Array;
+      /** The revision of the restore stream, 0 before the first restore. */
+      readonly revision: Effect.Effect<string, NodeRuntimeError>;
+    };
   };
 };
+
+const read = <TValue>(message: string, body: () => TValue) =>
+  Effect.try({
+    catch: (error) => asNodeRuntimeError(error, "storage_failed", message),
+    try: body,
+  });
 
 const sqliteModule = Effect.tryPromise({
   catch: (error) =>
@@ -61,8 +92,26 @@ const sqliteModule = Effect.tryPromise({
   try: () => import("node:sqlite"),
 });
 
+/** What a restore reads of the running database; `proofKey` seals its previews. */
+const restoreOperations = (database: DatabaseSync, databasePath: string) => ({
+  databasePath,
+  findReceipt: (identity: Parameters<typeof findPersistedCommand>[1]) =>
+    read("The restore receipt could not be read.", () =>
+      findPersistedCommand(database, identity),
+    ),
+  liveSessions: read("The live Sessions could not be read.", () =>
+    listLiveSessions(database),
+  ),
+  proofKey: randomBytes(32),
+  revision: read(
+    "The restore revision could not be read.",
+    () => getAggregateRevision(database, RESTORE_STREAM) ?? "0",
+  ),
+});
+
 export const makeSnapshotDatabaseOperations = (
   database: DatabaseSync,
+  databasePath: string,
 ): SnapshotDatabaseOperations => ({
   snapshot: {
     backUpInto: (path) =>
@@ -86,6 +135,7 @@ export const makeSnapshotDatabaseOperations = (
         ),
       try: () => countTableRows(database),
     }),
+    restore: restoreOperations(database, databasePath),
   },
 });
 
