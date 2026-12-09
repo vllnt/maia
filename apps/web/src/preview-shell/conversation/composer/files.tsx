@@ -150,7 +150,7 @@ export const FileBox = ({
         {children}
         <div className="flex items-center gap-x-2 pb-2">
           <AttachButton {...(attach === undefined ? {} : { attach })} />
-          <div className="ml-auto flex min-w-0 items-center gap-x-2">
+          <div className="flex min-w-0 flex-1 items-center justify-end gap-x-2">
             {controls}
           </div>
         </div>

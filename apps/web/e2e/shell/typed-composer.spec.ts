@@ -80,6 +80,17 @@ const expectControlsUnder = async (page: Page, field: BoundingBox) => {
     });
 };
 
+/** Send sits flush with the box's right edge, inside its padding, at every width. */
+const expectSendFlushRight = async (page: Page, box: BoundingBox) => {
+  const send =
+    (await page
+      .locator("[data-composer-box]")
+      .getByRole("button", { name: "Send message" })
+      .boundingBox()) ?? NONE;
+  expect(send.width).toBeGreaterThan(0);
+  expect(box.x + box.width - (send.x + send.width)).toBeLessThanOrEqual(24);
+};
+
 THEMES.map((theme) => {
   test(
     `a typed message keeps the full width above the controls, in the ${theme} theme`,
@@ -105,6 +116,7 @@ THEMES.map((theme) => {
       expect(box.width).toBeGreaterThan(0);
       expect(text.width).toBeGreaterThanOrEqual(0.88 * box.width);
       await expectControlsUnder(page, text);
+      await expectSendFlushRight(page, box);
       await shotOf(page, "typed-composer", theme);
       await expectLayoutHolds(page);
       expectQuiet(watched);

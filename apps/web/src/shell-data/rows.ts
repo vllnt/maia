@@ -44,8 +44,9 @@ export const viewStatusOf = (entry: SessionEntry): ViewStatus => {
     case "working":
       return "running";
     case "idle":
-    case "needsYou":
       return "idle";
+    case "needsYou":
+      return "needs-you";
   }
 };
 
@@ -54,7 +55,6 @@ export const RECOVERING = "Recovering";
 
 const WORKING_LINES: Readonly<Record<string, string>> = {
   compacting: "Compacting context",
-  ["rate_limited"]: PAUSED_REASON,
   starting: "Starting",
 };
 
@@ -62,6 +62,7 @@ const WORKING_LINES: Readonly<Record<string, string>> = {
 export const statusLineOf = (entry: SessionEntry): string => {
   const reason = reasonOf(entry);
   if (reason !== undefined) return reason;
+  if (statusOf(entry.session) === "rate_limited") return PAUSED_REASON;
   switch (viewStatusOf(entry)) {
     case "running":
       return recoveryOf(entry.session) === "recovering"

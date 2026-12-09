@@ -173,17 +173,17 @@ describe("markOf", () => {
     );
   });
 
-  it("marks an error, a usage limit, a failed turn or a stall as blocked", () => {
+  it("marks an error, a failed turn or a stall as blocked", () => {
     expect(markOf(entryOf({ status: "error" }))).toBe("blocked");
-    expect(markOf(entryOf({ status: "rate_limited" }))).toBe("blocked");
     expect(markOf(entryOf({ status: "working" }, "turn_failed"))).toBe(
       "blocked",
     );
     expect(markOf(entryOf({ status: "working" }, "stalled"))).toBe("blocked");
   });
 
-  it("marks nothing for a Session that needs no one", () => {
+  it("marks nothing for a Session that needs no one, nor for a usage pause", () => {
     expect(markOf(entryOf({ status: "working" }))).toBeUndefined();
+    expect(markOf(entryOf({ status: "rate_limited" }))).toBeUndefined();
     expect(markOf(entryOf({ status: "done" }, "settled_unreviewed"))).toBe(
       undefined,
     );
