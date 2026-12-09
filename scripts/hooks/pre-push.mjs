@@ -122,8 +122,9 @@ const git = (root, arguments_) =>
  * @returns {string | undefined}
  */
 export const pushedSince = (updates, root) => {
-  const [push, ...others] = commitPushes(updates);
-  if (push?.remoteSha === undefined || others.length > 0) return;
+  if (updates.length !== 1) return;
+  const [push] = commitPushes(updates);
+  if (push?.remoteSha === undefined) return;
   if (!push.remoteRef.startsWith("refs/heads/")) return;
   const { localSha, remoteSha } = push;
   if (zeroSha.test(remoteSha)) return;
@@ -588,9 +589,10 @@ export const trailersStep = (
 
 /** @param {ReadonlyArray<RefUpdate> | undefined} updates @param {Readonly<{ base: string; root: string; since?: string }>} push */
 const headRequired = (updates, { base, root, since }) => {
-  const pushes = updates === undefined ? [] : commitPushes(updates);
+  if (updates?.length !== 1) return;
+  const [push] = commitPushes(updates);
   const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
-  if (pushes.length !== 1 || pushes[0]?.localSha !== head) return;
+  if (push?.localSha !== head) return;
   return () =>
     requiredQuickCoverage({
       base,

@@ -1161,33 +1161,34 @@ void test("reuses a coverage-backed base stamp on a repeat fast-forward push", a
   assert.deepEqual(dirty.gateCalls, [first], "dirty tree still misses");
 });
 
-void test("fails closed on multi-ref or non-HEAD pushes instead of header-only fallback", async (context) => {
+void test("fails closed on multi-ref, HEAD+deletion, or same-tree non-HEAD pushes", async (context) => {
   const { initial, root } = pushRepository(context);
   runIsolatedGit({
     arguments: ["reset", "--quiet", "--hard", initial],
     cwd: root,
   });
   const first = signedCommit(root, initial, { files: { ["a.md"]: "a" } });
-  const second = signedCommit(root, first, { files: { ["b.md"]: "b" } });
-  const exit = runGate({
+  const sameTree = signedCommit(root, first, { files: { ["b.md"]: "b" } });
+  const head = signedCommit(root, sameTree);
+  const stamped = runGate({
     base: initial,
     dryRun: false,
     execute: () => 0,
     quick: true,
     root,
   });
-  assert.equal(exit, 0);
-  const multi = await decide(
-    root,
-    update(second, first) + `HEAD ${second} refs/heads/y ${first}\n`,
-    initial,
+  assert.equal(stamped, 0);
+  const cases = [
+    update(head, sameTree) + `HEAD ${head} refs/heads/y ${sameTree}\n`,
+    update(head, sameTree) + `(delete) ${zero} refs/heads/old ${sameTree}\n`,
+    update(sameTree, first),
+  ];
+  const results = await Promise.all(
+    cases.map((input) => decide(root, input, initial)),
   );
-  assert.deepEqual(multi.gateCalls, [undefined], "multi-ref push fails closed");
-  const nonHead = await decide(root, update(first, initial), initial);
   assert.deepEqual(
-    nonHead.gateCalls,
-    [undefined],
-    "non-HEAD push fails closed",
+    results.map(({ gateCalls }) => gateCalls),
+    [[undefined], [undefined], [undefined]],
   );
 });
 
