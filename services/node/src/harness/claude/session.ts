@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { realpathSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
@@ -38,11 +37,13 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { ProcessResourceManagerService } from "../../runtime/process/resource/contract/index.js";
-import { sessionTemporaryFolders } from "../../runtime/session-temporary/index.js";
+import {
+  sessionTemporaryFolders,
+  sessionTemporaryRoot,
+} from "../../runtime/session-temporary/index.js";
 import { confirmLaunchDirectory } from "../../runtime/start-directory/index.js";
 import type { SecretStoreService } from "../../secret-store/index.js";
 import type { SessionItemSink } from "../../session/stream/index.js";
-import { sessionCredentialRoot } from "../../session-credential/index.js";
 import {
   type ActivationPreparation,
   type BackgroundJobSink,
@@ -62,6 +63,14 @@ import { type GatewayLaunch, resolveGatewayLaunch } from "../gateway/index.js";
 import { hostAuthorityEnvironment } from "../host-authority/index.js";
 import type { ExecutorHost } from "../sandbox-host/index.js";
 import {
+  type CheckedFolder,
+  denialSpellings,
+  nativeRealpath,
+  reachesDenial,
+  requireFoldersUnchanged,
+  requireWorkerOutsideDenials,
+} from "../worker-folders/index.js";
+import {
   prepareWorkerMcp,
   WORKER_MCP_SERVER,
   WORKER_MCP_TOOLS,
@@ -71,7 +80,6 @@ import {
 } from "../worker-mcp/index.js";
 
 import { ClaudeItemStream, type SandboxRaceNote } from "./items.js";
-import { realLocation } from "./policy.js";
 import { ClaudeProcessBridge } from "./process-bridge.js";
 import {
   type ClaudeProcessDiagnostics,
@@ -201,56 +209,31 @@ type OpenInput = {
   readonly signals?: TurnSignalSink;
   /** Where the conversation reports a loop Claude started on its own after its background work ended. */
   readonly wakes?: ConversationWakeSink;
+  /** A sandboxed worker's folders where the Node checked them; the activation then names these. */
+  readonly workerFolders?: readonly CheckedFolder[];
 };
 
 const INITIALIZE_TIMEOUT = "60 seconds";
 
-const realpath = (path: string): string | undefined => {
-  try {
-    return realpathSync(path);
-  } catch {
-    return undefined;
-  }
-};
+const realpath = nativeRealpath;
 
 const fileSystem = FileSystem.FileSystem.pipe(
   Effect.provide(NodeFileSystem.layer),
 );
 
 /**
- * A link whose target does not resolve: an edit through it would land
- * wherever the link points, so the guard refuses it.
- */
-const danglingLink = (files: FileSystem.FileSystem, path: string) =>
-  files.readLink(path).pipe(
-    Effect.map(() => realpath(path) === undefined),
-    Effect.orElseSucceed(() => false),
-  );
-
-/**
  * A file with another hard link, such as a package-store file under
  * `node_modules`, shares its content with a path outside the worktree.
  */
-const hardLinked = (files: FileSystem.FileSystem, path: string) =>
-  files.stat(path).pipe(
-    Effect.map(
-      (info) =>
-        info.type === "File" && Option.getOrElse(info.nlink, () => 1) > 1,
-    ),
-    Effect.orElseSucceed(() => false),
-  );
-
-export const unsafeLinkIn =
+export const hardLinkedIn =
   (files: FileSystem.FileSystem) =>
-  (paths: readonly string[]): Effect.Effect<boolean> =>
-    Effect.forEach(paths, (path) => danglingLink(files, path)).pipe(
-      Effect.map((dangling) => dangling.some(Boolean)),
-      Effect.flatMap((dangling) => {
-        const target = paths.at(-1);
-        return dangling || target === undefined
-          ? Effect.succeed(dangling)
-          : hardLinked(files, target);
-      }),
+  (path: string): Effect.Effect<boolean> =>
+    files.stat(path).pipe(
+      Effect.map(
+        (info) =>
+          info.type === "File" && Option.getOrElse(info.nlink, () => 1) > 1,
+      ),
+      Effect.orElseSucceed(() => false),
     );
 
 const privateDirectory = (path: string) =>
@@ -581,6 +564,8 @@ type QueryLaunch = {
   readonly sessionUuid: string;
   /** The settings file Maia wrote for a worker on a `cli-config` account. */
   readonly settingsFile?: string;
+  /** The root of every Session's temporary folder, as named and where it lies. */
+  readonly temporaryRoots?: readonly string[];
   readonly turns: ClaudeTurns;
   readonly workerMcp?: WorkerMcpLaunch;
 };
@@ -588,11 +573,10 @@ type QueryLaunch = {
 /**
  * The read denials as named and where they lie, through the nearest folder
  * that exists for one not created yet, so a link in either path cannot
- * route a read around them.
+ * route a read around them. A denial the Node cannot locate fails the
+ * launch.
  */
-const deniedLocations = (paths: readonly string[]): readonly string[] => [
-  ...new Set(paths.flatMap((path) => [path, realLocation(realpath, path)])),
-];
+const deniedLocations = denialSpellings;
 
 const withPlugin = (workerPlugin: ClaudeWorkerPlugin | undefined) =>
   workerPlugin === undefined ? {} : { workerPlugin };
@@ -611,27 +595,35 @@ const mcpToolNames = (
       : WORKER_MCP_TOOLS.map((name) => `mcp__${WORKER_MCP_SERVER}__${name}`),
 });
 
+/** How the guard locates paths: on the host, as the Session's platform reads them. */
+const resolverOf = (platform: NodeJS.Platform | undefined) =>
+  platform === undefined ? {} : { platform };
+
 /**
  * Maia's worker profile around the planned environment and the bridge's
  * spawner, with the Skills Maia injected for the guard and the Skill tool.
  */
 const queryOptions = (
-  { activation }: OpenInput,
+  { activation, dependencies }: OpenInput,
   { approvals, bridge, files, turns, ...launch }: QueryLaunch,
   workerPlugin: ClaudeWorkerPlugin | undefined,
-) =>
-  claudeSessionOptions({
+) => {
+  const resolver = resolverOf(dependencies.platform);
+  return claudeSessionOptions({
     ...launch,
     activation,
     canUseTool: turns.permissionPrompt(),
     guard: turns.guard({
       access: activation.access,
       ...(approvals === undefined ? {} : { approvals }),
+      denialReach: (location, denials) =>
+        reachesDenial(location, denials, resolver),
+      hardLinked: hardLinkedIn(files),
+      launchDirectory: launchDirectory(activation),
       ...mcpToolNames(activation, launch.workerMcp),
       readDenials: launch.readDenials,
-      realpath,
+      resolver,
       skills: workerPlugin?.skills ?? [],
-      unsafeLink: unsafeLinkIn(files),
       worktree:
         realpath(activation.workingDirectory) ?? activation.workingDirectory,
     }),
@@ -639,6 +631,7 @@ const queryOptions = (
     spawn: (request) => bridge.capture(request),
     ...withPlugin(workerPlugin),
   });
+};
 
 /** The SDK's options: Maia's worker profile, or the user's own for a host Session. */
 const optionsFor = (
@@ -813,6 +806,58 @@ const executableLaunch = Effect.fn("ClaudeSession.executableLaunch")(function* (
   };
 });
 
+/** A sandboxed worker's worktree and start folder, and what each lies outside. */
+const workerFoldersOf = ({ activation, dependencies }: OpenInput) => ({
+  denials: [
+    ...(dependencies.readDenials ?? []),
+    sessionTemporaryRoot(activation.runtimeDirectory),
+  ],
+  folders: [
+    activation.workingDirectory,
+    ...(activation.startDirectory === undefined
+      ? []
+      : [activation.startDirectory.path]),
+  ],
+  stateRoot: activation.nodePrivateRoot,
+});
+
+/**
+ * A sandboxed worker's activation with its worktree and start folder where
+ * the Node checked them: each an existing folder outside every folder
+ * private to the Node (the Bash sandbox lets the worktree's grants reopen
+ * a denial they contain), spelled as the operating system stores it, so
+ * the SDK, the sandbox, the guard and the spawn all name the checked one.
+ */
+const withCheckedFolders = Effect.fn("ClaudeSession.checkedFolders")(function* (
+  input: OpenInput,
+) {
+  if (input.activation.hostAuthority !== undefined) return input;
+  const checked = yield* requireWorkerOutsideDenials(workerFoldersOf(input));
+  const [worktree, start] = checked;
+  const { startDirectory, workingDirectory } = input.activation;
+  return {
+    ...input,
+    activation: {
+      ...input.activation,
+      workingDirectory: worktree?.path ?? workingDirectory,
+      ...(startDirectory === undefined || start === undefined
+        ? {}
+        : { startDirectory: { ...startDirectory, path: start.path } }),
+    },
+    workerFolders: checked,
+  };
+});
+
+/**
+ * Checks a worker's folders again right before the spawn, after the Node
+ * made its per-Session folders: they still lie where they did, outside
+ * every private folder.
+ */
+const requireCheckedFolders = (input: OpenInput) =>
+  input.workerFolders === undefined
+    ? Effect.void
+    : requireFoldersUnchanged(workerFoldersOf(input), input.workerFolders);
+
 const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
   function* (
     input: OpenInput,
@@ -828,13 +873,17 @@ const prepareWorkerQuery = Effect.fn("ClaudeSession.prepareWorkerQuery")(
         account.gateway,
       ),
       ...(yield* executableLaunch(input, account.gateway)),
-      // Each Session's credential file too: the guard refuses a Read of
-      // another Session's file outright and asks no person (G1).
-      readDenials: deniedLocations([
+      // The Node's whole private state too, every Session's credential file
+      // included: the guard refuses a Read there outright and asks no person
+      // (G1), even when the worktree holds the state folder.
+      readDenials: yield* deniedLocations([
         ...(input.dependencies.readDenials ?? []),
-        sessionCredentialRoot(input.activation.nodePrivateRoot),
+        input.activation.nodePrivateRoot,
       ]),
       sessionUuid: sessionUuidFor(input.activation),
+      temporaryRoots: yield* deniedLocations([
+        sessionTemporaryRoot(input.activation.runtimeDirectory),
+      ]),
     };
     const workerMcp = yield* workerMcpOf(input, yield* launchCredential(input));
     return { ...launch, ...account, ...withMcp(workerMcp) };
@@ -900,8 +949,14 @@ const writeSettingsFile = (
  */
 const endpointSettingsFile = Effect.fn("ClaudeSession.endpointSettingsFile")(
   function* (input: OpenInput, launch: PreparedQuery) {
-    const { endpoint, environment, files, procEnvironMitigation, readDenials } =
-      launch;
+    const {
+      endpoint,
+      environment,
+      files,
+      procEnvironMitigation,
+      readDenials,
+      temporaryRoots,
+    } = launch;
     if (endpoint === undefined) return;
     const path = claudeSessionSettingsFile(input.activation);
     const content = claudeEndpointSettings({
@@ -910,6 +965,7 @@ const endpointSettingsFile = Effect.fn("ClaudeSession.endpointSettingsFile")(
       environment,
       ...(procEnvironMitigation === undefined ? {} : { procEnvironMitigation }),
       readDenials,
+      ...(temporaryRoots === undefined ? {} : { temporaryRoots }),
     });
     yield* writeSettingsFile(files, path, content);
     const written: ClaudeSettingsFile = { path, planned: content };
@@ -1086,6 +1142,7 @@ const approvedSpawn = Effect.fn("ClaudeSession.approvedSpawn")(function* (
         });
   if ("code" in spawn) return yield* Effect.fail(spawn);
   yield* confirmLaunchDirectory(input.activation);
+  yield* requireCheckedFolders(input);
   return spawn;
 });
 
@@ -1499,8 +1556,9 @@ const harnessVersion = Effect.fn("ClaudeSession.harnessVersion")(function* ({
 /** Opens one Claude Code session for a durable Maia Session. */
 export const openClaudeConversation = Effect.fn("ClaudeSession.open")(
   function* (
-    input: OpenInput,
+    opened: OpenInput,
   ): Effect.fn.Return<SessionConversation, NodeRuntimeError, Scope.Scope> {
+    const input = yield* withCheckedFolders(opened);
     const { process_, started } = yield* runClaude(input);
     const applied: AppliedSettings = launchSettings(input.activation);
     return {

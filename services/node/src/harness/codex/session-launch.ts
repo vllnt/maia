@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 import {
   type Connection,
@@ -468,6 +468,8 @@ type LaunchInput = {
   readonly prefixArguments: readonly string[];
   /** The Session's permission profile; a coding Session's names its grants. */
   readonly profile: CodexWorkerProfile;
+  /** The folders the launch marks untrusted (see `codexUntrustedFolders`). */
+  readonly untrustedFolders: readonly string[];
   readonly workerMcp?: WorkerMcpLaunch;
 };
 
@@ -556,25 +558,50 @@ export const codexLaunchDirectory = (
   >,
 ): string => activation.startDirectory?.path ?? activation.workingDirectory;
 
+/** A folder and each folder above it, nearest first. */
+const folderAndAncestors = (folder: string): readonly string[] =>
+  dirname(folder) === folder
+    ? [folder]
+    : [folder, ...folderAndAncestors(dirname(folder))];
+
 /**
- * Trusts the thread's folder for this launch alone. Codex 0.170 otherwise
- * records trust in its home's `config.toml` when it opens a Git folder with
- * a writable sandbox: for a system-default Connection, the person's own
- * `~/.codex`. With the trust already set by an override, Codex writes
- * nothing; the person's other `projects` entries stay as they are.
+ * The folders a worker launch marks untrusted: each spelling of its start
+ * folder, as given and where it lies, and every folder above one. Codex
+ * 0.172 takes a folder's trust from its own entry, else from a trusted
+ * folder above it or its repository's main checkout, and applies each
+ * `.codex/config.toml` from the start folder up to the repository's root
+ * that way. An entry of a folder's own wins, so each of these folders gets
+ * one.
+ */
+export const codexUntrustedFolders = (
+  spellings: readonly string[],
+): readonly string[] => [
+  ...new Set(spellings.flatMap((path) => folderAndAncestors(resolve(path)))),
+];
+
+/**
+ * Sets the thread's folder's trust for this launch alone. Codex 0.170
+ * otherwise records trust in its home's `config.toml` when it opens a Git
+ * folder with a writable sandbox: for a system-default Connection, the
+ * person's own `~/.codex`. With the trust already set by an override, Codex
+ * writes nothing; the person's other `projects` entries stay as they are.
+ * A sandboxed worker's folders are `untrusted`, so Codex applies no
+ * `.codex/config.toml` the repository carries; a host-authority Session's is
+ * `trusted`, as the person's own Codex would treat it.
  */
 const projectTrustArguments = (
-  activation: ExecutorSessionActivationInput,
+  folders: readonly string[],
+  level: "trusted" | "untrusted",
 ): readonly string[] => [
   "-c",
-  `projects={${tomlPath(codexLaunchDirectory(activation))}={trust_level="trusted"}}`,
+  `projects={${folders.map((folder) => `${tomlPath(folder)}={trust_level="${level}"}`).join(",")}}`,
 ];
 
 const appServerArguments = (input: LaunchInput): readonly string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
-  ...projectTrustArguments(input.activation),
+  ...projectTrustArguments(input.untrustedFolders, "untrusted"),
   ...codexWorkerArguments(input.disabledMcpServers, input.profile),
   ...(input.gateway === undefined
     ? codexModelArguments(input.activation.executor.model)
@@ -630,7 +657,7 @@ const codexHostArguments = (input: CodexHostLaunchInput): string[] => [
   ...input.prefixArguments,
   "app-server",
   "--stdio",
-  ...projectTrustArguments(input.activation),
+  ...projectTrustArguments([codexLaunchDirectory(input.activation)], "trusted"),
   ...CODEX_WORKER_ENABLED_FEATURES.flatMap((feature) => ["--enable", feature]),
   ...codexModelArguments(input.activation.executor.model),
   ...instructionArguments(

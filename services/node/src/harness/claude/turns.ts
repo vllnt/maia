@@ -28,6 +28,7 @@ import {
   type WorkerApprovalAsk,
   type WorkerApprovalOutcome,
 } from "../conversation/index.js";
+import type { ResolverPlatform } from "../worker-folders/index.js";
 
 import {
   claudeBackgroundEnd,
@@ -49,9 +50,10 @@ import {
   usageLimitSignal,
 } from "./messages.js";
 import {
-  editPathChain,
+  type DenialReach,
+  editTarget,
   guardToolUse,
-  type Realpath,
+  placeCall,
   type ToolDecision,
 } from "./policy.js";
 import { claudeTurnMessageId, PromptQueue } from "./prompt-queue.js";
@@ -179,17 +181,19 @@ export type ClaudeGuardInput = {
    * its questions; without this, the guard denies both.
    */
   readonly approvals?: ClaudeApprovals;
+  /** Locates a call's path against the read denials by file identity. */
+  readonly denialReach?: DenialReach;
+  /** Whether the file an edit lands on has another hard link, which shares its content with a path outside the worktree. */
+  readonly hardLinked: (path: string) => Effect.Effect<boolean>;
+  /** Where Claude started, which a relative path falls back to; the worktree when absent. */
+  readonly launchDirectory?: string;
   readonly mcpServerTools?: readonly string[];
   readonly mcpTools?: readonly string[];
   readonly readDenials?: readonly string[];
-  readonly realpath: Realpath;
+  /** How the guard locates paths: the host's file system and the Session's platform. */
+  readonly resolver?: ResolverPlatform;
   /** The plugin-qualified Skills Maia injected for the Skill tool. */
   readonly skills?: readonly string[];
-  /**
-   * Whether an edit through these paths, outermost first, could land outside
-   * the worktree through a link.
-   */
-  readonly unsafeLink: (paths: readonly string[]) => Effect.Effect<boolean>;
   readonly worktree: string;
 };
 
@@ -294,6 +298,8 @@ export const claudeBackgroundWakeText = (tasks: readonly string[]): string =>
 type HookOutput = Awaited<ReturnType<HookCallback>>;
 
 type ToolCall = {
+  /** Claude's working folder at the call, which a relative path starts from. */
+  readonly cwd: string;
   readonly signal: AbortSignal;
   readonly tool: string;
   readonly toolInput: unknown;
@@ -306,20 +312,30 @@ const denial = (outcome: WorkerApprovalOutcome): string =>
     ? outcome.reason
     : "A person did not approve this call.";
 
-/** Maia's worktree guard on one call; a guard that cannot decide refuses. */
+const hardLinkedTarget = (input: ClaudeGuardInput, target?: string) =>
+  target === undefined ? Effect.succeed(false) : input.hardLinked(target);
+
+/**
+ * Maia's worktree guard on one call, its path located once against
+ * Claude's working folder at the call; a guard that cannot decide refuses.
+ */
 const checkCall = (
   input: ClaudeGuardInput,
-  call: { readonly tool: string; readonly toolInput: unknown },
+  call: Pick<ToolCall, "cwd" | "tool" | "toolInput">,
 ): Promise<ToolDecision> =>
   Effect.runPromise(
-    input
-      .unsafeLink(editPathChain(input.worktree, call.tool, call.toolInput))
-      .pipe(
-        Effect.map((unsafeLink) =>
-          guardToolUse({ ...input, ...call, unsafeLink }),
+    Effect.sync(() =>
+      placeCall({ ...input, cwd: call.cwd }, call.tool, call.toolInput),
+    ).pipe(
+      Effect.flatMap((place) =>
+        hardLinkedTarget(input, editTarget(call.tool, place)).pipe(
+          Effect.map((hardLinked) =>
+            guardToolUse({ ...input, ...call, hardLinked, place }),
+          ),
         ),
-        Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
       ),
+      Effect.catchCause(() => Effect.succeed(deniedOnFailure)),
+    ),
   );
 
 const NO_ONE_TO_ASK =
@@ -462,6 +478,7 @@ export class ClaudeTurns {
       if (event.hook_event_name !== "PreToolUse")
         return Promise.resolve({ continue: true });
       const call = {
+        cwd: event.cwd,
         signal,
         tool: event.tool_name,
         toolInput: event.tool_input,
