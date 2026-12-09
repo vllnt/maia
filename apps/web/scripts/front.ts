@@ -35,7 +35,11 @@ export type FrontOptions = {
    */
   readonly fixtures?: boolean;
   readonly nextPort: number;
-  readonly nodePort: number;
+  /**
+   * The Node's loopback port; omit to bind the HTTPS listener first and
+   * wire the Node later with `setNodePort`, answering 503 until then.
+   */
+  readonly nodePort?: number;
   /** Called with the upstream's answer to an upgrade it refused (anything but a 101), such as the Node's reason. */
   readonly onRefusedUpgrade?: (answer: string) => void;
   /** The port the front listens on, on the loopback address; 0 takes a free one. */
@@ -59,6 +63,8 @@ export type Front = {
   readonly certificate: Buffer;
   readonly close: () => Promise<void>;
   readonly origin: string;
+  /** Wires the Node's loopback port onto this bound listener and enables forwarding. */
+  readonly setNodePort: (port: number) => void;
 };
 
 /** The `openssl req` arguments that sign a one-day certificate of the loopback address with the key in `key`. */
@@ -106,9 +112,17 @@ const throwawayCertificate = () => {
   }
 };
 
-/** The Node serves `/panel/` and its API; Next serves the rest. */
-const portFor = (url: string | undefined, options: FrontOptions): number =>
-  isPanelPath(url) ? options.nodePort : options.nextPort;
+type UpstreamState = { nodePort?: number };
+
+/** The Node serves `/panel/` and its API; Next serves the rest; undefined until `setNodePort` binds the Node. */
+const portFor = (
+  url: string | undefined,
+  options: FrontOptions,
+  { nodePort }: UpstreamState,
+): number | undefined => {
+  if (nodePort === undefined) return undefined;
+  return isPanelPath(url) ? nodePort : options.nextPort;
+};
 
 /** One request through the front: what the browser sent, and the answer it waits on. */
 type Exchange = {
@@ -145,8 +159,16 @@ const withFixture = (
 };
 
 /** Sends one request on: under the fixture its page chose when the front takes fixtures. */
-const handle = (options: FrontOptions, { request, response }: Exchange) => {
-  const port = portFor(request.url, options);
+const handle = (
+  options: FrontOptions,
+  state: UpstreamState,
+  { request, response }: Exchange,
+) => {
+  const port = portFor(request.url, options, state);
+  if (port === undefined) {
+    response.writeHead(503).end();
+    return;
+  }
   if (options.fixtures !== true) {
     forward(request, response, port);
     return;
@@ -160,30 +182,39 @@ const handle = (options: FrontOptions, { request, response }: Exchange) => {
   else forward(request, response, port);
 };
 
+/** Tunnels one upgrade on, or closes its socket until the Node port binds (or under the offline fixture). */
+const handleUpgrade = (
+  options: FrontOptions,
+  state: UpstreamState,
+  { head, request, socket }: Parameters<typeof tunnel>[0],
+) => {
+  const port = portFor(request.url, options, state);
+  const offline =
+    options.fixtures === true &&
+    isPanelPath(request.url) &&
+    fixtureOfCookie(request.headers.cookie) === "offline";
+  if (port === undefined || offline) {
+    socket.destroy();
+    return;
+  }
+  tunnel(
+    { head, request, socket },
+    port,
+    options.onRefusedUpgrade === undefined ? undefined : refusalWatch(options),
+  );
+};
+
 /** The HTTPS server of the front, not yet listening. */
 const makeServer = (
   options: FrontOptions,
+  state: UpstreamState,
   credentials: ReturnType<typeof throwawayCertificate>,
 ) => {
   const server = createServer(credentials, (request, response) => {
-    handle(options, { request, response });
+    handle(options, state, { request, response });
   });
   server.on("upgrade", (request, socket, head) => {
-    if (
-      options.fixtures === true &&
-      isPanelPath(request.url) &&
-      fixtureOfCookie(request.headers.cookie) === "offline"
-    ) {
-      socket.destroy();
-      return;
-    }
-    tunnel(
-      { head, request, socket },
-      portFor(request.url, options),
-      options.onRefusedUpgrade === undefined
-        ? undefined
-        : refusalWatch(options),
-    );
+    handleUpgrade(options, state, { head, request, socket });
   });
   return server;
 };
@@ -196,11 +227,14 @@ const makeServer = (
  */
 export const startFront = (options: FrontOptions): Promise<Front> => {
   const credentials = throwawayCertificate();
-  const server = makeServer(options, credentials);
+  const state: UpstreamState =
+    options.nodePort === undefined ? {} : { nodePort: options.nodePort };
+  const server = makeServer(options, state, credentials);
   const sockets = trackConnections(server);
   return new Promise((resolve, reject) => {
     server.once("error", reject);
     server.listen(options.port, LOOPBACK, () => {
+      server.off("error", reject);
       const { port } = server.address() as AddressInfo;
       resolve({
         certificate: credentials.cert,
@@ -209,6 +243,11 @@ export const startFront = (options: FrontOptions): Promise<Front> => {
             stopServer(server, sockets, done);
           }),
         origin: `https://${LOOPBACK}:${String(port)}`,
+        setNodePort: (nodePort: number) => {
+          if (!Number.isInteger(nodePort) || nodePort <= 0 || nodePort > 65_535)
+            throw new RangeError(`Invalid Node port: ${String(nodePort)}`);
+          state.nodePort = nodePort;
+        },
       });
     });
   });

@@ -231,4 +231,32 @@ describe("the development front", () => {
     await lonely.close();
     expect(request502).toBe(502);
   });
+
+  it("holds its bound port on 503 until setNodePort wires the Node upstream", async () => {
+    const bound = await startFront({ nextPort: next.port, port: 0 });
+    try {
+      const certificate = await certificateOf(bound);
+      expect(certificate?.subjectAltName).toBe("IP Address:127.0.0.1");
+      const pendingPanel = await call(bound, "/panel/api/operations", {});
+      const pendingPage = await call(bound, "/sessions", {});
+      expect(pendingPanel.status).toBe(503);
+      expect(pendingPage.status).toBe(503);
+      await expect(upgrade(bound, "/panel/observe")).rejects.toThrow();
+      expect(() => {
+        bound.setNodePort(0);
+      }).toThrow(RangeError);
+
+      const origin = bound.origin;
+      bound.setNodePort(node.port);
+      expect(bound.origin).toBe(origin);
+      expect(await get(bound, "/panel/api/operations")).toBe(
+        "node /panel/api/operations",
+      );
+      expect(await get(bound, "/sessions")).toBe("next /sessions");
+      expect(await upgrade(bound, "/panel/observe")).toBe("node:ping");
+      expect(await upgrade(bound, "/_next/hmr")).toBe("next:ping");
+    } finally {
+      await bound.close();
+    }
+  });
 });
