@@ -23,7 +23,7 @@ import {
   updatePagePosition,
 } from "../stored/index.js";
 
-import { requireOrchestrator } from "./authority.js";
+import { authorizeMemoryPage, requireOrchestrator } from "./authority.js";
 import {
   type CommandIdentity,
   commandIdentity,
@@ -73,10 +73,9 @@ const homeStaysFirst = (
 
 /** Every Page of the Project in its new order: the active ones, then the archived ones. */
 const reordered = (
-  context: ProjectPageStoreContext,
+  rows: readonly PageRow[],
   parameters: Move["parameters"],
 ): readonly PageRow[] => {
-  const rows = listPageRows(context.database, parameters.projectId);
   const anchorId = parameters.after ?? parameters.before ?? "";
   const moving = activePage(
     rows,
@@ -100,6 +99,22 @@ const reordered = (
     ...others.slice(at),
     ...rows.filter(({ state }) => state === "archived"),
   ];
+};
+
+const authorizedOrder = (
+  context: ProjectPageStoreContext,
+  parameters: Move["parameters"],
+): readonly PageRow[] => {
+  const rows = listPageRows(context.database, parameters.projectId);
+  const ids = new Set([parameters.pageId, parameters.after, parameters.before]);
+  rows.forEach((r) => {
+    if (ids.has(r.pageId)) authorizeMemoryPage(context, r.slug, "moves");
+  });
+  const order = reordered(rows, parameters);
+  order.forEach((r, pos) => {
+    if (r.position !== pos) authorizeMemoryPage(context, r.slug, "moves");
+  });
+  return order;
 };
 
 /** The order's next revision, guarded against a concurrent move. */
@@ -131,7 +146,7 @@ const commitMove = (
 ): PersistedCommandResult => {
   requireOrchestrator(context, "orders a Project's Pages");
   const { pageId, projectId } = parameters;
-  const order = reordered(context, parameters);
+  const order = authorizedOrder(context, parameters);
   const ids = JSON.stringify({ pageId, projectId });
   return commitCommandWithMutation({
     database: context.database,

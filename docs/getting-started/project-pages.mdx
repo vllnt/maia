@@ -135,7 +135,11 @@ Adding, moving or archiving a block, or setting the title or purpose, also names
 
 A move changes the order of the Project's pages and nothing on a page, so it writes no page revision and never conflicts with a patch. It names one active page in `before` or `after`, never `before` the Home, and its answer lists the active pages in their new order.
 
-A block may name up to eight `editors` beside its keeper. A keeper or an editor is a grant: `person:<id>`, `session:<session-id>` or `agent:<agent-id>`. A new block that names no keeper is kept by its writer: the Session that adds it (`session:<session-id>`) or the person.
+A block may name up to eight `editors` beside its keeper. A keeper or an editor is a grant: `person:<id>`, `session:<session-id>` or `agent:<agent-id>`. A new block that names no keeper is kept by its writer: the Session that adds it (`session:<session-id>`) or the person—except on an Agent memory Page, where a new block with no keeper defaults to that owning Agent (`agent:<agent-id>`).
+
+### Agent memory pages
+
+The Node reserves the `agent-<32-hex>-memory` slug namespace for per-Agent persistent memory Pages (`pageId` equal to the Agent's id) and refuses `project.page.create` for any reserved slug across all callers. Creating an Agent seeds its memory Page atomically in the same transaction, and launching a bound Session seeds it idempotently if missing; seeding is skipped without failing creation or launch when the Project is already at the 32 active-Page or 128 total-Page cap, or when a Page already occupies the Agent's id or reserved slug. Only the owning Agent's Sessions or an operator may patch, move, archive or restore a memory Page. Because an archived legacy Page still reserves its slug and `project.page.patch` edits only a Page's title or purpose (not its slug), archiving or renaming a pre-existing legacy occupant cannot free that slug—that Agent remains without automatic memory (keep notes on another Page or create a new Agent instead).
 
 Each revision records who made it: the person, a bot or the Node, and when a Session acted, that Session, its Agent and, when a routine's fire drove its turn, the routine. `show`, `list` and `history` add the name every client prints: the Session's title as it is now, wherever the Session runs, followed by `via routine <name>` for a routine's turn; `Operator` for the person who runs the Node, `Maia` for the Node. The name is never stored, so a renamed Session reads by its new title. The ids stay in `--json` and on hover in the app.
 
