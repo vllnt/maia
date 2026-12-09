@@ -62,21 +62,42 @@ export const HOME_DOCK: Readonly<Record<PaneKind, DockId>> = {
   usage: "right",
 };
 
-/**
- * The Project's own panes, Home (its Sessions, goals and the pages its
- * people and agents keep, each with its history), Automation (its
- * Agents and Routines), GitHub (its repository's pull requests and issues)
- * and Settings: always in one of the docks. A person moves and reorders them
- * like any tab but cannot close them.
- */
-export const PINNED_PANES: readonly PaneKind[] = [
-  "home",
-  "automation",
-  "github",
-  "settings",
-];
+/** A page that shows one Session shows its panes; any other page shows its Project's. */
+export type DockScope = "project" | "session";
 
-export const isPinned = (pane: PaneKind) => PINNED_PANES.includes(pane);
+/** The panes each scope offers, in the order the "+" menu lists them. */
+export const SCOPE_PANES: Readonly<Record<DockScope, readonly PaneKind[]>> = {
+  project: ["home", "automation", "github", "settings", "usage"],
+  session: [
+    "session",
+    "changes",
+    "files",
+    "browser",
+    "pullRequest",
+    "linkedPullRequests",
+    "checks",
+    "usage",
+    "terminal",
+    "logs",
+  ],
+};
+
+export const inScope = (scope: DockScope, pane: PaneKind) =>
+  SCOPE_PANES[scope].includes(pane);
+
+/**
+ * The panes always in one of the docks, by scope: the Project's Home (its
+ * Sessions, goals and pages), Automation (its Agents and Routines), GitHub
+ * and Settings; a Session's own Session tab. A person moves and reorders
+ * them like any tab but cannot close them.
+ */
+export const PINNED_PANES: Readonly<Record<DockScope, readonly PaneKind[]>> = {
+  project: ["home", "automation", "github", "settings"],
+  session: ["session"],
+};
+
+export const isPinned = (pane: PaneKind) =>
+  PINNED_PANES.project.includes(pane) || PINNED_PANES.session.includes(pane);
 
 export type Dock = {
   /** Absent while the dock holds no pane, and set whenever it holds one. */
@@ -96,20 +117,33 @@ export type DockLayout = {
 /** Where a moved tab lands: a dock, and the tab it goes before (the end when absent). */
 export type Place = { readonly dock: DockId; readonly index?: number };
 
-/**
- * The first visit: the right dock shows the Project's Home (its Sessions
- * first, as the reference draws them), Automation, GitHub and Settings; the bottom drawer holds
- * Terminal and Logs, folded.
- */
-export const DEFAULT_LAYOUT: DockLayout = {
-  bottom: { active: "terminal", collapsed: true, panes: ["terminal", "logs"] },
-  right: { active: "home", collapsed: false, panes: [...PINNED_PANES] },
+const FOLDED: Dock = { collapsed: true, panes: [] };
+
+/** The first visit: a Project's pinned tabs; a Session's tab, with Terminal and Logs folded below. */
+const DEFAULT_LAYOUTS: Readonly<Record<DockScope, DockLayout>> = {
+  project: {
+    bottom: FOLDED,
+    right: { active: "home", collapsed: false, panes: PINNED_PANES.project },
+  },
+  session: {
+    bottom: {
+      active: "terminal",
+      collapsed: true,
+      panes: ["terminal", "logs"],
+    },
+    right: { active: "session", collapsed: false, panes: ["session"] },
+  },
 };
 
-/** The pane a folded, empty dock opens with when a person unfolds it. */
-const FIRST_PANE: Readonly<Record<DockId, PaneKind>> = {
-  bottom: "terminal",
-  right: "home",
+export const defaultLayoutOf = (scope: DockScope): DockLayout =>
+  DEFAULT_LAYOUTS[scope];
+
+/** The pane a folded, empty dock opens with when a person unfolds it; a Project has no bottom pane. */
+const FIRST_PANE: Readonly<
+  Record<DockScope, Partial<Record<DockId, PaneKind>>>
+> = {
+  project: { right: "home" },
+  session: { bottom: "terminal", right: "session" },
 };
 
 export const otherDock = (dock: DockId): DockId =>
@@ -123,10 +157,6 @@ export const dockOf = (
   if (layout.bottom.panes.includes(pane)) return "bottom";
   return undefined;
 };
-
-/** The panes in neither dock: what the "+" menu adds. */
-export const closedPanes = (layout: DockLayout): readonly PaneKind[] =>
-  PANE_KINDS.filter((pane) => dockOf(layout, pane) === undefined);
 
 /** A dock shows when it holds a pane and is not folded. */
 export const isOpen = (layout: DockLayout, dock: DockId) =>
@@ -231,21 +261,34 @@ export const openPane = (
   return movePane(layout, pane, { dock: to ?? HOME_DOCK[pane] });
 };
 
-/** Folds or unfolds a dock; an empty dock unfolds with its first pane. */
+/** Folds or unfolds a dock; an empty dock stays folded (`unfoldDock` gives it a pane). */
 export const setCollapsed = (
   layout: DockLayout,
   dock: DockId,
   collapsed: boolean,
+): DockLayout => withDock(layout, dock, { ...layout[dock], collapsed });
+
+/** Unfolds a dock; an empty one opens its scope's first pane, and stays folded where the scope has none. */
+export const unfoldDock = (
+  layout: DockLayout,
+  dock: DockId,
+  scope: DockScope,
 ): DockLayout => {
-  if (!collapsed && layout[dock].panes.length === 0)
-    return openPane(layout, FIRST_PANE[dock], dock);
-  return withDock(layout, dock, { ...layout[dock], collapsed });
+  const first = FIRST_PANE[scope][dock];
+  if (layout[dock].panes.length > 0) return setCollapsed(layout, dock, false);
+  return first === undefined ? layout : openPane(layout, first, dock);
 };
 
-export const toggleDock = (layout: DockLayout, dock: DockId): DockLayout =>
-  setCollapsed(layout, dock, isOpen(layout, dock));
+export const toggleDock = (
+  layout: DockLayout,
+  dock: DockId,
+  scope: DockScope,
+): DockLayout =>
+  isOpen(layout, dock)
+    ? setCollapsed(layout, dock, true)
+    : unfoldDock(layout, dock, scope);
 
-/** Lets a dock fill its area, or gives the area back; maximizing unfolds the dock. */
+/** Lets a dock fill its area, or gives the area back; maximizing unfolds the dock (an empty one stays folded). */
 export const toggleMaximized = (
   layout: DockLayout,
   dock: DockId,

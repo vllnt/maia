@@ -51,12 +51,7 @@ import {
 } from "../routines";
 import { SessionPane } from "../session-tab";
 import { SessionsGroups } from "../sessions-panel";
-import {
-  type CommandId,
-  formatShortcut,
-  newSessionKeysOf,
-  toolsMenuOf,
-} from "../topbar";
+import { formatShortcut, newSessionKeysOf } from "../topbar";
 import { UsageOf } from "../usage-slot";
 
 import { ProjectHomeAt } from "./project-panel";
@@ -77,6 +72,7 @@ const RAIL_STORAGE = { read: readStored, write: writeStored };
 /** The rail, wired to the routes: rows are links, the search field opens the launcher. */
 export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
   const navigate = useNavigate();
+  const dock = useDock();
   const isMac = useIsMac();
   const desktop = useIsDesktopApp();
   const { data, route } = store;
@@ -106,6 +102,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             onNewSession: () => {
               store.openLauncher("pick-project");
             },
+            onShowAll: dock.revealNext,
             storage: RAIL_STORAGE,
           }}
         >
@@ -224,8 +221,6 @@ type FrameDockProps = {
   readonly onOpenElsewhere?: () => void;
   /** On a phone with both docks open, shows the other dock's sheet. */
   readonly onSwitch?: () => void;
-  /** The frame's command runner: given, the right dock's header offers the Tools menu. */
-  readonly run?: (id: CommandId) => void;
   readonly store: PreviewStore;
 };
 
@@ -281,10 +276,8 @@ export const FrameDock = ({
   dock,
   onOpenElsewhere,
   onSwitch,
-  run,
   store,
 }: FrameDockProps) => {
-  const isMac = useIsMac();
   const workspaceId = workspaceIdOf(store.route, store.data);
   const links = previewGoalLinksOf(workspaceId);
   const projectId = dockProjectIdOf(store.data, store.route);
@@ -322,9 +315,6 @@ export const FrameDock = ({
       {...(panelTools === undefined ? {} : { tools: panelTools })}
       {...(live ? { toolPanes: livePanesOf(dock, sessionId, target) } : {})}
       {...(usage === undefined ? {} : { usage: <UsageOf level={usage} /> })}
-      {...(dock === "right" && run !== undefined
-        ? { toolsMenu: toolsMenuOf(run, isMac) }
-        : {})}
     />
   );
 };

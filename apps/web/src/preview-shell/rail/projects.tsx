@@ -23,10 +23,20 @@ import {
   type ProjectAgentRow,
   projectAgentRowsOf,
   projectMarkOf,
+  type RailTarget,
+  SESSIONS_SHOWN,
   shownAgentRowsOf,
   treeKeyActionOf,
 } from "./state";
-import { CAPS, LABEL, META, ROW_TALL, TEXT_STRONG } from "./styles";
+import {
+  CAPS,
+  LABEL,
+  META,
+  ROW_NESTED,
+  ROW_TALL,
+  TEXT_DIM,
+  TEXT_STRONG,
+} from "./styles";
 
 import type { Project } from "..";
 
@@ -145,18 +155,19 @@ const ProjectChevron = ({
   </span>
 );
 
-/** The Project's own row and, beside it, the chevron a pointer uses to show or hide its Agents. */
+/** The Project's own row and, beside it, the chevron a pointer uses to show or hide its Sessions and Agents. */
 const ProjectRow = ({
   expanded,
-  groupId,
   nav,
   onExpandedChange,
+  owns,
   project,
 }: {
   readonly expanded: boolean;
-  readonly groupId: string;
   readonly nav: RailNav;
   readonly onExpandedChange: (open: boolean) => void;
+  /** The ids of the groups it holds while expanded. */
+  readonly owns: string;
   readonly project: Project;
 }) => {
   const active = activeProjectIdOf(nav.active) === project.id;
@@ -165,7 +176,7 @@ const ProjectRow = ({
       <RailItem
         aria-expanded={expanded}
         aria-level={1}
-        aria-owns={expanded ? groupId : undefined}
+        aria-owns={expanded ? owns : undefined}
         aria-selected={active}
         className={cn(
           ROW_TALL,
@@ -203,11 +214,83 @@ const ProjectRow = ({
   );
 };
 
+const targetOf = (
+  projectId: string,
+): Extract<RailTarget, { readonly kind: "project" }> => ({
+  kind: "project",
+  projectId,
+});
+
+const activeSessionsOf = (project: Project) =>
+  project.sessions.filter(({ archived }) => archived !== true);
+
+/**
+ * A Project's first seven active Sessions (the open one kept) as tree rows,
+ * then "All", which opens its Home and asks for the panel (on a phone, its
+ * sheet).
+ */
+const ProjectSessions = ({
+  id,
+  nav,
+  project,
+}: {
+  readonly id: string;
+  readonly nav: RailNav;
+  readonly project: Project;
+}) => {
+  const { onShowAll } = useRailActions();
+  const { active: here, hrefOf, onNavigate } = nav;
+  const active = activeSessionsOf(project);
+  const { hidden, shown } = shownAgentRowsOf(active, {
+    isActive: (session) =>
+      isActiveTarget(here, { ...targetOf(project.id), sessionId: session.id }),
+    limit: SESSIONS_SHOWN,
+    showAll: false,
+  });
+  return (
+    <ul aria-label={`${project.name} Sessions`} id={id} role="group">
+      {shown.map((session) => (
+        <li data-rail-session={session.id} key={session.id} role="none">
+          <RailItem
+            aria-level={2}
+            className={ROW_NESTED}
+            nav={nav}
+            role="treeitem"
+            target={{ ...targetOf(project.id), sessionId: session.id }}
+            title={session.title}
+          >
+            <span className={LABEL}>{session.title}</span>
+          </RailItem>
+        </li>
+      ))}
+      {hidden > 0 ? (
+        <li role="none">
+          <RailItem
+            aria-level={2}
+            className={cn(ROW_NESTED, TEXT_DIM)}
+            nav={
+              hrefOf === undefined
+                ? { ...(onNavigate === undefined ? {} : { onNavigate }) }
+                : { hrefOf: (target) => `${hrefOf(target)}?panel=home` }
+            }
+            onClick={onShowAll}
+            role="treeitem"
+            target={targetOf(project.id)}
+          >
+            <span className={LABEL}>All {active.length} Sessions</span>
+          </RailItem>
+        </li>
+      ) : null}
+    </ul>
+  );
+};
+
 /**
  * One Project in the tree: its 33 px row (avatar, name, needs-you mark and
  * the disclosure chevron, shown on hover, on focus and on the active
- * Project), and when open its Agents: the default Agent first, then its
- * own Agents, the linked Workspace Agents and "+ New Agent".
+ * Project), and when open its active Sessions, then its Agents: the default
+ * Agent first, then its own Agents, the linked Workspace Agents and
+ * "+ New Agent".
  */
 const ProjectNode = ({
   expanded,
@@ -228,6 +311,8 @@ const ProjectNode = ({
   readonly renamingId?: string;
 }) => {
   const groupId = useId();
+  const sessionsId = `${groupId}sessions`;
+  const hasSessions = activeSessionsOf(project).length > 0;
   const [showAll, setShowAll] = useState(false);
   const rows = projectAgentRowsOf(project);
   const { hidden, shown } = shownAgentRowsOf(rows, {
@@ -240,11 +325,14 @@ const ProjectNode = ({
     <li data-rail-project={project.id} role="none">
       <ProjectRow
         expanded={expanded}
-        groupId={groupId}
         nav={nav}
         onExpandedChange={onExpandedChange}
+        owns={hasSessions ? `${sessionsId} ${groupId}` : groupId}
         project={project}
       />
+      {expanded && hasSessions ? (
+        <ProjectSessions id={sessionsId} nav={nav} project={project} />
+      ) : null}
       {expanded ? (
         <ul aria-label={`${project.name} Agents`} id={groupId} role="group">
           {shown.map((row) => (

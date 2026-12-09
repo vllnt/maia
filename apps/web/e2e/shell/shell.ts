@@ -274,10 +274,18 @@ export const projectRow = (page: Page, name: string) =>
 export const rightPanel = (page: Page) =>
   page.getByRole("region", { name: "Right panel" });
 
-/** Below 1100 px the right panel is a drawer: the page's button opens it. */
+/**
+ * Below 1100 px the right panel is a drawer: the page's button opens it. A
+ * Session's page below 768 px shows its details button in that button's
+ * place, which opens the same drawer on the Session tab.
+ */
 export const showPanel = async (page: Page) => {
   if (isMobile(page) || isTablet(page))
-    await page.getByRole("button", { name: "Show the panel" }).click();
+    await page
+      .getByRole("button", { name: "Show the panel" })
+      .or(page.getByRole("button", { name: "Show Session details" }))
+      .filter({ visible: true })
+      .click();
   await expect(rightPanel(page)).toBeVisible();
 };
 

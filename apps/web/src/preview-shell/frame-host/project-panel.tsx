@@ -27,6 +27,11 @@ const isProjectView = (pane: PaneKind | undefined): pane is ProjectView =>
  * replaces the URL. The search param alone changes, so the chat in the
  * centre never remounts. It replaces the URL in place: a router navigation
  * landed late under load and pulled the dock back to the tab it named.
+ * Both wait for the dock's stored layout (`ready`), which would otherwise
+ * replace the URL's tab and then write its own tab back to the URL; until
+ * the URL's tab shows, the URL stays unchanged. A tab that "All" or a panel
+ * command asked for (`revealNext`) also opens the panel (on a phone, its
+ * sheet).
  */
 export const ProjectPanelSync = ({ route }: { readonly route?: Route }) => {
   const panel = projectViewOf(useSearchParams().get("panel") ?? undefined);
@@ -38,21 +43,29 @@ export const ProjectPanelSync = ({ route }: { readonly route?: Route }) => {
     isProjectView,
   );
   const seen = useRef(active);
+  const pending = useRef<ProjectView>(undefined);
   const showPanel = useEffectEvent((view: ProjectView) => {
-    dock.activate(view);
+    if (active !== view) pending.current = view;
+    if (dock.takeReveal()) dock.open(view);
+    else dock.activate(view);
   });
   const followTab = useEffectEvent((tab: ProjectView | undefined) => {
     const changed = seen.current !== tab;
     seen.current = tab;
-    if (!changed || project === undefined || tab === undefined) return;
+    if (pending.current !== undefined) {
+      if (tab === pending.current) pending.current = undefined;
+      return;
+    }
+    if (!dock.ready || !changed || project === undefined || tab === undefined)
+      return;
     if (tab !== panel) replace(pathOf({ ...project, view: tab }));
   });
   // Keyed on the Project's id, not the route object: the frame builds a new
   // route on every store update, and `activate` always sets a new layout, so
   // an object key re-ran this effect on each update until React gave up.
   useEffect(() => {
-    if (projectId !== undefined) showPanel(panel);
-  }, [panel, projectId]);
+    if (projectId !== undefined && dock.ready) showPanel(panel);
+  }, [dock.ready, panel, projectId]);
   useEffect(() => {
     followTab(active);
   }, [active]);

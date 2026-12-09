@@ -25,7 +25,7 @@ import { useNavigate } from "../navigation";
 import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
 import { type CommandId, isTool, type Tool, TOOL_PANES } from "../topbar";
 
-import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
+import { CENTRE_ID, RAIL_ID } from "./regions";
 import { useCommandRunner } from "./top-row";
 import {
   type togglesOf,
@@ -137,7 +137,8 @@ const runFocusJump = (jump: FocusJump) => {
       focusIn(RAIL_ID);
       return;
     case "go-sessions":
-      focusIn(PANEL_ID);
+      // The Sessions under the Projects in the rail.
+      focusIn(RAIL_ID, "[data-rail-session] [data-rail-row]");
   }
 };
 

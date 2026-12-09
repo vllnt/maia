@@ -153,13 +153,7 @@ type ToggleParts = {
   readonly allowPanel: boolean;
   readonly dock: Pick<
     DockApi,
-    | "close"
-    | "isOpen"
-    | "layout"
-    | "open"
-    | "setCollapsed"
-    | "toggle"
-    | "toggleMaximized"
+    "isOpen" | "layout" | "open" | "setCollapsed" | "toggle" | "toggleMaximized"
   >;
   readonly mode: FrameMode;
   readonly overlay: ReturnType<typeof useOverlay>;
@@ -184,15 +178,18 @@ const flipPanel = ({
   }
 };
 
-/** Closes the Session tab while it shows, else opens it in its dock: the right one (the drawer below desktop width) on a page that has it. */
+/** Folds the Session tab's dock while the tab shows, else opens it in its dock: the right one (the drawer below desktop width) on a page that has it. */
 const sessionToggleOf =
   ({ allowPanel, dock, mode, overlay }: ToggleParts, panelOpen: boolean) =>
   () => {
     const right = !dock.layout.bottom.panes.includes("session");
     const shown = right ? panelOpen : dock.isOpen("bottom");
     const active = dock.layout[right ? "right" : "bottom"].active;
-    if (shown && active === "session") dock.close("session");
-    else if (!right || allowPanel) {
+    if (shown && active === "session") {
+      if (right)
+        flipPanel({ dock, mode, panelOpen, setOverlay: overlay.setOverlay });
+      else dock.setCollapsed("bottom", true);
+    } else if (!right || allowPanel) {
       dock.open("session");
       if (right && mode !== "desktop") overlay.setOverlay("panel-drawer");
     }
@@ -270,6 +267,32 @@ export const togglesOf = (parts: ToggleParts) => {
     },
     toggleSession: sessionToggleOf(parts, panelOpen),
   };
+};
+
+/**
+ * Below desktop width, a right pane opened on purpose (a command, a link
+ * that names a panel tab, a chat's file link) shows the panel's sheet; a
+ * maximized right dock already fills the centre.
+ */
+export const usePanelReveal = ({
+  dock,
+  mode,
+  overlay,
+}: {
+  readonly dock: Pick<DockApi, "layout" | "opened">;
+  readonly mode: FrameMode;
+  readonly overlay: ReturnType<typeof useOverlay>;
+}) => {
+  const reveal = useEffectEvent(() => {
+    const { layout, opened } = dock;
+    if (mode === "desktop" || layout.maximized === "right") return;
+    if (opened !== undefined && layout.right.panes.includes(opened.pane))
+      overlay.setOverlay("panel-drawer");
+  });
+  const seq = dock.opened?.seq;
+  useEffect(() => {
+    if (seq !== undefined) reveal();
+  }, [seq]);
 };
 
 /**

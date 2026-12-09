@@ -50,6 +50,8 @@ export type RailActions = {
   readonly onNewSession?: () => void;
   /** An inline rename, confirmed with Enter or by leaving the field; absent hides Rename. */
   readonly onRenameAgent?: (agent: AgentRow, name: string) => void;
+  /** A person picks a Project's "All N Sessions" row: the frame shows the panel (on a phone, its sheet) once Home opens. */
+  readonly onShowAll?: () => void;
   /** The browser storage for per-viewer UI state (which Projects are open); absent keeps it for the visit. */
   readonly storage?: RailStorage;
 };
