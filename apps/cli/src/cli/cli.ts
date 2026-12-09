@@ -29,6 +29,7 @@ import {
   formatNodeHelp,
   formatRootHelp,
   isNodeBacked,
+  type LeafGate,
   type LeafRunner,
   REFERENCE_USAGE,
   type TreeNode,
@@ -478,6 +479,23 @@ const runResolved = (
   );
 };
 
+/** Runs the leaf's gate, when it declares one, before the leaf asks any Node. */
+const runGated = (
+  leaf: TreeNode,
+  rest: readonly string[],
+  context: CommandContext,
+): Effect.Effect<number, CliArgumentError> => {
+  const program = runResolved(leaf, rest, context);
+  if (leaf.gate === undefined) return program;
+  const [load, name] = leaf.gate;
+  return Effect.flatMap(Effect.promise(load), (module) => {
+    const gate: unknown = Reflect.get(module, name);
+    return typeof gate === "function"
+      ? Effect.andThen((gate as LeafGate)(rest, context, leaf.path), program)
+      : Effect.die(new Error(`No gate ${name}.`));
+  });
+};
+
 /**
  * Status words take colour on a terminal. A local command reads no
  * environment, so it cannot honour `NO_COLOR` and stays plain.
@@ -519,7 +537,7 @@ const runParsed = (
     const invocation = withColor(input, { environment, leaf, parsed });
     const run = (scope: Scope.Scope) =>
       Effect.suspend(() =>
-        runResolved(leaf, rest, commandContext(invocation, resolved, scope)),
+        runGated(leaf, rest, commandContext(invocation, resolved, scope)),
       );
     return yield* atConfiguredLogLevel(
       isNodeBacked(leaf) ? input.logLevel : undefined,

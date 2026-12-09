@@ -14,7 +14,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { listEach, onHolder, writeMerged } from "../../address-space/index.js";
+import { listEach, writeMerged } from "../../address-space/index.js";
 import {
   CliArgumentError,
   CliRefusalError,
@@ -144,8 +144,7 @@ export const runApprovalShow = (
  * agent's shell cannot. A Session credential may answer a question without a
  * terminal: the Node admits it for its children's questions alone (D-186).
  * `--as-coordinator` answers as the coordinator principal instead, without a
- * terminal, where the Project grants it (D-199). The answering leaves check
- * this before they find the Node that holds the ID, so a refusal reads no Node.
+ * terminal, where the Project grants it (D-199).
  */
 const requirePerson = (
   context: CommandContext,
@@ -161,6 +160,45 @@ const requirePerson = (
       },
     });
 };
+
+/*
+ * The leaves' gates: the CLI runs them before it routes a leaf or resolves
+ * its references, so a refusal reaches no Node. The runners check again.
+ */
+
+/** `session approval approve|deny|answer`: a person, unless `--as-coordinator`, or a Session credential that answers. */
+export const gateApprovalDecision = (
+  tokens: readonly string[],
+  context: CommandContext,
+  path: readonly string[],
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    const verb = path.at(-1) ?? "";
+    if (tokens.includes("--as-coordinator")) return;
+    if (verb === "answer" && (yield* holdsSessionCredential)) return;
+    requirePerson(context, verb);
+  });
+
+/** `inbox approve|deny|answer`: a person. */
+export const gateInboxDecision = (
+  _tokens: readonly string[],
+  context: CommandContext,
+  path: readonly string[],
+): Effect.Effect<void> =>
+  Effect.sync(() => {
+    requirePerson(context, path.at(-1) ?? "", "inbox");
+  });
+
+/** `session answer`: a person, unless `--as-coordinator` or a Session credential; the prompt's own checks follow on the Node. */
+export const gateSessionAnswer = (
+  tokens: readonly string[],
+  context: CommandContext,
+): Effect.Effect<void> =>
+  Effect.gen(function* () {
+    if (tokens.includes("--as-coordinator")) return;
+    if (yield* holdsSessionCredential) return;
+    requirePerson(context, "answer", "session");
+  });
 
 type Decision = Pick<
   ApprovalRespondParameters,
@@ -391,15 +429,12 @@ const parseDecision = (
   const parsed = parseOptions(tokens, OPTIONS[verb], FLAGS[verb]);
   requirePositionals(parsed.positionals, 1);
   const commandId = parsed.options.get("--command-id");
-  const approvalId = parsed.positionals[0] ?? "";
-  return onHolder(context, { id: approvalId, kind: "approval" }, (bound) =>
-    decide(bound, {
-      approvalId,
-      asCoordinator: parsed.flags.has("--as-coordinator"),
-      ...(commandId === undefined ? {} : { commandId }),
-      requested: readDecision(verb, parsed.options, parsed.flags),
-    }),
-  );
+  return decide(context, {
+    approvalId: parsed.positionals[0] ?? "",
+    asCoordinator: parsed.flags.has("--as-coordinator"),
+    ...(commandId === undefined ? {} : { commandId }),
+    requested: readDecision(verb, parsed.options, parsed.flags),
+  });
 };
 
 /** `maia session approval approve <approval-id>`. */
@@ -507,36 +542,25 @@ export const runSessionAnswer = (
   context: CommandContext,
 ): CommandEffect => {
   const { sessionId, text, ...input } = parseAnswer(tokens);
-  const { asCoordinator } = input;
   return Effect.gen(function* () {
     const credential = yield* holdsSessionCredential;
-    if (!asCoordinator && !credential)
-      requirePerson(context, "answer", "session");
-    const answering = { asCoordinator, credential, sessionId, text };
-    return yield* onHolder(
-      context,
-      { id: sessionId, kind: "session" },
-      (bound) => answerOnHolder(bound, input, answering),
-    );
-  });
-};
-
-/** On the Node that holds the Session: its prompt, checked, then the answer. */
-const answerOnHolder = (
-  context: CommandContext,
-  input: Omit<ReturnType<typeof parseAnswer>, "sessionId" | "text">,
-  answering: Answering,
-): CommandEffect =>
-  Effect.gen(function* () {
-    const shown = yield* context.dependencies.showSession(answering.sessionId);
+    const shown = yield* context.dependencies.showSession(sessionId);
     if (!shown.ok) return reportError(shown.error, context);
     if (shown.value.session.status === "unknown")
       return statusUnreadable(context);
+    const { asCoordinator } = input;
     return yield* decide(context, {
       ...input,
-      requested: (approval) => decisionFor(context, approval, answering),
+      requested: (approval) =>
+        decisionFor(context, approval, {
+          asCoordinator,
+          credential,
+          sessionId,
+          text,
+        }),
     });
   });
+};
 
 /*
  * The inbox: what waits for the person on every Node. It answers a request
@@ -761,21 +785,18 @@ const decideInbox = (
   tokens: readonly string[],
   context: CommandContext,
 ): CommandEffect => {
+  const { respondToInboxItem, showInboxItem } = context.dependencies;
+  if (respondToInboxItem === undefined || showInboxItem === undefined)
+    return missingInbox("answer");
   requirePerson(context, verb, "inbox");
   const parsed = parseOptions(tokens, OPTIONS[verb], INBOX_FLAGS[verb]);
   requirePositionals(parsed.positionals, 1);
-  const itemId = parsed.positionals[0] ?? "";
-  return onHolder(context, { id: itemId, kind: "inbox" }, (bound) => {
-    const { respondToInboxItem, showInboxItem } = bound.dependencies;
-    if (respondToInboxItem === undefined || showInboxItem === undefined)
-      return missingInbox("answer");
-    return answerInbox(bound, {
-      itemId,
-      options: parsed.options,
-      requested: readDecision(verb, parsed.options, parsed.flags),
-      respond: respondToInboxItem,
-      show: showInboxItem,
-    });
+  return answerInbox(context, {
+    itemId: parsed.positionals[0] ?? "",
+    options: parsed.options,
+    requested: readDecision(verb, parsed.options, parsed.flags),
+    respond: respondToInboxItem,
+    show: showInboxItem,
   });
 };
 

@@ -752,6 +752,20 @@ void test("session answer to a command request takes approve or deny, and a pers
     }),
   ));
 
+void test("session answer refuses a script before it resolves a Session name, so no Node is asked", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({ sessionShow: sessionShown("approval") });
+      const argv = ["--json", "session", "answer", "my-session", "approve"];
+      assert.equal(yield* output.run([...argv, "--prompt", "approval_01"]), 77);
+      assert.match(
+        (yield* Ref.get(output.stderr)).join(""),
+        /"code":"permission_denied"/u,
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+    }),
+  ));
+
 void test("session answer refuses a Session whose status is unknown and sends no answer", () =>
   Effect.runPromise(
     Effect.gen(function* () {

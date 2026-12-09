@@ -825,7 +825,9 @@ export const SESSION_TREE: TreeFragment = {
       {
         example:
           "maia session approval approve approval_1 --command-id approve-1",
+        gate: [approval, "gateApprovalDecision"],
         kind: "discriminant",
+        route: "<approval-id>",
         run: [approval, "runApprovalApprove"],
       },
     ],
@@ -835,7 +837,9 @@ export const SESSION_TREE: TreeFragment = {
       "approval.respond",
       "Deny a worker's request.",
       {
+        gate: [approval, "gateApprovalDecision"],
         kind: "discriminant",
+        route: "<approval-id>",
         run: [approval, "runApprovalDeny"],
       },
     ],
@@ -845,7 +849,9 @@ export const SESSION_TREE: TreeFragment = {
       "approval.respond",
       "Answer a worker's question.",
       {
+        gate: [approval, "gateApprovalDecision"],
         kind: "discriminant",
+        route: "<approval-id>",
         run: [approval, "runApprovalAnswer"],
       },
     ],
@@ -870,7 +876,9 @@ export const SESSION_TREE: TreeFragment = {
       "Approve the request an inbox item holds.",
       {
         example: "maia inbox approve inbox_1 --command-id approve-1",
+        gate: [approval, "gateInboxDecision"],
         kind: "discriminant",
+        route: "<inbox-id>",
         run: [approval, "runInboxApprove"],
       },
     ],
@@ -880,7 +888,9 @@ export const SESSION_TREE: TreeFragment = {
       "inbox.respond",
       "Deny the request an inbox item holds.",
       {
+        gate: [approval, "gateInboxDecision"],
         kind: "discriminant",
+        route: "<inbox-id>",
         run: [approval, "runInboxDeny"],
       },
     ],
@@ -890,7 +900,9 @@ export const SESSION_TREE: TreeFragment = {
       "inbox.respond",
       "Answer the question an inbox item holds.",
       {
+        gate: [approval, "gateInboxDecision"],
         kind: "discriminant",
+        route: "<inbox-id>",
         run: [approval, "runInboxAnswer"],
       },
     ],
@@ -914,7 +926,9 @@ export const SESSION_TREE: TreeFragment = {
       "approval.respond",
       "Answer a Session's prompt.",
       {
+        gate: [approval, "gateSessionAnswer"],
         kind: "discriminant",
+        route: "<session-id>",
         run: [approval, "runSessionAnswer"],
       },
     ],

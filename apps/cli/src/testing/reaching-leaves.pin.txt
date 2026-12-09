@@ -176,7 +176,6 @@ run show
 run task list
 run task show
 session adopt
-session answer
 session approval list
 session approval show
 session archive

@@ -40,7 +40,7 @@ const GATED_LEAVES = {
   confirmation: 24,
   file: 2,
   input: 17,
-  person: 6,
+  person: 7,
   stdin: 12,
 };
 const NODE_NAME = "probe-node";
