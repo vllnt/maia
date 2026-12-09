@@ -1,4 +1,5 @@
 import Foundation
+import UserNotifications
 import WebKit
 
 /// A refusal the page's SDK reads by its reason (`@maiaos/sdk/shell`).
@@ -21,7 +22,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   /// The names the SDK reads (`packages/sdk/src/shell/lifecycle.ts`).
   private static let capabilitiesVersion = "maia.shell/capabilities/v1"
   private static let operationPath = "/api/v1/operations"
-  private static let pairingScheme = "Maia-Pairing"
+  static let pairingScheme = "Maia-Pairing"
+  static let maximumBadgeCount = 9999
   /// The shell keeps 4 requests in flight and refuses the next as `saturated`, as Desktop does.
   private static let requestsAtOnce = 4
   private static let maximumRequestBytes = 512 * 1024
@@ -47,6 +49,21 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     return URLSession(configuration: configuration)
   }()
   private var requests: [String: Task<Result<Any, Refusal>, Never>] = [:]
+  var deliver: StreamRelay.DeliverFrame = { _, _ in false }
+  private lazy var observations = StreamRelay(kind: .observation, session: session) {
+    [weak self] id, event in
+    await self?.deliver(id, event) ?? false
+  }
+  private lazy var attachments = StreamRelay(kind: .sessionAttach, session: session) {
+    [weak self] id, event in
+    await self?.deliver(id, event) ?? false
+  }
+
+  /// Ends every open or opening stream when a page reloads, dies or unpairs.
+  func resetStreams() {
+    observations.cancelAll()
+    attachments.cancelAll()
+  }
 
   func userContentController(
     _ controller: WKUserContentController,
@@ -84,14 +101,20 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       ])
     case "shell_ready": return .success(NSNull())
     case "shell_pair": return await pair(parameters)
-    // Sign-out: the credential leaves the Keychain, so the next lifecycle
-    // read is `not_paired` and the page draws the pairing form.
+    // Sign-out: streams end and the credential leaves the Keychain, so the next
+    // lifecycle read is `not_paired` and the page draws the pairing form.
     case "shell_unpair":
+      resetStreams()
       return PairingStore.forget()
         ? .success(NSNull())
         : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
     case "node_request": return await request(parameters)
     case "node_cancel": return .success(cancel(parameters))
+    case "observation_subscribe": return await observations.subscribe(parameters)
+    case "observation_cancel": return observations.cancel(parameters)
+    case "session_attach": return await attachments.subscribe(parameters)
+    case "session_detach": return attachments.cancel(parameters)
+    case "shell_badge_set": return await setBadge(parameters)
     default:
       return .failure(Refusal(reason: "request_denied", message: "This shell does not offer \(command)."))
     }
@@ -156,10 +179,24 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     let outcome = await task.value
     requests.removeValue(forKey: requestId)
     // A Node that refused the credential itself (revoked, expired or unknown)
-    // will refuse every request: the shell forgets it, so its next lifecycle
-    // read is `not_paired` and the page draws the pairing form.
-    if case .failure(let refusal) = outcome, refusal.pairingRefused { PairingStore.forget(pairing) }
+    // will refuse every request: the shell ends its streams and forgets it, so
+    // its next lifecycle read is `not_paired` and the page draws the pairing form.
+    if case .failure(let refusal) = outcome, refusal.pairingRefused {
+      resetStreams()
+      PairingStore.forget(pairing)
+    }
     return outcome
+  }
+
+  private func setBadge(_ parameters: [String: Any]) async -> Result<Any, Refusal> {
+    guard let count = StreamRelay.wholeNumber(parameters["count"]), count >= 0 else {
+      return .failure(Refusal(reason: "request_denied", message: "The badge count is not valid."))
+    }
+    let clamped = min(max(count, 0), Self.maximumBadgeCount)
+    if #available(iOS 16.0, *) {
+      try? await UNUserNotificationCenter.current().setBadgeCount(clamped)
+    }
+    return .success(NSNull())
   }
 
   private func cancel(_ parameters: [String: Any]) -> Bool {

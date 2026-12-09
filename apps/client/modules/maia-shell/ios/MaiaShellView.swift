@@ -7,8 +7,18 @@ import WebKit
 /// `ShellBridge` through the `maiaShell` message handler, and it keeps every
 /// navigation of the main frame inside `maia://app/`.
 final class MaiaShellView: ExpoView, WKNavigationDelegate {
-  private static let mark =
-    "Object.defineProperty(window, '__MAIA_SHELL__', { value: Object.freeze({ version: 1 }) });"
+  private static let mark = """
+    (() => {
+      let deliver = () => false;
+      Object.defineProperty(window, '__MAIA_SHELL__', {
+        value: Object.freeze({
+          get _deliver() { return deliver; },
+          set _deliver(next) { if (typeof next === 'function') deliver = next; },
+          version: 1,
+        }),
+      });
+    })();
+    """
 
   /// A web content process that dies reloads the page, at most this many
   /// times in `reloadWindow` seconds, so a crash loop cannot spin.
@@ -29,6 +39,15 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
       WKUserScript(source: Self.mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init(appContext: appContext)
+    bridge.deliver = { [weak webView] channelId, event in
+      guard let webView else { return false }
+      let delivered = try? await webView.callAsyncJavaScript(
+        "return window.__MAIA_SHELL__?._deliver?.(id, event) === true;",
+        arguments: ["id": channelId, "event": event],
+        in: nil,
+        contentWorld: .page)
+      return (delivered as? Bool) == true
+    }
     controller.addScriptMessageHandler(bridge, contentWorld: .page, name: ShellBridge.handlerName)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -60,10 +79,16 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     decisionHandler(.cancel)
   }
 
+  /// A new document load or reload releases every stream the page before it opened.
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    bridge.resetStreams()
+  }
+
   /// WebKit reloads a dead page once on its own, and leaves it blank when it
   /// dies again soon after; the shell reloads it instead. Past the bound it
   /// reloads once more when the oldest reload leaves the window.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    bridge.resetStreams()
     let now = ProcessInfo.processInfo.systemUptime
     reloads = reloads.filter { now - $0 < Self.reloadWindow }
     if reloads.count < Self.reloadsPerMinute {

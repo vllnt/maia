@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -34,7 +33,6 @@ import {
   NODE_API_PANEL_PATH,
   NODE_API_PANEL_SESSION_HEADER,
   NODE_API_PANEL_SESSION_PATH,
-  NODE_API_PANEL_TICKET_PARAMETER,
   NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_BYTES,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
@@ -104,8 +102,12 @@ import {
   panelCookie,
   panelResponseHeaders,
   panelSessionCookie,
-  panelSessionEnded,
+  panelTicket,
   type PanelTickets,
+  requestedWebSocketProtocols,
+  type ResolvedStreamGrant,
+  resolveStreamGrant,
+  validPanelUpgrade,
 } from "./panel/index.js";
 import type { NodeApiReachBind } from "./reach-bind/index.js";
 import {
@@ -1270,12 +1272,6 @@ const handleRequest = (context: RequestContext) =>
     (effect) => withOrigin(effect, context.bind, context.request),
   );
 
-const requestedWebSocketProtocols = (request: IncomingMessage): string[] =>
-  (singleHeader(request, "sec-websocket-protocol") ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0);
-
 const validateUpgrade = (
   request: IncomingMessage,
   bind: ListenerBind,
@@ -1728,84 +1724,81 @@ const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) => {
   );
 };
 
-/** The ticket of a panel upgrade: the one query parameter, a 32-byte secret. */
-const panelTicket = (url: string): string | undefined => {
-  const query = url.slice(NODE_API_PANEL_OBSERVATION_PATH.length);
-  if (!query.startsWith("?")) return undefined;
-  const parameters = [...new URLSearchParams(query.slice(1))];
-  const [name, value] = parameters[0] ?? [];
-  return parameters.length === 1 &&
-    name === NODE_API_PANEL_TICKET_PARAMETER &&
-    isPanelSecret(value)
-    ? value
-    : undefined;
-};
-
 const isPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
   !bind.reach &&
   request.url?.startsWith(`${NODE_API_PANEL_OBSERVATION_PATH}?`) === true;
 
-/** The upgrade's shape: the Host and Origin of one admitted authority, GET and the observation protocol. */
-const validPanelUpgrade = (request: IncomingMessage, listener: PanelListener) =>
-  hasSafeHeaders(request) &&
-  panelAuthority(request, {
-    bindHost: listener.bind.host,
-    configuredOrigin: listener.input.panel?.origin,
-    originRequired: true,
-  }) !== undefined &&
-  request.method === "GET" &&
-  requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);
+const admitGrantedUpgrade = (
+  context: UpgradeContext,
+  upgrade: UpgradeRequest,
+  outcome: {
+    readonly admitted: Option.Option<ResolvedStreamGrant>;
+    readonly reason: string;
+  },
+) =>
+  Option.isSome(outcome.admitted)
+    ? admitUpgrade(
+        {
+          ...context,
+          input: {
+            ...context.input,
+            localCredential: outcome.admitted.value.localCredential,
+          },
+          principalId: outcome.admitted.value.principalId,
+          role: outcome.admitted.value.role,
+          sessionEnded: outcome.admitted.value.sessionEnded,
+        },
+        upgrade,
+      )
+    : rejectNodeApiUpgrade(upgrade.socket, 401, outcome.reason);
 
-/** A panel session's principal: a digest of its store key, so a cursor names the session and never its key. */
-const panelPrincipalId = (key: string) =>
-  `principal_panel_${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
-
-/**
- * Spends the ticket. While the session it names still resolves, the upgrade
- * serves with the ticket as the subscribe frame's token and closes the
- * socket when that session ends.
- */
-const panelTicketContext = (context: UpgradeContext, ticket: string) =>
-  Effect.gen(function* () {
-    const { database, panel } = context.input;
-    const key = yield* context.admission.panelTickets.take(ticket);
-    if (panel === undefined || key === undefined) return Option.none();
-    const live = yield* Effect.option(panel.sessions.resolve(key));
-    return Option.map(live, ({ role }): UpgradeContext => ({
-      ...context,
-      input: { ...context.input, localCredential: ticket },
-      principalId: panelPrincipalId(key),
-      role,
-      sessionEnded: panelSessionEnded(
-        database.observationCommits,
-        panel.sessions,
-        key,
-      ),
-    }));
-  });
-
-/**
- * A panel's observation upgrade spends its ticket; the subscribe frame then
- * presents the same ticket as its token, so the operator's bearer never
- * reaches the browser. The socket closes when the session ends.
- */
 const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
   function* (context: UpgradeContext, upgrade: UpgradeRequest) {
     const ticket = panelTicket(upgrade.request.url ?? "");
-    if (ticket === undefined || !validPanelUpgrade(upgrade.request, context))
+    if (
+      ticket === undefined ||
+      !validPanelUpgrade(
+        upgrade.request,
+        context.bind.host,
+        context.input.panel?.origin,
+      )
+    )
       return yield* rejectNodeApiUpgrade(
         upgrade.socket,
         400,
         "Invalid Node API panel observation upgrade.",
       );
-    const admitted = yield* panelTicketContext(context, ticket);
-    yield* Option.isSome(admitted)
-      ? admitUpgrade(admitted.value, upgrade)
-      : rejectNodeApiUpgrade(
-          upgrade.socket,
-          401,
-          "The panel observation ticket is not valid.",
-        );
+    const admitted = yield* resolveStreamGrant(
+      context.input.database.observationCommits,
+      context.input.panel,
+      { kind: "panel", ticket, tickets: context.admission.panelTickets },
+    );
+    yield* admitGrantedUpgrade(context, upgrade, {
+      admitted,
+      reason: "The panel observation ticket is not valid.",
+    });
+  },
+);
+
+const admitPairedUpgrade = Effect.fn("NodeApiServer.admitPairedUpgrade")(
+  function* (context: UpgradeContext, upgrade: UpgradeRequest) {
+    const header = singleHeader(upgrade.request, "authorization") ?? "";
+    const secret = header.startsWith(PAIRING_PREFIX)
+      ? yield* Effect.option(
+          pairingSecret(upgrade.request, header.slice(PAIRING_PREFIX.length)),
+        )
+      : Option.none();
+    const admitted = Option.isSome(secret)
+      ? yield* resolveStreamGrant(
+          context.input.database.observationCommits,
+          context.input.panel,
+          { kind: "pairing", secret: secret.value },
+        )
+      : Option.none();
+    yield* admitGrantedUpgrade(context, upgrade, {
+      admitted,
+      reason: "Node API pairing authentication failed.",
+    });
   },
 );
 
@@ -1830,6 +1823,12 @@ const handleUpgrade =
           400,
           "Invalid Node API observation upgrade.",
         ),
+      );
+      return;
+    }
+    if (request.headersDistinct.authorization !== undefined) {
+      void admission.run(
+        admitPairedUpgrade(context, { head, request, socket }),
       );
       return;
     }

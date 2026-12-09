@@ -8,6 +8,7 @@ import * as NodePath from "@effect/platform-node-shared/NodePath";
 import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   MAIA_PROTOCOL_VERSION,
+  NODE_API_PAIRING_SCHEME,
   NODE_API_SCHEMA_VERSION,
   NODE_API_WEBSOCKET_CLOSE_CODES,
   NODE_API_WEBSOCKET_PROTOCOL,
@@ -1557,6 +1558,141 @@ describe("panel stream roles", () => {
         expect(yield* attachThroughPanel(node, operator)).toEqual({
           frame: "attached",
         });
+      }),
+    );
+  });
+});
+
+const openPairedSocket = (origin: string, authorization: string) =>
+  Effect.callback<NodeWS.WebSocket, { readonly status: number }>((resume) => {
+    const socket = new NodeWS.WebSocket(
+      `${origin.replace(/^http:/u, "ws:")}/api/v1/observations`,
+      NODE_API_WEBSOCKET_PROTOCOL,
+      { headers: { authorization } },
+    );
+    socket.once("open", () => {
+      resume(Effect.succeed(socket));
+    });
+    socket.once("unexpected-response", (_request, response) => {
+      resume(Effect.fail({ status: response.statusCode ?? 0 }));
+      socket.terminate();
+    });
+    socket.once("error", () => {
+      resume(Effect.fail({ status: 0 }));
+    });
+  });
+
+const redeemPairedDevice = (
+  node: Node,
+  commandId: string,
+  role: "operator" | "reader",
+) =>
+  Effect.gen(function* () {
+    const { pairingId } = yield* mintCode(node, commandId, role);
+    const redeemed = yield* node.store.redeemPairing({
+      clientId: `iphone_${commandId}`,
+      commandId: `${commandId}_redeem`,
+      pairingId,
+    });
+    return { credential: redeemed.credential ?? "", pairingId };
+  });
+
+const attachPairedSession = (
+  origin: string,
+  credential: string,
+  messageId: string,
+) =>
+  Effect.gen(function* () {
+    const socket = yield* openPairedSocket(
+      origin,
+      `${NODE_API_PAIRING_SCHEME} ${credential}`,
+    );
+    const first = nextEvent(socket);
+    socket.send(
+      JSON.stringify({
+        authentication: { scheme: "maia.node.bearer/v1", token: credential },
+        kind: "subscribe",
+        messageId,
+        operationId: "session.attach",
+        parameters: { sessionId: ATTACHED_SESSION },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+        schemaVersion: NODE_API_SCHEMA_VERSION,
+      }),
+    );
+    return { first: yield* Effect.promise(() => first), socket };
+  });
+
+describe("paired client observation and attach streams", () => {
+  it("refuses an unredeemed code with 401, streams observe.events for a reader, and refuses a reader on session.attach", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { attach: true, reach: true });
+        const reach = node.reach ?? "";
+        const unredeemed = yield* mintCode(node, "command_paired_ws_code");
+        const codeUpgrade = yield* Effect.flip(
+          openPairedSocket(
+            reach,
+            `${NODE_API_PAIRING_SCHEME} ${unredeemed.code}`,
+          ),
+        );
+        expect(codeUpgrade.status).toBe(401);
+
+        const reader = yield* redeemPairedDevice(
+          node,
+          "command_paired_ws_reader",
+          "reader",
+        );
+        const readerObs = yield* openPairedSocket(
+          reach,
+          `${NODE_API_PAIRING_SCHEME} ${reader.credential}`,
+        );
+        const readerSnapshot = nextEvent(readerObs);
+        subscribe(readerObs, { credential: reader.credential });
+        expect(yield* Effect.promise(() => readerSnapshot)).toEqual({
+          frame: "snapshot",
+        });
+        readerObs.close(1000, "client_closed");
+
+        const denied = yield* attachPairedSession(
+          reach,
+          reader.credential,
+          "attach_reader_01",
+        );
+        expect(denied.first).toEqual({
+          close: NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+        });
+      }),
+    );
+  });
+
+  it("attaches an operator on reach and closes the socket with 4403 when the pairing is revoked", async () => {
+    await runNode((database) =>
+      Effect.gen(function* () {
+        const node = yield* openNode(database, { attach: true, reach: true });
+        const reach = node.reach ?? "";
+        const operator = yield* redeemPairedDevice(
+          node,
+          "command_paired_ws_operator",
+          "operator",
+        );
+        const { first, socket } = yield* attachPairedSession(
+          reach,
+          operator.credential,
+          "attach_operator_01",
+        );
+        expect(first).toEqual({ frame: "attached" });
+        const closedOnRevoke = nextClose(socket);
+        yield* revoke(node, operator.pairingId);
+        expect((yield* Effect.promise(() => closedOnRevoke)).code).toBe(
+          NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked,
+        );
+        const afterRevoke = yield* Effect.flip(
+          openPairedSocket(
+            node.loopback,
+            `${NODE_API_PAIRING_SCHEME} ${operator.credential}`,
+          ),
+        );
+        expect(afterRevoke.status).toBe(401);
       }),
     );
   });

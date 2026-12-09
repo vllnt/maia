@@ -9,6 +9,17 @@ import test from "node:test";
  * any device build.
  */
 const CLIENT = join(import.meta.dirname, "..");
+const PROTOCOL_POLICY = join(
+  CLIENT,
+  "..",
+  "..",
+  "packages",
+  "protocol",
+  "src",
+  "local-node",
+  "node-api",
+  "policy.ts",
+);
 const SDK_SHELL = join(CLIENT, "..", "..", "packages", "sdk", "src", "shell");
 const SWIFT = join(CLIENT, "modules", "maia-shell", "ios");
 
@@ -34,6 +45,10 @@ const sdkCommands = [
 ].toSorted();
 
 const bridge = readFileSync(join(SWIFT, "ShellBridge.swift"), "utf8");
+const relay = readFileSync(join(SWIFT, "StreamRelay.swift"), "utf8");
+const view = readFileSync(join(SWIFT, "MaiaShellView.swift"), "utf8");
+const podspec = readFileSync(join(SWIFT, "MaiaShell.podspec"), "utf8");
+const config = readFileSync(join(CLIENT, "app.config.ts"), "utf8");
 
 /** The commands the Swift bridge answers: the string cases of its `answer` switch. */
 const swiftCommands = [
@@ -48,25 +63,19 @@ const swiftCommands = [
 
 /**
  * The SDK's commands this shell refuses for now: the folder chooser (a
- * phone reports `folderPicker` false), live streams, the updater's
- * three, the native menu bar, which a phone has none of, and the app icon
- * badge. The shell refuses them as `request_denied`, which the SDK reads
- * as `invalid_request`, so the page stops asking for updates.
+ * phone reports `folderPicker` false), the Desktop updater's three, and the
+ * native menu bar, which a phone has none of. The shell refuses them as
+ * `request_denied`, which the SDK reads as `invalid_request`.
  */
 const NOT_YET = [
   "folder_pick",
-  "observation_cancel",
-  "observation_subscribe",
   "page_busy_set",
-  "session_attach",
-  "session_detach",
-  "shell_badge_set",
   "shell_menu_bind",
   "shell_update_apply",
   "shell_update_status",
 ];
 
-void test("the bridge answers every command the SDK names but the streams and the updater, and no other", () => {
+void test("the bridge answers every command the SDK names including streams and badge, except Desktop-only chrome and updater", () => {
   assert.deepEqual(
     swiftCommands,
     sdkCommands.filter((command) => !NOT_YET.includes(command)),
@@ -88,10 +97,10 @@ void test("the bridge reports the capabilities version the SDK decodes", () => {
   );
 });
 
-void test("a sign-out forgets the pairing: the bridge's unpairing deletes the Keychain item and answers null", () => {
+void test("a sign-out resets open streams and forgets the pairing in the Keychain", () => {
   assert.match(
     bridge,
-    /case "shell_unpair":\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
+    /case "shell_unpair":\s+resetStreams\(\)\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
   );
   const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
   assert.match(
@@ -102,8 +111,75 @@ void test("a sign-out forgets the pairing: the bridge's unpairing deletes the Ke
   assert.match(bridge, /"pairing": true/u);
 });
 
+/** @param {string} source @param {string} name */
+const protocolConstant = (source, name) => {
+  const [, value] =
+    new RegExp(`${name} = (?:"([^"]+)"|([0-9_]+))`, "u").exec(source) ?? [];
+  const found =
+    value ??
+    /([0-9_]+)/u.exec(
+      new RegExp(`${name} = ([0-9_]+)`, "u").exec(source)?.[1] ?? "",
+    )?.[1];
+  assert.ok(found, `missing ${name}`);
+  return found;
+};
+
+void test("StreamRelay matches the Node's WebSocket path, subprotocol, pairing auth and frame bound", () => {
+  const policy = readFileSync(PROTOCOL_POLICY, "utf8");
+  assert.ok(
+    relay.includes(
+      `observationPath = "${protocolConstant(policy, "NODE_API_OBSERVATION_PATH")}"`,
+    ),
+  );
+  assert.ok(
+    relay.includes(
+      `observationProtocol = "${protocolConstant(policy, "NODE_API_WEBSOCKET_PROTOCOL")}"`,
+    ),
+  );
+  assert.ok(
+    bridge.includes(
+      `pairingScheme = "${protocolConstant(policy, "NODE_API_PAIRING_SCHEME")}"`,
+    ),
+  );
+  assert.ok(
+    relay.includes(
+      `maximumFrameBytes = ${protocolConstant(policy, "MAX_NODE_API_OBSERVATION_FRAME_BYTES")}`,
+    ),
+  );
+  assert.match(relay, /case \.observation: return "observe\.events"/u);
+  assert.match(relay, /case \.sessionAttach: return "session\.attach"/u);
+});
+
+void test("MaiaShellView delivers stream frames in the page world and tears streams down on navigation or crash", () => {
+  assert.match(
+    view,
+    /return window\.__MAIA_SHELL__\?\._deliver\?\.\(id, event\) === true;/u,
+  );
+  assert.match(
+    view,
+    /func webView\(_ webView: WKWebView, didStartProvisionalNavigation[\s\S]*?bridge\.resetStreams\(\)/u,
+  );
+  assert.match(
+    view,
+    /func webViewWebContentProcessDidTerminate\(_ webView: WKWebView\) \{\s+bridge\.resetStreams\(\)/u,
+  );
+});
+
+void test("shell_badge_set clamps to the SDK's badge bound with iOS 16+ availability, and app.config.ts declares camera guard and scheme", () => {
+  const badgeSource = readFileSync(join(SDK_SHELL, "badge.ts"), "utf8");
+  const [, maxBadge] = /MAX_SHELL_BADGE_COUNT = (\d+)/u.exec(badgeSource) ?? [];
+  assert.ok(maxBadge);
+  assert.ok(bridge.includes(`maximumBadgeCount = ${maxBadge}`));
+  assert.match(
+    bridge,
+    /if #available\(iOS 16\.0, \*\) \{\s+try\? await UNUserNotificationCenter\.current\(\)\.setBadgeCount\(clamped\)/u,
+  );
+  assert.match(podspec, /'UserNotifications'/u);
+  assert.match(config, /\["NSCameraUsageDescription"\]:\s+"[^"]+"/u);
+  assert.match(config, /scheme: "maia"/u);
+});
+
 void test("the one transport exception is local networking, never arbitrary loads", () => {
-  const config = readFileSync(join(CLIENT, "app.config.ts"), "utf8");
   assert.match(
     config,
     /\["NSAppTransportSecurity"\]: \{ \["NSAllowsLocalNetworking"\]: true \}/u,
@@ -211,7 +287,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
 void test("only a request the Node refused as a pairing forgets it, and the refusal is read from the error alone", () => {
   assert.match(
     swiftFunction(bridge, "request"),
-    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused \{ PairingStore\.forget\(pairing\) \}/u,
+    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused \{\s+resetStreams\(\)\s+PairingStore\.forget\(pairing\)\s+\}/u,
   );
   const refuses = swiftFunction(bridge, "refusesPairing");
   [
@@ -227,7 +303,6 @@ void test("only a request the Node refused as a pairing forgets it, and the refu
 });
 
 void test("a web content process that dies reloads the page within a bound", () => {
-  const view = readFileSync(join(SWIFT, "MaiaShellView.swift"), "utf8");
   assert.match(view, /func webViewWebContentProcessDidTerminate\(/u);
   assert.match(view, /reloadsPerMinute = \d+/u);
   assert.match(view, /ProcessInfo\.processInfo\.systemUptime/u);

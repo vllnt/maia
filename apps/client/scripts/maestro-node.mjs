@@ -1,0 +1,105 @@
+/** Starts a loopback seeded Maia Node, runs Maestro (or `-- <cmd>`), and tears down. */
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+import { pathToFileURL } from "node:url";
+
+const ROOT = join(import.meta.dirname, "../../..");
+const NODE_BIN = join(ROOT, "services/node/dist/bin/maia-node.mjs");
+const TITLE = "Mobile stream check";
+/**
+ * @typedef {{ confirmPairing: (p: Record<string, unknown>, o: { messageId: string }) => Promise<{ code?: string }>; listWorkspaces: (p: { limit: number; projectId: string }, o: { messageId: string }) => Promise<{ items: ReadonlyArray<{ id: string }> }>; previewPairing: (p: Record<string, unknown>, o: { messageId: string }) => Promise<{ method: string } & Record<string, unknown>>; registerProject: (p: Record<string, unknown>, o: { messageId: string }) => Promise<{ project: { id: string } }> }} SeedClient
+ * @typedef {{ client: SeedClient; origin: string; root: string; stop: () => Promise<void> }} SeedNode
+ * @typedef {{ authorizeCodex: (c: SeedClient, p: readonly string[]) => Promise<void>; CODEX_DRIVER_SOURCE: string; createFixtureSession: (t: { client: SeedClient; codex: boolean; workspaceId: string }, f: { key: string; project: string; run: { turns: readonly string[] }; title: string }) => Promise<readonly [string, string]>; createRepository: (r: string, n: string) => Promise<string>; sessionWhen: (d: { client: SeedClient; id: string; key: string }, fn: (s: { state: string }) => boolean) => Promise<unknown>; startNode: (o: string, opts: { codexDriver: string; nodeSettings: readonly string[] }) => Promise<SeedNode> }} WebE2e
+ */
+/** @param {string} id */
+const request = (id) => ({ messageId: `req_maestro_${id}` });
+/** @param {string} name */
+const urlOf = (name) =>
+  pathToFileURL(join(ROOT, "apps/web/e2e", `${name}.ts`)).href;
+/** @param {readonly string[]} argv */
+const parseCommand = (argv) => {
+  const cut = argv.indexOf("--");
+  if (cut !== -1 && argv[cut + 1])
+    return { arguments_: argv.slice(cut + 2), command: argv[cut + 1] ?? "" };
+  const [device, repeats = "3", ...extra] = argv;
+  const validDevice = device === "iphone" || device === "ipad";
+  if (cut !== -1 || !validDevice || extra.length > 0)
+    throw new Error("usage: maestro-node.mjs iphone|ipad [repeats]");
+  return {
+    arguments_: [join(import.meta.dirname, "maestro.sh"), device, repeats],
+    command: "sh",
+  };
+};
+/** @returns {Promise<WebE2e>} */
+const loadWebE2e = async () => {
+  const names = ["codex", "codex-driver", "node", "seed", "seed-sessions"];
+  const loaded = /** @type {Array<Partial<WebE2e>>} */ (
+    await Promise.all(names.map((name) => import(urlOf(name))))
+  );
+  return /** @type {WebE2e} */ (
+    loaded.reduce((all, part) => ({ ...all, ...part }), {})
+  );
+};
+/** @param {WebE2e} e2e @param {SeedNode} node */
+const seedSession = async (e2e, node) => {
+  const rootPath = await e2e.createRepository(node.root, "mobile");
+  const { project } = await node.client.registerProject(
+    { commandId: "cmd_proj", expectedRevision: "0", name: "Mobile", rootPath },
+    request("proj"),
+  );
+  await e2e.authorizeCodex(node.client, [project.id]);
+  const listed = await node.client.listWorkspaces(
+    { limit: 1, projectId: project.id },
+    request("ws"),
+  );
+  const [workspace] = listed.items;
+  if (!workspace) throw new Error("Seeded Project has no Workspace.");
+  const [, id] = await e2e.createFixtureSession(
+    { client: node.client, codex: true, workspaceId: workspace.id },
+    { key: "mobile", project: "web", run: { turns: [] }, title: TITLE },
+  );
+  await e2e.sessionWhen(
+    { client: node.client, id, key: "mobile" },
+    ({ state }) => state === "running",
+  );
+};
+/** @param {SeedClient} client */
+const mintCode = async (client) => {
+  const { method: _m, ...confirm } = await client.previewPairing(
+    { change: { kind: "create", role: "operator" }, commandId: "cmd_pair" },
+    request("pair_preview"),
+  );
+  const { code } = await client.confirmPairing(confirm, request("pair"));
+  if (!code) throw new Error("Seeded Node minted no pairing code.");
+  return code;
+};
+const target = parseCommand(process.argv.slice(2));
+if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
+const e2e = await loadWebE2e();
+const node = await e2e.startNode("https://127.0.0.1:4380", {
+  codexDriver: e2e.CODEX_DRIVER_SOURCE,
+  nodeSettings: ["compile_cache = false", "headroom_enabled = false"],
+});
+try {
+  await seedSession(e2e, node);
+  const code = await mintCode(node.client);
+  process.exitCode = await new Promise((resolve) => {
+    const child = spawn(target.command, target.arguments_, {
+      env: {
+        ...process.env,
+        ["MAIA_NODE_URL"]: node.origin,
+        ["MAIA_PAIR_CODE"]: code,
+        ["MAIA_SEND_TEXT"]: "Live turn check",
+        ["MAIA_SESSION_TITLE"]: TITLE,
+      },
+      stdio: "inherit",
+    });
+    child.once("exit", (status) => {
+      resolve(status ?? 1);
+    });
+  });
+} finally {
+  await node.stop();
+}

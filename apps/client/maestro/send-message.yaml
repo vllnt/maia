@@ -11,7 +11,11 @@ tags:
 # apps/web/src/preview-shell/conversation/composer/field.tsx
 - tapOn: "Message"
 - inputText: ${MAIA_SEND_TEXT}
-- hideKeyboard
+- runFlow:
+    when:
+      notVisible: "Send message|Steer the running turn"
+    commands:
+      - hideKeyboard
 # apps/web/src/preview-shell/conversation/composer/parts.tsx
 # While an earlier run's turn still runs, the same button steers it.
 - tapOn: "Send message|Steer the running turn"

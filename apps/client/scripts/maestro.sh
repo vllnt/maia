@@ -3,7 +3,7 @@
 # and installs the app), each flow a number of times (3 by default). Any
 # failed run fails the whole run.
 #
-#   sh scripts/maestro.sh iphone|ipad [repeats]
+#   sh scripts/maestro.sh [--seeded] iphone|ipad [repeats]
 #
 # boot-not-paired needs no Node. With MAIA_NODE_URL and MAIA_PAIR_CODE it
 # also runs pair-and-list: boot-not-paired clears the Keychain first, so each
@@ -15,12 +15,17 @@
 # .artifacts/maestro/<class>/<flow>-<n>/ at the repository root.
 set -eu
 
+if [ "${1:-}" = "--seeded" ]; then
+  shift
+  exec node "$(cd "$(dirname "$0")" && pwd)/maestro-node.mjs" "$@"
+fi
+
 class="${1:-}"
 repeats="${2:-3}"
 case "$class" in
   iphone | ipad) ;;
   *)
-    echo "usage: maestro.sh iphone|ipad [repeats]" >&2
+    echo "usage: maestro.sh [--seeded] iphone|ipad [repeats]" >&2
     exit 64
     ;;
 esac

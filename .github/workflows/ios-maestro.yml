@@ -30,9 +30,9 @@ env:
 
 jobs:
   boot:
-    name: iOS shell boots to the pairing form (iPhone, iPad)
+    name: iOS shell Maestro journeys (iPhone, iPad)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,6 +49,8 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the Node with its macOS process host
+        run: pnpm exec turbo run build --filter=@maiaos/node...
       # Maestro runs on the runner's own JDK 21 (no workflow here pins
       # actions/setup-java). The release zip is checked against the digest
       # the release publishes in checksums_sha256.txt.
@@ -78,29 +80,23 @@ jobs:
           xcrun simctl bootstatus maia-ios-iphone -b
       # A step timeout fails a hung Maestro run instead of cancelling the job,
       # so the screenshots below still upload.
-      - name: Run the boot flow 3 times on iPhone
-        timeout-minutes: 15
+      - name: Run the seeded Maestro flows 3 times on iPhone
+        timeout-minutes: 20
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
-        run: pnpm --filter @maiaos/client test:maestro iphone 3
+        run: pnpm --filter @maiaos/client test:maestro --seeded iphone 3
       - name: Swap to the iPad simulator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           xcrun simctl shutdown maia-ios-iphone || true
           xcrun simctl bootstatus maia-ios-ipad -b
       # A failed iPhone run does not hide the iPad's result.
-      - name: Run the boot flow 3 times on iPad
+      - name: Run the seeded Maestro flows 3 times on iPad
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 20
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
-        run: pnpm --filter @maiaos/client test:maestro ipad 3
-      # TODO(pair journey in CI): the pair-and-list, open-session and
-      # send-message flows need a Dev Node on this runner. Missing: a script
-      # that starts a seeded Node (apps/web/e2e/sample-node.ts seeds Projects
-      # and Sessions but prints a web sign-in link) and prints a shell pairing
-      # code from `maia node pair --role operator` for that Node's profile,
-      # to pass as MAIA_NODE_URL and MAIA_PAIR_CODE.
+        run: pnpm --filter @maiaos/client test:maestro --seeded ipad 3
       - name: Keep the Maestro screenshots and logs
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

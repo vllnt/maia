@@ -128,6 +128,9 @@ export default ({ config }: ConfigContext): ExpoConfig =>
         infoPlist: {
           /** The one exception (owner, 3 Dec): no arbitrary loads, ever. */
           ["NSAppTransportSecurity"]: { ["NSAllowsLocalNetworking"]: true },
+          /** WKWebView's `<input type="file">` offers Take Photo; iOS terminates an app without this key when picked. */
+          ["NSCameraUsageDescription"]:
+            "Maia attaches photos you take to a Session's message.",
           ["NSLocalNetworkUsageDescription"]:
             "Maia reaches the Maia Node you paired with on your network.",
           ["UIApplicationSceneManifest"]: SCENE_MANIFEST,
@@ -136,6 +139,7 @@ export default ({ config }: ConfigContext): ExpoConfig =>
       },
       name: "Maia",
       orientation: "default",
+      scheme: "maia",
       slug: "maia-client",
       userInterfaceStyle: "automatic",
       version: "0.0.0",

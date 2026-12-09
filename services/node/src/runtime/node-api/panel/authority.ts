@@ -1,6 +1,8 @@
 import type { IncomingMessage } from "node:http";
 
-import { singleHeader } from "../http/index.js";
+import { NODE_API_WEBSOCKET_PROTOCOL } from "@maiaos/protocol";
+
+import { hasSafeHeaders, singleHeader } from "../http/index.js";
 
 const HTTPS_SCHEME = "https://";
 
@@ -39,7 +41,7 @@ const panelAuthorities = (
 /** What the listener contributes: its bound host and the operator's configured origin, if any. */
 export type PanelListenerAuthority = {
   readonly bindHost: string;
-  readonly configuredOrigin?: string;
+  readonly configuredOrigin?: string | undefined;
   readonly originRequired: boolean;
 };
 
@@ -70,3 +72,23 @@ export const panelAuthority = (
       (noOrigin || singleHeader(request, "origin") === authority.origin),
   );
 };
+
+export const requestedWebSocketProtocols = (request: IncomingMessage) =>
+  (singleHeader(request, "sec-websocket-protocol") ?? "")
+    .split(",")
+    .map((value) => value.trim());
+
+/** The upgrade's shape: the Host and Origin of one admitted authority, GET and the observation protocol. */
+export const validPanelUpgrade = (
+  request: IncomingMessage,
+  bindHost: string,
+  configuredOrigin?: string,
+): boolean =>
+  hasSafeHeaders(request) &&
+  panelAuthority(request, {
+    bindHost,
+    configuredOrigin,
+    originRequired: true,
+  }) !== undefined &&
+  request.method === "GET" &&
+  requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);

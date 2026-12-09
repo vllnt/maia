@@ -8,6 +8,10 @@ appId: dev.maia.mobile
 # apps/web/src/preview-shell/frame-pages/boot.tsx
 - tapOn: "Pairing code"
 - inputText: ${MAIA_PAIR_CODE}
-- hideKeyboard
+- runFlow:
+    when:
+      notVisible: "Pair"
+    commands:
+      - hideKeyboard
 # apps/web/src/preview-shell/frame-pages/boot.tsx
 - tapOn: "Pair"
