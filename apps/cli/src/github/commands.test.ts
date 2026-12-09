@@ -738,9 +738,8 @@ void test("pr checks log read reads one run's log tail under a header naming it"
     { method: "pr.checks.log.read", parameters: { linkId } },
   ]);
   assert.deepEqual(JSON.parse(json.stdout.join("")), {
-    command: "pr.checks.log.read",
     ok: true,
-    result: logsRead,
+    result: { command: "pr.checks.log.read", result: logsRead },
   });
 });
 
