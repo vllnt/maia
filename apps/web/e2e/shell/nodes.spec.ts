@@ -221,6 +221,11 @@ test.describe(
       await page.emulateMedia({ colorScheme: "dark" });
       await expect(page.locator("html")).toHaveClass(/dark/u);
       await shot(page, `machine-health-${project.name}-dark`);
+      await card.getByRole("button", { name: "Hide resource meters" }).click();
+      await expect(
+        card.getByRole("region", { name: "Resource meters" }),
+      ).toHaveCount(0);
+      await expect(nodeB.first()).toContainText("Overloaded");
       const earlier = await sentOf(page);
       await culprit.click();
       await expect(page).toHaveURL(new RegExp(`/s/${sessionId}`, "u"));

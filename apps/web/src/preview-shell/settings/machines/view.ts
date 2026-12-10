@@ -1,8 +1,7 @@
 import type { StatusTone } from "@maiaos/client-core/status-tone";
 
-import { asciiBar } from "../../ascii";
-
 import type {
+  Health,
   Machine,
   MachineExecutor,
   MachineSession,
@@ -74,22 +73,60 @@ const loadTone = (ratio: number): StatusTone => {
 };
 
 export type MeterView = {
-  readonly bar: string;
   readonly figure: string;
   readonly percent: number;
   readonly tone: StatusTone;
 };
 
-/** A share used, 0 to 1, as a text bar, the figure beside it and the tone it takes. */
+/** A share used, 0 to 1, as a figure and the tone of its meter. */
 export const meterOf = (ratio: number): MeterView => {
   const share = Number.isNaN(ratio) ? 0 : Math.min(1, Math.max(0, ratio));
   return {
-    bar: asciiBar(share),
     figure: percentText(share * 100),
     percent: share * 100,
     tone: loadTone(share),
   };
 };
+
+type ResourceReading = { readonly figure: string } & Partial<MeterView>;
+
+const sizeText = (gib: number, disk: boolean) =>
+  disk && gib >= 1024
+    ? `${(gib / 1024).toFixed(2)} TiB`
+    : `${Number(gib.toFixed(1))} GiB`;
+
+const storageReading = (
+  health: Health | undefined,
+  kind: "disk" | "memory",
+): ResourceReading => {
+  const disk = kind === "disk";
+  const total = disk ? health?.diskTotalGib : health?.memoryTotalGib;
+  const free = disk ? health?.diskFreeGib : health?.memoryAvailableGib;
+  if (total !== undefined && total > 0 && free !== undefined) {
+    const used = Math.max(0, total - free);
+    return {
+      ...meterOf(used / total),
+      figure: `${sizeText(used, disk)} / ${sizeText(total, disk)}`,
+    };
+  }
+  const ratio = health?.[kind];
+  return ratio === undefined ? { figure: "—" } : meterOf(ratio);
+};
+
+/** A load average has no percentage scale. */
+const cpuReading = (health?: Health): ResourceReading => {
+  if (health?.cpuUsedPercent !== undefined)
+    return meterOf(health.cpuUsedPercent / 100);
+  return {
+    figure: health?.load === undefined ? "—" : `${health.load.toFixed(2)} load`,
+  };
+};
+
+export const resourceReadings = (health?: Health) => [
+  { label: "CPU", ...cpuReading(health) },
+  { label: "Memory", ...storageReading(health, "memory") },
+  { label: "Disk", ...storageReading(health, "disk") },
+];
 
 export type HealthRow = {
   readonly id: "disk" | "load" | "memory";

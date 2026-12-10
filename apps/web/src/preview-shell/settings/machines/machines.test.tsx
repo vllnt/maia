@@ -4,8 +4,10 @@ import { describe, expect, it, vi } from "vitest";
 import { SETTINGS_MACHINES as MACHINES } from "../../testing/settings-machines";
 
 import { MachineDetail } from "./detail";
+import { ResourceMeters } from "./fleet-health";
 import type { FlowControls, FlowState } from "./flow";
 import { MachinesSection } from "./list";
+import { MeterBar } from "./meter";
 import { MachinesWidget } from "./widget";
 
 const NOW = Date.parse("2026-11-25T22:00:00Z");
@@ -132,5 +134,33 @@ describe("setting CLIs up from a machine's page", () => {
     expect(html).toContain(
       "maia connection install &lt;claude-code|codex-cli&gt; &amp;&amp; maia login",
     );
+  });
+});
+
+describe("meter graphics", () => {
+  it("leaves the server empty until the browser knows visibility", () => {
+    expect(renderToStaticMarkup(<ResourceMeters />)).toBe("");
+  });
+
+  it("names the combined share and keeps positive segments visible even when rounded to zero", () => {
+    const markup = renderToStaticMarkup(
+      <MeterBar
+        figure="41% used"
+        label="Context"
+        percent={41}
+        segments={[
+          { className: "bg-current", label: "Messages", percent: 41 },
+          { className: "tiny", label: "Tools", percent: 0, tokens: 1 },
+          { className: "empty", label: "Other", percent: 0, tokens: 0 },
+        ]}
+      />,
+    );
+    expect(markup).toContain('role="meter"');
+    expect(markup).toContain('aria-valuenow="41"');
+    expect(markup).toContain('aria-valuetext="41% used"');
+    expect(markup).toContain('aria-label="Context"');
+    expect(markup).toContain('style="width:41%"');
+    expect(markup).toContain("min-w-[2px] tiny");
+    expect(markup).not.toContain("empty");
   });
 });
