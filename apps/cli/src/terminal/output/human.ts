@@ -55,26 +55,43 @@ export type CliTerminalResult =
   | TerminalJsonResult<"terminal.signal", Sdk.LiveTerminalSignalResult>
   | TerminalJsonResult<"terminal.wait", Sdk.TerminalWaitResult>;
 
+const blockStatus = (
+  b: NonNullable<NonNullable<Sdk.TerminalShowResult["live"]>["block"]>,
+  short: boolean,
+): string => {
+  if (b.endedAt === undefined) return short ? "block=running" : "running";
+  if (b.exitCode === undefined) return short ? "block=done" : "exit=unknown";
+  return `${short ? "block=exit:" : "exit="}${String(b.exitCode)}`;
+};
+
 const formatTerminalProjection = (
   terminal:
     | CliTerminalListItem<CliOutputAudience>
     | CliTerminalShowTerminal<CliOutputAudience>,
+  block?: NonNullable<Sdk.TerminalShowResult["live"]>["block"],
 ): string => {
   if (terminal.state === "unavailable")
     return `${cell(terminal.id)}\t${cell(terminal.state)}\t${cell(terminal.unavailability.code)}\t${cell(terminal.workspaceId)}`;
   if (!("capability" in terminal))
     throw new Error("Human live terminal TSV requires capability.tier.");
-  return `${cell(terminal.id)}\t${cell(terminal.state)}\t${cell(terminal.capability.tier)}\t${cell(terminal.workspaceId)}`;
+  return `${cell(terminal.id)}\t${cell(terminal.state)}\t${cell(terminal.capability.tier)}\t${cell(terminal.workspaceId)}${block === undefined ? "" : `\t${cell(blockStatus(block, true))}`}`;
 };
 
 export const formatTerminalList = (
   result: CliTerminalListResult<CliOutputAudience>,
-): string =>
-  formatRows(result.items, formatTerminalProjection, "No terminals.");
+): string => {
+  const live = new Map(result.live?.map((s) => [s.terminalId, s.block]));
+  return formatRows(
+    result.items,
+    (t) => formatTerminalProjection(t, live.get(t.id)),
+    "No terminals.",
+  );
+};
 
 export const formatTerminalShow = (
   result: CliTerminalShowResult<CliOutputAudience>,
-): string => `${formatTerminalProjection(result.terminal)}\n`;
+): string =>
+  `${formatTerminalProjection(result.terminal, result.live?.block)}\n`;
 
 const formatTerminalEvent = (
   event: CliTerminalEvent<CliOutputAudience>,
@@ -93,6 +110,12 @@ export const formatTerminalEvents = (
   withPrunedHistory(
     formatRows(result.items, formatTerminalEvent),
     result.oldestRetainedCursor !== undefined,
+  ) +
+  (result.live?.truncated === true ? "Live blocks truncated.\n" : "") +
+  formatRows(
+    result.live?.events ?? [],
+    (b) =>
+      `block\t${cell(b.id)}\t${cell(`${b.startCursor}..${b.endCursor ?? ""}`)}\t${cell(blockStatus(b, false))}${b.cwd === undefined ? "" : `\t${cell(b.cwd)}`}`,
   );
 
 /** A lost cursor leads with a gap row naming the oldest output still held. */

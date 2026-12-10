@@ -1235,7 +1235,8 @@ const isHelpOnlyUsage = (usage) =>
   usage.startsWith("maia agent") ||
   usage === "maia dashboard [--plain]" ||
   // Forgets a paired Node's files on this machine; it asks no Node.
-  usage === "maia node pair remove <name>";
+  usage === "maia node pair remove <name>" ||
+  usage === "maia terminal shell-integration <bash|zsh|fish>";
 
 /** @param {ReadonlyArray<string>} left @param {ReadonlyArray<string>} right */
 const missingFrom = (left, right) => {

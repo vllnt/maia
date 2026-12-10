@@ -5,6 +5,7 @@ export {
   runTerminalList,
   runTerminalRead,
   runTerminalScreen,
+  runTerminalShellIntegration,
   runTerminalShow,
   runTerminalWait,
 } from "./commands.js";

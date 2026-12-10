@@ -647,7 +647,11 @@ const executeTerminalControlRequest = (
   }
   return isInteractiveTerminalCreate(request)
     ? executeLiveTerminalRequest(services.terminal, request)
-    : executeTerminalRequest(services.database, request);
+    : executeTerminalRequest(
+        services.database,
+        request,
+        services.terminal.liveMetadata,
+      );
 };
 
 const executeDiscoveryControlRequest = (

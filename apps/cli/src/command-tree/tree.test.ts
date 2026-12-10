@@ -189,8 +189,11 @@ const LEAF_VERBS = new Set([
   "watch",
   "write",
 ]);
-/** Paths off the rule, each with a reason: an AI gateway signs in at `login`. */
-const PATH_OVERRIDES: ReadonlySet<string> = new Set(["login gateway"]);
+/** Paths off the rule, each with a reason: an AI gateway signs in at `login`, and `terminal shell-integration` prints static opt-in shell hooks like `completion`. */
+const PATH_OVERRIDES: ReadonlySet<string> = new Set([
+  "login gateway",
+  "terminal shell-integration",
+]);
 /** Root leaves outside the verb rule: sign-in, the status shortcut and local commands. */
 const ROOT_LEAVES: ReadonlySet<string> = new Set([
   "agent",

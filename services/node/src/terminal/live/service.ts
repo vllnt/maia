@@ -22,7 +22,10 @@ import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 import { adoptKeptTerminals } from "./adoption.js";
 import { createLiveTerminal } from "./launch.js";
 import { performLiveTerminalNative } from "./native-control.js";
-import { makeLiveTerminalOutput } from "./output.js";
+import {
+  type LiveTerminalMetadataReader,
+  makeLiveTerminalOutput,
+} from "./output.js";
 import {
   type LiveTerminalRuntimeState,
   signalLiveTerminalFatal,
@@ -41,6 +44,8 @@ export type LiveTerminalRuntimeService = {
     parameters: P.LiveTerminalCreateParameters,
   ) => Effect.Effect<P.LiveTerminalCreateResult, NodeRuntimeError>;
   readonly failure: Effect.Effect<never, NodeRuntimeError>;
+  /** Output-owned live metadata projections (OSC 133/7 blocks). */
+  readonly liveMetadata?: LiveTerminalMetadataReader;
   /** `terminal.read`: this runtime's memory holds the output, never storage. */
   readonly read: (
     parameters: P.TerminalReadParameters,
@@ -211,6 +216,7 @@ const runtimeService = (
   ...nativeOperations(state),
   create: (parameters) => createLiveTerminal(state, parameters),
   failure: Deferred.await(state.fatal),
+  liveMetadata: state.output.liveMetadata,
   read: (parameters) =>
     Effect.flatMap(input.database.showTerminal(parameters.terminalId), (row) =>
       state.output.read(row.terminal, parameters),
