@@ -225,16 +225,17 @@ export const makeSessionClient = (node: CliNodeOperations) => {
   const showSession = (
     sessionId: string,
     includeWorktreePath?: true,
-  ): CliNodeEffect<SessionShowResult> => {
-    return node.runValidatedNodeOperation(
+    includeContextBreakdown?: true,
+  ): CliNodeEffect<SessionShowResult> =>
+    node.runValidatedNodeOperation(
       {
-        ...(includeWorktreePath === true ? { includeWorktreePath } : {}),
+        ...(includeContextBreakdown ? { includeContextBreakdown } : {}),
+        ...(includeWorktreePath ? { includeWorktreePath } : {}),
         sessionId,
       },
       sessionShowParametersSchema,
       (client, parameters, options) => client.showSession(parameters, options),
     );
-  };
 
   const waitSessionOnce = (
     parameters: Pick<

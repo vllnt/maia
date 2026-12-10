@@ -9,6 +9,7 @@ import {
 
 import { AgentSettingsSidebar } from "../agents";
 import {
+  activeLayer,
   agentsOf,
   appPathOf,
   backToAppHrefOf,
@@ -63,8 +64,6 @@ export const useRememberAppPath = (segments: readonly string[]) => {
 };
 
 /** A dialog, menu or list box that takes Esc for itself. */
-const OPEN_LAYER =
-  '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]';
 
 /**
  * Esc goes to `href` as the way-back link does (Settings back to the app)
@@ -86,7 +85,7 @@ export const useEscapeTo = (href: string | undefined) => {
         blocked =
           event.defaultPrevented ||
           isTextField(event.target) ||
-          document.querySelector(OPEN_LAYER) !== null;
+          activeLayer() !== undefined;
       },
       (event) => {
         if (

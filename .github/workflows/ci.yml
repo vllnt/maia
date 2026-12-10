@@ -727,6 +727,7 @@ jobs:
         run: >-
           pnpm --filter @maiaos/web exec playwright test
           e2e/shell/start-session.spec.ts
+          e2e/shell/keyboard-only.spec.ts
           e2e/shell/session-panel.spec.ts
           e2e/shell/session-tab.spec.ts
           e2e/shell/nodes.spec.ts
@@ -913,8 +914,8 @@ jobs:
   # released packages are the Node and its dependencies. It differs from the
   # release in what it cannot or need not hold: the version is a fixed
   # canary that never publishes, the build compiles the linux-x64 process
-  # host itself, the macOS host is not built, and the web app the one build
-  # step builds is not packed into an archive.
+  # host itself, the macOS host and screen sidecar are not built, and the
+  # web app the one build step builds is not packed into an archive.
   release-tarballs:
     name: Release tarballs hold no test switch
     needs: scope
@@ -950,6 +951,8 @@ jobs:
           MAIA_RELEASE_VERSION: ${{ env.VERSION }}
         run: |-
           pnpm exec turbo run build --cache=local:,remote: --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web
+      - name: Compile the Linux terminal screen sidecar
+        run: node services/node/scripts/build-screen-sidecar.mjs
       - name: Set the release version in every manifest
         run: node scripts/release/npm-packages.mjs prepare --version "$VERSION"
       - name: Pack and verify the tarballs

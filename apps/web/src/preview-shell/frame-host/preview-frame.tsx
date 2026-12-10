@@ -78,6 +78,7 @@ import {
 import { TopRow } from "./top-row";
 import { useFrameActions, useLauncher } from "./use-actions";
 import {
+  restoreFocus,
   togglesOf,
   useFrameMode,
   useFrontSheet,
@@ -116,6 +117,13 @@ const CentreGate = ({
   // A shell's window with no Node says how to start one, never "Waiting" forever.
   if (boot !== undefined) return <BootPanel boot={boot} />;
   if (status === "signed-out") return <SignInPrompt />;
+  // Appearance edits this browser alone, even before an offline Node answers.
+  if (
+    route?.kind === "settings" &&
+    route.section === "appearance" &&
+    (status === "loading" || status === "failed")
+  )
+    return children;
   // A first read that failed says so: never an empty Workspace, never waiting
   // forever. A Node that does not answer leaves the Machine field to pick another.
   if (status === "failed" && failure !== undefined) {
@@ -224,7 +232,12 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
           group={row}
           id="rail"
         >
-          <aside aria-label="Sidebar" className="h-full" id={RAIL_ID}>
+          <aside
+            aria-label="Sidebar"
+            className="h-full"
+            id={RAIL_ID}
+            inert={row.collapsed("rail")}
+          >
             <FrameRail {...sidebar} />
           </aside>
         </Pane>
@@ -429,6 +442,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         onBack={() => {
           launcher.openLauncher("all");
         }}
+        onCloseAutoFocus={restoreFocus(launcher.returnFocus)}
         onOpenChange={(open) => {
           launcher.setOpen(open);
         }}
@@ -441,6 +455,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         isMac={isMac}
         newSessionKeys={newSessionKeysOf(desktop)}
         onClose={handleClose}
+        onCloseAutoFocus={restoreFocus(overlay.returnFocus)}
         open={overlay.overlay === "shortcuts"}
       />
       <AboutDialog

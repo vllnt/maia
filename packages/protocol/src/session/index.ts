@@ -45,6 +45,8 @@ export {
   type SessionBaseRef,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
+  type SessionContextBreakdown,
+  sessionContextBreakdownSchema,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionCreateResult,
@@ -183,6 +185,8 @@ export {
   sessionPlacementShowResultSchema,
 } from "./placement/index.js";
 export {
+  DEFAULT_MAX_SESSION_TREE_DESCENDANTS,
+  DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS,
   DEFAULT_SESSION_INBOX_CHECK_LIMIT,
   DEFAULT_SESSION_LIST_PAGE_SIZE,
   DEFAULT_SESSION_SETTLED_IDLE_SECONDS,

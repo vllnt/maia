@@ -403,6 +403,13 @@ export const FLOWS: readonly Flow[] = [
     userFlow: "F4",
   }),
   shell({
+    id: "dock",
+    operations: [],
+    routeKinds: ["session"],
+    title: "Navigate, close and dismiss dock tabs with the keyboard",
+    userFlow: "F4",
+  }),
+  shell({
     id: "session-terminal",
     operations: ["terminal.list", "terminal.read", "terminal.show"],
     routeKinds: ["project", "session"],

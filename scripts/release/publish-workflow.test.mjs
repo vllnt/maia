@@ -244,8 +244,38 @@ void test("compiles the macOS process host on a hosted macOS runner", () => {
   assert.equal(upload["if-no-files-found"], "error");
   assert.equal(
     upload.path,
-    "services/node/dist/bin/maia-process-host-darwin-arm64\nservices/node/dist/bin/maia-process-host-darwin-arm64.build.json\n",
+    "services/node/dist/bin/maia-process-host-darwin-arm64\nservices/node/dist/bin/maia-process-host-darwin-arm64.build.json\nservices/node/dist/bin/maia-screen-darwin-arm64\n",
   );
+});
+
+void test("packs a terminal screen sidecar for each process host's target beside the Node bundle", () => {
+  const sidecar = "node services/node/scripts/build-screen-sidecar.mjs";
+  const darwin = stepRunning("darwin-host", /build-screen-sidecar/u);
+  assert.equal(darwin.run, sidecar);
+  assert.ok(
+    stepPosition("darwin-host", darwin) <
+      stepPosition("darwin-host", stepUsing("darwin-host", "upload-artifact")),
+  );
+  const build = stepIndex("build", BUILD);
+  const pack = stepIndex("build", NODE_PACK);
+  [
+    sidecar,
+    "install -m 755 .artifacts/darwin-process-host/maia-screen-darwin-arm64 services/node/dist/bin/",
+  ].forEach((command) => {
+    const index = commandsOf("build").indexOf(command);
+    assert.ok(build < index && index < pack, command);
+  });
+});
+
+void test("compiles native code through the package's build scripts, never a bare cargo or make step", () => {
+  // The jobs check out the release commit in the default branch's context;
+  // code scanning reads a bare cargo or make step there as cache poisoning
+  // (actions/cache-poisoning/poisonable-step).
+  Object.keys(requireRecord(workflow.jobs)).forEach((job) => {
+    commandsOf(job).forEach((run) => {
+      assert.doesNotMatch(run, /^\s*(?:cargo|make)\b/mu, `${job}: ${run}`);
+    });
+  });
 });
 
 void test("builds the tarballs with both process hosts", () => {

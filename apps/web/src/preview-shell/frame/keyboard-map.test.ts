@@ -79,6 +79,8 @@ describe("resolveKey", () => {
     [press("K", { ctrlKey: true }), "launcher"],
     [press("j", { metaKey: true }), "toggle-bottom"],
     [press("/", { ctrlKey: true }), "shortcuts"],
+    [press("`", { ctrlKey: true }), "focus-terminal"],
+    [press("`", { metaKey: true }), "focus-terminal"],
   ] as const)("maps a Mod chord to %#", (input, action) => {
     expect(resolve({}, input)).toEqual({ action, handled: true, state: {} });
   });
@@ -198,4 +200,25 @@ describe("keyLabelOf", () => {
     expect(keyLabelOf("Mod", false)).toBe("Ctrl");
     expect(keyLabelOf("K", true)).toBe("K");
   });
+});
+
+describe("region navigation", () => {
+  it("cycles in both directions when the browser delivers F6", () => {
+    expect(resolve({}, press("F6", { inTextField: true })).action).toBe(
+      "go-next-region",
+    );
+    expect(resolve({}, press("F6", { shiftKey: true })).action).toBe(
+      "go-previous-region",
+    );
+  });
+
+  it.each(["Escape", "Tab"])(
+    "clears a pending G while letting %s through",
+    (key) => {
+      expect(resolve({ goAt: 0 }, press(key))).toEqual({
+        handled: false,
+        state: {},
+      });
+    },
+  );
 });

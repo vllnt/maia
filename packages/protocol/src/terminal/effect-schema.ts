@@ -6,6 +6,7 @@ import {
   protocolIdentifierEffectSchema,
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
+import { hasControlCharacter } from "../envelope/index.js";
 
 import {
   liveTerminalCreateParametersEffectSchema,
@@ -18,6 +19,7 @@ import {
 } from "./live-effect-schema.js";
 import {
   MAX_TERMINAL_COLUMNS,
+  MAX_TERMINAL_GENERATION,
   MAX_TERMINAL_OBSERVER_WAIT_MS,
   MAX_TERMINAL_RESPONSE_BYTES,
   MAX_TERMINAL_ROWS,
@@ -73,10 +75,11 @@ const utf8Bytes = (value: string): number =>
 const isSafeTerminalWaitRegex = (source: string): boolean =>
   compileTerminalWaitRegex(source) !== undefined;
 
-const terminalResponseWithinByteLimit = Schema.makeFilter(
-  (value: unknown) => encodedJsonBytes(value) <= MAX_TERMINAL_RESPONSE_BYTES,
-  { expected: "a terminal result within its encoded response byte cap" },
-);
+const withinCap = <T>(ok: (v: T) => boolean, expected: string) =>
+  Schema.makeFilter(
+    (v: T) => ok(v) && encodedJsonBytes(v) <= MAX_TERMINAL_RESPONSE_BYTES,
+    { expected },
+  );
 
 const unavailableTerminalEffectSchema = Schema.Struct({
   chunkHead: aggregateRevisionEffectSchema,
@@ -237,34 +240,93 @@ export const terminalCreateResultEffectSchema = Schema.Union([
   liveTerminalCreateResultEffectSchema,
 ]);
 
+const liveBlockSchema = Schema.Struct({
+  cwd: Schema.optional(Schema.String),
+  endCursor: Schema.optional(aggregateRevisionEffectSchema),
+  endedAt: Schema.optional(recordedAtEffectSchema),
+  exitCode: Schema.optional(intRange(0, 255)),
+  id: protocolIdentifierEffectSchema,
+  startCursor: aggregateRevisionEffectSchema,
+  startedAt: recordedAtEffectSchema,
+  type: Schema.Literal("block"),
+}).check(
+  Schema.makeFilter(
+    (v) =>
+      (v.cwd === undefined ||
+        (v.cwd.startsWith("/") &&
+          utf8Bytes(v.cwd) <= 512 &&
+          !hasControlCharacter(v.cwd))) &&
+      (v.endedAt === undefined) === (v.endCursor === undefined) &&
+      (v.exitCode === undefined || v.endedAt !== undefined) &&
+      (v.endCursor === undefined ||
+        BigInt(v.endCursor) >= BigInt(v.startCursor)),
+    { expected: "a bounded terminal block" },
+  ),
+);
+
+const liveSummarySchema = Schema.Struct({
+  block: Schema.optional(liveBlockSchema),
+  generation: intRange(1, MAX_TERMINAL_GENERATION),
+  terminalId: protocolIdentifierEffectSchema,
+});
+const rowMatches = (
+  t: { readonly generation?: number; readonly id: string },
+  s: { readonly generation: number; readonly terminalId: string },
+) =>
+  t.id === s.terminalId && "generation" in t && t.generation === s.generation;
+
 export const terminalListResultEffectSchema = Schema.Struct({
   items: Schema.Array(terminalEffectSchema).check(
     Schema.isMaxLength(MAX_TERMINAL_PAGE_SIZE),
   ),
+  live: Schema.optional(
+    Schema.Array(liveSummarySchema).check(
+      Schema.isMaxLength(MAX_TERMINAL_PAGE_SIZE),
+    ),
+  ),
   method: Schema.Literal("terminal.list"),
   nextCursor: Schema.optional(aggregateRevisionEffectSchema),
-}).check(terminalResponseWithinByteLimit);
+}).check(
+  withinCap(
+    (v) =>
+      v.live === undefined ||
+      (new Set(v.live.map((s) => s.terminalId)).size === v.live.length &&
+        v.live.every((s) => v.items.some((t) => rowMatches(t, s)))),
+    "a bounded terminal list result with matching live summaries",
+  ),
+);
 
 export const terminalShowResultEffectSchema = Schema.Struct({
+  live: Schema.optional(liveSummarySchema),
   method: Schema.Literal("terminal.show"),
   terminal: terminalEffectSchema,
-}).check(terminalResponseWithinByteLimit);
+}).check(
+  withinCap(
+    (v) => v.live === undefined || rowMatches(v.terminal, v.live),
+    "a bounded terminal show result with matching live summary",
+  ),
+);
 
 const terminalPageWithinBounds = (expected: string) =>
-  Schema.makeFilter(
-    (value: {
+  withinCap(
+    (v: {
       readonly items: readonly { readonly terminalId: string }[];
       readonly terminalId: string;
-    }) =>
-      value.items.every((item) => item.terminalId === value.terminalId) &&
-      encodedJsonBytes(value) <= MAX_TERMINAL_RESPONSE_BYTES,
-    { expected },
+    }) => v.items.every((item) => item.terminalId === v.terminalId),
+    expected,
   );
 
 export const terminalEventsListResultEffectSchema = Schema.Struct({
   headTerminalCursor: aggregateRevisionEffectSchema,
   items: Schema.Array(terminalEventEffectSchema).check(
     Schema.isMaxLength(MAX_TERMINAL_EVENT_PAGE_SIZE),
+  ),
+  live: Schema.optional(
+    Schema.Struct({
+      events: Schema.Array(liveBlockSchema).check(Schema.isMaxLength(256)),
+      generation: intRange(1, MAX_TERMINAL_GENERATION),
+      truncated: Schema.optional(Schema.Boolean),
+    }),
   ),
   method: Schema.Literal("terminal.events.list"),
   nextTerminalCursor: Schema.optional(aggregateRevisionEffectSchema),
@@ -325,14 +387,13 @@ export const terminalScreenResultEffectSchema = Schema.Struct({
   title: Schema.String,
   truncated: Schema.Boolean,
 }).check(
-  Schema.makeFilter(
+  withinCap(
     (v) =>
       v.rows.length === v.rowsCount &&
       v.cursor.row < v.rowsCount &&
       v.cursor.col < v.cols &&
-      utf8Bytes(v.title) <= MAX_TERMINAL_SCREEN_TITLE_BYTES &&
-      encodedJsonBytes(v) <= MAX_TERMINAL_RESPONSE_BYTES,
-    { expected: "a bounded terminal screen snapshot matching its dimensions" },
+      utf8Bytes(v.title) <= MAX_TERMINAL_SCREEN_TITLE_BYTES,
+    "a bounded terminal screen snapshot matching its dimensions",
   ),
 );
 
@@ -348,45 +409,28 @@ export const terminalWaitResultEffectSchema = Schema.Struct({
   ),
   terminalId: protocolIdentifierEffectSchema,
 }).check(
-  Schema.makeFilter(
+  withinCap(
     (v) =>
       utf8Bytes(v.excerpt) <= MAX_TERMINAL_WAIT_EXCERPT_BYTES &&
       (v.reason === "exit" ||
-        (v.exitCode === undefined && v.signal === undefined)) &&
-      encodedJsonBytes(v) <= MAX_TERMINAL_RESPONSE_BYTES,
-    { expected: "a bounded terminal wait result" },
+        (v.exitCode === undefined && v.signal === undefined)),
+    "a bounded terminal wait result",
   ),
 );
 
+const request = <TMethod extends string, TParameters extends Schema.Top>(
+  method: TMethod,
+  parameters: TParameters,
+) => Schema.Struct({ method: Schema.Literal(method), parameters });
+
 export const terminalRequestPayloadEffectSchema = Schema.Union([
-  Schema.Struct({
-    method: Schema.Literal("terminal.create"),
-    parameters: terminalCreateParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("terminal.list"),
-    parameters: terminalListParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("terminal.show"),
-    parameters: terminalShowParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("terminal.events.list"),
-    parameters: terminalEventsListParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("terminal.read"),
-    parameters: terminalReadParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("terminal.screen"),
-    parameters: terminalScreenParametersEffectSchema,
-  }),
-  Schema.Struct({
-    method: Schema.Literal("terminal.wait"),
-    parameters: terminalWaitParametersEffectSchema,
-  }),
+  request("terminal.create", terminalCreateParametersEffectSchema),
+  request("terminal.list", terminalListParametersEffectSchema),
+  request("terminal.show", terminalShowParametersEffectSchema),
+  request("terminal.events.list", terminalEventsListParametersEffectSchema),
+  request("terminal.read", terminalReadParametersEffectSchema),
+  request("terminal.screen", terminalScreenParametersEffectSchema),
+  request("terminal.wait", terminalWaitParametersEffectSchema),
   liveTerminalRequestPayloadEffectSchema,
 ]);
 
@@ -399,4 +443,9 @@ export const terminalSuccessResultEffectSchema = Schema.Union([
   terminalScreenResultEffectSchema,
   terminalWaitResultEffectSchema,
   liveTerminalSuccessResultEffectSchema,
-]).check(terminalResponseWithinByteLimit);
+]).check(
+  withinCap(
+    () => true,
+    "a terminal result within its encoded response byte cap",
+  ),
+);

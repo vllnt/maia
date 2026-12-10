@@ -1,6 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
 import {
+  DEFAULT_MAX_SESSION_TREE_DESCENDANTS,
+  DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS,
   DEFAULT_SESSION_SPAWN_CAPS,
   SESSION_SPAWN_CAP_ERROR_CODES,
   SESSION_SPAWN_CAPS_TARGET,
@@ -11,9 +13,10 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { SESSION_TREE_SQL } from "../../goal/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import { readSessionLineage } from "../../session-guard/index.js";
-import { childOfSql } from "../storage/parent-link/index.js";
+import { childOfSql, sessionParentSql } from "../storage/parent-link/index.js";
 
 /** A parent's children: every one it has, and those that have not ended. */
 export type SpawnChildren = { readonly live: number; readonly total: number };
@@ -42,6 +45,10 @@ const capsRowSchema = Schema.Struct({
 const decodeCapsRow = Schema.decodeUnknownSync(capsRowSchema);
 const depthRowSchema = Schema.Struct({ depth: Schema.Number });
 const parentRowSchema = Schema.Struct({ parent: Schema.String });
+const nullableParentRowSchema = Schema.Struct({
+  parent: Schema.NullOr(Schema.String),
+});
+const decodeNullableParent = Schema.decodeUnknownSync(nullableParentRowSchema);
 const childrenRowSchema = Schema.Struct({
   live: Schema.NullOr(Schema.Number),
   total: Schema.Number,
@@ -125,16 +132,26 @@ const localParent = (
     : Schema.decodeUnknownSync(parentRowSchema)(row).parent;
 };
 
+type WalkState = { readonly hops: number; readonly visited: Set<string> };
+
 const walkDepth = (
   database: DatabaseSync,
   at: string,
-  hops: number,
+  { hops, visited }: WalkState,
 ): number => {
+  if (visited.has(at))
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      `Session ${at} is part of a parent-link cycle.`,
+    );
   if (hops >= MAX_WALK) return MAX_WALK;
   const recorded = delegatedDepth(database, at);
   if (recorded !== undefined) return hops + recorded;
+  visited.add(at);
   const parent = localParent(database, at);
-  return parent === undefined ? hops : walkDepth(database, parent, hops + 1);
+  return parent === undefined
+    ? hops
+    : walkDepth(database, parent, { hops: hops + 1, visited });
 };
 
 /**
@@ -147,8 +164,66 @@ export const readSpawnDepth = (
   sessionId: string,
 ): number | undefined =>
   holdsSession(database, sessionId)
-    ? walkDepth(database, sessionId, 0)
+    ? walkDepth(database, sessionId, { hops: 0, visited: new Set() })
     : undefined;
+
+/** A Session's parent on this Node across all three parent-link tables, or undefined at a local root. */
+const linkedParent = (
+  database: DatabaseSync,
+  sessionId: string,
+): string | undefined => {
+  const row = database
+    .prepare(
+      `SELECT ${sessionParentSql} AS parent FROM sessions WHERE sessions.session_id = ?`,
+    )
+    .get(sessionId);
+  return row === undefined
+    ? undefined
+    : (decodeNullableParent(row).parent ?? undefined);
+};
+
+/** Walks all three parent-link tables to the tree root on this Node, failing closed on cycles or excessive depth. */
+const walkRoot = (
+  database: DatabaseSync,
+  at: string,
+  { hops, visited }: WalkState,
+): string => {
+  if (visited.has(at))
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      `Session ${at} is part of a parent-link cycle.`,
+    );
+  if (hops >= MAX_WALK)
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      `The parent-link chain for Session ${at} exceeded ${String(MAX_WALK)} hops.`,
+    );
+  visited.add(at);
+  const parent = linkedParent(database, at);
+  return parent === undefined
+    ? at
+    : walkRoot(database, parent, { hops: hops + 1, visited });
+};
+
+/** Descendants held on this Node below `sessionId`'s tree root, excluding the root itself. */
+export const readTreeDescendants = (
+  database: DatabaseSync,
+  sessionId: string,
+): SpawnChildren => {
+  const rootId = walkRoot(database, sessionId, { hops: 0, visited: new Set() });
+  const row = database
+    .prepare(
+      `${SESSION_TREE_SQL}
+       SELECT COUNT(*) AS total,
+         SUM(sessions.state NOT IN ('failed', 'stopped')) AS live
+       FROM tree
+       JOIN sessions ON sessions.session_id = tree.session_id
+       WHERE tree.session_id != ?`,
+    )
+    .get(rootId, rootId);
+  const value = Schema.decodeUnknownSync(childrenRowSchema)(row);
+  return { live: value.live ?? 0, total: value.total };
+};
 
 /** The children this Node holds of one parent, through any parent link. */
 export const readSpawnChildren = (
@@ -184,6 +259,23 @@ const requireLiveSlot = (caps: SessionSpawnCaps, live: number): void => {
     throw capRefused(
       "concurrency",
       `The spawn concurrency cap is ${String(caps.concurrency)} live children per parent Session, and this Session has ${String(live)}.`,
+      true,
+    );
+};
+
+const requireTreeTotalSlot = (total: number): void => {
+  if (total >= DEFAULT_MAX_SESSION_TREE_DESCENDANTS)
+    throw capRefused(
+      "fanOut",
+      `The Node tree fan-out cap is ${String(DEFAULT_MAX_SESSION_TREE_DESCENDANTS)} descendants per root Session, and this tree has ${String(total)}.`,
+    );
+};
+
+const requireTreeLiveSlot = (live: number): void => {
+  if (live >= DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS)
+    throw capRefused(
+      "concurrency",
+      `The Node tree concurrency cap is ${String(DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS)} live descendants per root Session, and this tree has ${String(live)}.`,
       true,
     );
 };
@@ -233,6 +325,9 @@ export const requireSpawnCaps = (
       `The spawn fan-out cap is ${String(caps.fanOut)} children per parent Session, and this Session has ${String(total)}.`,
     );
   requireLiveSlot(caps, claim.children.live + held.live);
+  const tree = readTreeDescendants(database, claim.sessionId);
+  requireTreeTotalSlot(tree.total);
+  requireTreeLiveSlot(tree.live);
   return depth;
 };
 
@@ -294,4 +389,5 @@ export const requireResumeSlot = (
     (claim?.children.live ?? 0) +
       readSpawnChildren(database, parentSessionId).live,
   );
+  requireTreeLiveSlot(readTreeDescendants(database, parentSessionId).live);
 };

@@ -47,17 +47,9 @@ export const tabKeyOf = (
     return { index: (index + step + count) % count, kind: "focus" };
   if (key === "Home") return { index: 0, kind: "focus" };
   if (key === "End") return { index: last, kind: "focus" };
-  if (key === "Delete") return { kind: "close" };
+  if (key === "Delete" || key === "Backspace") return { kind: "close" };
   return { kind: "none" };
 };
-
-/** Ctrl+` (and Cmd+` where the system lets it through) focuses the terminal. */
-export const isFocusTerminalKey = (press: {
-  readonly altKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly key: string;
-  readonly metaKey: boolean;
-}) => press.key === "`" && (press.ctrlKey || press.metaKey) && !press.altKey;
 
 /** The gap between two tabs and the width of the "more" button, in px. */
 export const TAB_GAP_PX = 4;

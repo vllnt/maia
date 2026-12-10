@@ -43,7 +43,10 @@ import {
   MAIA_WORKER_SKILL,
   WORKER_SKILL_WORKTREE_PATH,
 } from "../../worker-skill/index.js";
-import { executeSessionRequest } from "../application/index.js";
+import {
+  createSessionRequest,
+  executeSessionRequest,
+} from "../application/index.js";
 import { sessionStartRequestDigest } from "../storage/record/index.js";
 
 import {
@@ -1596,5 +1599,119 @@ describe("per-Session worktrees (DF row D)", () => {
     expect(
       await runGit(fixture.repository, ["show", `${KPI_BRANCH}:README.md`]),
     ).toBe("edited after archive\n");
+  });
+
+  it("discards a child's git checkout on disk and in SQLite when create refuses for wider tools, tree caps, or a link cycle", async () => {
+    const fixture = await fixtureWith();
+    const parent = await createCoding(fixture, {
+      commandId: "command_create_parent_tools",
+      tools: ["board"],
+    });
+    const parentRoot = await worktreeRoot(fixture, parent.workspaceId);
+    const services = {
+      database: fixture.database,
+      inspector: fixture.inspector,
+      runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
+      worktrees: fixture.service,
+    };
+    const childCreator = {
+      actorId: "actor_session_parent",
+      parentSessionId: parent.id,
+    };
+
+    const widerRefusal = await Effect.runPromise(
+      createSessionRequest(
+        services,
+        {
+          method: "session.create",
+          parameters: {
+            commandId: "command_create_child_wider_tools",
+            connectionId: fixture.connectionId,
+            expectedRevision: "0",
+            tools: ["pulls"],
+            workspaceId: parent.workspaceId,
+            worktree: { baseRef: "main" },
+          },
+        },
+        childCreator,
+      ).pipe(Effect.flip),
+    );
+    expect(widerRefusal).toMatchObject({
+      code: "session_spawn_wider",
+      message: expect.stringContaining("pulls") as string,
+    });
+    expect(await exists(parentRoot)).toBe(true);
+    expect(await registeredPaths(fixture)).toEqual([
+      fixture.repository,
+      parentRoot,
+    ]);
+
+    // Cross-branch tree-cap and link-cycle refusals inside createSession also discard their provisioned git checkouts.
+    const refusalCodes = [
+      "spawn_concurrency_exceeded",
+      "spawn_fan_out_exceeded",
+      "storage_corrupt",
+    ] as const;
+    await Effect.runPromise(
+      Effect.forEach(refusalCodes, (code) =>
+        createSessionRequest(
+          {
+            ...services,
+            database: {
+              ...fixture.database,
+              createSession: () =>
+                Effect.fail(makeNodeRuntimeError(code, `Simulated ${code}.`)),
+            },
+          },
+          {
+            method: "session.create",
+            parameters: {
+              commandId: `command_create_child_${code}`,
+              connectionId: fixture.connectionId,
+              expectedRevision: "0",
+              workspaceId: parent.workspaceId,
+              worktree: { baseRef: "main" },
+            },
+          },
+          childCreator,
+        ).pipe(
+          Effect.flip,
+          Effect.tap((error) =>
+            Effect.sync(() => {
+              expect(error.code).toBe(code);
+            }),
+          ),
+        ),
+      ),
+    );
+    expect(await registeredPaths(fixture)).toEqual([
+      fixture.repository,
+      parentRoot,
+    ]);
+    const { items } = await Effect.runPromise(
+      fixture.database.listWorkspaces({
+        limit: 20,
+        projectId: fixture.projectId,
+      }),
+    );
+    expect(
+      items
+        .filter(({ state }) => state === "ready")
+        .map(({ id }) => id)
+        .toSorted(),
+    ).toEqual([fixture.workspaceId, parent.workspaceId].toSorted());
+    const discardedWorkspaces = items.filter(({ state }) => state !== "ready");
+    expect(discardedWorkspaces).toHaveLength(4);
+    const identities = await Effect.runPromise(
+      Effect.forEach(discardedWorkspaces, ({ id }) =>
+        fixture.database.readExecutionWorktreeIdentity(id),
+      ),
+    );
+    expect(identities.map(({ lifecycleState }) => lifecycleState)).toEqual([
+      "removed",
+      "removed",
+      "removed",
+      "removed",
+    ]);
   });
 });

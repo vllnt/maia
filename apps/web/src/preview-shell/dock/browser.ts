@@ -2,6 +2,7 @@ import { Option } from "effect";
 
 import { readKey, runInBrowser, writeKey } from "../../browser-store";
 
+import type { PaneKind } from "./layout";
 import type { LayoutStorage } from "./storage";
 
 /**
@@ -19,13 +20,7 @@ export const browserStorage = (): LayoutStorage => ({
   },
 });
 
-/** Listens to key presses on the window; returns the call that stops listening. */
-export const onWindowKeyDown = (listener: (event: KeyboardEvent) => void) => {
-  window.addEventListener("keydown", listener);
-  return () => {
-    window.removeEventListener("keydown", listener);
-  };
-};
+export const tabIdOf = (pane: PaneKind) => `dock-tab-${pane}`;
 
 /** The element under a point of the viewport, for a dragged tab's drop target. */
 export const elementAt = (x: number, y: number): Element | null =>

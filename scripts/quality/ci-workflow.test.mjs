@@ -1643,6 +1643,9 @@ void test("each web E2E instance runs only its part and names its artifacts", ()
   assert.ok(
     String(flows.run).split(/\s+/u).includes("e2e/shell/session-panel.spec.ts"),
   );
+  assert.ok(
+    String(flows.run).split(/\s+/u).includes("e2e/shell/keyboard-only.spec.ts"),
+  );
   assert.equal(flows.if, "${{ matrix.part != 'primitives' }}");
   assert.match(String(flows.run), / --shard=\$\{\{ matrix\.shard \}\}$/u);
   assert.equal(
@@ -1952,6 +1955,7 @@ void test("the macOS host installs exactly the cone it builds", () => {
 const RELEASE_BUILD_STEP = "Build the public packages and the web app";
 const releaseTarballSteps = [
   RELEASE_BUILD_STEP,
+  "Compile the Linux terminal screen sidecar",
   "Set the release version in every manifest",
   "Pack and verify the tarballs",
   "Check that no test switch reaches the tarballs",

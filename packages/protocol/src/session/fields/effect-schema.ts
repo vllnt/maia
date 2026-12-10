@@ -179,3 +179,46 @@ export const sessionSwitchPreviewParametersEffectSchema = Schema.Struct({
 export const sessionSwitchConfirmParametersEffectSchema = Schema.Struct(
   sessionSwitchConfirmation,
 );
+
+const uint = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
+const posInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));
+const segK = ["system", "tools", "messages", "tool_outputs", "other"] as const;
+const uniq = Schema.makeFilter(
+  (l: readonly { kind: string }[]) =>
+    new Set(l.map((s) => s.kind)).size === l.length,
+  { expected: "unique context segment kinds" },
+);
+export const sessionContextBreakdownEffectSchema = Schema.Struct({
+  basis: Schema.Literals(["reported", "estimated"]),
+  compacted: Schema.optional(Schema.Literal(true)),
+  overestimated: Schema.optional(Schema.Literal(true)),
+  segments: Schema.Array(
+    Schema.Struct({
+      basis: Schema.Literals(["measured", "estimated"]),
+      kind: Schema.Literals(segK),
+      percent: Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0)),
+      tokens: uint,
+    }),
+  ).check(Schema.isBetweenLength(1, 5), uniq),
+  totalTokens: uint,
+  windowTokens: Schema.optional(posInt),
+});
+
+export const makeSessionShowResultEffectSchema = <
+  TSession extends Schema.Top,
+  TRemoteChild extends Schema.Top,
+>(
+  session: TSession,
+  remoteChild: TRemoteChild,
+  maxRemoteChildren: number,
+) =>
+  Schema.Struct({
+    contextBreakdown: Schema.optional(sessionContextBreakdownEffectSchema),
+    method: Schema.Literal("session.show"),
+    remoteChildren: Schema.optional(
+      Schema.Array(remoteChild).check(
+        Schema.isBetweenLength(1, maxRemoteChildren),
+      ),
+    ),
+    session,
+  });

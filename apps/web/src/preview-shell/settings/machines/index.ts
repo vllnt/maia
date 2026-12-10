@@ -16,13 +16,16 @@ export {
   type HealthTransition,
   healthTransitionId,
   healthTransitionTitle,
+  HostIdentity,
   MachineHealthCard,
   pressureResources,
+  ResourceMeters,
   useDismissDisk,
   useFleetHealth,
 } from "./fleet-health";
 export type { FlowControls, FlowState, Review } from "./flow";
 export { MachinesSection } from "./list";
+export { MeterBar, type MeterSegment } from "./meter";
 export {
   type Health,
   type Machine,

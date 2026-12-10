@@ -1,6 +1,10 @@
 import { DatabaseSync } from "node:sqlite";
 
-import { DEFAULT_SESSION_SPAWN_CAPS } from "@maiaos/protocol";
+import {
+  DEFAULT_MAX_SESSION_TREE_DESCENDANTS,
+  DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS,
+  DEFAULT_SESSION_SPAWN_CAPS,
+} from "@maiaos/protocol";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -14,6 +18,8 @@ import {
   readSpawnCaps,
   readSpawnChildren,
   readSpawnDepth,
+  readTreeDescendants,
+  requireResumeSlot,
   requireSpawnCaps,
 } from "./caps.js";
 
@@ -288,5 +294,252 @@ describe("spawn caps admission", () => {
       refusal(() => requireSpawnCaps(database, claim({ live: 1, total: 1 })))
         .code,
     ).toBe("spawn_concurrency_exceeded");
+  });
+});
+
+const insertLineage = (
+  database: DatabaseSync,
+  sessionId: string,
+  lineage: {
+    readonly depth: number;
+    readonly parentSessionId?: string;
+    readonly role?: "orchestrator" | "worker";
+  },
+): void => {
+  const { depth, parentSessionId, role = "orchestrator" } = lineage;
+  if (parentSessionId === undefined) {
+    database
+      .prepare(
+        "INSERT INTO session_lineage(session_id, role, depth) VALUES (?, ?, ?)",
+      )
+      .run(sessionId, role, depth);
+    return;
+  }
+  database
+    .prepare(
+      "INSERT INTO session_lineage(session_id, role, parent_session_id, depth) VALUES (?, ?, ?, ?)",
+    )
+    .run(sessionId, role, parentSessionId, depth);
+};
+
+const insertSpawn = (
+  database: DatabaseSync,
+  child: string,
+  parent: string,
+): void => {
+  database
+    .prepare(
+      `INSERT INTO session_spawns(child_session_id, parent_session_id, harness, command_id, created_at)
+       VALUES (?, ?, 'pi', ?, ?)`,
+    )
+    .run(child, parent, `command_spawn_${child}`, now);
+};
+
+describe("Node-scoped root-tree descendant caps and cycle guard", () => {
+  it("admits up to the total tree descendant cap (excluding root) and refuses N+1 across all three link tables", () => {
+    const database = migrated();
+    setCaps(database, { concurrency: 64, depth: 8, fanOut: 64 });
+    insertSession(database, "session_root", "idle");
+    insertLineage(database, "session_root", { depth: 1 });
+    insertSession(database, "session_branch", "stopped");
+    insertLineage(database, "session_branch", {
+      depth: 2,
+      parentSessionId: "session_root",
+    });
+    // Seed 62 more stopped descendants (63 total, excluding root) mixing lineage, spawns and delegations.
+    Array.from(
+      { length: DEFAULT_MAX_SESSION_TREE_DESCENDANTS - 2 },
+      (_, offset) => offset + 1,
+    ).forEach((index) => {
+      const id = `session_desc_${String(index)}`;
+      insertSession(database, id, "stopped");
+      if (index % 3 === 0) insertSpawn(database, id, "session_branch");
+      else if (index % 3 === 1)
+        delegate(database, id, { depth: 2, parent: "session_branch" });
+      else
+        insertLineage(database, id, {
+          depth: 3,
+          parentSessionId: "session_branch",
+          role: "worker",
+        });
+    });
+    expect(readTreeDescendants(database, "session_branch")).toEqual({
+      live: 0,
+      total: DEFAULT_MAX_SESSION_TREE_DESCENDANTS - 1,
+    });
+    const branchClaim = {
+      children: { live: 0, total: 0 },
+      depth: 1,
+      role: "orchestrator" as const,
+      sessionId: "session_branch",
+    };
+    expect(requireSpawnCaps(database, branchClaim)).toBe(2);
+    insertSession(database, "session_desc_last", "stopped");
+    insertLineage(database, "session_desc_last", {
+      depth: 3,
+      parentSessionId: "session_branch",
+      role: "worker",
+    });
+    expect(readTreeDescendants(database, "session_branch")).toEqual({
+      live: 0,
+      total: DEFAULT_MAX_SESSION_TREE_DESCENDANTS,
+    });
+    const refused = refusal(() => requireSpawnCaps(database, branchClaim));
+    expect(refused).toMatchObject({
+      code: "spawn_fan_out_exceeded",
+      retryable: false,
+    });
+    expect(refused.message).toContain(
+      String(DEFAULT_MAX_SESSION_TREE_DESCENDANTS),
+    );
+  });
+
+  it("admits up to the live tree descendant cap, refuses N+1 on create and resume, and reuses a slot when a descendant ends", () => {
+    const database = migrated();
+    setCaps(database, { concurrency: 64, depth: 8, fanOut: 64 });
+    insertSession(database, "session_root", "idle");
+    insertLineage(database, "session_root", { depth: 1 });
+    insertSession(database, "session_branch_a", "idle");
+    insertLineage(database, "session_branch_a", {
+      depth: 2,
+      parentSessionId: "session_root",
+    });
+    insertSession(database, "session_branch_b", "idle");
+    insertLineage(database, "session_branch_b", {
+      depth: 2,
+      parentSessionId: "session_root",
+    });
+    // 2 live branches + 29 live leaves = 31 live descendants (root excluded).
+    Array.from(
+      { length: DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS - 3 },
+      (_, offset) => offset + 1,
+    ).forEach((index) => {
+      const id = `session_live_${String(index)}`;
+      insertSession(database, id, "idle");
+      insertLineage(database, id, {
+        depth: 3,
+        parentSessionId: "session_branch_a",
+        role: "worker",
+      });
+    });
+    insertSession(database, "session_stopped_leaf", "stopped");
+    insertLineage(database, "session_stopped_leaf", {
+      depth: 3,
+      parentSessionId: "session_branch_b",
+      role: "worker",
+    });
+    const branchBClaim = {
+      children: { live: 0, total: 0 },
+      depth: 1,
+      role: "orchestrator" as const,
+      sessionId: "session_branch_b",
+    };
+    expect(readTreeDescendants(database, "session_branch_b")).toEqual({
+      live: DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS - 1,
+      total: DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS,
+    });
+    expect(requireSpawnCaps(database, branchBClaim)).toBe(2);
+
+    // Fill slot 32.
+    insertSession(database, "session_live_last", "idle");
+    insertLineage(database, "session_live_last", {
+      depth: 3,
+      parentSessionId: "session_branch_a",
+      role: "worker",
+    });
+    expect(readTreeDescendants(database, "session_branch_b").live).toBe(
+      DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS,
+    );
+    expect(
+      refusal(() => requireSpawnCaps(database, branchBClaim)),
+    ).toMatchObject({
+      code: "spawn_concurrency_exceeded",
+      retryable: true,
+    });
+    // Resuming an ended child under branch_b (which has 0 live direct children) also trips the live tree cap.
+    expect(
+      refusal(() => {
+        requireResumeSlot(database, "session_branch_b", {
+          inferLocalParent: true,
+        });
+      }),
+    ).toMatchObject({
+      code: "spawn_concurrency_exceeded",
+      retryable: true,
+    });
+
+    // Ending one live descendant frees a slot for both create and resume.
+    database
+      .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+      .run("session_live_last");
+    expect(requireSpawnCaps(database, branchBClaim)).toBe(2);
+    expect(() => {
+      requireResumeSlot(database, "session_branch_b", {
+        inferLocalParent: true,
+      });
+    }).not.toThrow();
+  });
+
+  it("fails closed on parent-link cycles while preserving the 64-hop depth guard and recorded delegated depth", () => {
+    const database = migrated();
+    // 1. Two-node lineage cycle fails closed on depth walk and tree walk.
+    insertSession(database, "session_cycle_a");
+    insertSession(database, "session_cycle_b");
+    insertLineage(database, "session_cycle_a", {
+      depth: 2,
+      parentSessionId: "session_cycle_b",
+    });
+    insertLineage(database, "session_cycle_b", {
+      depth: 2,
+      parentSessionId: "session_cycle_a",
+    });
+    expect(
+      refusal(() => readSpawnDepth(database, "session_cycle_a")).code,
+    ).toBe("storage_corrupt");
+    expect(
+      refusal(() => readTreeDescendants(database, "session_cycle_a")).code,
+    ).toBe("storage_corrupt");
+    expect(
+      refusal(() =>
+        requireSpawnCaps(database, {
+          children: { live: 0, total: 0 },
+          depth: 0,
+          role: "orchestrator",
+          sessionId: "session_cycle_a",
+        }),
+      ).code,
+    ).toBe("storage_corrupt");
+
+    // 2. Two-node cycle in session_spawns fails closed.
+    insertSession(database, "session_spawn_a");
+    insertSession(database, "session_spawn_b");
+    insertSpawn(database, "session_spawn_a", "session_spawn_b");
+    insertSpawn(database, "session_spawn_b", "session_spawn_a");
+    expect(
+      refusal(() => readSpawnDepth(database, "session_spawn_a")).code,
+    ).toBe("storage_corrupt");
+    expect(
+      refusal(() => readTreeDescendants(database, "session_spawn_a")).code,
+    ).toBe("storage_corrupt");
+
+    // 3. Cycle through session_delegations preserves recorded depth in readSpawnDepth,
+    //    yet fails closed on tree root walk during spawn/resume admission.
+    insertSession(database, "session_del_a");
+    insertSession(database, "session_del_b");
+    delegate(database, "session_del_a", { depth: 1, parent: "session_del_b" });
+    delegate(database, "session_del_b", { depth: 1, parent: "session_del_a" });
+    expect(readSpawnDepth(database, "session_del_a")).toBe(1);
+    expect(
+      refusal(() => readTreeDescendants(database, "session_del_a")).code,
+    ).toBe("storage_corrupt");
+
+    // 4. 64-hop non-cyclic chain stops at 64 in readSpawnDepth.
+    Array.from({ length: 66 }, (_, index) => index).forEach((index) => {
+      const id = `session_chain_${String(index)}`;
+      insertSession(database, id);
+      if (index > 0)
+        insertSpawn(database, id, `session_chain_${String(index - 1)}`);
+    });
+    expect(readSpawnDepth(database, "session_chain_65")).toBe(64);
   });
 });

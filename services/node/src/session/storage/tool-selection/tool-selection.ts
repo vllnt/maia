@@ -4,6 +4,7 @@ import {
   type AgentRecord,
   isVendorExecutorId,
   type Session,
+  SESSION_SPAWN_WIDER_ERROR_CODE,
   SESSION_TOOL_GROUP_IDS,
   type SessionCreateParameters,
   type SessionToolGroup,
@@ -85,17 +86,50 @@ type SelectionInput = Creator & {
 };
 
 /**
+ * Resolves a Session's startup tool groups (`request -> Agent preset ->
+ * inherited parent selection`). For a Session-credential child whose parent
+ * holds a startup selection (effective in-flight snapshot, else saved
+ * `tools_json`), omitting `tools` inherits the parent's set and naming any
+ * group outside it (other than automatic `core`) fails closed with
+ * `session_spawn_wider`. Unset Node defaults and explicit empty `[]` stay
+ * intact. This narrows startup selection for Session-credential children;
+ * relisting executors and operator edits remain separate boundaries.
+ */
+const resolveTools = (
+  database: DatabaseSync,
+  input: SelectionInput,
+): readonly SessionToolGroup[] | undefined => {
+  const requested = input.parameters.tools ?? input.agent?.spec.tools;
+  if (input.parentSessionId === undefined) return requested;
+  const parentTools = readWorkerToolSelection(
+    database,
+    input.parentSessionId,
+  )?.tools;
+  if (parentTools === undefined) return requested;
+  const chosen = requested ?? parentTools;
+  const held = new Set<SessionToolGroup>(["core", ...parentTools]);
+  const wider = chosen.filter((group) => !held.has(group));
+  if (wider.length > 0)
+    throw makeNodeRuntimeError(
+      SESSION_SPAWN_WIDER_ERROR_CODE,
+      `A Session's child takes only startup tool groups its parent holds; the parent lacks ${wider.join(", ")}.`,
+    );
+  return chosen;
+};
+
+/**
  * The selection a create stores: each field the request names, else the
- * Agent's. MCP servers need a Claude Code or Codex executor, no host
- * authority, every name active in the Node's registry and, for a Session's
- * own child, held by that Session; anything else fails the create.
+ * Agent's, else (for `tools` under a constrained Session parent) the parent's
+ * effective startup set. MCP servers need a Claude Code or Codex executor, no
+ * host authority, every name active in the Node's registry and, for a
+ * Session's own child, held by that Session; anything else fails the create.
  */
 const resolveSelection = (
   database: DatabaseSync,
   input: SelectionInput,
 ): SessionToolSelection | undefined => {
   const { agent, parameters, session } = input;
-  const tools = parameters.tools ?? agent?.spec.tools;
+  const tools = resolveTools(database, input);
   const mcpServers = parameters.mcpServers ?? agent?.spec.mcpServers;
   if (tools === undefined && mcpServers === undefined) return undefined;
   if (mcpServers !== undefined && mcpServers.length > 0)

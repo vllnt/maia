@@ -1,9 +1,11 @@
 import type {
   Session,
   SessionBackgroundListResult,
+  SessionContextBreakdown,
   SessionDiffResult,
   SessionGitStatusResult,
   SessionPlacementShowResult,
+  SessionShowResult,
 } from "@maiaos/protocol";
 
 import { agoOf } from "../project-page";
@@ -22,6 +24,7 @@ export type SessionTabReading = {
         readonly more: boolean;
         readonly running: readonly Session[];
       };
+  readonly contextBreakdown?: SessionContextBreakdown | undefined;
   readonly diff?:
     | Pick<SessionDiffResult, "deletions" | "insertions" | "totalFiles">
     | undefined;
@@ -29,6 +32,7 @@ export type SessionTabReading = {
   /** The clock at the read, in milliseconds. */
   readonly now: number;
   readonly placement?: Pick<SessionPlacementShowResult, "capacity"> | undefined;
+  readonly remoteChildren?: SessionShowResult["remoteChildren"];
   readonly toolSet?: Pick<Session, "mcpServers" | "tools">;
   readonly worktreePath?: string | undefined;
 };

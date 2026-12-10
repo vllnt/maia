@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS } from "@maiaos/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
@@ -897,6 +898,143 @@ it("refuses to resume a Session of an archived Project, replays an earlier resum
     expect(resume(database, later).session).toMatchObject({
       state: "recovering",
     });
+  } finally {
+    database.close();
+  }
+});
+
+it("refuses resuming an ended child when the root tree already sits at the Node live descendant cap, then admits once a slot frees", () => {
+  const database = makeSessionTestDatabase();
+  try {
+    seedSessionTestPrimaryCheckout(database, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
+    const makeChild = (commandId: string, parentSessionId?: string) => {
+      const parameters = {
+        commandId,
+        expectedRevision: "0" as const,
+        workspaceId: "workspace_01",
+      };
+      return createSession(
+        database,
+        {
+          actorId,
+          parameters,
+          ...(parentSessionId === undefined ? {} : { parentSessionId }),
+          requestDigest: sessionCreateRequestDigest(parameters),
+        },
+        sessionTestRecordedAt,
+      ).session;
+    };
+    const root = makeChild("command_tree_resume_root");
+    const liveLeaves: string[] = [];
+    // 7 stopped children × 4 live grandchildren (28) + 1 stopped child × 3 live grandchildren (3) = 31 live descendants.
+    Array.from({ length: 8 }, (_, n) => n).forEach((n) => {
+      const child = makeChild(
+        `command_tree_resume_child_${String(n)}`,
+        root.id,
+      );
+      Array.from({ length: n === 7 ? 3 : 4 }, (_, m) => m).forEach((m) => {
+        liveLeaves.push(
+          makeChild(
+            `command_tree_resume_gc_${String(n)}_${String(m)}`,
+            child.id,
+          ).id,
+        );
+      });
+      database
+        .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+        .run(child.id);
+    });
+    expect(liveLeaves).toHaveLength(
+      DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS - 1,
+    );
+
+    // Create a stopped target child under liveLeaves[0], then fill slot 32 under liveLeaves[1].
+    const stoppedLeaf = makeChild(
+      "command_tree_resume_target",
+      liveLeaves[0] ?? "",
+    );
+    stop(database, {
+      commandId: "command_tree_resume_stop_target",
+      expectedRevision: stoppedLeaf.revision,
+      sessionId: stoppedLeaf.id,
+    });
+    const fillerLeaf = makeChild(
+      "command_tree_resume_filler",
+      liveLeaves[1] ?? "",
+    );
+    expect(fillerLeaf.state).toBe("idle");
+
+    const currentStopped = readSession(database, stoppedLeaf.id);
+    const before = listSessionEvents(database, {
+      afterSessionCursor: "0",
+      limit: 32,
+      sessionId: stoppedLeaf.id,
+    });
+    // liveLeaves[0] has 0 live direct children, yet resuming stoppedLeaf trips the 32-live root-tree cap.
+    const refusedParameters = {
+      commandId: "command_tree_resume_refused",
+      expectedRevision: currentStopped.revision,
+      parent: {
+        children: { live: 0, total: 0 },
+        sessionId: liveLeaves[0] ?? "",
+      },
+      sessionId: stoppedLeaf.id,
+    } as const;
+    expect(() =>
+      resumeSession(
+        database,
+        {
+          actorId,
+          maximumActiveSessions: 64,
+          parameters: refusedParameters,
+          requestDigest: sessionLifecycleRequestDigest(
+            "session.resume",
+            refusedParameters,
+          ),
+        },
+        "2026-08-10T08:00:20.000Z",
+      ),
+    ).toThrow(expect.objectContaining({ code: "spawn_concurrency_exceeded" }));
+    expect(readSession(database, stoppedLeaf.id).state).toBe("stopped");
+    expect(
+      listSessionEvents(database, {
+        afterSessionCursor: "0",
+        limit: 32,
+        sessionId: stoppedLeaf.id,
+      }),
+    ).toEqual(before);
+
+    // Stopping one live descendant frees a slot so the resume succeeds.
+    database
+      .prepare("UPDATE sessions SET state = 'stopped' WHERE session_id = ?")
+      .run(liveLeaves[1] ?? "");
+    const admittedParameters = {
+      commandId: "command_tree_resume_admitted",
+      expectedRevision: currentStopped.revision,
+      parent: {
+        children: { live: 0, total: 0 },
+        sessionId: liveLeaves[0] ?? "",
+      },
+      sessionId: stoppedLeaf.id,
+    } as const;
+    const resumed = resumeSession(
+      database,
+      {
+        actorId,
+        maximumActiveSessions: 64,
+        parameters: admittedParameters,
+        provider: { model: "model", poolId: "pool", providerId: "provider" },
+        requestDigest: sessionLifecycleRequestDigest(
+          "session.resume",
+          admittedParameters,
+        ),
+      },
+      "2026-08-10T08:00:21.000Z",
+    );
+    expect(resumed.session.state).toBe("starting");
   } finally {
     database.close();
   }

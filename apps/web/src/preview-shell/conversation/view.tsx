@@ -60,6 +60,7 @@ import { GoalBar, type SessionGoal } from "./goal-bar";
 import { Header } from "./header";
 import type { ConversationSubject } from "./lookup";
 import { MachineChip } from "./machine";
+import { focusMessageBar } from "./message";
 import type { MentionSource } from "./multiplayer";
 import type { SendMode } from "./outbox";
 import {
@@ -701,6 +702,31 @@ const useOpenFocus = (
     if (mayTakeFocus(document.activeElement, element.closest("main")))
       element.focus({ preventScroll: true });
   }, [key, kind, section]);
+  useEffect(() => {
+    const node = section.current;
+    if (node === null) return;
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (
+        event.target !== node ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        isComposingKey(event)
+      )
+        return;
+      if (event.key === "ArrowUp") focusMessageBar(node, true);
+      else if (event.key === "i" || event.key === "Enter")
+        node
+          .querySelector<HTMLTextAreaElement>("textarea:not([disabled])")
+          ?.focus();
+      else return;
+      event.preventDefault();
+    };
+    node.addEventListener("keydown", onKey);
+    return () => {
+      node.removeEventListener("keydown", onKey);
+    };
+  }, [section]);
 };
 
 /**
@@ -766,7 +792,7 @@ export const ConversationView = (props: ConversationViewProps) => {
   return (
     <section
       aria-label={subject.title}
-      className="flex h-full min-h-0 min-w-0 flex-col bg-[oklch(var(--shell-canvas))] outline-none"
+      className="flex h-full min-h-0 min-w-0 flex-col bg-[oklch(var(--shell-canvas))] focus-visible:outline-offset-[-2px]"
       ref={section}
       // Focusable by script alone: the conversation holds the focus between the rail and the composer.
       tabIndex={-1}
