@@ -603,16 +603,15 @@ const holds = (condition, context) => {
 
 /**
  * Which mutating jobs run for a run of `ref`, with the plan's own verdict.
- * @param {Readonly<{ dryRun?: boolean; moveLatest?: string; ref: string }>} run
+ * @param {Readonly<{ dryRun?: boolean; ref: string }>} run
  */
-const mutatingJobsRunning = ({ dryRun, moveLatest, ref }) => {
+const mutatingJobsRunning = ({ dryRun, ref }) => {
   const context = {
     ["github.ref"]: ref,
     ["inputs.dry-run"]: dryRun,
     ["needs.plan.outputs.release"]: String(
       mayPublish({ dryRun: dryRun === true, ref }),
     ),
-    ["vars.MAIA_MOVE_LATEST"]: moveLatest,
   };
   const publish = holds(workflowJob("publish").if, context);
   const release = publish && holds(workflowJob("release").if, context);
@@ -624,43 +623,19 @@ const mutatingJobsRunning = ({ dryRun, moveLatest, ref }) => {
 };
 
 const everything = { latest: true, publish: true, release: true };
-const canary = { latest: false, publish: true, release: true };
 const nothing = { latest: false, publish: false, release: false };
-const move = "true";
 const mainRef = "refs/heads/main";
 const branchRef = "refs/heads/feat/my-change";
 /** The runs the mutating-job rule covers, with the jobs each one runs. */
 const mutatingRuns = /** @type {const} */ ([
-  ["a green push to main", { ref: mainRef }, canary],
-  ["a dispatch from main", { dryRun: false, ref: mainRef }, canary],
-  [
-    "a push to main that moves latest",
-    { moveLatest: move, ref: mainRef },
-    everything,
-  ],
-  [
-    "a push to main with latest held",
-    { moveLatest: "false", ref: mainRef },
-    canary,
-  ],
-  [
-    "a dry run from main",
-    { dryRun: true, moveLatest: move, ref: mainRef },
-    nothing,
-  ],
-  [
-    "a dispatch from a branch",
-    { dryRun: false, moveLatest: move, ref: branchRef },
-    nothing,
-  ],
-  [
-    "a dry run from a branch",
-    { dryRun: true, moveLatest: move, ref: branchRef },
-    nothing,
-  ],
+  ["a green push to main", { ref: mainRef }, everything],
+  ["a dispatch from main", { dryRun: false, ref: mainRef }, everything],
+  ["a dry run from main", { dryRun: true, ref: mainRef }, nothing],
+  ["a dispatch from a branch", { dryRun: false, ref: branchRef }, nothing],
+  ["a dry run from a branch", { dryRun: true, ref: branchRef }, nothing],
 ]);
 
-void test("publishes for a real run of main, and moves latest when MAIA_MOVE_LATEST is true", () => {
+void test("publishes and moves latest for every real run of main, and for nothing else", () => {
   mutatingRuns.forEach(([name, run, expected]) => {
     assert.deepEqual(mutatingJobsRunning(run), expected, name);
   });
@@ -679,7 +654,6 @@ void test("every mutating job repeats the whole rule, even when the jobs before 
       ["github.ref"]: ref,
       ["inputs.dry-run"]: dryRun,
       ["needs.plan.outputs.release"]: "true",
-      ["vars.MAIA_MOVE_LATEST"]: "true",
     };
     ["publish", "release", "latest", "desktop-release"].forEach((name) => {
       assert.equal(
@@ -713,7 +687,6 @@ void test("runs no job after one it needs failed", () => {
         holds(workflowJob(name).if, {
           ...releasable,
           [`needs.${String(job)}.result`]: "failure",
-          ["vars.MAIA_MOVE_LATEST"]: "true",
         }),
         false,
         `${name} after a failed ${String(job)}`,
@@ -722,16 +695,18 @@ void test("runs no job after one it needs failed", () => {
   });
 });
 
-void test("moves latest to a canary only after the release is recorded", () => {
+void test("moves latest to a canary only after the release is recorded, then checks it names the newest canary", () => {
   const job = workflowJob("latest");
   assert.deepEqual(job.needs, ["plan", "release"]);
   assert.deepEqual(workflowJob("release").needs, ["plan", "verify"]);
+  assert.doesNotMatch(String(job.if), /vars\./u);
   assert.deepEqual(commandsOf("latest"), [
     PINNED_NPM,
     'node scripts/release/publish-npm.mjs latest --version "$VERSION"',
+    "node scripts/release/publish-npm.mjs aligned",
   ]);
   assert.equal(
-    stepRunning("latest", /publish-npm\.mjs latest/u),
+    stepRunning("latest", /publish-npm\.mjs aligned/u),
     stepsOf("latest").at(-1),
   );
 });

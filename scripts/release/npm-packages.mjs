@@ -104,6 +104,28 @@ const dependencyFields = Object.freeze([
   "optionalDependencies",
   "peerDependencies",
 ]);
+/** The fields a package manager installs with the package. */
+const runtimeDependencyFields = Object.freeze(
+  dependencyFields.filter((field) => field !== "devDependencies"),
+);
+/**
+ * The public packages a package never depends on at run time. The edge
+ * between the Node and the CLI points one way: the Node's worker MCP runs
+ * the CLI bundle the Node package carries, never an installed `@maiaos/cli`.
+ * @type {ReadonlyMap<string, ReadonlyArray<string>>}
+ */
+const forbiddenRuntimeDependencies = new Map([
+  ["@maiaos/node", ["@maiaos/cli"]],
+]);
+/**
+ * The CLI bundle, its notices and its SBOM, which the Node package carries
+ * beside its own bundle byte for byte as the CLI package does.
+ */
+const cliBundleFiles = Object.freeze([
+  "dist/bin/maia.mjs",
+  "dist/bin/maia.NOTICES.txt",
+  "dist/bin/maia.cdx.json",
+]);
 const lifecycleScripts = new Set([
   "dependencies",
   "install",
@@ -748,6 +770,25 @@ const assertPackedDependency = ({
   }
 };
 
+/** @param {{ expectedId: string; manifest: JsonObject; tarballName: string }} input */
+const assertNoForbiddenRuntimeDependencies = ({
+  expectedId,
+  manifest,
+  tarballName,
+}) => {
+  const forbidden = forbiddenRuntimeDependencies.get(expectedId) ?? [];
+  runtimeDependencyFields.forEach((field) => {
+    const dependencies = isObject(manifest[field]) ? manifest[field] : {};
+    forbidden
+      .filter((dependency) => Object.hasOwn(dependencies, dependency))
+      .forEach((dependency) => {
+        throw new TypeError(
+          `${tarballName} lists ${dependency} in ${field}; the Node carries the CLI bundle and never depends on the CLI at run time.`,
+        );
+      });
+  });
+};
+
 /** @param {{ manifest: JsonObject; tarballName: string; version: string }} input */
 const assertPackedDependencies = ({ manifest, tarballName, version }) => {
   dependencyFields.forEach((field) => {
@@ -923,6 +964,7 @@ const assertPackedManifest = ({
   assertPackedEntryPoints({ expectedId, manifest, tarballName });
   assertNoLifecycleScripts(manifest, tarballName);
   assertPackedDependencies({ manifest, tarballName, version });
+  assertNoForbiddenRuntimeDependencies({ expectedId, manifest, tarballName });
 };
 
 /** @param {{ expectedId: string; manifest: JsonObject; tarballName: string }} input */
@@ -1131,6 +1173,7 @@ const requiredNodeTargets = (byPath) => [
     ]),
   `./${nodeReleaseManifestFile}`,
   ...nodeBundleTargets,
+  ...cliBundleFiles.map((file) => `./${file}`),
 ];
 
 /** @param {JsonObject} manifest @param {string} expectedId @param {ReadonlyMap<string, TarEntry>} byPath */
@@ -1179,6 +1222,19 @@ const assertPackedTarget = ({ binTargets, byPath, tarballName, target }) => {
   }
 };
 
+/**
+ * The SHA-256 of each CLI bundle file a tarball holds, in `cliBundleFiles`
+ * order; "" for a file it lacks.
+ * @param {readonly TarEntry[]} entries
+ */
+const cliBundleDigests = (entries) =>
+  cliBundleFiles.map((file) => {
+    const body = entries.find(({ path }) => path === `package/${file}`)?.body;
+    return body === undefined
+      ? ""
+      : createHash("sha256").update(body).digest("hex");
+  });
+
 /** @param {{ absoluteDirectory: string; id: string; observed: readonly string[]; version: string }} input */
 const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
   const file = `${id.slice(1).replace("/", "-")}-${version}.tgz`;
@@ -1192,7 +1248,7 @@ const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
     version,
   });
   assertPackedArchive({ entries, expectedId: id, manifest, tarballName: file });
-  return Object.freeze({
+  const verified = Object.freeze({
     archive,
     file,
     id,
@@ -1200,6 +1256,24 @@ const verifyNpmTarball = ({ absoluteDirectory, id, observed, version }) => {
       ? { processHosts: packedProcessHostTargets(entries) }
       : {}),
     version,
+  });
+  return { cliBundle: cliBundleDigests(entries), verified };
+};
+
+/**
+ * The Node package must carry the CLI bundle of the same release: the same
+ * bytes as the CLI package's, so the same version and build.
+ * @param {ReadonlyMap<string, readonly string[]>} digests
+ */
+const assertNodeCarriesReleaseCli = (digests) => {
+  const node = digests.get("@maiaos/node") ?? [];
+  const cli = digests.get("@maiaos/cli") ?? [];
+  cliBundleFiles.forEach((file, index) => {
+    if (node[index] === "" || node[index] !== cli[index]) {
+      throw new TypeError(
+        `The @maiaos/node ${file} differs from the @maiaos/cli one; rebuild the Node after the CLI.`,
+      );
+    }
   });
 };
 
@@ -1219,11 +1293,13 @@ export const verifyNpmTarballs = ({ directory, version }) => {
       `Expected ${String(RELEASE_PACKAGES.length)} npm tarballs.`,
     );
   }
-  return Object.freeze(
-    RELEASE_PACKAGES.map(({ id }) =>
-      verifyNpmTarball({ absoluteDirectory, id, observed, version }),
-    ),
+  const results = RELEASE_PACKAGES.map(({ id }) =>
+    verifyNpmTarball({ absoluteDirectory, id, observed, version }),
   );
+  assertNodeCarriesReleaseCli(
+    new Map(results.map(({ cliBundle, verified }) => [verified.id, cliBundle])),
+  );
+  return Object.freeze(results.map(({ verified }) => verified));
 };
 
 /** @param {string | undefined} root @param {string | undefined} version */

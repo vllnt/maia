@@ -21,8 +21,8 @@ import {
 } from "../../session/stream/index.js";
 import { makeSessionTestDatabase } from "../../testing/database.js";
 import { sessionStreamOrderingViolations } from "../../testing/session-stream-ordering.js";
+import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { CodexItemStream, CodexTurnUsage } from "./items.js";
 import { openCodexConversation } from "./session.js";
@@ -513,7 +513,7 @@ const throughAppServer = (name: string, interrupt: boolean) =>
               credentialFile: "/state/session-credentials/session/credential",
               origin: "http://127.0.0.1:41999",
             }),
-          workerCli: ownWorkerCli(process.execPath),
+          workerCli: workspaceWorkerCli(),
         },
         items,
       });

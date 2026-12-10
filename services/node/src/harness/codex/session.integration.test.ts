@@ -24,6 +24,7 @@ import {
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { LaunchDirectory } from "../../runtime/start-directory/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
+import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import {
   backgroundJobId,
   BackgroundJobs,
@@ -32,7 +33,6 @@ import {
   type ExecutorSessionActivationInput,
   type TurnSignalReport,
 } from "../conversation/index.js";
-import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 import {
@@ -145,7 +145,7 @@ const open = async (
             credentialFile: "/state/session-credentials/session/credential",
             origin: "http://127.0.0.1:41999",
           }),
-        workerCli: ownWorkerCli(process.execPath),
+        workerCli: workspaceWorkerCli(),
       },
     }),
   );

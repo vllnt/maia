@@ -16,7 +16,6 @@ import { expect } from "vitest";
 import type { MakeExecutorRuntimes } from "../application/index.js";
 import { makeClaudeExecutorRegistration } from "../harness/claude/index.js";
 import { makeCodexExecutorRegistration } from "../harness/codex/index.js";
-import { ownWorkerCli } from "../harness/worker-mcp/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import { interactionTestPlatform } from "./built-interaction.js";
@@ -30,6 +29,7 @@ import {
   setUpWorkspace,
   startSessionOn,
 } from "./restart-session.js";
+import { workspaceWorkerCli } from "./worker-cli.js";
 
 /** The harnesses a restart scenario runs: each streams a long answer from a stand-in. */
 export type StreamingHarness = "claude-code" | "codex-cli";
@@ -77,7 +77,7 @@ const streamingCodexInput =
         ],
       }),
     sessionCredential: services.sessionCredential,
-    workerCli: ownWorkerCli(process.execPath),
+    workerCli: workspaceWorkerCli(),
   });
 
 /** The fake executors, with the real Codex adapter over the streaming fake app server. */
@@ -122,7 +122,7 @@ const streamingClaude =
           resolveExecutable: () =>
             Effect.succeed({ executable: join(root, "claude") }),
           sessionCredential: services.sessionCredential,
-          workerCli: ownWorkerCli(process.execPath),
+          workerCli: workspaceWorkerCli(),
         },
         {
           admission,

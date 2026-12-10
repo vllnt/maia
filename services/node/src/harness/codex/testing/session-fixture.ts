@@ -9,11 +9,11 @@ import { afterAll, beforeAll } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../../testing/fake-codex-app-server.js";
+import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../../conversation/index.js";
-import { ownWorkerCli } from "../../worker-mcp/index.js";
 import type { CodexExecutorDependencies } from "../session.js";
 
 const fileSystem = Effect.runSync(
@@ -180,7 +180,7 @@ export const setup = async (mode: string, driverFile = DRIVER_FILE) => {
         prefixArguments: [driverPath(driverFile), harness.log, mode],
       }),
     sessionCredential: () => Effect.succeed(SESSION_CREDENTIAL),
-    workerCli: ownWorkerCli(process.execPath),
+    workerCli: workspaceWorkerCli(),
   };
   return { dependencies, harness };
 };

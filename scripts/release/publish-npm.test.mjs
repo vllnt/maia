@@ -18,6 +18,7 @@ import { fileURLToPath, URL } from "node:url";
 import { ambientCredentials, RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
   awaitServed,
+  latestDrift,
   latestPackages,
   missNote,
   movesLatestForward,
@@ -99,6 +100,43 @@ void test("moves latest forward from nothing, another channel or an older canary
   ["0.1.0-canary.7", "0.1.0-canary.10", "0.2.0-canary.1"].forEach((current) => {
     assert.equal(movesLatestForward(current, canary), false, current);
   });
+});
+
+/**
+ * Registry reads that answer each package's `canary` and `latest` from
+ * `tags`, and the newest canary for any package `tags` leaves out.
+ * @param {Readonly<Record<string, Readonly<Record<string, string>>>>} tags
+ */
+const tagReads = (tags) => ({
+  /** @param {string} id @param {string} tag */
+  tagged: (id, tag) =>
+    Promise.resolve(
+      tags[id]?.[tag] ??
+        { canary: "0.1.0-canary.302", latest: "0.1.0-canary.302" }[tag] ??
+        "",
+    ),
+});
+
+void test("finds no drift when latest names the newest canary of every package", async () => {
+  assert.deepEqual(await latestDrift(tagReads({})), []);
+});
+
+void test("names each package whose latest lags its canary or has no canary", async () => {
+  const drift = await latestDrift(
+    tagReads({
+      ["@maiaos/cli"]: {
+        canary: "0.1.0-canary.302",
+        latest: "0.1.0-canary.64",
+      },
+      ["@maiaos/node"]: { canary: "", latest: "0.1.0-canary.64" },
+      ["@maiaos/sdk"]: { canary: "0.1.0-canary.302", latest: "" },
+    }),
+  );
+  assert.deepEqual(drift, [
+    "@maiaos/sdk: latest (none), canary 0.1.0-canary.302",
+    "@maiaos/cli: latest 0.1.0-canary.64, canary 0.1.0-canary.302",
+    "@maiaos/node: latest 0.1.0-canary.64, canary (none)",
+  ]);
 });
 
 void test("writes no credential into the private config", () => {
@@ -205,7 +243,7 @@ void test("stops before npm runs when the environment holds an npm credential", 
   });
 });
 
-void test("names its three commands when one is missing its options", () => {
+void test("names its four commands when one is missing its options", () => {
   [
     ["served", "--version", "0.1.0-canary.4"],
     ["publish", "--version", "0.1.0-canary.4"],
@@ -215,7 +253,7 @@ void test("names its three commands when one is missing its options", () => {
     assert.equal(result.status, 1, scriptArguments[0]);
     assert.match(
       result.stderr,
-      /Usage: publish-npm\.mjs publish --directory D --version V \| served --directory D --version V \| latest --version V/u,
+      /Usage: publish-npm\.mjs publish --directory D --version V \| served --directory D --version V \| latest --version V \| aligned/u,
     );
     assert.equal(result.recorded, undefined);
   });

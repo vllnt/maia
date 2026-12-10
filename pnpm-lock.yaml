@@ -573,9 +573,6 @@ importers:
       '@maiaos/agent':
         specifier: workspace:*
         version: link:../../packages/agent
-      '@maiaos/cli':
-        specifier: workspace:*
-        version: link:../../apps/cli
       '@maiaos/protocol':
         specifier: workspace:*
         version: link:../../packages/protocol
@@ -595,6 +592,9 @@ importers:
       '@effect/vitest':
         specifier: 'catalog:'
         version: 4.1.7(effect@4.1.7)(vitest@5.0.3)
+      '@maiaos/cli':
+        specifier: workspace:*
+        version: link:../../apps/cli
       '@maiaos/panel':
         specifier: workspace:*
         version: link:../../apps/panel
