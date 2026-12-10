@@ -470,6 +470,10 @@ const STDOUT_WRITERS: readonly (readonly [path: string, why: string])[] = [
   ["connection/system.ts", "writes JSON when --json is set"],
   ["remote-node/commands.ts", "writes JSON when --json is set"],
   ["session/attach.ts", "writes one JSON frame per line when --json is set"],
+  [
+    "terminal/shell-integration.ts",
+    "a shell-integration snippet is shell text, not a result",
+  ],
 ];
 
 void test("only command-line/emit/output.ts and the listed writers call io.stdout", () => {

@@ -18,3 +18,4 @@ export {
   runTerminalResize,
   runTerminalSignal,
 } from "./control-commands.js";
+export { runTerminalShellIntegration } from "./shell-integration.js";

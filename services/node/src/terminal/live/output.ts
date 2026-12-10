@@ -9,6 +9,8 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 
+import { createTerminalLiveTracker, type TerminalLiveTracker } from "./osc.js";
+
 /**
  * Bounds of the in-memory output buffer: the scrollback limits stored output
  * had, plus a global chunk count, because every chunk costs memory beyond its
@@ -92,6 +94,7 @@ type TerminalOutput = {
   initialViewport?: LiveTerminalViewport;
   lastOutputAtMs?: number;
   latestViewport?: LiveTerminalViewport;
+  readonly live: TerminalLiveTracker;
   lostThrough: bigint;
   resizes: LiveTerminalResizeEvent[];
   resizeSeq: number;
@@ -125,11 +128,14 @@ export type LiveTerminalOutputChunk = {
   readonly terminalId: string;
 };
 
+export type LiveTerminalMetadataReader = ReturnType<typeof makeLiveMetadata>;
+
 export type LiveTerminalOutputService = {
   /** Records one output chunk, evicting the oldest output past the bounds. */
   readonly append: (
     chunk: LiveTerminalOutputChunk,
   ) => Effect.Effect<void, NodeRuntimeError>;
+  readonly liveMetadata: LiveTerminalMetadataReader;
   readonly markScreenTruncated: (
     terminalId: string,
     generation: number,
@@ -213,6 +219,7 @@ const evictBefore = (
   state.retainedChunks -= index - output.start;
   output.chunks.fill(undefined, output.start, index);
   output.lostThrough = newest.cursor;
+  output.live.pruneThrough(output.lostThrough);
   pruneResizesBefore(output, output.lostThrough);
   output.start = index;
   if (output.start * 2 < output.chunks.length) return;
@@ -332,6 +339,7 @@ const terminalOutput = (
     chunks: [],
     generation: 1,
     head: startCursor,
+    live: createTerminalLiveTracker(),
     lostThrough: startCursor,
     resizes: [],
     resizeSeq: 0,
@@ -385,6 +393,7 @@ const appendPiece = (
   output.appendedLines += lineCount(bytes);
   state.retainedBytes += bytes.byteLength;
   state.retainedChunks += 1;
+  output.live.feed(bytes, { ...piece, cursor: output.head });
   evictOverTerminalBounds(state, output);
   evictOverGlobalBounds(state);
 };
@@ -403,26 +412,32 @@ const pieces = (bytes: Uint8Array): readonly Uint8Array[] =>
       ),
   );
 
+const resetGeneration = (
+  output: TerminalOutput,
+  generation: number,
+  floor: bigint,
+): void => {
+  output.generation = generation;
+  output.live.reset(true);
+  output.resizes = [];
+  output.screenFloor = floor;
+  delete output.initialViewport;
+};
+
 const openOutput =
   (state: OutputState): LiveTerminalOutputService["open"] =>
   (terminalId, generation, earlierCursors) =>
     earlierCursors >= state.policy.generationCursors
       ? Effect.fail(generationSaturated())
       : Effect.suspend(() => {
-          const output = terminalOutput(
-            state,
-            terminalId,
-            generationFloor(state.policy, generation) + earlierCursors,
-          );
+          const floor =
+            generationFloor(state.policy, generation) + earlierCursors;
+          const output = terminalOutput(state, terminalId, floor);
           if (output.generation !== generation) {
-            output.generation = generation;
-            output.resizes = [];
-            output.screenFloor =
-              generationFloor(state.policy, generation) + earlierCursors;
+            resetGeneration(output, generation, floor);
             output.screenTruncated = false;
-            delete output.initialViewport;
             delete output.latestViewport;
-          }
+          } else if (earlierCursors > 0n) output.live.reset(false);
           return enterGeneration(state, output, { count: 0, generation });
         });
 
@@ -445,7 +460,9 @@ const markScreenTruncatedOutput =
   (terminalId, generation) =>
     Effect.sync(() => {
       const output = state.terminals.get(terminalId);
-      if (output?.generation === generation) output.screenTruncated = true;
+      if (output?.generation !== generation) return;
+      output.screenTruncated = true;
+      output.live.reset(false);
     });
 
 const recordResizeOutput =
@@ -454,12 +471,8 @@ const recordResizeOutput =
     Effect.sync(() => {
       const floor = generationFloor(state.policy, generation);
       const output = terminalOutput(state, terminalId, floor);
-      if (output.generation !== generation) {
-        output.generation = generation;
-        output.resizes = [];
-        output.screenFloor = floor;
-        delete output.initialViewport;
-      }
+      if (output.generation !== generation)
+        resetGeneration(output, generation, floor);
       output.latestViewport = viewport;
       output.resizeSeq += 1;
       // Native TIOCSWINSZ and stdout drain run independently; flag uncertain
@@ -482,11 +495,10 @@ const appendOutput = (state: OutputState) =>
     const recordedAt = DateTime.formatIso(now);
     const parts = pieces(chunk.bytes);
     const { generation, terminalId } = chunk;
-    const output = terminalOutput(
-      state,
-      terminalId,
-      generationFloor(state.policy, generation),
-    );
+    const floor = generationFloor(state.policy, generation);
+    const output = terminalOutput(state, terminalId, floor);
+    if (output.generation !== generation)
+      resetGeneration(output, generation, floor);
     yield* enterGeneration(state, output, { count: parts.length, generation });
     output.lastOutputAtMs = DateTime.toEpochMillis(now);
     parts.forEach((bytes) => {
@@ -822,6 +834,21 @@ const closeOutput = (state: OutputState) =>
     ),
   );
 
+const makeLiveMetadata = (state: OutputState) => ({
+  liveEvents: (id: string, generation: number) => {
+    const out = state.terminals.get(id);
+    const events =
+      out?.generation === generation ? out.live.snapshotEvents() : [];
+    return events.length > 0 ? { events, generation } : undefined;
+  },
+  liveSummary: (id: string, generation: number) => {
+    const out = state.terminals.get(id);
+    const block =
+      out?.generation === generation ? out.live.latestBlock() : undefined;
+    return block ? { block, generation, terminalId: id } : undefined;
+  },
+});
+
 /** The bounded output buffer of every live terminal, released with its scope. */
 export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
   function* (
@@ -838,8 +865,12 @@ export const makeLiveTerminalOutput = Effect.fn("LiveTerminalOutput.make")(
     yield* Effect.addFinalizer(() => closeOutput(state));
     return {
       append: appendOutput(state),
+      liveMetadata: makeLiveMetadata(state),
       markScreenTruncated: markScreenTruncatedOutput(state),
-      notifyExit: (terminalId) => notifyTerminal(state, terminalId),
+      notifyExit: (terminalId) =>
+        Effect.sync(() => {
+          state.terminals.get(terminalId)?.live.reset(false);
+        }).pipe(Effect.andThen(notifyTerminal(state, terminalId))),
       open: openOutput(state),
       read: readOutput(state),
       recordInitialViewport: recordInitialViewportOutput(state),

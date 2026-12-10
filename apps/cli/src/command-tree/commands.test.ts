@@ -109,7 +109,13 @@ void test("every leaf the tree marks json: false refuses the global --json", asy
   const marked = treeNodes().filter((node) => node.json === false);
   assert.deepEqual(
     marked.map((node) => node.path.join(" ")),
-    ["agent", "agent skill digest", "agent extension digest", "completion"],
+    [
+      "terminal shell-integration",
+      "agent",
+      "agent skill digest",
+      "agent extension digest",
+      "completion",
+    ],
   );
   const outcomes = await Promise.all(
     marked.map(async (node) => {
@@ -123,6 +129,11 @@ void test("every leaf the tree marks json: false refuses the global --json", asy
     }),
   );
   assert.deepEqual(outcomes, [
+    [
+      64,
+      "'maia terminal shell-integration' does not take the global '--json'; omit it.",
+      [],
+    ],
     [
       64,
       "'maia agent' does not take the global '--json'; use '--json-events' with print mode.",

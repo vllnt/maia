@@ -85,6 +85,7 @@ export type CliTerminalListResult<
   readonly command: "terminal.list";
   readonly count: number;
   readonly items: readonly CliTerminalListItem<TAudience>[];
+  readonly live?: TerminalListResult["live"];
   readonly nextCursor?: TerminalListResult["nextCursor"];
   readonly workspaceId: ProtocolTerminal["workspaceId"];
 };
@@ -93,6 +94,7 @@ export type CliTerminalShowResult<
   TAudience extends CliOutputAudience = "json",
 > = {
   readonly command: "terminal.show";
+  readonly live?: TerminalShowResult["live"];
   readonly terminal: CliTerminalShowTerminal<TAudience>;
 };
 
@@ -170,6 +172,7 @@ export type CliTerminalEventsResult<
   readonly count: number;
   readonly headCursor: TerminalEventsListResult["headTerminalCursor"];
   readonly items: readonly CliTerminalEvent<TAudience>[];
+  readonly live?: TerminalEventsListResult["live"];
   readonly nextCursor?: TerminalEventsListResult["nextTerminalCursor"];
   readonly oldestRetainedCursor?: TerminalEventsListResult["oldestRetainedCursor"];
   readonly terminalId: TerminalEventsListResult["terminalId"];
@@ -297,6 +300,7 @@ export const projectTerminalListResult = <
   command: "terminal.list",
   count: value.items.length,
   items: value.items.map((item) => projectTerminalListItem(item, audience)),
+  ...(value.live === undefined ? {} : { live: value.live }),
   ...(value.nextCursor === undefined ? {} : { nextCursor: value.nextCursor }),
   workspaceId: value.items[0]?.workspaceId ?? workspaceId,
 });
@@ -308,6 +312,7 @@ export const projectTerminalShowResult = <
   audience: TAudience = "json" as TAudience,
 ): CliTerminalShowResult<TAudience> => ({
   command: "terminal.show",
+  ...(value.live === undefined ? {} : { live: value.live }),
   terminal: projectTerminalShowTerminal(value.terminal, audience),
 });
 
@@ -421,6 +426,7 @@ export const projectTerminalEventsResult = <
   count: value.items.length,
   headCursor: value.headTerminalCursor,
   items: value.items.map((event) => projectTerminalEvent(event, audience)),
+  ...(value.live === undefined ? {} : { live: value.live }),
   ...(value.nextTerminalCursor === undefined
     ? {}
     : { nextCursor: value.nextTerminalCursor }),

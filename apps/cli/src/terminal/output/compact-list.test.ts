@@ -908,3 +908,75 @@ void test("leads the human terminal events with where pruned history now starts"
     "",
   );
 });
+
+void test("projects optional live block summaries and events in JSON and sanitized TSV", () => {
+  const closedBlock = {
+    cwd: "/tmp/dir\twith\nspaces",
+    endCursor: "4",
+    endedAt: "2026-08-12T00:00:02.000Z",
+    exitCode: 7,
+    id: "blk_1_2_0",
+    startCursor: "2",
+    startedAt: "2026-08-12T00:00:01.000Z",
+    type: "block",
+  } as const;
+  const runningBlock = {
+    id: "blk_1_5_0",
+    startCursor: "5",
+    startedAt: "2026-08-12T00:00:03.000Z",
+    type: "block",
+  } as const;
+  const listWithLive: TerminalListResult = {
+    items: [liveTerminal],
+    live: [{ block: runningBlock, generation: 1, terminalId: liveTerminal.id }],
+    method: "terminal.list",
+  };
+  const showWithLive: TerminalShowResult = {
+    live: { block: closedBlock, generation: 1, terminalId: liveTerminal.id },
+    method: "terminal.show",
+    terminal: liveTerminal,
+  };
+  const eventsWithLive: TerminalEventsListResult = {
+    headTerminalCursor: "1",
+    items: [],
+    live: {
+      events: [closedBlock, runningBlock],
+      generation: 1,
+      truncated: true,
+    },
+    method: "terminal.events.list",
+    terminalId: liveTerminal.id,
+  };
+
+  assert.deepEqual(
+    projectTerminalListResult(listWithLive, "workspace_01").live,
+    listWithLive.live,
+  );
+  assert.deepEqual(
+    projectTerminalShowResult(showWithLive).live,
+    showWithLive.live,
+  );
+  assert.deepEqual(
+    projectTerminalEventsResult(eventsWithLive).live,
+    eventsWithLive.live,
+  );
+  assert.match(
+    formatTerminalList(
+      projectTerminalListResult(listWithLive, "workspace_01", "human"),
+    ),
+    /\tblock=running\n$/u,
+  );
+  assert.match(
+    formatTerminalShow(projectTerminalShowResult(showWithLive, "human")),
+    /\tblock=exit:7\n$/u,
+  );
+  const eventsText = formatTerminalEvents(
+    projectTerminalEventsResult(eventsWithLive, "human"),
+  );
+  assert.equal(
+    eventsText,
+    "Live blocks truncated.\n" +
+      "block\tblk_1_2_0\t2..4\texit=7\t/tmp/dir\uFFFDwith\uFFFDspaces\n" +
+      "block\tblk_1_5_0\t5..\trunning\n",
+  );
+});

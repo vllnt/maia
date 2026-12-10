@@ -1452,3 +1452,110 @@ void test("sends the parent-wake opt-in and reads it back on the Session (SELF-3
   assert.deepEqual(sent, [{ method: "session.create", parameters }]);
   assert.equal(created.session.wakeOnChildSettle, true);
 });
+
+void test("decodes and forwards optional live block projections on terminal list, show and events", async () => {
+  const recordedAt = "2026-10-02T12:00:00.000Z";
+  const liveTerminal = {
+    capability: {
+      assumption:
+        "cooperative_unsandboxed_local_user_code_may_include_automation",
+      hardContainment: false,
+      limits: {
+        cpuTime: "unavailable",
+        memory: "unavailable",
+        processCount: "unavailable",
+        survivorCleanup: "unavailable",
+        wallTime: "cooperative",
+      },
+      measurementSources: {
+        host: "process_host",
+        knownMembers: "darwin_descendant_snapshot",
+      },
+      releaseQualified: false,
+      revocationPolicyRevision: "adr-009-local-user-interactive-terminal/v1",
+      sourceCandidate: true,
+      tier: "local_user_interactive_terminal",
+    },
+    chunkHead: "0",
+    cleanup: { semantic: "known_identity_members", state: "pending" },
+    createdAt: recordedAt,
+    eventHead: "1",
+    generation: 1,
+    id: "terminal_live_01",
+    mutationHead: "1",
+    projectId: "project_01",
+    revision: "2",
+    schemaVersion: "maia.terminal-session/v1alpha1",
+    state: "running",
+    updatedAt: recordedAt,
+    viewport: { columns: 80, rows: 24 },
+    workspaceId: "workspace_01",
+    workspaceRevision: "1",
+  } as const;
+  const block = {
+    cwd: "/tmp/work",
+    endCursor: "4",
+    endedAt: recordedAt,
+    exitCode: 0,
+    id: "blk_1_2_0",
+    startCursor: "2",
+    startedAt: recordedAt,
+    type: "block",
+  } as const;
+  const summary = {
+    block,
+    generation: 1,
+    terminalId: liveTerminal.id,
+  } as const;
+  const results = new Map<string, unknown>([
+    [
+      "terminal.events.list",
+      {
+        headTerminalCursor: "1",
+        items: [],
+        live: { events: [block], generation: 1, truncated: false },
+        method: "terminal.events.list",
+        terminalId: liveTerminal.id,
+      },
+    ],
+    [
+      "terminal.list",
+      { items: [liveTerminal], live: [summary], method: "terminal.list" },
+    ],
+    [
+      "terminal.show",
+      { live: summary, method: "terminal.show", terminal: liveTerminal },
+    ],
+  ]);
+  const client = createLocalNodeClient({
+    request(envelope) {
+      const payload = envelope.payload as { readonly method: string };
+      return Promise.resolve({
+        correlationId: envelope.messageId,
+        kind: "response",
+        messageId: `response_${payload.method}`,
+        payload: { ok: true, result: results.get(payload.method) },
+        protocolVersion: MAIA_PROTOCOL_VERSION,
+      });
+    },
+  });
+  const listed = await client.listTerminals(
+    { afterCursor: "0", limit: 10, workspaceId: "workspace_01" },
+    { messageId: "req_term_list_live" },
+  );
+  const shown = await client.showTerminal(
+    { terminalId: liveTerminal.id },
+    { messageId: "req_term_show_live" },
+  );
+  const events = await client.listTerminalEvents(
+    { afterTerminalCursor: "0", limit: 10, terminalId: liveTerminal.id },
+    { messageId: "req_term_events_live" },
+  );
+  assert.deepEqual(listed.live, [summary]);
+  assert.deepEqual(shown.live, summary);
+  assert.deepEqual(events.live, {
+    events: [block],
+    generation: 1,
+    truncated: false,
+  });
+});

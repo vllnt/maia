@@ -1,4 +1,6 @@
-import type { LocalNodeRequestPayload, TerminalResult } from "@maiaos/protocol";
+import { Buffer } from "node:buffer";
+
+import * as P from "@maiaos/protocol";
 import { Effect } from "effect";
 
 import {
@@ -6,6 +8,7 @@ import {
   type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
+import type { LiveTerminalMetadataReader } from "../live/index.js";
 import {
   terminalCreateRequestDigest,
   terminalCreateResultFromCommand,
@@ -13,7 +16,7 @@ import {
 } from "../storage/index.js";
 
 type TerminalRequest = Extract<
-  LocalNodeRequestPayload,
+  P.LocalNodeRequestPayload,
   {
     readonly method:
       | "terminal.create"
@@ -25,16 +28,12 @@ type TerminalRequest = Extract<
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-const nodePlatform = (): TerminalPlatform => {
-  if (
-    process.platform === "darwin" ||
-    process.platform === "linux" ||
-    process.platform === "win32"
-  ) {
-    return process.platform;
-  }
-  return "other";
-};
+const nodePlatform = (): TerminalPlatform =>
+  process.platform === "darwin" ||
+  process.platform === "linux" ||
+  process.platform === "win32"
+    ? process.platform
+    : "other";
 
 const decodePersistedTerminalCreation = Effect.fn(
   "Terminal.decodePersistedCreation",
@@ -78,20 +77,78 @@ const createTerminalRequest = Effect.fn("Terminal.create")(function* (
   });
 });
 
+const fitsCap = (v: unknown) =>
+  Buffer.byteLength(JSON.stringify(v), "utf8") <= P.MAX_TERMINAL_RESPONSE_BYTES;
+const fitTail = <T, TResult>(
+  items: readonly T[],
+  build: (tail: readonly T[], clipped: boolean) => TResult,
+): TResult | undefined => {
+  const at = (k: number, c: boolean) => build(items.slice(items.length - k), c);
+  const full = at(items.length, false);
+  if (fitsCap(full)) return full;
+  if (!fitsCap(at(0, true))) return undefined;
+  const search = (low: number, high: number): number => {
+    if (low >= high) return low;
+    const mid = Math.ceil((low + high) / 2);
+    return fitsCap(at(mid, true)) ? search(mid, high) : search(low, mid - 1);
+  };
+  return at(search(0, items.length - 1), true);
+};
+export const decorateTerminalEvents = (
+  r: P.TerminalEventsListResult,
+  generation: number,
+  reader: LiveTerminalMetadataReader,
+): P.TerminalEventsListResult => {
+  const events = reader.liveEvents(r.terminalId, generation)?.events ?? [];
+  const next =
+    events.length > 0
+      ? fitTail(events, (tail, c) => ({
+          ...r,
+          live: { events: tail, generation, ...(c ? { truncated: true } : {}) },
+        }))
+      : undefined;
+  return next ? P.terminalEventsListResultSchema.parse(next) : r;
+};
+const summary = (t: P.Terminal, live?: LiveTerminalMetadataReader) =>
+  live && "generation" in t ? live.liveSummary(t.id, t.generation) : undefined;
+const decorateList = (
+  r: P.TerminalListResult,
+  live: LiveTerminalMetadataReader,
+) => {
+  const items = r.items.flatMap((t) =>
+    [summary(t, live)].filter((s) => s !== undefined),
+  );
+  const next =
+    items.length > 0 ? fitTail(items, (s) => ({ ...r, live: s })) : undefined;
+  return next && next.live.length > 0
+    ? P.terminalListResultSchema.parse(next)
+    : r;
+};
+
 export const executeTerminalRequest = Effect.fn("Terminal.executeRequest")(
   function* (
     database: NodeDatabaseResource,
     request: TerminalRequest,
-  ): Effect.fn.Return<TerminalResult, NodeRuntimeError> {
-    switch (request.method) {
-      case "terminal.create":
-        return yield* createTerminalRequest(database, request);
-      case "terminal.events.list":
-        return yield* database.listTerminalEvents(request.parameters);
-      case "terminal.list":
-        return yield* database.listTerminals(request.parameters);
-      case "terminal.show":
-        return yield* database.showTerminal(request.parameters.terminalId);
+    live?: LiveTerminalMetadataReader,
+  ): Effect.fn.Return<P.TerminalResult, NodeRuntimeError> {
+    if (request.method === "terminal.create")
+      return yield* createTerminalRequest(database, request);
+    if (request.method === "terminal.show") {
+      const r = yield* database.showTerminal(request.parameters.terminalId);
+      const s = summary(r.terminal, live);
+      return s && fitsCap({ ...r, live: s })
+        ? P.terminalShowResultSchema.parse({ ...r, live: s })
+        : r;
     }
+    if (request.method === "terminal.list") {
+      const r = yield* database.listTerminals(request.parameters);
+      return live ? decorateList(r, live) : r;
+    }
+    const r = yield* database.listTerminalEvents(request.parameters);
+    if (!live) return r;
+    const row = yield* database.showTerminal(request.parameters.terminalId);
+    return "generation" in row.terminal
+      ? decorateTerminalEvents(r, row.terminal.generation, live)
+      : r;
   },
 );
