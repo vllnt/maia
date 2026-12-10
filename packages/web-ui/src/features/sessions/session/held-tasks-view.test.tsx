@@ -119,6 +119,15 @@ describe("the held tasks section of a detail", () => {
     expect(markup.match(/Lease until/gu)).toHaveLength(1);
   });
 
+  it("says a claim with no lease holds until its Session ends, never that it expired", () => {
+    const markup = section(
+      tasksRead([heldTask("task_bound", SESSION, { claim: {} })]),
+    );
+    expect(markup).toContain("Held until its Session ends");
+    expect(markup).not.toContain("Lease expired");
+    expect(markup).not.toContain("Lease until");
+  });
+
   it("says a Session holds none", () => {
     const markup = section(tasksRead([heldTask("task_x", "session_02")]));
     expect(markup).toContain("<h2>Held tasks</h2>");

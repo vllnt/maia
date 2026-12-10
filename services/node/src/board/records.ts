@@ -2,12 +2,15 @@ import type { DatabaseSync } from "node:sqlite";
 
 import {
   BOARD_SCHEMA_VERSION,
+  BOARD_TASK_PRIORITIES,
   BOARD_TASK_STATE_OF_LEDGER_STATE,
   type BoardActor,
   boardActorSchema,
   type BoardMessage,
   boardMessageSchema,
   type BoardTask,
+  type BoardTaskActivity,
+  boardTaskActivitySchema,
   type BoardTaskState,
   type BoardTaskSummary,
   MAX_BOARD_TASK_TITLE_LENGTH,
@@ -24,15 +27,18 @@ const taskRowSchema = Schema.Struct({
   claimantJson: Schema.NullOr(Schema.String),
   claimedAt: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
+  /** The state the task reads in now; null on a Run ledger task. */
+  effectiveState: Schema.NullOr(Schema.String),
   id: Schema.String,
   labelsJson: Schema.String,
-  lapsed: Schema.Number,
   leaseExpiresAt: Schema.NullOr(Schema.String),
   ledgerRevision: Schema.NullOr(Schema.Number),
   ledgerUpdatedAt: Schema.NullOr(Schema.String),
   needsJson: Schema.String,
   outcome: Schema.NullOr(Schema.String),
   path: Schema.String,
+  personAssignee: Schema.NullOr(Schema.String),
+  priority: Schema.NullOr(Schema.Literals(BOARD_TASK_PRIORITIES)),
   revision: Schema.NullOr(Schema.Number),
   runId: Schema.NullOr(Schema.String),
   sequence: Schema.Number,
@@ -46,19 +52,28 @@ export type TaskRow = typeof taskRowSchema.Type;
 const decodeTaskRow = Schema.decodeUnknownSync(taskRowSchema);
 
 /**
- * A claim lapses when its lease ends or its claimant Session ended after it
- * claimed: stopped, failed or deleted, even if the Session resumed since.
- * Reads and claims treat a lapsed claim as ready, so no timer writes.
+ * The state a board task reads in now, so no timer writes. A lease claim
+ * lapses to `ready` when its lease ends or its claimant Session ended after
+ * it claimed: stopped, failed or deleted, even if the Session resumed since.
+ * A claim with no lease holds until its Session ends, and a claim in review
+ * holds past its lease until its Session ends; then the task reads
+ * `blocked`, a hold for a person, and never returns to the pool unseen.
  */
-export const LAPSED = `(t.state = 'claimed' AND (t.lease_expires_at <= :now
-  OR t.claimant_session_ended = 1))`;
+export const EFFECTIVE_STATE = `CASE
+  WHEN t.state = 'claimed' AND (t.lease_expires_at <= :now
+    OR (t.lease_expires_at IS NOT NULL AND t.claimant_session_ended = 1)) THEN 'ready'
+  WHEN t.state IN ('claimed', 'in_review')
+    AND t.claimant_session_ended = 1 THEN 'blocked'
+  ELSE t.state END`;
 
-/** A claim a Session holds now: made by a Session, not lapsed. */
-export const HELD = `(t.state = 'claimed' AND t.claimant_session_id IS NOT NULL
-  AND NOT ${LAPSED})`;
+/** A claim a Session holds now: made by a Session, live and not in review. */
+export const HELD = `(t.claimant_session_id IS NOT NULL
+  AND ${EFFECTIVE_STATE} = 'claimed')`;
 
-/** The state a board task reads in now. */
-export const EFFECTIVE_STATE = `CASE WHEN ${LAPSED} THEN 'ready' ELSE t.state END`;
+/** A ready claim's order: the highest priority first. */
+export const PRIORITY_RANK = `CASE t.priority ${BOARD_TASK_PRIORITIES.map(
+  (priority, rank) => `WHEN '${priority}' THEN ${String(rank)}`,
+).join(" ")} END`;
 
 /** Task threads with their root message, the task row or the ledger task, and the tasks it needs in order. */
 export const TASK_SELECT = `
@@ -66,12 +81,13 @@ SELECT th.thread_id AS id, th.sequence, th.path, th.created_at AS createdAt,
   b.workspace_id AS workspaceId,
   m.body AS text, m.labels AS labelsJson, m.author AS authorJson,
   t.state, t.revision, t.assignee, t.claimant AS claimantJson,
+  t.person_assignee AS personAssignee, t.priority,
   (SELECT json_group_array(n.needed_task_id ORDER BY n.position)
    FROM board_task_needs n WHERE n.task_id = th.thread_id) AS needsJson,
   t.claim_token_digest AS tokenDigest, t.claimed_at AS claimedAt,
   t.lease_expires_at AS leaseExpiresAt, t.outcome, t.updated_at AS updatedAt,
   lt.run_id AS runId, lt.revision AS ledgerRevision, lt.updated_at AS ledgerUpdatedAt,
-  CASE WHEN ${LAPSED} THEN 1 ELSE 0 END AS lapsed
+  ${EFFECTIVE_STATE} AS effectiveState
 FROM board_threads th
 JOIN boards b ON b.board_id = th.board_id
 JOIN board_messages m ON m.message_id = th.thread_id
@@ -188,44 +204,48 @@ export const makeLedgerStates = (readRun: LedgerRunStates): LedgerStates => {
   };
 };
 
-export const taskState = (
-  row: Pick<TaskRow, "id" | "lapsed" | "runId" | "state">,
-  ledger: LedgerStates,
-): BoardTaskState => {
-  if (row.runId !== null) return ledger(row.runId, row.id);
-  if (row.lapsed === 1) return "ready";
-  return Schema.decodeUnknownSync(
-    Schema.Literals([
-      "waiting",
-      "ready",
-      "claimed",
-      "blocked",
-      "completed",
-      "failed",
-      "cancelled",
-    ]),
-  )(row.state);
-};
+const decodeState = Schema.decodeUnknownSync(
+  Schema.Literals([
+    "triage",
+    "waiting",
+    "ready",
+    "claimed",
+    "in_review",
+    "blocked",
+    "completed",
+    "failed",
+    "cancelled",
+  ]),
+);
 
-/** A live board claim: a claimed task's claimant and lease; a Run ledger task shows none. */
+export const taskState = (
+  row: Pick<TaskRow, "effectiveState" | "id" | "runId">,
+  ledger: LedgerStates,
+): BoardTaskState =>
+  row.runId === null
+    ? decodeState(row.effectiveState)
+    : ledger(row.runId, row.id);
+
+/** A live board claim: a claimed or in-review task's claimant and, on a lease claim, its lease; a Run ledger task shows none. */
 const claimOf = (
   row: TaskRow,
   state: BoardTaskState,
 ): Pick<BoardTaskSummary, "claim"> => {
   const { claimantJson, claimedAt, leaseExpiresAt, runId } = row;
-  return state === "claimed" &&
-    runId === null &&
-    claimantJson !== null &&
-    claimedAt !== null &&
-    leaseExpiresAt !== null
-    ? {
-        claim: {
-          claimant: parseActor(claimantJson),
-          claimedAt,
-          leaseExpiresAt,
-        },
-      }
-    : {};
+  if (
+    (state !== "claimed" && state !== "in_review") ||
+    runId !== null ||
+    claimantJson === null ||
+    claimedAt === null
+  )
+    return {};
+  const claimant = parseActor(claimantJson);
+  return {
+    claim:
+      leaseExpiresAt === null
+        ? { binding: "session", claimant, claimedAt }
+        : { binding: "lease", claimant, claimedAt, leaseExpiresAt },
+  };
 };
 
 export const projectSummary = (
@@ -244,6 +264,10 @@ export const projectSummary = (
     ...(needs.length === 0 ? {} : { needs }),
     ownedBy: row.runId === null ? "board" : "run-ledger",
     path: row.path,
+    ...(row.personAssignee === null
+      ? {}
+      : { personAssignee: row.personAssignee }),
+    priority: row.priority ?? "normal",
     revision: String(row.revision ?? row.ledgerRevision ?? 1),
     schemaVersion: BOARD_SCHEMA_VERSION,
     state,
@@ -366,6 +390,73 @@ export const readMessagePage = (
     ...cursorFields(rows, limit, ({ sequence }) => sequence),
   };
 };
+
+/** One entry of a task's activity, never changed once written; every task change writes one through here. */
+export type ActivityEntry = {
+  readonly actor: BoardActor;
+  readonly at: string;
+  readonly commandId: string;
+  readonly fields?: readonly string[];
+  readonly kind: BoardTaskActivity["kind"];
+  readonly origin: "maia" | "node";
+  readonly revision: number | string;
+  readonly taskId: string;
+};
+
+export const appendActivity = (
+  database: DatabaseSync,
+  entry: ActivityEntry,
+): void => {
+  database
+    .prepare(
+      `INSERT INTO board_task_activity(task_id, revision, actor, origin, kind,
+         fields, command_id, at) VALUES (?, ?, ?, ?, ?, NULLIF(?, ''), ?, ?)`,
+    )
+    .run(
+      entry.taskId,
+      Number(entry.revision),
+      JSON.stringify(entry.actor),
+      entry.origin,
+      entry.kind,
+      entry.fields === undefined ? "" : JSON.stringify(entry.fields),
+      entry.commandId,
+      entry.at,
+    );
+};
+
+const activityRowSchema = Schema.Struct({
+  actorJson: Schema.String,
+  at: Schema.String,
+  fieldsJson: Schema.NullOr(Schema.String),
+  kind: Schema.String,
+  origin: Schema.String,
+  revision: Schema.Number,
+});
+
+/** A task's newest activity entries, oldest first. */
+export const readActivity = (
+  database: DatabaseSync,
+  taskId: string,
+): readonly BoardTaskActivity[] =>
+  database
+    .prepare(
+      `SELECT actorJson, at, fieldsJson, kind, origin, revision
+       FROM (SELECT sequence, actor AS actorJson, at,
+         fields AS fieldsJson, kind, origin, revision
+       FROM board_task_activity WHERE task_id = ?
+       ORDER BY sequence DESC LIMIT ?) ORDER BY sequence`,
+    )
+    .all(taskId, MAX_BOARD_THREAD_MESSAGES)
+    .map((row) => {
+      const { actorJson, fieldsJson, revision, ...entry } =
+        Schema.decodeUnknownSync(activityRowSchema)(row);
+      return boardTaskActivitySchema.parse({
+        ...entry,
+        actor: decodeJson(actorJson),
+        ...(fieldsJson === null ? {} : { fields: decodeJson(fieldsJson) }),
+        revision: String(revision),
+      });
+    });
 
 /** A thread's replies, counted for the thread row `th`: its messages after the root. */
 export const REPLY_COUNT = `(SELECT count(*) - 1 FROM board_messages r

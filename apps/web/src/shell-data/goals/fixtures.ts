@@ -22,6 +22,7 @@ export const boardTaskOf = (
   labels: [],
   ownedBy: "board",
   path: "goals",
+  priority: "normal",
   revision: "1",
   schemaVersion: "maia.board/v1",
   state: "ready",
@@ -33,6 +34,7 @@ export const boardTaskOf = (
 
 /** A claim as the board records it, by `claimant`, for five minutes from the fixture time. */
 export const claimOf = (claimant: BoardActor): BoardClaim => ({
+  binding: "lease",
   claimant,
   claimedAt: FIXTURE_AT,
   leaseExpiresAt: "2026-11-23T08:05:00.000Z",

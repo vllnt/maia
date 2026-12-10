@@ -34,8 +34,7 @@ export const boardPathEffectSchema = Schema.String.check(
   ),
 );
 
-/** What the Node keeps for a thread that is a task. */
-export const boardTaskStateEffectSchema = Schema.Literals([
+const LANE_STATES = [
   "waiting",
   "ready",
   "claimed",
@@ -43,6 +42,23 @@ export const boardTaskStateEffectSchema = Schema.Literals([
   "completed",
   "failed",
   "cancelled",
+] as const;
+
+/**
+ * The states a Session's tools filter on: every state but intake and
+ * review, which a person's views read. The Node accepts every state.
+ */
+export const boardTaskLaneStateEffectSchema = Schema.Literals(LANE_STATES);
+
+/**
+ * What the Node keeps for a thread that is a task. `triage` is intake a
+ * person accepts before any claim; `in_review` keeps its claim while a
+ * person reviews its work.
+ */
+export const boardTaskStateEffectSchema = Schema.Literals([
+  ...LANE_STATES,
+  "triage",
+  "in_review",
 ]);
 
 /** How a Run ledger task's derived state reads on the board: a ledger `blocked` waits for dependencies, and a board `blocked` is a hold for a person. */
@@ -83,6 +99,19 @@ export const boardActorEffectSchema = Schema.Union([
     via: boardPrincipalEffectSchema,
   }),
 ]);
+
+/**
+ * A code host account a synced change names. A task's activity shows it
+ * and nothing else does: never a principal, never a claimant, never granted access.
+ */
+export const boardExternalActorEffectSchema = Schema.Struct({
+  kind: Schema.Literal("external"),
+  login: Schema.String.check(
+    Schema.isBetweenLength(1, MAX_AGENT_NAME_LENGTH),
+    Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9-]*$/u),
+  ),
+  provider: Schema.Literal("github"),
+});
 
 export const boardLabelEffectSchema = Schema.Struct({
   key: Schema.String.check(

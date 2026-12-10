@@ -20,20 +20,25 @@ import {
  */
 
 /**
- * Keeps the task for the Agent `assignee`, or with `pool` returns it to
- * anyone who can claim it, while no one holds it and it has not finished.
+ * Keeps the task for the Agent `assignee` or the person `personAssignee`,
+ * or with `pool` returns it to anyone who can claim it, while no one holds
+ * it and it has not finished.
  */
 export const boardTaskAssignParametersEffectSchema = Schema.Struct({
   ...asField,
   assignee: Schema.optional(agentIdentifierEffectSchema),
   commandId: id,
   expectedRevision: revisionEffectSchema,
+  personAssignee: Schema.optional(id),
   pool: Schema.optional(Schema.Literal(true)),
   taskId: id,
 }).check(
   Schema.makeFilter(
-    (value) => (value.assignee === undefined) === (value.pool === true),
-    { expected: "assignee or pool, exactly one" },
+    (value) =>
+      [value.assignee, value.personAssignee, value.pool].filter(
+        (field) => field !== undefined,
+      ).length === 1,
+    { expected: "assignee, personAssignee or pool, exactly one" },
   ),
 );
 
@@ -66,14 +71,14 @@ type ManageResultView = {
   readonly task: typeof boardTaskEffectSchema.Type;
 };
 
-/** The receipt names the command, the task and the revision the change made; the task is ready or waiting. */
+/** The receipt names the command, the task and the revision the change made; no one holds the task and it has not finished. */
 const binds = (value: ManageResultView): boolean =>
   value.receipt.commandId === value.commandId &&
   value.receipt.method === value.method &&
   value.receipt.target.type === BOARD_TASK_AGGREGATE_TYPE &&
   value.receipt.target.id === value.task.id &&
   value.receipt.aggregateRevision === value.task.revision &&
-  (value.task.state === "ready" || value.task.state === "waiting");
+  ["ready", "triage", "waiting"].includes(value.task.state);
 
 const manageResult = <TMethod extends string>(
   method: TMethod,

@@ -23,6 +23,7 @@ const readyTask = {
   labels: [{ key: "area", value: "auth" }],
   ownedBy: "board",
   path: "dev/api",
+  priority: "normal",
   revision: "1",
   schemaVersion: "maia.board/v1",
   state: "ready",
@@ -34,6 +35,7 @@ const readyTask = {
 const claimedTask = {
   ...readyTask,
   claim: {
+    binding: "lease",
     claimant: { agent: "reviewer", kind: "session", via: operator },
     claimedAt: at,
     leaseExpiresAt: "2026-11-23T09:10:00.000Z",
@@ -272,6 +274,7 @@ const listResult = {
   nextCursor: "7",
 };
 const showResult = {
+  activity: [],
   messages: [
     {
       author: operator,
@@ -972,6 +975,188 @@ void test("board tasks needs replaces what a task waits on, or with --none leave
     }),
   ));
 
+void test("board tasks create files a triage task at a priority, and assign keeps one for a person", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const triage = change("board.task.create", {
+        ...readyTask,
+        priority: "high",
+        state: "triage",
+      });
+      const filed = yield* fixture({ ok: true, result: triage });
+      assert.equal(
+        yield* filed.run([
+          "board",
+          "tasks",
+          "create",
+          "--workspace",
+          "workspace_01",
+          "--path",
+          "dev/api",
+          "--text",
+          "Fix the login.",
+          "--priority",
+          "high",
+          "--triage",
+          "--command-id",
+          "command_01",
+        ]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(filed.stdout)).join(""),
+        "task_01\ttriage\trevision=1\tdev/api\tFix the login.\npriority: high\n",
+      );
+      const kept = owned("board.task.assign", {
+        personAssignee: "actor_person_02",
+      });
+      const person = yield* fixture({ ok: true, result: kept });
+      assert.equal(
+        yield* person.run([
+          "board",
+          "tasks",
+          "assign",
+          "task_01",
+          "--person",
+          "actor_person_02",
+          ...revised,
+        ]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(person.stdout)).join(""),
+        `${line("ready", "2")}person: actor_person_02\n`,
+      );
+      assert.deepEqual(
+        [
+          ...(yield* Ref.get(filed.requests)),
+          ...(yield* Ref.get(person.requests)),
+        ],
+        [
+          {
+            method: "board.task.create",
+            parameters: {
+              commandId: "command_01",
+              path: "dev/api",
+              priority: "high",
+              text: "Fix the login.",
+              triage: true,
+              workspaceId: "workspace_01",
+            },
+          },
+          {
+            method: "board.task.assign",
+            parameters: {
+              commandId: "command_01",
+              expectedRevision: "1",
+              personAssignee: "actor_person_02",
+              taskId: "task_01",
+            },
+          },
+        ],
+      );
+    }),
+  ));
+
+void test("board tasks update sends each named field at the revision and prints the task", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const reviewed = change("board.task.update", {
+        ...claimedTask,
+        priority: "urgent",
+        revision: "3",
+        state: "in_review",
+      });
+      const output = yield* fixture({ ok: true, result: reviewed });
+      assert.equal(
+        yield* output.run([
+          "board",
+          "tasks",
+          "update",
+          "task_01",
+          "--priority",
+          "urgent",
+          "--state",
+          "in_review",
+          "--label",
+          "area=auth",
+          "--expected-revision",
+          "2",
+          "--command-id",
+          "command_01",
+        ]),
+        0,
+      );
+      assert.equal(
+        (yield* Ref.get(output.stdout)).join(""),
+        [
+          "task_01\tin_review\trevision=3\tdev/api\tFix the login.",
+          "priority: urgent",
+          "claimant: reviewer via actor_local_user",
+          "lease until: 2026-11-23T09:10:00.000Z",
+          "",
+        ].join("\n"),
+      );
+      assert.deepEqual(yield* Ref.get(output.requests), [
+        {
+          method: "board.task.update",
+          parameters: {
+            commandId: "command_01",
+            expectedRevision: "2",
+            labels: [{ key: "area", value: "auth" }],
+            priority: "urgent",
+            state: "in_review",
+            taskId: "task_01",
+          },
+        },
+      ]);
+    }),
+  ));
+
+void test("board tasks update, create and list refuse an empty update, an unknown priority or state before any request", () =>
+  Effect.runPromise(
+    Effect.gen(function* () {
+      const output = yield* fixture({
+        ok: true,
+        result: owned("board.task.update"),
+      });
+      const forms = [
+        ["update", "task_01", ...revised],
+        ["update", "task_01", "--priority", "highest", ...revised],
+        ["update", "task_01", "--state", "ready", ...revised],
+        ["update", "task_01", "--text", "Fix it."],
+        ["create", "task_01", "--workspace", "workspace_01", "--triage"],
+        ["list", "--workspace", "workspace_01", "--state", "review"],
+      ];
+      const exits = yield* Effect.forEach(forms, (argv) =>
+        output.run(["board", "tasks", ...argv]),
+      );
+      assert.deepEqual(
+        exits,
+        forms.map(() => 64),
+      );
+      const stderr = (yield* Ref.get(output.stderr)).join("");
+      assert.match(
+        stderr,
+        /Give at least one of --text, --label, --path, --priority or --state\./u,
+      );
+      assert.match(
+        stderr,
+        /Option '--priority' must be urgent, high, normal, low\./u,
+      );
+      assert.match(
+        stderr,
+        /Option '--state' must be accepted, in_review or claimed\./u,
+      );
+      assert.match(
+        stderr,
+        /A thread becomes a ready or waiting task at normal priority/u,
+      );
+      assert.match(stderr, /Option '--state' must be triage, waiting, ready/u);
+      assert.deepEqual(yield* Ref.get(output.requests), []);
+    }),
+  ));
+
 void test("board tasks assign, create <thread-id> and needs refuse an ambiguous form before any request", () =>
   Effect.runPromise(
     Effect.gen(function* () {
@@ -983,6 +1168,7 @@ void test("board tasks assign, create <thread-id> and needs refuse an ambiguous 
         ["assign", "task_01", ...revised],
         ["assign", "task_01", "--for", agent, "--pool", ...revised],
         ["assign", "task_01", "--for", "reviewer", ...revised],
+        ["assign", "task_01", "--for", agent, "--person", "p", ...revised],
         ["needs", "task_01", ...revised],
         ["needs", "task_01", "task_02", "--none", ...revised],
         ["create", "task_01", "--workspace", "workspace_01", "--text", "A."],
@@ -997,7 +1183,10 @@ void test("board tasks assign, create <thread-id> and needs refuse an ambiguous 
         forms.map(() => 64),
       );
       const stderr = (yield* Ref.get(output.stderr)).join("");
-      assert.match(stderr, /Give one of --for <agent-id> or --pool\./u);
+      assert.match(
+        stderr,
+        /Give one of --for <agent-id>, --person <principal-id> or --pool\./u,
+      );
       assert.match(
         stderr,
         /Name the tasks it needs, or --none for no task, not both\./u,
@@ -1205,7 +1394,7 @@ void test("board tasks claim gives every malformed revision one message and refu
           64,
           kind === "positive"
             ? "maia: Option '--expected-revision' must be a positive signed 64-bit integer."
-            : "maia: Option '--expected-revision' goes with a task id; the oldest ready task under a path is claimed at its current revision.",
+            : "maia: Option '--expected-revision' goes with a task id; the next ready task under a path is claimed at its current revision.",
           0,
         ]),
       );

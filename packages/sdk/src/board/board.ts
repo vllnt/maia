@@ -33,6 +33,8 @@ import type {
   BoardTaskReopenResult,
   BoardTaskShowParameters,
   BoardTaskShowResult,
+  BoardTaskUpdateParameters,
+  BoardTaskUpdateResult,
   BoardThreadShowParameters,
   BoardThreadShowResult,
 } from "@maiaos/protocol";
@@ -117,4 +119,8 @@ export type BoardClient = {
     parameters: BoardThreadShowParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardThreadShowResult>;
+  readonly updateBoardTask: (
+    parameters: BoardTaskUpdateParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskUpdateResult>;
 };

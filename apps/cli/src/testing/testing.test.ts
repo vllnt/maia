@@ -70,6 +70,10 @@ const EXAMPLES = new Map<string, string>([
     "board tasks renew",
     `board tasks renew task_1 --claim-token-stdin --expected-revision 1`,
   ],
+  [
+    "board tasks update",
+    "board tasks update task_1 --priority high --expected-revision 1",
+  ],
   ["inbox answer", `inbox answer inbox_${HEX} --text 'text'`],
   ["inbox approve", `inbox approve inbox_${HEX}`],
   ["inbox deny", `inbox deny inbox_${HEX}`],

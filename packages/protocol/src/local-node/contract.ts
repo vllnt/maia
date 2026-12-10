@@ -53,6 +53,8 @@ import type {
   BoardTaskReopenResult,
   BoardTaskShowParameters,
   BoardTaskShowResult,
+  BoardTaskUpdateParameters,
+  BoardTaskUpdateResult,
   BoardThreadShowParameters,
   BoardThreadShowResult,
 } from "../board/index.js";
@@ -765,6 +767,7 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.task.renew", BoardTaskRenewParameters>
   | LocalNodeRequest<"board.task.reopen", BoardTaskReopenParameters>
   | LocalNodeRequest<"board.task.show", BoardTaskShowParameters>
+  | LocalNodeRequest<"board.task.update", BoardTaskUpdateParameters>
   | LocalNodeRequest<"board.thread.show", BoardThreadShowParameters>
   | LocalNodeRequest<"browser.act", BrowserActParameters>
   | LocalNodeRequest<"browser.close", BrowserCloseParameters>
@@ -1559,6 +1562,7 @@ export type LocalNodeSuccessResult =
   | BoardTaskRenewResult
   | BoardTaskReopenResult
   | BoardTaskShowResult
+  | BoardTaskUpdateResult
   | BoardThreadShowResult
   | BrowserResult
   | ConnectionCapacitySetResult

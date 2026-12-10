@@ -43,10 +43,10 @@ export const BOARD_TREE = {
       { run: [board, "boardShow"] },
     ],
     [
-      "board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--needs <task-id>...] [--as <agent>] [--command-id <id>]",
+      "board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--needs <task-id>...] [--priority <urgent|high|normal|low>] [--triage] [--as <agent>] [--command-id <id>]",
       1,
       ["board.task.create", "board.task.promote"],
-      "Create a task, waiting until every task it needs completes.",
+      "Create a task, in triage or waiting until every task it needs completes.",
       {
         example:
           "maia board tasks create --workspace workspace_1 --path dev --text 'Fix the login.'",
@@ -75,7 +75,7 @@ export const BOARD_TREE = {
       "board tasks claim (<task-id> --expected-revision <revision> | --workspace <workspace-id> --path <path> [--label <key=value>...]) [--lease <duration>] [--as <agent>] [--command-id <id>]",
       1,
       "board.task.claim",
-      "Claim a task, or the oldest ready one under a path, for a claim token.",
+      "Claim a task, or the next ready one under a path, for a claim token.",
       {
         example: "maia board tasks claim task_1 --expected-revision 1",
         run: [board, "boardTasksClaim"],
@@ -113,7 +113,7 @@ export const BOARD_TREE = {
       "board tasks cancel <task-id> --expected-revision <revision> [--as <agent>] [--command-id <id>]",
       1,
       "board.task.cancel",
-      "Cancel a ready, waiting or claimed task.",
+      "Cancel a triage, ready, waiting, claimed, in-review or blocked task.",
       { run: [board, "boardTasksCancel"] },
     ],
     [
@@ -124,13 +124,24 @@ export const BOARD_TREE = {
       { run: [board, "boardTasksReopen"] },
     ],
     [
-      "board tasks assign <task-id> (--for <agent-id> | --pool) --expected-revision <revision> [--as <agent>] [--command-id <id>]",
+      "board tasks assign <task-id> (--for <agent-id> | --person <principal-id> | --pool) --expected-revision <revision> [--as <agent>] [--command-id <id>]",
       1,
       "board.task.assign",
-      "Keep a ready or waiting task for one Agent, or return it to the pool.",
+      "Keep an open task for one Agent or person, or return it to the pool.",
       {
         example: `maia board tasks assign task_1 --for agent_${"0".repeat(32)} --expected-revision 1`,
         run: [board, "boardTasksAssign"],
+      },
+    ],
+    [
+      "board tasks update <task-id> [--text <text>] [--label <key=value>...] [--path <path>] [--priority <urgent|high|normal|low>] [--state <accepted|in_review|claimed>] --expected-revision <revision> [--as <agent>] [--command-id <id>]",
+      1,
+      "board.task.update",
+      "Change a task's text, labels, path or priority, or accept or review it.",
+      {
+        example:
+          "maia board tasks update task_1 --priority high --expected-revision 1",
+        run: [board, "boardTasksUpdate"],
       },
     ],
     [

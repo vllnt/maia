@@ -29,6 +29,7 @@ import {
   readShow,
   readTaskChange,
   readThreadShow,
+  readUpdate,
 } from "./input.js";
 import {
   type BoardCliResult,
@@ -142,7 +143,18 @@ export const boardTasksCreate = (
         context,
       );
 
-/** `maia board tasks assign <task-id> (--for <agent-id> | --pool) --expected-revision <revision>`. */
+/** `maia board tasks update <task-id> [--text|--label|--path|--priority|--state ...] --expected-revision <revision>`. */
+export const boardTasksUpdate = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  run(
+    context.dependencies.updateBoardTask,
+    change(readUpdate(tokens)),
+    context,
+  );
+
+/** `maia board tasks assign <task-id> (--for <agent-id> | --person <principal-id> | --pool) --expected-revision <revision>`. */
 export const boardTasksAssign = (
   tokens: readonly string[],
   context: CommandContext,

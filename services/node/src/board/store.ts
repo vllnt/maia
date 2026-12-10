@@ -22,7 +22,7 @@ import type {
 } from "./contract.js";
 import { isBoardManageRequest, isBoardThreadReadRequest } from "./contract.js";
 import { manageBoard } from "./manage.js";
-import { type BoardMint, mutateBoard } from "./mutations.js";
+import { type BoardMint, type ClaimBinding, mutateBoard } from "./mutations.js";
 import { planBoardTasks } from "./plan.js";
 import {
   listBoardTasks,
@@ -40,10 +40,15 @@ export type BoardStore = {
   readonly heldTasks: (
     sessionIds: readonly string[],
   ) => Effect.Effect<ReadonlyMap<string, SessionHeldTasks>, NodeRuntimeError>;
-  /** A task change, a plan of up to 32 tasks (BRD-1c) or an owner's change (BRD-1n). */
+  /**
+   * A task change, a plan of up to 32 tasks (BRD-1c) or an owner's change
+   * (BRD-1n). `binding` is the Node's own: a claim for a Session it starts
+   * for a task holds until that Session ends; no request names it.
+   */
   readonly mutate: (
     caller: BoardCaller,
     request: BoardManageRequest | BoardMutationRequest | BoardPlanRequest,
+    binding?: ClaimBinding,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
   readonly read: (
     caller: BoardCaller,
@@ -127,7 +132,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => ({
         readHeldTasks(input.database, sessionIds, DateTime.formatIso(now)),
       ),
     ),
-  mutate: (caller, request) =>
+  mutate: (caller, request, binding) =>
     wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) => {
       const context = {
         caller,
@@ -140,7 +145,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => ({
         return planBoardTasks(context, request);
       return isBoardManageRequest(request)
         ? manageBoard(context, request)
-        : mutateBoard(context, request);
+        : mutateBoard(context, request, binding);
     }),
   read: (caller, request) =>
     Effect.flatMap(DateTime.now, (now) =>

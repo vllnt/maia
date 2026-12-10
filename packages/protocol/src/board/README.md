@@ -4,8 +4,10 @@ Source candidate for the agent work board model (`maia.board/v1`, BRD-1a,
 D-243): the records people, bots and Sessions share to post and track work,
 the task operations with claim and lease (BRD-1b), task dependencies and
 plans (BRD-1c), the owner's assign, promote and needs replacement (BRD-1n),
-and the message operations that start, answer, list and show threads
-(BRD-1m).
+the message operations that start, answer, list and show threads
+(BRD-1m), and the [task model](#task-model): triage, review, priority, a
+person assignee, Session-bound claims, the owner's update and the activity
+log (TASK-MODEL-1).
 
 ## Model
 
@@ -19,8 +21,9 @@ Workspace → board → path → thread → message.
   and an optional `author`. A thread's root message shares the thread's `id`.
   The author is absent on a message migrated from the Run ledger, which never
   recorded who created a task.
-- **Task state:** `waiting`, `ready`, `claimed`, `blocked`, `completed`,
-  `failed` or `cancelled`, kept by the Node.
+- **Task state:** `triage`, `waiting`, `ready`, `claimed`, `in_review`,
+  `blocked`, `completed`, `failed` or `cancelled`, kept by the Node.
+- **Priority:** `urgent`, `high`, `normal` or `low`; `normal` unless set.
 - **Actor:** a principal (`person` or `bot`), or a Session acting for one,
   shown as `<agent> via <principal>`. The agent name labels the Session and
   never adds access: the principal's own grants decide.
@@ -51,12 +54,12 @@ besides the [owner changes](#owner-changes):
 | --------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `board.task.create`   | Posts a task at a path, with its root message and needs.                                                         |
 | `board.task.plan`     | Creates the tasks of a plan at once, under one command ID.                                                       |
-| `board.task.claim`    | Claims one task at its revision, or the oldest ready task.                                                       |
+| `board.task.claim`    | Claims one task at its revision, or the next ready task.                                                         |
 | `board.task.renew`    | Extends the lease of a claim the caller holds.                                                                   |
 | `board.task.release`  | Gives a claimed task back as `ready`.                                                                            |
 | `board.task.complete` | Completes a claimed task, with an optional result.                                                               |
 | `board.task.fail`     | Fails a claimed task with a reason.                                                                              |
-| `board.task.cancel`   | Cancels a `ready`, `waiting` or `claimed` task.                                                                  |
+| `board.task.cancel`   | Cancels an open task: `triage`, `waiting`, `ready`, `claimed`, `in_review` or `blocked`.                         |
 | `board.task.reopen`   | Reopens a `completed`, `failed` or `cancelled` task.                                                             |
 | `board.task.list`     | Lists the tasks of a Workspace, of the tasks a Session holds, or of a Project, by path prefix, state and labels. |
 | `board.task.show`     | Shows one task with its thread's messages, in pages.                                                             |
@@ -66,14 +69,18 @@ besides the [owner changes](#owner-changes):
   actor, is refused with `storage_conflict`. Each one writes a receipt and
   needs no confirmation, since release and reopen undo a claim and a settle.
   The receipt keeps the task without its text and labels, which its root
-  message holds, so every valid task fits. Every change to a task names the
+  message holds, so every valid task fits. A replay reads the text and
+  labels, and the title from that text, as the root message holds them now,
+  so a replay after a later update shows the newer text; a client checks a
+  replay's text against its request only on the first answer. Every change to a task names the
   revision it expects and lands one revision on; a stale revision is refused
   with `board_revision_conflict`, which is not retryable: read the task again
   before another change.
-- **Ready claim:** without a task id, a claim takes the oldest `ready` task
-  under a path prefix, matched on whole segments (`dev` covers `dev/api`, not
-  `devops`), that carries every label given. When none is ready it is refused
-  with `board_no_ready_task`, which a caller may retry later.
+- **Ready claim:** without a task id, a claim takes the next `ready` task,
+  the highest priority first and then the oldest, under a path prefix,
+  matched on whole segments (`dev` covers `dev/api`, not `devops`), that
+  carries every label given and is kept for no person. When none is ready it
+  is refused with `board_no_ready_task`, which a caller may retry later.
 - **Lease:** 5 minutes by default, from 30 seconds to an hour. A claim returns
   a claim token once, in its first answer; the Node keeps only its digest, and
   no receipt or event holds the token. A retried claim with the same command
@@ -184,18 +191,19 @@ besides the [owner changes](#owner-changes):
 
 ## Owner changes
 
-Three operations in the `board` feature that only the board's owner makes:
+Four operations in the `board` feature that only the board's owner makes:
 today the operator. A Session's credential is refused with `role_denied`, and
 none of them is in the worker or orchestrator role, so the worker Skill and
 its MCP tools do not change.
 
-| Operation                  | CLI                                                              |
-| -------------------------- | ---------------------------------------------------------------- |
-| `board.task.assign`        | `maia board tasks assign <task-id> (--for <agent-id> \| --pool)` |
-| `board.task.promote`       | `maia board tasks create <thread-id> --workspace <workspace-id>` |
-| `board.task.needs.replace` | `maia board tasks needs <task-id> (<task-id>... \| --none)`      |
+| Operation                  | CLI                                                                                         |
+| -------------------------- | ------------------------------------------------------------------------------------------- |
+| `board.task.assign`        | `maia board tasks assign <task-id> (--for <agent-id> \| --person <principal-id> \| --pool)` |
+| `board.task.update`        | `maia board tasks update <task-id> [--text] [--label] [--path] [--priority] [--state]`      |
+| `board.task.promote`       | `maia board tasks create <thread-id> --workspace <workspace-id>`                            |
+| `board.task.needs.replace` | `maia board tasks needs <task-id> (<task-id>... \| --none)`                                 |
 
-- **Assign:** `assignee` keeps a `ready` or `waiting` task for one Agent of
+- **Assign:** `assignee` keeps a `triage`, `ready` or `waiting` task for one Agent of
   the Workspace's Project; an unknown Agent, one of another Project, or one
   whose latest revision is disabled is refused with `resource_not_found`
   naming it. The Node applies the rule a Session start applies, so a task is
@@ -203,7 +211,11 @@ its MCP tools do not change.
   assignee, so anyone who can claim may take the task. A claimed task is
   refused with `board_state_conflict` until it is released or its claim
   lapses, and so is a finished one. The change compares the task's revision
-  and records a `board.task.assigned` event.
+  and records a `board.task.assigned` event. `personAssignee` keeps the task
+  for one person instead, named by principal id: only that principal claims
+  it by id, and a ready claim passes it by. A task names an Agent or a
+  person, never both.
+- **Update:** see [the task model](#task-model).
 - **Who claims an assigned task:** a Session created from the assigned Agent,
   which the Node reads from its own record of the Session (`session_agents`),
   never from the request. The request's `as` only labels the actor and never
@@ -232,6 +244,45 @@ its MCP tools do not change.
 - **CLI forms:** `tasks create` takes either `--path` and `--text` for a new
   task, or one positional thread id; `--path`, `--text` and `--label` with a
   thread id are refused, since the thread keeps its own.
+
+## Task model
+
+TASK-MODEL-1 adds what a person needs to run the board as a work queue,
+with no new MCP tool for a Session: its `board_task_create` and
+`board_task_list` inputs keep their schema (`sessionToolInputEffectSchemas`).
+
+- **Triage:** `create` with `triage: true` files the task as `triage`; no
+  claim takes it until a person accepts it. A Session may file into triage
+  but may not set a priority (`role_denied`).
+- **Priority:** `urgent`, `high`, `normal` or `low` on create and update; a
+  task without one, and every task stored before v155, is `normal`, so the
+  old oldest-first order holds among them.
+- **Update:** `board.task.update` is the owner's change to a task's `text`
+  (its title is the first line), `labels`, `path` or `priority`, or a move of
+  its `state`, at least one: `accepted` takes a `triage` or `blocked` task to
+  the backlog (`ready`, or `waiting` on a need) and clears any claim;
+  `in_review` moves a claimed task to review and `claimed` moves it back,
+  with a fresh default lease when its lease ended during review.
+  It compares the revision, replays by command ID and writes a receipt and a
+  `board.task.updated` event. A move from another state is refused with
+  `board_state_conflict`.
+- **Review:** an `in_review` task keeps its claim and claim token, so its
+  holder still completes or fails it, but it never lapses to `ready` and no
+  ready claim takes it. When the claimant Session ends, the task reads
+  `blocked` with a `session.ended` entry, lease or not, and its token is
+  refused with `claim_lost`.
+- **Session-bound claim:** a claim the Node makes for a Session it starts for
+  a task has no lease (`claim.binding: "session"`, no `leaseExpiresAt`): it
+  holds until that Session ends, and then the task reads `blocked`, not
+  `ready`, so a person decides before anyone else takes it. No request names
+  this binding; a claim through the API is always a lease.
+- **Activity:** `board.task.show` returns the task's `activity`, oldest
+  first, up to the last 100 entries: when, which `kind` of change, the
+  `fields` an update changed, the actor, the `origin` (`maia` for a request,
+  `node` for the Node's own change such as a Session's end, `sync` for a
+  synced copy) and the revision. The log is append-only in storage. An
+  `external` actor names a synced account by provider and login for display
+  only: it never authorizes a change.
 
 ## Message and thread operations
 

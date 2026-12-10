@@ -23,7 +23,7 @@ import {
   type BoardSource,
   cursorFields,
   cursorSequence,
-  LAPSED,
+  EFFECTIVE_STATE,
   type LedgerStates,
   makeLedgerStates,
   parseActor,
@@ -40,8 +40,8 @@ import {
 const threadRowSchema = Schema.Struct({
   authorJson: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
+  effectiveState: Schema.NullOr(Schema.String),
   id: Schema.String,
-  lapsed: Schema.Number,
   lastActivityAt: Schema.String,
   lastSequence: Schema.Number,
   path: Schema.String,
@@ -63,7 +63,7 @@ const THREAD_SELECT = `
 SELECT th.thread_id AS id, th.path, th.created_at AS createdAt,
   b.workspace_id AS workspaceId, m.body AS text, m.author AS authorJson,
   t.state, lt.run_id AS runId,
-  CASE WHEN ${LAPSED} THEN 1 ELSE 0 END AS lapsed,
+  ${EFFECTIVE_STATE} AS effectiveState,
   ${REPLY_COUNT} AS replyCount,
   (SELECT max(r.sequence) FROM board_messages r
     WHERE r.thread_id = th.thread_id) AS lastSequence,

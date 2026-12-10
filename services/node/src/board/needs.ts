@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
-import { BOARD_TASK_AGGREGATE_TYPE } from "@maiaos/protocol";
+import { BOARD_TASK_AGGREGATE_TYPE, type BoardActor } from "@maiaos/protocol";
 import { Schema } from "effect";
 
 import { findAgent, sessionAgentRefusal } from "../agents/record/index.js";
@@ -8,7 +8,7 @@ import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 
 import { requireBoardGraph } from "./graph.js";
-import { readTaskRow } from "./records.js";
+import { appendActivity, readTaskRow } from "./records.js";
 
 /**
  * Board task dependencies (BRD-1c). A task that needs others is `waiting`
@@ -131,25 +131,30 @@ export const requireWorkspaceAgent = (
     );
 };
 
-/** A new task's row at revision 1: `ready` when every task it needs completed, else `waiting`. */
+/** A new task's row at revision 1: in `triage` when asked, else `ready` when every task it needs completed, else `waiting`. */
 export const insertTask = (
   database: DatabaseSync,
   task: {
     readonly assignee?: string;
     readonly id: string;
     readonly now: string;
+    readonly priority?: string;
     readonly ready: boolean;
+    readonly triage?: boolean;
   },
 ): void => {
+  const state = task.ready ? "ready" : "waiting";
   database
     .prepare(
-      `INSERT INTO board_tasks(thread_id, state, revision, assignee, created_at, updated_at)
-       VALUES (?, ?, 1, NULLIF(?, ''), ?, ?)`,
+      `INSERT INTO board_tasks(thread_id, state, revision, assignee, priority,
+         created_at, updated_at)
+       VALUES (?, ?, 1, NULLIF(?, ''), ?, ?, ?)`,
     )
     .run(
       task.id,
-      task.ready ? "ready" : "waiting",
+      task.triage === true ? "triage" : state,
       task.assignee ?? "",
+      task.priority ?? "normal",
       task.now,
       task.now,
     );
@@ -181,18 +186,43 @@ const READY_DEPENDENTS = `UPDATE board_tasks AS t
       SELECT task_id FROM board_task_needs WHERE needed_task_id = :taskId)
   RETURNING thread_id AS taskId, revision`;
 
+type ReadyInput = {
+  readonly actor: BoardActor;
+  readonly commandId: string;
+  readonly now: string;
+  readonly taskId: string;
+};
+
+/** The `board.task.readied` event of one readied task, caused by the completing command. */
+const appendReadiedEvent = (
+  database: DatabaseSync,
+  input: ReadyInput,
+  { revision, taskId }: { readonly revision: number; readonly taskId: string },
+): void => {
+  appendDerivedEvent(database, {
+    aggregateId: taskId,
+    aggregateType: BOARD_TASK_AGGREGATE_TYPE,
+    commandId: input.commandId,
+    kind: "board.task.readied",
+    payloadJson: JSON.stringify({
+      neededTaskId: input.taskId,
+      revision: String(revision),
+      state: "ready",
+      taskId,
+    }),
+    recordedAt: input.now,
+  });
+};
+
 /**
  * Readies each waiting task that needs `taskId` and nothing else unfinished,
  * one revision on, with a `board.task.readied` event the completing command
- * caused. Runs in the completing settle's transaction, after its receipt.
+ * caused and an activity entry. Runs in the completing settle's transaction,
+ * after its receipt.
  */
 export const readyDependents = (
   database: DatabaseSync,
-  input: {
-    readonly commandId: string;
-    readonly now: string;
-    readonly taskId: string;
-  },
+  input: ReadyInput,
 ): void => {
   const readied = Schema.decodeUnknownSync(readiedSchema)(
     database
@@ -200,18 +230,16 @@ export const readyDependents = (
       .all({ now: input.now, taskId: input.taskId }),
   );
   readied.forEach(({ revision, taskId }) => {
-    appendDerivedEvent(database, {
-      aggregateId: taskId,
-      aggregateType: BOARD_TASK_AGGREGATE_TYPE,
-      commandId: input.commandId,
-      kind: "board.task.readied",
-      payloadJson: JSON.stringify({
-        neededTaskId: input.taskId,
-        revision: String(revision),
-        state: "ready",
-        taskId,
-      }),
-      recordedAt: input.now,
+    const { actor, commandId, now } = input;
+    appendActivity(database, {
+      actor,
+      at: now,
+      commandId,
+      kind: "readied",
+      origin: "node",
+      revision,
+      taskId,
     });
+    appendReadiedEvent(database, input, { revision, taskId });
   });
 };

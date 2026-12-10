@@ -229,8 +229,11 @@ const NODE_HELP_BUDGET_BYTES = 6528;
  * beside SESSION-TRIAGE (CI-CHECKS; tree help 148,591 B).
  * 9 Dec: +1 KiB for the `session ship` and `pr merge` leaves beside
  * CI-CHECKS (SHIP-PR; tree help 149,596 B).
+ * 10 Dec: +1 KiB for the `board tasks update` leaf and the create and assign
+ * options `--priority`, `--triage` and `--person` (TASK-MODEL-1; tree help
+ * 151,158 B).
  */
-const TREE_HELP_BUDGET_BYTES = 147 * 1024;
+const TREE_HELP_BUDGET_BYTES = 148 * 1024;
 const ESCAPE = "\u001B";
 /** A nightly version, the longest shape a release reports, so the budgets hold for it. */
 const RELEASE_VERSION = "0.1.0-nightly.20261024.1";

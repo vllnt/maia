@@ -99,9 +99,9 @@ const sessionsOf = (
 };
 
 /**
- * One board task as a goal. Priority, progress, due date, reviewers,
- * watchers and person or Team assignees have no protocol field: they stay
- * at their empty defaults. The summary has no text, so the description
+ * One board task as a goal; an urgent task shows as high, the goal's top
+ * priority. Progress, due date, reviewers, watchers and person or Team
+ * assignees have no protocol field here: they stay at their empty defaults. The summary has no text, so the description
  * waits for the detail's read (`withThread`).
  */
 export const goalOf = (
@@ -119,7 +119,7 @@ export const goalOf = (
     labels: task.labels.map(labelOf),
     needs: task.needs ?? [],
     path: task.path,
-    priority: "normal",
+    priority: task.priority === "urgent" ? "high" : task.priority,
     projectId,
     reviewerIds: [],
     ...(sessionId === undefined ? {} : { sessionId }),

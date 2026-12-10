@@ -12,7 +12,9 @@ export type GoalState =
   | "claimed"
   | "completed"
   | "failed"
+  | "in_review"
   | "ready"
+  | "triage"
   | "waiting";
 
 /** A board label: a key with an optional value (`area: billing`). */

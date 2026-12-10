@@ -205,6 +205,7 @@ export const MAIA_AGENT_TOOL_GAPS = [
   ["board.task.plan", "pending"],
   ["board.task.promote", "pending"],
   ["board.task.reopen", "pending"],
+  ["board.task.update", "pending"],
   ["connection.detect", "pending"],
   ["connection.executors.list", "pending"],
   ["connection.executors.show", "pending"],

@@ -821,6 +821,7 @@ test("pins the exact set of methods a paired client's credential may call", () =
       "board.task.renew",
       "board.task.reopen",
       "board.task.show",
+      "board.task.update",
       "board.thread.show",
       "browser.act",
       "browser.close",

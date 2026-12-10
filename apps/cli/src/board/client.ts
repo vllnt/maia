@@ -50,6 +50,9 @@ import {
   type BoardTaskShowParameters,
   boardTaskShowParametersSchema,
   type BoardTaskShowResult,
+  type BoardTaskUpdateParameters,
+  boardTaskUpdateParametersSchema,
+  type BoardTaskUpdateResult,
   type BoardThreadShowParameters,
   boardThreadShowParametersSchema,
   type BoardThreadShowResult,
@@ -118,6 +121,9 @@ export type BoardCliDependencies = {
   readonly showBoardThread: (
     input: BoardThreadShowParameters,
   ) => CliNodeEffect<BoardThreadShowResult>;
+  readonly updateBoardTask: (
+    input: BoardTaskUpdateParameters,
+  ) => CliNodeEffect<BoardTaskUpdateResult>;
 };
 
 /** Task changes carry their command id, so an unknown outcome names what to reconcile. */
@@ -233,6 +239,18 @@ const manageClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** A person's update of a task's content, priority or state. */
+const updateClient = (node: CliNodeOperations) => ({
+  updateBoardTask: (input: BoardTaskUpdateParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskUpdateParametersSchema,
+      (client, parameters, options) =>
+        client.updateBoardTask(parameters, options),
+      { commandId: input.commandId },
+    ),
+});
+
 /** A message posted or replied to. */
 const messageWriteClient = (node: CliNodeOperations) => ({
   postBoardMessage: (input: BoardMessagePostParameters) =>
@@ -279,6 +297,7 @@ export const makeBoardClient = (
   ...heldClient(node),
   ...lifecycleClient(node),
   ...manageClient(node),
+  ...updateClient(node),
   ...messageReadClient(node),
   ...messageWriteClient(node),
   listBoardTasks: (input: BoardTaskListParameters) =>

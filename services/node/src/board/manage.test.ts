@@ -227,11 +227,13 @@ describe("board task assign", () => {
           },
           {
             code: "board_state_conflict",
-            message: "The task is claimed; an assign needs ready or waiting.",
+            message:
+              "The task is claimed; an assign needs ready or waiting or triage.",
           },
           {
             code: "board_state_conflict",
-            message: "The task is completed; an assign needs ready or waiting.",
+            message:
+              "The task is completed; an assign needs ready or waiting or triage.",
           },
           {
             code: "board_revision_conflict",

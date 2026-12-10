@@ -21,6 +21,7 @@ board tasks release
 board tasks renew
 board tasks reopen
 board tasks show
+board tasks update
 connection capacity set
 connection create
 connection detect

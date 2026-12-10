@@ -190,6 +190,7 @@ import {
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 import {
+  migrationOneHundredFiftyFiveSql,
   migrationOneHundredFiftyFourSql,
   migrationOneHundredFiftyOneSql,
   migrationOneHundredFiftySql,
@@ -1142,6 +1143,12 @@ const migrations: readonly Migration[] = [
     name: "session-binding-sequence",
     sql: migrationOneHundredFiftyFourSql,
     version: 154,
+  },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyFiveSql),
+    name: "board-task-model",
+    sql: migrationOneHundredFiftyFiveSql,
+    version: 155,
   },
 ];
 

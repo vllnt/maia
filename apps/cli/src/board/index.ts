@@ -17,4 +17,5 @@ export {
   boardTasksRenew,
   boardTasksReopen,
   boardTasksShow,
+  boardTasksUpdate,
 } from "./commands.js";

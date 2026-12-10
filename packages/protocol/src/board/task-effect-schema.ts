@@ -13,9 +13,11 @@ import {
   BOARD_SCHEMA_VERSION,
   boardActorEffectSchema,
   boardAgentNameEffectSchema,
+  boardExternalActorEffectSchema,
   boardLabelEffectSchema,
   boardMessageEffectSchema,
   boardPathEffectSchema,
+  boardTaskLaneStateEffectSchema,
   boardTaskStateEffectSchema,
   boardTextEffectSchema,
   MAX_BOARD_LABELS,
@@ -85,22 +87,48 @@ const leaseSecondsEffectSchema = Schema.Int.check(
   }),
 );
 
-/** Who holds a claimed task, since when, and until when its lease runs. */
+/**
+ * The order a ready claim takes tasks in, first to last; a task starts
+ * `normal`, and every task stored before priorities reads `normal`.
+ */
+export const BOARD_TASK_PRIORITIES = [
+  "urgent",
+  "high",
+  "normal",
+  "low",
+] as const;
+export const boardTaskPriorityEffectSchema = Schema.Literals(
+  BOARD_TASK_PRIORITIES,
+);
+
+/**
+ * Who holds a claimed or in-review task, since when, and how the claim ends.
+ * A `lease` claim lapses when its lease runs out or its Session ends; a
+ * `session` claim has no lease and holds until its Session ends, when the
+ * task reads `blocked` for a person.
+ */
 export const boardClaimEffectSchema = Schema.Struct({
+  binding: Schema.Literals(["lease", "session"]),
   claimant: boardActorEffectSchema,
   claimedAt: recordedAtEffectSchema,
-  leaseExpiresAt: recordedAtEffectSchema,
-});
+  leaseExpiresAt: Schema.optional(recordedAtEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (claim) =>
+      (claim.binding === "lease") === (claim.leaseExpiresAt !== undefined),
+    { expected: "a lease end exactly on a lease claim" },
+  ),
+);
 
 /**
  * A task a Session holds: a live claim the Session made. A completed,
  * released, lapsed or lost claim, and every claim of an ended Session, is not
- * held.
+ * held. A `session` claim has no lease end.
  */
 export const boardHeldTaskEffectSchema = Schema.Struct({
   claimedAt: recordedAtEffectSchema,
   id,
-  leaseExpiresAt: recordedAtEffectSchema,
+  leaseExpiresAt: Schema.optional(recordedAtEffectSchema),
   state: Schema.Literal("claimed"),
   title: Schema.String.check(
     Schema.isBetweenLength(1, MAX_BOARD_TASK_TITLE_LENGTH),
@@ -121,6 +149,9 @@ const summaryFields = {
   /** `run-ledger`: a Run ledger task, which reads here while `run.ledger.*` owns its changes. */
   ownedBy: Schema.Literals(["board", "run-ledger"]),
   path: boardPathEffectSchema,
+  /** The person the task waits for: a ready claim passes it by, and that person's own Sessions alone claim it by id. */
+  personAssignee: Schema.optional(id),
+  priority: boardTaskPriorityEffectSchema,
   /** Every change compares it; a Run ledger task shows its ledger revision. */
   revision: revisionEffectSchema,
   schemaVersion: Schema.Literal(BOARD_SCHEMA_VERSION),
@@ -133,20 +164,73 @@ const summaryFields = {
 };
 
 type SummaryView = {
+  readonly assignee?: unknown;
   readonly claim?: unknown;
   readonly ownedBy: string;
+  readonly personAssignee?: unknown;
   readonly state: string;
 };
-const claimMatchesState = (task: SummaryView): boolean =>
-  task.ownedBy === "run-ledger"
+
+/** A claim on every claimed or in-review board task and on no other, and an Agent or a person assignee, never both. */
+const summaryHolds = (task: SummaryView): boolean =>
+  (task.assignee === undefined || task.personAssignee === undefined) &&
+  (task.ownedBy === "run-ledger"
     ? task.claim === undefined
-    : (task.state === "claimed") === (task.claim !== undefined);
+    : (task.state === "claimed" || task.state === "in_review") ===
+      (task.claim !== undefined));
 
 export const boardTaskSummaryEffectSchema = Schema.Struct(summaryFields).check(
-  Schema.makeFilter(claimMatchesState, {
-    expected: "a claim exactly on a claimed board task",
+  Schema.makeFilter(summaryHolds, {
+    expected:
+      "a claim exactly on a claimed or in-review board task and at most one assignee",
   }),
 );
+
+/** What a change to a task did, oldest first; `fields` names what an update changed. */
+export const BOARD_TASK_ACTIVITY_KINDS = [
+  "assigned",
+  "cancelled",
+  "claimed",
+  "completed",
+  "created",
+  "failed",
+  "needs.replaced",
+  "promoted",
+  "readied",
+  "released",
+  "renewed",
+  "reopened",
+  "session.ended",
+  "updated",
+] as const;
+export const BOARD_TASK_UPDATE_FIELDS = [
+  "labels",
+  "path",
+  "priority",
+  "state",
+  "text",
+] as const;
+
+/**
+ * One entry of a task's activity, which never changes once written: who
+ * (an `external` account appears here and never acts), from where (`maia`
+ * for a request, `node` for
+ * the Node's own change, `sync` for a code host's), and the revision the
+ * change made or, for `session.ended`, read.
+ */
+export const boardTaskActivityEffectSchema = Schema.Struct({
+  actor: Schema.Union([boardActorEffectSchema, boardExternalActorEffectSchema]),
+  at: recordedAtEffectSchema,
+  fields: Schema.optional(
+    Schema.Array(Schema.Literals(BOARD_TASK_UPDATE_FIELDS)).check(
+      Schema.isMinLength(1),
+      Schema.isMaxLength(BOARD_TASK_UPDATE_FIELDS.length),
+    ),
+  ),
+  kind: Schema.Literals(BOARD_TASK_ACTIVITY_KINDS),
+  origin: Schema.Literals(["maia", "node", "sync"]),
+  revision: revisionEffectSchema,
+});
 
 export const boardTaskEffectSchema = Schema.Struct({
   ...summaryFields,
@@ -158,12 +242,12 @@ export const boardTaskEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (task) =>
-      claimMatchesState(task) &&
+      summaryHolds(task) &&
       (task.result === undefined || task.state === "completed") &&
       (task.reason === undefined || task.state === "failed"),
     {
       expected:
-        "a claim on a claimed task, a result on a completed one and a reason on a failed one",
+        "a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
     },
   ),
 );
@@ -182,15 +266,30 @@ export const postFields = {
   workspaceId: id,
 };
 
-/** A task starts `waiting` while a task it needs has not completed, else `ready`. */
-export const boardTaskCreateParametersEffectSchema = Schema.Struct({
+/**
+ * What a Session's create tool takes: the create input before priority and
+ * triage, so the tool's wire does not change. `board.task.create` itself
+ * lets a Session file into triage, and refuses a Session's priority.
+ */
+export const boardTaskCreateToolInputEffectSchema = Schema.Struct({
   ...postFields,
   needs: Schema.optional(needsEffectSchema),
 });
 
 /**
- * One task by id at its revision, or the oldest ready task under `path`
- * (whole segments) whose labels include every label given.
+ * A task starts `waiting` while a task it needs has not completed, else
+ * `ready`; with `triage` it starts in triage until a person accepts it.
+ */
+export const boardTaskCreateParametersEffectSchema = Schema.Struct({
+  ...boardTaskCreateToolInputEffectSchema.fields,
+  priority: Schema.optional(boardTaskPriorityEffectSchema),
+  triage: Schema.optional(Schema.Literal(true)),
+});
+
+/**
+ * One task by id at its revision, or the first ready task under `path`
+ * (whole segments) whose labels include every label given: the highest
+ * priority, then the oldest.
  */
 export const boardTaskClaimParametersEffectSchema = Schema.Struct({
   ...asField,
@@ -249,37 +348,68 @@ export const boardTaskReopenParametersEffectSchema =
   boardTaskCancelParametersEffectSchema;
 
 /**
+ * A person's change to a task's text, labels, path or priority, or a move
+ * of its state: `accepted` takes a triage or blocked task to the backlog
+ * (`ready`, or `waiting` on a need), `in_review` and `claimed` move a held
+ * task to review and back. Each records an `updated` activity entry.
+ */
+export const boardTaskUpdateParametersEffectSchema = Schema.Struct({
+  ...asField,
+  ...changeFields,
+  labels: Schema.optional(labelsEffectSchema),
+  path: Schema.optional(boardPathEffectSchema),
+  priority: Schema.optional(boardTaskPriorityEffectSchema),
+  state: Schema.optional(Schema.Literals(["accepted", "claimed", "in_review"])),
+  taskId: id,
+  text: Schema.optional(boardTextEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      BOARD_TASK_UPDATE_FIELDS.some((field) => value[field] !== undefined),
+    { expected: "at least one of labels, path, priority, state or text" },
+  ),
+);
+
+/**
  * A Workspace's tasks, the tasks a Session holds (`sessionId`), the tasks
  * any Session of a Project holds (`projectId`), or every task on the boards
  * of a Project's Workspaces, held or not (`inProjectId`); filters given
  * together intersect. A list by Project alone spans the Project's Workspaces.
  */
-export const boardTaskListParametersEffectSchema = Schema.Struct({
-  afterCursor: Schema.optional(id),
-  /** The tasks on the boards of this Project's Workspaces, whoever holds them. */
-  inProjectId: Schema.optional(id),
-  /** Every label given must be on the task. */
-  labels: Schema.optional(labelsEffectSchema),
-  limit: Schema.optional(
-    Schema.Int.check(
-      Schema.isBetween({ maximum: MAX_BOARD_TASK_PAGE_SIZE, minimum: 1 }),
+const listParameters = <TState extends Schema.Top>(state: TState) =>
+  Schema.Struct({
+    afterCursor: Schema.optional(id),
+    /** The tasks on the boards of this Project's Workspaces, whoever holds them. */
+    inProjectId: Schema.optional(id),
+    /** Every label given must be on the task. */
+    labels: Schema.optional(labelsEffectSchema),
+    limit: Schema.optional(
+      Schema.Int.check(
+        Schema.isBetween({ maximum: MAX_BOARD_TASK_PAGE_SIZE, minimum: 1 }),
+      ),
     ),
-  ),
-  /** The path and every path below it, on whole segments. */
-  path: Schema.optional(boardPathEffectSchema),
-  projectId: Schema.optional(id),
-  sessionId: Schema.optional(id),
-  state: Schema.optional(boardTaskStateEffectSchema),
-  workspaceId: Schema.optional(id),
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      value.workspaceId !== undefined ||
-      value.sessionId !== undefined ||
-      value.projectId !== undefined ||
-      value.inProjectId !== undefined,
-    { expected: "a workspaceId, sessionId, projectId or inProjectId" },
-  ),
+    /** The path and every path below it, on whole segments. */
+    path: Schema.optional(boardPathEffectSchema),
+    projectId: Schema.optional(id),
+    sessionId: Schema.optional(id),
+    state: Schema.optional(state),
+    workspaceId: Schema.optional(id),
+  }).check(
+    Schema.makeFilter(
+      (value) =>
+        value.workspaceId !== undefined ||
+        value.sessionId !== undefined ||
+        value.projectId !== undefined ||
+        value.inProjectId !== undefined,
+      { expected: "a workspaceId, sessionId, projectId or inProjectId" },
+    ),
+  );
+export const boardTaskListParametersEffectSchema = listParameters(
+  boardTaskStateEffectSchema,
+);
+/** What a Session's list tool takes: the lane states, without intake and review. */
+export const boardTaskListToolInputEffectSchema = listParameters(
+  boardTaskLaneStateEffectSchema,
 );
 /** A page of a thread's messages: after a cursor, at most `limit`. A task's thread pages as any other thread does. */
 export const messagePageFields = {
@@ -344,7 +474,8 @@ const readyOrWaiting = (task: { readonly state: string }): boolean =>
 
 export const boardTaskCreateResultEffectSchema = mutationResult(
   "board.task.create",
-  (task) => readyOrWaiting(task) && task.revision === "1",
+  (task) =>
+    (readyOrWaiting(task) || task.state === "triage") && task.revision === "1",
 );
 export const boardTaskClaimResultEffectSchema = Schema.Struct({
   ...mutation,
@@ -358,7 +489,7 @@ export const boardTaskClaimResultEffectSchema = Schema.Struct({
 );
 export const boardTaskRenewResultEffectSchema = mutationResult(
   "board.task.renew",
-  isState("claimed"),
+  (task) => task.claim !== undefined,
 );
 export const boardTaskReleaseResultEffectSchema = mutationResult(
   "board.task.release",
@@ -380,6 +511,10 @@ export const boardTaskReopenResultEffectSchema = mutationResult(
   "board.task.reopen",
   readyOrWaiting,
 );
+export const boardTaskUpdateResultEffectSchema = mutationResult(
+  "board.task.update",
+  () => true,
+);
 
 /** Oldest first; a list by Project alone may span its Workspaces. */
 export const boardTaskListResultEffectSchema = Schema.Struct({
@@ -394,8 +529,15 @@ export const boardTaskListResultEffectSchema = Schema.Struct({
     { expected: "a cursor only after items" },
   ),
 );
-/** One page of the task's thread, root first on the first page; `nextCursor` names where the next page starts. */
+/**
+ * One page of the task's thread, root first on the first page; `nextCursor`
+ * names where the next page starts. `activity` holds the task's newest
+ * entries, oldest first.
+ */
 export const boardTaskShowResultEffectSchema = Schema.Struct({
+  activity: Schema.Array(boardTaskActivityEffectSchema).check(
+    Schema.isMaxLength(MAX_BOARD_THREAD_MESSAGES),
+  ),
   messages: Schema.Array(boardMessageEffectSchema).check(
     Schema.isMaxLength(MAX_BOARD_THREAD_MESSAGES),
   ),
@@ -429,6 +571,7 @@ export const boardRequestEffectSchema = Schema.Union([
   request("board.task.renew", boardTaskRenewParametersEffectSchema),
   request("board.task.reopen", boardTaskReopenParametersEffectSchema),
   request("board.task.show", boardTaskShowParametersEffectSchema),
+  request("board.task.update", boardTaskUpdateParametersEffectSchema),
 ]);
 
 export const boardResultEffectSchema = Schema.Union([
@@ -442,4 +585,5 @@ export const boardResultEffectSchema = Schema.Union([
   boardTaskRenewResultEffectSchema,
   boardTaskReopenResultEffectSchema,
   boardTaskShowResultEffectSchema,
+  boardTaskUpdateResultEffectSchema,
 ]);

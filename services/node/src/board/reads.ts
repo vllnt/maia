@@ -24,6 +24,7 @@ import {
   PATH_MATCH,
   projectSummary,
   projectTask,
+  readActivity,
   readMessagePage,
   readReplyCount,
   readTaskRow,
@@ -165,6 +166,7 @@ export const showBoardTask = (
   );
   return boardTaskShowResultSchema.parse({
     ...readMessagePage(database, task.id, input),
+    activity: readActivity(database, task.id),
     method: "board.task.show",
     replyCount: readReplyCount(database, task.id),
     task,
@@ -181,7 +183,7 @@ const heldRowSchema = Schema.Struct({
   claimedAt: Schema.String,
   heldTaskCount: Schema.Number,
   id: Schema.String,
-  leaseExpiresAt: Schema.String,
+  leaseExpiresAt: Schema.NullOr(Schema.String),
   sessionId: Schema.String,
   text: Schema.String,
 });
@@ -210,7 +212,9 @@ const heldTaskOf = (row: typeof heldRowSchema.Type): BoardHeldTask =>
   boardHeldTaskSchema.parse({
     claimedAt: row.claimedAt,
     id: row.id,
-    leaseExpiresAt: row.leaseExpiresAt,
+    ...(row.leaseExpiresAt === null
+      ? {}
+      : { leaseExpiresAt: row.leaseExpiresAt }),
     state: "claimed",
     title: titleOf(row.text),
   });

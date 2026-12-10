@@ -71,14 +71,17 @@ const Lease = ({
 }: {
   readonly asOf: number;
   readonly task: HeldTask;
-}) =>
-  leaseExpired(task, asOf) ? (
+}) => {
+  const until = task.claim.leaseExpiresAt;
+  if (until === undefined) return "Held until its Session ends";
+  return leaseExpired(task, asOf) ? (
     "Lease expired"
   ) : (
     <>
-      Lease until <Moment iso={task.claim.leaseExpiresAt} />
+      Lease until <Moment iso={until} />
     </>
   );
+};
 
 const SectionTasks = ({ tasks }: { readonly tasks: SessionTasks }) => {
   if (tasks.status !== "ready")

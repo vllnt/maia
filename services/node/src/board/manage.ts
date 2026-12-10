@@ -1,3 +1,5 @@
+import { BOARD_TASK_UPDATE_FIELDS } from "@maiaos/protocol";
+
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
@@ -9,9 +11,11 @@ import {
   CLEAR_CLAIM,
   commit,
   type Context,
+  leaseEnd,
   requireBoardTask,
   requireRevision,
   requireState,
+  requireWithinLimits,
   reread,
   runTaskCommand,
   writeTask,
@@ -24,11 +28,13 @@ import {
   requireWorkspaceAgent,
   STATE_BY_NEEDS,
 } from "./needs.js";
+import { readTaskBody, type TaskRow } from "./records.js";
 
 /**
  * The owner's changes to a board task (BRD-1n): assign, promote a thread and
- * replace needs. Each one checks everything before its first write, so a
- * refusal changes nothing, and each records the task's receipt and event.
+ * replace needs, and a person's update (TASK-MODEL-1). Each one checks
+ * everything before its first write, so a refusal changes nothing, and each
+ * records the task's receipt, event and activity entry.
  */
 
 type Request<TMethod extends BoardManageRequest["method"]> = Extract<
@@ -48,15 +54,16 @@ const requireOwner = (context: Context, change: string): void => {
     );
 };
 
-/** Keeps the task for one Agent of the Workspace's Project, or with `pool` returns it to anyone who can claim it. */
+/** Keeps the task for one Agent of the Workspace's Project or for a person, or with `pool` returns it to anyone who can claim it. */
 const assignTask = (
   context: Context,
   request: Request<"board.task.assign">,
 ) => {
-  const { as, assignee, expectedRevision, taskId } = request.parameters;
+  const { as, assignee, expectedRevision, personAssignee, taskId } =
+    request.parameters;
   const row = requireBoardTask(context, taskId);
   requireRevision(row, expectedRevision);
-  requireState(row, UNHELD, "an assign");
+  requireState(row, [...UNHELD, "triage"], "an assign");
   if (assignee !== undefined)
     requireWorkspaceAgent(
       context.database,
@@ -64,15 +71,100 @@ const assignTask = (
       (message) => makeNodeRuntimeError("resource_not_found", message),
     );
   writeTask(context, row, {
-    assignments: "assignee = NULLIF(:assignee, '')",
-    values: { assignee: assignee ?? "" },
+    assignments:
+      "assignee = NULLIF(:assignee, ''), person_assignee = NULLIF(:person, '')",
+    values: { assignee: assignee ?? "", person: personAssignee ?? "" },
   });
+  const kept =
+    assignee === undefined && personAssignee === undefined
+      ? { pool: true }
+      : { assignee, personAssignee };
   return commit(context, request, {
-    event: {
-      actor: boardActorOf(context.caller, as),
-      ...(assignee === undefined ? { pool: true } : { assignee }),
-    },
-    eventType: "board.task.assigned",
+    event: { actor: boardActorOf(context.caller, as), ...kept },
+    kind: "assigned",
+    task: reread(context, taskId),
+  });
+};
+
+/** Where each state an update moves to starts from: accept takes intake or a hold to the backlog. */
+const UPDATE_FROM = {
+  accepted: ["triage", "blocked"],
+  claimed: ["in_review"],
+  ["in_review"]: ["claimed"],
+} as const;
+
+/**
+ * The SQL each state an update moves to writes. An accepted task waits while
+ * a task it needs has not completed; a lease claim back from review whose
+ * lease ended gets a fresh default lease, so the move never reads `ready`.
+ */
+const UPDATE_STATE = {
+  accepted: `state = ${STATE_BY_NEEDS}, ${CLEAR_CLAIM}`,
+  claimed: `state = 'claimed', lease_expires_at = CASE
+    WHEN lease_expires_at <= :now THEN :renewedLease
+    ELSE lease_expires_at END`,
+  ["in_review"]: "state = 'in_review'",
+} as const;
+
+/** What the state SQL binds: a move back to `claimed` binds the lease it may renew. */
+const stateValues = (
+  context: Context,
+  state: Request<"board.task.update">["parameters"]["state"],
+): Readonly<Record<string, string>> =>
+  state === "claimed" ? { renewedLease: leaseEnd(context.now) } : {};
+
+/** The root message's text and labels and the thread's path, in place, within the message limits. */
+const writeContent = (
+  context: Context,
+  row: TaskRow,
+  { labels, path, taskId, text }: Request<"board.task.update">["parameters"],
+): void => {
+  const body = readTaskBody(context.database, taskId);
+  requireWithinLimits({
+    labels: labels ?? body.labels,
+    text: text ?? body.text,
+  });
+  context.database
+    .prepare(
+      "UPDATE board_messages SET body = ?, labels = ? WHERE message_id = ?",
+    )
+    .run(text ?? body.text, JSON.stringify(labels ?? body.labels), taskId);
+  context.database
+    .prepare("UPDATE board_threads SET path = ? WHERE thread_id = ?")
+    .run(path ?? row.path, taskId);
+};
+
+/**
+ * A person's change to a task's text, labels, path or priority, or a move
+ * of its state, under its revision. The root message and the thread change
+ * in place; the activity entry names each field, and the text it replaced
+ * is not kept.
+ */
+const updateTask = (
+  context: Context,
+  request: Request<"board.task.update">,
+) => {
+  const { parameters } = request;
+  const { expectedRevision, priority, state, taskId } = parameters;
+  const row = requireBoardTask(context, taskId);
+  requireRevision(row, expectedRevision);
+  if (state !== undefined)
+    requireState(row, UPDATE_FROM[state], `an update to ${state}`);
+  writeContent(context, row, parameters);
+  writeTask(context, row, {
+    assignments: [
+      "priority = COALESCE(NULLIF(:priority, ''), priority)",
+      ...(state === undefined ? [] : [UPDATE_STATE[state]]),
+    ].join(", "),
+    values: { priority: priority ?? "", ...stateValues(context, state) },
+  });
+  const fields = BOARD_TASK_UPDATE_FIELDS.filter(
+    (field) => parameters[field] !== undefined,
+  );
+  return commit(context, request, {
+    event: { actor: boardActorOf(context.caller, parameters.as), fields },
+    fields,
+    kind: "updated",
     task: reread(context, taskId),
   });
 };
@@ -125,7 +217,7 @@ const promoteThread = (
   const task = reread(context, threadId);
   return commit(context, request, {
     event: { actor: boardActorOf(context.caller, as), path: task.path },
-    eventType: "board.task.promoted",
+    kind: "promoted",
     task,
   });
 };
@@ -156,7 +248,7 @@ const replaceNeeds = (
   });
   return commit(context, request, {
     event: { actor: boardActorOf(context.caller, as), needs },
-    eventType: "board.task.needs.replaced",
+    kind: "needs.replaced",
     task: reread(context, taskId),
   });
 };
@@ -172,6 +264,9 @@ const apply = (context: Context, request: BoardManageRequest): BoardResult => {
     case "board.task.promote":
       requireOwner(context, "turn a thread into a task");
       return promoteThread(context, request);
+    case "board.task.update":
+      requireOwner(context, "update a task");
+      return updateTask(context, request);
   }
 };
 

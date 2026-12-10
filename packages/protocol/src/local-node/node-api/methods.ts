@@ -30,6 +30,7 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "board.task.renew",
   "board.task.reopen",
   "board.task.show",
+  "board.task.update",
   "board.thread.show",
   "browser.act",
   "browser.close",

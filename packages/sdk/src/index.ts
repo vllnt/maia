@@ -61,6 +61,7 @@ export {
 } from "./approval/index.js";
 export {
   BOARD_ERROR_CODES,
+  BOARD_TASK_PRIORITIES,
   type BoardActor,
   type BoardClaim,
   type BoardClient,
@@ -104,6 +105,7 @@ export {
   type BoardTaskPlanParameters,
   boardTaskPlanParametersSchema,
   type BoardTaskPlanResult,
+  type BoardTaskPriority,
   type BoardTaskPromoteParameters,
   boardTaskPromoteParametersSchema,
   type BoardTaskPromoteResult,
@@ -121,6 +123,9 @@ export {
   type BoardTaskShowResult,
   type BoardTaskState,
   type BoardTaskSummary,
+  type BoardTaskUpdateParameters,
+  boardTaskUpdateParametersSchema,
+  type BoardTaskUpdateResult,
   type BoardThreadShowParameters,
   boardThreadShowParametersSchema,
   type BoardThreadShowResult,

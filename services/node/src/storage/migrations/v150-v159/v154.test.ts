@@ -197,7 +197,7 @@ describe(`migration ${String(VERSION)} immutable multi-binding storage`, () => {
 
     expect(storageCompatibilityOf(database)).toEqual({
       schemaVersion: VERSION,
-      verdict: "readable",
+      verdict: "migrates",
     });
     expect(database.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
     expect(
