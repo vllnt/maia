@@ -45,6 +45,7 @@ import type {
   ReceiptListParameters,
   ReceiptListResult,
   Session,
+  SessionContextBreakdown,
   SessionCreateResult,
   SessionEventsListParameters,
   SessionEventsListResult,
@@ -331,7 +332,10 @@ import {
   makeSessionMailboxDatabaseOperations,
   type SessionMailboxDatabaseOperations,
 } from "../../session/storage/mailbox/index.js";
-import type { PersistedSessionIdentity } from "../../session/storage/projection/index.js";
+import {
+  type PersistedSessionIdentity,
+  readSessionContextBreakdown,
+} from "../../session/storage/projection/index.js";
 import {
   findSessionGrantRefusal,
   findSessionHold,
@@ -942,6 +946,9 @@ export type NodeDatabaseResource = AgentsDatabaseOperations &
       sessionId: string,
       sha256: string,
     ) => Effect.Effect<PreparedTurnAttachment, NodeRuntimeError>;
+    readonly readSessionContextBreakdown?: (
+      sessionId: string,
+    ) => Effect.Effect<SessionContextBreakdown | undefined, NodeRuntimeError>;
     /** What a create that names no selection takes: the Project of a directory and the person's last-used executor there. */
     readonly readSessionDefaults: (
       input: Parameters<typeof readSessionDefaults>[1],
@@ -2066,6 +2073,7 @@ type SessionLedgerOperations = Pick<
   | "readPlacement"
   | "readRerunTurn"
   | "readSessionAttachment"
+  | "readSessionContextBreakdown"
   | "readSessionDefaults"
   | "readSessionIdentity"
   | "readSessionRuntimeSettings"
@@ -2113,6 +2121,8 @@ const makeSessionLedgerReadOperations = (database: DatabaseSync) => ({
 const makeSessionAttachmentOperations = (database: DatabaseSync) => ({
   readSessionAttachment: (sessionId: string, sha256: string) =>
     wrapSessionRead(() => readSessionAttachment(database, sessionId, sha256)),
+  readSessionContextBreakdown: (sessionId: string) =>
+    wrapSessionRead(() => readSessionContextBreakdown(database, sessionId)),
 });
 
 /** The full-text search over Session titles and turn text (THREAD-SEARCH). */

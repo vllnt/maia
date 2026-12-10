@@ -109,6 +109,40 @@ describe("the Session tab follows the focused Session", () => {
   });
 });
 
+describe("the Session tab Node section", () => {
+  it("lists related runner Nodes with distinct identity inside the Node section", () => {
+    const withRemote = renderToStaticMarkup(
+      <DockHost>
+        <SessionTabReaderProvider
+          reader={() => ({
+            status: "ready",
+            value: {
+              now: NOW,
+              placement: {
+                capacity: { activeSessions: 2, maximumActiveSessions: 8 },
+              },
+              remoteChildren: [
+                {
+                  linkedAt: "2026-12-06T11:50:00.000Z",
+                  node: "gpu-runner-01",
+                  sessionId: "session_remote_1",
+                  state: "linked",
+                },
+              ],
+            },
+          })}
+        >
+          <SessionPane sessionId="session_a" />
+        </SessionTabReaderProvider>
+      </DockHost>,
+    );
+    expect(withRemote).toContain("Related nodes");
+    expect(withRemote).toContain("gpu-runner-01");
+    expect(withRemote).toContain("Runner");
+    expect(withRemote).not.toContain("resources");
+  });
+});
+
 const NOTHING = () => {
   // A fixed step: the markup shows it, and no press moves it.
 };

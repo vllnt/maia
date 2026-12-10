@@ -201,6 +201,11 @@
   --status-failed-text: var(--destructive);
   --status-done: var(--success);
   --status-ring: var(--muted-foreground);
+  --ctx-system: 0.48 0.16 285;
+  --ctx-tools: var(--warning);
+  --ctx-messages: var(--info);
+  --ctx-tool-outputs: var(--success);
+  --ctx-other: var(--shell-text-muted);
 }
 
 /*
@@ -251,6 +256,11 @@
   --status-failed-text: var(--destructive);
   --status-done: var(--success);
   --status-ring: var(--muted-foreground);
+  --ctx-system: 0.72 0.14 285;
+  --ctx-tools: var(--warning);
+  --ctx-messages: var(--info);
+  --ctx-tool-outputs: var(--success);
+  --ctx-other: var(--shell-text-muted);
 }
 
 /*

@@ -238,18 +238,23 @@ export const readLatestAggregateEvent = (
     readonly aggregateId: string;
     readonly aggregateType: string;
     readonly eventType: string;
+    readonly tailLimit?: number;
   },
 ): PersistedEvent | undefined => {
-  const identity = decodeAggregateIdentity(input);
-  const row = statementWithBigInts(
+  const { aggregateId, aggregateType } = decodeAggregateIdentity(input);
+  const tail = input.tailLimit;
+  const from =
+    tail === undefined
+      ? "domain_events WHERE aggregate_type = ? AND aggregate_id = ? AND event_type = ? ORDER BY aggregate_sequence DESC LIMIT 1"
+      : "(SELECT * FROM domain_events WHERE aggregate_type = ? AND aggregate_id = ? ORDER BY aggregate_sequence DESC LIMIT ?) WHERE event_type = ? ORDER BY aggregate_sequence DESC LIMIT 1";
+  const st = statementWithBigInts(
     database,
-    `SELECT global_sequence AS cursor, aggregate_type AS aggregateType,
-      aggregate_id AS aggregateId, aggregate_sequence AS aggregateSequence,
-      event_type AS eventType, payload_json AS payloadJson,
-      recorded_at AS recordedAt, command_id AS commandId
-     FROM domain_events WHERE aggregate_type = ? AND aggregate_id = ?
-       AND event_type = ? ORDER BY aggregate_sequence DESC LIMIT 1`,
-  ).get(identity.aggregateType, identity.aggregateId, input.eventType);
+    `SELECT global_sequence AS cursor, aggregate_type AS aggregateType, aggregate_id AS aggregateId, aggregate_sequence AS aggregateSequence, event_type AS eventType, payload_json AS payloadJson, recorded_at AS recordedAt, command_id AS commandId FROM ${from}`,
+  );
+  const row =
+    tail === undefined
+      ? st.get(aggregateType, aggregateId, input.eventType)
+      : st.get(aggregateType, aggregateId, tail, input.eventType);
   return row === undefined ? undefined : toPersistedEvent(decodeEventRow(row));
 };
 

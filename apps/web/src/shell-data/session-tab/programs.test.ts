@@ -195,7 +195,11 @@ describe("readSessionTab", () => {
     });
     expect(sent.find(({ method }) => method === "session.show")).toEqual({
       method: "session.show",
-      parameters: { includeWorktreePath: true, sessionId: "session_one" },
+      parameters: {
+        includeContextBreakdown: true,
+        includeWorktreePath: true,
+        sessionId: "session_one",
+      },
     });
     // The running children come on a page of their own, so the earlier ones never push them past the paging cap.
     expect(
@@ -421,7 +425,11 @@ describe("readSessionTab", () => {
       ).toEqual([
         {
           method: "session.show",
-          parameters: { includeWorktreePath: true, sessionId: "session_one" },
+          parameters: {
+            includeContextBreakdown: true,
+            includeWorktreePath: true,
+            sessionId: "session_one",
+          },
         },
         { method: "session.show", parameters: { sessionId: "session_one" } },
       ]);

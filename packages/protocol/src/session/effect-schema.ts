@@ -39,6 +39,7 @@ import {
 } from "../turn/effect-schema.js";
 
 import {
+  makeSessionShowResultEffectSchema,
   sessionLabelsEffectSchema,
   sessionPreviewProof,
   sessionTitleEffectSchema,
@@ -1317,15 +1318,11 @@ const shownSessionEffectSchema = sessionEffectSchema.mapFields(
 );
 
 /** `remoteChildren`: the parent's children on other Nodes this Node recorded, oldest link first; absent when there are none. */
-export const sessionShowResultEffectSchema = Schema.Struct({
-  method: Schema.Literal("session.show"),
-  remoteChildren: Schema.optional(
-    Schema.Array(sessionRemoteChildEffectSchema).check(
-      Schema.isBetweenLength(1, MAX_REMOTE_CHILDREN),
-    ),
-  ),
-  session: shownSessionEffectSchema,
-});
+export const sessionShowResultEffectSchema = makeSessionShowResultEffectSchema(
+  shownSessionEffectSchema,
+  sessionRemoteChildEffectSchema,
+  MAX_REMOTE_CHILDREN,
+);
 
 /**
  * What a client records of a child on another Node on the Node that holds

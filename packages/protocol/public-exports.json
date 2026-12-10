@@ -2238,6 +2238,8 @@
     "sessionCommandSendParametersSchema": "value",
     "SessionCommandSendResult": "type",
     "sessionCommandSendResultSchema": "value",
+    "SessionContextBreakdown": "type",
+    "sessionContextBreakdownSchema": "value",
     "SessionCreateParameters": "type",
     "sessionCreateParametersSchema": "value",
     "SessionCreateResult": "type",

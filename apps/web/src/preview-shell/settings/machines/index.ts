@@ -16,6 +16,7 @@ export {
   type HealthTransition,
   healthTransitionId,
   healthTransitionTitle,
+  HostIdentity,
   MachineHealthCard,
   pressureResources,
   ResourceMeters,

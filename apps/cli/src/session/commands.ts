@@ -1105,7 +1105,8 @@ export const runSessionShow = (
     if (sessionId === undefined) {
       throw new CliArgumentError("The session identifier is missing.");
     }
-    const result = yield* context.dependencies.showSession(sessionId);
+    const { showSession } = context.dependencies;
+    const result = yield* showSession(sessionId, undefined, true);
     return writeSessionResult(result, context, (value) => ({
       command: "session.show",
       result: value,
