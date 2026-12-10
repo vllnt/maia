@@ -69,6 +69,7 @@
 
 ## Contributing
 
+- [Target architecture](docs/contributing/architecture.mdx): The architecture every change moves Maia toward, which parts exist today, and the checks that keep it from drifting.
 - [Development](docs/contributing/development.mdx): Set up a checkout, run the local gates, work in parallel worktrees and follow the path from a change to main.
 - [Add a harness](docs/contributing/add-a-harness.mdx): The four registration points a new executor needs, and the check that fails a pull request that misses one.
 - [Testing policy](docs/contributing/testing.mdx): How Maia tests prefer real boundaries over mocks of owned code, with the rules for doubles, time, hermetic runs, fixtures and coverage.

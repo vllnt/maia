@@ -160,10 +160,10 @@ an oversized folder by lifecycle, trust or behavior. The thresholds live in one
   files keep their platform boundary. No TypeScript indexes in native code,
   generated output, assets or documentation. ESLint checks do not cover Rust or
   Swift organization.
-- New Rust crates for the terminal screen engine/client, native process/PTY
-  host and registry-generated binding live under `crates/` in a root Cargo
-  workspace beside pnpm ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)). Desktop's
-  existing Tauri crate stays in `apps/desktop/src-tauri`.
+- New native work is TypeScript compiled by scriptc, plus a thin C shim
+  ([one language](./architecture.mdx#one-language)); this replaces D-182's
+  plan for new Rust crates. The existing `crates/` workspace and Desktop's
+  Tauri crate in `apps/desktop/src-tauri` stay until they are replaced.
   `services/node` and its database migrations remain TypeScript/Effect.
 
 ## Responsibility map
