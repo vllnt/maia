@@ -815,6 +815,7 @@ describe("the Project instructions a recovered executor Session is launched with
         expect(launch?.turnContext?.map(({ name }) => name)).toEqual([
           "project-instructions",
           "project-knowledge",
+          "operator-profile",
           "goal",
         ]);
         const read = launch?.turnContext?.[0]?.read;
