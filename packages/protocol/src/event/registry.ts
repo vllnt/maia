@@ -248,6 +248,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
     [
       "created",
       "spawned",
+      "executor.switched",
       "renamed",
       "pinned",
       "settings.changed",

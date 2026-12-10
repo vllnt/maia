@@ -5,6 +5,7 @@ import {
   recordedAtEffectSchema,
 } from "../envelope/effect-schema.js";
 
+import { sessionExecutorKindEffectSchema } from "./fields/effect-schema.js";
 import {
   MAX_SESSION_OBSERVE_IDS,
   MAX_SESSION_OBSERVE_ITEMS,
@@ -13,13 +14,7 @@ import {
   SESSION_ATTENTION_VALUES,
 } from "./policy.js";
 
-/**
- * A registered executor id: lowercase kebab text. The Node's executor registry
- * decides which ids exist and fails an unregistered one closed.
- */
-export const sessionExecutorKindEffectSchema = Schema.String.check(
-  Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
-);
+export { sessionExecutorKindEffectSchema } from "./fields/effect-schema.js";
 
 const countEffectSchema = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const measuredEffectSchema = Schema.optional(countEffectSchema);

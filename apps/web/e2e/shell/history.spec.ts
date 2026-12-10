@@ -5,6 +5,7 @@ import { idOf } from "../seed.ts";
 
 import {
   expectQuiet,
+  expectTouchTargets,
   inProject,
   isMobile,
   isTablet,
@@ -196,6 +197,7 @@ test.describe(
       const { home, project } = await openProjectFromHome(page);
       await openReview(page);
       const length = await historyLength(page);
+      await expectTouchTargets(page, [backArrow(page)]);
       await backArrow(page).click();
       await expectAt(page, project, length);
       await page.goBack();

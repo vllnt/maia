@@ -3,6 +3,7 @@ import {
   type ConnectionListResult,
   type DetectedExecutor,
   EXECUTOR_IDS,
+  type IntegrationStatusAntigravityResult,
   type SessionCreationOutcome,
   sessionExecutorKindSchema,
 } from "@maiaos/sdk";
@@ -285,6 +286,27 @@ const failed = (code: string, detail: string, next?: string): DoctorCheck => ({
   ok: false,
 });
 
+const antigravityChecks = (
+  status?: IntegrationStatusAntigravityResult,
+): readonly DoctorCheck[] => {
+  const item = status?.items[0];
+  if (item === undefined) return [];
+  const id = EXECUTOR_IDS.antigravity;
+  const code = `${id}.integration`;
+  if (!item.authorizationAvailable)
+    return [{ code, detail: "not authorized", ok: true }];
+  const { state } = item.authorization;
+  if (state === "cleanup_unknown")
+    return [
+      failed(code, "fenced (cleanup_unknown)", `maia integration remove ${id}`),
+    ];
+  if (state === "revoking")
+    return [failed(code, state, `maia integration status ${id}`)];
+  return [
+    { code, detail: state === "active" ? "authorized" : state, ok: true },
+  ];
+};
+
 /** Archives the throwaway Session at its current revision; a refusal says why. */
 const archive = (
   context: CommandContext,
@@ -401,6 +423,22 @@ const runSmoke = (
     return [started, ...reply, ...archived];
   });
 
+const readNodeChecks = (dependencies: CommandContext["dependencies"]) =>
+  Effect.gen(function* () {
+    const detected =
+      (yield* answer(dependencies.detectConnections?.({ sessionCli: true }))) ??
+      (yield* answer(dependencies.detectConnections?.({})));
+    const connections = yield* answer(
+      dependencies.listConnections?.({ limit: 100 }),
+    );
+    const agy = yield* answer(
+      dependencies.statusAntigravityIntegration?.({
+        integration: EXECUTOR_IDS.antigravity,
+      }),
+    );
+    return [...nodeChecks(detected, connections), ...antigravityChecks(agy)];
+  });
+
 /** Every check; the vendor checks, or the smoke when asked, need a Node that answers. */
 const readChecks = (
   context: CommandContext,
@@ -422,13 +460,7 @@ const readChecks = (
     if (lifecycle === undefined) return base;
     if (smoke !== undefined)
       return [...base, ...(yield* runSmoke(context, smoke))];
-    const detected =
-      (yield* answer(dependencies.detectConnections?.({ sessionCli: true }))) ??
-      (yield* answer(dependencies.detectConnections?.({})));
-    const connections = yield* answer(
-      dependencies.listConnections?.({ limit: 100 }),
-    );
-    return [...base, ...nodeChecks(detected, connections)];
+    return [...base, ...(yield* readNodeChecks(dependencies))];
   });
 
 /**

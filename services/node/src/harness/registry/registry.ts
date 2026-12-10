@@ -88,6 +88,8 @@ export type ExecutorRegistration<TRuntime> = {
   /** Absent when the executor declares no native command. */
   readonly commands?: ExecutorCommands;
   readonly id: string;
+  /** Clears cached availability state on an explicit status read (S5). */
+  readonly refreshAvailability?: () => Effect.Effect<void>;
   readonly runtime?: TRuntime;
   /**
    * Why the executor cannot run a Session on this Node now, such as a missing

@@ -124,6 +124,86 @@ describe("sendWithTurnContext", () => {
       expect(sent.messages).toEqual([]);
     }),
   );
+
+  it.effect(
+    "enforces maxPromptBytes by clipping context blocks and failing closed with frame_too_large when user text overflows",
+    () =>
+      Effect.gen(function* () {
+        const sent = recorder();
+        const hugeGoal: TurnContextSource = {
+          name: "goal",
+          read: () =>
+            Effect.succeed({
+              block: `<maia-goal>\n${"x".repeat(52 * 1024)}\n</maia-goal>`,
+              revision: "1",
+            }),
+        };
+        const cap = 48 * 1024;
+        yield* sendWithTurnContext({
+          delivered: openTurnContext(),
+          maxPromptBytes: cap,
+          send: sent.send,
+          sources: [hugeGoal],
+          text: "User question intact.",
+        });
+        expect(sent.messages).toHaveLength(1);
+        expect(
+          Buffer.byteLength(sent.messages[0] ?? "", "utf8"),
+        ).toBeLessThanOrEqual(cap);
+        expect(sent.messages[0]?.endsWith("\n\nUser question intact.")).toBe(
+          true,
+        );
+        const overflow = yield* Effect.flip(
+          sendWithTurnContext({
+            delivered: openTurnContext(),
+            maxPromptBytes: cap,
+            send: sent.send,
+            sources: [hugeGoal],
+            text: "z".repeat(cap + 1),
+          }),
+        );
+        expect(overflow).toMatchObject({ code: "frame_too_large" });
+      }),
+  );
+
+  it.effect(
+    "does not mark clipped or dropped context blocks delivered so they stay due on the next turn",
+    () =>
+      Effect.gen(function* () {
+        const sent = recorder();
+        const delivered = openTurnContext();
+        const bigInstructions: TurnContextSource = {
+          name: "project-instructions",
+          read: (seen) =>
+            Effect.succeed(
+              seen === "1"
+                ? undefined
+                : {
+                    block: `<maia-instructions>${"p".repeat(120)}</maia-instructions>`,
+                    revision: "1",
+                  },
+            ),
+        };
+        const smallGoal: TurnContextSource = {
+          name: "goal",
+          read: (seen) =>
+            Effect.succeed(
+              seen === "1"
+                ? undefined
+                : { block: "<maia-goal>Ship fix</maia-goal>", revision: "1" },
+            ),
+        };
+        yield* sendWithTurnContext({
+          delivered,
+          maxPromptBytes: 90,
+          send: sent.send,
+          sources: [bigInstructions, smallGoal],
+          text: "First prompt.",
+        });
+        expect(delivered.get("goal")).toBe("1");
+        expect(delivered.get("project-instructions")).toBeUndefined();
+      }),
+  );
 });
 
 describe("openTurnContext", () => {

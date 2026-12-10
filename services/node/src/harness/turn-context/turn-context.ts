@@ -1,6 +1,10 @@
 import { Effect } from "effect";
 
-import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import {
+  makeNodeRuntimeError,
+  type NodeRuntimeError,
+} from "../../runtime/errors/index.js";
+import { fitComposedPromptWithDelivery } from "../../session/handoff/index.js";
 
 /** A block a turn leads with and the revision of what it carries. */
 export type TurnContextBlock = {
@@ -90,12 +94,27 @@ export const markTurnContextDelivered = (
  * steer. A revision counts as received when `send` succeeds, never before: a
  * refused prompt leaves the block due.
  */
+const composeTurnMessage = (
+  due: readonly DueTurnContextBlock[],
+  text: string,
+  maxPromptBytes: number | undefined,
+) => {
+  const blocks = due.map(({ block }) => block);
+  return maxPromptBytes === undefined
+    ? {
+        deliveredIndexes: due.map((_, index) => index),
+        message: [...blocks, text].join("\n\n"),
+      }
+    : fitComposedPromptWithDelivery(blocks, text, maxPromptBytes);
+};
+
 export const sendWithTurnContext = Effect.fn("TurnContext.send")(function* <
   TSent,
   TError,
   TRequirements,
 >(input: {
   readonly delivered: Map<string, string>;
+  readonly maxPromptBytes?: number;
   readonly send: (
     message: string,
   ) => Effect.Effect<TSent, TError, TRequirements>;
@@ -103,9 +122,16 @@ export const sendWithTurnContext = Effect.fn("TurnContext.send")(function* <
   readonly text: string;
 }) {
   const due = yield* dueTurnContext(input.delivered, input.sources);
-  const sent = yield* input.send(
-    [...due.map(({ block }) => block), input.text].join("\n\n"),
+  const fitted = composeTurnMessage(due, input.text, input.maxPromptBytes);
+  if (fitted === undefined)
+    return yield* Effect.fail(
+      makeNodeRuntimeError("frame_too_large", "Prompt exceeds runtime limit."),
+    );
+  const sent = yield* input.send(fitted.message);
+  const deliveredSet = new Set(fitted.deliveredIndexes);
+  markTurnContextDelivered(
+    input.delivered,
+    due.filter((_, index) => deliveredSet.has(index)),
   );
-  markTurnContextDelivered(input.delivered, due);
   return sent;
 });

@@ -101,6 +101,7 @@ const declarationsOf = (
 const UNMARKED_WRITERS = new Map<string, string>([
   ["session/activity/settle.ts#settleActivity", "the checkpoint column"],
   ["session/activity/settle.ts#settleStatus", "the checkpoint columns"],
+  ["session/storage/executor/switch.ts#fenceTx", "the stop_revision column"],
   [
     "session/storage/record/transition.ts#markSessionStopped",
     "the stop_revision column",

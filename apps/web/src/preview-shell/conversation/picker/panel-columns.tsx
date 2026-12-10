@@ -363,7 +363,7 @@ export const EffortBar = ({
       </p>
       <div
         aria-label="Effort"
-        className="flex gap-x-0.5 overflow-x-auto"
+        className="flex flex-wrap gap-0.5"
         onKeyDown={effortKeys(choices)}
         ref={groupRef}
         role="radiogroup"
@@ -374,7 +374,7 @@ export const EffortBar = ({
             aria-checked={item.checked}
             className={cn(
               CONTROL,
-              "flex min-h-8 flex-1 shrink-0 flex-col items-center justify-center whitespace-nowrap border border-[oklch(var(--shell-divider))] px-1.5",
+              "flex min-h-8 flex-auto flex-col items-center justify-center whitespace-nowrap border border-[oklch(var(--shell-divider))] px-1.5",
               item.checked && ACTIVE,
             )}
             disabled={!choices[index]}

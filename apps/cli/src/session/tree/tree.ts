@@ -209,10 +209,10 @@ export const SESSION_TREE: TreeFragment = {
       },
     ],
     [
-      "session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
+      "session switch (<session-id> [--harness <executor-id>] [--connection <connection-id>] [--model <id>] [--new-session] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["session.switch.preview", "session.switch.confirm"],
-      "Switch a Session to another executor, account or model after a preview.",
+      "Switch a Session's harness, account or model.",
       {
         example:
           "maia --json session switch session_1 --connection connection_2 --dry-run",

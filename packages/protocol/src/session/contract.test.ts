@@ -1584,11 +1584,13 @@ describe("session.switch contract", () => {
     ).toEqual([true, false]);
   });
 
-  it("describes the preview as reversible and the confirmation as consequential with a create receipt", () => {
+  it("describes preview as reversible and confirm with own receipt", () => {
     expect(policyOf("session.switch.preview")).toMatchObject(previewPolicy);
-    expect(policyOf("session.switch.confirm")).toMatchObject(
-      createConfirmPolicy,
-    );
+    expect(policyOf("session.switch.confirm")).toMatchObject({
+      ownReceipt: true,
+      receipt: "required",
+      risk: "consequential",
+    });
   });
 });
 

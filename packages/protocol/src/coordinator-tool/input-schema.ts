@@ -11,7 +11,10 @@ import {
   projectPageCreateToolInputEffectSchema,
   projectPagePatchToolInputEffectSchema,
 } from "../project-page/effect-schema.js";
-import { sessionShowParametersEffectSchema } from "../session/effect-schema.js";
+import {
+  sessionShowParametersEffectSchema,
+  sessionSwitchPreviewParametersEffectSchema,
+} from "../session/effect-schema.js";
 import { sessionGitShipToolInputEffectSchema } from "../session/ship/effect-schema.js";
 import { sessionToolsShowParametersEffectSchema } from "../session-tool/effect-schema.js";
 import {
@@ -84,6 +87,14 @@ export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
     ["project.page.create", projectPageCreateToolInputEffectSchema],
     ["project.page.patch", projectPagePatchToolInputEffectSchema],
     ["session.git.ship.preview", sessionGitShipToolInputEffectSchema],
+    [
+      "session.switch.preview",
+      Schema.Struct({
+        commandId: sessionSwitchPreviewParametersEffectSchema.fields.commandId,
+        sessionId: sessionSwitchPreviewParametersEffectSchema.fields.sessionId,
+        target: sessionSwitchPreviewParametersEffectSchema.fields.target,
+      }),
+    ],
     [
       "session.tools.show",
       Schema.Struct({

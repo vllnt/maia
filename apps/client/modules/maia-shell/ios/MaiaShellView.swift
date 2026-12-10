@@ -7,8 +7,18 @@ import WebKit
 /// `ShellBridge` through the `maiaShell` message handler, and it keeps every
 /// navigation of the main frame inside `maia://app/`.
 final class MaiaShellView: ExpoView, WKNavigationDelegate {
-  private static let mark =
-    "Object.defineProperty(window, '__MAIA_SHELL__', { value: Object.freeze({ version: 1 }) });"
+  private static let mark = """
+    (() => {
+      let deliver = () => false;
+      Object.defineProperty(window, '__MAIA_SHELL__', {
+        value: Object.freeze({
+          get _deliver() { return deliver; },
+          set _deliver(next) { if (typeof next === 'function') deliver = next; },
+          version: 1,
+        }),
+      });
+    })();
+    """
 
   /// A web content process that dies reloads the page, at most this many
   /// times in `reloadWindow` seconds, so a crash loop cannot spin.
@@ -29,6 +39,19 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
       WKUserScript(source: Self.mark, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     webView = WKWebView(frame: .zero, configuration: configuration)
     super.init(appContext: appContext)
+    bridge.deliver = { [weak self, weak webView] target, event in
+      guard let self, let webView, self.bridge.document == target.document else { return false }
+      let delivered = try? await webView.callAsyncJavaScript(
+        "return window.__MAIA_SHELL__?._deliver?.(id, event, documentId) === true;",
+        arguments: [
+          "documentId": target.documentId ?? NSNull(),
+          "event": event,
+          "id": target.id,
+        ],
+        in: nil,
+        contentWorld: .page)
+      return self.bridge.document == target.document && (delivered as? Bool) == true
+    }
     controller.addScriptMessageHandler(bridge, contentWorld: .page, name: ShellBridge.handlerName)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
@@ -60,10 +83,30 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     decisionHandler(.cancel)
   }
 
+  /// A provisional navigation cancels open streams; if it fails, the surviving page is notified.
+  func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+    bridge.beginProvisionalNavigation(navigation)
+  }
+
+  /// A committed navigation replaces the document, advancing its generation and dropping prior streams.
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    bridge.commitNavigation(navigation)
+  }
+
+  /// A failed provisional navigation leaves the current page alive, so settle its cancelled streams.
+  func webView(
+    _ webView: WKWebView,
+    didFailProvisionalNavigation navigation: WKNavigation!,
+    withError error: Error
+  ) {
+    bridge.failProvisionalNavigation(navigation)
+  }
+
   /// WebKit reloads a dead page once on its own, and leaves it blank when it
   /// dies again soon after; the shell reloads it instead. Past the bound it
   /// reloads once more when the oldest reload leaves the window.
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    bridge.advanceDocument()
     let now = ProcessInfo.processInfo.systemUptime
     reloads = reloads.filter { now - $0 < Self.reloadWindow }
     if reloads.count < Self.reloadsPerMinute {

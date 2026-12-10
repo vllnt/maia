@@ -31,6 +31,7 @@ const MAX_EVENT_PAGE_BYTES = 256 * 1024;
 const SESSION_EVENT_TYPES = new Set([
   "session.archived",
   "session.created",
+  "session.executor.switched",
   "session.pinned",
   "session.renamed",
   "session.settings.changed",
@@ -74,7 +75,6 @@ const parsePersistedEventPayload = (
 
 const publicEventPayload = (
   event: PersistedEvent,
-  session: StoredSession,
 ): Readonly<Record<string, unknown>> => {
   const record = parsePersistedEventPayload(event);
   const runtime = record.runtime;
@@ -85,32 +85,41 @@ const publicEventPayload = (
       "The persisted session event runtime identity is missing.",
     );
   }
-  const identity = requirePersistedSessionIdentity({ profile, runtime });
-  if (
-    identity.runtime === session.runtime &&
-    identity.profile === session.profile
-  ) {
-    const { profile: _profile, runtime: _runtime, ...payload } = record;
-    return payload;
-  }
-  throw makeNodeRuntimeError(
-    "storage_corrupt",
-    "The persisted session event does not match its session.",
-  );
+  requirePersistedSessionIdentity({ profile, runtime });
+  const { profile: _profile, runtime: _runtime, ...payload } = record;
+  return payload;
 };
 
+const hadExecutorBinding = (
+  database: DatabaseSync,
+  sessionId: string,
+  executor: { readonly connectionId: string; readonly kind: string },
+): boolean =>
+  database
+    .prepare(
+      `SELECT 1 FROM session_executor_bindings
+       WHERE session_id = ? AND connection_id = ? AND executor = ?
+       LIMIT 1`,
+    )
+    .get(sessionId, executor.connectionId, executor.kind) !== undefined;
+
 const requireMatchingCreatedEvent = (
+  database: DatabaseSync,
   event: SessionEvent,
   session: StoredSession,
 ): void => {
   if (event.eventType !== "session.created") return;
+  const executor = event.payload.executor;
+  const executorMatches =
+    executor === undefined ||
+    (executor.connectionId === session.executor?.connectionId &&
+      executor.kind === session.executor.kind) ||
+    hadExecutorBinding(database, session.id, executor);
   if (
     event.payload.projectId === session.projectId &&
     event.payload.workspaceId === session.workspaceId &&
     event.payload.workspaceRevision === session.workspaceRevision &&
-    (event.payload.executor === undefined ||
-      (event.payload.executor.connectionId === session.executor?.connectionId &&
-        event.payload.executor.kind === session.executor.kind))
+    executorMatches
   ) {
     return;
   }
@@ -121,6 +130,7 @@ const requireMatchingCreatedEvent = (
 };
 
 const decodeSessionEvent = (
+  database: DatabaseSync,
   event: PersistedEvent,
   session: StoredSession,
 ): SessionEvent => {
@@ -134,17 +144,18 @@ const decodeSessionEvent = (
     commandId: event.commandId,
     eventType: event.eventType,
     globalCursor: event.cursor,
-    payload: publicEventPayload(event, session),
+    payload: publicEventPayload(event),
     recordedAt: event.recordedAt,
     schemaVersion: SESSION_EVENT_SCHEMA_VERSION,
     sessionCursor: event.aggregateSequence,
     sessionId: event.aggregateId,
   });
-  requireMatchingCreatedEvent(decoded, session);
+  requireMatchingCreatedEvent(database, decoded, session);
   return decoded;
 };
 
 const sessionEventFromPersisted = (
+  database: DatabaseSync,
   event: PersistedEvent,
   session: StoredSession,
 ): SessionEvent => {
@@ -155,7 +166,7 @@ const sessionEventFromPersisted = (
         "The persisted session event type is unsupported.",
       );
     }
-    return decodeSessionEvent(event, session);
+    return decodeSessionEvent(database, event, session);
   } catch (error) {
     if (error instanceof NodeRuntimeError) throw error;
     throw makeNodeRuntimeError(
@@ -181,6 +192,7 @@ const requireSessionHead = (
 };
 
 const makeEventPage = (input: {
+  readonly database: DatabaseSync;
   readonly headSessionCursor: string;
   readonly limit: number;
   readonly oldestRetainedCursor?: string;
@@ -193,7 +205,7 @@ const makeEventPage = (input: {
   return sessionEventsListResultSchema.parse({
     headSessionCursor: input.headSessionCursor,
     items: visible.map((event) =>
-      sessionEventFromPersisted(event, input.session),
+      sessionEventFromPersisted(input.database, event, input.session),
     ),
     method: "session.events.list",
     ...(input.rows.length > input.limit && last !== undefined
@@ -224,12 +236,11 @@ export const listSessionEvents = (
   const parameters = sessionEventsListParametersSchema.parse(rawParameters);
   const session = readSession(database, parameters.sessionId);
   const headSessionCursor = requireSessionHead(database, parameters.sessionId);
-  if (BigInt(parameters.afterSessionCursor) > BigInt(headSessionCursor)) {
+  if (BigInt(parameters.afterSessionCursor) > BigInt(headSessionCursor))
     throw makeNodeRuntimeError(
       "storage_conflict",
       "The session event cursor is ahead of the durable session head.",
     );
-  }
   const { oldest, rows } = listAggregateEventsPage(database, {
     afterAggregateSequence: parameters.afterSessionCursor,
     aggregateId: parameters.sessionId,
@@ -237,6 +248,7 @@ export const listSessionEvents = (
     limit: parameters.limit + 1,
   });
   const result = makeEventPage({
+    database,
     headSessionCursor,
     limit: parameters.limit,
     oldestRetainedCursor: oldest,

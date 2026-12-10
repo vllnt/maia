@@ -117,10 +117,11 @@ export const insertSessionExecutorBinding = (
 ): void => {
   database
     .prepare(
-      `INSERT INTO session_executor_bindings(session_id, executor, connection_id, model, effort, created_at)
-       VALUES (?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
+      `INSERT INTO session_executor_bindings(session_id, sequence, executor, connection_id, model, effort, created_at)
+       VALUES (?, COALESCE((SELECT max(sequence) FROM session_executor_bindings WHERE session_id = ?), 0) + 1, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?)`,
     )
     .run(
+      input.sessionId,
       input.sessionId,
       input.executor.kind,
       input.executor.connectionId,
