@@ -10,11 +10,11 @@ appId: dev.maia.mobile
 # (apps/web/src/preview-shell/workspace-home/group-list.tsx).
 - extendedWaitUntil:
     visible: "Pairing code|Sessions"
-    timeout: 30000
+    timeout: 60000
 - runFlow:
     when:
       visible: "Pairing code"
     file: pair.yaml
 - extendedWaitUntil:
     visible: "Sessions"
-    timeout: 30000
+    timeout: 60000

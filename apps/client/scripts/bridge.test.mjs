@@ -494,6 +494,31 @@ void test("only a request the Node refused as a pairing forgets it, and the refu
   assert.match(store, /guard load\(\) == pairing else \{ return false \}/u);
 });
 
+void test("Maestro YAML flows never mix ${...} interpolation with extra braces", () => {
+  const maestroDirectory = join(CLIENT, "maestro");
+  const yamlFiles = readdirSync(maestroDirectory, {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".yaml"))
+    .map((entry) => join(entry.parentPath, entry.name));
+  assert.ok(yamlFiles.length > 0, "expected Maestro YAML flows");
+  yamlFiles.forEach((file) => {
+    readFileSync(file, "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("#") || !trimmed.includes("${")) return;
+        const stripped = trimmed.replaceAll(/\$\{[A-Z0-9_]+\}/gu, "");
+        assert.doesNotMatch(
+          stripped,
+          /[{}]/u,
+          `${file}:${String(index + 1)} mixes Maestro \${...} interpolation with extra braces`,
+        );
+      });
+  });
+});
+
 void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
   const flow = readFileSync(
     join(CLIENT, "maestro", "open-session.yaml"),
@@ -506,9 +531,9 @@ void test("open-session Maestro flow targets the Workspace Home row and excludes
     "u",
   );
   assert.match("Mobile stream check just now", pattern);
-  assert.match("Mobile stream check 9m ago", pattern);
+  assert.match("Mobile stream check 5m ago", pattern);
   assert.match("Mobile stream check 12m ago Codex CLI", pattern);
-  assert.match("Mobile stream check 12/01/2026 Codex CLI", pattern);
+  assert.match("Mobile stream check 12/09/2026 Codex CLI", pattern);
   assert.doesNotMatch("Mobile stream check", pattern);
   assert.doesNotMatch("Mobile stream check CPU 0% · RAM 0.0 GiB", pattern);
 });
