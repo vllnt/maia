@@ -123,7 +123,7 @@ const REVIEWED_FAILURE_PRODUCERS = [
   "session/application/activation.ts: const heldFailure: FailureDetail = {",
   "session/application/activation.ts: failure: {",
   // A constant sentence for an empty provider pool; it carries no failure.
-  "session/application/requests.ts: new NodeRuntimeError({",
+  "session/application/switch.ts: new NodeRuntimeError({",
   // Not a producer: the turn read rebuilds what storage holds.
   "session/turn/storage/record.ts: return { failure: { code: row.failureCode, message: row.failureMessage } };",
 ];

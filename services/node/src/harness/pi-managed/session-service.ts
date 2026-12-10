@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 
-import type {
-  ManagedPiHistoryTurn,
-  ManagedPiWorkerEvent,
+import {
+  MANAGED_PI_WORKER_MAX_PROMPT_BYTES,
+  type ManagedPiHistoryTurn,
+  type ManagedPiWorkerEvent,
 } from "@maiaos/agent/managed-worker/protocol";
 import type { Turn } from "@maiaos/protocol";
 import {
@@ -255,6 +256,7 @@ const openTurnRequest = Effect.fn("ManagedPi.openTurn")(function* (
   const opened = yield* Effect.result(
     sendWithTurnContext({
       delivered: context.delivered,
+      maxPromptBytes: MANAGED_PI_WORKER_MAX_PROMPT_BYTES,
       send: (text) =>
         context.worker.openRequest({
           requestId: runtimeTurnId,
@@ -592,10 +594,11 @@ const prepareLeasedWorker = Effect.fn("ManagedPi.prepareLeasedWorker")(
   function* (input: LeasedWorkerPreparation) {
     const { activation, cleanupGuard, lease, state } = input;
     const auth = yield* hydrateProviderAuth(state.providerLeases, lease);
-    // Read history before process launch and any turn claim.
-    const history = yield* state.database.listManagedPiHistory(
-      activation.sessionId,
-    );
+    // Read history before process launch and any turn claim; skip when switch handoff owns history.
+    const history =
+      activation.skipHistorySeed === true
+        ? []
+        : yield* state.database.listManagedPiHistory(activation.sessionId);
     const agentDirectory = yield* prepareManagedPiAgentDirectory(
       activation.nodePrivateRoot,
       activation.sessionId,

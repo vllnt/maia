@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { connectionModelIdEffectSchema } from "../../connection/effect-schema.js";
 import {
   aggregateRevisionEffectSchema,
   protocolIdentifierEffectSchema,
@@ -108,6 +109,76 @@ export const sessionToolsSetPreviewResultEffectSchema = Schema.Struct({
   }),
   method: Schema.Literal("session.tools.set.preview"),
 });
+
+/**
+ * A registered executor id: lowercase kebab text. The Node's executor registry
+ * decides which ids exist and fails an unregistered one closed.
+ */
+export const sessionExecutorKindEffectSchema = Schema.String.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]{0,62}$/u),
+);
+
+/** The command ID leaves room for the `.start` and `.send` IDs a client derives from it. */
+export const sessionSuccessorCommandIdEffectSchema =
+  protocolIdentifierEffectSchema.check(Schema.isMaxLength(122));
+
+const switchEnd = Schema.Struct({
+  connectionId: Schema.optional(protocolIdentifierEffectSchema),
+  executor: sessionExecutorKindEffectSchema,
+  model: Schema.optional(connectionModelIdEffectSchema),
+});
+
+/** Payload of `session.executor.switched`, recording the previous and target bindings. */
+export const sessionExecutorSwitchedPayloadEffectSchema = Schema.Struct({
+  from: switchEnd,
+  goalCarried: Schema.optional(Schema.Boolean),
+  to: switchEnd,
+});
+
+/**
+ * What a switch moves a Session to: an executor, a connection, a model or any
+ * mix. What the target leaves out stays as the Session has it, except that a
+ * new executor takes the Node's pick of its accounts, not the old account.
+ */
+const sessionSwitchTargetEffectSchema = Schema.Struct({
+  connectionId: Schema.optional(protocolIdentifierEffectSchema),
+  executor: Schema.optional(sessionExecutorKindEffectSchema),
+  model: Schema.optional(connectionModelIdEffectSchema),
+}).check(
+  Schema.makeFilter(
+    (value) =>
+      value.connectionId !== undefined ||
+      value.executor !== undefined ||
+      value.model !== undefined,
+    { expected: "an executor, a connection or a model to switch to" },
+  ),
+);
+
+export const sessionSwitchModeEffectSchema = Schema.Literals([
+  "in-place",
+  "new-session",
+]);
+
+/** What a person repeats to confirm a switch: the preview's digest and proof, bound to the Session revision it saw. */
+export const sessionSwitchConfirmation = {
+  commandId: sessionSuccessorCommandIdEffectSchema,
+  expectedRevision: aggregateRevisionEffectSchema,
+  mode: Schema.optional(sessionSwitchModeEffectSchema),
+  ...sessionPreviewProof,
+  sessionId: protocolIdentifierEffectSchema,
+  target: sessionSwitchTargetEffectSchema,
+};
+
+export const sessionSwitchPreviewParametersEffectSchema = Schema.Struct({
+  commandId: sessionSwitchConfirmation.commandId,
+  mode: Schema.optional(sessionSwitchModeEffectSchema),
+  sessionId: protocolIdentifierEffectSchema,
+  target: sessionSwitchTargetEffectSchema,
+});
+
+export const sessionSwitchConfirmParametersEffectSchema = Schema.Struct(
+  sessionSwitchConfirmation,
+);
 
 const uint = Schema.Int.check(Schema.isGreaterThanOrEqualTo(0));
 const posInt = Schema.Int.check(Schema.isGreaterThanOrEqualTo(1));

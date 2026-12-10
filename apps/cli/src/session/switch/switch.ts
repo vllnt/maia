@@ -3,6 +3,7 @@ import {
   type LocalNodeCallResult,
   sessionSwitchConfirmParametersSchema,
 } from "@maiaos/sdk";
+import { SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS } from "@maiaos/sdk/node/effect";
 import type * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 
@@ -41,16 +42,18 @@ type Confirmed = LocalNodeCallResult<"session.switch.confirm">;
 type Target = LocalNodeCallParameters<"session.switch.preview">["target"];
 type Wired = ReturnType<typeof wireSuccessor>;
 
-/** What a switch reports: what a fork reports and the new Session's binding. */
+/** What a switch reports: what a fork reports, the Session's binding, mode and whether a Goal carried over. */
 type Switched = Forked & {
   readonly connectionId?: string;
   readonly executor?: string;
+  readonly goalCarried?: boolean;
+  readonly mode?: "in-place" | "new-session";
   readonly model?: string;
 };
 
 const SWITCH_OPTIONS: OptionSpec = {
   allowed: new Set(["--command-id", "--connection", "--harness", "--model"]),
-  allowedFlags: new Set(TWO_PHASE_FLAGS),
+  allowedFlags: new Set([...TWO_PHASE_FLAGS, "--new-session"]),
   repeatable: new Set(),
 };
 
@@ -76,61 +79,158 @@ const readTarget = (options: ReadonlyMap<string, string>): Target => {
 
 const previewSwitch = (
   dependencies: Wired,
-  { options, positionals }: ParsedOptions,
+  { flags, options, positionals }: ParsedOptions,
 ): CliNodeEffect<Preview> => {
   requirePositionals(positionals, 1);
   const target = readTarget(options);
+  const newSession = flags.has("--new-session");
   return Effect.flatMap(
     commandIdentifier(options.get("--command-id")),
     (commandId) =>
       dependencies.call("session.switch.preview", {
         commandId,
+        ...(newSession ? {} : { mode: "in-place" as const }),
         sessionId: positionals[0] ?? "",
         target,
       }),
   );
 };
 
-const withBinding = (
-  forked: Forked,
-  { session: { executor } }: Confirmed,
-): Switched => ({
-  ...forked,
-  ...(executor?.connectionId === undefined
-    ? {}
-    : { connectionId: executor.connectionId }),
-  ...(executor === undefined ? {} : { executor: executor.kind }),
-  ...(executor?.model === undefined ? {} : { model: executor.model }),
+const bindingFields = (e: Confirmed["session"]["executor"]) => ({
+  ...(e?.connectionId ? { connectionId: e.connectionId } : {}),
+  ...(e ? { executor: e.kind } : {}),
+  ...(e?.model ? { model: e.model } : {}),
 });
 
-/** Creates the successor under its receipt, starts it and hands the source's turns over. */
+const withBinding = (forked: Forked, c: Confirmed): Switched => ({
+  ...forked,
+  ...bindingFields(c.session.executor),
+  ...(c.goalCarried ? { goalCarried: true } : {}),
+  ...(c.mode ? { mode: c.mode } : {}),
+});
+
+const inPlaceValue = (
+  r: Pick<Confirmed, "delivery" | "receipt" | "session"> & {
+    readonly goalCarried?: boolean;
+    readonly path?: "context-handoff";
+    readonly sourceSessionId?: string;
+  },
+): Switched => ({
+  ...bindingFields(r.session.executor),
+  ...(r.session.worktree ? { branch: r.session.worktree.branch } : {}),
+  delivery: r.delivery,
+  ...(r.goalCarried ? { goalCarried: true } : {}),
+  mode: "in-place",
+  path: r.path ?? "context-handoff",
+  receiptId: r.receipt.receiptId,
+  sessionId: r.session.id,
+  sourceSessionId: r.sourceSessionId ?? r.session.id,
+});
+
+const trySettingsEdit = (
+  wired: Wired,
+  input: LocalNodeCallParameters<"session.switch.confirm">,
+): CliNodeEffect<Switched | undefined> => {
+  if (input.target.executor || input.target.connectionId || !input.target.model)
+    return Effect.succeed({ ok: true, value: undefined });
+  return wired
+    .call("session.settings.set", {
+      commandId: input.commandId,
+      expectedRevision: input.expectedRevision,
+      model: input.target.model,
+      sessionId: input.sessionId,
+    })
+    .pipe(
+      Effect.map((set) => {
+        if (set.ok) return { ok: true, value: inPlaceValue(set.value) };
+        return set.error.code === "command_not_implemented"
+          ? { ok: true, value: undefined }
+          : set;
+      }),
+    );
+};
+
+const launchFailedError = (
+  sessionId: string,
+  state: string,
+  receiptId: string,
+) => ({
+  error: {
+    code: "storage_conflict" as const,
+    message: `Switch committed (receipt ${receiptId}), but Session ${sessionId} is ${state}, not running; run 'maia session resume ${sessionId}'.`,
+    retryable: state === "starting",
+  },
+  ok: false as const,
+});
+
+const finishInPlace = (
+  wired: Wired,
+  switched: Confirmed,
+): CliNodeEffect<Switched> =>
+  Effect.gen(function* () {
+    const { receipt, session } = switched;
+    if (session.state === "failed")
+      return launchFailedError(session.id, session.state, receipt.receiptId);
+    if (session.state === "starting") {
+      const awaited = yield* wired.awaitSessionRunning({
+        deadlineMilliseconds: SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+        sessionId: session.id,
+      });
+      if (!awaited.ok) return awaited;
+      if (awaited.value.state !== "running")
+        return launchFailedError(
+          session.id,
+          awaited.value.state,
+          receipt.receiptId,
+        );
+    }
+    return { ok: true, value: inPlaceValue(switched) };
+  });
+
+const confirmInPlace = (
+  wired: Wired,
+  input: LocalNodeCallParameters<"session.switch.confirm">,
+): CliNodeEffect<Switched> =>
+  Effect.gen(function* () {
+    const edited = yield* trySettingsEdit(wired, input);
+    if (!edited.ok || edited.value !== undefined)
+      return edited as { readonly ok: true; readonly value: Switched };
+    const switched = yield* wired.call("session.switch.confirm", input);
+    return switched.ok ? yield* finishInPlace(wired, switched.value) : switched;
+  });
+
+/** Switches in place (routing same-account model edits through `session.settings.set`) or creates a successor with `--new-session`. */
 const confirmSwitch = (
   dependencies: Wired,
   confirmation: LocalNodeCallParameters<"session.switch.confirm">,
 ): CliNodeEffect<Switched> =>
-  Effect.gen(function* () {
-    const switched = yield* dependencies.call(
-      "session.switch.confirm",
-      confirmation,
-    );
-    if (!switched.ok) return switched;
-    const handedOff = yield* startAndHandOff(
-      dependencies,
-      confirmation.commandId,
-      switched.value,
-    );
-    return handedOff.ok
-      ? { ok: true, value: withBinding(handedOff.value, switched.value) }
-      : handedOff;
-  });
+  confirmation.mode === "in-place"
+    ? confirmInPlace(dependencies, confirmation)
+    : Effect.gen(function* () {
+        const switched = yield* dependencies.call(
+          "session.switch.confirm",
+          confirmation,
+        );
+        if (!switched.ok) return switched;
+        const handedOff = yield* startAndHandOff(
+          dependencies,
+          confirmation.commandId,
+          switched.value,
+        );
+        return handedOff.ok
+          ? { ok: true, value: withBinding(handedOff.value, switched.value) }
+          : handedOff;
+      });
 
 /** What a person reads before confirming; the proof stays out of human text and in `--json`, for the confirmation. */
 const previewText = (preview: Preview): string =>
   fields([
     ["Session", preview.sessionId],
+    ["Mode", preview.mode],
     ["Executor", preview.target.executor],
     ["Connection", preview.target.connectionId],
     ["Model", preview.target.model],
+    ["Goal", preview.goalCarried === true ? "carried" : undefined],
     ["Path", preview.path],
     ["Command", preview.commandId],
     ["Revision", preview.expectedRevision],
@@ -140,10 +240,17 @@ const previewText = (preview: Preview): string =>
 const switchedText = (switched: Switched): string =>
   fields([
     ["Session", switched.sessionId],
-    ["Source", switched.sourceSessionId],
+    [
+      "Source",
+      switched.sourceSessionId === switched.sessionId
+        ? undefined
+        : switched.sourceSessionId,
+    ],
+    ["Mode", switched.mode],
     ["Executor", switched.executor],
     ["Connection", switched.connectionId],
     ["Model", switched.model],
+    ["Goal", switched.goalCarried === true ? "carried" : undefined],
     ["Path", switched.path],
     ["Turn", switched.turnId],
     ["Delivery", switched.delivery],
@@ -168,9 +275,9 @@ const confirmed: NodeResultPresenter<
 
 /**
  * `maia session switch <session-id> [--harness <id>] [--connection <id>]
- * [--model <id>]`: a preview, then a confirmation that moves the Session to
- * a new Session on the executor, account or model named, carrying its turns
- * over. The source Session keeps its binding and its history.
+ * [--model <id>] [--new-session]`: switches the Session in place by default
+ * (routing same-account model edits through `session.settings.set`), or
+ * creates a successor Session with `--new-session`.
  */
 export const runSessionSwitch = (
   tokens: readonly string[],
@@ -185,6 +292,7 @@ export const runSessionSwitch = (
     confirm: (preview) =>
       Effect.flatMap(
         confirmParameters(sessionSwitchConfirmParametersSchema, preview, [
+          "goalCarried",
           "path",
         ]),
         (confirmation) => confirmSwitch(dependencies, confirmation),
@@ -194,8 +302,7 @@ export const runSessionSwitch = (
     preview: () => previewSwitch(dependencies, parsed),
     prompt: {
       describe: previewText,
-      question:
-        "Switch to a new Session on this binding? The source Session stays as it is.",
+      question: "Switch this Session to the target binding?",
     },
     writeConfirm: (result) => writeNodeResult(result, context, confirmed),
     writePreview: (result) => writeNodeResult(result, context, previewed),

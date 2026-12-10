@@ -281,7 +281,7 @@ describe("the open goals a Session list carries", () => {
   });
 
   it.effect(
-    "checks session_current_binding for goal admission when a Session switches to Pi",
+    "admits bound vendor Sessions and managed Pi Sessions after a switch",
     () =>
       Effect.gen(function* () {
         const { database } = yield* stored;
@@ -293,7 +293,14 @@ describe("the open goals a Session list carries", () => {
         );
         expect(() => {
           requireGoalSession(database, "session_01");
-        }).toThrow(/Claude Code and Codex/u);
+        }).not.toThrow();
+        insertSession(database, "session_pi", "pi");
+        expect(() => {
+          requireGoalSession(database, "session_pi");
+        }).not.toThrow();
+        expect(() => {
+          requireGoalSession(database, "session_missing");
+        }).toThrow(/not found/u);
       }),
   );
 });
