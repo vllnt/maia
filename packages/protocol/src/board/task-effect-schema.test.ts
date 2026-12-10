@@ -104,6 +104,22 @@ describe("board task records", () => {
     ).toBe(false);
   });
 
+  it("keeps a task for an Agent or a person, never both", () => {
+    const { text: _text, ...summary } = task;
+    const agent = { assignee: `agent_${"a".repeat(32)}` } as const;
+    const human = { personAssignee: "actor_person_02" } as const;
+    (
+      [
+        [boardTaskSchema, task],
+        [boardTaskSummarySchema, summary],
+      ] as const
+    ).forEach(([schema, base]) => {
+      expect(accepts(schema, { ...base, ...agent })).toBe(true);
+      expect(accepts(schema, { ...base, ...human })).toBe(true);
+      expect(accepts(schema, { ...base, ...agent, ...human })).toBe(false);
+    });
+  });
+
   it("keeps a result on a completed task and a reason on a failed one", () => {
     expect(
       accepts(boardTaskSchema, {

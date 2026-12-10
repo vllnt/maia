@@ -74,6 +74,7 @@
     "BOARD_TASK_AGGREGATE_TYPE": "value",
     "BOARD_TASK_PRIORITIES": "value",
     "BOARD_TASK_STATE_OF_LEDGER_STATE": "value",
+    "BOARD_TASK_UPDATE_FIELDS": "value",
     "BOARD_THREAD_AGGREGATE_TYPE": "value",
     "BoardActor": "type",
     "boardActorSchema": "value",

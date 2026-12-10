@@ -79,11 +79,13 @@ describe("board records", () => {
     expect(boardMessageSchema.parse(migrated)).toEqual(migrated);
   });
 
-  it("names exactly the seven task states", () => {
+  it("names exactly the nine task states", () => {
     [
+      "triage",
       "waiting",
       "ready",
       "claimed",
+      "in_review",
       "blocked",
       "completed",
       "failed",
@@ -91,9 +93,11 @@ describe("board records", () => {
     ].forEach((state) => {
       expect(accepts(boardTaskStateSchema, state)).toBe(true);
     });
-    ["active", "succeeded", "stopped", "", "Ready"].forEach((state) => {
-      expect(accepts(boardTaskStateSchema, state)).toBe(false);
-    });
+    ["active", "succeeded", "stopped", "", "Ready", "review"].forEach(
+      (state) => {
+        expect(accepts(boardTaskStateSchema, state)).toBe(false);
+      },
+    );
   });
 
   it("reads each Run ledger task state as a board task state", () => {

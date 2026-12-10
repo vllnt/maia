@@ -146,7 +146,7 @@ maia board tasks update task_02 --state accepted --expected-revision 1
 maia board tasks update task_01 --state in_review --expected-revision 3
 ```
 
-`update` changes a task's `--text` (its title is the first line), `--label`, `--path` or `--priority`, or moves its `--state`; give at least one. `--state accepted` takes a `triage` or `blocked` task to the backlog, `ready` or `waiting` on a need, and clears any claim. `--state in_review` moves a claimed task to review, and `--state claimed` moves it back. A task in review keeps its claim and token, so its holder still completes or fails it, but it never lapses to `ready` and no claim takes it. A move from another state is `board_state_conflict`. Only the board's owner, today the operator, runs `update`.
+`update` changes a task's `--text` (its title is the first line), `--label`, `--path` or `--priority`, or moves its `--state`; give at least one. `--state accepted` takes a `triage` or `blocked` task to the backlog, `ready` or `waiting` on a need, and clears any claim. `--state in_review` moves a claimed task to review, and `--state claimed` moves it back, with a fresh lease when its lease ended during review. A task in review keeps its claim and token, so its holder still completes or fails it, but it never lapses to `ready` and no claim takes it. When the Session that holds it ends, the task reads `blocked` until a person accepts it. A move from another state is `board_state_conflict`. Only the board's owner, today the operator, runs `update`.
 
 A `--result` or `--reason` holds up to 8 KiB. A worker Session cannot cancel or reopen. A Run ledger task, at the path `runs`, reads on the board. Every change to it is refused as `board_ledger_owned`.
 
@@ -228,7 +228,7 @@ Only the board's owner, today the operator, runs `assign`, `update`, `needs` and
 
 ## Retries, agent names and JSON
 
-Each change carries a command ID. The CLI makes a new one for each run, and `--command-id <id>` sets it. A retry with the same ID replays the first result, and the same ID with other input is refused as `storage_conflict`. A retried claim is the exception: the token goes out only in the first answer, so the Node refuses the retry with `claim_lost`, and the task stays claimed until its lease ends.
+Each change carries a command ID. The CLI makes a new one for each run, and `--command-id <id>` sets it. A retry with the same ID replays the first result, with the task's text as it reads now, and the same ID with other input is refused as `storage_conflict`. A retried claim is the exception: the token goes out only in the first answer, so the Node refuses the retry with `claim_lost`, and the task stays claimed until its lease ends.
 
 `--as <agent>` is on every leaf. It names the agent that acts for you, such as `reviewer`. The board then shows `<agent> via <principal>` as the author or claimant. The name has 1 to 64 lowercase letters, digits, `.`, `_` and `-`, and starts with a letter or a digit. It labels the work and never adds access: your own grants decide.
 

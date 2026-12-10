@@ -66,13 +66,24 @@ const sameNeeds = (
   wanted: readonly string[] | undefined,
 ): boolean => (got ?? []).join("\n") === (wanted ?? []).join("\n");
 
+/**
+ * A replay reads the root message's current text, which a later update may
+ * have changed; the first answer carries the text the request wrote.
+ */
+const textMatches = (
+  result: { readonly delivery: string; readonly task: BoardTask },
+  text: string | undefined,
+): boolean =>
+  result.delivery === "duplicate" ||
+  (text ?? result.task.text) === result.task.text;
+
 const parseCreate = (value: unknown, input: BoardTaskCreateParameters) => {
   const result = boardTaskCreateResultSchema.parse(value);
   requireMatch(
     result.commandId === input.commandId &&
       result.task.workspaceId === input.workspaceId &&
       result.task.path === input.path &&
-      result.task.text === input.text &&
+      textMatches(result, input.text) &&
       result.task.priority === (input.priority ?? "normal") &&
       (input.triage !== true || result.task.state === "triage") &&
       sameNeeds(result.task.needs, input.needs),
@@ -171,11 +182,11 @@ const movedTo = (
 /** The task lands one revision on, with each field and the state the request named. */
 const parseUpdate = (value: unknown, input: BoardTaskUpdateParameters) => {
   const result = parseChange(boardTaskUpdateResultSchema)(value, input);
-  const { path, priority, state, text } = result.task;
+  const { path, priority, state } = result.task;
   requireMatch(
     (input.path ?? path) === path &&
       (input.priority ?? priority) === priority &&
-      (input.text ?? text) === text &&
+      textMatches(result, input.text) &&
       movedTo(input.state, state),
   );
   return result;

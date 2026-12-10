@@ -214,6 +214,48 @@ describe("board task triage and update", () => {
   );
 
   it.effect(
+    "replays a create and an update after later updates with the current text and its title",
+    () =>
+      Effect.gen(function* () {
+        const { store } = setup();
+        const createRequest = {
+          method: "board.task.create",
+          parameters: {
+            commandId: "create_once",
+            path: "dev",
+            text: "A",
+            workspaceId: WORKSPACE,
+          },
+        } as const;
+        const task = expectMethod(
+          yield* send(store, OPERATOR, createRequest),
+          "board.task.create",
+        ).task;
+        const second = yield* updateAs(store, task, {
+          commandId: "update_b",
+          text: "B\nmore",
+        });
+        yield* updateAs(store, second.task, {
+          commandId: "update_c",
+          text: "C",
+        });
+        const current = { text: "C", title: "C" };
+        const created = expectMethod(
+          yield* send(store, OPERATOR, createRequest),
+          "board.task.create",
+        );
+        expect(created.delivery).toBe("duplicate");
+        expect(created.task).toMatchObject({ ...current, revision: "1" });
+        const updated = yield* updateAs(store, task, {
+          commandId: "update_b",
+          text: "B\nmore",
+        });
+        expect(updated.delivery).toBe("duplicate");
+        expect(updated.task).toMatchObject({ ...current, revision: "2" });
+      }),
+  );
+
+  it.effect(
     "refuses a Session's update and its priority, and a move from the wrong state",
     () =>
       Effect.gen(function* () {
@@ -229,6 +271,9 @@ describe("board task triage and update", () => {
         expect(
           yield* codeOf(create(store, { caller: worker, priority: "urgent" })),
         ).toBe("role_denied");
+        expect(
+          yield* create(store, { caller: worker, triage: true }),
+        ).toMatchObject({ priority: "normal", state: "triage" });
         expect(
           yield* codeOf(updateAs(store, task, { state: "in_review" })),
         ).toBe("board_state_conflict");
@@ -324,6 +369,68 @@ describe("board task review and Session-bound claims", () => {
           "board.task.complete",
         );
         expect(done.task.state).toBe("completed");
+      }),
+  );
+
+  it.effect(
+    "gives a lease claim back from review a fresh lease when its lease ended during review",
+    () =>
+      Effect.gen(function* () {
+        const { store } = setup();
+        const task = yield* create(store);
+        const { task: held } = yield* claimById(store, task);
+        const review = yield* updateAs(store, held, { state: "in_review" });
+        yield* TestClock.adjust(Duration.hours(2));
+        const back = yield* updateAs(store, review.task, { state: "claimed" });
+        expect(back.task.state).toBe("claimed");
+        expect(
+          Date.parse(back.task.claim?.leaseExpiresAt ?? "") -
+            Date.parse(held.claim?.leaseExpiresAt ?? ""),
+        ).toBe(Duration.toMillis(Duration.hours(2)));
+        expect((yield* show(store, task.id)).task.state).toBe("claimed");
+      }),
+  );
+
+  it.effect(
+    "ends a lease claim in review when its Session ends: blocked, logged and its token refused",
+    () =>
+      Effect.gen(function* () {
+        const { database, store } = setup();
+        insertSession(database, "session_01");
+        const worker = sessionCaller("session_01");
+        const task = yield* create(store);
+        const { claimToken, task: held } = yield* claimById(store, task, {
+          caller: worker,
+        });
+        expect(held.claim).toMatchObject({ binding: "lease" });
+        const review = yield* updateAs(store, held, { state: "in_review" });
+        database
+          .prepare(
+            "UPDATE sessions SET state = 'stopped', revision = 2, updated_at = ? WHERE session_id = ?",
+          )
+          .run("2026-12-10T11:00:00.000Z", "session_01");
+        const blocked = yield* show(store, task.id);
+        expect(blocked.task.state).toBe("blocked");
+        expect(blocked.activity.at(-1)).toMatchObject({
+          kind: "session.ended",
+          origin: "node",
+        });
+        expect(
+          yield* codeOf(
+            send(store, worker, {
+              method: "board.task.complete",
+              parameters: {
+                claimToken,
+                commandId: command(),
+                expectedRevision: review.task.revision,
+                taskId: task.id,
+              },
+            }),
+          ),
+        ).toBe("claim_lost");
+        expect(
+          yield* codeOf(updateAs(store, review.task, { state: "claimed" })),
+        ).toBe("board_state_conflict");
       }),
   );
 

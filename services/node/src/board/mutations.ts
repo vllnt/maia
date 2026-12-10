@@ -62,6 +62,7 @@ import {
   requireWorkspace,
   TASK_SELECT,
   type TaskRow,
+  titleOf,
 } from "./records.js";
 
 /** What mints a new task's ids and a claim's token; tests pass fixed ones. */
@@ -158,7 +159,11 @@ const requireAnswerable = (
     );
 };
 
-/** The recorded answer, with the task's text and labels read back from its root message. */
+/**
+ * The recorded answer, with the task's text and labels read back from its
+ * root message and its title from that text, so a replay after a later
+ * update reads the newer text consistently.
+ */
 const resultFromCommand = (
   context: Context,
   request: BoardTaskChangeRequest,
@@ -172,13 +177,14 @@ const resultFromCommand = (
     Predicate.isObject(stored) && Predicate.isObject(stored.task)
       ? stored.task
       : {};
+  const body = readTaskBody(context.database, persisted.targetId);
   return parseResult(request.method, {
     ...(claimToken === undefined ? {} : { claimToken }),
     commandId,
     delivery: persisted.duplicate ? "duplicate" : "new",
     method: request.method,
     receipt: commandReceiptFromPersisted(commandId, persisted),
-    task: { ...task, ...readTaskBody(context.database, persisted.targetId) },
+    task: { ...task, ...body, title: titleOf(body.text) },
   });
 };
 
@@ -364,7 +370,8 @@ export const CLEAR_CLAIM = `claimant = NULL, claimant_session_id = NULL,
   claimant_session_ended = NULL, claim_token_digest = NULL,
   claimed_at = NULL, lease_expires_at = NULL`;
 
-const leaseEnd = (now: string, seconds: number | undefined): string =>
+/** When a lease taken at `now` ends: after `seconds`, or the default lease. */
+export const leaseEnd = (now: string, seconds?: number): string =>
   new Date(
     Date.parse(now) + (seconds ?? DEFAULT_BOARD_LEASE_SECONDS) * 1000,
   ).toISOString();

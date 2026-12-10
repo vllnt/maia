@@ -16,10 +16,10 @@ import {
  *
  * `board_task_activity` is a task's history, which no row update or delete
  * changes: who changed it (an `external` account appears, never acts), from
- * where (`maia`, `node`
- * or `sync`) and the revision. The Session triggers now also record
- * `session.ended` for a claim with no lease, at the Session's own last
- * change time; that task then reads `blocked` for a person.
+ * where (`maia`, `node` or `sync`) and the revision. The Session triggers
+ * now also record `session.ended` for a claim with no lease and for any
+ * claim in review, at the Session's own last change time; that task then
+ * reads `blocked` for a person.
  */
 export const migrationOneHundredFiftyFiveSql = `
 DROP TRIGGER board_tasks_session_ended;
@@ -139,7 +139,8 @@ BEGIN
   SELECT thread_id, revision, claimant, 'node', 'session.ended',
     'session-ended:' || NEW.session_id, NEW.updated_at
   FROM board_tasks WHERE claimant_session_id = NEW.session_id
-    AND claimant_session_ended = 0 AND lease_expires_at IS NULL;
+    AND claimant_session_ended = 0
+    AND (lease_expires_at IS NULL OR state = 'in_review');
   UPDATE board_tasks SET claimant_session_ended = 1
   WHERE claimant_session_id = NEW.session_id AND claimant_session_ended = 0;
 END;
@@ -149,7 +150,8 @@ BEGIN
   SELECT thread_id, revision, claimant, 'node', 'session.ended',
     'session-ended:' || OLD.session_id, OLD.updated_at
   FROM board_tasks WHERE claimant_session_id = OLD.session_id
-    AND claimant_session_ended = 0 AND lease_expires_at IS NULL;
+    AND claimant_session_ended = 0
+    AND (lease_expires_at IS NULL OR state = 'in_review');
   UPDATE board_tasks SET claimant_session_ended = 1
   WHERE claimant_session_id = OLD.session_id AND claimant_session_ended = 0;
 END;

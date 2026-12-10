@@ -1,3 +1,5 @@
+import { BOARD_TASK_UPDATE_FIELDS } from "@maiaos/protocol";
+
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 import {
@@ -9,6 +11,7 @@ import {
   CLEAR_CLAIM,
   commit,
   type Context,
+  leaseEnd,
   requireBoardTask,
   requireRevision,
   requireState,
@@ -33,15 +36,6 @@ import { readTaskBody, type TaskRow } from "./records.js";
  * everything before its first write, so a refusal changes nothing, and each
  * records the task's receipt, event and activity entry.
  */
-
-/** What an update may change, in the order its activity entry names them. */
-const BOARD_TASK_UPDATE_FIELDS = [
-  "labels",
-  "path",
-  "priority",
-  "state",
-  "text",
-] as const satisfies readonly (keyof Request<"board.task.update">["parameters"])[];
 
 type Request<TMethod extends BoardManageRequest["method"]> = Extract<
   BoardManageRequest,
@@ -99,12 +93,25 @@ const UPDATE_FROM = {
   ["in_review"]: ["claimed"],
 } as const;
 
-/** The SQL each state an update moves to writes; an accepted task waits while a task it needs has not completed. */
+/**
+ * The SQL each state an update moves to writes. An accepted task waits while
+ * a task it needs has not completed; a lease claim back from review whose
+ * lease ended gets a fresh default lease, so the move never reads `ready`.
+ */
 const UPDATE_STATE = {
   accepted: `state = ${STATE_BY_NEEDS}, ${CLEAR_CLAIM}`,
-  claimed: "state = 'claimed'",
+  claimed: `state = 'claimed', lease_expires_at = CASE
+    WHEN lease_expires_at <= :now THEN :renewedLease
+    ELSE lease_expires_at END`,
   ["in_review"]: "state = 'in_review'",
 } as const;
+
+/** What the state SQL binds: a move back to `claimed` binds the lease it may renew. */
+const stateValues = (
+  context: Context,
+  state: Request<"board.task.update">["parameters"]["state"],
+): Readonly<Record<string, string>> =>
+  state === "claimed" ? { renewedLease: leaseEnd(context.now) } : {};
 
 /** The root message's text and labels and the thread's path, in place, within the message limits. */
 const writeContent = (
@@ -149,7 +156,7 @@ const updateTask = (
       "priority = COALESCE(NULLIF(:priority, ''), priority)",
       ...(state === undefined ? [] : [UPDATE_STATE[state]]),
     ].join(", "),
-    values: { priority: priority ?? "" },
+    values: { priority: priority ?? "", ...stateValues(context, state) },
   });
   const fields = BOARD_TASK_UPDATE_FIELDS.filter(
     (field) => parameters[field] !== undefined,

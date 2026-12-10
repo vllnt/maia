@@ -1,6 +1,10 @@
+import type { CommandReceipt } from "../command-receipt/index.js";
 import type { RunLedgerTaskSummary } from "../run-ledger/index.js";
 import { makeEffectRuntimeSchema } from "../runtime-schema/effect-schema.js";
-import type { InferRuntimeSchema } from "../runtime-schema/index.js";
+import {
+  type InferRuntimeSchema,
+  namedRuntimeSchema,
+} from "../runtime-schema/index.js";
 
 import {
   boardTaskAssignParametersEffectSchema,
@@ -40,6 +44,7 @@ import {
 import {
   BOARD_TASK_AGGREGATE_TYPE as taskAggregateType,
   BOARD_TASK_PRIORITIES as priorities,
+  BOARD_TASK_UPDATE_FIELDS as updateFields,
   boardClaimEffectSchema,
   boardHeldTaskEffectSchema,
   boardTaskActivityEffectSchema,
@@ -208,52 +213,55 @@ export type BoardTaskShowParameters = InferRuntimeSchema<
   typeof boardTaskShowParametersSchema
 >;
 
-export const boardTaskCreateResultSchema = make(
-  boardTaskCreateResultEffectSchema,
+const named = namedRuntimeSchema;
+
+/**
+ * What a task change answers: its command, whether it ran now or replays,
+ * its receipt and the task it changed. Each change's result names this
+ * shape, so its declaration names `BoardTask` instead of expanding it again.
+ */
+type BoardTaskChange<TMethod extends string> = {
+  readonly commandId: string;
+  readonly delivery: "duplicate" | "new";
+  readonly method: TMethod;
+  readonly receipt: CommandReceipt;
+  readonly task: BoardTask;
+};
+
+export type BoardTaskCreateResult = BoardTaskChange<"board.task.create">;
+export const boardTaskCreateResultSchema = named<BoardTaskCreateResult>()(
+  make(boardTaskCreateResultEffectSchema),
 );
-export type BoardTaskCreateResult = InferRuntimeSchema<
-  typeof boardTaskCreateResultSchema
->;
-export const boardTaskClaimResultSchema = make(
-  boardTaskClaimResultEffectSchema,
+export type BoardTaskClaimResult = BoardTaskChange<"board.task.claim"> & {
+  readonly claimToken: string;
+};
+export const boardTaskClaimResultSchema = named<BoardTaskClaimResult>()(
+  make(boardTaskClaimResultEffectSchema),
 );
-export type BoardTaskClaimResult = InferRuntimeSchema<
-  typeof boardTaskClaimResultSchema
->;
-export const boardTaskRenewResultSchema = make(
-  boardTaskRenewResultEffectSchema,
+export type BoardTaskRenewResult = BoardTaskChange<"board.task.renew">;
+export const boardTaskRenewResultSchema = named<BoardTaskRenewResult>()(
+  make(boardTaskRenewResultEffectSchema),
 );
-export type BoardTaskRenewResult = InferRuntimeSchema<
-  typeof boardTaskRenewResultSchema
->;
-export const boardTaskReleaseResultSchema = make(
-  boardTaskReleaseResultEffectSchema,
+export type BoardTaskReleaseResult = BoardTaskChange<"board.task.release">;
+export const boardTaskReleaseResultSchema = named<BoardTaskReleaseResult>()(
+  make(boardTaskReleaseResultEffectSchema),
 );
-export type BoardTaskReleaseResult = InferRuntimeSchema<
-  typeof boardTaskReleaseResultSchema
->;
-export const boardTaskCompleteResultSchema = make(
-  boardTaskCompleteResultEffectSchema,
+export type BoardTaskCompleteResult = BoardTaskChange<"board.task.complete">;
+export const boardTaskCompleteResultSchema = named<BoardTaskCompleteResult>()(
+  make(boardTaskCompleteResultEffectSchema),
 );
-export type BoardTaskCompleteResult = InferRuntimeSchema<
-  typeof boardTaskCompleteResultSchema
->;
-export const boardTaskFailResultSchema = make(boardTaskFailResultEffectSchema);
-export type BoardTaskFailResult = InferRuntimeSchema<
-  typeof boardTaskFailResultSchema
->;
-export const boardTaskCancelResultSchema = make(
-  boardTaskCancelResultEffectSchema,
+export type BoardTaskFailResult = BoardTaskChange<"board.task.fail">;
+export const boardTaskFailResultSchema = named<BoardTaskFailResult>()(
+  make(boardTaskFailResultEffectSchema),
 );
-export type BoardTaskCancelResult = InferRuntimeSchema<
-  typeof boardTaskCancelResultSchema
->;
-export const boardTaskReopenResultSchema = make(
-  boardTaskReopenResultEffectSchema,
+export type BoardTaskCancelResult = BoardTaskChange<"board.task.cancel">;
+export const boardTaskCancelResultSchema = named<BoardTaskCancelResult>()(
+  make(boardTaskCancelResultEffectSchema),
 );
-export type BoardTaskReopenResult = InferRuntimeSchema<
-  typeof boardTaskReopenResultSchema
->;
+export type BoardTaskReopenResult = BoardTaskChange<"board.task.reopen">;
+export const boardTaskReopenResultSchema = named<BoardTaskReopenResult>()(
+  make(boardTaskReopenResultEffectSchema),
+);
 export const boardTaskListResultSchema = make(boardTaskListResultEffectSchema);
 export type BoardTaskListResult = InferRuntimeSchema<
   typeof boardTaskListResultSchema
@@ -282,48 +290,42 @@ export const boardTaskAssignParametersSchema = make(
 export type BoardTaskAssignParameters = InferRuntimeSchema<
   typeof boardTaskAssignParametersSchema
 >;
-export const boardTaskAssignResultSchema = make(
-  boardTaskAssignResultEffectSchema,
+export type BoardTaskAssignResult = BoardTaskChange<"board.task.assign">;
+export const boardTaskAssignResultSchema = named<BoardTaskAssignResult>()(
+  make(boardTaskAssignResultEffectSchema),
 );
-export type BoardTaskAssignResult = InferRuntimeSchema<
-  typeof boardTaskAssignResultSchema
->;
 export const boardTaskPromoteParametersSchema = make(
   boardTaskPromoteParametersEffectSchema,
 );
 export type BoardTaskPromoteParameters = InferRuntimeSchema<
   typeof boardTaskPromoteParametersSchema
 >;
-export const boardTaskPromoteResultSchema = make(
-  boardTaskPromoteResultEffectSchema,
+export type BoardTaskPromoteResult = BoardTaskChange<"board.task.promote">;
+export const boardTaskPromoteResultSchema = named<BoardTaskPromoteResult>()(
+  make(boardTaskPromoteResultEffectSchema),
 );
-export type BoardTaskPromoteResult = InferRuntimeSchema<
-  typeof boardTaskPromoteResultSchema
->;
 export const boardTaskNeedsReplaceParametersSchema = make(
   boardTaskNeedsReplaceParametersEffectSchema,
 );
 export type BoardTaskNeedsReplaceParameters = InferRuntimeSchema<
   typeof boardTaskNeedsReplaceParametersSchema
 >;
-export const boardTaskNeedsReplaceResultSchema = make(
-  boardTaskNeedsReplaceResultEffectSchema,
-);
-export type BoardTaskNeedsReplaceResult = InferRuntimeSchema<
-  typeof boardTaskNeedsReplaceResultSchema
->;
+export type BoardTaskNeedsReplaceResult =
+  BoardTaskChange<"board.task.needs.replace">;
+export const boardTaskNeedsReplaceResultSchema =
+  named<BoardTaskNeedsReplaceResult>()(
+    make(boardTaskNeedsReplaceResultEffectSchema),
+  );
 export const boardTaskUpdateParametersSchema = make(
   boardTaskUpdateParametersEffectSchema,
 );
 export type BoardTaskUpdateParameters = InferRuntimeSchema<
   typeof boardTaskUpdateParametersSchema
 >;
-export const boardTaskUpdateResultSchema = make(
-  boardTaskUpdateResultEffectSchema,
+export type BoardTaskUpdateResult = BoardTaskChange<"board.task.update">;
+export const boardTaskUpdateResultSchema = named<BoardTaskUpdateResult>()(
+  make(boardTaskUpdateResultEffectSchema),
 );
-export type BoardTaskUpdateResult = InferRuntimeSchema<
-  typeof boardTaskUpdateResultSchema
->;
 export type BoardTaskPriority = BoardTaskSummary["priority"];
 export const boardTaskActivitySchema = make(boardTaskActivityEffectSchema);
 export type BoardTaskActivity = InferRuntimeSchema<
@@ -399,6 +401,14 @@ export const BOARD_TASK_PRIORITIES: readonly [
   "normal",
   "low",
 ] = priorities;
+/** What `board.task.update` may change, in the order its activity entry names them. */
+export const BOARD_TASK_UPDATE_FIELDS: readonly [
+  "labels",
+  "path",
+  "priority",
+  "state",
+  "text",
+] = updateFields;
 export const DEFAULT_BOARD_LEASE_SECONDS: number = defaultLeaseSeconds;
 export const MIN_BOARD_LEASE_SECONDS: number = minimumLeaseSeconds;
 export const MAX_BOARD_LEASE_SECONDS: number = maximumLeaseSeconds;

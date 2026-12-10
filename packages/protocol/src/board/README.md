@@ -69,7 +69,10 @@ besides the [owner changes](#owner-changes):
   actor, is refused with `storage_conflict`. Each one writes a receipt and
   needs no confirmation, since release and reopen undo a claim and a settle.
   The receipt keeps the task without its text and labels, which its root
-  message holds, so every valid task fits. Every change to a task names the
+  message holds, so every valid task fits. A replay reads the text and
+  labels, and the title from that text, as the root message holds them now,
+  so a replay after a later update shows the newer text; a client checks a
+  replay's text against its request only on the first answer. Every change to a task names the
   revision it expects and lands one revision on; a stale revision is refused
   with `board_revision_conflict`, which is not retryable: read the task again
   before another change.
@@ -258,13 +261,16 @@ with no new MCP tool for a Session: its `board_task_create` and
   (its title is the first line), `labels`, `path` or `priority`, or a move of
   its `state`, at least one: `accepted` takes a `triage` or `blocked` task to
   the backlog (`ready`, or `waiting` on a need) and clears any claim;
-  `in_review` moves a claimed task to review and `claimed` moves it back.
+  `in_review` moves a claimed task to review and `claimed` moves it back,
+  with a fresh default lease when its lease ended during review.
   It compares the revision, replays by command ID and writes a receipt and a
   `board.task.updated` event. A move from another state is refused with
   `board_state_conflict`.
 - **Review:** an `in_review` task keeps its claim and claim token, so its
   holder still completes or fails it, but it never lapses to `ready` and no
-  ready claim takes it.
+  ready claim takes it. When the claimant Session ends, the task reads
+  `blocked` with a `session.ended` entry, lease or not, and its token is
+  refused with `claim_lost`.
 - **Session-bound claim:** a claim the Node makes for a Session it starts for
   a task has no lease (`claim.binding: "session"`, no `leaseExpiresAt`): it
   holds until that Session ends, and then the task reads `blocked`, not

@@ -758,6 +758,45 @@ void test("board SDK updates a task and checks each named field and the state it
   );
 });
 
+void test("board SDK takes a replay of a create or an update whose text a later update changed", async () => {
+  const edited = { ...readyTask, text: "C", title: "C" };
+  const replayedCreate = {
+    ...change("board.task.create", "command_create", edited),
+    delivery: "duplicate",
+  };
+  assert.deepEqual(
+    await clientFor(replayedCreate).createBoardTask(createInput, options),
+    replayedCreate,
+  );
+  await assert.rejects(
+    clientFor(
+      change("board.task.create", "command_create", edited),
+    ).createBoardTask(createInput, options),
+    isOutcomeUnknown,
+  );
+  const textInput = {
+    commandId: "command_update",
+    expectedRevision: "1",
+    taskId: "task_01",
+    text: "B",
+  } as const;
+  const editedTwo = { ...edited, revision: "2" };
+  const replayedUpdate = {
+    ...change("board.task.update", "command_update", editedTwo),
+    delivery: "duplicate",
+  };
+  assert.deepEqual(
+    await clientFor(replayedUpdate).updateBoardTask(textInput, options),
+    replayedUpdate,
+  );
+  await assert.rejects(
+    clientFor(
+      change("board.task.update", "command_update", editedTwo),
+    ).updateBoardTask(textInput, options),
+    isOutcomeUnknown,
+  );
+});
+
 void test("board SDK promotes a thread and checks the task is that thread at revision 1", async () => {
   const promoteInput = {
     commandId: "command_promote",

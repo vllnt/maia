@@ -55,13 +55,14 @@ const decodeTaskRow = Schema.decodeUnknownSync(taskRowSchema);
  * The state a board task reads in now, so no timer writes. A lease claim
  * lapses to `ready` when its lease ends or its claimant Session ended after
  * it claimed: stopped, failed or deleted, even if the Session resumed since.
- * A claim with no lease holds until its Session ends; then the task reads
+ * A claim with no lease holds until its Session ends, and a claim in review
+ * holds past its lease until its Session ends; then the task reads
  * `blocked`, a hold for a person, and never returns to the pool unseen.
  */
 export const EFFECTIVE_STATE = `CASE
   WHEN t.state = 'claimed' AND (t.lease_expires_at <= :now
     OR (t.lease_expires_at IS NOT NULL AND t.claimant_session_ended = 1)) THEN 'ready'
-  WHEN t.state IN ('claimed', 'in_review') AND t.lease_expires_at IS NULL
+  WHEN t.state IN ('claimed', 'in_review')
     AND t.claimant_session_ended = 1 THEN 'blocked'
   ELSE t.state END`;
 

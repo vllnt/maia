@@ -164,19 +164,25 @@ const summaryFields = {
 };
 
 type SummaryView = {
+  readonly assignee?: unknown;
   readonly claim?: unknown;
   readonly ownedBy: string;
+  readonly personAssignee?: unknown;
   readonly state: string;
 };
-const claimMatchesState = (task: SummaryView): boolean =>
-  task.ownedBy === "run-ledger"
+
+/** A claim on every claimed or in-review board task and on no other, and an Agent or a person assignee, never both. */
+const summaryHolds = (task: SummaryView): boolean =>
+  (task.assignee === undefined || task.personAssignee === undefined) &&
+  (task.ownedBy === "run-ledger"
     ? task.claim === undefined
     : (task.state === "claimed" || task.state === "in_review") ===
-      (task.claim !== undefined);
+      (task.claim !== undefined));
 
 export const boardTaskSummaryEffectSchema = Schema.Struct(summaryFields).check(
-  Schema.makeFilter(claimMatchesState, {
-    expected: "a claim exactly on a claimed or in-review board task",
+  Schema.makeFilter(summaryHolds, {
+    expected:
+      "a claim exactly on a claimed or in-review board task and at most one assignee",
   }),
 );
 
@@ -236,12 +242,12 @@ export const boardTaskEffectSchema = Schema.Struct({
 }).check(
   Schema.makeFilter(
     (task) =>
-      claimMatchesState(task) &&
+      summaryHolds(task) &&
       (task.result === undefined || task.state === "completed") &&
       (task.reason === undefined || task.state === "failed"),
     {
       expected:
-        "a claim on a claimed task, a result on a completed one and a reason on a failed one",
+        "a claim on a claimed task, at most one assignee, a result on a completed one and a reason on a failed one",
     },
   ),
 );
@@ -260,7 +266,11 @@ export const postFields = {
   workspaceId: id,
 };
 
-/** What a Session's create tool takes: a Session neither sets a priority nor files into triage. */
+/**
+ * What a Session's create tool takes: the create input before priority and
+ * triage, so the tool's wire does not change. `board.task.create` itself
+ * lets a Session file into triage, and refuses a Session's priority.
+ */
 export const boardTaskCreateToolInputEffectSchema = Schema.Struct({
   ...postFields,
   needs: Schema.optional(needsEffectSchema),
