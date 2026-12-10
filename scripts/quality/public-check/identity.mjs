@@ -6,9 +6,6 @@
  * commit messages. Nothing here prints an address unmasked.
  */
 
-import { readFileSync } from "node:fs";
-import { URL } from "node:url";
-
 /** Commit trailers that name a person; the identity check owns them. */
 export const trailerPattern =
   /^(co-authored-by|signed-off-by):[^<\n]*<([^>\n]*)>/gimu;
@@ -57,56 +54,17 @@ export const isPlaceholderAddress = (address) => {
 };
 
 /**
- * The root zone's top-level domains, lower case: `top-level-domains.txt` is
- * the list IANA publishes at `data.iana.org/TLD/tlds-alpha-by-domain.txt`,
- * a version line then one name per line. Refresh it from there.
- */
-const topLevelDomains = new Set(
-  readFileSync(new URL("top-level-domains.txt", import.meta.url), "utf8")
-    .toLowerCase()
-    .split("\n")
-    .filter((line) => line !== "" && !line.startsWith("#")),
-);
-
-/** A domain label as a host name writes it: letters, digits and inner hyphens, at most 63. */
-const hostLabel = /^[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/u;
-
-/**
- * Whether a match of the address pattern in a binary file names a mailbox:
- * the compressed bytes of an image fit the pattern by chance. A hit there is
- * a mailbox when its top-level domain exists (the root zone), each label of
- * its domain is a host name label, and its local part (without the
- * punctuation that the pattern drags in from the bytes before it) and the
- * label left of the top-level domain are each two characters or more.
- * @param {string} address
- */
-const namesMailbox = (address) => {
-  const [local = "", domain = ""] = address.toLowerCase().split("@");
-  const labels = domain.split(".");
-  return (
-    topLevelDomains.has(labels.at(-1) ?? "") &&
-    labels.every((label) => hostLabel.test(label)) &&
-    (labels.at(-2) ?? "").length >= 2 &&
-    local.replace(/^[^a-z\d]+/u, "").length >= 2
-  );
-};
-
-/**
- * The 1-based lines of a text with an address outside placeholder domains. A
- * text file keeps every match; in a binary blob (`binary`: it holds a NUL
- * byte) a match counts when it names a mailbox.
+ * The 1-based lines of a text with an address outside placeholder domains.
  * @param {string} text
- * @param {Readonly<{ binary?: boolean }>} [options]
  * @returns {ReadonlyArray<Readonly<{ address: string; line: number }>>}
  */
-export const addressesIn = (text, { binary = false } = {}) => {
+export const addressesIn = (text) => {
   if (!text.includes("@")) return [];
   return text.split("\n").flatMap((line, index) => {
     if (!line.includes("@")) return [];
     return [...line.matchAll(addressPattern)]
       .map(([address]) => address)
       .filter((address) => !isPlaceholderAddress(address))
-      .filter((address) => !binary || namesMailbox(address))
       .map((address) => ({ address, line: index + 1 }));
   });
 };

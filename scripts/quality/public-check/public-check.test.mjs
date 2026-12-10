@@ -20,8 +20,9 @@ import {
   runIsolatedGit,
 } from "../../lib/process.mjs";
 
+import { addressCheckExcept, reviewedBlobs } from "./checks.mjs";
+import { scanHistory } from "./history.mjs";
 import {
-  addressesIn,
   dependencyBotSignOff,
   isPlaceholderAddress,
   maskAddress,
@@ -668,49 +669,109 @@ void test("a real-looking address inside a binary blob still fails, and prints m
   assert.ok(!printed(report).includes(personal), "the address never prints");
 });
 
-void test("random bytes of a binary blob that only fit the address pattern pass; the same text in a text file fails", async (context) => {
-  // The shape of the run found in compressed pixels: a one-character local
-  // part and label, and a top-level domain that does not exist. The second
-  // one passes every rule but the top-level domain.
-  const shapes = [["k", "Z.qdX"].join("@"), ["mk", "Zq.qdX"].join("@")];
-  const binary = fixture(context, {
+/** The domain of a random-looking run, as the reviewed screenshot holds one. */
+const lookalikeDomain = "Z.qdX";
+
+void test("short and odd addresses inside a binary blob still fail, as in text", async (context) => {
+  // A one-character local part, a one-character label, the shape of the
+  // random run in the reviewed screenshot, and a top-level domain that no
+  // list holds: the pattern reads each one, with no filter.
+  const shapes = [
+    ["k", "corp-mail.com"].join("@"),
+    ["jane.doe", "z.com"].join("@"),
+    ["k", lookalikeDomain].join("@"),
+    ["jane.doe", "corp-mail.qdx"].join("@"),
+  ];
+  const root = fixture(context, {
     files: { ["shots/screen.png"]: pngLike(shapes.join("\0")) },
   });
-  assert.deepEqual(failedIds(await run(context, binary)), []);
-  const text = fixture(context, {
-    files: {
-      ["docs/notes.md"]: shapes.map((shape) => `Mail ${shape}\n`).join(""),
-    },
-  });
-  const report = await run(context, text);
+  const report = await run(context, root);
   assert.deepEqual(failedIds(report), ["addresses"]);
   assert.equal(result(report, "addresses").counts.hits, shapes.length);
 });
 
-/** @param {string} text */
-const inBinary = (text) =>
-  addressesIn(text, { binary: true }).map(({ address }) => address);
+/** @param {string} root @param {string} path */
+const blobAt = (root, path) =>
+  runIsolatedGit({
+    arguments: ["rev-parse", `side:${path}`],
+    cwd: root,
+  }).trim();
 
-void test("in a binary blob an address needs a top-level domain of the root zone and a mailbox-shaped name", () => {
-  [
-    personal,
-    ["Jane.Doe", "Corp-Mail.COM"].join("@"),
-    ["jane", "mail.corp-mail.co.uk"].join("@"),
-    ["jane", "corp-mail.photography"].join("@"),
-    `.-${personal}`,
-  ].forEach((address) => {
-    assert.equal(inBinary(`\0${address}\0`).length, 1, address);
+/**
+ * Two PNG-like blobs of one shape and different bytes, on a branch of a
+ * fixture repository: the repository, and each blob's ID.
+ * @param {import("node:test").TestContext} context
+ */
+const lookalikePair = (context) => {
+  const lookalike = ["k", lookalikeDomain].join("@");
+  const root = fixture(context, {
+    files: {
+      ["shots/one.png"]: pngLike(lookalike),
+      ["shots/two.png"]: pngLike(`${lookalike} `),
+    },
   });
-  [
-    ["jane.doe", "corp-mail.qdx"].join("@"),
-    ["k", "corp-mail.com"].join("@"),
-    ["jane.doe", "z.com"].join("@"),
-    ["jane.doe", "-corp-.com"].join("@"),
-    ["jane.doe", `${"a".repeat(64)}.com`].join("@"),
-  ].forEach((shape) => {
-    assert.deepEqual(inBinary(`\0${shape}\0`), [], shape);
-    assert.equal(addressesIn(shape).length, 1, `text keeps flagging ${shape}`);
+  return {
+    one: blobAt(root, "shots/one.png"),
+    root,
+    two: blobAt(root, "shots/two.png"),
+  };
+};
+
+/** A term finder that finds none: these tests read addresses. */
+const noTerms = () => [];
+
+const noName = () => "";
+
+/** A namer that names no commit: the lookalike blobs sit in the tree. */
+const noNames = () => noName;
+
+/** @param {string} path */
+const pathAsIs = (path) => path;
+
+/**
+ * What the address check names, in sorted order and without line numbers,
+ * when `reviewed` holds these blob IDs.
+ * @param {string} root @param {ReadonlyArray<string>} reviewed
+ */
+const namedWhen = async (root, reviewed) => {
+  const history = await scanHistory({
+    findTerms: noTerms,
+    gitDirectory: root,
+    skipTermsAt: "",
   });
+  return addressCheckExcept(new Set(reviewed))(history, noNames, pathAsIs)
+    .findings.map(({ where }) => where.replace(/ line \d+$/u, ""))
+    .toSorted((left, right) => left.localeCompare(right));
+};
+
+/** How the check names a lookalike blob. @param {string} id @param {string} path */
+const named = (id, path) => `blob ${id.slice(0, 12)} (${path})`;
+
+void test("a blob reviewed by its full ID passes; a blob of the same shape and other bytes still fails", async (context) => {
+  const { one, root, two } = lookalikePair(context);
+  assert.deepEqual(await namedWhen(root, [one]), [named(two, "shots/two.png")]);
+});
+
+void test("with no blob reviewed, both blobs of that shape fail", async (context) => {
+  const { one, root, two } = lookalikePair(context);
+  assert.deepEqual(
+    await namedWhen(root, []),
+    [named(one, "shots/one.png"), named(two, "shots/two.png")].toSorted(),
+  );
+});
+
+void test("a short or near-miss blob ID exempts nothing", async (context) => {
+  const { one, root } = lookalikePair(context);
+  const nearMiss = `${one.slice(0, 39)}${one.endsWith("0") ? "1" : "0"}`;
+  const findings = await namedWhen(root, [one.slice(0, 12), nearMiss]);
+  assert.equal(findings.length, 2);
+});
+
+void test("the shipped list holds the one reviewed screenshot, by full blob ID", () => {
+  assert.deepEqual(
+    [...reviewedBlobs],
+    ["108f572fbd53b6989c2c71a8fef7f393ee0331e4"],
+  );
 });
 
 /** A stand-in `gh` that answers GET with the settings of a public repository. */

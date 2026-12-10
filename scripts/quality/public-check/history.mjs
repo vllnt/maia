@@ -165,6 +165,9 @@ const streamObjects = (gitDirectory, visit) =>
     });
   });
 
+/** @param {Buffer} body */
+const decode = (body) => body.toString(body.includes(0) ? "latin1" : "utf8");
+
 /**
  * @typedef {Readonly<{ address: string; object: string; role: string }>} Identity
  * @typedef {Readonly<{ address: string; line: number; object: string; path: string }>} AddressHit
@@ -236,8 +239,7 @@ const record = (history, scan, { body, id, type }) => {
     return;
   }
   if (type !== "blob" && type !== "commit" && type !== "tag") return;
-  const hasNul = body.includes(0);
-  const text = body.toString(hasNul ? "latin1" : "utf8");
+  const text = decode(body);
   const { identities, message, untrailed } =
     type === "blob"
       ? { identities: [], message: text, untrailed: text }
@@ -247,7 +249,7 @@ const record = (history, scan, { body, id, type }) => {
   identities.forEach((identity) =>
     history.identities.push({ ...identity, object: id }),
   );
-  addressesIn(untrailed, { binary: type === "blob" && hasNul }).forEach((hit) =>
+  addressesIn(untrailed).forEach((hit) =>
     history.addressHits.push({ ...hit, object: id, path }),
   );
   if (path === scan.skipTermsAt && type === "blob") return;
