@@ -45,6 +45,8 @@ export type AcpEntry = {
     readonly modeId?: string;
     readonly modelId?: string;
   };
+  /** Apple Developer Team ID pinned for macOS code signature verification (B3). */
+  readonly darwinTeamId?: string;
   readonly id: Approval["executor"] & VendorIntegration;
   readonly label: string;
   readonly ownerKind: ProcessResourceOwner["kind"];
@@ -72,6 +74,7 @@ export const ANTIGRAVITY_ACP_ENTRY: AcpEntry = Object.freeze({
     modeId: "mode",
     modelId: "model",
   }),
+  darwinTeamId: "EQHXZ8M8AV",
   id: EXECUTOR_IDS.antigravity,
   label: "Antigravity",
   ownerKind: "antigravity-session",

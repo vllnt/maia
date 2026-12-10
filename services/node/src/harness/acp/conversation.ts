@@ -90,9 +90,11 @@ type State = {
   closing: boolean;
   messages: number;
   model?: string;
+  /** Latest mode observed on `current_mode_update` or `config_option_update` (F2). */
+  observedMode?: string;
   /** The turn whose `session/prompt` has not returned, which may outlive its settlement past the stop window. */
   prompting?: Turn;
-  /** Armed after initial config options finish and before read mode checks (F2). */
+  /** Armed after `confirmReadMode` verifies the read mode (F2). */
   readModeArmed: boolean;
   sessionId?: string;
   readonly titles: Map<string, string>;
@@ -254,12 +256,13 @@ const onUpdate =
         update.sessionUpdate === "current_mode_update" ||
         update.sessionUpdate === "config_option_update"
       ) {
-        if (!state.readModeArmed) return Effect.void;
         const mode =
           update.sessionUpdate === "current_mode_update"
             ? update.currentModeId
             : modeOptionValue(entry, update.configOptions);
-        return mode === undefined ? Effect.void : onModeChange(updates, mode);
+        if (mode === undefined) return Effect.void;
+        state.observedMode = mode;
+        return state.readModeArmed ? onModeChange(updates, mode) : Effect.void;
       }
       const { turn } = state;
       if (turn === undefined) return Effect.void;
@@ -580,40 +583,121 @@ const openSession = (
   );
 };
 
+type ReadModeCheck = OpenedSession & { readonly state: State };
+
+const observedMode = (state: State): string | undefined => state.observedMode;
+
+type ConfigModeSpec = {
+  readonly configId: string;
+  readonly modeId: string;
+  readonly options: readonly SessionConfigOption[];
+  readonly sessionId: string;
+  readonly state: State;
+};
+
+const confirmConfigReadMode = (
+  peer: AcpPeer,
+  entry: AcpEntry,
+  { configId, modeId, options, sessionId, state }: ConfigModeSpec,
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.gen(function* () {
+    state.observedMode = undefined;
+    yield* setSelectOption(peer, sessionId, {
+      configId,
+      force: true,
+      label: `The ${entry.id} executor read mode`,
+      options,
+      value: modeId,
+    }).pipe(Effect.mapError((e) => readModeFailure(entry, modeId, e.message)));
+    const seen = observedMode(state);
+    if (seen !== undefined && seen !== modeId)
+      return yield* Effect.fail(
+        readModeFailure(entry, modeId, `it switched to '${seen}'`),
+      );
+  });
+
+const confirmLegacyReadMode = (
+  peer: AcpPeer,
+  entry: AcpEntry,
+  {
+    modeId,
+    sessionId,
+    state,
+  }: {
+    readonly modeId: string;
+    readonly sessionId: string;
+    readonly state: State;
+  },
+): Effect.Effect<void, NodeRuntimeError> =>
+  Effect.gen(function* () {
+    state.observedMode = undefined;
+    yield* peer
+      .request("session/set_mode", { modeId, sessionId })
+      .pipe(Effect.mapError((e) => readModeFailure(entry, modeId, e.message)));
+    if (observedMode(state) !== modeId)
+      return yield* Effect.fail(
+        readModeFailure(entry, modeId, "the agent did not confirm the mode"),
+      );
+  });
+
+const readModeHeld = (
+  entry: AcpEntry,
+  modeId: string,
+  { configOptions, modes, state }: ReadModeCheck,
+): boolean => {
+  const configMode = modeOptionValue(entry, configOptions);
+  const current = state.observedMode ?? configMode ?? modes?.currentModeId;
+  return (
+    current === modeId &&
+    (configMode === undefined || configMode === modeId) &&
+    (modes?.currentModeId === undefined || modes.currentModeId === modeId)
+  );
+};
+
+const offersConfigMode = (
+  entry: AcpEntry,
+  modeId: string,
+  options: ReadModeCheck["configOptions"],
+): options is readonly SessionConfigOption[] => {
+  const id = entry.configOptions?.modeId;
+  return (
+    id !== undefined &&
+    Array.isArray(options) &&
+    selectOf(options, (o) => o.id === id)?.values.includes(modeId) === true
+  );
+};
+
 /**
- * Holds the session in the entry's read mode via `session/set_mode` (or the
- * `mode` config option when legacy modes are absent). An agent that offers no
- * such mode or refuses it fails the Session closed.
+ * Verifies the session holds the entry's read mode across both config-option
+ * and legacy mode channels, deciding from the latest observed mode and
+ * requiring confirmation before arming the mode watcher (F1, F2).
  */
 const confirmReadMode = (
   peer: AcpPeer,
   entry: AcpEntry,
-  { configOptions, modes, sessionId }: OpenedSession,
+  check: ReadModeCheck,
 ): Effect.Effect<void, NodeRuntimeError> => {
-  const { configOptions: optionIds, id: entryId, readMode } = entry;
-  if (readMode === "unenforced") return Effect.fail(readModeRefusal(entry));
-  const { modeId } = readMode;
-  const mapFailure = (error: NodeRuntimeError) =>
-    readModeFailure(entry, modeId, error.message);
-  const configMode = modeOptionValue(entry, configOptions);
-  if (modes?.availableModes.some(({ id }) => id === modeId) === true)
-    return modes.currentModeId === modeId &&
-      (configMode === undefined || configMode === modeId)
-      ? Effect.void
-      : peer
-          .request("session/set_mode", { modeId, sessionId })
-          .pipe(Effect.mapError(mapFailure), Effect.asVoid);
-  const modeConfigId = optionIds?.modeId;
-  if (modeConfigId !== undefined && Array.isArray(configOptions))
-    return setSelectOption(peer, sessionId, {
-      configId: modeConfigId,
-      label: `The ${entryId} executor read mode`,
+  if (entry.readMode === "unenforced")
+    return Effect.fail(readModeRefusal(entry));
+  const { modeId } = entry.readMode;
+  const { configOptions, modes, sessionId, state } = check;
+  const hasConfig = offersConfigMode(entry, modeId, configOptions);
+  const hasLegacy =
+    modes?.availableModes.some(({ id }) => id === modeId) === true;
+  if (!hasConfig && !hasLegacy)
+    return Effect.fail(
+      readModeFailure(entry, modeId, "the agent does not offer it"),
+    );
+  if (readModeHeld(entry, modeId, check)) return Effect.void;
+  if (hasConfig && entry.configOptions?.modeId !== undefined)
+    return confirmConfigReadMode(peer, entry, {
+      configId: entry.configOptions.modeId,
+      modeId,
       options: configOptions,
-      value: modeId,
-    }).pipe(Effect.mapError(mapFailure), Effect.asVoid);
-  return Effect.fail(
-    readModeFailure(entry, modeId, "the agent does not offer it"),
-  );
+      sessionId,
+      state,
+    });
+  return confirmLegacyReadMode(peer, entry, { modeId, sessionId, state });
 };
 
 /** `initialize`, offering no file system or terminal, on the protocol version Maia speaks. */
@@ -795,6 +879,7 @@ const modeOptionValue = (
 
 type SelectOptionSpec = {
   readonly configId: string;
+  readonly force?: boolean;
   readonly label: string;
   readonly options: readonly SessionConfigOption[];
   readonly value: string;
@@ -803,7 +888,7 @@ type SelectOptionSpec = {
 const setSelectOption = (
   peer: AcpPeer,
   sessionId: string,
-  { configId, label, options, value }: SelectOptionSpec,
+  { configId, force, label, options, value }: SelectOptionSpec,
 ): Effect.Effect<readonly SessionConfigOption[], NodeRuntimeError> =>
   Effect.gen(function* () {
     const current = selectOf(options, (o) => o.id === configId);
@@ -811,7 +896,7 @@ const setSelectOption = (
       return yield* Effect.fail(
         configInvalid(`${label} does not offer '${value}'.`),
       );
-    if (current.currentValue === value) return options;
+    if (force !== true && current.currentValue === value) return options;
     const { configOptions } = yield* peer
       .request("session/set_config_option", { configId, sessionId, value })
       .pipe(
@@ -895,14 +980,15 @@ const openInReadMode = Effect.fn("Acp.openInReadMode")(function* (
     applyConfigOptions(peer, input, handshaken.opened),
   );
   if (configured.model !== undefined) state.model = configured.model;
-  state.readModeArmed = true;
   yield* untilFatal(
     fatal,
     confirmReadMode(peer, input.entry, {
       ...handshaken.opened,
       configOptions: configured.configOptions,
+      state,
     }),
   );
+  state.readModeArmed = true;
   return handshaken;
 });
 

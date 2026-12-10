@@ -594,6 +594,10 @@ import { agent, ndJsonStream } from ${JSON.stringify(ACP_SDK_URL)};
 const store = join(tmpdir(), "acp-cfg-stub.json");
 const dropEcho = process.argv.includes("--drop-echo");
 const lateEndTurn = process.argv.includes("--late-end-turn");
+const startPlan = process.argv.includes("--start-plan");
+const noModeConfig = process.argv.includes("--no-mode-config");
+const driftOnModel = process.argv.includes("--drift-on-model");
+const silentSetMode = process.argv.includes("--silent-set-mode");
 const state = new Map();
 const readLog = () => existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : { calls: [], sessions: {} };
 const writeLog = (d) => writeFileSync(store, JSON.stringify(d));
@@ -601,7 +605,7 @@ const writeLog = (d) => writeFileSync(store, JSON.stringify(d));
 const optionsFor = (s) => [
   { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: [{ value: "model-a", name: "Model A" }, { value: "model-b", name: "Model B" }] },
   { id: "thought_level", name: "Effort", category: "thought_level", type: "select", currentValue: s.effort, options: s.model === "model-b" ? [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }] : [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
-  { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] },
+  ...(noModeConfig ? [] : [{ id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] }]),
 ];
 
 const modesFor = (s) => ({
@@ -616,7 +620,7 @@ const app = agent({ name: "cfg-stub" })
     protocolVersion: 1,
   }))
   .onRequest("session/new", () => {
-    const s = { effort: "high", mode: "default", model: "model-a" };
+    const s = { effort: "high", mode: startPlan ? "plan" : "default", model: "model-a" };
     state.set("session-a", s);
     const log = readLog();
     writeLog({ ...log, sessions: { ...log.sessions, "session-a": true } });
@@ -627,12 +631,18 @@ const app = agent({ name: "cfg-stub" })
     state.set(params.sessionId, s);
     return { configOptions: optionsFor(s), modes: modesFor(s) };
   })
-  .onRequest("session/set_mode", ({ params }) => {
+  .onRequest("session/set_mode", async ({ client, params }) => {
     const s = state.get(params.sessionId);
     s.mode = params.modeId;
+    if (!silentSetMode) {
+      await client.notify("session/update", {
+        sessionId: params.sessionId,
+        update: { currentModeId: params.modeId, sessionUpdate: "current_mode_update" },
+      });
+    }
     return {};
   })
-  .onRequest("session/set_config_option", ({ params }) => {
+  .onRequest("session/set_config_option", async ({ client, params }) => {
     const s = state.get(params.sessionId);
     const log = readLog();
     log.calls.push({ configId: params.configId, value: params.value });
@@ -641,6 +651,13 @@ const app = agent({ name: "cfg-stub" })
       if (params.configId === "model") {
         s.model = params.value;
         if (s.model === "model-b" && s.effort === "high") s.effort = "medium";
+        if (driftOnModel) {
+          s.mode = "default";
+          await client.notify("session/update", {
+            sessionId: params.sessionId,
+            update: { currentModeId: "default", sessionUpdate: "current_mode_update" },
+          });
+        }
       } else if (params.configId === "thought_level") {
         s.effort = params.value;
       } else if (params.configId === "mode") {
@@ -813,6 +830,45 @@ describe("ACP configOptions, dual-channel mode watch, and cancel race (F2, H2)",
       message: `The ${EXECUTOR_IDS.antigravity} executor did not confirm its read mode 'plan' (it switched to 'default'), so Maia ends the Session.`,
     });
     expect(failed.convError).toBe(failed.turnError);
+  });
+
+  it("tracks mode drift during model writes and re-verifies read mode before prompting (F1, F2)", async () => {
+    // Starts in plan (legacy channel without mode config option), drifts to default during model write:
+    // confirmReadMode must detect the drift, re-apply plan, and confirm it before prompting.
+    const recovered = await runCfg(
+      {
+        entry: {
+          serverArguments: [
+            "--start-plan",
+            "--no-mode-config",
+            "--drift-on-model",
+          ],
+        },
+        model: "model-b",
+        sessionId: "cfg_drift_recover",
+      },
+      (conv) =>
+        conv.prompt(turn("ping")).pipe(Effect.flatMap((r) => r.settled)),
+    );
+    expect(recovered.responseText).toBe("model-b:medium:plan");
+
+    // If the agent does not confirm plan after drifting during model write, fail closed before prompting.
+    const unconfirmed = await runCfg(
+      {
+        entry: {
+          serverArguments: [
+            "--start-plan",
+            "--no-mode-config",
+            "--drift-on-model",
+            "--silent-set-mode",
+          ],
+        },
+        model: "model-b",
+        sessionId: "cfg_drift_unconfirmed",
+      },
+      () => Effect.succeed("opened"),
+    ).catch((error: unknown) => error);
+    expect(unconfirmed).toMatchObject({ code: "configuration_invalid" });
   });
 
   it("preserves a late end_turn reply in the cancel race instead of dropping it", async () => {

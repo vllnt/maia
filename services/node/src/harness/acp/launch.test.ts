@@ -71,7 +71,23 @@ describe("an ACP launch request", () => {
       "/home/person/.aws",
       "/home/person/.netrc",
     ]);
-    expect(request.readDenials?.length).toBeLessThanOrEqual(8);
+    // Extra caller denials never truncate built-in HOME credential denials.
+    const withExtra = acpLaunchRequest({
+      activation,
+      base: { ["HOME"]: "/home/person", ["PATH"]: "/usr/bin" },
+      entry: ANTIGRAVITY_ACP_ENTRY,
+      executable: "/opt/acp/bin/agy",
+      readDenials: [
+        "/state/run/0",
+        "/home/person/.maia/auth.json",
+        "/extra/secret-1",
+        "/extra/secret-2",
+        "/extra/secret-3",
+      ],
+      temporary: "/state/private/harness/antigravity/session_acp/tmp",
+    });
+    expect(withExtra.readDenials).toContain("/home/person/.aws");
+    expect(withExtra.readDenials).toContain("/home/person/.netrc");
     expect(request.environment).toMatchObject({
       ["DBUS_SESSION_BUS_ADDRESS"]: "unix:path=/run/user/1000/bus",
       ["HOME"]: "/home/person",

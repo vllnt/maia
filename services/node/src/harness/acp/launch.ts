@@ -95,7 +95,7 @@ const cleanDenial = (path: string) => {
   return c === "" || c === "/" ? [] : [c];
 };
 
-/** Deduplicated Landlock read denials for an ACP read Session (F5), bounded to 8. */
+/** Deduplicated Landlock read denials for an ACP read Session (F5). */
 export const acpReadDenials = (
   activation: Pick<
     ExecutorSessionActivationInput,
@@ -111,7 +111,7 @@ export const acpReadDenials = (
     join(activation.nodePrivateRoot, "maia.sqlite"),
     ...(home === undefined ? [] : HOME_DENIALS.map((d) => join(home, d))),
   ];
-  return [...new Set(paths.flatMap(cleanDenial))].slice(0, 8);
+  return [...new Set(paths.flatMap(cleanDenial))];
 };
 
 /** The approved executable started as the entry's ACP server, under the entry's owner kind. */

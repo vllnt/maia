@@ -25,32 +25,55 @@ export type AcpExecutableProvenanceOptions = {
   readonly arch?: NodeJS.Architecture;
   readonly fileSystem?: FileSystem.FileSystem;
   readonly platform?: NodeJS.Platform;
-  readonly verifyDarwinSignature?: (path: string) => Effect.Effect<boolean>;
+  readonly verifyDarwinSignature?: (
+    path: string,
+    teamId: string,
+  ) => Effect.Effect<boolean>;
 };
 
-/** Binds an ACP integration approval to the entry's pinned argv policy (B3). */
+/** Codesign rule pinning macOS verification to a vendor team (B3). */
+export const darwinCodesignRequirement = (teamId: string): string =>
+  `anchor apple generic and certificate leaf[subject.OU] = "${teamId}"`;
+
+/** Binds an ACP integration approval to the entry's pinned argv and signer policy (B3). */
 export const acpVouchPolicyRevision = (
-  entry: Pick<AcpEntry, "id" | "serverArguments">,
+  entry: Pick<AcpEntry, "darwinTeamId" | "id" | "serverArguments">,
 ): string => {
   const hash = createHash("sha256")
-    .update(JSON.stringify(entry.serverArguments))
+    .update(
+      JSON.stringify({
+        args: entry.serverArguments,
+        ...(entry.darwinTeamId === undefined
+          ? {}
+          : { darwinTeamId: entry.darwinTeamId }),
+      }),
+    )
     .digest("hex")
     .slice(0, 16);
   return `h4-${entry.id}-vouch-v2:${hash}`;
 };
 
-const verifyCodesign = (path: string): Effect.Effect<boolean> =>
+const verifyCodesign = (path: string, teamId: string): Effect.Effect<boolean> =>
   ChildProcessSpawner.use((spawner) =>
     spawner.spawn(
-      ChildProcess.make("/usr/bin/codesign", ["--verify", "--strict", path], {
-        cwd: "/",
-        env: {},
-        extendEnv: false,
-        forceKillAfter: Duration.millis(500),
-        stderr: "ignore",
-        stdin: "ignore",
-        stdout: "ignore",
-      }),
+      ChildProcess.make(
+        "/usr/bin/codesign",
+        [
+          "--verify",
+          "--strict",
+          `-R=${darwinCodesignRequirement(teamId)}`,
+          path,
+        ],
+        {
+          cwd: "/",
+          env: {},
+          extendEnv: false,
+          forceKillAfter: Duration.millis(500),
+          stderr: "ignore",
+          stdin: "ignore",
+          stdout: "ignore",
+        },
+      ),
     ),
   ).pipe(
     Effect.flatMap((handle) => handle.exitCode),
@@ -162,10 +185,31 @@ const invalidBinary = (label: string, path: string, why: string) =>
     ),
   );
 
-/** Resolves the native ACP binary on PATH, refuses scripts/shims, and verifies provenance (B3). */
+const verifyDarwin = (
+  entry: Pick<AcpEntry, "darwinTeamId" | "label">,
+  path: string,
+  verify: (path: string, teamId: string) => Effect.Effect<boolean>,
+) =>
+  Effect.gen(function* () {
+    const teamId = entry.darwinTeamId;
+    if (teamId === undefined)
+      return yield* invalidBinary(
+        entry.label,
+        path,
+        "has no pinned macOS signing team",
+      );
+    if (!(yield* verify(path, teamId)))
+      return yield* invalidBinary(
+        entry.label,
+        path,
+        `failed macOS code signature verification for team ${teamId}`,
+      );
+  });
+
+/** Resolves the native ACP binary on PATH, refuses scripts/shims, and verifies platform binary checks (B3). */
 export const resolveAcpExecutable = Effect.fn("AcpExecutable.resolve")(
   function* (
-    entry: Pick<AcpEntry, "command" | "id" | "label">,
+    entry: Pick<AcpEntry, "command" | "darwinTeamId" | "id" | "label">,
     searchPath: string,
     options: AcpExecutableProvenanceOptions = {},
   ) {
@@ -177,16 +221,18 @@ export const resolveAcpExecutable = Effect.fn("AcpExecutable.resolve")(
       options.fileSystem,
     );
     const header = yield* readHeader(fs, path, missing);
-    const arch = options.arch ?? process.arch;
-    const problem = headerProblem(platform, arch, header);
+    const problem = headerProblem(
+      platform,
+      options.arch ?? process.arch,
+      header,
+    );
     if (problem !== undefined)
       return yield* invalidBinary(entry.label, path, problem);
-    const verify = options.verifyDarwinSignature ?? verifyCodesign;
-    if (platform === "darwin" && !(yield* verify(path)))
-      return yield* invalidBinary(
-        entry.label,
+    if (platform === "darwin")
+      yield* verifyDarwin(
+        entry,
         path,
-        "failed macOS code signature verification",
+        options.verifyDarwinSignature ?? verifyCodesign,
       );
     return header.identity;
   },

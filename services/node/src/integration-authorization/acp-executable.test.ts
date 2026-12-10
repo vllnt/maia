@@ -18,6 +18,7 @@ import { ANTIGRAVITY_ACP_ENTRY } from "../harness/registry/index.js";
 
 import {
   acpVouchPolicyRevision,
+  darwinCodesignRequirement,
   resolveAcpExecutable,
 } from "./acp-executable.js";
 
@@ -50,14 +51,24 @@ const withTemporaryRoot = <T>(
   );
 
 describe("ACP executable provenance and shim refusal (B3)", () => {
-  it("binds the vouch policy revision to the entry id and pinned argv", () => {
+  it("binds the vouch policy revision to the entry id, pinned argv, and signing team", () => {
     const revA = acpVouchPolicyRevision(ANTIGRAVITY_ACP_ENTRY);
     const revB = acpVouchPolicyRevision({
+      darwinTeamId: ANTIGRAVITY_ACP_ENTRY.darwinTeamId,
       id: EXECUTOR_IDS.antigravity,
       serverArguments: ["acp"],
     });
+    const revC = acpVouchPolicyRevision({
+      darwinTeamId: "WRONGTEAM1",
+      id: EXECUTOR_IDS.antigravity,
+      serverArguments: ANTIGRAVITY_ACP_ENTRY.serverArguments,
+    });
     expect(revA).toMatch(/^h4-antigravity-vouch-v2:[0-9a-f]{16}$/u);
     expect(revA).not.toBe(revB);
+    expect(revA).not.toBe(revC);
+    expect(darwinCodesignRequirement("EQHXZ8M8AV")).toBe(
+      'anchor apple generic and certificate leaf[subject.OU] = "EQHXZ8M8AV"',
+    );
   });
 
   it.effect("refuses scripts, forwarding shims, and symlinks to scripts", () =>
@@ -164,7 +175,7 @@ describe("ACP executable provenance and shim refusal (B3)", () => {
   );
 
   it.effect(
-    "requires native Mach-O plus verified code signature on macOS and refuses unqualified platforms",
+    "requires native Mach-O plus team-pinned code signature on macOS and refuses ad-hoc, wrong-team, or unqualified binaries",
     () =>
       withTemporaryRoot((root) =>
         Effect.gen(function* () {
@@ -174,26 +185,51 @@ describe("ACP executable provenance and shim refusal (B3)", () => {
             await mkdir(bin);
             await writeFile(target, makeMachO(), { mode: 0o755 });
           });
+          const seen: { path: string; teamId: string }[] = [];
           const signed = yield* resolveAcpExecutable(
             ANTIGRAVITY_ACP_ENTRY,
             bin,
             {
               arch: "arm64",
               platform: "darwin",
-              verifyDarwinSignature: () => Effect.succeed(true),
+              verifyDarwinSignature: (path, teamId) => {
+                seen.push({ path, teamId });
+                return Effect.succeed(teamId === "EQHXZ8M8AV");
+              },
             },
           );
           expect(signed.path).toBe(target);
+          expect(seen).toEqual([{ path: target, teamId: "EQHXZ8M8AV" }]);
 
-          const unsigned = yield* Effect.flip(
+          // Ad-hoc or wrong-team signed binary fails closed.
+          const adHocOrWrongTeam = yield* Effect.flip(
             resolveAcpExecutable(ANTIGRAVITY_ACP_ENTRY, bin, {
               arch: "arm64",
               platform: "darwin",
               verifyDarwinSignature: () => Effect.succeed(false),
             }),
           );
-          expect(unsigned.code).toBe("configuration_invalid");
-          expect(unsigned.message).toContain("code signature");
+          expect(adHocOrWrongTeam.code).toBe("configuration_invalid");
+          expect(adHocOrWrongTeam.message).toContain("EQHXZ8M8AV");
+
+          // Entry without a pinned macOS signing team fails closed.
+          const unpinned = yield* Effect.flip(
+            resolveAcpExecutable(
+              {
+                command: ANTIGRAVITY_ACP_ENTRY.command,
+                id: ANTIGRAVITY_ACP_ENTRY.id,
+                label: ANTIGRAVITY_ACP_ENTRY.label,
+              },
+              bin,
+              {
+                arch: "arm64",
+                platform: "darwin",
+                verifyDarwinSignature: () => Effect.succeed(true),
+              },
+            ),
+          );
+          expect(unpinned.code).toBe("configuration_invalid");
+          expect(unpinned.message).toContain("no pinned macOS signing team");
 
           const unsupported = yield* Effect.flip(
             resolveAcpExecutable(ANTIGRAVITY_ACP_ENTRY, bin, {
