@@ -161,13 +161,26 @@ export const whenHydrated = async (page: Page) => {
 export const watchErrors = (page: Page) => collectErrors(page);
 
 /**
- * Zero serious or critical axe violations on the page as it stands, or
- * within the part of it that `within` selects.
+ * Zero serious or critical axe violations on the page once it settled, or
+ * within the part of it that `within` selects. A layer that opened a
+ * moment ago still fades in, and axe would measure its text blended with
+ * what lies behind, so the scan waits for every animation that ends (a
+ * spinner's loop never does) to finish or cancel first.
  */
 export const expectNoSeriousViolations = async (
   page: Page,
   within?: string,
 ) => {
+  await page.evaluate(async () =>
+    Promise.allSettled(
+      document
+        .getAnimations()
+        .filter(
+          ({ effect }) => effect?.getComputedTiming().endTime !== Infinity,
+        )
+        .map(async ({ finished }) => finished),
+    ),
+  );
   const builder = new AxeBuilder({ page });
   const { violations } = await (
     within === undefined ? builder : builder.include(within)
