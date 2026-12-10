@@ -179,8 +179,6 @@ const busySql = (deps: InPlaceSwitchDeps) =>
   `SELECT EXISTS (SELECT 1 FROM session_turns WHERE session_id=? AND state IN ('dispatching','running')) t, (${deps.pendingApprovalSql("sessions.session_id")} OR ${deps.openQuestionSql("sessions.session_id")}) w FROM sessions WHERE session_id=?`;
 const SQL_Q =
   "SELECT command_id c, input_text t, resume_text r, EXISTS (SELECT 1 FROM session_turn_attachments a WHERE a.turn_id=session_turns.turn_id) a FROM session_turns WHERE session_id=? AND state='queued' ORDER BY sequence";
-const SQL_UPD =
-  "UPDATE sessions SET runtime=?,profile=?,state=?,revision=?,updated_at=?,executor_model=NULL,executor_effort=NULL,executor_effort_default=0 WHERE session_id=? AND revision=?";
 const SQL_INS_ACT =
   "INSERT INTO session_runtime_activations(session_id,command_id,runtime,profile,status,working_directory,provider_pool_id,provider_id,model,created_at,updated_at) VALUES (?,?,?,?,'queued',?,?,?,?,?,?)";
 const SQL_FENCE_A =
@@ -382,7 +380,11 @@ const updateSwitchSession = (
     s.id,
     BigInt(input.expectedRevision),
   ];
-  const { changes } = exec(db, SQL_UPD, upd);
+  const { changes } = exec(
+    db,
+    "UPDATE sessions SET runtime=?,profile=?,state=?,revision=?,updated_at=?,executor_model=NULL,executor_effort=NULL,executor_effort_default=0 WHERE session_id=? AND revision=?",
+    upd,
+  );
   if (changes !== 1 && changes !== 1n)
     fail("storage_conflict", "Session changed before commit.");
   markSessionActivity(db, s.id, at);
