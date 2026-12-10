@@ -35,7 +35,7 @@ import {
 } from "../frame";
 import { previewGoalLinksOf, ProjectGoalsLine } from "../goals";
 import { useNavigate } from "../navigation";
-import { ProjectGithub } from "../project-github";
+import { ProjectGithub, useGithubReader } from "../project-github";
 import { ProjectSettings } from "../project-settings";
 import { Rail, RailActionsProvider } from "../rail";
 import {
@@ -49,7 +49,7 @@ import {
   routineHrefOf,
   routinesInProject,
 } from "../routines";
-import { SessionPane } from "../session-tab";
+import { SessionPane, sessionShip } from "../session-tab";
 import { SessionsGroups } from "../sessions-panel";
 import { formatShortcut, newSessionKeysOf } from "../topbar";
 import { UsageOf } from "../usage-slot";
@@ -161,6 +161,22 @@ const DockSessions = ({ store }: { readonly store: PreviewStore }) => {
   );
 };
 
+const ConnectedPullRequestPane = (props: {
+  readonly dock: DockId;
+  readonly sessionId?: string;
+}) => {
+  const now = useGithubReader().useNow();
+  const ship = sessionShip.useChange();
+  return (
+    <LivePullRequestPane
+      dock={props.dock}
+      {...(now === undefined ? {} : { now })}
+      {...(props.sessionId === undefined ? {} : { sessionId: props.sessionId })}
+      ship={ship}
+    />
+  );
+};
+
 /**
  * The live Changes, Pull request, Linked pull requests and Terminal panes of
  * the Session in view. The
@@ -177,7 +193,7 @@ const livePanesOf = (dock: DockId, sessionId?: string, target?: PaneTarget) => {
       />
     ),
     linkedPullRequests: <LiveLinkedPullRequestsPane {...session} />,
-    pullRequest: <LivePullRequestPane {...session} />,
+    pullRequest: <ConnectedPullRequestPane dock={dock} {...session} />,
     terminal: <LiveTerminalPane {...session} />,
   };
 };

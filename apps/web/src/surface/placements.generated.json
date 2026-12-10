@@ -98,6 +98,8 @@
     "node.update.show": ["updater/follow.ts"],
     "node.update.status": ["host/shell-page.ts"],
     "pr.link": ["shell-data/review/programs.ts"],
+    "pr.merge.confirm": ["shell-data/review/merge.ts"],
+    "pr.merge.preview": ["shell-data/review/merge.ts"],
     "pr.status": ["shell-data/review/programs.ts"],
     "pr.unlink": ["shell-data/review/programs.ts"],
     "pr.watch": ["shell-data/review/programs.ts"],

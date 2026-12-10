@@ -27,6 +27,7 @@ import {
   projectLinkChange,
   ProjectReaderProvider,
 } from "../../preview-shell/project-settings";
+import { pullRequestMerge } from "../../preview-shell/review";
 import {
   routineChange,
   routineCreate,
@@ -66,6 +67,7 @@ import {
   useLiveProjectPages,
 } from "../project-page";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
+import { useLivePullRequestMerge } from "../review";
 import {
   useLiveRoutineChange,
   useLiveRoutineCreate,
@@ -142,21 +144,25 @@ const ShellReaders = ({
             <sessionShip.Provider
               {...(live ? { hook: useLiveSessionShip } : {})}
             >
-              <RunningJobsReaderProvider
-                {...(live ? { reader: useLiveRunningJobs } : {})}
+              <pullRequestMerge.Provider
+                {...(live ? { hook: useLivePullRequestMerge } : {})}
               >
-                <projectLinkChange.Provider
-                  {...(live ? { hook: useLiveProjectLinkChange } : {})}
+                <RunningJobsReaderProvider
+                  {...(live ? { reader: useLiveRunningJobs } : {})}
                 >
-                  <LinksReaderProvider
-                    {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                  <projectLinkChange.Provider
+                    {...(live ? { hook: useLiveProjectLinkChange } : {})}
                   >
-                    <LiveSessionSearch live={live}>
-                      {children}
-                    </LiveSessionSearch>
-                  </LinksReaderProvider>
-                </projectLinkChange.Provider>
-              </RunningJobsReaderProvider>
+                    <LinksReaderProvider
+                      {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                    >
+                      <LiveSessionSearch live={live}>
+                        {children}
+                      </LiveSessionSearch>
+                    </LinksReaderProvider>
+                  </projectLinkChange.Provider>
+                </RunningJobsReaderProvider>
+              </pullRequestMerge.Provider>
             </sessionShip.Provider>
           </SessionTabReaderProvider>
         </SecretEntryProvider>

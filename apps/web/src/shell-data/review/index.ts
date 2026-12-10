@@ -1,3 +1,4 @@
+export { useLivePullRequestMerge } from "./merge";
 export {
   codingOf,
   makeReadingSessions,

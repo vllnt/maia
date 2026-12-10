@@ -3,6 +3,7 @@
 import { createContext, type ReactNode, use, useEffect } from "react";
 
 import type { ChangesView } from "../dock";
+import { changeSlot } from "../node-flow";
 
 import type { PrBadge, PullRequestRef } from "./pull-request";
 
@@ -117,3 +118,25 @@ export const useRowPullRequests = (
   );
   return book?.pullRequests;
 };
+
+export const MERGE_METHODS = ["squash", "merge", "rebase"] as const;
+export type MergeMethod = (typeof MERGE_METHODS)[number];
+
+export type MergeRequest = {
+  readonly expectedHeadRevision?: string | undefined;
+  readonly mergeMethod?: MergeMethod | undefined;
+  readonly number: number;
+  readonly repository: string;
+};
+
+export const mergeTargetKey = ({
+  expectedHeadRevision,
+  mergeMethod,
+  number,
+  repository,
+}: MergeRequest): string =>
+  `${repository}#${String(number)}:${expectedHeadRevision ?? ""}:${mergeMethod ?? ""}`;
+
+export const pullRequestMerge = changeSlot<MergeRequest>(
+  "This page is not connected to a Node, so it cannot merge a pull request.",
+);
