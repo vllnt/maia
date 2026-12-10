@@ -47,8 +47,7 @@ const buildStep = "Build the public packages and the web app";
 const turboBuild = "pnpm exec turbo run build --cache=local:,remote:";
 const workflowBuild = `${turboBuild} --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web`;
 
-const screenSidecar = `cargo build --release --locked -p maia-screen
-install -m 755 target/release/maia-screen services/node/dist/bin/maia-screen-linux-x64`;
+const screenSidecar = "node services/node/scripts/build-screen-sidecar.mjs";
 const packAndVerify = `mkdir -p "$ARTIFACTS"
 for DIRECTORY in packages/protocol packages/sdk packages/agent services/node packages/client-core apps/cli
 do

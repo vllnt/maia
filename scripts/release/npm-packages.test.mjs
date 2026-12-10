@@ -1084,6 +1084,15 @@ void test("rejects a Node archive that carries a process host its release manife
   }, /carries process hosts darwin-arm64, linux-x64 but its release manifest lists linux-x64/u);
 });
 
+void test("rejects a Node archive that carries a screen sidecar without its target's process host", () => {
+  assertNodeConfigurationRejected((packageDirectory) => {
+    carryingOnly(["linux-x64"])(packageDirectory);
+    const sidecar = join(packageDirectory, "dist/bin/maia-screen-darwin-arm64");
+    writeFileSync(sidecar, "helper\n", "utf8");
+    chmodSync(sidecar, 0o755);
+  }, /carries screen sidecars darwin-arm64, linux-x64 but process hosts linux-x64/u);
+});
+
 void test("rejects a Node archive without its release manifest", () => {
   assertNodeConfigurationRejected((packageDirectory) => {
     rmSync(join(packageDirectory, "dist/bin/maia-node.release.json"));

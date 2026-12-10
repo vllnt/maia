@@ -171,9 +171,7 @@ jobs:
       # `maia terminal screen` starts this sidecar from beside the Node
       # bundle; the build job puts it there.
       - name: Compile the terminal screen sidecar
-        run: |-
-          cargo build --release --locked -p maia-screen
-          cp target/release/maia-screen services/node/dist/bin/maia-screen-darwin-arm64
+        run: node services/node/scripts/build-screen-sidecar.mjs
       - name: Upload the helper
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -279,9 +277,7 @@ jobs:
       # bundle, so each process host's target ships its sidecar. The build
       # above clears dist, so both go in after it.
       - name: Compile the Linux terminal screen sidecar
-        run: |-
-          cargo build --release --locked -p maia-screen
-          install -m 755 target/release/maia-screen services/node/dist/bin/maia-screen-linux-x64
+        run: node services/node/scripts/build-screen-sidecar.mjs
       - name: Put the macOS terminal screen sidecar in the Node package
         run: install -m 755 .artifacts/darwin-process-host/maia-screen-darwin-arm64 services/node/dist/bin/
       # The archive goes in a directory of its own: the npm checks, the publish

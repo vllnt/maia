@@ -74,6 +74,8 @@ export const NODE_SCREEN_FILES = Object.freeze(
 const nodeReleaseManifestFile = "dist/bin/maia-node.release.json";
 const processHostArchivePath =
   /^package\/dist\/bin\/maia-process-host-(?<target>[a-z0-9]+-[a-z0-9]+)(?:\.exe)?$/u;
+const screenArchivePath =
+  /^package\/dist\/bin\/maia-screen-(?<target>[a-z0-9]+-[a-z0-9]+)(?:\.exe)?$/u;
 /**
  * The launcher is the `bin` entry; the package must carry the bundle it loads
  * and the panel page its build copies beside it, which a release cannot do
@@ -965,15 +967,19 @@ const assertPackedArchive = ({
 };
 
 /**
- * The targets of the process hosts an archive carries, sorted.
- * @param {readonly TarEntry[]} entries
+ * The targets of the native files an archive carries under one name, sorted.
+ * @param {readonly TarEntry[]} entries @param {RegExp} archivePath
  * @returns {string[]}
  */
-const packedProcessHostTargets = (entries) =>
+const packedTargets = (entries, archivePath) =>
   entries
-    .map(({ path }) => processHostArchivePath.exec(path)?.groups?.target)
+    .map(({ path }) => archivePath.exec(path)?.groups?.target)
     .filter((target) => target !== undefined)
     .toSorted();
+
+/** @param {readonly TarEntry[]} entries */
+const packedProcessHostTargets = (entries) =>
+  packedTargets(entries, processHostArchivePath);
 
 /**
  * The targets the Node's release manifest lists, sorted. The manifest records
@@ -1006,7 +1012,8 @@ const releasedProcessHostTargets = (byPath, tarballName) => {
 
 /**
  * The process hosts in the archive must be the ones its release manifest
- * lists: no host ships unlisted and no listed host is missing.
+ * lists: no host ships unlisted and no listed host is missing. The screen
+ * sidecars match the hosts the same way, so none ships alone.
  * @param {{ byPath: ReadonlyMap<string, TarEntry>; entries: readonly TarEntry[]; tarballName: string }} input
  */
 const assertPackedProcessHosts = ({ byPath, entries, tarballName }) => {
@@ -1015,6 +1022,12 @@ const assertPackedProcessHosts = ({ byPath, entries, tarballName }) => {
   if (!isDeepStrictEqual(packed, released)) {
     throw new TypeError(
       `${tarballName} carries process hosts ${packed.join(", ")} but its release manifest lists ${released.join(", ")}.`,
+    );
+  }
+  const screens = packedTargets(entries, screenArchivePath);
+  if (!isDeepStrictEqual(screens, packed)) {
+    throw new TypeError(
+      `${tarballName} carries screen sidecars ${screens.join(", ")} but process hosts ${packed.join(", ")}.`,
     );
   }
 };
