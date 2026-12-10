@@ -45,7 +45,7 @@ import {
   type TopBarData,
 } from "../topbar";
 
-import { useIsMac, workspaceIdOf } from "./use-frame";
+import { layerAllowsAction, useIsMac, workspaceIdOf } from "./use-frame";
 
 /** Where "New goal" opens: the Workspace goals with the new-goal line focused. */
 export const newGoalPathOf = (workspaceId: string) =>
@@ -262,7 +262,11 @@ const useNativeMenu = (run: (id: CommandId) => void) => {
       const layer = activeLayer();
       if (
         layer === undefined ||
-        (id === "launcher" && layer.hasAttribute("data-launcher"))
+        (isShortcutAction(id) &&
+          layerAllowsAction(
+            { id: layer.id, isLauncher: layer.hasAttribute("data-launcher") },
+            id,
+          ))
       )
         latest.current(id);
     });

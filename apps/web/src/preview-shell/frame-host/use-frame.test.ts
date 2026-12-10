@@ -7,6 +7,7 @@ const DEFAULT_LAYOUT = defaultLayoutOf("project");
 import { newGoalPathOf } from "./top-row";
 import {
   hasNativeMenuAccelerators,
+  layerAllowsAction,
   type Overlay,
   togglesOf,
   workspaceIdOf,
@@ -308,5 +309,37 @@ describe("hasNativeMenuAccelerators", () => {
     expect(hasNativeMenuAccelerators(true, false)).toBe(false);
     expect(hasNativeMenuAccelerators(false, true)).toBe(false);
     expect(hasNativeMenuAccelerators(false, false)).toBe(false);
+  });
+});
+
+describe("layerAllowsAction", () => {
+  it("lets the Panel sheet toggle itself and Session while blocking unrelated chords", () => {
+    const panel = { id: "preview-panel", isLauncher: false };
+    expect(layerAllowsAction(panel, "toggle-session")).toBe(true);
+    expect(layerAllowsAction(panel, "toggle-panel")).toBe(true);
+    expect(layerAllowsAction(panel, "launcher")).toBe(false);
+    expect(layerAllowsAction(panel, "go-projects")).toBe(false);
+    expect(layerAllowsAction(panel, "toggle-rail")).toBe(false);
+  });
+
+  it("lets the mobile sidebar and bottom dock toggle themselves alone", () => {
+    const rail = { id: "preview-rail", isLauncher: false };
+    expect(layerAllowsAction(rail, "toggle-rail")).toBe(true);
+    expect(layerAllowsAction(rail, "toggle-session")).toBe(false);
+    const bottom = { id: "preview-bottom", isLauncher: false };
+    expect(layerAllowsAction(bottom, "toggle-bottom")).toBe(true);
+    expect(layerAllowsAction(bottom, "focus-terminal")).toBe(true);
+    expect(layerAllowsAction(bottom, "toggle-panel")).toBe(false);
+  });
+
+  it("lets the launcher toggle itself and keeps modal dialogs and menus closed to frame chords", () => {
+    const launcher = { id: "", isLauncher: true };
+    expect(layerAllowsAction(launcher, "launcher")).toBe(true);
+    expect(layerAllowsAction(launcher, "toggle-session")).toBe(false);
+    const modal = { id: "", isLauncher: false };
+    expect(layerAllowsAction(modal, "launcher")).toBe(false);
+    expect(layerAllowsAction(modal, "toggle-session")).toBe(false);
+    expect(layerAllowsAction(modal, "toggle-panel")).toBe(false);
+    expect(layerAllowsAction(modal, "go-inbox")).toBe(false);
   });
 });

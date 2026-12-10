@@ -426,6 +426,39 @@ const resolveCapture = (event: KeyboardEvent, cursor: ShortcutCursor) => {
   } else cursor.waiting = result.action;
 };
 
+const LAYER_TOGGLES: ReadonlyMap<string, ReadonlySet<ShortcutAction>> = new Map(
+  [
+    [
+      "preview-bottom",
+      new Set<ShortcutAction>(["focus-terminal", "toggle-bottom"]),
+    ],
+    [
+      "preview-panel",
+      new Set<ShortcutAction>(["toggle-panel", "toggle-session"]),
+    ],
+    ["preview-rail", new Set<ShortcutAction>(["toggle-rail"])],
+  ],
+);
+
+/** Frame shortcuts that still toggle an open drawer, mobile dock or launcher. */
+export const layerAllowsAction = (
+  layer: { readonly id: string; readonly isLauncher: boolean },
+  action: ShortcutAction,
+) =>
+  (layer.isLauncher && action === "launcher") ||
+  (LAYER_TOGGLES.get(layer.id)?.has(action) ?? false);
+
+const resolveLayerToggle = (event: KeyboardEvent, layer: HTMLElement) => {
+  const { action } = resolveKey({}, pressOf(event), FRAME_KEYS);
+  return action !== undefined &&
+    layerAllowsAction(
+      { id: layer.id, isLauncher: layer.hasAttribute("data-launcher") },
+      action,
+    )
+    ? action
+    : undefined;
+};
+
 const captureShortcut = (event: KeyboardEvent, cursor: ShortcutCursor) => {
   cursor.waiting = undefined;
   const chord =
@@ -444,10 +477,12 @@ const captureShortcut = (event: KeyboardEvent, cursor: ShortcutCursor) => {
     return;
   }
   cursor.state = {};
-  if (!blocked && chord === "k" && layer?.hasAttribute("data-launcher")) {
-    event.preventDefault();
-    cursor.onAction("launcher");
-  }
+  if (blocked || layer === undefined) return;
+  const action = resolveLayerToggle(event, layer);
+  if (action === undefined) return;
+  event.preventDefault();
+  event.stopPropagation();
+  cursor.onAction(action);
 };
 
 /** macOS Desktop alone builds a native menu bar with accelerators (`shell_menu.rs`). */
