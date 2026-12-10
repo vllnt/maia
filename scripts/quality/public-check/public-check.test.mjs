@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -20,6 +21,7 @@ import {
 } from "../../lib/process.mjs";
 
 import {
+  addressesIn,
   dependencyBotSignOff,
   isPlaceholderAddress,
   maskAddress,
@@ -90,7 +92,7 @@ const cleanFiles = {
 /**
  * Commits `files` with `message`; `extra` holds more `git commit` arguments.
  * @param {string} root
- * @param {Readonly<{ extra?: ReadonlyArray<string>; files: Readonly<Record<string, string>>; message: string }>} change
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; files: Readonly<Record<string, string | Uint8Array>>; message: string }>} change
  */
 const commit = (root, { extra = [], files, message }) => {
   Object.entries(files).forEach(([name, content]) => {
@@ -108,7 +110,7 @@ const commit = (root, { extra = [], files, message }) => {
  * A repository whose main branch passes every check; `side` puts one more
  * commit on a branch of its own, so the history alone holds it.
  * @param {import("node:test").TestContext} context
- * @param {Readonly<{ extra?: ReadonlyArray<string>; files?: Readonly<Record<string, string>>; message?: string }>} [side]
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; files?: Readonly<Record<string, string | Uint8Array>>; message?: string }>} [side]
  */
 const fixture = (context, side) => {
   const root = temporaryDirectory(context);
@@ -638,6 +640,77 @@ void test("a real address stays flagged next to a path, a version-like label or 
       "blob (docs/upper.md) line 1",
     ],
   );
+});
+
+/**
+ * A PNG-like blob: the signature, NUL filler, then `inside`, as the
+ * compressed pixels of an image hold their bytes.
+ * @param {string} inside
+ */
+const pngLike = (inside) =>
+  Buffer.concat([
+    Buffer.from("\u0089PNG\r\n\u001A\n", "latin1"),
+    Buffer.alloc(16),
+    Buffer.from(inside, "latin1"),
+    Buffer.alloc(16),
+  ]);
+
+void test("a real-looking address inside a binary blob still fails, and prints masked", async (context) => {
+  const root = fixture(context, {
+    files: { [".pr-shots/1/screen.png"]: pngLike(`Author ${personal} `) },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["addresses"]);
+  assert.match(
+    printed(report),
+    /addresses: blob [0-9a-f]{12} \(\.pr-shots\/1\/screen\.png\) line \d+: holds the address j\*\*\*@c\*\*\*\.com\. Fix: /u,
+  );
+  assert.ok(!printed(report).includes(personal), "the address never prints");
+});
+
+void test("random bytes of a binary blob that only fit the address pattern pass; the same text in a text file fails", async (context) => {
+  // The shape of the run found in compressed pixels: a one-character local
+  // part and label, and a top-level domain that does not exist. The second
+  // one passes every rule but the top-level domain.
+  const shapes = [["k", "Z.qdX"].join("@"), ["mk", "Zq.qdX"].join("@")];
+  const binary = fixture(context, {
+    files: { ["shots/screen.png"]: pngLike(shapes.join("\0")) },
+  });
+  assert.deepEqual(failedIds(await run(context, binary)), []);
+  const text = fixture(context, {
+    files: {
+      ["docs/notes.md"]: shapes.map((shape) => `Mail ${shape}\n`).join(""),
+    },
+  });
+  const report = await run(context, text);
+  assert.deepEqual(failedIds(report), ["addresses"]);
+  assert.equal(result(report, "addresses").counts.hits, shapes.length);
+});
+
+/** @param {string} text */
+const inBinary = (text) =>
+  addressesIn(text, { binary: true }).map(({ address }) => address);
+
+void test("in a binary blob an address needs a top-level domain of the root zone and a mailbox-shaped name", () => {
+  [
+    personal,
+    ["Jane.Doe", "Corp-Mail.COM"].join("@"),
+    ["jane", "mail.corp-mail.co.uk"].join("@"),
+    ["jane", "corp-mail.photography"].join("@"),
+    `.-${personal}`,
+  ].forEach((address) => {
+    assert.equal(inBinary(`\0${address}\0`).length, 1, address);
+  });
+  [
+    ["jane.doe", "corp-mail.qdx"].join("@"),
+    ["k", "corp-mail.com"].join("@"),
+    ["jane.doe", "z.com"].join("@"),
+    ["jane.doe", "-corp-.com"].join("@"),
+    ["jane.doe", `${"a".repeat(64)}.com`].join("@"),
+  ].forEach((shape) => {
+    assert.deepEqual(inBinary(`\0${shape}\0`), [], shape);
+    assert.equal(addressesIn(shape).length, 1, `text keeps flagging ${shape}`);
+  });
 });
 
 /** A stand-in `gh` that answers GET with the settings of a public repository. */

@@ -846,12 +846,27 @@ refs) and none of your local branches:
 ```sh
 git clone --mirror https://github.com/vllnt/maia.git /tmp/maia-mirror.git
 MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
-  --git-dir /tmp/maia-mirror.git --confirmations <confirmations.json>
+  --git-dir /tmp/maia-mirror.git --confirmations $HOME/<confirmations.json>
 ```
 
 - **Private inputs** stay outside the repository and never print. The term
   list is the one the identifier scan reads (`MAIA_GEN_DENYLIST`, or the file
   `MAIA_GEN_DENYLIST_FILE` names).
+- **The confirmations file** is the owner's. Every run passes
+  `--confirmations $HOME/<confirmations.json>`, the path of that file outside
+  the repository; without the flag the `confirmations` check fails with
+  "names no file", though nothing is missing.
+- **Binary blobs** (a blob that holds a NUL byte, such as an image) hold
+  compressed bytes that fit the address pattern by chance. A match there
+  counts only when it names a mailbox: its top-level domain is in the root
+  zone (`scripts/quality/public-check/top-level-domains.txt`, the list IANA
+  publishes at `data.iana.org/TLD/tlds-alpha-by-domain.txt`; refresh it from
+  there), every label of its domain is a host name label, and its local part
+  and the label left of the top-level domain are each two characters or
+  more. A text file keeps the rule of the `addresses` row.
+- **The secret scan's allowlist** names a made-up value by its file and rule
+  in `.gitleaks.toml`. A file the history alone holds, such as a removed test,
+  gets its entry in the block for those files; no pattern widens it.
 - **The work list** (`--list`) has one line per hit, tab-separated: the kind
   (`commit`, `tag`, `blob`, `tree` for a file name, `ref`), the full object id
   (for a ref, its place in the ref list), the lines, and a path that holds the

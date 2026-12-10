@@ -60,6 +60,7 @@ paths = [
 description = "Made-up credentials in files the history alone holds"
 targetRules = ["generic-api-key"]
 paths = [
+  '''^apps/client/e2e/desktop-webkit\.spec\.ts$''',
   '''^docs/providers/architecture\.md$''',
   '''^packages/client-core/src/single-session\.test\.ts$''',
   '''^packages/platform-services/src/desktop-voice\.test\.ts$''',
