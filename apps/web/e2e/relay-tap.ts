@@ -452,7 +452,7 @@ export type SeededMaestroTarget = {
 export const parseSeededMaestroCommand = (
   argv: readonly string[],
   maestroScript: string,
-  environment: NodeJS.ProcessEnv = process.env,
+  environment: Readonly<Record<string, string | undefined>> = process.env,
 ): SeededMaestroTarget => {
   const cut = argv.indexOf("--");
   if (cut !== -1 && argv[cut + 1])
