@@ -130,13 +130,17 @@ test.describe(
         const historyLength = await page.evaluate(() => window.history.length);
         await jump(page, ",");
         await expect(page).toHaveURL(/\/settings(?:\/|$)/u);
+        const skipToSettings = centre.getByRole("link", {
+          name: "Skip to the section",
+        });
+        await expect(skipToSettings).toBeAttached();
         if (!narrow(page)) {
           await expect
             .poll(() => page.evaluate(() => window.history.length))
             .toBe(historyLength + 1);
         }
         await jump(page, "c");
-        await expect(centre.locator(":focus")).toHaveCount(1);
+        await expect(skipToSettings).toBeFocused();
         await press(page, "Escape");
         await expect(page).not.toHaveURL(/\/settings(?:\/|$)/u);
         if (narrow(page)) {
@@ -144,6 +148,7 @@ test.describe(
           await press(page, "Escape");
           await expect(panel).toBeHidden();
         }
+        await expect(input).toBeVisible();
         await jump(page, "c");
         await expect(input).toBeFocused();
 
@@ -158,7 +163,10 @@ test.describe(
         await press(page, "ControlOrMeta+k");
         await expect(launcher).toBeHidden();
         await expect(input).toBeFocused();
-        await press(page, "ControlOrMeta+k", "Escape");
+        await press(page, "ControlOrMeta+k");
+        await expect(launcher.getByRole("combobox")).toBeFocused();
+        await press(page, "Escape");
+        await expect(launcher).toBeHidden();
         await expect(input).toBeFocused();
         const shortcuts = page.getByRole("dialog", {
           name: "Keyboard shortcuts",
