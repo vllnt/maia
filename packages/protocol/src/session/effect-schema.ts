@@ -39,8 +39,14 @@ import {
 } from "../turn/effect-schema.js";
 
 import {
+  sessionExecutorSwitchedPayloadEffectSchema,
   sessionLabelsEffectSchema,
   sessionPreviewProof,
+  sessionSuccessorCommandIdEffectSchema,
+  sessionSwitchConfirmation,
+  sessionSwitchConfirmParametersEffectSchema,
+  sessionSwitchModeEffectSchema,
+  sessionSwitchPreviewParametersEffectSchema,
   sessionTitleEffectSchema,
   sessionToolSetChange,
   sessionToolsSetConfirmParametersEffectSchema,
@@ -397,19 +403,28 @@ const sessionRuntimeFailedEventEffectSchema =
     }),
   );
 
+/** A person or coordinator archived a coding Session; its work stays on the branch. */
 const sessionArchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.archived",
   sessionArchiveEffectSchema,
 );
+
 const sessionToolsChangedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.tools.changed",
     sessionToolSetChange,
   );
+
+/** A person or coordinator renamed the Session. */
 const sessionRenamedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.renamed",
   Schema.Struct({ title: sessionTitleEffectSchema }),
 );
+
+/**
+ * A person or coordinator changed the model or effort the Session's next turn
+ * runs with; a field left out keeps its value.
+ */
 const sessionSettingsChangedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.settings.changed",
@@ -418,10 +433,13 @@ const sessionSettingsChangedEventEffectSchema =
       model: Schema.optional(connectionModelIdEffectSchema),
     }),
   );
+
+/** A person pinned or unpinned the Session. */
 const sessionPinnedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.pinned",
   Schema.Struct({ pinned: Schema.Boolean }),
 );
+
 const sessionUsageLimitChangedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.usage-limit.changed",
@@ -429,28 +447,26 @@ const sessionUsageLimitChangedEventEffectSchema =
       usageLimit: Schema.optional(sessionUsageLimitEffectSchema),
     }),
   );
+
+/**
+ * A person restored an archived Session; `worktree` says its coding worktree
+ * became active again.
+ */
 const sessionUnarchivedEventEffectSchema = sessionEventWithPayloadEffectSchema(
   "session.unarchived",
   Schema.Struct({ worktree: Schema.optional(Schema.Literal("active")) }),
 );
+
+/** The Node pruned an archived coding Session's worktree with a cleanup proof. */
 const sessionWorktreeRemovedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.worktree.removed",
     sessionWorktreeRemovedEffectSchema,
   );
-const switchEnd = Schema.Struct({
-  connectionId: Schema.optional(protocolIdentifierEffectSchema),
-  executor: sessionExecutorKindEffectSchema,
-  model: Schema.optional(connectionModelIdEffectSchema),
-});
 const sessionExecutorSwitchedEventEffectSchema =
   sessionEventWithPayloadEffectSchema(
     "session.executor.switched",
-    Schema.Struct({
-      from: switchEnd,
-      goalCarried: Schema.optional(Schema.Boolean),
-      to: switchEnd,
-    }),
+    sessionExecutorSwitchedPayloadEffectSchema,
   );
 
 export const sessionEventEffectSchema = Schema.Union([
@@ -696,10 +712,6 @@ export const sessionStartParametersEffectSchema = Schema.Struct({
   sessionId: protocolIdentifierEffectSchema,
 });
 
-/** The command ID leaves room for the `.start` and `.send` IDs a client derives from it. */
-const sessionSuccessorCommandIdEffectSchema =
-  protocolIdentifierEffectSchema.check(Schema.isMaxLength(122));
-
 /**
  * What a person repeats to confirm a fork: the preview's digest and proof,
  * bound to the Session revision it saw, the turn the fork stops at and, for a
@@ -742,39 +754,10 @@ export const sessionForkConfirmParametersEffectSchema = Schema.Struct(
   sessionForkConfirmation,
 );
 
-/** Switch target: executor, connection, model, or any mix. */
-const sessionSwitchTargetEffectSchema = Schema.Struct({
-  connectionId: Schema.optional(protocolIdentifierEffectSchema),
-  executor: Schema.optional(sessionExecutorKindEffectSchema),
-  model: Schema.optional(connectionModelIdEffectSchema),
-}).check(
-  Schema.makeFilter(
-    (value) =>
-      value.connectionId !== undefined ||
-      value.executor !== undefined ||
-      value.model !== undefined,
-    { expected: "an executor, a connection or a model to switch to" },
-  ),
-);
-
-const switchMode = Schema.Literals(["in-place", "new-session"]);
-const switchConfirmation = {
-  commandId: sessionSuccessorCommandIdEffectSchema,
-  expectedRevision: revisionEffectSchema,
-  mode: Schema.optional(switchMode),
-  ...sessionPreviewProof,
-  sessionId: protocolIdentifierEffectSchema,
-  target: sessionSwitchTargetEffectSchema,
-};
-
-export const sessionSwitchPreviewParametersEffectSchema = Schema.Struct({
-  commandId: switchConfirmation.commandId,
-  mode: Schema.optional(switchMode),
-  sessionId: protocolIdentifierEffectSchema,
-  target: sessionSwitchTargetEffectSchema,
-});
-export const sessionSwitchConfirmParametersEffectSchema =
-  Schema.Struct(switchConfirmation);
+export {
+  sessionSwitchConfirmParametersEffectSchema,
+  sessionSwitchPreviewParametersEffectSchema,
+} from "./fields/effect-schema.js";
 
 const sha256HexEffectSchema = Schema.String.check(
   Schema.isPattern(/^[a-f0-9]{64}$/u),
@@ -1149,19 +1132,21 @@ export const sessionForkConfirmResultEffectSchema = Schema.Struct({
   method: Schema.Literal("session.fork.confirm"),
 });
 
+/** What a switch will do: the Session revision it starts from, and the path that carries the context over. */
 export const sessionSwitchPreviewResultEffectSchema = Schema.Struct({
-  ...switchConfirmation,
+  ...sessionSwitchConfirmation,
   goalCarried: Schema.optional(Schema.Boolean),
   method: Schema.Literal("session.switch.preview"),
   path: Schema.Literal("context-handoff"),
   proposal: sessionChangeProposalEffectSchema,
 });
 
+/** The successor or in-place switched Session: in-place preserves the Session ID and Goal; new-session keeps the source's binding and history. */
 export const sessionSwitchConfirmResultEffectSchema = Schema.Struct({
   ...sessionSuccessorEffectFields,
   goalCarried: Schema.optional(Schema.Boolean),
   method: Schema.Literal("session.switch.confirm"),
-  mode: Schema.optional(switchMode),
+  mode: Schema.optional(sessionSwitchModeEffectSchema),
 });
 
 /** What confirming will approve: the script and its digest, and whether the Project has approved that digest already. */

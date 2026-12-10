@@ -119,7 +119,7 @@ const dQueued = Schema.decodeUnknownSync(
   Schema.Struct({ a: Schema.Number, c: S, r: Schema.NullOr(S), t: S }),
 );
 const dAct = Schema.decodeUnknownSync(
-  Schema.Struct({ model: Schema.NullOr(S), status: S, wd: S }),
+  Schema.Struct({ cid: S, model: Schema.NullOr(S), status: S, wd: S }),
 );
 const dStored = Schema.decodeUnknownSync(
   Schema.fromJsonString(
@@ -161,7 +161,7 @@ const stopRevOf = (db: Db, id: string) => {
 const readAct = (db: Db, id: string) => {
   const row = q1(
     db,
-    "SELECT status, working_directory wd, model FROM session_runtime_activations WHERE session_id=?",
+    "SELECT command_id cid, status, working_directory wd, model FROM session_runtime_activations WHERE session_id=?",
     id,
   );
   return row ? dAct(row) : undefined;
@@ -465,40 +465,19 @@ const fenceTx = (db: Db, input: InPlaceSwitchInput, ctx: Context) =>
       exec(db, SQL_FENCE_A, [ctx.at, s.id]);
     return {
       hadActivation: act !== undefined,
-      previousStatus: act?.status,
       stopRevision: stop.toString(),
     };
   });
 
-const restoreActivationTx = (
-  db: Db,
-  target: StopTarget & { readonly previousStatus?: string },
-  ctx: Pick<Context, "at" | "deps">,
-) => {
-  const status = target.previousStatus;
-  if (!status || !LIVE.has(status)) return;
-  ctx.deps.inTransaction(db, () => {
-    if (stopRevOf(db, target.sessionId) !== target.stopRevision) return;
-    exec(
-      db,
-      "UPDATE session_runtime_activations SET status=?, updated_at=max(?, strftime('%Y-%m-%dT%H:%M:%fZ', updated_at, '+0.001 seconds')) WHERE session_id=? AND status='stopped'",
-      [status, ctx.at, target.sessionId],
-    );
-  });
-};
-
 const stopEvent = (
   s: pr.StoredSession,
   next: pr.StoredSession,
-  deps: InPlaceSwitchDeps,
+  ctx: { readonly commandId: string; readonly deps: InPlaceSwitchDeps },
 ) => ({
   aggregateId: s.id,
   aggregateType: AGGREGATE,
-  commandId: `switch.fence:${s.id}:${next.revision}`,
-  eventPayloadJson: JSON.stringify({
-    ...deps.sessionRuntimeProfile(next),
-    reason: "switch_aborted",
-  }),
+  commandId: ctx.commandId,
+  eventPayloadJson: JSON.stringify(ctx.deps.sessionRuntimeProfile(next)),
   eventType: "session.stopped" as const,
   expectedRevision: BigInt(s.revision),
 });
@@ -511,15 +490,16 @@ const stopFencedTx = (
   const { at, deps } = ctx;
   deps.inTransaction(db, () => {
     const s = deps.readSession(db, target.sessionId);
+    const act = readAct(db, s.id);
     const live =
       s.state === "running" ||
       s.state === "starting" ||
       s.state === "recovering";
-    if (stopRevOf(db, s.id) !== target.stopRevision || !live) return;
+    if (!act || stopRevOf(db, s.id) !== target.stopRevision || !live) return;
     const next = deps.nextSession(s, { recordedAt: at, state: "stopped" });
     journal.appendFollowUpEventWithMutation({
       database: db,
-      event: stopEvent(s, next, deps),
+      event: stopEvent(s, next, { commandId: act.cid, deps }),
       mutate: () => {
         deps.updateSessionState(db, next, at);
       },
@@ -556,8 +536,6 @@ type StopTarget = {
   readonly stopRevision: string;
 };
 
-type RestoreTarget = StopTarget & { readonly previousStatus?: string };
-
 type RunSwitch = <T>(
   message: string,
   fn: (at: string) => T,
@@ -585,9 +563,5 @@ export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
       })),
     replay: (input: ReplayInput) =>
       run("Switch replay failed.", () => replayTx(db, input)),
-    restoreActivation: (target: RestoreTarget) =>
-      run("Switch fence restore failed.", (at) => {
-        restoreActivationTx(db, target, { at, deps });
-      }),
   };
 };

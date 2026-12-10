@@ -60,7 +60,6 @@ type InPlaceCommitInput = InPlacePlanInput & {
   readonly requestDigest: string;
 };
 type FenceTarget = {
-  readonly previousStatus?: string;
   readonly sessionId: string;
   readonly stopRevision: string;
 };
@@ -69,7 +68,6 @@ type SwitchDatabase = {
     readonly commit: (input: InPlaceCommitInput) => Fx<SwitchConfirmResult>;
     readonly fence: (input: InPlacePlanInput) => Fx<{
       readonly hadActivation: boolean;
-      readonly previousStatus?: string;
       readonly stopRevision: string;
     }>;
     readonly markStopped: (target: FenceTarget) => Fx<void>;
@@ -82,7 +80,6 @@ type SwitchDatabase = {
         "actorId" | "commandId" | "requestDigest" | "sessionId"
       >,
     ) => Fx<SwitchConfirmResult | undefined>;
-    readonly restoreActivation: (target: FenceTarget) => Fx<void>;
   };
   readonly launches: {
     readonly cancel: (sessionId: string, stillWanted: Fx<boolean>) => Fx<void>;
@@ -386,10 +383,13 @@ const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
   const { inPlaceSwitch } = services.database;
   const fenced = yield* inPlaceSwitch.fence(input);
   const fenceTarget = {
-    previousStatus: fenced.previousStatus,
     sessionId: source.id,
     stopRevision: fenced.stopRevision,
   };
+  const onAbort = () =>
+    fenced.hadActivation
+      ? inPlaceSwitch.markStopped(fenceTarget).pipe(Effect.ignore)
+      : Effect.void;
   const stillWanted = services.database
     .readSessionStopRevision(source.id)
     .pipe(Effect.map((current) => current === fenced.stopRevision));
@@ -397,15 +397,7 @@ const commitFencedSwitch = Effect.fn("Session.commitFencedSwitch")(function* (
     services.database,
     (wanted) => services.stopRuntime(source, wanted),
     { noun: "switch", sessionId: source.id, stillWanted },
-  ).pipe(
-    Effect.tapError(() =>
-      inPlaceSwitch.restoreActivation(fenceTarget).pipe(Effect.ignore),
-    ),
-  );
-  const onAbort = () =>
-    fenced.hadActivation
-      ? inPlaceSwitch.markStopped(fenceTarget).pipe(Effect.ignore)
-      : Effect.void;
+  ).pipe(Effect.tapError(onAbort));
   return yield* inPlaceSwitch.commit(input).pipe(Effect.tapError(onAbort));
 });
 

@@ -150,6 +150,43 @@ const trySettingsEdit = (
     );
 };
 
+const launchFailedError = (
+  sessionId: string,
+  state: string,
+  receiptId: string,
+) => ({
+  error: {
+    code: "storage_conflict" as const,
+    message: `Switch committed (receipt ${receiptId}), but Session ${sessionId} is ${state}, not running; run 'maia session resume ${sessionId}'.`,
+    retryable: state === "starting",
+  },
+  ok: false as const,
+});
+
+const finishInPlace = (
+  wired: Wired,
+  switched: Confirmed,
+): CliNodeEffect<Switched> =>
+  Effect.gen(function* () {
+    const { receipt, session } = switched;
+    if (session.state === "failed")
+      return launchFailedError(session.id, session.state, receipt.receiptId);
+    if (session.state === "starting") {
+      const awaited = yield* wired.awaitSessionRunning({
+        deadlineMilliseconds: SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
+        sessionId: session.id,
+      });
+      if (!awaited.ok) return awaited;
+      if (awaited.value.state !== "running")
+        return launchFailedError(
+          session.id,
+          awaited.value.state,
+          receipt.receiptId,
+        );
+    }
+    return { ok: true, value: inPlaceValue(switched) };
+  });
+
 const confirmInPlace = (
   wired: Wired,
   input: LocalNodeCallParameters<"session.switch.confirm">,
@@ -159,24 +196,7 @@ const confirmInPlace = (
     if (!edited.ok || edited.value !== undefined)
       return edited as { readonly ok: true; readonly value: Switched };
     const switched = yield* wired.call("session.switch.confirm", input);
-    if (!switched.ok) return switched;
-    if (switched.value.session.state === "starting") {
-      const awaited = yield* wired.awaitSessionRunning({
-        deadlineMilliseconds: SUCCESSOR_RUNNING_DEADLINE_MILLISECONDS,
-        sessionId: switched.value.session.id,
-      });
-      if (!awaited.ok) return awaited;
-      if (awaited.value.state !== "running")
-        return {
-          error: {
-            code: "storage_conflict" as const,
-            message: `Session ${input.sessionId} is ${awaited.value.state}, not running; retry with ${input.commandId}.`,
-            retryable: awaited.value.state === "starting",
-          },
-          ok: false as const,
-        };
-    }
-    return { ok: true, value: inPlaceValue(switched.value) };
+    return switched.ok ? yield* finishInPlace(wired, switched.value) : switched;
   });
 
 /** Switches in place (routing same-account model edits through `session.settings.set`) or creates a successor with `--new-session`. */

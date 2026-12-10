@@ -92,7 +92,7 @@ const text = (value: unknown): string | undefined =>
 const switchedTo = (
   parameters: unknown,
   delivery: "duplicate" | "new",
-  inPlaceState: "idle" | "starting" = "starting",
+  inPlaceState: "failed" | "idle" | "starting" = "starting",
 ) => {
   const target = field(parameters, "target");
   const model = text(field(target, "model"));
@@ -133,6 +133,7 @@ const REFUSAL = {
 
 type Script = {
   readonly delivery?: "duplicate" | "new";
+  readonly inPlaceState?: "failed" | "idle" | "starting";
   readonly input?: string;
   readonly prompt?: string;
   readonly receipt?: "none" | "sent";
@@ -207,7 +208,11 @@ const run = async (argv: readonly string[], script: Script = {}) => {
         ok: true,
         result: method.endsWith("preview")
           ? previewOf(parameters)
-          : switchedTo(parameters, script.delivery ?? "new"),
+          : switchedTo(
+              parameters,
+              script.delivery ?? "new",
+              script.inPlaceState,
+            ),
       };
     }),
     getReceipt: (commandId) =>
@@ -519,6 +524,34 @@ void test("a retry confirms the same --new-session preview, gets the recorded su
     "receipt",
   ]);
   assert.equal(JSON.parse(retry.stdout).result.result.delivery, "duplicate");
+});
+
+void test("in-place switch reports failed launch non-zero and directs to session resume", async () => {
+  const input = await previewedFor("--connection", SECOND_ACCOUNT);
+  const syncFailed = await run(["session", "switch", "--confirm-stdin"], {
+    inPlaceState: "failed",
+    input,
+  });
+  assert.notEqual(syncFailed.code, 0);
+  assert.deepEqual(methods(syncFailed.log), ["session.switch.confirm"]);
+  assert.match(syncFailed.stderr, /receipt_switch_1/u);
+  assert.match(syncFailed.stderr, /session_src is failed, not running/u);
+  assert.match(syncFailed.stderr, /maia session resume session_src/u);
+  assert.doesNotMatch(syncFailed.stderr, /retry with switch_1/u);
+
+  const asyncFailed = await run(["session", "switch", "--confirm-stdin"], {
+    input,
+    state: "failed",
+  });
+  assert.notEqual(asyncFailed.code, 0);
+  assert.deepEqual(methods(asyncFailed.log), [
+    "session.switch.confirm",
+    "await",
+  ]);
+  assert.match(asyncFailed.stderr, /receipt_switch_1/u);
+  assert.match(asyncFailed.stderr, /session_src is failed, not running/u);
+  assert.match(asyncFailed.stderr, /maia session resume session_src/u);
+  assert.doesNotMatch(asyncFailed.stderr, /retry with switch_1/u);
 });
 
 void test("a successor that does not run keeps its handoff unsent and names the command ID to retry", async () => {

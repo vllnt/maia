@@ -1105,7 +1105,7 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
   );
 
   it.effect(
-    "enforces pre-switch fence, preserves paused/budget/drift and queued turns on sync/async launch failure, replays commandId before mutable checks, restores teardown timeout, and advances stop_revision monotonically",
+    "enforces pre-switch fence, preserves paused/budget/drift and queued turns on sync/async launch failure, replays commandId before mutable checks, marks Session stopped on teardown timeout, and advances stop_revision monotonically",
     () =>
       Effect.gen(function* () {
         let stopAllowed = true;
@@ -1254,7 +1254,7 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
           validUntil: minted.validUntil,
         };
 
-        // Teardown timeout -> retryable saturated, revision unchanged AND activation restored to 'ready' (no zombie running/stopped!).
+        // Teardown timeout -> retryable saturated, Session marked stopped (no zombie running/ready even when slow teardown finishes asynchronously!).
         stopAllowed = false;
         const timedOut = yield* Effect.flip(
           executeSessionRequest(fx.services, {
@@ -1263,8 +1263,8 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
           }),
         );
         expect(timedOut).toMatchObject({ code: "saturated", retryable: true });
-        expect((yield* fx.database.showSession(sid)).session.revision).toBe(
-          minted.expectedRevision,
+        expect((yield* fx.database.showSession(sid)).session.state).toBe(
+          "stopped",
         );
         expect(
           fx.rawDb
@@ -1272,7 +1272,23 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
               "SELECT status FROM session_runtime_activations WHERE session_id = ?",
             )
             .get(sid),
-        ).toEqual({ status: "ready" });
+        ).toEqual({ status: "stopped" });
+        const timeoutEvents = yield* fx.database.listSessionEvents({
+          afterSessionCursor: "0",
+          limit: 32,
+          sessionId: sid,
+        });
+        expect(timeoutEvents.items.at(-1)?.eventType).toBe("session.stopped");
+        // Simulate the slow runtime finishing its shutdown after the 3 s teardown deadline: stale exit callback changes nothing and queued turn survives.
+        yield* act0.input.onFailed("runtime_exited");
+        expect((yield* fx.database.showSession(sid)).session.state).toBe(
+          "stopped",
+        );
+        expect(
+          fx.rawDb
+            .prepare("SELECT state FROM session_turns WHERE turn_id = ?")
+            .get(preservedTurn.turn.id),
+        ).toEqual({ state: "queued" });
         const stopRevAfterTimeout = BigInt(
           String(
             fx.rawDb
@@ -1283,12 +1299,33 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
           ),
         );
 
-        // Retry after teardown succeeds, with ASYNC post-commit launch failure -> rests in failed with Goal, queued turn & pending handoff intact!
+        // Retry with a fresh preview at the stopped revision once teardown finished, with ASYNC post-commit launch failure -> rests in failed with Goal, queued turn & pending handoff intact!
         stopAllowed = true;
         failLaunch = "async";
+        const retryPreview = yield* executeSessionRequest(fx.services, {
+          method: "session.switch.preview",
+          parameters: {
+            commandId: "cmd_sw_fence",
+            mode: "in-place",
+            sessionId: sid,
+            target,
+          },
+        });
+        if (retryPreview.method !== "session.switch.preview")
+          return yield* Effect.die("Retry preview expected.");
+        const retryConfirmParameters = {
+          commandId: retryPreview.commandId,
+          expectedRevision: retryPreview.expectedRevision,
+          inputDigest: retryPreview.inputDigest,
+          mode: "in-place" as const,
+          proof: retryPreview.proof,
+          sessionId: retryPreview.sessionId,
+          target: retryPreview.target,
+          validUntil: retryPreview.validUntil,
+        };
         const committed = yield* executeSessionRequest(fx.services, {
           method: "session.switch.confirm",
-          parameters: confirmParameters,
+          parameters: retryConfirmParameters,
         });
         expect(committed.method).toBe("session.switch.confirm");
         expect((yield* fx.database.showSession(sid)).session.state).toBe(
@@ -1324,7 +1361,7 @@ describe("SW1a2 in-place switch, Goal migration, Pi parity and durable fence", (
         yield* TestClock.adjust("5 minutes");
         const replayed = yield* executeSessionRequest(fx.services, {
           method: "session.switch.confirm",
-          parameters: confirmParameters,
+          parameters: retryConfirmParameters,
         });
         expect(replayed).toMatchObject({
           delivery: "duplicate",
