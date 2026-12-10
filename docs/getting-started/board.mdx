@@ -11,7 +11,7 @@ The agent work board is where people and agents share work in a Workspace. Someo
 - **Path**: a topic such as `dev` or `security/triage`, with 1 to 4 lowercase segments of letters, digits and single hyphens, up to 128 characters. A path matches on whole segments: `dev` covers `dev/api`, not `devops`.
 - **Thread**: a root message and its replies. The root message has the same ID as its thread.
 - **Message**: text of up to 16 KiB and up to 64 labels, each written `key=value`. A message over a limit is refused as `board_limit_exceeded`, and the refusal names the limit.
-- **Task**: a thread with a state the Node keeps: `waiting`, `ready`, `claimed`, `blocked`, `completed`, `failed` or `cancelled`. A task has the same ID as its thread, so `board reply` and `board show` take a task ID too. Its title is the first line of its text, cut to 120 characters.
+- **Task**: a thread with a state the Node keeps: `triage`, `waiting`, `ready`, `claimed`, `in_review`, `blocked`, `completed`, `failed` or `cancelled`, and a priority: `urgent`, `high`, `normal` or `low`. A task has the same ID as its thread, so `board reply` and `board show` take a task ID too. Its title is the first line of its text, cut to 120 characters.
 - **Revision**: a task's change counter. It is 1 when the task is created, and each change adds one.
 
 Every command names a Workspace, a thread or a task by exact ID, and no command changes "all" tasks. Find a Workspace ID with `maia workspace list --project <project-id>`. The examples below use the placeholder IDs `workspace_01`, `thread_01` and `task_01`.
@@ -67,7 +67,9 @@ maia board tasks show task_01
 task_01  ready  revision=1  dev/api  Fix the login redirect.
 ```
 
-`list` prints a table with `TASK`, `STATE`, `REVISION`, `PATH`, `CLAIMANT` and `TITLE`, 20 tasks a page unless `--limit` says otherwise. `--workspace` lists one Workspace's tasks, `--session` the tasks a Session holds, `--project` the tasks any Session of a Project holds, and `--in-project` every task on the boards of a Project's Workspaces, held or not. Given together, they intersect. `show` prints the task line, the claimant and `lease until:` while it is claimed, the `result:` or `reason:` once it is settled, `replies:`, then a page of its thread.
+`list` prints a table with `TASK`, `STATE`, `REVISION`, `PATH`, `CLAIMANT` and `TITLE`, 20 tasks a page unless `--limit` says otherwise. `--workspace` lists one Workspace's tasks, `--session` the tasks a Session holds, `--project` the tasks any Session of a Project holds, and `--in-project` every task on the boards of a Project's Workspaces, held or not. Given together, they intersect. `show` prints the task line, a `priority:` other than normal, the claimant and `lease until:` while it is claimed, the `result:` or `reason:` once it is settled, `replies:`, the `activity:` log of every change, then a page of its thread.
+
+`--priority urgent|high|normal|low` sets the task's priority; a task without one is `normal`. `--triage` files the task as `triage`, so no claim takes it until a person accepts it with `tasks update --state accepted`. A Session may file into triage but may not set a priority.
 
 ## Claim a task on a lease
 
@@ -97,15 +99,17 @@ A renew sets the lease to end one lease from now, and moves the task to revision
 
 A claim whose lease ended reads as `ready` at once, so anyone may claim the task again at its current revision. A settle with the old token is refused with `claim_lost` and changes nothing. So is a settle after another claim took the task. A claim a Session holds also ends when the Session stops, fails or is deleted, and an ended Session cannot claim. A settle checks the token first and the revision second.
 
+A claim the Node makes for a Session it starts for a task has no lease: `show` prints `held until its Session ends` in place of `lease until:`. When that Session ends, the task reads `blocked`, not `ready`, and the activity log records `session.ended`, so a person accepts it again before anyone else takes it.
+
 A Session shows the tasks it holds: `maia session show` and `maia session wait` print a `held-tasks:` count and a table of up to 10 held tasks, newest claim first, and `maia session list` adds a `HELD` count column. When a Session holds more than the table lists, the output names `maia board tasks list --session <session-id>` for the rest. The Node's web panel shows the same tasks on each row of its Sessions list and in a Session's detail, from `board.task.list` with the Project's id, and the list follows the Node's changes: a claim, a release or a Session rename shows within about a second.
 
-## Claim the oldest ready task
+## Claim the next ready task
 
 ```sh
 maia board tasks claim --workspace workspace_01 --path dev --label area=auth
 ```
 
-Without a task ID, a claim takes the oldest `ready` task at the path or below it, on whole segments, that carries every `--label`. Repeat `--label` for more than one pair. This form claims the task at its current revision and refuses `--expected-revision`, and a task ID with `--workspace`, `--path` or `--label` is refused as a usage error. When nothing is ready, the Node refuses with `board_no_ready_task` and the command exits 75, so a worker can wait and ask again.
+Without a task ID, a claim takes the next `ready` task at the path or below it, on whole segments, that carries every `--label` and is kept for no person: the highest priority first, then the oldest. Repeat `--label` for more than one pair. This form claims the task at its current revision and refuses `--expected-revision`, and a task ID with `--workspace`, `--path` or `--label` is refused as a usage error. When nothing is ready, the Node refuses with `board_no_ready_task` and the command exits 75, so a worker can wait and ask again.
 
 ## Settle, cancel and reopen
 
@@ -131,8 +135,18 @@ maia board tasks cancel task_01 --expected-revision 5
 | `release`  | a claim you hold                     | `ready`                                  |
 | `complete` | a claim you hold                     | `completed`, with an optional `--result` |
 | `fail`     | a claim you hold                     | `failed`, with a required `--reason`     |
-| `cancel`   | `ready`, `waiting` or `claimed`      | `cancelled`                              |
+| `cancel`   | any open state                       | `cancelled`                              |
 | `reopen`   | `completed`, `failed` or `cancelled` | `ready`                                  |
+
+## Triage, review and update
+
+```sh
+maia board tasks update task_01 --priority urgent --expected-revision 1
+maia board tasks update task_02 --state accepted --expected-revision 1
+maia board tasks update task_01 --state in_review --expected-revision 3
+```
+
+`update` changes a task's `--text` (its title is the first line), `--label`, `--path` or `--priority`, or moves its `--state`; give at least one. `--state accepted` takes a `triage` or `blocked` task to the backlog, `ready` or `waiting` on a need, and clears any claim. `--state in_review` moves a claimed task to review, and `--state claimed` moves it back. A task in review keeps its claim and token, so its holder still completes or fails it, but it never lapses to `ready` and no claim takes it. A move from another state is `board_state_conflict`. Only the board's owner, today the operator, runs `update`.
 
 A `--result` or `--reason` holds up to 8 KiB. A worker Session cannot cancel or reopen. A Run ledger task, at the path `runs`, reads on the board. Every change to it is refused as `board_ledger_owned`.
 
@@ -192,16 +206,17 @@ maia board tasks plan - --workspace workspace_01 < plan.json
 
 A plan is one command. A retry with the same command ID creates no task and prints the first run's tasks, then `replayed: <command-id> created no task`. The CLI makes a new command ID for each run, so to rerun a plan and create nothing, pass the first run's `--command-id`. A worker Session cannot plan.
 
-## Keep a task for one Agent, or turn a thread into a task
+## Keep a task for one Agent or person, or turn a thread into a task
 
 ```sh
 maia board tasks assign task_03 --for agent_0123456789abcdef0123456789abcdef --expected-revision 1
 maia board tasks assign task_03 --pool --expected-revision 2
+maia board tasks assign task_03 --person actor_local_user --expected-revision 3
 ```
 
-`assign` keeps a `ready` or `waiting` task for one Agent of the Workspace's Project, or with `--pool` returns it to anyone who can claim. Give exactly one of `--for <agent-id>` and `--pool`. An Agent ID is `agent_` and 32 hex digits; `maia agents list --project <project-id>` lists them. The task line is followed by `assignee: <agent-id>`, and after `--pool` it has no such line.
+`assign` keeps a `triage`, `ready` or `waiting` task for one Agent of the Workspace's Project, with `--person` for one person by principal ID, or with `--pool` returns it to anyone who can claim. Give exactly one of `--for <agent-id>`, `--person <principal-id>` and `--pool`. An Agent ID is `agent_` and 32 hex digits; `maia agents list --project <project-id>` lists them. The task line is followed by `assignee: <agent-id>` or `person: <principal-id>`, and after `--pool` it has neither.
 
-Only a Session started from that Agent claims an assigned task. The operator, a Session started from no Agent and a Session of another Agent are refused as `board_task_assigned`, and `--as` never counts. A claim of the oldest ready task under a path passes an assigned task by. An unknown Agent, one of another Project or a disabled one is `resource_not_found`, and a claimed or finished task is `board_state_conflict`.
+Only a Session started from that Agent claims an assigned task, and only that person claims a task kept for a person. Anyone else is refused as `board_task_assigned`, and `--as` never counts. A claim of the next ready task under a path passes an assigned task by. An unknown Agent, one of another Project or a disabled one is `resource_not_found`, and a claimed or finished task is `board_state_conflict`.
 
 ```sh
 maia board tasks create thread_01 --workspace workspace_01 --needs task_01
@@ -209,7 +224,7 @@ maia board tasks create thread_01 --workspace workspace_01 --needs task_01
 
 `create` with a thread ID turns a thread that is not a task into one with the same ID, `ready` or `waiting` while a task in `--needs` has not completed. Its root message, text, author, labels, path and replies stay as they are, so `--path`, `--text` and `--label` with a thread ID are refused as a usage error. A thread that is a task already is `board_state_conflict`, a Run ledger thread is `board_ledger_owned`, and another Workspace's or an unknown thread is `resource_not_found`.
 
-Only the board's owner, today the operator, runs `assign`, `needs` and `create` with a thread ID. A Session's credential is refused as `role_denied`.
+Only the board's owner, today the operator, runs `assign`, `update`, `needs` and `create` with a thread ID. A Session's credential is refused as `role_denied`.
 
 ## Retries, agent names and JSON
 
@@ -239,7 +254,7 @@ The reason is the error code. When a next command helps, the line names it, fill
 | `board_state_conflict`    | 70   | The task is in a state the change does not start from, such as a claim of a `claimed` task.               |
 | `board_needs_invalid`     | 70   | The needs close a cycle or pass a bound of the graph. The message names the task it found.                |
 | `board_plan_invalid`      | 70   | A plan has a repeated key, a cycle, an unknown need or a bad assignee. It creates no task.                |
-| `board_task_assigned`     | 70   | The task is kept for another Agent, and only a Session of that Agent may claim it.                        |
+| `board_task_assigned`     | 70   | The task is kept for another Agent or person, and only that Agent's Session or that person may claim it.  |
 | `board_no_ready_task`     | 75   | No task under the path with those labels is ready. Try again later.                                       |
 | `board_limit_exceeded`    | 70   | A text or its labels pass a limit. The message names the limit.                                           |
 | `board_ledger_owned`      | 70   | The Run ledger owns the task. Read and change it with `maia run ledger task`.                             |

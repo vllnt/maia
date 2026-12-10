@@ -7,3 +7,4 @@ export {
   sessionCurrentBindingViewSql,
   turnAttributionColumnsSql,
 } from "./v154.js";
+export { migrationOneHundredFiftyFiveSql } from "./v155.js";

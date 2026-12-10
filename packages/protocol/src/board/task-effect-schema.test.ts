@@ -4,6 +4,7 @@ import {
   BOARD_TASK_AGGREGATE_TYPE,
   boardActorSchema,
   boardHeldTaskSchema,
+  boardTaskActivitySchema,
   boardTaskClaimParametersSchema,
   boardTaskClaimResultSchema,
   boardTaskCompleteParametersSchema,
@@ -17,6 +18,8 @@ import {
   boardTaskShowParametersSchema,
   boardTaskShowResultSchema,
   boardTaskSummarySchema,
+  boardTaskUpdateParametersSchema,
+  boardTaskUpdateResultSchema,
   DEFAULT_BOARD_LEASE_SECONDS,
   MAX_BOARD_LEASE_SECONDS,
   MAX_BOARD_TASK_TITLE_LENGTH,
@@ -34,6 +37,7 @@ const task = {
   labels: [{ key: "area", value: "auth" }],
   ownedBy: "board",
   path: "dev",
+  priority: "normal",
   revision: "1",
   schemaVersion: "maia.board/v1",
   state: "ready",
@@ -43,6 +47,7 @@ const task = {
   workspaceId: "workspace_01",
 } as const;
 const claim = {
+  binding: "lease",
   claimant: {
     agent: "reviewer",
     kind: "session",
@@ -125,6 +130,93 @@ describe("board task records", () => {
     const { sessionId: _sessionId, ...named } = claim.claimant;
     expect(accepts(boardActorSchema, named)).toBe(true);
   });
+
+  it("reads triage, review, a priority and a person, and holds a claim in review", () => {
+    expect(
+      accepts(boardTaskSchema, {
+        ...task,
+        personAssignee: "actor_person_02",
+        priority: "urgent",
+        state: "triage",
+      }),
+    ).toBe(true);
+    expect(accepts(boardTaskSchema, { ...claimed, state: "in_review" })).toBe(
+      true,
+    );
+    [
+      { ...task, priority: "none" },
+      { ...task, priority: undefined },
+      { ...task, state: "review" },
+      { ...task, claim, state: "triage" },
+      { ...claimed, claim: undefined, state: "in_review" },
+    ].forEach((value) => {
+      expect(accepts(boardTaskSchema, value)).toBe(false);
+    });
+  });
+
+  it("binds a claim to a lease, or to its Session with no lease", () => {
+    const { leaseExpiresAt: _lease, ...unleased } = claim;
+    expect(
+      accepts(boardTaskSchema, {
+        ...claimed,
+        claim: { ...unleased, binding: "session" },
+      }),
+    ).toBe(true);
+    [
+      { ...claim, binding: "session" },
+      unleased,
+      { ...claim, binding: "timer" },
+    ].forEach((value) => {
+      expect(accepts(boardTaskSchema, { ...claimed, claim: value })).toBe(
+        false,
+      );
+    });
+  });
+
+  it("records activity by a person, an Agent, a Session or a synced account, from Maia, the Node or a sync", () => {
+    const entry = {
+      actor: person,
+      at,
+      kind: "created",
+      origin: "maia",
+      revision: "1",
+    } as const;
+    [
+      entry,
+      {
+        ...entry,
+        actor: claim.claimant,
+        kind: "session.ended",
+        origin: "node",
+      },
+      {
+        ...entry,
+        actor: { kind: "external", login: "octo-cat", provider: "github" },
+        fields: ["text"],
+        kind: "updated",
+        origin: "sync",
+      },
+    ].forEach((value) => {
+      expect(accepts(boardTaskActivitySchema, value)).toBe(true);
+    });
+    [
+      { ...entry, origin: "client" },
+      { ...entry, kind: "edited" },
+      { ...entry, fields: [] },
+      { ...entry, fields: ["title"] },
+      {
+        ...entry,
+        actor: { kind: "external", login: "-octo", provider: "github" },
+      },
+      {
+        ...entry,
+        actor: { kind: "external", login: "octo", provider: "mail" },
+      },
+      { ...entry, actor: { kind: "external", login: "octo" } },
+    ].forEach((value) => {
+      expect(accepts(boardTaskActivitySchema, value)).toBe(false);
+    });
+  });
 });
 
 describe("board task requests", () => {
@@ -143,6 +235,54 @@ describe("board task requests", () => {
     expect(
       accepts(boardTaskCreateParametersSchema, { ...input, text: "" }),
     ).toBe(false);
+  });
+
+  it("files a task into triage with a priority", () => {
+    const input = {
+      commandId: "command_01",
+      path: "dev",
+      priority: "high",
+      text: "Fix the login.",
+      triage: true,
+      workspaceId: "workspace_01",
+    };
+    expect(boardTaskCreateParametersSchema.parse(input)).toEqual(input);
+    [
+      { ...input, triage: false },
+      { ...input, priority: "highest" },
+    ].forEach((value) => {
+      expect(accepts(boardTaskCreateParametersSchema, value)).toBe(false);
+    });
+  });
+
+  it("updates text, labels, path, priority or state at a revision, at least one", () => {
+    const update = {
+      commandId: "command_04",
+      expectedRevision: "2",
+      taskId: "task_01",
+    };
+    [
+      { priority: "low" },
+      { state: "accepted" },
+      { state: "in_review" },
+      { state: "claimed" },
+      { labels: [], path: "dev/auth", text: "Fix it." },
+    ].forEach((change) => {
+      expect(
+        accepts(boardTaskUpdateParametersSchema, { ...update, ...change }),
+      ).toBe(true);
+    });
+    [
+      update,
+      { ...update, state: "ready" },
+      { ...update, state: "completed" },
+      { ...update, text: "" },
+      { ...update, priority: "low", title: "New" },
+      { ...update, assignee: "reviewer" },
+      { commandId: "command_04", priority: "low", taskId: "task_01" },
+    ].forEach((value) => {
+      expect(accepts(boardTaskUpdateParametersSchema, value)).toBe(false);
+    });
   });
 
   it("claims one task at its revision, or the oldest ready one under a path, never both", () => {
@@ -253,6 +393,14 @@ describe("board task requests", () => {
         workspaceId: "workspace_01",
       }),
     ).toBe(false);
+    ["triage", "in_review"].forEach((state) => {
+      expect(
+        accepts(boardTaskListParametersSchema, {
+          state,
+          workspaceId: "workspace_01",
+        }),
+      ).toBe(true);
+    });
   });
 
   it("lists the tasks a Session or a Project's Sessions hold, or a Project's Workspaces keep, alone or together", () => {
@@ -290,12 +438,14 @@ describe("board held tasks", () => {
 
   it("names a live claim by id, title, state and lease, and nothing else", () => {
     expect(boardHeldTaskSchema.parse(held)).toEqual(held);
+    const { leaseExpiresAt: _lease, ...sessionBound } = held;
+    expect(boardHeldTaskSchema.parse(sessionBound)).toEqual(sessionBound);
     [
       { ...held, state: "ready" },
       { ...held, title: "" },
       { ...held, title: "t".repeat(MAX_BOARD_TASK_TITLE_LENGTH + 1) },
       { ...held, claimToken: token },
-      { ...held, leaseExpiresAt: undefined },
+      { ...held, leaseExpiresAt: "soon" },
     ].forEach((value) => {
       expect(accepts(boardHeldTaskSchema, value)).toBe(false);
     });
@@ -334,6 +484,23 @@ describe("board task results", () => {
     expect(accepts(boardTaskClaimResultSchema, withoutToken)).toBe(false);
   });
 
+  it("binds an update to its receipt at the task's new revision", () => {
+    const updated = {
+      commandId: "command_04",
+      delivery: "new",
+      method: "board.task.update",
+      receipt: receipt("board.task.update", "3", "command_04"),
+      task: { ...claimed, revision: "3", state: "in_review" },
+    };
+    expect(boardTaskUpdateResultSchema.parse(updated)).toEqual(updated);
+    expect(
+      accepts(boardTaskUpdateResultSchema, {
+        ...updated,
+        receipt: receipt("board.task.update", "2", "command_04"),
+      }),
+    ).toBe(false);
+  });
+
   it("lists a Project's tasks across its Workspaces and shows the thread's own messages", () => {
     const { text, ...summary } = task;
     expect(
@@ -358,10 +525,22 @@ describe("board task results", () => {
       text,
       threadId: "task_01",
     };
-    const page = { method: "board.task.show", replyCount: 0, task } as const;
+    const page = {
+      activity: [],
+      method: "board.task.show",
+      replyCount: 0,
+      task,
+    } as const;
     expect(
       accepts(boardTaskShowResultSchema, { ...page, messages: [root] }),
     ).toBe(true);
+    const { activity: _activity, ...withoutActivity } = page;
+    expect(
+      accepts(boardTaskShowResultSchema, {
+        ...withoutActivity,
+        messages: [root],
+      }),
+    ).toBe(false);
     expect(
       accepts(boardTaskShowResultSchema, {
         ...page,
@@ -392,7 +571,12 @@ describe("board task results", () => {
       text: "Noted.",
       threadId: "task_01",
     };
-    const page = { method: "board.task.show", replyCount: 120, task } as const;
+    const page = {
+      activity: [],
+      method: "board.task.show",
+      replyCount: 120,
+      task,
+    } as const;
     // A later page has no root, and says where the next one starts.
     expect(
       accepts(boardTaskShowResultSchema, {
@@ -412,6 +596,7 @@ describe("board task results", () => {
     // The reply count is always there, and a page holds at most the bound.
     expect(
       accepts(boardTaskShowResultSchema, {
+        activity: [],
         messages: [message],
         method: "board.task.show",
         task,

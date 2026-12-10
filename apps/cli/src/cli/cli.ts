@@ -1082,6 +1082,7 @@ const makeDefaultCliDependencies = (
         "replyToBoardMessage",
         "showBoardTask",
         "showBoardThread",
+        "updateBoardTask",
       ],
     },
   ),

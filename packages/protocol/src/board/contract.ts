@@ -39,8 +39,10 @@ import {
 } from "./plan-effect-schema.js";
 import {
   BOARD_TASK_AGGREGATE_TYPE as taskAggregateType,
+  BOARD_TASK_PRIORITIES as priorities,
   boardClaimEffectSchema,
   boardHeldTaskEffectSchema,
+  boardTaskActivityEffectSchema,
   boardTaskCancelParametersEffectSchema,
   boardTaskCancelResultEffectSchema,
   boardTaskClaimParametersEffectSchema,
@@ -63,6 +65,8 @@ import {
   boardTaskShowParametersEffectSchema,
   boardTaskShowResultEffectSchema,
   boardTaskSummaryEffectSchema,
+  boardTaskUpdateParametersEffectSchema,
+  boardTaskUpdateResultEffectSchema,
   DEFAULT_BOARD_LEASE_SECONDS as defaultLeaseSeconds,
   MAX_BOARD_HELD_TASKS as maximumHeldTasks,
   MAX_BOARD_LEASE_SECONDS as maximumLeaseSeconds,
@@ -97,7 +101,8 @@ import {
  * task's changes, and a board task cannot wait on one.
  * `board_plan_invalid`: a plan's keys or needs do not form a graph, or a
  * need names no key of the plan and no task on the board; nothing was
- * created. `board_task_assigned`: the task's assignee is another Agent.
+ * created. `board_task_assigned`: the task waits for another Agent or a
+ * person, or every task a ready claim found waits for one.
  * `board_needs_invalid`: a create, promote or needs change would make a
  * cycle or pass a bound of the board graph check; nothing changed.
  */
@@ -307,6 +312,23 @@ export const boardTaskNeedsReplaceResultSchema = make(
 export type BoardTaskNeedsReplaceResult = InferRuntimeSchema<
   typeof boardTaskNeedsReplaceResultSchema
 >;
+export const boardTaskUpdateParametersSchema = make(
+  boardTaskUpdateParametersEffectSchema,
+);
+export type BoardTaskUpdateParameters = InferRuntimeSchema<
+  typeof boardTaskUpdateParametersSchema
+>;
+export const boardTaskUpdateResultSchema = make(
+  boardTaskUpdateResultEffectSchema,
+);
+export type BoardTaskUpdateResult = InferRuntimeSchema<
+  typeof boardTaskUpdateResultSchema
+>;
+export type BoardTaskPriority = BoardTaskSummary["priority"];
+export const boardTaskActivitySchema = make(boardTaskActivityEffectSchema);
+export type BoardTaskActivity = InferRuntimeSchema<
+  typeof boardTaskActivitySchema
+>;
 
 export const boardThreadSummarySchema = make(boardThreadSummaryEffectSchema);
 export type BoardThreadSummary = InferRuntimeSchema<
@@ -370,6 +392,13 @@ export const MAX_BOARD_LINKS: number = maximumLinks;
 export const MAX_BOARD_MESSAGE_BYTES: number = maximumMessageBytes;
 export const MAX_BOARD_PATH_LENGTH: number = maximumPathLength;
 export const BOARD_TASK_AGGREGATE_TYPE: "board_task" = taskAggregateType;
+/** A ready claim's order, first to last. */
+export const BOARD_TASK_PRIORITIES: readonly [
+  "urgent",
+  "high",
+  "normal",
+  "low",
+] = priorities;
 export const DEFAULT_BOARD_LEASE_SECONDS: number = defaultLeaseSeconds;
 export const MIN_BOARD_LEASE_SECONDS: number = minimumLeaseSeconds;
 export const MAX_BOARD_LEASE_SECONDS: number = maximumLeaseSeconds;

@@ -342,6 +342,7 @@ const inventoryRows = [
   [1, "board.task.cancel", "cancelBoardTask"],
   [1, "board.task.reopen", "reopenBoardTask"],
   [1, "board.task.assign", "assignBoardTask"],
+  [1, "board.task.update", "updateBoardTask"],
   [1, "board.task.promote", "promoteBoardThread"],
   [1, "board.task.needs.replace", "replaceBoardTaskNeeds"],
   [1, "board.task.list", "listBoardTasks"],

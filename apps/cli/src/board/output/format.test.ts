@@ -13,6 +13,7 @@ const summary = {
   labels: [],
   ownedBy: "board",
   path: "dev",
+  priority: "normal",
   revision: "2",
   schemaVersion: "maia.board/v1",
   state: "claimed",
@@ -21,6 +22,7 @@ const summary = {
   workspaceId: "workspace_01",
 } as const;
 const claim = {
+  binding: "lease",
   claimant: {
     agent: "worker",
     kind: "session",
@@ -52,8 +54,53 @@ void test("board text lists each task with its claimant and the next cursor", ()
   );
 });
 
+void test("board text shows a task's priority, person, Session-bound claim and activity, a synced account by its login", () => {
+  const { leaseExpiresAt: _lease, ...unleased } = claim;
+  const result: BoardTaskShowResult = {
+    activity: [
+      { actor: operator, at, kind: "created", origin: "maia", revision: "1" },
+      {
+        actor: { kind: "external", login: "octo", provider: "github" },
+        at,
+        fields: ["priority", "text"],
+        kind: "updated",
+        origin: "sync",
+        revision: "2",
+      },
+    ],
+    messages: [],
+    method: "board.task.show",
+    replyCount: 0,
+    task: {
+      ...summary,
+      claim: { ...unleased, binding: "session" },
+      personAssignee: "actor_person_02",
+      priority: "urgent",
+      state: "in_review",
+      text: "Fix the login.",
+    },
+  };
+  assert.equal(
+    formatBoardResult({ command: result.method, result }),
+    [
+      "task_01\tin_review\trevision=2\tdev\tFix the login.",
+      "person: actor_person_02",
+      "priority: urgent",
+      "claimant: worker via actor_local_user (session_01)",
+      "held until its Session ends",
+      "replies: 0",
+      "",
+      "activity:",
+      `${at}\tcreated\tactor_local_user\tmaia`,
+      `${at}\tupdated priority,text\tocto (github)\tsync`,
+      "",
+    ].join("\n"),
+  );
+});
+
 void test("board text shows a failed task's reason and its thread, with control characters replaced", () => {
   const result: BoardTaskShowResult = {
+    activity: [],
     messages: [
       {
         author: operator,
@@ -99,6 +146,7 @@ void test("board text puts a bar before every line of a message, so a body never
     "next: --after 1",
   ].join("\n");
   const result: BoardTaskShowResult = {
+    activity: [],
     messages: [
       {
         author: operator,

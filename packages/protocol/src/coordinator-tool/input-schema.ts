@@ -1,6 +1,10 @@
 import { Predicate } from "effect";
 import * as Schema from "effect/Schema";
 
+import {
+  boardTaskCreateToolInputEffectSchema,
+  boardTaskListToolInputEffectSchema,
+} from "../board/effect-schema.js";
 import { prMergeToolInputEffectSchema } from "../github/merge/effect-schema.js";
 import { localNodeRequestPayloadEffectSchema } from "../local-node/effect-schema.js";
 import {
@@ -68,11 +72,14 @@ export const coordinatorToolInputEffectSchemas: ReadonlyMap<
  * Session tools also use compact schemas for structured Project page inputs
  * and the trigger tools, and narrow ones for a ship and a merge, and a
  * Session lists its own tools and triggers, so neither listing names a
- * Session.
+ * Session. A board task create or list names neither a priority nor the
+ * intake and review states, which a person sets and reads.
  */
 export const sessionToolInputEffectSchemas: ReadonlyMap<string, Schema.Top> =
   new Map<string, Schema.Top>([
     ...coordinatorToolInputEffectSchemas,
+    ["board.task.create", boardTaskCreateToolInputEffectSchema],
+    ["board.task.list", boardTaskListToolInputEffectSchema],
     ["pr.merge.preview", prMergeToolInputEffectSchema],
     ["project.page.create", projectPageCreateToolInputEffectSchema],
     ["project.page.patch", projectPagePatchToolInputEffectSchema],

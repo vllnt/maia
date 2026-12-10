@@ -14,6 +14,7 @@ import {
   boardTaskReleaseResultSchema,
   boardTaskRenewResultSchema,
   boardTaskReopenResultSchema,
+  boardTaskUpdateResultSchema,
   DEFAULT_BOARD_LEASE_SECONDS,
   DEFAULT_BOARD_LIMITS,
 } from "@maiaos/protocol";
@@ -32,6 +33,7 @@ import {
   boardActorOf,
   type BoardCaller,
   boardCommandIdentity,
+  type BoardManageRequest,
   type BoardMutationRequest,
   type BoardResult,
   type BoardTaskChangeRequest,
@@ -45,12 +47,15 @@ import {
   STATE_BY_NEEDS,
 } from "./needs.js";
 import {
+  type ActivityEntry,
+  appendActivity,
   type BoardSource,
   decodeTaskRows,
   EFFECTIVE_STATE,
   LABELS_MATCH,
   makeLedgerStates,
   PATH_MATCH,
+  PRIORITY_RANK,
   projectTask,
   readTaskBody,
   readTaskRow,
@@ -76,8 +81,9 @@ type Request<TMethod extends BoardMutationRequest["method"]> = Extract<
   { readonly method: TMethod }
 >;
 
-const parseResult = (
-  method: BoardTaskChangeRequest["method"],
+/** An owner's change's result. */
+const parseManageResult = (
+  method: BoardManageRequest["method"],
   value: unknown,
 ): BoardResult => {
   switch (method) {
@@ -87,6 +93,21 @@ const parseResult = (
       return boardTaskNeedsReplaceResultSchema.parse(value);
     case "board.task.promote":
       return boardTaskPromoteResultSchema.parse(value);
+    case "board.task.update":
+      return boardTaskUpdateResultSchema.parse(value);
+  }
+};
+
+const parseResult = (
+  method: BoardTaskChangeRequest["method"],
+  value: unknown,
+): BoardResult => {
+  switch (method) {
+    case "board.task.assign":
+    case "board.task.needs.replace":
+    case "board.task.promote":
+    case "board.task.update":
+      return parseManageResult(method, value);
     case "board.task.cancel":
       return boardTaskCancelResultSchema.parse(value);
     case "board.task.claim":
@@ -164,7 +185,10 @@ const resultFromCommand = (
 type CommitEntry = {
   readonly claimToken?: string;
   readonly event: Readonly<Record<string, unknown>>;
-  readonly eventType: string;
+  /** The fields an update changed, which its activity entry names. */
+  readonly fields?: readonly string[];
+  /** The change, which names its event `board.task.<kind>` and its activity entry. */
+  readonly kind: ActivityEntry["kind"];
   readonly task: BoardTask;
 };
 
@@ -184,13 +208,33 @@ const eventPayloadOf = ({ event, task }: CommitEntry): string =>
     taskId: task.id,
   });
 
-/** Records the change's receipt and event in the open transaction. */
+/** The change's activity entry: who asked, through Maia, at the task's new revision. */
+const recordActivity = (
+  context: Context,
+  request: BoardTaskChangeRequest,
+  { fields, kind, task }: CommitEntry,
+): void => {
+  const { as, commandId } = request.parameters;
+  appendActivity(context.database, {
+    actor: boardActorOf(context.caller, as),
+    at: context.now,
+    commandId,
+    ...(fields === undefined ? {} : { fields }),
+    kind,
+    origin: "maia",
+    revision: task.revision,
+    taskId: task.id,
+  });
+};
+
+/** Records the change's receipt, event and activity entry in the open transaction. */
 export const commit = (
   context: Context,
   request: BoardTaskChangeRequest,
   entry: CommitEntry,
-): BoardResult =>
-  resultFromCommand(context, request, {
+): BoardResult => {
+  recordActivity(context, request, entry);
+  return resultFromCommand(context, request, {
     ...(entry.claimToken === undefined ? {} : { claimToken: entry.claimToken }),
     persisted: commitCommandInCurrentTransaction(
       context.database,
@@ -199,7 +243,7 @@ export const commit = (
         aggregateId: entry.task.id,
         aggregateType: BOARD_TASK_AGGREGATE_TYPE,
         eventPayloadJson: eventPayloadOf(entry),
-        eventType: entry.eventType,
+        eventType: `board.task.${entry.kind}`,
         resultJson: JSON.stringify({ task: recordedTask(entry.task) }),
         targetId: entry.task.id,
         targetType: BOARD_TASK_AGGREGATE_TYPE,
@@ -207,6 +251,7 @@ export const commit = (
       context.now,
     ),
   });
+};
 
 export const reread = (context: Context, taskId: string): BoardTask =>
   projectTask(
@@ -256,8 +301,7 @@ export const requireRevision = (row: TaskRow, expected: string): void => {
     );
 };
 
-const effectiveState = (row: TaskRow): string =>
-  row.lapsed === 1 ? "ready" : (row.state ?? "");
+const effectiveState = (row: TaskRow): string => row.effectiveState ?? "";
 
 export const requireState = (
   row: TaskRow,
@@ -272,10 +316,10 @@ export const requireState = (
     );
 };
 
-/** A settle holds the live claim's token: a lapsed lease, an ended Session or another claim refuses it. */
+/** A settle holds the live claim's token, in review too: a lapsed lease, an ended Session or another claim refuses it. */
 const requireLiveClaim = (row: TaskRow, token: string): void => {
   if (
-    effectiveState(row) !== "claimed" ||
+    !["claimed", "in_review"].includes(effectiveState(row)) ||
     row.tokenDigest !== claimTokenDigest(token)
   )
     throw makeNodeRuntimeError(
@@ -429,15 +473,34 @@ const requireCreatable = (
   });
 };
 
-/** A task starts `waiting` until every task it needs has completed. */
-const createTask = (
+/**
+ * A task starts `waiting` until every task it needs has completed, or in
+ * `triage` when asked. People set the order: a Session's create sets no
+ * priority.
+ */
+const requirePriorityAllowed = (
   context: Context,
-  request: Request<"board.task.create">,
-) => {
-  const { parameters } = request;
-  const { as, labels = [], needs = [], path, text, workspaceId } = parameters;
-  const taskId = context.mint.id("task");
-  const ready = requireCreatable(context, { parameters, taskId });
+  priority: BoardTask["priority"] | undefined,
+): void => {
+  if (context.caller.session !== undefined && priority !== undefined)
+    throw makeNodeRuntimeError(
+      "role_denied",
+      "A Session cannot set a task's priority; a person does.",
+    );
+};
+
+/** A created task's thread, its row in `triage`, `ready` or `waiting`, and what it needs. */
+const insertCreated = (
+  context: Context,
+  input: {
+    readonly parameters: Request<"board.task.create">["parameters"];
+    readonly ready: boolean;
+    readonly taskId: string;
+  },
+): void => {
+  const { parameters, ready, taskId } = input;
+  const { as, labels = [], needs = [], path, text } = parameters;
+  const { priority, triage, workspaceId } = parameters;
   insertThread(context, {
     author: boardActorOf(context.caller, as),
     boardId: ensureBoard(context, workspaceId),
@@ -446,20 +509,39 @@ const createTask = (
     text,
     threadId: taskId,
   });
-  insertTask(context.database, { id: taskId, now: context.now, ready });
+  insertTask(context.database, {
+    id: taskId,
+    now: context.now,
+    priority: priority ?? "normal",
+    ready,
+    triage: triage === true,
+  });
   insertNeeds(context.database, taskId, needs);
+};
+
+const createTask = (
+  context: Context,
+  request: Request<"board.task.create">,
+) => {
+  const { parameters } = request;
+  const { path, priority } = parameters;
+  requirePriorityAllowed(context, priority);
+  const taskId = context.mint.id("task");
+  const ready = requireCreatable(context, { parameters, taskId });
+  insertCreated(context, { parameters, ready, taskId });
   return commit(context, request, {
     event: { path },
-    eventType: "board.task.created",
+    kind: "created",
     task: reread(context, taskId),
   });
 };
 
-const OLDEST_READY = `${TASK_SELECT} AND th.ledger_task_id IS NULL
+/** The ready tasks a claim may take, highest priority first, then oldest; a person's task is never among them. */
+const NEXT_READY = `${TASK_SELECT} AND th.ledger_task_id IS NULL
   AND b.workspace_id = :workspaceId AND ${EFFECTIVE_STATE} = 'ready'
-  AND (t.assignee IS NULL OR t.assignee = :agent)
+  AND (t.assignee IS NULL OR t.assignee = :agent) AND t.person_assignee IS NULL
   AND ${PATH_MATCH} AND ${LABELS_MATCH}
-ORDER BY th.sequence LIMIT 1`;
+ORDER BY ${PRIORITY_RANK}, th.sequence LIMIT 1`;
 
 const sessionAgentSchema = Schema.Struct({ agentId: Schema.String });
 
@@ -482,17 +564,25 @@ const boundAgentOf = (context: Context): string | undefined => {
     : Schema.decodeUnknownSync(sessionAgentSchema)(row).agentId;
 };
 
-/** An assigned task belongs to its Agent's Sessions; the Node refuses any other claimant. */
+/** An assigned task belongs to its Agent's Sessions, or to its person and that person's Sessions; the Node refuses any other claimant. */
 const requireAssignee = (context: Context, row: TaskRow): void => {
   if (row.assignee !== null && boundAgentOf(context) !== row.assignee)
     throw makeNodeRuntimeError(
       "board_task_assigned",
       `The task is kept for the Agent ${row.assignee}; only a Session of that Agent may claim it.`,
     );
+  if (
+    row.personAssignee !== null &&
+    context.caller.principal.id !== row.personAssignee
+  )
+    throw makeNodeRuntimeError(
+      "board_task_assigned",
+      "The task is kept for a person; only that person or their own Sessions may claim it.",
+    );
 };
 
-/** The oldest ready board task under the path, open to the caller's bound agent, whose labels include every label given. */
-const oldestReady = (
+/** The next ready board task under the path, open to the caller's bound agent, whose labels include every label given. */
+const nextReady = (
   context: Context,
   input: {
     readonly labels: readonly unknown[];
@@ -501,7 +591,7 @@ const oldestReady = (
   },
 ): TaskRow => {
   const [ready] = decodeTaskRows(
-    context.database.prepare(OLDEST_READY).all({
+    context.database.prepare(NEXT_READY).all({
       agent: boundAgentOf(context) ?? "",
       labels: JSON.stringify(input.labels),
       now: context.now,
@@ -546,7 +636,7 @@ const claimTarget = (
   } = request.parameters;
   if (taskId === undefined) {
     requireWorkspaceScope(context, workspaceId ?? "");
-    return oldestReady(context, {
+    return nextReady(context, {
       labels,
       path: path ?? "",
       workspaceId: workspaceId ?? "",
@@ -559,31 +649,87 @@ const claimTarget = (
   return row;
 };
 
-const claimTask = (context: Context, request: Request<"board.task.claim">) => {
+/**
+ * How a claim ends: a `lease` lapses on time; a `session` claim, which the
+ * Node grants a Session it starts for a task and no request asks for, holds
+ * until that Session ends.
+ */
+export type ClaimBinding = "lease" | "session";
+
+/** The claiming Session, live, if any; a claim bound to a Session needs one. */
+const requireClaimer = (
+  context: Context,
+  binding: ClaimBinding,
+): string | undefined => {
   const sessionId = context.caller.session?.sessionId;
   if (sessionId !== undefined) requireLiveSession(context, sessionId);
-  const claimant = boardActorOf(context.caller, request.parameters.as);
-  const row = claimTarget(context, request);
-  const token = context.mint.token();
-  const leaseExpiresAt = leaseEnd(context.now, request.parameters.leaseSeconds);
+  if (binding === "session" && sessionId === undefined)
+    throw makeNodeRuntimeError(
+      "role_denied",
+      "A claim held until its Session ends needs a Session.",
+    );
+  return sessionId;
+};
+
+/**
+ * The claim's columns: a lease claim stores its lease end and no Session, a
+ * Session-bound one its Session and no lease. An empty `leaseExpiresAt` or
+ * `sessionId` stores none.
+ */
+const writeClaim = (
+  context: Context,
+  row: TaskRow,
+  claim: {
+    readonly claimant: BoardActor;
+    readonly leaseExpiresAt: string;
+    readonly sessionId: string;
+    readonly token: string;
+  },
+): void => {
+  const { claimant, leaseExpiresAt, sessionId, token } = claim;
   writeTask(context, row, {
     assignments: `state = 'claimed', claimant = :claimant,
      claimant_session_id = NULLIF(:sessionId, ''),
      claimant_session_ended = NULLIF(:ended, -1),
      claim_token_digest = :digest, claimed_at = :now,
-     lease_expires_at = :leaseExpiresAt, outcome = NULL`,
+     lease_expires_at = NULLIF(:leaseExpiresAt, ''), outcome = NULL`,
     values: {
       claimant: actorJson(claimant),
       digest: claimTokenDigest(token),
-      ended: sessionId === undefined ? -1 : 0,
+      ended: sessionId === "" ? -1 : 0,
       leaseExpiresAt,
-      sessionId: sessionId ?? "",
+      sessionId,
     },
+  });
+};
+
+const claimTask = (
+  context: Context,
+  request: Request<"board.task.claim">,
+  binding: ClaimBinding,
+) => {
+  const sessionId = requireClaimer(context, binding);
+  const claimant = boardActorOf(context.caller, request.parameters.as);
+  const row = claimTarget(context, request);
+  const token = context.mint.token();
+  const leaseExpiresAt =
+    binding === "lease"
+      ? leaseEnd(context.now, request.parameters.leaseSeconds)
+      : "";
+  writeClaim(context, row, {
+    claimant,
+    leaseExpiresAt,
+    sessionId: sessionId ?? "",
+    token,
   });
   return commit(context, request, {
     claimToken: token,
-    event: { claimant, leaseExpiresAt },
-    eventType: "board.task.claimed",
+    event: {
+      binding,
+      claimant,
+      ...(leaseExpiresAt === "" ? {} : { leaseExpiresAt }),
+    },
+    kind: "claimed",
     task: reread(context, row.id),
   });
 };
@@ -595,25 +741,25 @@ type SettleRequest = Request<
   | "board.task.renew"
 >;
 
+type SettleWrite = TaskWrite & { readonly kind: CommitEntry["kind"] };
+
 /** A settle that ends the claim with a state and its outcome. */
 const finish = (
   state: "completed" | "failed",
   outcome: string | undefined,
-): TaskWrite & { readonly eventType: string } => ({
+): SettleWrite => ({
   assignments: `state = '${state}', outcome = NULLIF(:outcome, ''), ${CLEAR_CLAIM}`,
-  eventType: `board.task.${state}`,
+  kind: state,
   values: { outcome: outcome ?? "" },
 });
 
-const settleWrite = (
-  request: SettleRequest,
-  now: string,
-): TaskWrite & { readonly eventType: string } => {
+const settleWrite = (request: SettleRequest, now: string): SettleWrite => {
   switch (request.method) {
     case "board.task.renew":
       return {
-        assignments: "lease_expires_at = :leaseExpiresAt",
-        eventType: "board.task.renewed",
+        assignments: `lease_expires_at = CASE WHEN lease_expires_at IS NULL
+          THEN NULL ELSE :leaseExpiresAt END`,
+        kind: "renewed",
         values: {
           leaseExpiresAt: leaseEnd(now, request.parameters.leaseSeconds),
         },
@@ -621,7 +767,7 @@ const settleWrite = (
     case "board.task.release":
       return {
         assignments: `state = 'ready', ${CLEAR_CLAIM}`,
-        eventType: "board.task.released",
+        kind: "released",
         values: {},
       };
     case "board.task.complete":
@@ -640,13 +786,15 @@ const settleTask = (context: Context, request: SettleRequest) => {
   requireRevision(row, expectedRevision);
   const write = settleWrite(request, context.now);
   writeTask(context, row, write);
+  const actor = boardActorOf(context.caller, request.parameters.as);
   const result = commit(context, request, {
-    event: { actor: boardActorOf(context.caller, request.parameters.as) },
-    eventType: write.eventType,
+    event: { actor },
+    kind: write.kind,
     task: reread(context, taskId),
   });
   if (request.method === "board.task.complete")
     readyDependents(context.database, {
+      actor,
       commandId,
       now: context.now,
       taskId,
@@ -654,7 +802,15 @@ const settleTask = (context: Context, request: SettleRequest) => {
   return result;
 };
 
-const CANCELLABLE = ["ready", "waiting", "claimed"] as const;
+/** Every state a task has not finished in, a hold for a person included. */
+const CANCELLABLE = [
+  "triage",
+  "ready",
+  "waiting",
+  "claimed",
+  "in_review",
+  "blocked",
+] as const;
 const FINISHED = ["completed", "failed", "cancelled"] as const;
 
 /** Cancel ends a task that has not finished; reopen readies a finished one, or leaves it waiting while a task it needs has not completed. */
@@ -679,30 +835,29 @@ const cancelOrReopen = (
   });
   return commit(context, request, {
     event: { actor: boardActorOf(context.caller, request.parameters.as) },
-    eventType: cancel ? "board.task.cancelled" : "board.task.reopened",
+    kind: cancel ? "cancelled" : "reopened",
     task: reread(context, taskId),
   });
 };
 
-const apply = (
-  context: Context,
-  request: BoardMutationRequest,
-): BoardResult => {
-  switch (request.method) {
-    case "board.task.create":
-      return createTask(context, request);
-    case "board.task.claim":
-      return claimTask(context, request);
-    case "board.task.cancel":
-    case "board.task.reopen":
-      return cancelOrReopen(context, request);
-    case "board.task.complete":
-    case "board.task.fail":
-    case "board.task.release":
-    case "board.task.renew":
-      return settleTask(context, request);
-  }
-};
+const apply =
+  (binding: ClaimBinding) =>
+  (context: Context, request: BoardMutationRequest): BoardResult => {
+    switch (request.method) {
+      case "board.task.create":
+        return createTask(context, request);
+      case "board.task.claim":
+        return claimTask(context, request, binding);
+      case "board.task.cancel":
+      case "board.task.reopen":
+        return cancelOrReopen(context, request);
+      case "board.task.complete":
+      case "board.task.fail":
+      case "board.task.release":
+      case "board.task.renew":
+        return settleTask(context, request);
+    }
+  };
 
 /**
  * One immediate transaction per command: a command id already used returns
@@ -730,4 +885,5 @@ export const runTaskCommand = <TRequest extends BoardTaskChangeRequest>(
 export const mutateBoard = (
   context: Omit<Context, "now"> & { readonly sampleNow: () => string },
   request: BoardMutationRequest,
-): BoardResult => runTaskCommand(context, request, apply);
+  binding: ClaimBinding = "lease",
+): BoardResult => runTaskCommand(context, request, apply(binding));

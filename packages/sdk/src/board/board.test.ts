@@ -14,6 +14,7 @@ const readyTask = {
   labels: [{ key: "area", value: "auth" }],
   ownedBy: "board",
   path: "dev/api",
+  priority: "normal",
   revision: "1",
   schemaVersion: "maia.board/v1",
   state: "ready",
@@ -25,6 +26,7 @@ const readyTask = {
 const claimedTask = {
   ...readyTask,
   claim: {
+    binding: "lease",
     claimant: { agent: "reviewer", kind: "session", via: operator },
     claimedAt: at,
     leaseExpiresAt: "2026-11-23T09:05:00.000Z",
@@ -97,6 +99,9 @@ const completed = change(
 const { text: _text, ...readySummary } = readyTask;
 const listed = { items: [readySummary], method: "board.task.list" };
 const shown = {
+  activity: [
+    { actor: operator, at, kind: "created", origin: "maia", revision: "1" },
+  ],
   messages: [
     {
       author: operator,
@@ -134,6 +139,8 @@ const isOutcomeUnknown = (error: unknown): boolean =>
   error instanceof MaiaClientError && error.code === "outcome_unknown";
 const isInvalidResponse = (error: unknown): boolean =>
   error instanceof MaiaClientError && error.code === "invalid_response";
+const isInvalidRequest = (error: unknown): boolean =>
+  error instanceof MaiaClientError && error.code === "invalid_request";
 
 void test("board SDK maps task operations losslessly", async () => {
   const seen: unknown[] = [];
@@ -639,6 +646,115 @@ void test("board SDK assigns a task to one Agent or the pool and checks the task
       }),
     ).assignBoardTask(assignInput, options),
     isOutcomeUnknown,
+  );
+});
+
+void test("board SDK files a triage task at a priority and assigns it to a person", async () => {
+  const triageInput = {
+    ...createInput,
+    priority: "high",
+    triage: true,
+  } as const;
+  const triageTask = {
+    ...readyTask,
+    priority: "high",
+    state: "triage",
+  } as const;
+  const filed = change("board.task.create", "command_create", triageTask);
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(filed, seen).createBoardTask(triageInput, options),
+    filed,
+  );
+  await assert.rejects(
+    clientFor(created).createBoardTask(triageInput, options),
+    isOutcomeUnknown,
+  );
+  const personInput = {
+    commandId: "command_assign",
+    expectedRevision: "1",
+    personAssignee: "actor_person_02",
+    taskId: "task_01",
+  };
+  const personTask = {
+    ...triageTask,
+    personAssignee: "actor_person_02",
+    revision: "2",
+  };
+  const kept = change("board.task.assign", "command_assign", personTask);
+  assert.deepEqual(
+    await clientFor(kept, seen).assignBoardTask(personInput, options),
+    kept,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.create", parameters: triageInput },
+    { method: "board.task.assign", parameters: personInput },
+  ]);
+  await assert.rejects(
+    clientFor(
+      change("board.task.assign", "command_assign", {
+        ...triageTask,
+        revision: "2",
+      }),
+    ).assignBoardTask(personInput, options),
+    isOutcomeUnknown,
+  );
+});
+
+void test("board SDK updates a task and checks each named field and the state it lands in", async () => {
+  const updateInput = {
+    commandId: "command_update",
+    expectedRevision: "2",
+    priority: "urgent",
+    state: "in_review",
+    taskId: "task_01",
+  } as const;
+  const reviewTask = {
+    ...claimedTask,
+    priority: "urgent",
+    revision: "3",
+    state: "in_review",
+  };
+  const reviewed = change("board.task.update", "command_update", reviewTask);
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(reviewed, seen).updateBoardTask(updateInput, options),
+    reviewed,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.update", parameters: updateInput },
+  ]);
+  const acceptInput = {
+    commandId: "command_update",
+    expectedRevision: "2",
+    state: "accepted",
+    taskId: "task_01",
+  } as const;
+  const accepted = change("board.task.update", "command_update", {
+    ...readyTask,
+    revision: "3",
+  });
+  assert.deepEqual(
+    await clientFor(accepted).updateBoardTask(acceptInput, options),
+    accepted,
+  );
+  await assert.rejects(
+    clientFor(reviewed).updateBoardTask(acceptInput, options),
+    isOutcomeUnknown,
+  );
+  const lowTask = { ...reviewTask, priority: "low" };
+  await assert.rejects(
+    clientFor(
+      change("board.task.update", "command_update", lowTask),
+    ).updateBoardTask(updateInput, options),
+    isOutcomeUnknown,
+  );
+  await assert.rejects(
+    clientFor(reviewed).updateBoardTask(
+      { ...updateInput, priority: undefined, state: undefined },
+      options,
+    ),
+    isInvalidRequest,
   );
 });
 

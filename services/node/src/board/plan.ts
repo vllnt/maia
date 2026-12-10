@@ -37,7 +37,7 @@ import {
   readBoardThread,
   requireWorkspaceAgent,
 } from "./needs.js";
-import { requireWorkspace } from "./records.js";
+import { appendActivity, requireWorkspace } from "./records.js";
 
 /**
  * Board plans (BRD-1c): up to 32 tasks under one command id. Every check runs
@@ -190,24 +190,34 @@ const requirePlan = (
   return readiness;
 };
 
-const insertPlannedTask = (
-  context: Context,
-  input: {
-    readonly author: ReturnType<typeof boardActorOf>;
-    readonly boardId: string;
-    readonly id: string;
-    readonly ready: boolean;
-    readonly task: BoardPlanTask;
-  },
-): Planned => {
-  const { author, boardId, id, ready, task } = input;
+type PlannedInput = {
+  readonly author: ReturnType<typeof boardActorOf>;
+  readonly boardId: string;
+  readonly commandId: string;
+  readonly id: string;
+  readonly ready: boolean;
+  readonly task: BoardPlanTask;
+};
+
+const insertPlannedTask = (context: Context, input: PlannedInput): Planned => {
+  const { author, boardId, commandId, id, ready, task } = input;
   const { assignee, key, labels = [], path, text } = task;
+  const { database, now } = context;
   insertThread(context, { author, boardId, labels, path, text, threadId: id });
-  insertTask(context.database, {
+  insertTask(database, {
     ...(assignee === undefined ? {} : { assignee }),
     id,
-    now: context.now,
+    now,
     ready,
+  });
+  appendActivity(database, {
+    actor: author,
+    at: now,
+    commandId,
+    kind: "created",
+    origin: "maia",
+    revision: 1,
+    taskId: id,
   });
   return { id, key, path, revision: "1", state: ready ? "ready" : "waiting" };
 };
@@ -218,7 +228,7 @@ const insertPlan = (
   request: BoardPlanRequest,
   readiness: ReadonlyMap<string, boolean>,
 ): { readonly boardId: string; readonly planned: readonly Planned[] } => {
-  const { as, tasks, workspaceId } = request.parameters;
+  const { as, commandId, tasks, workspaceId } = request.parameters;
   const boardId = ensureBoard(context, workspaceId);
   const author = boardActorOf(context.caller, as);
   const ids = new Map(tasks.map(({ key }) => [key, context.mint.id("task")]));
@@ -227,6 +237,7 @@ const insertPlan = (
     insertPlannedTask(context, {
       author,
       boardId,
+      commandId,
       id: idOf(task.key),
       ready: readiness.get(task.key) === true,
       task,

@@ -48,7 +48,7 @@ export const formatHeldTasks = (sessions: readonly HeldSession[]): string => {
               task.id,
               task.state,
               task.claimedAt,
-              task.leaseExpiresAt,
+              task.leaseExpiresAt ?? "session-end",
               cell(task.title),
             ]),
           { empty: "", headers: HELD_HEADERS },

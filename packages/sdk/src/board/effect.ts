@@ -30,6 +30,8 @@ import {
   type BoardTaskShowParameters,
   boardTaskShowResultSchema,
   type BoardTaskSummary,
+  type BoardTaskUpdateParameters,
+  boardTaskUpdateResultSchema,
   type BoardThreadShowParameters,
   boardThreadShowResultSchema,
 } from "@maiaos/protocol";
@@ -71,6 +73,8 @@ const parseCreate = (value: unknown, input: BoardTaskCreateParameters) => {
       result.task.workspaceId === input.workspaceId &&
       result.task.path === input.path &&
       result.task.text === input.text &&
+      result.task.priority === (input.priority ?? "normal") &&
+      (input.triage !== true || result.task.state === "triage") &&
       sameNeeds(result.task.needs, input.needs),
   );
   return result;
@@ -145,10 +149,35 @@ const parseFail = parseChange(boardTaskFailResultSchema);
 const parseCancel = parseChange(boardTaskCancelResultSchema);
 const parseReopen = parseChange(boardTaskReopenResultSchema);
 
-/** The task lands one revision on, kept for the Agent the request named, or for none with `pool`. */
+/** The task lands one revision on, kept for the Agent or person the request named, or for none with `pool`. */
 const parseAssign = (value: unknown, input: BoardTaskAssignParameters) => {
   const result = parseChange(boardTaskAssignResultSchema)(value, input);
-  requireMatch(result.task.assignee === input.assignee);
+  requireMatch(
+    result.task.assignee === input.assignee &&
+      result.task.personAssignee === input.personAssignee,
+  );
+  return result;
+};
+
+/** An accepted task lands in the backlog: ready, or waiting on a need. */
+const movedTo = (
+  state: BoardTaskUpdateParameters["state"],
+  landed: string,
+): boolean =>
+  state === "accepted"
+    ? landed === "ready" || landed === "waiting"
+    : (state ?? landed) === landed;
+
+/** The task lands one revision on, with each field and the state the request named. */
+const parseUpdate = (value: unknown, input: BoardTaskUpdateParameters) => {
+  const result = parseChange(boardTaskUpdateResultSchema)(value, input);
+  const { path, priority, state, text } = result.task;
+  requireMatch(
+    (input.path ?? path) === path &&
+      (input.priority ?? priority) === priority &&
+      (input.text ?? text) === text &&
+      movedTo(input.state, state),
+  );
   return result;
 };
 
@@ -415,6 +444,18 @@ const makeLifecycleMutations = <TError>(
     ),
 });
 
+/** A person's update of a task's content, priority or state. */
+const makeUpdateMutation = <TError>(
+  request: LocalNodeEffectRequester<TError>,
+): EffectClient<Pick<BoardMutations, "updateBoardTask">, TError> => ({
+  updateBoardTask: (parameters, options) =>
+    request(
+      { method: "board.task.update", parameters },
+      { parse: (value) => parseUpdate(value, parameters) },
+      options,
+    ),
+});
+
 /** The owner's changes: assign, promote a thread and replace needs. */
 const makeManageMutations = <TError>(
   request: LocalNodeEffectRequester<TError>,
@@ -459,6 +500,7 @@ export const makeBoardOperations = <TError>(
     ...makeHeldMutations(verified),
     ...makeLifecycleMutations(verified),
     ...makeManageMutations(verified),
+    ...makeUpdateMutation(verified),
     ...makeMessageMutations(verified),
     ...makeMessageReads(request),
     listBoardTasks: (parameters, options) =>

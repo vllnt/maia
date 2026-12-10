@@ -32,6 +32,7 @@ export const RECEIPT_LIST_FILTER_METHODS = [
   "board.task.release",
   "board.task.renew",
   "board.task.reopen",
+  "board.task.update",
   "browser.act",
   "browser.close",
   "browser.navigate",

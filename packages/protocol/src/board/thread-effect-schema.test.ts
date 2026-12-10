@@ -325,6 +325,7 @@ describe("board read results", () => {
       labels: [],
       ownedBy: "board",
       path: "dev",
+      priority: "normal",
       revision: "1",
       schemaVersion: "maia.board/v1",
       state: "ready",

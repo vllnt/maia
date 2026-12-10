@@ -120,6 +120,7 @@ describe("board task needs", () => {
       needs: ["task_01"],
       ownedBy: "board",
       path: "dev",
+      priority: "normal",
       revision: "1",
       schemaVersion: "maia.board/v1",
       state: "waiting",

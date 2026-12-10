@@ -16,16 +16,6 @@ import { WORKSPACE_SCOPE } from "./model";
 
 import type { SessionStatus } from "..";
 
-const COLUMN_OF_STATE: Readonly<Record<GoalState, GoalColumnId>> = {
-  blocked: "backlog",
-  cancelled: "cancelled",
-  claimed: "in-progress",
-  completed: "done",
-  failed: "failed",
-  ready: "backlog",
-  waiting: "backlog",
-};
-
 /** The board's columns; Cancelled shows when the filter asks for it, never by default. */
 export const BOARD_COLUMNS: readonly GoalColumnId[] = [
   "backlog",
@@ -34,9 +24,25 @@ export const BOARD_COLUMNS: readonly GoalColumnId[] = [
   "failed",
 ];
 
-/** Backlog = waiting, ready and held (blocked); In progress = claimed. */
-export const columnOf = (state: GoalState): GoalColumnId =>
-  COLUMN_OF_STATE[state];
+/** Backlog = triage, waiting, ready and held (blocked); In progress = claimed and in review. */
+export const columnOf = (state: GoalState): GoalColumnId => {
+  switch (state) {
+    case "blocked":
+    case "ready":
+    case "triage":
+    case "waiting":
+      return "backlog";
+    case "claimed":
+    case "in_review":
+      return "in-progress";
+    case "completed":
+      return "done";
+    case "failed":
+      return "failed";
+    case "cancelled":
+      return "cancelled";
+  }
+};
 
 export const columnLabelOf = (id: GoalColumnId) => {
   switch (id) {
@@ -210,8 +216,10 @@ export const actionsOf = (goal: Goal): readonly GoalActionKind[] => {
   switch (goal.state) {
     case "ready":
       return ["start", "cancel"];
+    case "triage":
     case "waiting":
     case "blocked":
+    case "in_review":
       return ["cancel"];
     case "claimed":
       return ["complete", "cancel"];
@@ -233,6 +241,7 @@ export const ACTION_LABELS: Readonly<Record<GoalActionKind, string>> = {
 export const startBlockerOf = (goal: Goal): string | undefined => {
   if (goal.state === "waiting") return "Waits on other goals";
   if (goal.state === "blocked") return "On hold";
+  if (goal.state === "triage") return "Waits for triage";
   return undefined;
 };
 

@@ -22,6 +22,10 @@ import {
  * replace changes what a task waits on. Each has an inverse (another assign,
  * a cancel, another replace); no Session makes them.
  *
+ * A person's update (TASK-MODEL-1) changes a task's text, labels, path or
+ * priority, or accepts it from triage, under its revision; another update
+ * undoes it, and no Session makes one.
+ *
  * Board messages (BRD-1m): post starts a thread and reply adds to one, each
  * with a command ID and a receipt; path read and thread show are reads.
  */
@@ -113,7 +117,7 @@ export const BOARD_FEATURE_OPERATIONS = [
       paired: true,
       session: {
         description:
-          "Claim a board task before you work on it: taskId with expectedRevision, or workspaceId with path (and optional labels) for the oldest ready task there. Keep the returned claimToken; the lease runs 300 seconds unless leaseSeconds (30 to 3600) says otherwise. Refused with board_no_ready_task when nothing is ready.",
+          "Claim a board task before you work on it: taskId with expectedRevision, or workspaceId with path (and optional labels) for the next ready task there. Keep the returned claimToken; the lease runs 300 seconds unless leaseSeconds (30 to 3600) says otherwise. Refused with board_no_ready_task when nothing is ready.",
         group: "board",
       },
       voice: false,
@@ -391,6 +395,34 @@ export const BOARD_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "replaceBoardTaskNeeds" },
+  },
+  {
+    method: "board.task.update",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "native-idempotent",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["receipt", "task"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request board task changes yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "updateBoardTask" },
   },
   {
     method: "board.task.list",

@@ -7,9 +7,9 @@ import type { Loaded } from "../../../records/index.js";
 /** The most tasks one page of `board.task.list` holds: the page size the Node serves. */
 export const TASKS_PAGE_SIZE = 100;
 
-/** A board task a Session holds: its id, title and state, the Session that claimed it and when that claim's lease ends. */
+/** A board task a Session holds: its id, title and state, the Session that claimed it and when that claim's lease ends; a claim with no lease holds until its Session ends. */
 export type HeldTask = {
-  readonly claim: { readonly leaseExpiresAt: string };
+  readonly claim: { readonly leaseExpiresAt?: string };
   readonly holderSessionId: string;
   readonly id: string;
   readonly state: BoardTaskSummary["state"];
@@ -55,7 +55,10 @@ const heldOf = ({ claim, id, state, title }: BoardTaskSummary): HeldTask[] =>
   claim?.claimant.kind === "session" && claim.claimant.sessionId !== undefined
     ? [
         {
-          claim: { leaseExpiresAt: claim.leaseExpiresAt },
+          claim:
+            claim.leaseExpiresAt === undefined
+              ? {}
+              : { leaseExpiresAt: claim.leaseExpiresAt },
           holderSessionId: claim.claimant.sessionId,
           id,
           state,
@@ -125,6 +128,7 @@ export const heldBy = (tasks: HeldTasks, sessionId: string): SessionTasks =>
       }
     : { status: tasks.status };
 
-/** Whether the task's claim lease ended at or before `asOf`, by the host's clock. */
+/** Whether the task's claim lease ended at or before `asOf`, by the host's clock; a claim with no lease never expires. */
 export const leaseExpired = (task: HeldTask, asOf: number): boolean =>
+  task.claim.leaseExpiresAt !== undefined &&
   Date.parse(task.claim.leaseExpiresAt) <= asOf;

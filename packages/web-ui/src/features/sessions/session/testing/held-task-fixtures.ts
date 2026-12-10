@@ -30,24 +30,33 @@ export const heldTask = (
 });
 
 /** The held task as one item of `board.task.list`: a claimed board task whose claimant is its holding Session. */
-export const boardTask = (task: HeldTask): BoardTaskSummary => ({
-  claim: {
-    claimant: {
-      agent: "coder",
-      kind: "session",
-      sessionId: task.holderSessionId,
-      via: { id: "person_owner", kind: "person" },
-    },
-    claimedAt: CLAIMED_AT,
-    leaseExpiresAt: task.claim.leaseExpiresAt,
-  },
+export const boardTask = (task: HeldTask): BoardTaskSummary => {
+  const claimant = {
+    agent: "coder",
+    kind: "session",
+    sessionId: task.holderSessionId,
+    via: { id: "person_owner", kind: "person" },
+  } as const;
+  const { leaseExpiresAt } = task.claim;
+  return {
+    claim:
+      leaseExpiresAt === undefined
+        ? { binding: "session", claimant, claimedAt: CLAIMED_AT }
+        : { binding: "lease", claimant, claimedAt: CLAIMED_AT, leaseExpiresAt },
+    ...taskFields(task),
+  };
+};
+
+/** Everything but the claim of a fixture task. */
+const taskFields = (task: HeldTask) => ({
   createdAt: CLAIMED_AT,
   id: task.id,
   labels: [],
-  ownedBy: "board",
+  ownedBy: "board" as const,
   path: "dev",
+  priority: "normal" as const,
   revision: "2",
-  schemaVersion: "maia.board/v1",
+  schemaVersion: "maia.board/v1" as const,
   state: task.state,
   title: task.title,
   updatedAt: CLAIMED_AT,

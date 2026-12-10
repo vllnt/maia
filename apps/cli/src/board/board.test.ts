@@ -446,6 +446,7 @@ void test("board show names a task's state and lease when the thread is a task",
     Effect.gen(function* () {
       const task = {
         claim: {
+          binding: "lease",
           claimant: worker,
           claimedAt: at,
           leaseExpiresAt: "2026-11-23T09:10:00.000Z",
@@ -455,6 +456,7 @@ void test("board show names a task's state and lease when the thread is a task",
         labels: [],
         ownedBy: "board",
         path: "dev/api",
+        priority: "normal",
         revision: "2",
         schemaVersion: "maia.board/v1",
         state: "claimed",
@@ -619,7 +621,7 @@ void test("board tasks and board with no leaf are usage errors that send no requ
       assert.equal(
         (yield* Ref.get(output.stderr)).join(""),
         [
-          "maia: 'maia board tasks' takes a command: create, plan, claim, renew, release, complete, fail, cancel, reopen, assign, needs, list, show.",
+          "maia: 'maia board tasks' takes a command: create, plan, claim, renew, release, complete, fail, cancel, reopen, assign, update, needs, list, show.",
           "Usage:",
           "  maia board tasks <command>",
           "Run 'maia board tasks --help' for details.",

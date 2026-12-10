@@ -23,12 +23,15 @@ export type BoardPlanRequest = Extract<
   BoardTaskRequest,
   { readonly method: "board.task.plan" }
 >;
-/** The owner's changes (BRD-1n): assign, promote a thread and replace needs; no Session makes them. */
+/** The owner's changes (BRD-1n): assign, promote a thread, replace needs and update; no Session makes them. */
 export type BoardManageRequest = Extract<
   BoardTaskRequest,
   {
     readonly method:
-      "board.task.assign" | "board.task.needs.replace" | "board.task.promote";
+      | "board.task.assign"
+      | "board.task.needs.replace"
+      | "board.task.promote"
+      | "board.task.update";
   }
 >;
 export type BoardMutationRequest = Exclude<
@@ -71,7 +74,8 @@ export const isBoardManageRequest = (
 ): request is BoardManageRequest =>
   request.method === "board.task.assign" ||
   request.method === "board.task.needs.replace" ||
-  request.method === "board.task.promote";
+  request.method === "board.task.promote" ||
+  request.method === "board.task.update";
 
 export const isBoardReadRequest = (
   request: BoardRequest,

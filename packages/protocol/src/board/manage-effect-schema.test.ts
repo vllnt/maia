@@ -19,6 +19,7 @@ const task = {
   labels: [],
   ownedBy: "board",
   path: "dev",
+  priority: "normal",
   revision: "1",
   schemaVersion: "maia.board/v1",
   state: "ready",
@@ -69,9 +70,18 @@ describe("board owner changes", () => {
     expect(
       accepts(boardTaskAssignParametersSchema, { ...assign, pool: true }),
     ).toBe(true);
+    expect(
+      accepts(boardTaskAssignParametersSchema, {
+        ...assign,
+        personAssignee: "actor_person_02",
+      }),
+    ).toBe(true);
     [
       assign,
       { ...assign, assignee: AGENT, pool: true },
+      { ...assign, assignee: AGENT, personAssignee: "actor_person_02" },
+      { ...assign, personAssignee: "actor_person_02", pool: true },
+      { ...assign, personAssignee: "" },
       { ...assign, pool: false },
       { ...assign, assignee: "reviewer" },
       { ...assign, assignee: AGENT, expectedRevision: "0" },
@@ -128,6 +138,16 @@ describe("board owner changes", () => {
   it("binds each result to its receipt, a ready or waiting task, and a promotion to revision 1", () => {
     expect(
       accepts(boardTaskAssignResultSchema, result("board.task.assign", "2")),
+    ).toBe(true);
+    expect(
+      accepts(
+        boardTaskAssignResultSchema,
+        result("board.task.assign", "2", {
+          assignee: undefined,
+          personAssignee: "actor_person_02",
+          state: "triage",
+        }),
+      ),
     ).toBe(true);
     expect(
       accepts(

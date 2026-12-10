@@ -1,6 +1,9 @@
 import {
+  BOARD_TASK_PRIORITIES,
   type BoardTaskClaimParameters,
+  type BoardTaskPriority,
   type BoardTaskState,
+  type BoardTaskUpdateParameters,
   MAX_BOARD_LEASE_SECONDS,
   MAX_BOARD_THREAD_MESSAGES,
   MAX_BOARD_THREAD_PAGE_SIZE,
@@ -109,24 +112,45 @@ const needsOf = (options: ParsedOptions["options"]) => {
   return needs === undefined ? {} : { needs: needs.split(",") };
 };
 
+const PRIORITIES: ReadonlySet<string> = new Set(BOARD_TASK_PRIORITIES);
+
+const isPriority = (value: string): value is BoardTaskPriority =>
+  PRIORITIES.has(value);
+
+/** `--priority urgent|high|normal|low`; a task without one is normal. */
+const priorityOf = (options: ParsedOptions["options"]) => {
+  const priority = options.get("--priority");
+  if (priority === undefined) return {};
+  if (!isPriority(priority))
+    throw new CliArgumentError(
+      `Option '--priority' must be ${BOARD_TASK_PRIORITIES.join(", ")}.`,
+    );
+  return { priority };
+};
+
 const CREATE_OPTIONS = [
   ...CHANGE_OPTIONS,
   "--label",
   "--needs",
   "--path",
+  "--priority",
   "--text",
   "--workspace",
 ] as const;
+/** `--triage` files the task for a person to accept before anyone claims it. */
+const CREATE_FLAGS = ["--triage"] as const;
 
 /** `create --path <path> --text <text>`: a new task from text; no positional. */
 export const readCreate = (tokens: readonly string[]) => {
-  const parsed = parse(tokens, CREATE_OPTIONS);
+  const parsed = parse(tokens, CREATE_OPTIONS, CREATE_FLAGS);
   requirePositionals(parsed.positionals, 0);
   return change(parsed.options, {
     ...labelsOf(parsed.options),
     ...needsOf(parsed.options),
     path: requireOption(parsed.options, "--path"),
+    ...priorityOf(parsed.options),
     text: requireOption(parsed.options, "--text"),
+    ...(parsed.flags.has("--triage") ? { triage: true as const } : {}),
     workspaceId: requireOption(parsed.options, "--workspace"),
   });
 };
@@ -143,15 +167,19 @@ const readTaskRevision = (options: ParsedOptions["options"]): string => {
 
 /** Whether `create` names a thread: its one positional, where the text form takes none. */
 export const createsFromThread = (tokens: readonly string[]): boolean =>
-  parse(tokens, CREATE_OPTIONS).positionals.length > 0;
+  parse(tokens, CREATE_OPTIONS, CREATE_FLAGS).positionals.length > 0;
 
 /** `create <thread-id>`: the thread becomes a task; its root keeps its path, text and labels. */
 export const readPromote = (tokens: readonly string[]) => {
-  const parsed = parse(tokens, CREATE_OPTIONS);
+  const parsed = parse(tokens, CREATE_OPTIONS, CREATE_FLAGS);
   requirePositionals(parsed.positionals, 1);
   if (["--label", "--path", "--text"].some((name) => parsed.options.has(name)))
     throw new CliArgumentError(
       "A thread keeps its path, text and labels: give its id, or --path and --text for a new task, not both.",
+    );
+  if (parsed.options.has("--priority") || parsed.flags.has("--triage"))
+    throw new CliArgumentError(
+      "A thread becomes a ready or waiting task at normal priority: set --priority or --triage on a new task, or update it after.",
     );
   return change(parsed.options, {
     ...needsOf(parsed.options),
@@ -160,19 +188,85 @@ export const readPromote = (tokens: readonly string[]) => {
   });
 };
 
-/** `assign <task-id> --for <agent-id>` keeps the task for that Agent; `--pool` returns it to anyone. */
+/** Who an assign keeps the task for: an Agent, a person, or the pool. */
+const assigneeOf = (parsed: ParsedOptions) => {
+  const agent = parsed.options.get("--for");
+  const person = parsed.options.get("--person");
+  const pool = parsed.flags.has("--pool");
+  if (
+    [agent !== undefined, person !== undefined, pool].filter(Boolean).length !==
+    1
+  )
+    throw new CliArgumentError(
+      "Give one of --for <agent-id>, --person <principal-id> or --pool.",
+    );
+  if (agent !== undefined) return { assignee: agent };
+  return person === undefined
+    ? { pool: true as const }
+    : { personAssignee: person };
+};
+
+/** `assign <task-id> --for <agent-id>` keeps the task for that Agent, `--person` for that person; `--pool` returns it to anyone. */
 export const readAssign = (tokens: readonly string[]) => {
   const parsed = parse(
     tokens,
-    [...CHANGE_OPTIONS, "--expected-revision", "--for"],
+    [...CHANGE_OPTIONS, "--expected-revision", "--for", "--person"],
     ["--pool"],
   );
   requirePositionals(parsed.positionals, 1);
-  const agent = parsed.options.get("--for");
-  if ((agent === undefined) === !parsed.flags.has("--pool"))
-    throw new CliArgumentError("Give one of --for <agent-id> or --pool.");
   return change(parsed.options, {
-    ...(agent === undefined ? { pool: true as const } : { assignee: agent }),
+    ...assigneeOf(parsed),
+    expectedRevision: readTaskRevision(parsed.options),
+    taskId: parsed.positionals[0] ?? "",
+  });
+};
+
+const MOVES: ReadonlySet<string> = new Set<
+  NonNullable<BoardTaskUpdateParameters["state"]>
+>(["accepted", "claimed", "in_review"]);
+
+const isMove = (
+  value: string,
+): value is NonNullable<BoardTaskUpdateParameters["state"]> => MOVES.has(value);
+
+/** `--state accepted|in_review|claimed`: accept a triage or blocked task, or move a held one to review and back. */
+const moveOf = (options: ParsedOptions["options"]) => {
+  const state = options.get("--state");
+  if (state === undefined) return {};
+  if (!isMove(state))
+    throw new CliArgumentError(
+      "Option '--state' must be accepted, in_review or claimed.",
+    );
+  return { state };
+};
+
+/** `update <task-id>`: a person's change to the text, labels, path, priority or state, at least one. */
+export const readUpdate = (tokens: readonly string[]) => {
+  const parsed = parse(tokens, [
+    ...CHANGE_OPTIONS,
+    "--expected-revision",
+    "--label",
+    "--path",
+    "--priority",
+    "--state",
+    "--text",
+  ]);
+  requirePositionals(parsed.positionals, 1);
+  const path = parsed.options.get("--path");
+  const text = parsed.options.get("--text");
+  const fields = {
+    ...labelsOf(parsed.options),
+    ...(path === undefined ? {} : { path }),
+    ...priorityOf(parsed.options),
+    ...moveOf(parsed.options),
+    ...(text === undefined ? {} : { text }),
+  };
+  if (Object.keys(fields).length === 0)
+    throw new CliArgumentError(
+      "Give at least one of --text, --label, --path, --priority or --state.",
+    );
+  return change(parsed.options, {
+    ...fields,
     expectedRevision: readTaskRevision(parsed.options),
     taskId: parsed.positionals[0] ?? "",
   });
@@ -218,7 +312,7 @@ const CLAIM_OPTIONS = [
   "--workspace",
 ] as const;
 
-/** One task by id at its revision, or the oldest ready task under a path. */
+/** One task by id at its revision, or the next ready task under a path: the highest priority, then the oldest. */
 export const readClaim = (
   tokens: readonly string[],
 ): Effect.Effect<BoardTaskClaimParameters, never, SecureRandom> => {
@@ -227,7 +321,7 @@ export const readClaim = (
   const taskId = positionals[0];
   if (taskId === undefined && options.has("--expected-revision"))
     throw new CliArgumentError(
-      "Option '--expected-revision' goes with a task id; the oldest ready task under a path is claimed at its current revision.",
+      "Option '--expected-revision' goes with a task id; the next ready task under a path is claimed at its current revision.",
     );
   if (taskId === undefined)
     return change(options, {
@@ -238,7 +332,7 @@ export const readClaim = (
     });
   if (["--label", "--path", "--workspace"].some((name) => options.has(name)))
     throw new CliArgumentError(
-      "Claim one task by id, or the oldest ready task with --workspace and --path, not both.",
+      "Claim one task by id, or the next ready task with --workspace and --path, not both.",
     );
   return change(options, {
     expectedRevision: readTaskRevision(options),
@@ -336,15 +430,18 @@ export const readTaskChange = (tokens: readonly string[]) => {
   });
 };
 
-const STATES: ReadonlySet<string> = new Set<BoardTaskState>([
-  "blocked",
-  "cancelled",
+const STATE_LIST: readonly BoardTaskState[] = [
+  "triage",
+  "waiting",
+  "ready",
   "claimed",
+  "in_review",
+  "blocked",
   "completed",
   "failed",
-  "ready",
-  "waiting",
-]);
+  "cancelled",
+];
+const STATES: ReadonlySet<string> = new Set(STATE_LIST);
 
 const isState = (value: string): value is BoardTaskState => STATES.has(value);
 
@@ -352,7 +449,7 @@ const readState = (value: string | undefined) => {
   if (value === undefined) return {};
   if (!isState(value))
     throw new CliArgumentError(
-      "Option '--state' must be waiting, ready, claimed, blocked, completed, failed or cancelled.",
+      `Option '--state' must be ${STATE_LIST.join(", ")}.`,
     );
   return { state: value };
 };

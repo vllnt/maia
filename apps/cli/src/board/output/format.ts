@@ -19,6 +19,7 @@ import type {
   BoardTaskReopenResult,
   BoardTaskShowResult,
   BoardTaskSummary,
+  BoardTaskUpdateResult,
   BoardThreadShowResult,
   BoardThreadSummary,
 } from "@maiaos/sdk";
@@ -48,6 +49,7 @@ export type BoardCliResult =
   | BoardTaskRenewResult
   | BoardTaskReopenResult
   | BoardTaskShowResult
+  | BoardTaskUpdateResult
   | BoardThreadShowResult;
 
 /** JSON output is the lossless SDK result; text keeps one line per task. A read echoes its `--as` agent. */
@@ -69,10 +71,14 @@ const claimantText = (task: BoardTaskSummary): string =>
 const taskLine = (task: BoardTaskSummary): string =>
   `${task.id}\t${task.state}\trevision=${task.revision}\t${task.path}\t${cell(task.title)}`;
 
-/** What the task waits on and the one agent that may claim it, when it names them. */
+/** What the task waits on, the one agent or person that may claim it, and a priority other than normal, when it names them. */
 const needsLines = (task: BoardTaskSummary): readonly string[] => [
   ...(task.needs === undefined ? [] : [`needs: ${task.needs.join(" ")}`]),
   ...(task.assignee === undefined ? [] : [`assignee: ${task.assignee}`]),
+  ...(task.personAssignee === undefined
+    ? []
+    : [`person: ${task.personAssignee}`]),
+  ...(task.priority === "normal" ? [] : [`priority: ${task.priority}`]),
 ];
 
 /** One row per planned task, in plan order; a replay says it created nothing. */
@@ -90,13 +96,38 @@ const planLines = (result: BoardTaskPlanResult): readonly string[] => [
 const taskRow = (task: BoardTaskSummary): string =>
   `${task.id}\t${task.state}\t${task.revision}\t${task.path}\t${claimantText(task)}\t${cell(task.title)}`;
 
-/** The claim a person settles with: who holds it and until when. */
+/** The claim a person settles with: who holds it and until when, a lease's end or its Session's. */
 const claimLines = (task: BoardTaskSummary): readonly string[] =>
   task.claim === undefined
     ? []
     : [
         `claimant: ${claimantText(task)}`,
-        `lease until: ${task.claim.leaseExpiresAt}`,
+        task.claim.leaseExpiresAt === undefined
+          ? "held until its Session ends"
+          : `lease until: ${task.claim.leaseExpiresAt}`,
+      ];
+
+/** Who wrote an activity entry; a synced account shows its login and never acts. */
+const activityActorText = (
+  actor: BoardTaskShowResult["activity"][number]["actor"],
+): string =>
+  actor.kind === "external"
+    ? `${actor.login} (${actor.provider})`
+    : actorText(actor);
+
+/** What changed the task, oldest first: when, what, by whom, from where. */
+const activityLines = (
+  activity: BoardTaskShowResult["activity"],
+): readonly string[] =>
+  activity.length === 0
+    ? []
+    : [
+        "",
+        "activity:",
+        ...activity.map(
+          (entry) =>
+            `${entry.at}\t${entry.kind}${entry.fields === undefined ? "" : ` ${entry.fields.join(",")}`}\t${cell(activityActorText(entry.actor))}\t${entry.origin}`,
+        ),
       ];
 
 const listLines = (result: BoardTaskListResult): readonly string[] => [
@@ -128,6 +159,7 @@ const nextPageLines = (nextCursor: string | undefined): readonly string[] =>
 
 /** The task, its claim and outcome, then a page of the messages of its thread. */
 const showLines = ({
+  activity,
   messages,
   nextCursor,
   replyCount,
@@ -139,6 +171,7 @@ const showLines = ({
   ...(task.result === undefined ? [] : [`result: ${cell(task.result)}`]),
   ...(task.reason === undefined ? [] : [`reason: ${cell(task.reason)}`]),
   `replies: ${String(replyCount)}`,
+  ...activityLines(activity),
   ...messageLines(messages),
   ...nextPageLines(nextCursor),
 ];
@@ -217,6 +250,13 @@ const claimResultLines = (
     : []),
 ];
 
+/** A created or changed task: its line, what it needs and who holds it. */
+const changedTaskLines = (task: BoardTaskSummary): readonly string[] => [
+  taskLine(task),
+  ...needsLines(task),
+  ...claimLines(task),
+];
+
 const lines = (result: BoardCliResult): readonly string[] => {
   switch (result.method) {
     case "board.message.post":
@@ -237,7 +277,8 @@ const lines = (result: BoardCliResult): readonly string[] => {
     case "board.task.create":
     case "board.task.needs.replace":
     case "board.task.promote":
-      return [taskLine(result.task), ...needsLines(result.task)];
+    case "board.task.update":
+      return changedTaskLines(result.task);
     case "board.task.cancel":
     case "board.task.complete":
     case "board.task.fail":
