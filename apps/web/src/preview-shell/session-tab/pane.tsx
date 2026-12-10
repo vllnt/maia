@@ -14,6 +14,7 @@ import {
 } from "../dock";
 import { useRowPullRequests } from "../review";
 import { Fact, PullRequestLine, useNodeName } from "../session-card";
+import { ResourceMeters } from "../settings/machines";
 
 import { BackgroundJobs } from "./background-section";
 import {
@@ -220,6 +221,7 @@ const TabView = ({
       )}
       {background}
       <Lineage lineage={lineage} />
+      <ResourceMeters className={PAD_X} />
     </div>
   );
 };

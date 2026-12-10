@@ -116,6 +116,13 @@ const CentreGate = ({
   // A shell's window with no Node says how to start one, never "Waiting" forever.
   if (boot !== undefined) return <BootPanel boot={boot} />;
   if (status === "signed-out") return <SignInPrompt />;
+  // Appearance edits this browser alone, even before an offline Node answers.
+  if (
+    route?.kind === "settings" &&
+    route.section === "appearance" &&
+    (status === "loading" || status === "failed")
+  )
+    return children;
   // A first read that failed says so: never an empty Workspace, never waiting
   // forever. A Node that does not answer leaves the Machine field to pick another.
   if (status === "failed" && failure !== undefined) {

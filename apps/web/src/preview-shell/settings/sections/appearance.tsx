@@ -1,10 +1,9 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-
 import { cn } from "@vllnt/ui";
 import { useTheme } from "next-themes";
 
+import { setMeterVisibility, useMeterVisibility } from "../../../browser-store";
 import { CustomizePanel } from "../../customize";
 
 import {
@@ -21,17 +20,6 @@ import {
   type ThemeChoice,
   themeOf,
 } from "..";
-
-const unsubscribe = (): void => undefined;
-const noSubscription = (): (() => void) => unsubscribe;
-
-/** True once the page runs in the browser, so a stored theme never disagrees with the server's markup. */
-const useMounted = (): boolean =>
-  useSyncExternalStore(
-    noSubscription,
-    () => true,
-    () => false,
-  );
 
 /**
  * One choice from a short list, as native radio buttons: the arrow keys move
@@ -91,7 +79,7 @@ const ChoiceGroup = <TId extends string>({
  */
 export const AppearanceSection = () => {
   const { setTheme, theme } = useTheme();
-  const mounted = useMounted();
+  const meters = useMeterVisibility();
   return (
     <>
       <Notice>
@@ -106,8 +94,27 @@ export const AppearanceSection = () => {
           onChange={(choice: ThemeChoice) => {
             setTheme(choice);
           }}
-          value={mounted ? themeOf(theme) : DEFAULT_THEME}
+          value={meters === "unknown" ? DEFAULT_THEME : themeOf(theme)}
         />
+      </Block>
+      <Block title="Resource meters">
+        <label
+          className={cn(
+            ROW_TEXT,
+            PRIMARY,
+            "flex min-h-11 cursor-pointer items-center gap-3 px-4",
+          )}
+        >
+          <input
+            checked={meters === "on"}
+            disabled={meters === "unknown"}
+            onChange={(event) => {
+              setMeterVisibility(event.target.checked ? "on" : "off");
+            }}
+            type="checkbox"
+          />
+          <span>Show CPU, memory and disk meters</span>
+        </label>
       </Block>
       <section aria-label="Customise">
         <CustomizePanel />

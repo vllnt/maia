@@ -286,6 +286,12 @@ export const SectionView = ({
  */
 export const LiveSectionView = ({ id }: { readonly id: SectionId }) => {
   const data = useSettingsData();
+  if (id === "appearance")
+    return (
+      <SectionPage entry={entryOf(id)}>
+        <AppearanceSection />
+      </SectionPage>
+    );
   return data === undefined ? (
     <LoadingState label="Loading the section" />
   ) : (

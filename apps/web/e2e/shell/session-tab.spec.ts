@@ -9,14 +9,22 @@ import {
   operationOf,
 } from "../faked.ts";
 import { nodeClientOf } from "../node.ts";
+import { idOf } from "../seed.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
 import {
   expectQuiet,
   openIn,
+  openRail,
   projectUrl,
   rightPanel,
+  seededOf,
+  shotOf,
+  showPanel,
+  sidebar,
   stackOf,
+  THEMES,
+  urlOf,
   watchPage,
 } from "./shell.ts";
 
@@ -319,11 +327,135 @@ const branchSection = async (page: Page) => {
   return tabPanel(page).getByRole("region", { name: "Branch" });
 };
 
+const meters = (parent: Locator) =>
+  parent.getByRole("region", { name: "Resource meters" });
+const expectFigures = async (parent: Locator) => {
+  await Promise.all(
+    (
+      [
+        ["CPU", "5%"],
+        ["Memory", "24.7 GiB / 62.4 GiB"],
+        ["Disk", "839 GiB / 1.50 TiB"],
+      ] as const
+    ).map(async ([label, value]) => {
+      await expect(
+        meters(parent).getByRole("meter", { name: label }),
+      ).toHaveAttribute("aria-valuetext", value);
+      await expect(
+        meters(parent).getByText(value, { exact: true }),
+      ).toBeVisible();
+    }),
+  );
+};
+
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
+  THEMES.map((theme) => {
+    test(`resource meters share readings and visibility in ${theme}`, async ({
+      context,
+      page,
+    }, { project }) => {
+      test.skip(
+        !["desktop", "mobile"].includes(project.name),
+        "The rail and phone sheet cover both layouts.",
+      );
+      const mobile = project.name === "mobile";
+      const capture = async (target: Page, state: string) => {
+        if (process.env.WEB_SHOTS_DIR)
+          await shotOf(target, `resource-meters-${state}`, theme);
+      };
+      const watched = watchPage(page);
+      // Share one sign-in across both tabs so opening Settings never rotates the first tab's cookie.
+      await context.addInitScript(() => {
+        if (window.location.origin !== "null")
+          window.localStorage.setItem("maia.panel.remember", "true");
+      });
+      await layNodeStatus(page, {
+        hostHealth: {
+          cpuUsedPercent: 5,
+          diskFreeGib: 697,
+          diskTotalGib: 1536,
+          loadPerCpu: 0.12,
+          memoryAvailableGib: 37.7,
+          memoryTotalGib: 62.4,
+          observedAt: AT,
+          pressure: { level: "warn", resources: ["memory"] },
+        },
+        hostName: "Build machine",
+      });
+      const sessionId = idOf(await seededOf(), "work");
+      await openIn(page, await projectUrl("web", `/s/${sessionId}`), { theme });
+      const rail = sidebar(page).getByRole("region", {
+        name: "Machine health",
+      });
+      const inspector = tabPanel(page);
+      await openRail(page);
+      await expectFigures(rail);
+      if (mobile) {
+        await capture(page, "sidebar");
+        await page.keyboard.press("Escape");
+      }
+      await showPanel(page);
+      await expectFigures(inspector);
+      const hide = meters(inspector).getByRole("button", {
+        name: "Hide resource meters",
+      });
+      await hide.scrollIntoViewIfNeeded();
+      if (mobile) {
+        const box = await hide.boundingBox();
+        expect(
+          Math.min(box?.width ?? 0, box?.height ?? 0),
+        ).toBeGreaterThanOrEqual(44);
+      }
+      await expectLayoutHolds(page);
+      await capture(page, "inspector");
+      await hide.click();
+      await expect(meters(inspector)).toHaveCount(0);
+      if (mobile) await page.keyboard.press("Escape");
+      await openRail(page);
+      await expect(rail.getByText("Under pressure")).toBeVisible();
+      await expect(meters(rail)).toHaveCount(0);
+      await capture(page, "hidden");
+      await page.reload();
+      await openRail(page);
+      await expect(rail.getByText("Under pressure")).toBeVisible();
+      await expect(meters(rail)).toHaveCount(0);
+
+      const settings = await context.newPage();
+      let unavailable = 0;
+      await settings.route("**/panel/api/operations", (route) => {
+        unavailable += 1;
+        return route.fulfill({
+          json: { error: { code: "unavailable" } },
+          status: 503,
+        });
+      });
+      await openIn(settings, await urlOf("/settings/appearance"), {
+        signedIn: false,
+        theme,
+      });
+      await expect.poll(() => unavailable).toBeGreaterThan(0);
+      const toggle = settings.getByRole("checkbox", {
+        name: "Show CPU, memory and disk meters",
+      });
+      await expect(toggle).toBeEnabled();
+      await expect(toggle).not.toBeChecked();
+      await toggle.focus();
+      await toggle.press("Space");
+      await expect(toggle).toBeChecked();
+      await capture(settings, "appearance");
+      await expectFigures(rail);
+      await meters(rail)
+        .getByRole("button", { name: "Hide resource meters" })
+        .click();
+      await expect(toggle).not.toBeChecked();
+      await settings.close();
+      expectQuiet(watched);
+    });
+  });
   test("Mod+Shift+S and the launcher toggle it on the desktop, and its links open Changes and Pull request", async ({
     page,
   }) => {

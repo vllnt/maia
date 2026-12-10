@@ -14,6 +14,7 @@ import {
   meterOf,
   nameText,
   observedText,
+  resourceReadings,
   sessionView,
   sortMachines,
   stateView,
@@ -104,6 +105,33 @@ describe("readings", () => {
     expect(
       usageParts(THIS).map(({ figure, label }) => `${label} ${figure}`),
     ).toEqual(["CPU 0.42 load/core", "RAM 85%", "Disk 38%"]);
+  });
+
+  it("leaves missing readings unscaled, including load on an older Node", () => {
+    expect(
+      resourceReadings().map(({ figure, percent }) => [figure, percent]),
+    ).toEqual([
+      ["—", undefined],
+      ["—", undefined],
+      ["—", undefined],
+    ]);
+    const health = {
+      disk: 0.75,
+      diskTotalGib: 42,
+      load: 0.05,
+      memory: 0,
+      observedAt: "2026-12-01T10:00:00.000Z",
+    };
+    expect(
+      resourceReadings(health).map(({ figure, percent }) => [figure, percent]),
+    ).toEqual([
+      ["0.05 load", undefined],
+      ["0%", 0],
+      ["75%", 75],
+    ]);
+    expect(resourceReadings({ ...health, cpuUsedPercent: 0 })[0]).toMatchObject(
+      { figure: "0%", percent: 0 },
+    );
   });
 
   it("dates the reading", () => {
