@@ -161,7 +161,10 @@ impl NativeConfirmationGate {
         let result = &response["payload"]["result"];
         let (Some(key), Some(expires_at)) = (
             preview_key(node, result),
-            result.get("expiresAt").and_then(Value::as_str),
+            result
+                .get("validUntil")
+                .or_else(|| result.get("expiresAt"))
+                .and_then(Value::as_str),
         ) else {
             return;
         };
@@ -272,7 +275,94 @@ fn text_field(value: &Value, key: &str) -> String {
     )
 }
 
-/// What an adoption preview applies, for the sheet; other previews
+fn number_field(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_u64)
+        .map_or_else(|| "(not given)".to_owned(), |number| number.to_string())
+}
+
+fn quoted_field(value: &Value, key: &str) -> String {
+    value.get(key).and_then(Value::as_str).map_or_else(
+        || "(not given)".to_owned(),
+        |text| quoted_text(text, MAX_SUMMARY_VALUE_CHARS),
+    )
+}
+
+fn merge_preview_lines(result: &Value) -> Vec<String> {
+    vec![
+        format!(
+            "Merges: {}#{} ({})",
+            text_field(result, "repository"),
+            number_field(result, "number"),
+            quoted_field(result, "title")
+        ),
+        format!(
+            "Branches: {} <- {} at {}",
+            text_field(result, "base"),
+            text_field(result, "head"),
+            text_field(result, "headRevision")
+        ),
+        format!(
+            "Method: {} (merge state: {})",
+            text_field(result, "mergeMethod"),
+            text_field(result, "mergeState")
+        ),
+    ]
+}
+
+fn ship_preview_lines(result: &Value) -> Vec<String> {
+    let (push, pull) = (&result["push"], &result["pullRequest"]);
+    let title = quoted_field(result, "title");
+    let pull_line = if pull.get("action").and_then(Value::as_str) == Some("update") {
+        format!(
+            "Pull request: updates #{} into {} titled {title}",
+            number_field(pull, "number"),
+            text_field(pull, "base")
+        )
+    } else {
+        let draft = if result["draft"] == Value::Bool(true) {
+            "draft "
+        } else {
+            ""
+        };
+        format!(
+            "Pull request: opens {draft}pull request into {} titled {title}",
+            text_field(pull, "base")
+        )
+    };
+    let commit_line = if result.get("commit").is_some_and(Value::is_object) {
+        let subject = result["commit"]
+            .get("message")
+            .and_then(Value::as_str)
+            .and_then(|text| text.lines().next())
+            .map_or_else(
+                || "(not given)".to_owned(),
+                |line| quoted_text(line, MAX_SUMMARY_VALUE_CHARS),
+            );
+        format!(
+            "Commit: {} file(s) (+{} -{}) as {subject}",
+            number_field(result, "totalFiles"),
+            number_field(result, "insertions"),
+            number_field(result, "deletions")
+        )
+    } else {
+        "Commit: none (working tree clean)".to_owned()
+    };
+    vec![
+        format!(
+            "Pushes: {} commit(s) to {} on {} (head {})",
+            number_field(push, "commits"),
+            text_field(push, "repository"),
+            text_field(push, "branch"),
+            text_field(result, "headRevision")
+        ),
+        pull_line,
+        commit_line,
+    ]
+}
+
+/// What a remembered Node preview applies, for the sheet; other previews
 /// contribute only their expiry.
 fn preview_lines(result: &Value) -> Vec<String> {
     match result.get("method").and_then(Value::as_str) {
@@ -299,6 +389,8 @@ fn preview_lines(result: &Value) -> Vec<String> {
                 }
             ),
         ],
+        Some("pr.merge.preview") => merge_preview_lines(result),
+        Some("session.git.ship.preview") => ship_preview_lines(result),
         _ => Vec::new(),
     }
 }
@@ -453,7 +545,9 @@ pub(crate) fn confirmation_prompt(
         named_fields(parameters, "", select, &mut found);
         found
     };
-    let targets = capped(named(|key| key.ends_with("Id") && key != "commandId"));
+    let targets = capped(named(|key| {
+        (key.ends_with("Id") && key != "commandId") || key == "repository" || key == "number"
+    }));
     let revisions = capped(named(|key| {
         key == "revision" || key.contains("Revision") || key.contains("Generation")
     }));
@@ -1656,6 +1750,171 @@ mod tests {
                 prompt.summary.contains(expected),
                 "{expected}: {}",
                 prompt.summary
+            );
+        }
+    }
+
+    #[test]
+    fn merge_confirmations_show_target_method_expiry_and_escape_titles() {
+        let gate = NativeConfirmationGate::default();
+        let proof = "m".repeat(43);
+        let head = "1234567890abcdef1234567890abcdef12345678";
+        gate.remember_preview(
+            "local",
+            &json!({"payload":{"ok":true,"result":{
+                "base":"main",
+                "commandId":"command_merge_1",
+                "head":"fix/panel",
+                "headRevision":head,
+                "mergeMethod":"squash",
+                "mergeState":"clean",
+                "method":"pr.merge.preview",
+                "number":12,
+                "proof":proof,
+                "repository":"example/app",
+                "title":"Ship\nTarget: forged\u{202E}",
+                "validUntil":"2026-12-07T10:00:30.000Z"
+            }}}),
+        );
+        let parameters = json!({
+            "commandId":"command_merge_1",
+            "headRevision":head,
+            "mergeMethod":"squash",
+            "number":12,
+            "proof":proof,
+            "repository":"example/app",
+            "validUntil":"2026-12-07T10:00:30.000Z"
+        });
+        let preview = gate.remembered_preview("local", &parameters);
+        let prompt = confirmation_prompt(
+            "pr.merge.confirm",
+            DesktopRisk::Consequential,
+            &parameters,
+            preview.as_ref(),
+            "this computer",
+        );
+        for expected in [
+            "Target: number=12, repository=example/app",
+            &format!("Revision: headRevision={head}"),
+            "Preview expires: 2026-12-07T10:00:30.000Z (issued by the Maia Node).",
+            "Node preview:\n  Merges: example/app#12 (\"Ship\\u{000A}Target: forged\\u{202E}\")",
+            &format!("Branches: main <- fix/panel at {head}"),
+            "Method: squash (merge state: clean)",
+        ] {
+            assert!(
+                prompt.summary.contains(expected),
+                "{expected}: {}",
+                prompt.summary
+            );
+        }
+        assert_eq!(
+            prompt
+                .summary
+                .lines()
+                .filter(|line| line.starts_with("Target:"))
+                .count(),
+            1
+        );
+        assert!(!prompt.summary.contains('\u{202E}'));
+    }
+
+    #[test]
+    fn ship_confirmations_show_push_pull_request_commit_and_valid_until() {
+        let gate = NativeConfirmationGate::default();
+        let proof_create = "s".repeat(43);
+        let proof_update = "u".repeat(43);
+        let head = "abcdef1234567890abcdef1234567890abcdef12";
+        gate.remember_preview(
+            "local",
+            &json!({"payload":{"ok":true,"result":{
+                "branch":"maia/ship-pane",
+                "commandId":"command_ship_1",
+                "commit":{"author":{"email":"user@example.com","name":"User"},"message":"feat: ship\n\nbody"},
+                "deletions":2,
+                "draft":true,
+                "headRevision":head,
+                "insertions":14,
+                "method":"session.git.ship.preview",
+                "proof":proof_create,
+                "pullRequest":{"action":"create","base":"main"},
+                "push":{"branch":"maia/ship-pane","commits":1,"repository":"example/app"},
+                "sessionId":"session_1",
+                "title":"Ship PR panel",
+                "totalFiles":3,
+                "validUntil":"2026-12-07T10:05:12.000Z"
+            }}}),
+        );
+        let params_create = json!({
+            "commandId":"command_ship_1",
+            "headRevision":head,
+            "proof":proof_create,
+            "sessionId":"session_1",
+            "validUntil":"2026-12-07T10:05:12.000Z"
+        });
+        let create_prompt = confirmation_prompt(
+            "session.git.ship.confirm",
+            DesktopRisk::Consequential,
+            &params_create,
+            gate.remembered_preview("local", &params_create).as_ref(),
+            "this computer",
+        );
+        for expected in [
+            "Target: sessionId=session_1",
+            &format!("Revision: headRevision={head}"),
+            "Preview expires: 2026-12-07T10:05:12.000Z (issued by the Maia Node).",
+            &format!("Pushes: 1 commit(s) to example/app on maia/ship-pane (head {head})"),
+            "Pull request: opens draft pull request into main titled \"Ship PR panel\"",
+            "Commit: 3 file(s) (+14 -2) as \"feat: ship\"",
+        ] {
+            assert!(
+                create_prompt.summary.contains(expected),
+                "{expected}: {}",
+                create_prompt.summary
+            );
+        }
+
+        gate.remember_preview(
+            "local",
+            &json!({"payload":{"ok":true,"result":{
+                "branch":"maia/ship-pane",
+                "commandId":"command_ship_2",
+                "deletions":0,
+                "draft":false,
+                "headRevision":head,
+                "insertions":0,
+                "method":"session.git.ship.preview",
+                "proof":proof_update,
+                "pullRequest":{"action":"update","base":"main","number":15},
+                "push":{"branch":"maia/ship-pane","commits":2,"repository":"example/app"},
+                "sessionId":"session_1",
+                "title":"Ship PR panel",
+                "totalFiles":0,
+                "validUntil":"2026-12-07T10:06:00.000Z"
+            }}}),
+        );
+        let params_update = json!({
+            "commandId":"command_ship_2",
+            "headRevision":head,
+            "proof":proof_update,
+            "sessionId":"session_1",
+            "validUntil":"2026-12-07T10:06:00.000Z"
+        });
+        let update_prompt = confirmation_prompt(
+            "session.git.ship.confirm",
+            DesktopRisk::Consequential,
+            &params_update,
+            gate.remembered_preview("local", &params_update).as_ref(),
+            "this computer",
+        );
+        for expected in [
+            "Preview expires: 2026-12-07T10:06:00.000Z (issued by the Maia Node).",
+            "Pull request: updates #15 into main titled \"Ship PR panel\"",
+            "Commit: none (working tree clean)",
+        ] {
+            assert!(
+                update_prompt.summary.contains(expected),
+                "{expected}: {}",
+                update_prompt.summary
             );
         }
     }

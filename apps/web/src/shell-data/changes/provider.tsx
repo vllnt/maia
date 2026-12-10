@@ -27,6 +27,7 @@ import {
   projectLinkChange,
   ProjectReaderProvider,
 } from "../../preview-shell/project-settings";
+import { pullRequestMerge } from "../../preview-shell/review";
 import {
   routineChange,
   routineCreate,
@@ -66,6 +67,11 @@ import {
   useLiveProjectPages,
 } from "../project-page";
 import { useLiveProjectChange, useLiveProjectRead } from "../project-settings";
+import {
+  createPendingMergeStore,
+  PENDING_MERGE_CONTEXT,
+  useLivePullRequestMerge,
+} from "../review";
 import {
   useLiveRoutineChange,
   useLiveRoutineCreate,
@@ -121,49 +127,59 @@ const ShellReaders = ({
   readonly children: ReactNode;
   readonly live: boolean;
   readonly secretEntry: boolean;
-}) => (
-  <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
-    <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
-      <ProjectAddProvider
-        {...(live
-          ? {
-              find: useLiveProjectFind,
-              github: useLiveGithubSearch,
-              hook: useLiveProjectAdd,
-            }
-          : {})}
-      >
-        <SecretEntryProvider
-          {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
+}) => {
+  const pendingMerges = useMemo(() => createPendingMergeStore(), []);
+  const PendingMergeProvider = PENDING_MERGE_CONTEXT;
+  return (
+    <GithubReaderProvider {...(live ? { reader: GITHUB_READER } : {})}>
+      <PageReaderProvider {...(live ? { reader: PAGE_READER } : {})}>
+        <ProjectAddProvider
+          {...(live
+            ? {
+                find: useLiveProjectFind,
+                github: useLiveGithubSearch,
+                hook: useLiveProjectAdd,
+              }
+            : {})}
         >
-          <SessionTabReaderProvider
-            {...(live ? { reader: useLiveSessionTab } : {})}
+          <SecretEntryProvider
+            {...(secretEntry ? { hook: useLiveSecretEntry } : {})}
           >
-            <sessionShip.Provider
-              {...(live ? { hook: useLiveSessionShip } : {})}
+            <SessionTabReaderProvider
+              {...(live ? { reader: useLiveSessionTab } : {})}
             >
-              <RunningJobsReaderProvider
-                {...(live ? { reader: useLiveRunningJobs } : {})}
+              <sessionShip.Provider
+                {...(live ? { hook: useLiveSessionShip } : {})}
               >
-                <projectLinkChange.Provider
-                  {...(live ? { hook: useLiveProjectLinkChange } : {})}
-                >
-                  <LinksReaderProvider
-                    {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                <PendingMergeProvider value={pendingMerges}>
+                  <pullRequestMerge.Provider
+                    {...(live ? { hook: useLivePullRequestMerge } : {})}
                   >
-                    <LiveSessionSearch live={live}>
-                      {children}
-                    </LiveSessionSearch>
-                  </LinksReaderProvider>
-                </projectLinkChange.Provider>
-              </RunningJobsReaderProvider>
-            </sessionShip.Provider>
-          </SessionTabReaderProvider>
-        </SecretEntryProvider>
-      </ProjectAddProvider>
-    </PageReaderProvider>
-  </GithubReaderProvider>
-);
+                    <RunningJobsReaderProvider
+                      {...(live ? { reader: useLiveRunningJobs } : {})}
+                    >
+                      <projectLinkChange.Provider
+                        {...(live ? { hook: useLiveProjectLinkChange } : {})}
+                      >
+                        <LinksReaderProvider
+                          {...(live ? { reader: LIVE_LINKS_READER } : {})}
+                        >
+                          <LiveSessionSearch live={live}>
+                            {children}
+                          </LiveSessionSearch>
+                        </LinksReaderProvider>
+                      </projectLinkChange.Provider>
+                    </RunningJobsReaderProvider>
+                  </pullRequestMerge.Provider>
+                </PendingMergeProvider>
+              </sessionShip.Provider>
+            </SessionTabReaderProvider>
+          </SecretEntryProvider>
+        </ProjectAddProvider>
+      </PageReaderProvider>
+    </GithubReaderProvider>
+  );
+};
 
 /**
  * The changes over one page connection. The live shell's tree sits beside

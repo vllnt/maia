@@ -482,6 +482,8 @@ export const FLOWS: readonly Flow[] = [
     operations: [
       "connection.github.show",
       "pr.link",
+      "pr.merge.confirm",
+      "pr.merge.preview",
       "pr.status",
       "pr.unlink",
       "pr.watch",

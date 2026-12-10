@@ -6,6 +6,15 @@ export {
 } from "./badge";
 export {
   type CodeHostConnection,
+  MERGE_METHODS,
+  type MergeFlow,
+  type MergeGuard,
+  type MergeMethod,
+  type MergeRequest,
+  type MergeTarget,
+  mergeTargetId,
+  mergeTargetKey,
+  pullRequestMerge,
   type ReviewBook,
   ReviewBookProvider,
   type ReviewRead,
@@ -28,6 +37,7 @@ export {
   type PullRequestRef,
   pullRequestRefOf,
   type ReviewLane,
+  selectedLinkOf,
   stateOf,
 } from "./pull-request";
 export {

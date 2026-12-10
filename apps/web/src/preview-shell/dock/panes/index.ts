@@ -11,7 +11,17 @@ export { ChecksPane } from "./checks";
 export { FilesPane } from "./files";
 export { LiveTerminalPane } from "./live-terminal";
 export { LogsPane } from "./logs";
-export { MERGE, PullRequestPane, STATE } from "./pull-request";
+export {
+  MERGE,
+  OpenOnGithubLink,
+  type PrDisplayState,
+  PrHeader,
+  type PrMenuAction,
+  type PrTabId,
+  PrTabs,
+  PullRequestPane,
+  STATE,
+} from "./pull-request";
 export { StatusGlyph } from "./status";
 export {
   CAPS,
@@ -25,7 +35,13 @@ export {
   ROW_TEXT,
   SELECTED,
 } from "./styles";
-export { checkSummaryOf, overallOf, webLinkOf } from "./summary";
+export {
+  checkLineOf,
+  checkSummaryOf,
+  mergeBlockerOf,
+  overallOf,
+  webLinkOf,
+} from "./summary";
 export { TERMINAL_ID, TerminalPane } from "./terminal";
 export {
   type TerminalRead,

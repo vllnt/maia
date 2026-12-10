@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { mergeTargetId, mergeTargetKey } from "./book";
 import {
   badgeLabelOf,
   checksLineOf,
@@ -8,6 +9,7 @@ import {
   leadOf,
   type PrBadge,
   pullRequestRefOf,
+  selectedLinkOf,
   stateOf,
 } from "./pull-request";
 
@@ -142,5 +144,43 @@ describe("pullRequestRefOf", () => {
     "acme/shop#99999999999",
   ])("refuses %j", (text) => {
     expect(pullRequestRefOf(text)).toBeUndefined();
+  });
+});
+
+describe("selectedLinkOf and mergeTargetKey", () => {
+  it("selects by linkId and falls back to leadOf when that link is unlinked", () => {
+    const first = pr({ linkId: "link_a", number: 11 });
+    const second = pr({ linkId: "link_b", number: 12 });
+    expect(selectedLinkOf([first, second], "link_b")?.linkId).toBe("link_b");
+    expect(selectedLinkOf([first], "link_b")?.linkId).toBe("link_a");
+    expect(selectedLinkOf([], "link_b")).toBeUndefined();
+  });
+
+  it("changes the preview key when session, link, head revision or merge method changes", () => {
+    const base = {
+      headSha: "a".repeat(40),
+      linkId: "link_12",
+      method: "squash" as const,
+      sessionId: "session_1",
+    };
+    expect(mergeTargetKey(base)).not.toBe(
+      mergeTargetKey({ ...base, sessionId: "session_2" }),
+    );
+    expect(mergeTargetKey(base)).not.toBe(
+      mergeTargetKey({ ...base, linkId: "link_13" }),
+    );
+    expect(mergeTargetKey(base)).not.toBe(
+      mergeTargetKey({ ...base, headSha: "b".repeat(40) }),
+    );
+    expect(mergeTargetKey(base)).not.toBe(
+      mergeTargetKey({ ...base, method: "rebase" }),
+    );
+    expect(
+      mergeTargetId({
+        number: 12,
+        repository: "acme/shop",
+        sessionId: "session_1",
+      }),
+    ).toBe("session_1:acme/shop#12");
   });
 });

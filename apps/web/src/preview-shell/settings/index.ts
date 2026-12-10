@@ -37,6 +37,7 @@ export {
 export { ConfirmDialog } from "./confirm-dialog";
 export {
   countText,
+  formatExactInstant,
   formatInstant,
   nextFreeName,
   percentText,
