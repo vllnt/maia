@@ -687,18 +687,6 @@ const persistDisconnectedSession = (
   requireSingleRecoveryUpdate(update.changes);
 };
 
-const disconnectSession = (
-  database: DatabaseSync,
-  current: LiveTerminalSession,
-  input: DisconnectSessionInput,
-): LiveTerminalSession => {
-  transitionLiveTerminalRecovery(current, input.targetStart);
-  persistDisconnectedSession(database, current, input);
-  return readLiveTerminalSession(database, current.id, {
-    includeDeleted: true,
-  });
-};
-
 type LifecycleRecoveryInput = {
   readonly previous: LiveTerminalSession;
   readonly recordedAt: string;
@@ -746,6 +734,25 @@ const insertLifecycleTransition = (
   });
 };
 
+/**
+ * Disconnects a live Terminal and records the transition. One its process
+ * settlement already ended keeps its state and gets no transition event.
+ */
+const settleRecoveredSession = (
+  database: DatabaseSync,
+  current: LiveTerminalSession,
+  input: DisconnectSessionInput,
+): LiveTerminalSession | undefined => {
+  const next = transitionLiveTerminalRecovery(current, input.targetStart);
+  if (next === "endedOutcomeUnknown") return undefined;
+  persistDisconnectedSession(database, current, input);
+  return insertLifecycleTransition(database, {
+    previous: current,
+    recordedAt: input.recordedAt,
+    targetStart: input.targetStart,
+  });
+};
+
 const targetGenerationForRecovery = (
   mutation: UnfinishedMutationRow,
   targetStart: boolean,
@@ -763,11 +770,12 @@ const targetGenerationForRecovery = (
 const requireRestartReceiptProjection = (
   mutation: UnfinishedMutationRow,
   result: LiveTerminalMutationOutcomeUnknown,
-  terminal: LiveTerminalSession,
+  terminal: LiveTerminalSession | undefined,
 ): void => {
   if (
     mutation.method === "terminal.session.restart" &&
-    (!("terminal" in result) ||
+    (terminal === undefined ||
+      !("terminal" in result) ||
       result.terminal.revision !== terminal.revision ||
       result.terminal.eventHead !== terminal.eventHead ||
       result.terminal.generation !== terminal.generation)
@@ -794,14 +802,9 @@ const recoverMutation = (
   const result = outcomeUnknown(current, mutation, recordedAt);
   insertUnknownReceipt(database, { mutation, recordedAt, result });
   markMutationOutcomeUnknown(database, mutation, recordedAt);
-  disconnectSession(database, current, {
+  const terminal = settleRecoveredSession(database, current, {
     recordedAt,
     targetGeneration: targetGenerationForRecovery(mutation, targetStart),
-    targetStart,
-  });
-  const terminal = insertLifecycleTransition(database, {
-    previous: current,
-    recordedAt,
     targetStart,
   });
   requireRestartReceiptProjection(mutation, result, terminal);
@@ -841,14 +844,9 @@ const recoverUnownedRunningTerminal = (
     targetStart: false,
     terminalId,
   });
-  disconnectSession(database, current, {
+  settleRecoveredSession(database, current, {
     recordedAt,
     targetGeneration: current.generation,
-    targetStart: false,
-  });
-  insertLifecycleTransition(database, {
-    previous: current,
-    recordedAt,
     targetStart: false,
   });
 };
