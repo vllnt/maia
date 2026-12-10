@@ -40,10 +40,20 @@ export type AcpEntry = {
     readonly methodId: string;
   };
   readonly command: string;
+  readonly configOptions?: {
+    readonly effortId?: string;
+    readonly modeId?: string;
+    readonly modelId?: string;
+  };
   readonly id: Approval["executor"] & VendorIntegration;
   readonly label: string;
   readonly ownerKind: ProcessResourceOwner["kind"];
-  readonly readMode: "unenforced" | { readonly modeId: string };
+  readonly readMode:
+    | "unenforced"
+    | {
+        readonly enforcedPlatforms: readonly NodeJS.Platform[];
+        readonly modeId: string;
+      };
   readonly resume: boolean;
   readonly serverArguments: readonly string[];
   readonly signInStep: string;
@@ -51,21 +61,32 @@ export type AcpEntry = {
 };
 
 /**
- * Antigravity serves ACP as `agy acp`. It keeps its sign-in in the OS
- * keyring and has no status command, so a signed-out CLI shows on the first
- * turn, which fails with "authentication required". No signed-in host has
- * shown a session mode that keeps it from changing anything yet, so it
- * declares none and runs no Session until a recorded run names one.
+ * Antigravity serves ACP over stdio with pinned official flags. Its candidate
+ * read mode is `plan`, which stays refused until a platform qualifies
+ * OS-level workspace immutability alongside it (F1).
  */
 export const ANTIGRAVITY_ACP_ENTRY: AcpEntry = Object.freeze({
   command: "agy",
+  configOptions: Object.freeze({
+    effortId: "thought_level",
+    modeId: "mode",
+    modelId: "model",
+  }),
   id: EXECUTOR_IDS.antigravity,
   label: "Antigravity",
   ownerKind: "antigravity-session",
-  readMode: "unenforced",
+  readMode: Object.freeze({
+    enforcedPlatforms: Object.freeze([]),
+    modeId: "plan",
+  }),
   resume: true,
-  serverArguments: Object.freeze(["acp"]),
-  signInStep: "run 'agy' in a terminal on the Node's machine and sign in",
+  serverArguments: Object.freeze([
+    "acp",
+    "--stdio",
+    "--include-default-customizations=false",
+  ]),
+  signInStep:
+    "run 'agy acp --login' in a terminal on the Node's machine and sign in",
 });
 
 /**

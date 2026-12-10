@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { ACP_ENTRIES, GROK_CLI_ACP_ENTRY } from "./acp.js";
+import {
+  ACP_ENTRIES,
+  ANTIGRAVITY_ACP_ENTRY,
+  GROK_CLI_ACP_ENTRY,
+} from "./acp.js";
 
 /** Flags that would let an ACP CLI approve its own permission requests. */
 const SELF_APPROVING_FLAGS: ReadonlySet<string> = new Set([
@@ -27,6 +31,26 @@ describe("the ACP registry", () => {
       distinct("id"),
       distinct("ownerKind"),
     ]).toEqual([ACP_ENTRIES.length, ACP_ENTRIES.length, ACP_ENTRIES.length]);
+  });
+
+  it("pins antigravity official argv, config option ids, and gated OS read-only plan mode (B4, F1)", () => {
+    expect(ANTIGRAVITY_ACP_ENTRY).toMatchObject({
+      command: "agy",
+      configOptions: {
+        effortId: "thought_level",
+        modeId: "mode",
+        modelId: "model",
+      },
+      ownerKind: "antigravity-session",
+      readMode: { enforcedPlatforms: [], modeId: "plan" },
+      resume: true,
+      serverArguments: [
+        "acp",
+        "--stdio",
+        "--include-default-customizations=false",
+      ],
+    });
+    expect(ANTIGRAVITY_ACP_ENTRY.signInStep).toContain("agy acp --login");
   });
 
   it("has grok-cli read its own cached sign-in and steer through its extension", () => {

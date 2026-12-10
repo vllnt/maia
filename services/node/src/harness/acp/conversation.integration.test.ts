@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import type { SessionItem } from "@maiaos/protocol";
 import { EXECUTOR_IDS, MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
-import { Duration, Effect, FileSystem } from "effect";
+import { Deferred, Duration, Effect, FileSystem } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
@@ -18,6 +18,7 @@ import type {
 import type { AcpEntry } from "../registry/index.js";
 
 import { openAcpConversation } from "./conversation.js";
+import { makeAcpExecutorRegistration } from "./executor-runtime.js";
 
 const STUB = fileURLToPath(
   new URL("../../../scripts/acp-stub-agent.mjs", import.meta.url),
@@ -43,10 +44,10 @@ afterAll(async () => {
 /** A test double of an entry: the stub raises approvals, so it takes an approval-raising id. */
 const entry = (overrides: Partial<AcpEntry> = {}): AcpEntry => ({
   command: "stub-agent",
-  id: EXECUTOR_IDS.pi,
+  id: EXECUTOR_IDS.antigravity,
   label: "Stub",
-  ownerKind: "execution-command",
-  readMode: { modeId: "read" },
+  ownerKind: "antigravity-session",
+  readMode: { enforcedPlatforms: [process.platform], modeId: "read" },
   resume: true,
   serverArguments: [],
   signInStep: "run 'stub-agent login'",
@@ -183,7 +184,10 @@ const openInMode = (serverArguments: readonly string[], modeId = "read") =>
   withConversation(
     {
       activation: activation(`session_mode_${serverArguments.join("")}`),
-      entry: entry({ readMode: { modeId }, serverArguments }),
+      entry: entry({
+        readMode: { enforcedPlatforms: [process.platform], modeId },
+        serverArguments,
+      }),
     },
     () => Effect.succeed("opened"),
   ).catch((error: unknown) => error);
@@ -244,8 +248,8 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
     ]);
     expect(answers[0]?.asked).toEqual([
       expect.objectContaining({
-        executor: EXECUTOR_IDS.pi,
-        forSessionOffered: true,
+        executor: EXECUTOR_IDS.antigravity,
+        forSessionOffered: false,
         kind: "command",
         sessionId: "session_permission_0",
         summary: 'Run stub-command\n{\n  "command": "stub-command"\n}',
@@ -259,7 +263,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
     });
   });
 
-  it("cancels the turn on interrupt, and a permission request still waiting with it", async () => {
+  it("cancels the turn on interrupt, keeping stopReason cancelled distinct from success", async () => {
     const waiting = await withConversation(
       { activation: activation("session_cancel"), entry: entry() },
       (conversation) =>
@@ -267,10 +271,13 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
           const run = yield* conversation.prompt(turn("wait"));
           yield* Effect.sleep("200 millis");
           yield* run.interrupt ?? Effect.void;
-          return yield* run.settled;
+          return yield* Effect.flip(run.settled);
         }),
     );
-    expect(waiting.responseText).toBe("");
+    expect(waiting).toMatchObject({
+      code: "transport_failed",
+      message: "The Stub CLI cancelled the turn.",
+    });
     const asked = await withConversation(
       {
         activation: activation("session_cancel_permission"),
@@ -282,7 +289,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
           const run = yield* conversation.prompt(turn("ask"));
           yield* Effect.sleep("300 millis");
           yield* run.interrupt ?? Effect.void;
-          yield* run.settled;
+          yield* Effect.flip(run.settled);
           return seen;
         }),
     );
@@ -463,7 +470,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
   it("refuses a Session whose agent does not offer or refuses the entry's read mode", async () => {
     expect(await openInMode(["--no-modes"])).toMatchObject({
       code: "configuration_invalid",
-      message: `The ${EXECUTOR_IDS.pi} executor did not confirm its read mode 'read' (the agent does not offer it), so Maia ends the Session.`,
+      message: `The ${EXECUTOR_IDS.antigravity} executor did not confirm its read mode 'read' (the agent does not offer it), so Maia ends the Session.`,
     });
     expect(await openInMode([], "plan")).toMatchObject({
       code: "configuration_invalid",
@@ -498,7 +505,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
     );
     expect(left.turnFailure).toMatchObject({
       code: "configuration_invalid",
-      message: `The ${EXECUTOR_IDS.pi} executor did not confirm its read mode 'read' (it switched to 'default'), so Maia ends the Session.`,
+      message: `The ${EXECUTOR_IDS.antigravity} executor did not confirm its read mode 'read' (it switched to 'default'), so Maia ends the Session.`,
     });
     expect(left.failure).toBe(left.turnFailure);
   });
@@ -549,7 +556,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
     expect(late.stopped.code).toBe("deadline_exceeded");
     expect(late.refused).toMatchObject({
       code: "already_running",
-      message: `The ${EXECUTOR_IDS.pi} executor's previous turn has not returned yet; stopping the Session clears it.`,
+      message: `The ${EXECUTOR_IDS.antigravity} executor's previous turn has not returned yet; stopping the Session clears it.`,
     });
     expect(late.responseText).toBe("stub: hello");
     expect(late.completed).toEqual([
@@ -570,5 +577,299 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
       MAX_TURN_RESPONSE_BYTES,
     );
     expect(responseText).toBe("é".repeat(MAX_TURN_RESPONSE_BYTES / 2));
+  });
+});
+
+const ACP_SDK_URL = import.meta.resolve("@agentclientprotocol/sdk");
+
+/** Self-contained ACP test agent covering configOptions, dual mode updates, and cancel races (H2). */
+const CONFIG_STUB_SOURCE = `
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import { Readable, Writable } from "node:stream";
+import { agent, ndJsonStream } from ${JSON.stringify(ACP_SDK_URL)};
+
+const store = join(tmpdir(), "acp-cfg-stub.json");
+const dropEcho = process.argv.includes("--drop-echo");
+const lateEndTurn = process.argv.includes("--late-end-turn");
+const state = new Map();
+const readLog = () => existsSync(store) ? JSON.parse(readFileSync(store, "utf8")) : { calls: [], sessions: {} };
+const writeLog = (d) => writeFileSync(store, JSON.stringify(d));
+
+const optionsFor = (s) => [
+  { id: "model", name: "Model", category: "model", type: "select", currentValue: s.model, options: [{ value: "model-a", name: "Model A" }, { value: "model-b", name: "Model B" }] },
+  { id: "thought_level", name: "Effort", category: "thought_level", type: "select", currentValue: s.effort, options: s.model === "model-b" ? [{ value: "low", name: "Low" }, { value: "medium", name: "Medium" }] : [{ value: "low", name: "Low" }, { value: "high", name: "High" }] },
+  { id: "mode", name: "Mode", category: "mode", type: "select", currentValue: s.mode, options: [{ value: "default", name: "Default" }, { value: "plan", name: "Plan" }] },
+];
+
+const modesFor = (s) => ({
+  availableModes: [{ id: "default", name: "Default" }, { id: "plan", name: "Plan" }],
+  currentModeId: s.mode,
+});
+
+const app = agent({ name: "cfg-stub" })
+  .onRequest("initialize", () => ({
+    agentCapabilities: { loadSession: true },
+    agentInfo: { name: "cfg-stub", version: "1.0.0" },
+    protocolVersion: 1,
+  }))
+  .onRequest("session/new", () => {
+    const s = { effort: "high", mode: "default", model: "model-a" };
+    state.set("session-a", s);
+    const log = readLog();
+    writeLog({ ...log, sessions: { ...log.sessions, "session-a": true } });
+    return { configOptions: optionsFor(s), modes: modesFor(s), sessionId: "session-a" };
+  })
+  .onRequest("session/load", ({ params }) => {
+    const s = { effort: "high", mode: "default", model: "model-a" };
+    state.set(params.sessionId, s);
+    return { configOptions: optionsFor(s), modes: modesFor(s) };
+  })
+  .onRequest("session/set_mode", ({ params }) => {
+    const s = state.get(params.sessionId);
+    s.mode = params.modeId;
+    return {};
+  })
+  .onRequest("session/set_config_option", ({ params }) => {
+    const s = state.get(params.sessionId);
+    const log = readLog();
+    log.calls.push({ configId: params.configId, value: params.value });
+    writeLog(log);
+    if (!dropEcho) {
+      if (params.configId === "model") {
+        s.model = params.value;
+        if (s.model === "model-b" && s.effort === "high") s.effort = "medium";
+      } else if (params.configId === "thought_level") {
+        s.effort = params.value;
+      } else if (params.configId === "mode") {
+        s.mode = params.value;
+      }
+    }
+    return { configOptions: optionsFor(s) };
+  })
+  .onNotification("session/cancel", () => {})
+  .onRequest("session/prompt", async ({ client, params }) => {
+    const text = params.prompt.map((b) => b.type === "text" ? b.text : "").join("");
+    const s = state.get(params.sessionId);
+    if (text === "drift-config-mode") {
+      s.mode = "default";
+      await client.notify("session/update", {
+        sessionId: params.sessionId,
+        update: { configOptions: optionsFor(s), sessionUpdate: "config_option_update" },
+      });
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+    }
+    if (lateEndTurn) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      await client.notify("session/update", {
+        sessionId: params.sessionId,
+        update: { content: { text: "late-reply", type: "text" }, sessionUpdate: "agent_message_chunk" },
+      });
+      return { stopReason: "end_turn" };
+    }
+    await client.notify("session/update", {
+      sessionId: params.sessionId,
+      update: { content: { text: s.model + ":" + s.effort + ":" + s.mode, type: "text" }, sessionUpdate: "agent_message_chunk" },
+    });
+    return { stopReason: "end_turn" };
+  });
+
+app.connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
+`;
+
+const cfgEntry = (overrides: Partial<AcpEntry> = {}): AcpEntry => ({
+  ...entry({
+    configOptions: {
+      effortId: "thought_level",
+      modeId: "mode",
+      modelId: "model",
+    },
+    readMode: { enforcedPlatforms: [process.platform], modeId: "plan" },
+  }),
+  ...overrides,
+});
+
+const runCfg = async <TValue>(
+  input: {
+    readonly effort?: "high" | "low" | "medium";
+    readonly entry?: Partial<AcpEntry>;
+    readonly model?: string;
+    readonly request?: ExecutorSessionActivationInput["request"];
+    readonly sessionId: string;
+  },
+  body: (
+    conversation: Effect.Success<ReturnType<typeof openAcpConversation>>,
+  ) => Effect.Effect<TValue, unknown>,
+) => {
+  const script = join(directory, "cfg-stub.mjs");
+  const wrapper = join(directory, "cfg-agent");
+  await writeFile(script, CONFIG_STUB_SOURCE, { encoding: "utf8" });
+  await writeFile(
+    wrapper,
+    `#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`,
+    { encoding: "utf8", mode: 0o700 },
+  );
+  const base = activation(input.sessionId, input.request);
+  const act: ExecutorSessionActivationInput = {
+    ...base,
+    executor: {
+      ...base.executor,
+      ...(input.effort === undefined ? {} : { effort: input.effort }),
+      ...(input.model === undefined ? {} : { model: input.model }),
+    },
+  };
+  return Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const conversation = yield* openAcpConversation({
+      activation: act,
+      dependencies: {
+        environment: Object.fromEntries([
+          ["HOME", directory],
+          ["PATH", process.env.PATH ?? ""],
+        ]),
+        fileSystem,
+        manager: makeTestProcessResourceManager().manager,
+        resolveExecutable: () => Effect.succeed(wrapper),
+      },
+      entry: cfgEntry(input.entry),
+      signedIn: () => Effect.void,
+    });
+    return yield* body(conversation);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(NodeFileSystem.layer),
+    Effect.timeout("15 seconds"),
+    Effect.runPromise,
+  );
+};
+
+describe("ACP configOptions, dual-channel mode watch, and cancel race (F2, H2)", () => {
+  it("selects model first, validates effort against reply, reapplies on load, and omits writes when unset", async () => {
+    // Omitted model & effort lets CLI choose defaults.
+    const defaultRun = await runCfg({ sessionId: "cfg_default" }, (conv) =>
+      conv.prompt(turn("ping")).pipe(Effect.flatMap((r) => r.settled)),
+    );
+    expect(defaultRun.responseText).toBe("model-a:high:plan");
+    expect(defaultRun.model).toBe("model-a");
+
+    // Explicit model narrows effort: model-b + low succeeds and reports model-b.
+    const selected = await runCfg(
+      { effort: "low", model: "model-b", sessionId: "cfg_select" },
+      (conv) =>
+        conv.prompt(turn("ping")).pipe(Effect.flatMap((r) => r.settled)),
+    );
+    expect(selected.responseText).toBe("model-b:low:plan");
+    expect(selected.model).toBe("model-b");
+
+    // Reapplies model, effort, and read mode on session/load (which reset to model-a/high/default).
+    const reloaded = await runCfg(
+      {
+        effort: "low",
+        model: "model-b",
+        request: {
+          kind: "resume",
+          runtimeSessionId: "session-a",
+          runtimeThreadId: "session-a",
+        },
+        sessionId: "cfg_reload",
+      },
+      (conv) =>
+        conv.prompt(turn("ping")).pipe(Effect.flatMap((r) => r.settled)),
+    );
+    expect(reloaded.responseText).toBe("model-b:low:plan");
+
+    // Effort narrowed away by model-b ("high") fails before prompting.
+    const narrowed = await runCfg(
+      { effort: "high", model: "model-b", sessionId: "cfg_narrowed" },
+      () => Effect.succeed("opened"),
+    ).catch((error: unknown) => error);
+    expect(narrowed).toMatchObject({ code: "configuration_invalid" });
+
+    // Un-echoed config option fails closed before prompting.
+    const unechoed = await runCfg(
+      {
+        entry: { serverArguments: ["--drop-echo"] },
+        model: "model-b",
+        sessionId: "cfg_unechoed",
+      },
+      () => Effect.succeed("opened"),
+    ).catch((error: unknown) => error);
+    expect(unechoed).toMatchObject({ code: "configuration_invalid" });
+  });
+
+  it("fails closed when config_option_update changes the mode option away from read mode (F2)", async () => {
+    const failed = await runCfg({ sessionId: "cfg_mode_drift" }, (conv) =>
+      Effect.gen(function* () {
+        const run = yield* conv.prompt(turn("drift-config-mode"));
+        const turnError = yield* Effect.flip(run.settled);
+        const convError = yield* Effect.flip(conv.failure);
+        return { convError, turnError };
+      }),
+    );
+    expect(failed.turnError).toMatchObject({
+      code: "configuration_invalid",
+      message: `The ${EXECUTOR_IDS.antigravity} executor did not confirm its read mode 'plan' (it switched to 'default'), so Maia ends the Session.`,
+    });
+    expect(failed.convError).toBe(failed.turnError);
+  });
+
+  it("preserves a late end_turn reply in the cancel race instead of dropping it", async () => {
+    const raced = await runCfg(
+      {
+        entry: { serverArguments: ["--late-end-turn"] },
+        sessionId: "cfg_cancel_race",
+      },
+      (conv) =>
+        Effect.gen(function* () {
+          const run = yield* conv.prompt(turn("race"));
+          yield* Effect.sleep("30 millis");
+          yield* run.interrupt ?? Effect.void;
+          return yield* run.settled;
+        }),
+    );
+    expect(raced.responseText).toBe("late-reply");
+  });
+
+  it("recovers from a recorded signed-out failure when refreshAvailability runs on status reread (S5)", async () => {
+    const outcome = await Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const failed = yield* Deferred.make<true>();
+      const registration = yield* makeAcpExecutorRegistration(
+        entry({
+          authentication: { methodId: "cached_token" },
+          serverArguments: ["--signed-out"],
+        }),
+        {
+          environment: Object.fromEntries([
+            ["HOME", directory],
+            ["PATH", process.env.PATH ?? ""],
+          ]),
+          fileSystem,
+          manager: makeTestProcessResourceManager().manager,
+          resolveExecutable: () => Effect.succeed(executable),
+        },
+      );
+      const act: ExecutorSessionActivationInput = {
+        ...activation("session_s5"),
+        onFailed: () => Deferred.succeed(failed, true).pipe(Effect.asVoid),
+      };
+      yield* registration.runtime?.activateSession(act) ?? Effect.void;
+      yield* Deferred.await(failed);
+      const whileSignedOut = yield* registration.unavailable?.() ??
+        Effect.undefined;
+      yield* registration.refreshAvailability?.() ?? Effect.void;
+      const afterRefresh = yield* registration.unavailable?.() ??
+        Effect.undefined;
+      return { afterRefresh, whileSignedOut };
+    }).pipe(
+      Effect.scoped,
+      Effect.provide(NodeFileSystem.layer),
+      Effect.timeout("15 seconds"),
+      Effect.runPromise,
+    );
+    expect(outcome.whileSignedOut).toContain("not signed in on this node");
+    expect(outcome.afterRefresh).toBeUndefined();
   });
 });
