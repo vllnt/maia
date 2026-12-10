@@ -133,10 +133,8 @@ const first = <TItem>(
 
 const sourceOver = (shell: ReturnType<typeof scriptedShell>) => {
   const newId = numberedIds();
-  return createShellNodeChangeSource(
-    shell.invoke,
-    shell.openChannel,
-    (prefix) => Effect.sync(() => newId(prefix)),
+  return createShellNodeChangeSource(shell, (prefix) =>
+    Effect.sync(() => newId(prefix)),
   );
 };
 

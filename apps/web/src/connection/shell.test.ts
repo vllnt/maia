@@ -14,6 +14,7 @@ import { Connection } from "./connection";
 import {
   boundedTransport,
   makeShellConnection,
+  pairedEntryOf,
   SHELL_REQUESTS_AT_ONCE,
   type ShellBridge,
   shellChangeSourceOf,
@@ -176,6 +177,40 @@ describe("the change source of a shell's Node", () => {
       "observation_cancel",
       "observation_subscribe",
     ]);
+  });
+
+  it("streams a paired Node's changes live, naming that Node to the shell", async () => {
+    const shell = fakeShell();
+    const feed = makeChangeFeed({
+      forget: Effect.void,
+      instanceId: Effect.succeed("instance_one"),
+      link: makeLink(),
+      signedIn: Stream.concat(Stream.make(true), Stream.never),
+      source: shellChangeSourceOf(shell.bridge, "paired:node_b"),
+    });
+    await Effect.runPromise(
+      Effect.gen(function* () {
+        const fiber = yield* Effect.forkChild(
+          Stream.runCollect(Stream.take(feed.wakeOf({}, "10 seconds"), 1)),
+        );
+        yield* callsReach(shell.calls, 1);
+        yield* pass("1 second");
+        return yield* Fiber.join(fiber);
+      }).pipe(Effect.provide(TestClock.layer())),
+    );
+    expect(shell.calls[0]).toMatchObject({
+      command: "observation_subscribe",
+      parameters: { target: "paired:node_b" },
+    });
+    expect(
+      pairedEntryOf({ active: false, id: "node_b", label: "node-b" }),
+    ).toStrictEqual({
+      key: "paired:node_b",
+      label: "node-b",
+      live: true,
+      reachable: true,
+      route: { kind: "shell", target: "paired:node_b" },
+    });
   });
 
   it("gives a remote Node no stream, at once, so its screens poll it", async () => {

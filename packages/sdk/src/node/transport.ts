@@ -160,7 +160,7 @@ const defaultWebSocketFactory: WebSocketFactory = (url, protocols) => {
 };
 
 const webSocketUrl = (endpoint: NodeApiEndpoint): string =>
-  `${endpoint.origin.replace(/^http:/u, "ws:")}${NODE_API_OBSERVATION_PATH}`;
+  `${endpoint.origin.replace(/^http(s?):/u, "ws$1:")}${NODE_API_OBSERVATION_PATH}`;
 
 const observationError = (message: string, cause?: unknown): MaiaClientError =>
   new MaiaClientError("transport_failure", message, { cause });

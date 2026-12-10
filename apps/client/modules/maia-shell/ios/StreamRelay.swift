@@ -62,6 +62,8 @@ final class StreamRelay {
 
   private struct Slot {
     let opening: UInt64
+    /// The paired Node's ID (`PairingStore.id(of:)`).
+    let node: String
     let target: ChannelTarget
     let socket: URLSessionWebSocketTask
     var reader: Task<Void, Never>?
@@ -94,8 +96,8 @@ final class StreamRelay {
         reason: "cancelled_before_dispatch",
         message: "The page navigated before the stream opened."))
     }
-    if parameters["target"] != nil {
-      return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
+    guard ShellBridge.isPairedTarget(parameters["target"]) else {
+      return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Nodes alone."))
     }
     guard let id = parameters[kind.idKey] as? String, validStreamId(id),
       let target = Self.channelTarget(of: parameters["frames"], document: document),
@@ -103,7 +105,8 @@ final class StreamRelay {
     else {
       return .failure(Refusal(reason: "request_denied", message: "The stream request was not valid."))
     }
-    guard let pairing = PairingStore.load(), let origin = ShellBridge.nodeOrigin(pairing.origin),
+    guard let pairing = PairingStore.load(target: parameters["target"]),
+      let origin = ShellBridge.nodeOrigin(pairing.origin),
       let socketURL = Self.socketURL(of: origin)
     else {
       return .failure(Refusal(reason: "credential_invalid", message: "This shell holds no pairing."))
@@ -126,7 +129,8 @@ final class StreamRelay {
 
     nextOpening &+= 1
     let opening = nextOpening
-    slots[id] = Slot(opening: opening, target: target, socket: socket, reader: nil)
+    slots[id] = Slot(
+      opening: opening, node: PairingStore.id(of: pairing.origin), target: target, socket: socket, reader: nil)
     socket.resume()
 
     let watchdog = Task<Void, Never> { @MainActor in
@@ -177,17 +181,18 @@ final class StreamRelay {
     return .success(NSNull())
   }
 
-  /// Ends every open or opening stream, advancing the monotonic opening counter
-  /// so no in-flight handshake or reader can reclaim a slot or deliver a frame.
-  /// Returns the targets of settled streams (whose subscribe already succeeded);
-  /// opening streams settle themselves via `cancelled_before_dispatch`.
+  /// Ends every open or opening stream, of the Nodes `matching` names alone
+  /// when given, advancing the monotonic opening counter so no in-flight
+  /// handshake or reader can reclaim a slot or deliver a frame. Returns the
+  /// targets of settled streams (whose subscribe already succeeded); opening
+  /// streams settle themselves via `cancelled_before_dispatch`.
   @discardableResult
-  func cancelAll(notify: Bool) -> [ChannelTarget] {
+  func cancelAll(notify: Bool, matching: (String) -> Bool = { _ in true }) -> [ChannelTarget] {
     nextOpening &+= 1
-    let active = Array(slots.values)
-    slots.removeAll()
-    for slot in active { slot.stop() }
-    let settled = active.compactMap { $0.reader != nil ? $0.target : nil }
+    let active = slots.filter { matching($0.value.node) }
+    for id in active.keys { slots.removeValue(forKey: id) }
+    for slot in active.values { slot.stop() }
+    let settled = active.values.compactMap { $0.reader != nil ? $0.target : nil }
     guard notify, !settled.isEmpty else { return settled }
     let deliver = self.deliver
     Task<Void, Never> { @MainActor in

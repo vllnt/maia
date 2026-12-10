@@ -15,6 +15,7 @@ import {
   whenShown,
 } from "../../host";
 import { routeOfSegments } from "../../preview-shell";
+import { PREVIEW_PATH } from "../../preview-shell/frame";
 import { useReplace, useShellSegments } from "../../preview-shell/navigation";
 import type { NodeSwitchView } from "../../preview-shell/node-switch";
 import { PLACED_EXECUTORS, readPlacement } from "../machines";
@@ -80,6 +81,44 @@ const listPartsOf = (list: Loaded<readonly NodeEntry[], Fault>) => {
   return {};
 };
 
+type PairState = { readonly failure?: string; readonly pending: boolean };
+
+/**
+ * Where the host pairs: the pairing form's state and actions. A pairing
+ * or a removal lands on the Workspace of the Node the shell opens next.
+ */
+const usePairing = (
+  pairing: NodeChoice["pairing"],
+): NodeSwitchView["pairing"] => {
+  const replace = useReplace();
+  const { runtime } = useHost();
+  const [state, setState] = useState<PairState>({ pending: false });
+  if (pairing === undefined) return undefined;
+  const land = (next: PairState) =>
+    Effect.sync(() => {
+      setState(next);
+      if (next.failure === undefined) replace(PREVIEW_PATH);
+    });
+  return {
+    ...state,
+    onPair: (input) => {
+      setState({ pending: true });
+      runtime.runFork(
+        pairing.pair(input).pipe(
+          Effect.matchEffect({
+            onFailure: ({ message }) =>
+              land({ failure: message, pending: false }),
+            onSuccess: () => land({ pending: false }),
+          }),
+        ),
+      );
+    },
+    onRemove: () => {
+      runtime.runFork(Effect.andThen(pairing.unpair, land({ pending: false })));
+    },
+  };
+};
+
 const ChoiceLive = ({
   choice,
   onNodes,
@@ -93,8 +132,10 @@ const ChoiceLive = ({
   const listSource = useMemo(() => listSourceOf(choice.list), [choice.list]);
   const { state: list } = useLiveSource(listSource);
   const [placement, setPlacement] = useState<Lines>();
+  const pairing = usePairing(choice.pairing);
   const listed = list.status === "ready" ? list.value : undefined;
   const view: NodeSwitchView = {
+    ...(pairing === undefined ? {} : { pairing }),
     current: { ...optionOf(choice.current), live: choice.current.live },
     ...listPartsOf(list),
     onSelect: (key, landing) => {

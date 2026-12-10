@@ -1,0 +1,281 @@
+---
+title: Target architecture
+description: The architecture every change moves Maia toward, which parts exist today, and the checks that keep it from drifting.
+---
+
+This page is the source of truth for where Maia's architecture is going.
+Every change moves toward it or leaves it unchanged; a change that moves a
+boundary updates this page in the same pull request.
+
+## Status
+
+Almost all of this page is **Planned**: it describes the target, not the
+code on `main`. Each section ends with a status that says what exists today,
+using the labels of the root `AGENTS.md`. Every change already follows the
+existing [guardrails](#guardrails) and the
+[removal checklist](#removal-checklist).
+
+## At a glance
+
+- **One language.** Everything Maia ships is TypeScript on Effect, compiled
+  to native binaries by scriptc (the Node only after a go/no-go experiment).
+  Node 24 stays the reference runtime and the fallback for every process.
+- **One catalog is the only door.** Every capability is an operation declared
+  once. The SDK, CLI, UI actions, agent tools and authorization come from it.
+- **One owner per resource.** Only the owning machine accepts a write. There
+  is no consensus protocol and no mesh replication.
+- **One choke point.** `kernel.call` writes the state, the journal entry, the
+  receipt, the idempotency record and the outbox in one transaction.
+- **Split processes by how often they change.** `node` changes every release
+  and holds no live work, `host` rarely changes and holds the live work, and
+  `model-proxy` holds the secrets.
+- **Updates stop nothing.** A new `node` starts beside the old one, and
+  clients resume from their event cursor.
+- **Minimal by default.** Target: no Session sandbox; only the confirmation
+  tiers are on. Every other control is a module a person, Project, Workspace or
+  organization adds.
+- **Open by design.** Everything outside the kernel is a port anyone can
+  implement, and Maia's own integrations use the same ports with no private
+  API.
+
+## One language
+
+Maia is written in one authoring language: TypeScript on Effect. scriptc
+compiles the CLI, `host` and `model-proxy` to small native executables that
+need no Node or V8. `node` goes native only if a go/no-go experiment passes:
+journal bytes identical under Node and native, no deferred operation hit,
+memory that flattens and native p99 no worse than Node. Until then `node`
+ships on Node.
+
+- The same source always runs on Node 24, so the move is reversible and Maia
+  runs wherever Node 24 runs.
+- A thin C shim covers what no TypeScript API offers: PTYs (forkpty, ConPTY),
+  passing open connections between processes and OS sandbox calls. It has a
+  line budget and sanitizers in CI.
+- Named exceptions: the Desktop shell keeps its Tauri crate, and the web
+  terminal's screen engine ships as WebAssembly.
+- A black-box suite drives each binary through its public surfaces under Node
+  and native and must see the same outputs, errors, exit codes and journal
+  bytes. Unit tests stay on Node.
+
+Status: **Planned**. Today every TypeScript process runs on Node, and the
+process host is native code in `services/node/native`.
+
+## Effect everywhere, no exception
+
+Effect is the platform: schema, RPC and HTTP, CLI grammar, SQL, workflows,
+AI provider adapters, sockets and processes, observability, and the core
+services, layers, scopes, schedules and test clocks. Maia uses an Effect
+module wherever one exists instead of writing its own or adding a library.
+
+- No process is exempt, the `host` and `model-proxy` included.
+- A hot path that misses its latency budget is fixed by measurement inside
+  Effect, for example fewer layers per call or schemas decoded once. Leaving
+  Effect is not the fix.
+- Effect workflows only orchestrate steps that are each a `kernel.call`.
+  External effects go through the outbox, so there is one durability path.
+
+Status: the rule is **Implemented** and enforced by the
+[`maia-effect` rules](./effect.mdx) and their shrink-only baseline.
+
+## Processes and packages
+
+The six published package names stay: `@maiaos/protocol`, `@maiaos/sdk`,
+`@maiaos/client-core`, `@maiaos/node`, `@maiaos/agent` and `@maiaos/cli`.
+Per-platform binaries ship as `@maiaos/bin-` packages, optional dependencies
+that npm installs for the matching platform, with the JavaScript build as the
+fallback.
+
+| Process              | Holds                                                    |
+| -------------------- | -------------------------------------------------------- |
+| `maia`               | The CLI and the MCP server                               |
+| `maia-node`          | The kernel, the domains, the updater; no live work       |
+| `maia-host`          | PTYs, child processes, Session sandboxes, the tool pipes |
+| `maia-model-proxy`   | Provider keys by reference, egress allow-lists           |
+| `maia-plugin-runner` | Plugin code, one OS-sandboxed process each               |
+| `maia-server`        | An organization's shared place; runs no Sessions         |
+
+Dependencies flow one way: protocol, then SDK, then Node and Server, then CLI,
+then agent, then clients. Clients never import Node. Status: **Planned**. The
+package-ownership check enforces each package's declared layers, imports and
+exports today, but the Node still declares the CLI as a runtime dependency;
+the split processes are **Planned** too.
+
+## The operation contract
+
+- One file per operation: id, schema, risk (R0 read, R1 reversible, R2
+  consequential, R3 authority-changing), scope and target, surfaces, and a
+  summary and recovery hint per error.
+- Generated at build time: SDK descriptors, CLI grammar, the authorization
+  table, UI actions and confirmation sheets, docs and a committed catalog
+  lock. The catalog is additive only.
+- Agents get six meta-tools (search, describe, preview, call, wait, ask)
+  filtered by their grant, so their context stays bounded.
+- **Six nouns** hold the model: Operation, Resource, Principal, Grant,
+  Journal entry and Ask. A new resource kind needs a decision.
+
+Status: one registry in `packages/protocol` with surface parity checks is
+**Implemented**; one file per operation and the lock are **Planned**.
+
+## Confirmation tiers
+
+| Risk   | A person                                          | An agent                            |
+| ------ | ------------------------------------------------- | ----------------------------------- |
+| R0, R1 | No prompt; a receipt, and undo where it can       | Calls within its grant              |
+| R2     | Preview of the effects, confirm in trusted chrome | Opens an Ask; never confirms itself |
+| R3     | Preview, type the target's name, passkey step-up  | Opens an Ask only                   |
+
+R2 and R3 never fall back to a default Workspace: the target is always
+explicit. Status: preview, confirmation and receipts are **Implemented**; the
+tier table as written is **Planned**.
+
+## Node and Server
+
+|          | Node (`maia-node`)                                                          | Server (`maia-server`)                                                                |
+| -------- | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| How many | One per machine                                                             | One per organization (an active/passive pair for high availability)                   |
+| Owned by | A person, or the organization for its own machines                          | The organization's Workspace                                                          |
+| Runs     | Sessions, agents, terminals, plugins; holds the machine's files and secrets | No Sessions: people, teams, Projects, tasks, the work queue, Ask routing, event order |
+| Connects | Out to the Servers of its organizations; works alone without one            | Accepts Node connections; never reaches into a Node                                   |
+
+People own their machines. An organization has no access to a person's
+machine: no remote shell, file reads, transcripts or pushed policy. It sees
+a receipt for every action on its own resources, and work it must control
+runs on machines it owns. Both programs share one kernel, catalog, grant and
+receipt model. Status: **Planned**; today a team Workspace lives inside the
+Node.
+
+## Minimal core, controls as modules
+
+Maia's default is deliberately basic: agents run on your machine with your
+user's access, and the only control on by default is the confirmation tiers.
+
+- **Session sandbox:** none by default. A sandbox plugin, chosen per Project
+  or agent, adds one.
+- **Budgets, untrusted-content gating, quorum approvals:** off by default;
+  each is a policy or a plugin.
+- **All plugin code runs sandboxed**, first-party included, with grants.
+  That is not a control: it protects you from code you did not write.
+  Privileged native helpers are first-party only, launched by the `host`.
+- **Layered** user ⊂ Project ⊂ Workspace ⊂ Server. In your own Workspace you
+  decide everything; in an organization's Workspace its policy sets floors a
+  member cannot go below.
+- **Always on, because they cost nothing:** receipts and the journal, undo
+  where an inverse exists, origin tags, trusted chrome, and Maia's own state,
+  sockets and keys kept out of reach of Sessions.
+
+Status: **Planned** as a model; the preview and confirmation flow is
+**Implemented**.
+
+## Networking
+
+Maia is not locked into any overlay network. Private connectivity between
+your machines is your choice to configure: a tailnet, WireGuard, a VPN, a
+private LAN or a reverse proxy. Network reachability never replaces Maia
+authentication or authorization.
+
+- **Today:** the Node API binds to loopback, and never to a public or
+  wildcard address. The one exception is a private-network listener a person
+  confirms: one private IPv4 address and port, accepting the operator's
+  bearer or a pairing secret over HTTP without TLS
+  ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230),
+  [D-238](https://maia-os.vllnt.com/en/docs/decisions#d-238)).
+- **Target:** multi-Node use, mobile shells and federation use standard
+  HTTPS and WebSocket connections, or loopback, with Maia's own pairing,
+  bearer and identity authentication.
+
+Status: the loopback default and the private listener are what the Node
+does today; the HTTPS and WebSocket transport is **Planned**.
+
+## Plugins and ports
+
+- Every integration outside the kernel is a plugin on a port: code hosts and
+  trackers, agent CLIs, sandboxes, browsers, computer use, chat and
+  notifications. Core keeps the neutral nouns, the state machines and the
+  risk of each operation.
+- A plugin returns a plan; `kernel.call` commits exactly the plan the person
+  previewed, in one transaction. A plugin never has more authority than its
+  caller.
+- Plugin UI is a static spec over Maia's component catalog, so every client
+  renders it and no plugin code runs in a client.
+- All plugin code runs in the OS-sandboxed plugin runner; only privileged
+  first-party plugins add native helpers, which the `host` launches.
+- Every first-party plugin can be disabled or replaced, and the kernel suite
+  still passes without it.
+
+Status: **Planned**. Today's extensions are data only.
+
+## One UI
+
+`apps/web` is the one UI of every client
+([D-381](https://maia-os.vllnt.com/en/docs/decisions#d-381)); Desktop and
+the phone and tablet shells host it. The target builds every screen as a
+spec over one component catalog, with a fixed frame and a short list of
+customization points. Status: `apps/web` as the one UI is a **Source
+candidate**, and so are the Desktop and the phone and tablet shells; specs and
+the catalog are **Planned**.
+
+## Terminals
+
+There is no Maia terminal multiplexer. The `host` keeps terminals alive, the
+web UI is the full terminal with tabs and splits, and the Desktop app is a
+complete terminal and browser on every supported OS. The CLI attaches to one
+terminal at a time; splits come from your own terminal app. Status:
+**Planned**.
+
+## Decisions this replaces
+
+- [D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175) and
+  [D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177), the terminal
+  multiplexer goals: replaced by [terminals](#terminals).
+- [D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182), new native
+  work in Rust: replaced by [one language](#one-language).
+- [D-114](https://maia-os.vllnt.com/en/docs/decisions#d-114), data-only
+  extensions: to be replaced by the plugin system when it lands.
+
+## Guardrails
+
+The architecture survives only as far as it is checked. Each rule is a type,
+a lint whose error names the fix, or a CI check, in that order. Every ratchet
+has a baseline that only shrinks.
+
+`pnpm check:architecture` runs each local check once and exits 1 when one
+fails or a file the list names is missing. Its exit 0 covers the local checks
+only: the genericity scan and `pnpm public:check` need private input (the
+term list, the owner's confirmations), so it skips them, and a skipped check
+is not a pass. `pnpm check:architecture --list` prints each check with the
+rules it guards, where else it runs, its owner and when it can be removed.
+`--base <ref>` sets the base of the change checks (default `origin/main`). The
+list lives in
+[`scripts/quality/architecture-manifest.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/architecture-manifest.mjs);
+a check that is added, merged or deleted updates it in the same pull request.
+
+Where CI runs them: the static checks job runs lint policy, registry parity,
+headless surface, environment variables, test quarantine, documentation
+contract and documentation policy; the growth job runs the growth budget and
+the change guard; the test job runs the protocol export snapshot test; the
+genericity workflow runs the genericity scan. `pnpm public:check` runs in no
+CI job: a person runs it on a mirror clone before a visibility change. So
+`check:architecture` adds no CI job.
+
+Planned guardrails: a native readiness gate, a Node-versus-native
+differential suite, a resource-kind check for the six nouns, a lint that
+keeps provider names out of core, a store import ratchet, and a line budget
+for each `AGENTS.md`.
+
+## Removal checklist
+
+Adding is checked everywhere; removing is usually forgotten. Every pull
+request:
+
+- Deletes what it replaces: the old handler, adapter, fallback, compatibility
+  path, and its tests, fixtures and docs.
+- Adds nothing without a caller: no unused export, file, dependency, script,
+  environment variable, config key, operation or CI job.
+- Removes every baseline or gap entry it makes obsolete; an empty baseline is
+  deleted and its check becomes strict.
+- Gives temporary code (a flag, a shim, a quarantined test) an owner and an
+  expiry date.
+- Deletes an instruction line it makes redundant, and updates every rule and
+  page that cites a decision it replaces.
+- Updates the guardrail manifest when it adds, merges or retires a check.

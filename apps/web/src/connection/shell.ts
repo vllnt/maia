@@ -16,6 +16,7 @@ import {
   type ShellChannelOpener,
   type ShellInvoke,
   type ShellNodeTarget,
+  type ShellPairedNode,
 } from "@maiaos/sdk/shell";
 import { createShellNodeChangeSource } from "@maiaos/sdk/shell/effect";
 import { Effect, Semaphore, Stream } from "effect";
@@ -48,6 +49,26 @@ export const shellNodesOf = (
       };
     }),
 ];
+
+/**
+ * A Node a shell that pairs keeps (`shell_nodes_list`): its pairing reaches
+ * it directly, so it sends its changes live; the shell refuses a request to
+ * one that does not answer, which reads as offline.
+ */
+export const pairedEntryOf = ({ id, label }: ShellPairedNode): NodeEntry => {
+  const target: ShellNodeTarget = `paired:${id}`;
+  return {
+    key: target,
+    label,
+    live: true,
+    reachable: true,
+    route: { kind: "shell", target },
+  };
+};
+
+/** Whether the shell relays a Node's changes: its own or a paired one, never a remote one. */
+const relaysChangesOf = (target: ShellNodeTarget) =>
+  !target.startsWith("remote:");
 
 /**
  * What a shell hands the page: its command call, twice typed, and the
@@ -115,19 +136,18 @@ const NO_LIVE_CHANGES: NodeChangeSource = {
 };
 
 /**
- * The change source of a shell's Node: the shell's relays for the local
- * Node, none for a remote one. The page sends nothing when it goes away: the
- * shell releases a page's relays when the next page loads, and a page the
- * page cache restores opens fresh ones (`makeChangeFeed`).
+ * The change source of a shell's Node: the shell's relays for the local or
+ * a paired Node, none for a remote one. The page sends nothing when it goes
+ * away: the shell releases a page's relays when the next page loads, and a
+ * page the page cache restores opens fresh ones (`makeChangeFeed`).
  */
 export const shellChangeSourceOf = (
   bridge: ShellBridge,
   target: ShellNodeTarget,
 ): NodeChangeSource =>
-  target === "local"
+  relaysChangesOf(target)
     ? createShellNodeChangeSource(
-        bridge.command,
-        bridge.openChannel,
+        { invoke: bridge.command, openChannel: bridge.openChannel, target },
         nextCompactId,
       )
     : NO_LIVE_CHANGES;
@@ -197,7 +217,7 @@ export const makeShellConnection = (
     changes: changeFeedOf(
       { client, gate, status },
       () => shellChangeSourceOf(bridge, target),
-      { streams: target === "local" },
+      { streams: relaysChangesOf(target) },
     ),
     client,
     forgetReads: gate.forget,

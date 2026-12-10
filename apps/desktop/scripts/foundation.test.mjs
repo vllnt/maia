@@ -713,17 +713,20 @@ void test("Desktop registers every shell command the SDK declares for the page",
     "shell_badge_set",
     "shell_capabilities",
     "shell_menu_bind",
+    "shell_node_select",
+    "shell_nodes_list",
     "shell_pair",
     "shell_ready",
     "shell_unpair",
     "shell_update_apply",
     "shell_update_status",
   ]);
-  // `shell_pair` belongs to a shell that reaches its Node by pairing (the
-  // phone); Desktop holds its Node's credential and reports no pairing.
+  // The pairing commands belong to a shell that reaches its Nodes by
+  // pairing (the phone); Desktop holds its Node's credential and reports
+  // no pairing.
   assert.deepEqual(
     called.filter((command) => !DESKTOP_COMMANDS.includes(command)),
-    ["shell_pair", "shell_unpair"],
+    ["shell_node_select", "shell_nodes_list", "shell_pair", "shell_unpair"],
   );
 });
 

@@ -13,6 +13,10 @@ const LOCAL = { key: "local", label: "This machine", reachable: true };
 const NODE_B = { key: "remote:node-b", label: "node-b", reachable: true };
 const NODE_C = { key: "remote:node-c", label: "node-c", reachable: false };
 
+const nothing = () => {
+  // Nothing to pair or remove in a static render.
+};
+
 const viewOf = (extra: Partial<NodeSwitchView> = {}): NodeSwitchView => ({
   current: { ...LOCAL, live: true },
   nodes: [LOCAL, NODE_B, NODE_C],
@@ -65,6 +69,28 @@ describe("the Node switch", () => {
     expect(markup).toContain(">Run on</label>");
     expect(markup).toContain('aria-label="Placement on this Node"');
     expect(markup).toContain("Codex CLI: can start here (1 of 8 running)");
+  });
+
+  it("offers removing the current Node and pairing another only where the host pairs", () => {
+    expect(render(<PageNode />, viewOf())).not.toContain("Pair another Node");
+    const pairs = viewOf({
+      pairing: {
+        failure: "The pairing code has expired.",
+        onPair: nothing,
+        onRemove: nothing,
+        pending: false,
+      },
+    });
+    const markup = render(<PageNode />, pairs);
+    expect(markup).toContain("Remove this Node");
+    expect(markup).toContain("<summary");
+    expect(markup).toContain("Pair another Node");
+    expect(markup).toContain('data-testid="pair-form"');
+    expect(markup).toContain("The pairing code has expired.");
+    // New Session picks a Node; the header alone pairs.
+    expect(render(<NewSessionNode />, pairs)).not.toContain(
+      "Pair another Node",
+    );
   });
 
   it("says why the list or the placement did not load", () => {

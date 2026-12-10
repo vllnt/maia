@@ -1,0 +1,188 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import process from "node:process";
+import test from "node:test";
+
+import { repositoryRoot } from "../dev/environment.mjs";
+import { runCommand } from "../lib/process.mjs";
+
+import {
+  checkArchitecture,
+  checks,
+  listChecks,
+  reportLines,
+} from "./architecture-manifest.mjs";
+
+/** @param {string} id @param {string} source */
+const rule = (id, source) => ({
+  id,
+  owner: "tooling maintainers",
+  removal: "never",
+  rule: `${id} holds`,
+  source,
+});
+
+/**
+ * @param {string} id
+ * @param {Partial<import("./architecture-manifest.mjs").Check>} [fields]
+ * @returns {import("./architecture-manifest.mjs").Check}
+ */
+const check = (id, fields = {}) => ({
+  command: [`${id}.mjs`],
+  id,
+  local: true,
+  rules: [rule(id, `${id}.mjs`)],
+  runs: "CI",
+  script: `${id}.mjs`,
+  ...fields,
+});
+
+/** @param {ReadonlyArray<{ check: { id: string }; outcome: string }>} results */
+const outcomes = (results) =>
+  Object.fromEntries(
+    results.map(({ check: { id }, outcome }) => [id, outcome]),
+  );
+
+void test("a check that guards several rules runs once, and the base reaches its command", () => {
+  /** @type {Array<string>} */
+  const ran = [];
+  const list = [
+    check("policy", {
+      rules: [rule("first", "policy.mjs"), rule("second", "second.mjs")],
+    }),
+    check("growth", { command: ["growth.mjs", "--base", "{base}"] }),
+  ];
+  const { ok, results } = checkArchitecture({
+    base: "origin/main",
+    exists: () => true,
+    list,
+    run: (arguments_) => {
+      ran.push(arguments_.join(" "));
+      return 0;
+    },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(ran, ["policy.mjs", "growth.mjs --base origin/main"]);
+  assert.deepEqual(outcomes(results), { growth: "passed", policy: "passed" });
+});
+
+const mixed = [
+  check("fails"),
+  check("gone", { rules: [rule("gone", "gone-source.mjs")] }),
+  check("private", { local: false, runs: "CI only" }),
+  check("passes"),
+];
+
+/** Runs `mixed`: fails.mjs exits 1 and gone-source.mjs is missing. */
+const runMixed = () =>
+  checkArchitecture({
+    base: "b",
+    exists: (path) => path !== "gone-source.mjs",
+    list: mixed,
+    run: (arguments_) => (arguments_[0] === "fails.mjs" ? 1 : 0),
+  });
+
+void test("a failed command or a missing file fails the run", () => {
+  const { ok, results } = runMixed();
+  assert.equal(ok, false);
+  assert.deepEqual(outcomes(results), {
+    fails: "failed",
+    gone: "missing",
+    passes: "passed",
+    private: "skipped",
+  });
+});
+
+void test("the report names each failure and says a skipped check is not a pass", () => {
+  const lines = reportLines(runMixed().results);
+  assert.match(lines.join("\n"), /^FAIL fails: node fails\.mjs exited 1/mu);
+  assert.match(lines.join("\n"), /^FAIL gone: gone-source\.mjs is missing/mu);
+  assert.equal(
+    lines.at(-2),
+    "check:architecture: 1 of 3 local checks passed; failed: fails, gone.",
+  );
+  assert.equal(
+    lines.at(-1),
+    "Not run, and not passes: private. Exit 0 covers the local checks only.",
+  );
+});
+
+void test("skipped checks keep exit 0 when every local check passes, but still need their files", () => {
+  const list = [check("private", { local: false })];
+  const run = () => assert.fail("a skipped check never runs");
+  assert.equal(
+    checkArchitecture({ base: "b", exists: () => true, list, run }).ok,
+    true,
+  );
+  assert.equal(
+    checkArchitecture({ base: "b", exists: () => false, list, run }).ok,
+    false,
+  );
+});
+
+void test("real checks in a scratch folder: an exiting-1 script and a deleted script both fail", () => {
+  const root = mkdtempSync(join(tmpdir(), "architecture-manifest-"));
+  try {
+    writeFileSync(join(root, "pass.mjs"), "");
+    writeFileSync(join(root, "fail.mjs"), "process.exitCode = 1;");
+    const { ok, results } = checkArchitecture({
+      base: "origin/main",
+      exists: (path) => existsSync(join(root, path)),
+      list: [check("pass"), check("fail"), check("gone")],
+      run: (arguments_) =>
+        runCommand({
+          arguments: arguments_,
+          command: process.execPath,
+          cwd: root,
+        }).status,
+    });
+    assert.equal(ok, false);
+    assert.deepEqual(outcomes(results), {
+      fail: "failed",
+      gone: "missing",
+      pass: "passed",
+    });
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("the manifest names real files, and every rule has an owner and a removal condition", () => {
+  const ids = checks.flatMap(({ id, rules }) => [
+    id,
+    ...rules.map((entry) => `${id}/${entry.id}`),
+  ]);
+  assert.equal(new Set(ids).size, ids.length, "ids are unique");
+  checks.forEach((entry) => {
+    assert.ok(entry.runs.trim() !== "", `${entry.id} says where it runs`);
+    [entry.script, ...entry.rules.map(({ source }) => source)].forEach(
+      (path) => {
+        assert.ok(
+          existsSync(join(repositoryRoot, path)),
+          `${entry.id}: ${path}`,
+        );
+      },
+    );
+    entry.rules.forEach(({ id, owner, removal, rule: text }) => {
+      [owner, removal, text].forEach((field) => {
+        assert.ok(field.trim() !== "", `${id} names every field`);
+      });
+    });
+  });
+});
+
+void test("pnpm check:architecture --list prints the manifest and runs nothing", () => {
+  const result = runCommand({
+    arguments: ["scripts/quality/architecture-manifest.mjs", "--list"],
+    command: process.execPath,
+    cwd: repositoryRoot,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), listChecks(checks));
+  assert.match(
+    result.stdout,
+    /^public-check: .*skipped by check:architecture/mu,
+  );
+});
