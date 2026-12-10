@@ -20,49 +20,55 @@ const decodeCount = Schema.decodeUnknownSync(countSchema);
 export const liveExecutorSessions = (
   database: DatabaseSync,
   connectionId: string,
+  ignoreSessionId?: string,
 ): number =>
   decodeCount(
     database
       .prepare(
         `SELECT count(*) AS value FROM session_runtime_activations AS activation
          JOIN session_current_binding AS binding USING (session_id)
-         WHERE binding.connection_id = ?
+         WHERE binding.connection_id = ? AND activation.session_id <> ?
            AND activation.status IN ('queued', 'launching', 'recovering', 'ready')`,
       )
-      .get(connectionId),
+      .get(connectionId, ignoreSessionId ?? ""),
   ).value;
 
 /**
  * Per-account admission for vendor executor Sessions: the account must be
  * enabled, outside a vendor-reported limit window and below its slot cap.
  */
+type CapacityOptions = {
+  readonly earlyProbeReset?: string;
+  readonly ignoreSessionId?: string;
+  readonly recordedAt: string;
+};
+
+const failCap = (message: string): never => {
+  throw makeSaturatedError("account", message);
+};
+
 export const requireExecutorCapacity = (
   database: DatabaseSync,
   executor: SessionExecutor,
-  window: { readonly earlyProbeReset?: string; readonly recordedAt: string },
+  { earlyProbeReset, ignoreSessionId, recordedAt }: CapacityOptions,
 ): void => {
-  const { earlyProbeReset, recordedAt } = window;
-  const connection = readStoredConnection(database, executor.connectionId);
-  if (connection.state !== "enabled")
+  const c = readStoredConnection(database, executor.connectionId);
+  if (c.state !== "enabled")
     throw makeNodeRuntimeError(
       "configuration_invalid",
       "The executor connection is disabled. Enable the connection or choose another one.",
     );
   if (
-    connection.limitedUntil !== null &&
-    connection.limitedUntil > recordedAt &&
-    connection.limitedUntil !== earlyProbeReset
+    c.limitedUntil !== null &&
+    c.limitedUntil > recordedAt &&
+    c.limitedUntil !== earlyProbeReset
   )
-    throw makeSaturatedError(
-      "account",
-      `The executor connection is limited until ${connection.limitedUntil}.`,
-    );
-  if (
-    liveExecutorSessions(database, executor.connectionId) >=
-    connection.maxConcurrentSessions
-  )
-    throw makeSaturatedError(
-      "account",
-      "The executor connection has no free Session slot.",
-    );
+    failCap(`The executor connection is limited until ${c.limitedUntil}.`);
+  const live = liveExecutorSessions(
+    database,
+    executor.connectionId,
+    ignoreSessionId,
+  );
+  if (live >= c.maxConcurrentSessions)
+    failCap("The executor connection has no free Session slot.");
 };

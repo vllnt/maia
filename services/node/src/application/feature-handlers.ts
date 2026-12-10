@@ -1154,7 +1154,13 @@ const confirmationOfSuccessor = (
     return { method: "session.fork.confirm", parameters };
   }
   if (result.method !== "session.switch.preview") return undefined;
-  const { method, path, proposal, ...parameters } = result;
+  const {
+    goalCarried: _goalCarried,
+    method,
+    path,
+    proposal,
+    ...parameters
+  } = result;
   return { method: "session.switch.confirm", parameters };
 };
 

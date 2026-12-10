@@ -126,7 +126,7 @@ export const listManagedPiHistory = (
 ): readonly ManagedPiHistoryTurn[] => {
   const rows = statementWithBigInts(
     database,
-    `${turnSelect} WHERE session_id = ? AND state = 'completed'
+    `${turnSelect} WHERE session_id = ? AND state = 'completed' AND harness IS NULL
       ORDER BY sequence DESC LIMIT ?`,
   ).all(sessionId, MANAGED_PI_WORKER_MAX_HISTORY_TURNS);
   return rows.reduce<{

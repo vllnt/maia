@@ -55,7 +55,6 @@ describe("receipt list method partition", () => {
     ).toEqual([
       "voice.managed-turn.confirm",
       "session.fork.confirm",
-      "session.switch.confirm",
       "turn.steer.confirm",
       "session.spawn.confirm",
       "connection.system.confirm",

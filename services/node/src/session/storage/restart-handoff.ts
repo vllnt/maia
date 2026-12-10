@@ -14,6 +14,13 @@ const EVENT_PAGE_SIZE = 100;
 const decodeStartedTurn = Schema.decodeUnknownSync(
   Schema.fromJsonString(Schema.Struct({ turnId: Schema.String })),
 );
+const endSchema = Schema.Struct({
+  executor: Schema.String,
+  model: Schema.optional(Schema.String),
+});
+const decodeSwitch = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ from: endSchema, to: endSchema })),
+);
 
 type HandoffInput = {
   readonly isDeclaredCommand: (text: string) => boolean;
@@ -58,34 +65,34 @@ const hasOrdinaryAcknowledgement = (
 };
 
 /**
- * A fresh runtime needs the turns before its start until an ordinary turn
- * acknowledges acceptance. A native resume keeps that same boundary. No
- * start marker means an older or adopted native runtime, whose history the
- * Node must not replay. The registry declares which lines run as commands.
+ * A fresh or switched runtime needs the turns before its start/switch until an
+ * ordinary turn durably acknowledges acceptance (`turn.started`).
  */
 export const readSessionRestartHandoff = (
   database: DatabaseSync,
   input: Omit<HandoffInput, "readTurn">,
   readTurn: HandoffInput["readTurn"],
-):
-  | undefined
-  | { readonly asOf: string; readonly beforeSessionRevision: string } => {
-  const started = readLatestAggregateEvent(database, {
-    aggregateId: input.sessionId,
-    aggregateType: "session",
-    eventType: "session.runtime.started",
-  });
-  if (
-    started === undefined ||
-    hasOrdinaryAcknowledgement(
-      database,
-      { ...input, readTurn },
-      started.aggregateSequence,
-    )
-  )
-    return;
+) => {
+  const latest = (eventType: string) =>
+    readLatestAggregateEvent(database, {
+      aggregateId: input.sessionId,
+      aggregateType: "session",
+      eventType,
+    });
+  const s = latest("session.runtime.started");
+  const w = latest("session.executor.switched");
+  const m =
+    s && (!w || BigInt(s.aggregateSequence) >= BigInt(w.aggregateSequence))
+      ? s
+      : w;
+  const ack = (seq: string) =>
+    hasOrdinaryAcknowledgement(database, { ...input, readTurn }, seq);
+  if (m === undefined || ack(m.aggregateSequence)) return;
+  const pending =
+    w && !ack(w.aggregateSequence) ? decodeSwitch(w.payloadJson) : undefined;
   return {
-    asOf: started.recordedAt,
-    beforeSessionRevision: started.aggregateSequence,
+    asOf: m.recordedAt,
+    beforeSessionRevision: m.aggregateSequence,
+    ...(pending?._tag === "Some" ? { switched: pending.value } : {}),
   };
 };

@@ -718,21 +718,19 @@ describe("a Session created with its first goal", () => {
     ).toThrow(NodeRuntimeError);
   });
 
-  it("refuses a goal for a Pi Session and creates nothing", () => {
-    expect(() =>
-      create({
-        commandId: "command_pi_goal",
-        expectedRevision: "0",
-        goal,
-        workspaceId: "workspace_01",
-      }),
-    ).toThrow(/Goals reach Claude Code and Codex Sessions only/u);
+  it("creates a managed Pi Session with an initial goal", () => {
+    const created = create({
+      commandId: "command_pi_goal",
+      expectedRevision: "0",
+      goal,
+      workspaceId: "workspace_01",
+    });
+    expect(created.session.executor).toBeUndefined();
     expect(
-      database.prepare("SELECT count(*) AS value FROM sessions").get(),
-    ).toEqual({ value: 0 });
-    expect(
-      database.prepare("SELECT count(*) AS value FROM session_goals").get(),
-    ).toEqual({ value: 0 });
+      database
+        .prepare("SELECT text FROM session_goals WHERE session_id = ?")
+        .get(created.session.id),
+    ).toEqual({ text: goal.text });
   });
 
   it("counts the goal in the create's digest", () => {

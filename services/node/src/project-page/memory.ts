@@ -4,6 +4,12 @@ import type { DatabaseSync } from "node:sqlite";
 import * as p from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import {
+  clipUtf8,
+  neutralizeMaiaTags,
+  redactMemorySecrets,
+} from "../session/handoff/index.js";
+export { redactMemorySecrets } from "../session/handoff/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
@@ -154,53 +160,11 @@ export const readSessionAgentMemory = (db: Db, sid: string) => {
   };
 };
 type MemoryRecord = NonNullable<ReturnType<typeof readSessionAgentMemory>>;
-const PEM_OPEN = /-----BEGIN ([A-Z0-9 ]{0,40}PRIVATE KEY)-----/gu;
-const redactPem = (s: string) => {
-  const { out, pos } = [...s.matchAll(PEM_OPEN)].reduce(
-    (a, m) => {
-      if (m.index < a.pos) return a;
-      const body = m.index + m[0].length;
-      const close = `-----END ${m[1] ?? ""}-----`;
-      const end = s.indexOf(close, body);
-      const next = end === -1 ? s.length : end + close.length;
-      return { out: `${a.out}${s.slice(a.pos, m.index)}[REDACTED]`, pos: next };
-    },
-    { out: "", pos: 0 },
-  );
-  return out + s.slice(pos);
-};
-const PREFIXED =
-  /\b(?:(?:AKIA|ASIA)[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9_]{12,}|github_pat_[A-Za-z0-9_]{12,}|xox[abposr]-[A-Za-z0-9-]{10,}|sk-[A-Za-z0-9_-]{16,}|npm_[A-Za-z0-9]{12,}|[rs]k_live_[A-Za-z0-9]{12,}|AIza[0-9A-Za-z_-]{20,})\b/gu;
-const BEARER =
-  /\b(bearer)([ \t]+)(?:"[^"\r\n]+"?|'[^'\r\n]+'?|[^\s"',;}\]]{4,})/giu;
-const ASSIGN =
-  /((?:["'])?[A-Za-z0-9_.-]{0,32}(?:api[_-]?key|private[_-]?key|secret(?:[_-]?key)?|password|passwd|token|bearer)(?:["'])?[ \t]*[:=][ \t]*)("(?:[^"\\\r\n]|\\.)+"?|'(?:[^'\\\r\n]|\\.)+'?|[^\r\n,;}\]]+)/giu;
-const maskAssign = (_: string, pre: string, v: string) => {
-  const q = /^['"]/u.exec(v)?.[0] ?? "";
-  return `${pre}${q}[REDACTED]${q}`;
-};
-/** Masks PEM private keys, secret assignments, Bearer tokens, and prefixed tokens. */
-export const redactMemorySecrets = (text: string): string =>
-  redactPem(text)
-    .replaceAll(ASSIGN, maskAssign)
-    .replaceAll(BEARER, "$1$2[REDACTED]")
-    .replaceAll(PREFIXED, "[REDACTED]");
-/** Text that would open or close a Maia block becomes inert, so stored text cannot end its own block. */
-export const inert = (t: string) =>
-  t.replaceAll(/<(\/?)maia-/giu, "&lt;$1maia-");
 /** One escaped XML attribute, or nothing for an absent value. */
 export const kv = (k: string, v?: string) =>
   v === undefined
     ? ""
     : ` ${k}="${v.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}"`;
-const clipUtf8 = (text: string, max: number) =>
-  (text.match(/./gsu) ?? []).reduce(
-    (a, ch) => {
-      const left = a.left - bytes(ch);
-      return left < 0 ? { left: -1, out: a.out } : { left, out: a.out + ch };
-    },
-    { left: max, out: "" },
-  ).out;
 const openTag = (r: MemoryRecord, flag?: string) => {
   const [s] = r.blocks.length === 1 ? r.blocks : [];
   const pageBy = redactMemorySecrets(r.updatedBy);
@@ -215,7 +179,7 @@ export const renderAgentMemory = (r: MemoryRecord): string => {
   const empty = s?.id === BLK && s.text.trim() === DEFAULT_AGENT_MEMORY_TEXT;
   const fmt = (b: MemoryRecord["blocks"][number]) =>
     `### ${b.id} (revision ${b.revision}, updated by ${redactMemorySecrets(b.updatedBy)})\n${redactMemorySecrets(b.text)}`;
-  const excerpt = inert(
+  const excerpt = neutralizeMaiaTags(
     s ? redactMemorySecrets(s.text) : r.blocks.map(fmt).join("\n\n"),
   );
   const wrap = (t: string, f?: string) =>

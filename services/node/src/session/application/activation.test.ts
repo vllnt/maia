@@ -474,6 +474,7 @@ describe("session start provider selection", () => {
       "project-instructions",
       "project-knowledge",
       "operator-profile",
+      "goal",
     ]);
     expect(captured[0]?.provider).toEqual({
       model: "openai-codex/gpt-5.5",

@@ -2,12 +2,14 @@ import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 
 import {
-  inert,
   kv,
   OPERATOR_PROFILE_SLUG,
   type OperatorProfilePage,
-  redactMemorySecrets,
 } from "../project-page/index.js";
+import {
+  neutralizeMaiaTags,
+  redactMemorySecrets,
+} from "../session/handoff/index.js";
 
 import { type CompiledProfile, compileProfile } from "./compile.js";
 import { profileLayerOf } from "./rules.js";
@@ -25,7 +27,7 @@ const CLOSE = "</maia-operator-profile>";
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 /** Stored text as safe context: no control characters, no secrets, no Maia tags. */
 const clean = (text = "") =>
-  inert(redactMemorySecrets(text.replaceAll(/\p{Cc}+/gu, " ")));
+  neutralizeMaiaTags(redactMemorySecrets(text.replaceAll(/\p{Cc}+/gu, " ")));
 const overflowOf = (left: number) =>
   `… ${String(left)} more rules did not fit; read the ${OPERATOR_PROFILE_SLUG} Page for the rest.`;
 
