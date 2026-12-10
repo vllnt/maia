@@ -247,7 +247,7 @@ const ShownScreen = () => {
     <>
       <AddressScreen address={shown.backdrop ?? address} />
       {goal === undefined ? null : (
-        <GoalDrawer title="Goal">
+        <GoalDrawer title="Task">
           <GoalDetailPanel
             goalId={goal.goalId}
             workspaceId={goal.workspaceId}

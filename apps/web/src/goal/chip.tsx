@@ -8,7 +8,11 @@ import { Effect } from "effect";
 
 import { followChanges } from "../connection";
 import { type CommandState, useCommand, useFollowed } from "../host";
-import { GoalChipFace, GoalSheet } from "../preview-shell/conversation";
+import {
+  GoalChipFace,
+  type GoalDraft,
+  GoalSheet,
+} from "../preview-shell/conversation";
 
 import { readGoal } from "./commands";
 import { draftOf, EMPTY_GOAL } from "./draft";
@@ -51,24 +55,48 @@ export const movedOf = (
     ? undefined
     : (goal?.text ?? "No goal.");
 
+type GoalChipProps = {
+  readonly draft?: GoalDraft;
+  readonly sessionId: string;
+};
+
+/**
+ * Takes each new `/goal` draft once: its text, or `current` when it typed
+ * none, while no save runs; nothing for a draft already taken. It sets
+ * state as the chip renders, so the sheet opens in that same render.
+ */
+const useDraftTaker = (draft?: GoalDraft) => {
+  const [taken, setTaken] = useState(draft);
+  return (busy: boolean, current = ""): string | undefined => {
+    if (draft === undefined || draft === taken || busy) return undefined;
+    setTaken(draft);
+    return draft.text === "" ? current : draft.text;
+  };
+};
+
 /**
  * The Session's goal as the first chip over the composer: one line,
  * truncated, or a quiet "Set goal". It opens the sheet that edits the full
  * text. Save sends `goal.update` at the revision the sheet opened on, or
  * `goal.set` when there was none; the Node keeps the definition-of-done
  * lines and mirrors the change into the harness's own goal. A refusal
- * shows the Node's words and the goal as it stands.
+ * shows the Node's words and the goal as it stands. A `/goal` in the chat
+ * (`draft`) opens the sheet once with its text, or with the current goal
+ * when it typed none.
  */
-export const GoalChip = ({ sessionId }: { readonly sessionId: string }) => {
+export const GoalChip = ({ draft, sessionId }: GoalChipProps) => {
   const program = useMemo(() => readGoal(sessionId), [sessionId]);
   const { refresh, state } = useFollowed(program, "offline", GOAL_PACE);
   const command = useCommand<unknown>();
   const [editing, setEditing] = useState<Editing>();
   const [problem, setProblem] = useState<string>();
+  const takeDraft = useDraftTaker(draft);
   const chip = useRef<HTMLButtonElement>(null);
   if (state.status !== "ready") return null;
   const shown = state.value;
   const { goal } = shown;
+  const fresh = takeDraft(command.state.status === "running", goal?.text);
+  if (fresh !== undefined) setEditing({ opened: shown, text: fresh });
   const open = (text: string) => {
     command.reset();
     setProblem(undefined);

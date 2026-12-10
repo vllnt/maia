@@ -1,6 +1,7 @@
 export { type Answer, AnswerCard, type AnswerCardProps } from "./answer";
 export {
   GoalChipFace,
+  type GoalDraft,
   GoalSheet,
   SessionChipsProvider,
   useSessionChips,

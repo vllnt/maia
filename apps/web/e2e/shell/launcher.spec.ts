@@ -81,8 +81,8 @@ test.describe(
       await expect(routineForm).toBeHidden();
       await run("New Agent", /^New Agent/u);
       await expect(page).toHaveURL(/\/agents$/u);
-      await run("New goal", /^New goal/u);
-      await expect(page).toHaveURL(/\/goals\?new=1$/u);
+      await run("New task", /^New task/u);
+      await expect(page).toHaveURL(/\/tasks\?new=1$/u);
       await page.keyboard.press(`${MOD}+k`);
       await launcher(page).getByRole("combobox").fill("Settings");
       await launcher(page)

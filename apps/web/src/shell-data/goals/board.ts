@@ -58,7 +58,7 @@ const created = (task: BoardTaskSummary): GoalActivity => ({
   actorId: actorIdOf(task.author),
   at: task.createdAt,
   id: `${task.id}-created`,
-  text: "Created the goal",
+  text: "Created the task",
 });
 
 /** The Sessions labelled for a task, oldest first. */

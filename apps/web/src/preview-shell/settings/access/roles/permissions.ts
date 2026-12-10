@@ -61,9 +61,9 @@ export const PERMISSION_GROUPS: readonly PermissionGroup[] = [
   {
     id: "goals",
     permissions: [
-      { id: "goals-edit", label: "Create and edit goals", roles: MEMBER_UP },
+      { id: "goals-edit", label: "Create and edit tasks", roles: MEMBER_UP },
     ],
-    title: "Goals",
+    title: "Tasks",
   },
   {
     id: "sessions",

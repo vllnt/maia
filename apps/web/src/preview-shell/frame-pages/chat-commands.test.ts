@@ -20,23 +20,33 @@ const stepOf = (
 ) => commandStepOf({ data: PREVIEW_DATA, name, route, text });
 
 describe("a chat's / commands", () => {
-  it("adds /goal to the Project's board and opens that board", () => {
-    expect(stepOf(PROJECT_CHAT, "goal", "Ship the notes")).toEqual({
-      href: "/preview/w/maia-labs/goals?project=pantry",
-      kind: "add-goal",
+  it("adds /task to the Project's board and opens that board", () => {
+    expect(stepOf(PROJECT_CHAT, "task", "Ship the notes")).toEqual({
+      href: "/preview/w/maia-labs/tasks?project=pantry",
+      kind: "add-task",
       projectId: "pantry",
       text: "Ship the notes",
     });
   });
 
-  it("opens the Goals page without adding when no Project holds the goal", () => {
-    expect(stepOf(WORKSPACE, "goal", "Ship the notes")).toEqual({
-      href: "/preview/w/maia-labs/goals",
+  it("opens the Tasks page without adding when no Project holds the task", () => {
+    expect(stepOf(WORKSPACE, "task", "Ship the notes")).toEqual({
+      href: "/preview/w/maia-labs/tasks",
       kind: "open",
     });
   });
 
-  it("opens the Project's New Session with the task as its draft", () => {
+  it.each<Route>([PROJECT_CHAT, WORKSPACE, { kind: "settings" }])(
+    "hands /goal to the Session's goal sheet and never adds a task (%j)",
+    (route: Route) => {
+      expect(stepOf(route, "goal", "Ship the notes")).toEqual({
+        kind: "goal",
+        text: "Ship the notes",
+      });
+    },
+  );
+
+  it("opens the Project's New Session with the prompt as its draft", () => {
     expect(stepOf(PROJECT_CHAT, "new", "Fix the build")).toEqual({
       draft: { projectId: "pantry", text: "Fix the build" },
       href: "/preview/w/maia-labs/p/pantry/s/new",

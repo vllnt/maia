@@ -24,7 +24,7 @@ const OPERATIONS = "**/panel/api/operations";
 const PAGES = [
   { name: "Project", url: async () => projectUrl("web") },
   { name: "Agents", url: async () => inProject("web", "/agents") },
-  { name: "Goals", url: async () => inProject("web", "/goals") },
+  { name: "Tasks", url: async () => inProject("web", "/tasks") },
   { name: "Routines", url: async () => inProject("web", "/routines") },
 ] as const;
 

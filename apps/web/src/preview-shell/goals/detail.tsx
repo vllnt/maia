@@ -333,7 +333,7 @@ const SessionList = ({
                 </span>
                 <span className={cn(META, "ml-auto shrink-0 truncate")}>
                   {session.id === goal.sessionId
-                    ? `Holds the goal · ${session.statusLine}`
+                    ? `Holds the task · ${session.statusLine}`
                     : session.statusLine}
                 </span>
               </>
@@ -453,7 +453,7 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
   const roster = rosterOf(workspaceId);
   const goal = state.goals.find(({ id }) => id === goalId);
   if (goal === undefined)
-    return <p className={cn(META, "p-6")}>This goal no longer exists.</p>;
+    return <p className={cn(META, "p-6")}>This task no longer exists.</p>;
   const handleAction = (id: string, kind: GoalActionKind) => {
     change({ actor: roster.viewerId, goalId: id, kind });
   };
@@ -520,7 +520,7 @@ export const GoalPage = (props: GoalDetailProps) => {
           className="h-3.5 w-3.5"
           strokeWidth={1.5}
         />
-        {projectId === undefined ? "Goals" : "Project goals"}
+        {projectId === undefined ? "Tasks" : "Project tasks"}
       </Link>
       <GoalDetail {...props} />
     </div>

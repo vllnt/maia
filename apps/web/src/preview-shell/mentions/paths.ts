@@ -29,7 +29,7 @@ export const agentPath = (workspaceId: string, agentId: string) =>
   join("w", workspaceId, "agents", agentId);
 
 export const goalPath = (workspaceId: string, goalId: string) =>
-  join("w", workspaceId, "goals", goalId);
+  join("w", workspaceId, "tasks", goalId);
 
 /** People and Teams open in Settings' Workspace section, which holds members, roles and Teams. */
 export const settingsPath = () => join("settings", "workspace");

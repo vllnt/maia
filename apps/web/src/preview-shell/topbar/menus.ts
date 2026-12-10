@@ -47,7 +47,7 @@ const ENTRIES = [
   ["go-back", { keys: ["Mod", "["], label: "Back" }],
   ["go-composer", { keys: ["G", "C"], label: "Focus chat" }],
   ["go-forward", { keys: ["Mod", "]"], label: "Forward" }],
-  ["go-goals", { keys: ["G", "G"], label: "Goals" }],
+  ["go-goals", { keys: ["G", "T"], label: "Tasks" }],
   ["go-inbox", { keys: ["G", "I"], label: "Inbox" }],
   [
     "go-next-region",
@@ -77,7 +77,7 @@ const ENTRIES = [
   ["inbox-unread", { keys: ["U"], label: "Mark read or unread" }],
   ["launcher", { keys: ["Mod", "K"], label: "Open the launcher" }],
   ["new-agent", { keys: [], label: "New Agent" }],
-  ["new-goal", { keys: [], label: "New goal" }],
+  ["new-goal", { keys: [], label: "New task" }],
   ["new-loose-session", { keys: [], label: "New Session (no Project)" }],
   ["new-routine", { keys: [], label: "New Routine" }],
   ["new-session", { keys: ["N"], label: "New Session" }],

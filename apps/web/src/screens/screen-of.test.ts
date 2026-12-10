@@ -105,6 +105,7 @@ describe("the screen an address under /preview names", () => {
   it.each([
     "/preview/nowhere",
     "/preview/w",
+    "/preview/w/w1/tasks/g1/extra",
     "/preview/w/w1/goals/g1/extra",
     "/preview/w/w1/inbox/i1",
     "/preview/w/w1/agents/a1/x/y",
@@ -113,12 +114,19 @@ describe("the screen an address under /preview names", () => {
   ])("says not found for %s, an address no page had", (path) => {
     expect(at(path)).toEqual({ kind: "not-found" });
   });
+
+  it("opens the Tasks page and a task at their old /goals addresses", () => {
+    expect(at("/preview/w/w1/goals")).toEqual(at("/preview/w/w1/tasks"));
+    expect(at("/preview/w/w1/goals/g1")).toEqual(at("/preview/w/w1/tasks/g1"));
+    expect(at("/preview/w/w1/goals/g1").kind).toBe("route");
+  });
 });
 
 describe("the document title of a screen", () => {
   it("is the route's own name before the app's, as the route metadata named it", () => {
     expect(documentTitleOf(at("/preview/w/w1"))).toBe("Workspace · Maia");
-    expect(documentTitleOf(at("/preview/w/w1/goals"))).toBe("Goals · Maia");
+    expect(documentTitleOf(at("/preview/w/w1/tasks"))).toBe("Tasks · Maia");
+    expect(documentTitleOf(at("/preview/w/w1/goals"))).toBe("Tasks · Maia");
     expect(documentTitleOf(at("/preview/w/w1/agents/a1/s/s1"))).toBe(
       "Session · Maia",
     );

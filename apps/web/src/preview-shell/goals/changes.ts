@@ -90,7 +90,7 @@ const startedSessionOf = (goal: Goal): GoalSession => ({
   id: startedSessionIdOf(goal),
   projectId: goal.projectId,
   status: "running",
-  statusLine: "Starting on the goal",
+  statusLine: "Starting on the task",
   title: goal.title,
 });
 
@@ -105,7 +105,7 @@ const start = (
     ...stamp(goal, {
       actor,
       now: state.now,
-      text: "Started a Session and claimed the goal",
+      text: "Started a Session and claimed the task",
     }),
     progress: 0,
     sessionId,
@@ -130,20 +130,20 @@ const settle = (goal: Goal, { actor, goals, kind, now }: Settle): Goal => {
   switch (kind) {
     case "cancel":
       return {
-        ...stamp(goal, { actor, now, text: "Cancelled the goal" }),
+        ...stamp(goal, { actor, now, text: "Cancelled the task" }),
         sessionId: undefined,
         state: "cancelled",
       };
     case "complete":
       return {
-        ...stamp(goal, { actor, now, text: "Completed the goal" }),
+        ...stamp(goal, { actor, now, text: "Completed the task" }),
         progress: 100,
         sessionId: undefined,
         state: "completed",
       };
     case "reopen":
       return {
-        ...stamp(goal, { actor, now, text: "Reopened the goal" }),
+        ...stamp(goal, { actor, now, text: "Reopened the task" }),
         reason: undefined,
         result: undefined,
         state: openStateOf(goal, goals),
@@ -250,7 +250,7 @@ export const newGoalOf = (input: NewGoal): Goal | undefined => {
   if (title === "") return undefined;
   const { actorId, assigneeId, id, now, projectId } = input;
   return {
-    activity: [{ actorId, at: now, id: `${id}-a1`, text: "Created the goal" }],
+    activity: [{ actorId, at: now, id: `${id}-a1`, text: "Created the task" }],
     assigneeId,
     createdAt: now,
     description,

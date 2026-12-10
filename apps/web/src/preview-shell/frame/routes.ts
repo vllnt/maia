@@ -107,12 +107,12 @@ const projectRouteOf = (
     : undefined;
 };
 
-/** A list page (`goals`) or one of its items (`goals/<id>`). */
+/** A list page (`tasks`) or one of its items (`tasks/<id>`); `goals` is the Tasks page's old address. */
 const listRouteOf = (
   workspaceId: string,
   [list, id, third, fourth]: readonly string[],
 ): Route | undefined => {
-  if (list === "goals")
+  if (list === "tasks" || list === "goals")
     return id === undefined
       ? { kind: "goals", workspaceId }
       : { goalId: id, kind: "goal", workspaceId };
@@ -180,7 +180,7 @@ export const pathOf = (route: Route): string => {
         ? join(...base, "agents", route.agentId)
         : join(...base, "agents", route.agentId, "s", route.sessionId);
     case "goal":
-      return join(...base, "goals", route.goalId);
+      return join(...base, "tasks", route.goalId);
     case "loose-session":
       return join(...base, "s", route.sessionId);
     case "new-loose":
@@ -194,7 +194,7 @@ export const pathOf = (route: Route): string => {
     case "inbox":
     case "new":
     case "routines":
-      return join(...base, route.kind);
+      return join(...base, route.kind === "goals" ? "tasks" : route.kind);
   }
 };
 
@@ -214,7 +214,7 @@ export const projectPageHrefOf = (
 /**
  * Whether a page has the right panel: a Project, a Session (in a Project,
  * in none, or an Agent's) and an Agent's chat do; the Workspace home, the
- * Inbox, Goals, Agents, Routines and Settings do not, so their own views
+ * Inbox, Tasks, Agents, Routines and Settings do not, so their own views
  * get the width.
  */
 const PANEL_KINDS: ReadonlySet<string> = new Set([

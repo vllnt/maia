@@ -47,11 +47,11 @@ import {
 
 import { layerAllowsAction, useIsMac, workspaceIdOf } from "./use-frame";
 
-/** Where "New goal" opens: the Workspace goals with the new-goal line focused. */
+/** Where "New task" opens: the Workspace's Tasks page with the New task line focused. */
 export const newGoalPathOf = (workspaceId: string) =>
   `${pathOf({ kind: "goals", workspaceId })}?new=1`;
 
-/** The commands a page answers: "New goal", "New Agent" and "New Routine" open their list ("New Routine" with its form open), "New Session (no Project)" a scratch Session, "Settings…" the settings. */
+/** The commands a page answers: "New task", "New Agent" and "New Routine" open their list ("New Routine" with its form open), "New Session (no Project)" a scratch Session, "Settings…" the settings. */
 const PAGE_OF: ReadonlyMap<CommandId, (workspaceId: string) => string> =
   new Map<CommandId, (workspaceId: string) => string>([
     ["new-agent", (workspaceId) => pathOf({ kind: "agents", workspaceId })],
