@@ -64,6 +64,7 @@ import type { MentionSource } from "./multiplayer";
 import type { SendMode } from "./outbox";
 import {
   fieldStepOf,
+  isComposingKey,
   metaOf,
   phaseOf,
   type PickerChange,
@@ -341,25 +342,33 @@ const Top = ({
 };
 
 /**
- * A picker chord from the composer: Alt M and Alt E open the picker at the
- * model or effort column, and the other Alt chords step their field
- * without opening it.
+ * Open from the composer on supported Alt chords. Option text and IME stay in the field.
  */
 const stepFieldOn =
   (
     { choice, onChoose, pickerOptions, subject }: ConversationViewProps,
-    onOpen: (column: PickerColumn) => void,
+    onOpen: (column: PickerColumn, opener: HTMLElement) => void,
   ) =>
   (event: KeyboardEvent<HTMLElement>) => {
     if (pickerOptions === undefined) return;
-    const column = pickerColumnOf(event);
+    const press = {
+      altGraph: event.getModifierState("AltGraph"),
+      altKey: event.altKey,
+      code: event.code,
+      composing: isComposingKey(event.nativeEvent),
+      ctrlKey: event.ctrlKey,
+      mac: /Mac|iPhone|iPad|iPod/u.test(navigator.platform),
+      metaKey: event.metaKey,
+      shiftKey: event.shiftKey,
+    };
+    const column = pickerColumnOf(press);
     if (column !== undefined) {
       event.preventDefault();
-      onOpen(column);
+      onOpen(column, event.currentTarget);
       return;
     }
     const change = fieldStepOf(
-      event,
+      press,
       pickerSections({
         changeable: subject.picker.changeable,
         choice,
@@ -511,11 +520,13 @@ const FootPicker = ({
   onAt,
   onChoose,
   onSwitch,
+  opener,
   pickerOptions,
   subject,
 }: ConversationViewProps & {
   readonly at?: PickerColumn;
   readonly onAt: (column?: PickerColumn) => void;
+  readonly opener: RefObject<HTMLElement | null>;
 }) => (
   <SessionPicker
     {...(at === undefined ? {} : { at })}
@@ -524,6 +535,7 @@ const FootPicker = ({
     onAt={onAt}
     onChange={onChoose}
     {...(onSwitch === undefined ? {} : { onSwitch })}
+    opener={opener}
     options={pickerOptions}
     phase={phaseOf(subject.kind)}
   />
@@ -547,13 +559,15 @@ const usePickerOpening = (subject: ConversationSubject) => {
   }>();
   const current = opening?.target === pickerTarget ? opening : undefined;
   if (opening !== undefined && current === undefined) setOpening(undefined);
+  const opener = useRef<HTMLElement>(null);
   const pickerAt = current?.column;
-  const setPickerAt = (column?: PickerColumn) => {
+  const setPickerAt = (column?: PickerColumn, from?: HTMLElement) => {
+    if (column !== undefined) opener.current = from ?? null;
     setOpening(
       column === undefined ? undefined : { column, target: pickerTarget },
     );
   };
-  return { pickerAt, setPickerAt };
+  return { opener, pickerAt, setPickerAt };
 };
 
 /**
@@ -585,7 +599,7 @@ const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
   const outcome = resolveCommand(line, reach, list);
   const holds = holdsFor(harness, outcome, line);
   const waitHint = waitHintOf(harness, outcome, line) ?? feedback?.hint;
-  const { pickerAt, setPickerAt } = usePickerOpening(subject);
+  const { opener, pickerAt, setPickerAt } = usePickerOpening(subject);
   const stopped = stoppedControl(props);
   const busy = busyOf(props);
   return (
@@ -611,6 +625,7 @@ const FootComposer = ({ onLeave, ...props }: Omit<FootProps, "onJump">) => {
           {...props}
           {...(pickerAt === undefined ? {} : { at: pickerAt })}
           onAt={setPickerAt}
+          opener={opener}
         />
       }
       {...(queueActions === undefined ? {} : { queueActions })}

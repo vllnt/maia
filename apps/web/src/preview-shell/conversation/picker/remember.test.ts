@@ -1,6 +1,17 @@
+import { Effect } from "effect";
+import { KeyValueStore } from "effect/persistence";
 import { describe, expect, it } from "vitest";
 
-import { decodeChoice, encodeChoice } from "./remember";
+import { readKey } from "../../../browser-store";
+
+import {
+  decodeChoice,
+  encodeChoice,
+  favoriteId,
+  FAVORITES_KEY,
+  favoritesOf,
+  rememberFavorites,
+} from "./remember";
 import type { PickerOffer } from "./rules";
 
 const OFFER: PickerOffer = {
@@ -79,5 +90,54 @@ describe("the remembered choice", () => {
     ).toBeUndefined();
     expect(decodeChoice("{", OFFER)).toBeUndefined();
     expect(decodeChoice(undefined, OFFER)).toBeUndefined();
+  });
+});
+
+describe("model favorites", () => {
+  it("round-trips distinct bounded identities through the store", () => {
+    const models = Array.from({ length: 50 }, (_, index) => ({
+      connectionId: "account-a",
+      executor: "exec-one",
+      model: `model-${String(index)}`,
+    }));
+    const last = models.at(-1);
+    if (last === undefined) throw new Error("Missing fixture model");
+    const otherAccount = { ...last, connectionId: "account-b" };
+    const saved = Effect.runSync(
+      rememberFavorites(
+        new Map(
+          [...models, last, otherAccount].map((model) => [
+            favoriteId(model),
+            model,
+          ]),
+        ),
+      ).pipe(
+        Effect.andThen(readKey(FAVORITES_KEY)),
+        Effect.provide(KeyValueStore.layerMemory),
+      ),
+    );
+    const favorites = favoritesOf(saved);
+    expect(favorites.size).toBe(48);
+    expect(favorites.has(favoriteId(last))).toBe(true);
+    expect(favorites.has(favoriteId(otherAccount))).toBe(true);
+    expect(favorites.has(favoriteId({ ...last, model: "model-0" }))).toBe(
+      false,
+    );
+  });
+
+  it("rejects unsupported versions, malformed rows and unbounded values", () => {
+    expect(favoritesOf('{"version":2,"models":[]}')).toEqual(new Map());
+    expect(
+      favoritesOf('{"version":1,"models":[{"executor":"exec-one"}]}'),
+    ).toEqual(new Map());
+    const row = { executor: "exec-one", model: "model" };
+    expect(
+      favoritesOf(
+        JSON.stringify({
+          models: Array.from({ length: 49 }, () => row),
+          version: 1,
+        }),
+      ),
+    ).toEqual(new Map());
   });
 });
