@@ -32,6 +32,9 @@ const CODEX_DRIVER_MODEL_ENTRIES = [
       { description: "Light", reasoningEffort: "low" },
       { description: "Balanced", reasoningEffort: "medium" },
       { description: "Deep", reasoningEffort: "high" },
+      { description: "Deeper", reasoningEffort: "xhigh" },
+      { description: "Deepest", reasoningEffort: "max" },
+      { description: "Unbounded", reasoningEffort: "ultra" },
     ],
   },
   {

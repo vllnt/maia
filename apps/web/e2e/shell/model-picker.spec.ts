@@ -14,6 +14,7 @@ import {
   expectNoHorizontalOverflow,
   expectNoSeriousViolations,
   expectQuiet,
+  expectTouchTargets,
   openIn,
   projectUrl,
   shotOf,
@@ -103,6 +104,72 @@ test.describe(
           new RegExp(`^${SMALL} · Medium, Codex`, "u"),
         );
         await shotOf(page, "model-picker-chip", theme);
+        expectQuiet(watched);
+      });
+    });
+
+    THEMES.map((theme) => {
+      test(`lays out every effort whole, none overlapping or clipped (${theme})`, async ({
+        page,
+      }) => {
+        const watched = watchPage(page);
+        await openIn(page, await projectUrl("web", "/s/new"), { theme });
+        const chip = pickerOf(page);
+        await expect(chip).toBeVisible({ timeout: 20_000 });
+        await chip.click();
+        await optionIn(page, "Model", LARGE).click();
+        const group = pickerPanelOf(page).getByRole("radiogroup", {
+          name: "Effort",
+        });
+        const radios = group.getByRole("radio");
+        await expect(radios).toHaveText([
+          /^Low/u,
+          /^Medium\s*Default/u,
+          /^High/u,
+          /^Extra high/u,
+          /^Max/u,
+          /^Ultra/u,
+        ]);
+        const frame = await group.evaluate((element) => {
+          const { left, right } = element.getBoundingClientRect();
+          return {
+            left,
+            right,
+            scrolls: element.scrollWidth > element.clientWidth,
+          };
+        });
+        const boxes = await radios.evaluateAll((elements) =>
+          elements.map((element) => {
+            const { bottom, left, right, top } =
+              element.getBoundingClientRect();
+            return {
+              bottom,
+              clipped: element.scrollWidth > element.clientWidth,
+              label: element.textContent,
+              left,
+              right,
+              top,
+            };
+          }),
+        );
+        expect(frame.scrolls, "the row scrolls sideways").toBe(false);
+        boxes.forEach((box, index) => {
+          expect(box.clipped, `${box.label} clipped`).toBe(false);
+          expect(box.left).toBeGreaterThanOrEqual(frame.left - 0.5);
+          expect(box.right).toBeLessThanOrEqual(frame.right + 0.5);
+          boxes.slice(index + 1).forEach((other) => {
+            const apart =
+              box.right <= other.left + 0.5 ||
+              other.right <= box.left + 0.5 ||
+              box.bottom <= other.top + 0.5 ||
+              other.bottom <= box.top + 0.5;
+            expect(apart, `${box.label} overlaps ${other.label}`).toBe(true);
+          });
+        });
+        await expectTouchTargets(page, await radios.all());
+        await expectNoHorizontalOverflow(page);
+        await shotOf(page, "model-picker-efforts", theme);
+        await closePicker(page);
         expectQuiet(watched);
       });
     });
