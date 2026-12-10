@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { FIXTURES, type ProjectKey } from "../fixture.ts";
 import { nodeClientOf } from "../node.ts";
@@ -252,6 +252,24 @@ export const expectNoHorizontalOverflow = async (page: Page) => {
     () => document.documentElement.scrollWidth - window.innerWidth,
   );
   expect(overflow, "horizontal overflow").toBeLessThanOrEqual(0);
+};
+
+/** Where a finger presses (`pointer: coarse`), each control is at least 44 by 44 px. */
+export const expectTouchTargets = async (
+  page: Page,
+  targets: readonly Locator[],
+) => {
+  if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches)))
+    return;
+  await Promise.all(
+    targets.map(async (target) => {
+      const box = await target.boundingBox();
+      expect(box?.width, `${String(target)} width`).toBeGreaterThanOrEqual(44);
+      expect(box?.height, `${String(target)} height`).toBeGreaterThanOrEqual(
+        44,
+      );
+    }),
+  );
 };
 
 export const sidebar = (page: Page) =>

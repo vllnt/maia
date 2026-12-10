@@ -43,13 +43,13 @@ import {
 import type { Project } from "..";
 
 const NEW_BUTTON =
-  "inline-flex h-6 w-6 items-center justify-center rounded-md text-[oklch(var(--shell-rail-text-dim))] outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] hover:text-[oklch(var(--shell-rail-text))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
+  "inline-flex h-6 w-6 items-center justify-center rounded-md text-[oklch(var(--shell-rail-text-dim))] outline-none hover:bg-[oklch(var(--shell-rail-row-hover))] hover:text-[oklch(var(--shell-rail-text))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] [@media(pointer:coarse)]:size-11";
 
 /** The disclosure chevron at a Project row's right end (18 px, inside the row's right inset). */
 const CHEVRON =
   "absolute right-[0.25rem] top-1/2 inline-flex h-[var(--shell-rail-project-icon)] w-[var(--shell-rail-project-icon)] -translate-y-1/2 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-rail-text-dim))] outline-none transition-opacity hover:bg-[oklch(var(--shell-rail-row-hover))] hover:text-[oklch(var(--shell-rail-text))]";
 
-/** PROJECTS, its count and the new-Project button (32 px; label at x 16). */
+/** PROJECTS, its count and the new-Project button (32 px, 44 px on touch; label at x 16). */
 const ProjectsHeader = ({
   count,
   onNewProject,
@@ -58,7 +58,7 @@ const ProjectsHeader = ({
   readonly count?: number;
   readonly onNewProject?: () => void;
 }) => (
-  <div className="flex h-[var(--shell-rail-head-h)] items-center pl-[var(--shell-rail-row-pad-l)] pr-[0.3125rem]">
+  <div className="flex h-[var(--shell-rail-head-h)] items-center [@media(pointer:coarse)]:h-11 pl-[var(--shell-rail-row-pad-l)] pr-[0.3125rem]">
     <h2 className={CAPS} id="rail-projects">
       Projects
     </h2>

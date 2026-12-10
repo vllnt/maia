@@ -50,7 +50,7 @@ const IN_ROW: ReadonlySet<ActionId> = new Set([
 ]);
 
 const BUTTON =
-  "inline-flex h-11 w-11 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))] md:h-7 md:w-7";
+  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))] md:h-7 md:w-7";
 const ICON = "h-3.5 w-3.5";
 
 export type MessageBarProps = {

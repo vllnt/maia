@@ -12,6 +12,7 @@ import {
 
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../../rows";
 import type { ConversationMessage } from "../..";
 import type {
   FindRead,
@@ -254,8 +255,7 @@ export const useFind = (
 
 type Find = ReturnType<typeof useFind>;
 
-const ACTION =
-  "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] disabled:opacity-40";
+const ACTION = `inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] disabled:opacity-40 ${TOUCH_TARGET}`;
 
 export const FindButton = ({ find }: { readonly find: Find }) =>
   find.available ? (

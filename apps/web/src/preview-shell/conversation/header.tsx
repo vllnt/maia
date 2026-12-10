@@ -10,6 +10,7 @@ import {
 } from "@vllnt/ui";
 import { Archive, Shrink, UserRound } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { isTextField, onWindowKeyDown } from "../frame";
 
 import { type HeaderMark, HeaderTile } from "./marks";
@@ -50,9 +51,11 @@ export type HeaderProps = {
   readonly start?: ReactNode;
 };
 
-/** A header button's look, for a button another scope puts in the header. */
-export const HEADER_BUTTON =
-  "inline-flex h-[var(--shell-header-btn)] w-[var(--shell-header-btn)] items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]";
+/**
+ * A header button's look, for a button another scope puts in the header:
+ * 28 px under a mouse, 44 px where a finger presses it.
+ */
+export const HEADER_BUTTON = `inline-flex h-[var(--shell-header-btn)] w-[var(--shell-header-btn)] items-center justify-center rounded-md text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`;
 
 export const HEADER_ICON =
   "h-[var(--shell-header-icon)] w-[var(--shell-header-icon)]";
@@ -149,7 +152,7 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
       <button
         aria-keyshortcuts="F2"
         aria-label={`Rename ${shown}`}
-        className="min-w-0 truncate rounded-[var(--radius-control)] px-1 text-left outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+        className="min-w-0 truncate rounded-[var(--radius-control)] px-1 text-left outline-none [@media(pointer:coarse)]:min-h-11 hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
         onClick={() => {
           setEditing(true);
         }}

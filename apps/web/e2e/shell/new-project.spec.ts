@@ -6,6 +6,7 @@ import { createRepository } from "../seed.ts";
 
 import {
   expectQuiet,
+  expectTouchTargets,
   inProject,
   openIn,
   openRail,
@@ -30,7 +31,9 @@ const newProjectDialog = (page: Page) =>
 const openNewProject = async (page: Page) => {
   await openIn(page, await inProject("web"));
   await openRail(page);
-  await sidebar(page).getByRole("button", { name: "New Project" }).click();
+  const button = sidebar(page).getByRole("button", { name: "New Project" });
+  await expectTouchTargets(page, [button]);
+  await button.click();
   await expect(newProjectDialog(page)).toBeVisible();
 };
 

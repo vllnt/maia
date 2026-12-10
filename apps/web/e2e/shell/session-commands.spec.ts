@@ -14,6 +14,7 @@ import {
   composer,
   expectNoSeriousViolations,
   expectQuiet,
+  expectTouchTargets,
   openIn,
   projectUrl,
   seededOf,
@@ -170,6 +171,31 @@ test.describe(
   "a Session's executor commands in the composer",
   { tag: "@flow:session-commands" },
   () => {
+    test("on a touch screen, the header's controls and a message's More take a finger", async ({
+      page,
+    }, info) => {
+      test.skip(
+        info.project.name === "desktop",
+        "A mouse keeps the compact sizes.",
+      );
+      const watched = watchPage(page);
+      await openSession(page, "main", { offerFor: 30_000 });
+      const more = page
+        .getByRole("button", { name: "More message actions" })
+        .first();
+      await more.focus();
+      await expect(more).toBeVisible();
+      await expectTouchTargets(page, [
+        page.getByRole("button", { name: "Snooze" }),
+        page.getByRole("button", { exact: true, name: "Archive" }),
+        page.getByRole("button", { name: "Find in Session" }),
+        page.getByRole("heading", { level: 1 }).getByRole("button"),
+        page.getByRole("button", { name: "Compact context" }),
+        more,
+      ]);
+      expectQuiet(watched);
+    });
+
     test("the menu lists Maia's commands, then the executor's by class, with /goal once", async ({
       page,
     }) => {
