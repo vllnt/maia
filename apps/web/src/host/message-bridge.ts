@@ -152,6 +152,13 @@ const makeChannels = (window: object) => {
     streams,
   };
 };
+/**
+ * Whether a command forgets the active pairing, which ends every stream. An
+ * unpairing of one named Node leaves the others' channels: the shell closes
+ * that Node's streams one by one.
+ */
+const unpairsAll = (name: string, sent: Record<string, unknown>) =>
+  name === "shell_unpair" && sent.nodeId === undefined;
 const settleChannels = (
   state: ReturnType<typeof makeChannels>,
   name: string,
@@ -167,7 +174,7 @@ const settleChannels = (
         state.epoch() === openedAt &&
         channelId !== undefined &&
         state.channels.has(channelId);
-      if (Exit.isSuccess(exit) && name === "shell_unpair") state.reset();
+      if (Exit.isSuccess(exit) && unpairsAll(name, sent)) state.reset();
       else if (live && streamId !== undefined)
         state.streams.set(streamId, channelId);
       else if (channelId !== undefined) state.drop(channelId);

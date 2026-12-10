@@ -247,7 +247,48 @@ describe("Node API reach origin", () => {
     );
   });
 
+  it.each([
+    "https://node.example.com",
+    "https://node-a.example.internal:8443",
+    "https://xn--node-9za.example.com:1",
+    "https://a.b",
+  ])("lets a client connect to the HTTPS front %s", (origin) => {
+    expect(nodeApiEndpointSchema.parse(through(origin))).toEqual(
+      through(origin),
+    );
+  });
+
+  it.each([
+    ["a single label", "https://localhost:8443"],
+    ["an IP literal", "https://192.0.2.10"],
+    ["an IPv6 literal", "https://[::1]:8443"],
+    ["upper case", "https://Node.example.com"],
+    ["a trailing dot", "https://node.example.com."],
+    ["the default port spelled out", "https://node.example.com:443"],
+    ["a port above 65535", "https://node.example.com:65536"],
+    ["a leading-zero port", "https://node.example.com:0443"],
+    ["a wildcard", "https://*.example.com"],
+    ["a label ending in a hyphen", "https://node-.example.com"],
+    ["a path", "https://node.example.com/"],
+    ["a query", "https://node.example.com?x=1"],
+    ["a user", "https://user@node.example.com"],
+    ["cleartext to a name", "http://node.example.com:8443"],
+    ["a name over 253 bytes", `https://${"abcdefghi.".repeat(25)}node.net`],
+    ["a port of non-ASCII digits", "https://node.example.com:٤٤٣"],
+    ["a trailing line break", "https://node.example.com\n"],
+    ["a port after a trailing line break", "https://node.example.com:8443\n"],
+  ])("refuses %s as an HTTPS front", (_label, origin) => {
+    expect(nodeApiEndpointSchema.safeParse(through(origin)).success).toBe(
+      false,
+    );
+  });
+
   it("keeps the files a Node writes on loopback", () => {
+    expect(
+      nodeApiLoopbackEndpointSchema.safeParse(
+        through("https://node.example.com"),
+      ).success,
+    ).toBe(false);
     const reach = through("http://127.0.0.2:43123");
     expect(nodeApiLoopbackEndpointSchema.safeParse(reach).success).toBe(false);
     expect(nodeApiLoopbackEndpointSchema.safeParse(endpoint).success).toBe(

@@ -32,6 +32,6 @@ export { REMEMBER_KEY, remembers, setRemembered } from "./remember";
 export type { HostResource, NoRoom } from "./room";
 export { noRoomOf, noRoomOfError, noRoomText } from "./room";
 export type { ShellBridge } from "./shell";
-export { makeShellConnection, shellNodesOf } from "./shell";
+export { makeShellConnection, pairedEntryOf, shellNodesOf } from "./shell";
 export type { WriteCall, WriteFailure } from "./write";
 export { failureText, writeFailureOf, writeNode } from "./write";

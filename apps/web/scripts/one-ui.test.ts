@@ -57,6 +57,8 @@ const clientUiFiles = () =>
     .filter((path) => UI_FILE.test(path))
     .map((path) => relative(CLIENT, path).split(sep).join("/"));
 
+const read = (path: string) => readFileSync(join(WEB, path), "utf8");
+
 const webPath = (path: string) => relative(WEB, path).split(sep).join("/");
 
 describe("one UI for every client", () => {
@@ -108,5 +110,19 @@ describe("one UI for every client", () => {
       existsSync(join(CLIENT, "src")),
       "apps/client has no src/ tree: index.ts mounts the native view alone",
     ).toBe(false);
+  });
+
+  it("runs to a phone's edges and keeps the frame below its status bar", () => {
+    expect(read("app/layout.tsx")).toMatch(/viewportFit: "cover"/u);
+    // The inset is 0 in a desktop window and a browser tab, so nothing moves there.
+    const [root = ""] =
+      /className="flex h-dvh flex-col[^"]*"/u.exec(
+        read("src/preview-shell/frame-host/preview-frame.tsx"),
+      ) ?? [];
+    expect(root).toContain("pt-[env(safe-area-inset-top)]");
+    // A drawer portals out of the frame root, so it pads itself.
+    expect(read("src/preview-shell/frame/drawer.tsx")).toContain(
+      "pt-[env(safe-area-inset-top)]",
+    );
   });
 });
