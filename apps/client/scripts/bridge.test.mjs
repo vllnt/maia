@@ -256,22 +256,23 @@ void test("seeded Maestro confines relay acks to a generation-bound loopback tap
   assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
 });
 
-void test("ShellBridge captures relayAckGeneration before Task dispatch and checks it before and after await", () => {
+void test("ShellBridge forwards captured originAckGeneration through answer, pair, and request", () => {
+  const answer = swiftFunction(bridge, "answer");
+  assert.match(
+    answer,
+    /case "shell_pair": return await pair\(parameters, ackGeneration: originAckGeneration\)/u,
+  );
+  assert.match(
+    answer,
+    /case "node_request":\s+return await request\(parameters, ackGeneration: originAckGeneration, relayAcks: relayAcks\)/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "pair"),
+    /ackGeneration: UInt64[\s\S]*?await send\([\s\S]*?ackGeneration: ackGeneration\)/u,
+  );
   assert.match(
     swiftFunction(bridge, "request"),
     /ackGeneration: UInt64[\s\S]*?let task = Task \{[\s\S]*?ackGeneration: ackGeneration,/u,
-  );
-  assert.match(
-    swiftFunction(bridge, "send"),
-    /if let relayAcks, ackGeneration == relayAckGeneration, origin\.host == "127\.0\.0\.1",[\s\S]*?forHTTPHeaderField: "x-maia-relay-ack"/u,
-  );
-  assert.match(
-    swiftFunction(bridge, "send"),
-    /if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"/u,
-  );
-  assert.doesNotMatch(
-    swiftFunction(bridge, "send"),
-    /let ackGeneration = relayAckGeneration/u,
   );
   assert.match(
     swiftFunction(bridge, "advanceDocument"),
@@ -281,6 +282,16 @@ void test("ShellBridge captures relayAckGeneration before Task dispatch and chec
     swiftFunction(bridge, "resetStreams"),
     /if notify \{\s+relayAckGeneration &\+= 1\s+relayAckOrigins\.removeAll\(\)/u,
   );
+});
+
+void test("ShellBridge send guards header emission before await and origin insertion after await", () => {
+  const send = swiftFunction(bridge, "send");
+  assert.match(
+    send,
+    /if let relayAcks, ackGeneration == relayAckGeneration, origin\.host == "127\.0\.0\.1",\s+relayAckOrigins\.contains\(origin\.absoluteString\)\s+\{\s+request\.setValue\(relayAcks, forHTTPHeaderField: "x-maia-relay-ack"\)\s+\}[\s\S]*?try await session\.bytes\(for: request\)[\s\S]*?if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"\s+\{\s+relayAckOrigins\.insert\(origin\.absoluteString\)\s+\}/u,
+  );
+  assert.doesNotMatch(send, /let ackGeneration = relayAckGeneration/u);
+  assert.equal([...bridge.matchAll(/relayAckOrigins\.insert\(/gu)].length, 1);
 });
 
 /** @param {string} root */
