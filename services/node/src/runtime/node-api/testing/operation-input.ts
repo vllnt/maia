@@ -228,7 +228,6 @@ export const OPERATION_INPUT_PATCHES: ReadonlyMap<
   ["board.task.fail", CLAIM],
   ["board.task.release", CLAIM],
   ["board.task.renew", CLAIM],
-  ["board.task.update", { priority: "low" }],
   ["browser.navigate", { url: "https://example.com/" }],
   [
     "connection.gateway.create",
