@@ -85,7 +85,13 @@ const launchEnvironment = (
   ["TMPDIR"]: temporary,
 });
 
-const HOME_DENIALS = [".ssh", ".gnupg", ".aws", ".netrc"] as const;
+const HOME_DENIALS = [
+  ".ssh",
+  ".gnupg",
+  ".aws",
+  ".netrc",
+  ".config/gh",
+] as const;
 
 const cleanDenial = (path: string) => {
   const c =
@@ -95,7 +101,10 @@ const cleanDenial = (path: string) => {
   return c === "" || c === "/" ? [] : [c];
 };
 
-/** Deduplicated Landlock read denials for an ACP read Session (F5). */
+/**
+ * Deduplicated read denials for an ACP read Session (F5): Landlock enforces
+ * them on Linux, the Seatbelt profile on macOS (ACP-2).
+ */
 export const acpReadDenials = (
   activation: Pick<
     ExecutorSessionActivationInput,

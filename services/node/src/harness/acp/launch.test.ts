@@ -70,6 +70,7 @@ describe("an ACP launch request", () => {
       "/home/person/.gnupg",
       "/home/person/.aws",
       "/home/person/.netrc",
+      "/home/person/.config/gh",
     ]);
     // Extra caller denials never truncate built-in HOME credential denials.
     const withExtra = acpLaunchRequest({

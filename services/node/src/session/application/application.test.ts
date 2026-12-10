@@ -2,12 +2,13 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { it } from "@effect/vitest";
-import type { Turn } from "@maiaos/protocol";
+import { EXECUTOR_IDS, type Turn } from "@maiaos/protocol";
 import { Effect, Exit, Ref } from "effect";
 import { expect } from "vitest";
 
 import type {
   ExecutorRegistry,
+  ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../../harness/conversation/index.js";
 import {
@@ -18,6 +19,7 @@ import { RepositoryInspector } from "../../project-workspace/repository/index.js
 import { seedTestAgent } from "../../testing/agent.js";
 import {
   steerUnsupported,
+  testExecutorRegistry,
   vendorExecutorRegistry,
 } from "../../testing/executor-registry.js";
 import { setProjectInstructions } from "../../testing/project-instructions.js";
@@ -248,19 +250,23 @@ it.effect("revoke then send: a new turn is refused", () =>
   }).pipe(Effect.scoped),
 );
 
-/** Executors that record the input of each launch. */
+/** A runtime that records the input of each launch. */
+const recordingRuntime = (
+  launched: Ref.Ref<readonly ExecutorSessionActivationInput[]>,
+): ExecutorRuntimeService => ({
+  activateSession: (input) =>
+    Ref.update(launched, (earlier) => [...earlier, input]),
+  interruptRunningTurn: () => Effect.die("No turn is live."),
+  observeSessions: Effect.succeed([]),
+  steerRunningTurn: steerUnsupported,
+  stopSession: () => Effect.succeed(false),
+  wakeSession: () => Effect.void,
+});
+
+/** Vendor executors that record the input of each launch. */
 const recordingExecutors = (
   launched: Ref.Ref<readonly ExecutorSessionActivationInput[]>,
-): ExecutorRegistry =>
-  vendorExecutorRegistry({
-    activateSession: (input) =>
-      Ref.update(launched, (earlier) => [...earlier, input]),
-    interruptRunningTurn: () => Effect.die("No turn is live."),
-    observeSessions: Effect.succeed([]),
-    steerRunningTurn: steerUnsupported,
-    stopSession: () => Effect.succeed(false),
-    wakeSession: () => Effect.void,
-  });
+): ExecutorRegistry => vendorExecutorRegistry(recordingRuntime(launched));
 
 /** One executor Session on a Project the operator writes instructions for, and what each launch of it receives. */
 const instructionsFixture = Effect.gen(function* () {
@@ -420,6 +426,75 @@ it.effect(
       expect(
         openTurnContext(launch.turnContext).get("project-instructions"),
       ).toBe("2");
+    }).pipe(Effect.scoped),
+);
+
+/** A Session on a gateway account for an executor whose launch carries no Project instructions. */
+const promptOnlyFixture = (
+  kind: typeof EXECUTOR_IDS.antigravity | typeof EXECUTOR_IDS.pi,
+) =>
+  Effect.gen(function* () {
+    const fixture = yield* instructionsFixture;
+    const created = yield* fixture.database.executeConnectionRequest(
+      "actor_local_user",
+      {
+        method: "connection.gateway.create",
+        parameters: {
+          apiKey: "fake-gateway-key",
+          baseUrl: "https://gateway.example.com",
+          commandId: "command_gateway",
+          maxConcurrentSessions: 1,
+          name: "gateway",
+        },
+      },
+    );
+    if (!("connection" in created)) throw new Error("No gateway account.");
+    const { connectionId } = created.connection;
+    yield* fixture.grant(connectionId, true);
+    const { session } = yield* fixture.create({
+      connectionId,
+      executor: kind,
+      model: "provider/model",
+    });
+    const launched = yield* Ref.make<readonly ExecutorSessionActivationInput[]>(
+      [],
+    );
+    return {
+      ...fixture,
+      launches: Ref.get(launched),
+      services: {
+        ...fixture.services,
+        executors: testExecutorRegistry({ [kind]: recordingRuntime(launched) }),
+      },
+      sessionId: session.id,
+    };
+  });
+
+it.effect.each([EXECUTOR_IDS.pi, EXECUTOR_IDS.antigravity])(
+  "a start on %s, whose launch carries no instructions, counts none as received, so its first turn carries them once",
+  (kind) =>
+    Effect.gen(function* () {
+      const fixture = yield* promptOnlyFixture(kind);
+      yield* fixture.write("0", "Run the tests.");
+      yield* fixture.start(fixture.sessionId);
+      yield* scheduleNewSessionActivation(fixture.services, fixture.sessionId);
+      const launch = firstLaunch(yield* fixture.launches);
+      expect(launch.request.kind).toBe("start");
+      const received = openTurnContext(launch.turnContext);
+      expect(received.has("project-instructions")).toBe(false);
+      const send = (text: string) =>
+        sendWithTurnContext({
+          delivered: received,
+          send: (message) => Effect.succeed(message),
+          sources: launch.turnContext ?? [],
+          text,
+        });
+      const first = yield* send("first");
+      expect(first).toMatch(/^<maia-project-instructions /u);
+      expect(first).toContain(
+        labelledAt(fixture.projectId, "1", "Run the tests."),
+      );
+      expect(yield* send("second")).not.toContain("<maia-project-instructions");
     }).pipe(Effect.scoped),
 );
 

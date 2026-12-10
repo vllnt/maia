@@ -486,6 +486,15 @@ export type ProcessTerminationReason =
 
 export type ProcessResourceLaunchRequest = {
   readonly arguments_: readonly string[];
+  /**
+   * The macOS Seatbelt profile an ACP tree runs under, with the paths it
+   * names as parameters, never as profile text. The macOS helper applies it
+   * to itself before it spawns the tree, or fails the launch.
+   */
+  readonly darwinSeatbelt?: {
+    readonly parameters: Readonly<Record<string, string>>;
+    readonly profile: string;
+  };
   readonly environment: Readonly<NodeJS.ProcessEnv>;
   readonly executable: string;
   /**
@@ -508,7 +517,8 @@ export type ProcessResourceLaunchRequest = {
   /**
    * Absolute paths a reading Claude Code worker tree must not read (the
    * profile runtime directory and the Maia auth file). The Linux helper
-   * denies them with Landlock; other hosts have no such denial. Codex trees
+   * denies them with Landlock; on macOS an ACP tree's Seatbelt profile
+   * carries them, and other trees have no such denial. Codex trees
    * and coding Claude Code trees carry them in their vendor's own settings
    * instead.
    */
