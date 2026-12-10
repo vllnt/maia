@@ -205,6 +205,22 @@ void test("fails when the report comes from another scriptc version", () => {
   );
 });
 
+void test("a report without nodeIslands has no island; a malformed one throws", () => {
+  const { nodeIslands, ...rest } = /** @type {Record<string, unknown>} */ (
+    JSON.parse(report("/p"))
+  );
+  assert.deepEqual(parseReport(JSON.stringify(rest), "/p").islands, []);
+  assert.throws(
+    () =>
+      parseReport(
+        JSON.stringify({ ...rest, nodeIslands: { islands: 1 } }),
+        "/p",
+      ),
+    /not a scriptc-diagnostics v1/u,
+  );
+  assert.ok(nodeIslands);
+});
+
 void test("an unparseable or foreign report throws", () => {
   assert.throws(() => parseReport("scriptc: out of memory", "/p"), SyntaxError);
   assert.throws(

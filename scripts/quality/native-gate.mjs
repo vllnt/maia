@@ -145,7 +145,11 @@ export const parseReport = (json, packageDirectory) => {
   const report = record(/** @type {unknown} */ (JSON.parse(json)));
   const { compilerVersion, diagnostics, nodeIslands, schema, schemaVersion } =
     report;
-  const { islands, violations } = record(nodeIslands);
+  // scriptc leaves nodeIslands out when the program loads no npm package.
+  const { islands, violations } =
+    nodeIslands === undefined
+      ? { islands: [], violations: [] }
+      : record(nodeIslands);
   if (
     schema !== "scriptc-diagnostics" ||
     schemaVersion !== 1 ||
