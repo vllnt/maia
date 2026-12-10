@@ -259,16 +259,6 @@ type DispatchingTurn = {
   readonly session: ReturnType<typeof readSession>;
 };
 
-const setDispatchingSql = `UPDATE session_turns SET state = 'dispatching',
-  harness = NULLIF(?, ''),
-  connection_id = NULLIF(?, ''),
-  model = NULLIF(?, ''),
-  requested_model = NULLIF(?, ''),
-  runtime_thread_id = ?,
-  activation_command_id = ?,
-  revision = ?, session_revision = ?, updated_at = ?
-  WHERE turn_id = ? AND state = 'queued' AND revision = ?`;
-
 const dispatchingBindings = (
   turn: DispatchingTurn,
   revisions: {
@@ -304,7 +294,17 @@ const setDispatching = (
     mutateTurn: (revisions) => {
       if (turn.adopted) moveTurnToQueueFront(database, turn.row.id);
       const result = database
-        .prepare(setDispatchingSql)
+        .prepare(
+          `UPDATE session_turns SET state = 'dispatching',
+             harness = NULLIF(?, ''),
+             connection_id = NULLIF(?, ''),
+             model = NULLIF(?, ''),
+             requested_model = NULLIF(?, ''),
+             runtime_thread_id = ?,
+             activation_command_id = ?,
+             revision = ?, session_revision = ?, updated_at = ?
+           WHERE turn_id = ? AND state = 'queued' AND revision = ?`,
+        )
         .run(...dispatchingBindings(turn, revisions, recordedAt));
       requireChanged(result.changes);
       snapshotTurnTools(database, turn.session);
@@ -766,20 +766,6 @@ const liveCurrentModelSql = `(SELECT COALESCE(sessions.executor_model, binding.m
     ON binding.session_id = sessions.session_id
   WHERE sessions.session_id = session_turns.session_id)`;
 
-const updateCompletedTurnSql = `UPDATE session_turns SET state = 'completed',
-  response_text = ?, token_usage_json = ?,
-  harness = COALESCE(harness, (SELECT executor FROM session_current_binding
-    WHERE session_id = session_turns.session_id)),
-  connection_id = COALESCE(connection_id, (SELECT connection_id FROM session_current_binding
-    WHERE session_id = session_turns.session_id)),
-  requested_model = COALESCE(requested_model,
-    CASE WHEN harness IS NULL AND connection_id IS NULL THEN ${liveCurrentModelSql} END),
-  model = COALESCE(NULLIF(?, ''), model, requested_model,
-    CASE WHEN harness IS NULL AND connection_id IS NULL THEN ${liveCurrentModelSql} END),
-  reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
-  revision = ?, session_revision = ?, updated_at = ?
-  WHERE turn_id = ? AND state = 'running' AND revision = ?`;
-
 /**
  * Settles a running turn and records what it used: preserves the claimed
  * turn's executor, account and requested model (filling missing vendor
@@ -793,7 +779,21 @@ const updateCompletedTurn = (
   input: CompletedTurnUpdate,
 ): void => {
   const result = database
-    .prepare(updateCompletedTurnSql)
+    .prepare(
+      `UPDATE session_turns SET state = 'completed',
+         response_text = ?, token_usage_json = ?,
+         harness = COALESCE(harness, (SELECT executor FROM session_current_binding
+           WHERE session_id = session_turns.session_id)),
+         connection_id = COALESCE(connection_id, (SELECT connection_id FROM session_current_binding
+           WHERE session_id = session_turns.session_id)),
+         requested_model = COALESCE(requested_model,
+           CASE WHEN harness IS NULL AND connection_id IS NULL THEN ${liveCurrentModelSql} END),
+         model = COALESCE(NULLIF(?, ''), model, requested_model,
+           CASE WHEN harness IS NULL AND connection_id IS NULL THEN ${liveCurrentModelSql} END),
+         reported_cost_usd = NULLIF(?, ''), reported_session_cost_usd = NULLIF(?, ''),
+         revision = ?, session_revision = ?, updated_at = ?
+       WHERE turn_id = ? AND state = 'running' AND revision = ?`,
+    )
     .run(...completedTurnBindings(database, input));
   requireChanged(result.changes);
 };
