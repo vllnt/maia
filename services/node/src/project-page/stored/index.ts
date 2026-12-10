@@ -32,6 +32,7 @@ export {
 export {
   agentMemorySlug,
   memoryOwnerAgentOfSlug,
+  OPERATOR_PROFILE_SLUG,
   requirePage,
   requireReach,
 } from "./scope.js";
