@@ -239,7 +239,7 @@ describe("readSessionContextBreakdown", () => {
               ('turn_1', 1, ?, 'pic.png', 'image/png', 4000, ?, zeroblob(4000))`,
     ).run(SESSION_ID, "c".repeat(64), SESSION_ID, "d".repeat(64));
 
-    // Ignore user echo; count assistant message once (suppressing response_text fallback),
+    // Ignore user echo and latest-turn assistant reply on reported basis;
     // count inline HTML and tool_call, omit file-follower HTML.
     insertStreamItem(db, {
       item: {
