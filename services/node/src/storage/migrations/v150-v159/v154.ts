@@ -30,12 +30,27 @@ ALTER TABLE session_turns ADD COLUMN requested_model TEXT CHECK (
 );
 `;
 
-const claimSequenceSql = `COALESCE(
-  (SELECT max(te.aggregate_sequence) FROM domain_events AS te
+const steeredSourceTurnIdSql = `(SELECT json_extract(te.payload_json, '$.sourceTurnId')
+   FROM domain_events AS te
    WHERE te.aggregate_type = 'session'
      AND te.aggregate_id = session_turns.session_id
-     AND te.event_type IN ('turn.dispatching', 'turn.started', 'turn.steered')
-     AND json_extract(te.payload_json, '$.turnId') = session_turns.turn_id),
+     AND te.event_type = 'turn.steered'
+     AND json_extract(te.payload_json, '$.turnId') = session_turns.turn_id
+     AND json_extract(te.payload_json, '$.sourceTurnId') IS NOT NULL
+   ORDER BY te.aggregate_sequence DESC LIMIT 1)`;
+
+const claimTurnIdSql = `COALESCE(${steeredSourceTurnIdSql}, session_turns.turn_id)`;
+
+const turnEventSequenceSql = (eventType: string) =>
+  `(SELECT max(te.aggregate_sequence) FROM domain_events AS te
+   WHERE te.aggregate_type = 'session'
+     AND te.aggregate_id = session_turns.session_id
+     AND te.event_type = '${eventType}'
+     AND json_extract(te.payload_json, '$.turnId') = ${claimTurnIdSql})`;
+
+const claimSequenceSql = `COALESCE(
+  ${turnEventSequenceSql("turn.dispatching")},
+  ${turnEventSequenceSql("turn.started")},
   session_turns.session_revision
 )`;
 
@@ -193,14 +208,10 @@ WHERE runtime_thread_id IS NULL
   AND ${currentGenerationSupportedSql};
 
 UPDATE session_turns
-SET harness = CASE
-      WHEN harness IS NOT NULL THEN harness
-      WHEN state IN ('dispatching', 'running', 'failed') THEN (
-        SELECT executor FROM session_executor_bindings
-        WHERE session_id = session_turns.session_id AND sequence = 1
-      )
-      ELSE harness
-    END,
+SET harness = COALESCE(harness, (
+      SELECT executor FROM session_executor_bindings
+      WHERE session_id = session_turns.session_id AND sequence = 1
+    )),
     connection_id = COALESCE(connection_id, (
       SELECT connection_id FROM session_executor_bindings
       WHERE session_id = session_turns.session_id AND sequence = 1

@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 const VERSION = 114;
@@ -17,7 +18,11 @@ const migrated = (version: number): DatabaseSync => {
 /** A v113 store with two Sessions, as a Node left it. */
 const withSessions = (): DatabaseSync => {
   const database = migrated(VERSION - 1);
-  database.exec("PRAGMA foreign_keys = OFF");
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 1n,
+    workspaceId: "workspace_01",
+  });
   ["session_a", "session_b"].forEach((sessionId) => {
     database
       .prepare(
@@ -27,7 +32,6 @@ const withSessions = (): DatabaseSync => {
       )
       .run(sessionId, now, now);
   });
-  database.exec("PRAGMA foreign_keys = ON");
   return database;
 };
 

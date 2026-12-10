@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 const VERSION = 112;
@@ -23,7 +24,11 @@ const GOALS = [
 /** The store one version back, with an active goal and one paused through `goal.transition`. */
 const populated = (): DatabaseSync => {
   const database = migrated(VERSION - 1);
-  database.exec("PRAGMA foreign_keys = OFF");
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 1n,
+    workspaceId: "workspace_01",
+  });
   GOALS.forEach(([sessionId, state]) => {
     database
       .prepare(
@@ -39,7 +44,6 @@ const populated = (): DatabaseSync => {
       )
       .run(sessionId, digest, now, now, state);
   });
-  database.exec("PRAGMA foreign_keys = ON");
   return database;
 };
 

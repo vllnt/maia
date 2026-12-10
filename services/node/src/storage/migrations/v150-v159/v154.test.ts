@@ -540,6 +540,189 @@ describe(`migration ${String(VERSION)} immutable multi-binding storage`, () => {
       )
       .run(now, now);
 
+    // 4) Settings edit between turn.dispatching and turn.started must not overwrite the claimed model.
+    seedVendor({
+      activationCommandId: "cmd_ack_race_start",
+      connectionId: "connection_codex",
+      executor: "codex-cli",
+      model: "model-a",
+      sessionId: "session_ack_race",
+      threadId: "thread_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 3,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 4,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_refused_b_race" },
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 5,
+      eventType: "session.settings.changed",
+      payload: { model: "model-b" },
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 6,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_refused_b_race" },
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 7,
+      eventType: "session.settings.changed",
+      payload: { model: "model-a" },
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 8,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_claimed_a" },
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 9,
+      eventType: "session.settings.changed",
+      payload: { model: "model-b" },
+      sessionId: "session_ack_race",
+    });
+    insertEvent({
+      aggregateSequence: 10,
+      eventType: "turn.started",
+      payload: { turnId: "turn_claimed_a" },
+      sessionId: "session_ack_race",
+    });
+    insertReceipt("cmd_refused_b_race", "session_ack_race");
+    insertReceipt("cmd_claimed_a", "session_ack_race");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+           runtime_turn_id, response_text, failure_reason, failure_code, failure_message,
+           revision, session_revision, created_at, updated_at)
+         VALUES
+           ('turn_refused_b_race', 'session_ack_race', 'cmd_refused_b_race', 'failed',
+            'Refuse B', 'rt_b_race', NULL, 'runtime_failed', 'model_rejected', 'No B',
+            1, 6, ?, ?),
+           ('turn_claimed_a', 'session_ack_race', 'cmd_claimed_a', 'completed',
+            'Run A', 'rt_a_race', 'Done', NULL, NULL, NULL, 1, 11, ?, ?)`,
+      )
+      .run(now, now, now, now);
+
+    // 5) Legacy turn with turn.started alone (no turn.dispatching) attributes to turn.started.
+    seedVendor({
+      activationCommandId: "cmd_legacy_ack_start",
+      connectionId: "connection_codex",
+      executor: "codex-cli",
+      model: "model-legacy-a",
+      sessionId: "session_legacy_ack",
+      threadId: "thread_legacy_ack",
+    });
+    insertEvent({
+      aggregateSequence: 3,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_legacy_ack",
+    });
+    insertEvent({
+      aggregateSequence: 5,
+      eventType: "turn.started",
+      payload: { turnId: "turn_legacy_ack" },
+      sessionId: "session_legacy_ack",
+    });
+    insertEvent({
+      aggregateSequence: 7,
+      eventType: "session.settings.changed",
+      payload: { model: "model-legacy-b" },
+      sessionId: "session_legacy_ack",
+    });
+    insertReceipt("cmd_legacy_ack", "session_legacy_ack");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+           runtime_turn_id, response_text, revision, session_revision, created_at, updated_at)
+         VALUES ('turn_legacy_ack', 'session_legacy_ack', 'cmd_legacy_ack', 'completed',
+           'Legacy', 'rt_legacy_ack', 'Done', 1, 8, ?, ?)`,
+      )
+      .run(now, now);
+
+    // 6) Steered/promoted turn inherits the running source turn's claim model, not a later settings edit.
+    seedVendor({
+      activationCommandId: "cmd_steer_start",
+      connectionId: "connection_claude",
+      executor: "claude-code",
+      model: "claude-refused",
+      sessionId: "session_steer",
+      threadId: "thread_steer",
+    });
+    insertEvent({
+      aggregateSequence: 3,
+      eventType: "session.runtime.started",
+      payload: {},
+      sessionId: "session_steer",
+    });
+    insertEvent({
+      aggregateSequence: 4,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_steer_refused" },
+      sessionId: "session_steer",
+    });
+    insertEvent({
+      aggregateSequence: 5,
+      eventType: "session.settings.changed",
+      payload: { model: "claude-running" },
+      sessionId: "session_steer",
+    });
+    insertEvent({
+      aggregateSequence: 6,
+      eventType: "turn.dispatching",
+      payload: { turnId: "turn_steer_source" },
+      sessionId: "session_steer",
+    });
+    insertEvent({
+      aggregateSequence: 7,
+      eventType: "turn.started",
+      payload: { turnId: "turn_steer_source" },
+      sessionId: "session_steer",
+    });
+    insertEvent({
+      aggregateSequence: 8,
+      eventType: "session.settings.changed",
+      payload: { model: "claude-refused" },
+      sessionId: "session_steer",
+    });
+    insertEvent({
+      aggregateSequence: 9,
+      eventType: "turn.steered",
+      payload: {
+        sourceTurnId: "turn_steer_source",
+        turnId: "turn_steer_promoted",
+      },
+      sessionId: "session_steer",
+    });
+    insertReceipt("cmd_steer_refused", "session_steer");
+    insertReceipt("cmd_steer_source", "session_steer");
+    insertReceipt("cmd_steer_promoted", "session_steer");
+    database
+      .prepare(
+        `INSERT INTO session_turns(turn_id, session_id, command_id, state, input_text,
+           runtime_turn_id, response_text, failure_reason, failure_code, failure_message,
+           revision, session_revision, created_at, updated_at)
+         VALUES
+           ('turn_steer_refused', 'session_steer', 'cmd_steer_refused', 'failed',
+            'Refuse', 'rt_steer_ref', NULL, 'runtime_failed', 'model_rejected', 'No model',
+            1, 4, ?, ?),
+           ('turn_steer_source', 'session_steer', 'cmd_steer_source', 'running',
+            'Run', 'rt_steer_src', NULL, NULL, NULL, NULL, 1, 7, ?, ?),
+           ('turn_steer_promoted', 'session_steer', 'cmd_steer_promoted', 'completed',
+            'Steer', 'rt_steer_src', '', NULL, NULL, NULL, 1, 9, ?, ?)`,
+      )
+      .run(now, now, now, now, now, now);
+
     applyMigrations(database, VERSION, now);
 
     // Old thread turn stays unattached to the fresh replacement activation.
@@ -598,6 +781,78 @@ describe(`migration ${String(VERSION)} immutable multi-binding storage`, () => {
       requestedModel: "claude-inflight",
       threadId: "thread_inflight",
     });
+
+    // Claimed turn keeps its dispatch-time model despite a settings edit before ack.
+    expect(
+      database
+        .prepare(
+          `SELECT turn_id AS id, harness, connection_id AS connectionId,
+             requested_model AS requestedModel, model
+           FROM session_turns WHERE session_id = 'session_ack_race' ORDER BY sequence`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        connectionId: "connection_codex",
+        harness: "codex-cli",
+        id: "turn_refused_b_race",
+        model: "model-b",
+        requestedModel: "model-b",
+      },
+      {
+        connectionId: "connection_codex",
+        harness: "codex-cli",
+        id: "turn_claimed_a",
+        model: "model-a",
+        requestedModel: "model-a",
+      },
+    ]);
+
+    // Legacy turn without turn.dispatching still falls back to turn.started.
+    expect(
+      database
+        .prepare(
+          `SELECT requested_model AS requestedModel, model
+           FROM session_turns WHERE turn_id = 'turn_legacy_ack'`,
+        )
+        .get(),
+    ).toEqual({
+      model: "model-legacy-a",
+      requestedModel: "model-legacy-a",
+    });
+
+    // Promoted/steered turn follows sourceTurnId to the running turn's claim model and does not clear claude-refused.
+    expect(
+      database
+        .prepare(
+          `SELECT turn_id AS id, harness, connection_id AS connectionId,
+             requested_model AS requestedModel, model
+           FROM session_turns WHERE session_id = 'session_steer' ORDER BY sequence`,
+        )
+        .all(),
+    ).toEqual([
+      {
+        connectionId: "connection_claude",
+        harness: "claude-code",
+        id: "turn_steer_refused",
+        model: "claude-refused",
+        requestedModel: "claude-refused",
+      },
+      {
+        connectionId: "connection_claude",
+        harness: "claude-code",
+        id: "turn_steer_source",
+        model: "claude-running",
+        requestedModel: "claude-running",
+      },
+      {
+        connectionId: "connection_claude",
+        harness: "claude-code",
+        id: "turn_steer_promoted",
+        model: "claude-running",
+        requestedModel: "claude-running",
+      },
+    ]);
   });
 
   it("supports append-only binding sequences, enforces immutability and guards, and hides Pi from session_current_binding", () => {
