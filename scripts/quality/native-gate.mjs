@@ -8,28 +8,10 @@ import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
 /**
- * The native gate (docs/contributing/development.mdx#native-gate) measures
- * how far a package is from compiling to native code with the pinned scriptc.
- * It runs `scriptc coverage <entry> --strict --node-islands=off
- * --fail-on=blockers --print diagnostics` in the package folder and checks
- * the JSON report against the package's committed baseline in
- * native-gate-baselines.json:
- *
- * - no Node island: no npm package the program loads may need Node;
- * - no blocker: no statement of the package that scriptc cannot compile;
- * - dynamic sites, the package's SC61xx findings (code in the slower
- *   dynamic tier), never grow;
- * - fences, the package's deferred operations that throw when they run
- *   (never at build time), appear in the baseline, and a test file of the package names each
- *   fence id (for example in a comment: `// scriptc fence SC2020-a732e190`);
- * - no `scriptc-allow` comment, which would hide a finding from the report.
- *
- * Counts cover diagnostics in the package's own files, never a dependency's,
- * so a dependency
- * upgrade cannot move them; scriptc's summary statistics include
- * dependencies and are not used. scriptc exits 1 whenever --strict finds
- * anything, so its exit code is not the verdict: a report it cannot write,
- * any other exit code or a signal fails the gate as a crash.
+ * The native gate. `pnpm native:gate --help` says what it checks, and
+ * docs/contributing/development.mdx#native-gate why. It counts the
+ * diagnostics in the package's own files and no others: scriptc's summary
+ * statistics include every dependency, so an upgrade of one would move them.
  */
 
 export const baselinePath = "scripts/quality/native-gate-baselines.json";
