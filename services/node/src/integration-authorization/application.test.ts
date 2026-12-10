@@ -354,20 +354,17 @@ it.effect.skipIf(process.platform !== "darwin")(
 );
 
 const nativeAgyBytes = (): Buffer => {
-  if (process.platform === "darwin") {
-    return Buffer.concat([Buffer.from("cffaedfe", "hex"), Buffer.alloc(60)]);
-  }
   const buf = Buffer.alloc(64);
   buf.write("\u007FELF", 0, "latin1");
   buf[4] = 2;
   buf[5] = 1;
   buf[6] = 1;
   buf.writeUInt16LE(3, 16);
-  buf.writeUInt16LE(process.arch === "arm64" ? 183 : 62, 18);
+  buf.writeUInt16LE(62, 18);
   return buf;
 };
 
-it.effect.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
+it.effect(
   "binds Antigravity approval to native binary, pinned argv, refuses shims, and clears sign-in cache on status read (B3, S5)",
   () =>
     Effect.gen(function* () {
@@ -393,9 +390,7 @@ it.effect.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
         searchPath: string,
       ): IntegrationAuthorizationApplication => ({
         ...application,
-        acpProvenance: {
-          verifyDarwinSignature: () => Effect.succeed(true),
-        },
+        acpProvenance: { arch: "x64", platform: "linux" },
         onIntegrationStatusRead: (integration) =>
           Ref.update(statusReads, (list) => [...list, integration]),
         searchPath,
