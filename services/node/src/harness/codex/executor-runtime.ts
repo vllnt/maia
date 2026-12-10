@@ -157,6 +157,7 @@ export const codexCliRegistration = (
     toolsAndMcp: true,
     turnStart: true,
   }),
+  carriesProjectInstructions: true,
   commands: CODEX_COMMANDS,
   id: "codex-cli",
   runtime,

@@ -29,8 +29,9 @@ export const steerUnsupported = (): Effect.Effect<never, NodeRuntimeError> =>
 
 /**
  * A test double declares what it does: run, interrupt and queue turns, unless
- * a test names others. A vendor double enforces policy as the real adapter
- * does, so it may offer the vendor's permission modes.
+ * a test names others. A vendor double enforces policy and launches with the
+ * Project instructions as the real adapter does, so it may offer the vendor's
+ * permission modes.
  */
 export const testRegistration = (
   id: string,
@@ -41,6 +42,7 @@ export const testRegistration = (
     policyEnforcement: isVendorExecutor(id),
     ...(capabilities ?? RUN_INTERRUPT_QUEUE),
   }),
+  carriesProjectInstructions: isVendorExecutor(id),
   id,
   runtime,
 });

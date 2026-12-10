@@ -85,6 +85,12 @@ export type ExecutorCommands = {
  */
 export type ExecutorRegistration<TRuntime> = {
   readonly capabilities: ExecutorCapabilities;
+  /**
+   * The launch puts the Project instructions in the executor's system or
+   * developer prompt, so a new conversation already has them. Unless true,
+   * the first turn carries them.
+   */
+  readonly carriesProjectInstructions?: boolean;
   /** Absent when the executor declares no native command. */
   readonly commands?: ExecutorCommands;
   readonly id: string;
