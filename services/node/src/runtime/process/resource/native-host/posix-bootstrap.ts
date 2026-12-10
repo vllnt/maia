@@ -11,11 +11,12 @@ import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
 } from "../../../errors/index.js";
-import type {
-  ProcessLaunchAuthorization,
-  ProcessResourceLaunchRequest,
-  ProcessTreeContainment,
-  RegisteredProcessResourceLaunchRequest,
+import {
+  DARWIN_SEATBELT_OWNERS,
+  type ProcessLaunchAuthorization,
+  type ProcessResourceLaunchRequest,
+  type ProcessTreeContainment,
+  type RegisteredProcessResourceLaunchRequest,
 } from "../contract/index.js";
 import {
   consumeInvocationAttachmentNativeLease,
@@ -111,7 +112,7 @@ const verifyArtifactBinding = (
 /** What the helper's environment says about the tree it launches. */
 type HelperLaunch = Pick<
   ProcessResourceLaunchRequest,
-  "filesystem" | "readDenials"
+  "darwinSeatbelt" | "filesystem" | "readDenials"
 > & {
   /** The launch's vendor authorization, when the approved binary runs. */
   readonly authorization?: ProcessLaunchAuthorization;
@@ -156,16 +157,40 @@ const runsVendorSandbox = (launch: HelperLaunch): boolean => {
         launch.target === "bubblewrap";
 };
 
+/** A macOS helper's Seatbelt profile, which names its parameters alone. */
+export const PROCESS_HOST_SEATBELT_PROFILE_VARIABLE =
+  "MAIA_PROCESS_HOST_SEATBELT_PROFILE";
+
+/** A macOS helper's Seatbelt parameters, one `KEY=path` per line. */
+export const PROCESS_HOST_SEATBELT_PARAMETERS_VARIABLE =
+  "MAIA_PROCESS_HOST_SEATBELT_PARAMETERS";
+
+const darwinHelperEnvironment = ({
+  darwinSeatbelt,
+}: HelperLaunch): Readonly<Record<string, string>> =>
+  darwinSeatbelt === undefined
+    ? {}
+    : {
+        [PROCESS_HOST_SEATBELT_PARAMETERS_VARIABLE]: Object.entries(
+          darwinSeatbelt.parameters,
+        )
+          .map(([key, path]) => `${key}=${path}`)
+          .join("\n"),
+        [PROCESS_HOST_SEATBELT_PROFILE_VARIABLE]: darwinSeatbelt.profile,
+      };
+
 /**
  * Helpers start with an empty environment. A Linux helper launching a
  * worker tree gets its read denials or, for a tree with its own sandbox, its
- * filesystem mode here, before the launch frame; the macOS helper has
- * neither, so it never gets them.
+ * filesystem mode here, before the launch frame; a macOS helper launching an
+ * ACP tree gets its Seatbelt profile and parameters.
  */
 export const helperEnvironment = (
   artifact: Pick<NativeProcessHostArtifactLease, "targetTriple">,
   launch: HelperLaunch,
 ): Readonly<Record<string, string>> => {
+  if (artifact.targetTriple.startsWith("darwin-"))
+    return darwinHelperEnvironment(launch);
   if (!artifact.targetTriple.startsWith("linux-")) return {};
   const denials = launch.readDenials ?? [];
   return Object.fromEntries([
@@ -514,6 +539,9 @@ const helperLaunch = (input: VouchedHelperInput): HelperLaunch => ({
   ...(input.authorization === undefined
     ? {}
     : { authorization: input.authorization }),
+  ...(input.request.darwinSeatbelt === undefined
+    ? {}
+    : { darwinSeatbelt: input.request.darwinSeatbelt }),
   ...(input.request.filesystem === undefined
     ? {}
     : { filesystem: input.request.filesystem }),
@@ -546,10 +574,27 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
     }),
   );
 
+/** An ACP tree on macOS runs under its Seatbelt profile or never starts. */
+const requireDarwinSeatbelt = ({
+  artifact,
+  request,
+}: VouchedHelperInput): Effect.Effect<void, NodeRuntimeError> =>
+  artifact.targetTriple.startsWith("darwin-") &&
+  DARWIN_SEATBELT_OWNERS.has(request.owner.kind) &&
+  request.darwinSeatbelt === undefined
+    ? Effect.fail(
+        makeNodeRuntimeError(
+          "configuration_invalid",
+          "An ACP tree on macOS needs its Seatbelt profile, so Maia does not start it.",
+        ),
+      )
+    : Effect.void;
+
 const openHelper = Effect.fnUntraced(function* (
   input: VouchedHelperInput,
 ): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
   yield* requirePosixHost(input.artifact);
+  yield* requireDarwinSeatbelt(input);
   const keep: HelperKeep = { kept: false };
   const child = yield* Effect.acquireRelease(
     spawnVouchedHelper(input),

@@ -63,9 +63,11 @@ export type AcpEntry = {
 };
 
 /**
- * Antigravity serves ACP over stdio with pinned official flags. Its candidate
- * read mode is `plan`, which stays refused until a platform qualifies
- * OS-level workspace immutability alongside it (F1).
+ * Antigravity serves ACP over stdio with pinned official flags. Its read
+ * mode is `plan`, in which it still asks to edit and run commands, so it
+ * runs where the OS keeps the worktree unchanged alongside it (F1): macOS,
+ * under the Seatbelt profile of `harness/acp/seatbelt.ts` (ACP-2). Linux
+ * stays refused until Landlock does the same.
  */
 export const ANTIGRAVITY_ACP_ENTRY: AcpEntry = Object.freeze({
   command: "agy",
@@ -79,7 +81,7 @@ export const ANTIGRAVITY_ACP_ENTRY: AcpEntry = Object.freeze({
   label: "Antigravity",
   ownerKind: "antigravity-session",
   readMode: Object.freeze({
-    enforcedPlatforms: Object.freeze([]),
+    enforcedPlatforms: Object.freeze<NodeJS.Platform[]>(["darwin"]),
     modeId: "plan",
   }),
   resume: true,

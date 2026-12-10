@@ -27,6 +27,7 @@ import {
 } from "../../runtime/errors/index.js";
 import type {
   ManagedOrdinaryProcess,
+  ProcessResourceLaunchRequest,
   ProcessResourceManagerService,
 } from "../../runtime/process/resource/index.js";
 import {
@@ -50,6 +51,7 @@ import {
   acpTemporaryFolder,
   prepareAcpTemporaryFolder,
 } from "./launch.js";
+import { acpDarwinSeatbelt } from "./seatbelt.js";
 
 /** What the Node gives the ACP adapter. */
 export type AcpExecutorDependencies = {
@@ -316,6 +318,25 @@ const NO_ONE: WorkerApprovalOutcome = {
   reason: "No person can answer here.",
 };
 
+/**
+ * The tool kinds that change nothing. Every ACP Session reads, so the
+ * adapter refuses a request of any other kind, or of none, without asking
+ * anyone: an agent in its read mode may still ask to edit or run a command
+ * (ACP-2). Seatbelt stays the boundary; this keeps such asks from a person.
+ * A person decides each ask of these kinds, and Maia approves none itself.
+ */
+const READ_ONLY_KINDS: ReadonlySet<null | ToolKind | undefined> = new Set([
+  "fetch",
+  "read",
+  "search",
+  "think",
+]);
+
+const READING: WorkerApprovalOutcome = {
+  decision: "deny",
+  reason: "A reading Session changes nothing.",
+};
+
 const summaryOf = ({ toolCall }: RequestPermissionRequest): string => {
   const title =
     toolCall.title ?? toolCall.name ?? "The agent asks to use a tool.";
@@ -345,8 +366,8 @@ const askOf = (
 });
 
 /**
- * Holds one permission request for a person; Maia approves none itself.
- * Interrupting the turn cancels the request, as ACP asks of a client.
+ * Holds one permission request to read for a person and refuses any
+ * other. Interrupting the turn cancels the request, as ACP asks of a client.
  */
 const onPermission =
   (state: State, asker: Asker) =>
@@ -354,6 +375,8 @@ const onPermission =
     request: RequestPermissionRequest,
   ): Effect.Effect<RequestPermissionResponse> =>
     Effect.suspend(() => {
+      if (!READ_ONLY_KINDS.has(request.toolCall.kind))
+        return Effect.succeed(permissionResponse(request.options, READING));
       const { turn } = state;
       const { approvals, items } = asker;
       if (approvals === undefined || turn === undefined)
@@ -750,27 +773,43 @@ const handshake = Effect.fn("Acp.handshake")(function* (
   return { opened, ...(version === undefined ? {} : { version }) };
 });
 
+/** The launch request; on macOS, under the Seatbelt profile of its worktree and read denials (ACP-2). */
+const launchRequestOf = (
+  { activation, dependencies, entry }: OpenInput,
+  executable: string,
+  temporary: string,
+): Effect.Effect<ProcessResourceLaunchRequest, NodeRuntimeError> => {
+  const request = acpLaunchRequest({
+    activation,
+    base: dependencies.environment,
+    entry,
+    executable,
+    ...(dependencies.readDenials === undefined
+      ? {}
+      : { readDenials: dependencies.readDenials }),
+    temporary,
+  });
+  return (dependencies.platform ?? process.platform) === "darwin"
+    ? Effect.map(
+        acpDarwinSeatbelt(
+          dependencies.fileSystem,
+          request.workingDirectory,
+          request.readDenials ?? [],
+        ),
+        (darwinSeatbelt) => ({ ...request, darwinSeatbelt }),
+      )
+    : Effect.succeed(request);
+};
+
 /** Launches the approved executable through the process manager, for an entry that declares a read mode. */
-const launch = Effect.fn("Acp.launch")(function* ({
-  activation,
-  dependencies,
-  entry,
-}: OpenInput) {
+const launch = Effect.fn("Acp.launch")(function* (input: OpenInput) {
+  const { activation, dependencies, entry } = input;
   yield* requireAcpReadMode(entry, dependencies.platform);
   const executable = yield* dependencies.resolveExecutable();
   const temporary = acpTemporaryFolder(entry, activation);
   yield* prepareAcpTemporaryFolder(dependencies.fileSystem, temporary);
   const spawned = yield* dependencies.manager.spawn(
-    acpLaunchRequest({
-      activation,
-      base: dependencies.environment,
-      entry,
-      executable,
-      ...(dependencies.readDenials === undefined
-        ? {}
-        : { readDenials: dependencies.readDenials }),
-      temporary,
-    }),
+    yield* launchRequestOf(input, executable, temporary),
   );
   if (spawned.control !== "process" || spawned.standardInput === undefined)
     return yield* Effect.fail(

@@ -43,7 +43,7 @@ describe("the ACP registry", () => {
       },
       darwinTeamId: "EQHXZ8M8AV",
       ownerKind: "antigravity-session",
-      readMode: { enforcedPlatforms: [], modeId: "plan" },
+      readMode: { enforcedPlatforms: ["darwin"], modeId: "plan" },
       resume: true,
       serverArguments: [
         "acp",

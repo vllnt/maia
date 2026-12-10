@@ -902,8 +902,8 @@ jobs:
           cargo clippy --workspace --locked --all-targets -- -D warnings
           cargo test --workspace --locked
           cargo build --release --locked -p maia-screen
-      - name: Run process-resource and Keychain secret-store tests
-        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/secret-store
+      - name: Run process-resource, ACP Seatbelt and Keychain secret-store tests
+        run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
 
   # The publish workflow's build job builds the npm tarballs with every test
   # hook compiled out and scans them for a test switch, but only after a
