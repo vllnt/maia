@@ -1,25 +1,43 @@
-/** The goal list's keys: J and K move, Enter opens, S starts the goal, N adds a new one. */
+/**
+ * The Tasks keys, as pure functions: one table from a key to a command,
+ * read by the page and by a task's drawer, so the two never drift.
+ */
 
-export type GoalKey = "new" | "next" | "open" | "previous" | "start";
+import { GOAL_PRIORITIES, type GoalPriority } from "./model";
 
-const commandOf = (key: string): GoalKey | undefined => {
-  if (key === "Enter") return "open";
-  switch (key.toLowerCase()) {
-    case "j":
-      return "next";
-    case "k":
-      return "previous";
-    case "n":
-      return "new";
-    case "s":
-      return "start";
-    default:
-      return undefined;
-  }
+export type GoalKey =
+  | "accept"
+  | "assign"
+  | "decline"
+  | "edit"
+  | "filters"
+  | "new"
+  | "next"
+  | "open"
+  | "previous"
+  | "priority"
+  | "search"
+  | "state"
+  | "view";
+
+const KEYS: Readonly<Record<string, GoalKey>> = {
+  "/": "search",
+  a: "assign",
+  c: "new",
+  e: "edit",
+  enter: "open",
+  f: "filters",
+  j: "next",
+  k: "previous",
+  p: "priority",
+  s: "state",
+  v: "view",
+  x: "decline",
+  y: "accept",
 };
 
 /**
- * The goal command of a key press; undefined while the person types in a
+ * The task command of a key press; undefined while the person types in a
  * field or holds a modifier, so the keys never steal text or shortcuts.
  */
 export const goalKeyOf = ({
@@ -35,7 +53,18 @@ export const goalKeyOf = ({
   readonly metaKey: boolean;
   readonly typing: boolean;
 }): GoalKey | undefined =>
-  typing || altKey || ctrlKey || metaKey ? undefined : commandOf(key);
+  typing || altKey || ctrlKey || metaKey ? undefined : KEYS[key.toLowerCase()];
+
+/** The priority `P` then `1` to `4` sets: urgent, high, normal, low. */
+export const priorityOfDigit = (key: string): GoalPriority | undefined =>
+  GOAL_PRIORITIES[Number(key) - 1];
+
+/** Whether a key press lands in a field, list box or menu that takes the keys itself. */
+export const isTextField = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) ||
+    target.closest("[role='listbox'],[role='menu']") !== null);
 
 /** The goal J or K moves the focus to: clamped to the list, the first one when the focus sits elsewhere. */
 export const movedFocusOf = (

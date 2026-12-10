@@ -1,24 +1,36 @@
 import { Effect } from "effect";
 
 import { writeNode } from "../../connection";
+import type { GoalPriority } from "../../preview-shell/goals";
 
 import { GOALS_PATH } from "./board";
 
 /** A task at the revision the page read: every change compares it. */
 export type TaskAt = { readonly revision: string; readonly taskId: string };
 
-/** Keeps a task for one Agent's Sessions, or returns it to the pool (`board.task.assign`). */
+/** Who keeps a task (`board.task.assign`): an Agent's Sessions, or a person. */
+export type Keeper = {
+  readonly id: string;
+  readonly kind: "agent" | "person";
+};
+
+const keeperFieldOf = (keeper?: Keeper) => {
+  if (keeper === undefined) return { pool: true as const };
+  return keeper.kind === "agent"
+    ? { assignee: keeper.id }
+    : { personAssignee: keeper.id };
+};
+
+/** Keeps a task for its keeper, or returns it to the pool when there is none. */
 export const assignGoal = ({
-  agentId,
+  keeper,
   revision,
   taskId,
-}: TaskAt & { readonly agentId?: string }) =>
+}: TaskAt & { readonly keeper?: Keeper }) =>
   writeNode((client, { commandId, options }) =>
     client.assignBoardTask(
       {
-        ...(agentId === undefined
-          ? { pool: true as const }
-          : { assignee: agentId }),
+        ...keeperFieldOf(keeper),
         commandId,
         expectedRevision: revision,
         taskId,
@@ -27,29 +39,71 @@ export const assignGoal = ({
     ),
   ).pipe(Effect.map(({ task }) => task));
 
+type NewTask = {
+  readonly keeper?: Keeper;
+  readonly priority: GoalPriority;
+  readonly text: string;
+  readonly triage: boolean;
+  readonly workspaceId: string;
+};
+
 /**
- * Adds a goal to a Project's board (`board.task.create` under `goals`),
- * kept for an Agent when the person names one (`board.task.assign`).
+ * Adds a task to a Project's board (`board.task.create` under `goals`) at
+ * its priority, in Triage when asked, then kept for its assignee.
  */
 export const createGoal = ({
-  agentId,
+  keeper,
+  priority,
   text,
+  triage,
   workspaceId,
-}: {
-  readonly agentId?: string;
-  readonly text: string;
-  readonly workspaceId: string;
-}) =>
+}: NewTask) =>
   writeNode((client, { commandId, options }) =>
     client.createBoardTask(
-      { commandId, path: GOALS_PATH, text, workspaceId },
+      {
+        commandId,
+        path: GOALS_PATH,
+        priority,
+        text,
+        ...(triage ? { triage: true as const } : {}),
+        workspaceId,
+      },
       options,
     ),
   ).pipe(
     Effect.flatMap(({ task }) =>
-      agentId === undefined
+      keeper === undefined
         ? Effect.succeed(task)
-        : assignGoal({ agentId, revision: task.revision, taskId: task.id }),
+        : assignGoal({ keeper, revision: task.revision, taskId: task.id }),
+    ),
+  );
+
+/**
+ * A person's change (`board.task.update`): the text, the priority, or
+ * `accepted` to take a triage or held task to the backlog.
+ */
+export const updateGoal = ({
+  priority,
+  revision,
+  state,
+  taskId,
+  text,
+}: TaskAt & {
+  readonly priority?: GoalPriority;
+  readonly state?: "accepted";
+  readonly text?: string;
+}) =>
+  writeNode((client, { commandId, options }) =>
+    client.updateBoardTask(
+      {
+        commandId,
+        expectedRevision: revision,
+        ...(priority === undefined ? {} : { priority }),
+        ...(state === undefined ? {} : { state }),
+        taskId,
+        ...(text === undefined ? {} : { text }),
+      },
+      options,
     ),
   );
 

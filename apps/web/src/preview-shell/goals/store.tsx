@@ -17,6 +17,7 @@ import {
   newGoalOf,
 } from "./changes";
 import type { GoalItemContext } from "./items";
+import type { GoalPriority } from "./model";
 
 import { DEFAULT_WORKSPACE_ID } from "..";
 
@@ -112,6 +113,7 @@ export const mergeGoalBoards = (
   local: GoalBoardState,
   live: GoalBoardState,
 ): GoalBoardState => ({
+  ...(live.agents === undefined ? {} : { agents: live.agents }),
   goals: [
     ...local.goals.filter(({ projectId }) => projectId === undefined),
     ...live.goals,
@@ -151,7 +153,7 @@ export const useGoalBoard = (
 /** The board plus what every goal item reads, with actions taken as the Workspace's viewer. */
 export const useGoalItems = (workspaceId: string) => {
   const { change, state } = useGoalBoard(workspaceId);
-  const roster = rosterOf(workspaceId);
+  const roster = rosterOf(workspaceId, state.agents);
   const context: GoalItemContext = {
     goals: state.goals,
     now: state.now,
@@ -164,7 +166,14 @@ export const useGoalItems = (workspaceId: string) => {
   return { change, context, roster, state };
 };
 
-/** Adds a goal from quick-add text, to a Project or the organisation, with its next free id. */
+/** What the create line gives: the text, its priority, and whether it goes to Triage. */
+export type GoalDraft = {
+  readonly priority: GoalPriority;
+  readonly text: string;
+  readonly triage: boolean;
+};
+
+/** Adds a task from the create line, to a Project or the organisation, with its next free id. */
 export const addGoalTo =
   (
     { change, state }: GoalBoard,
@@ -174,12 +183,12 @@ export const addGoalTo =
       readonly projectId?: string;
     },
   ) =>
-  (text: string) => {
+  (draft: GoalDraft) => {
     const goal = newGoalOf({
       ...where,
+      ...draft,
       id: `${where.projectId ?? "goal"}-${String(state.goals.length + 1)}`,
       now: state.now,
-      text,
     });
     if (goal !== undefined) change({ goal, kind: "add" });
   };

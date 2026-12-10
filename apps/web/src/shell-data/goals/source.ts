@@ -1,7 +1,11 @@
 import { Effect } from "effect";
 
 import type { Connection, WriteFailure } from "../../connection";
-import type { GoalBoardState, GoalChange } from "../../preview-shell/goals";
+import {
+  type GoalBoardState,
+  type GoalChange,
+  goalTextOf,
+} from "../../preview-shell/goals";
 
 import { type ProjectBoard, taskOf } from "./board";
 import {
@@ -9,7 +13,9 @@ import {
   cancelGoal,
   createGoal,
   type GoalStart,
+  type Keeper,
   reopenGoal,
+  updateGoal,
 } from "./commands";
 
 /** A goal change as one command to the Node. */
@@ -40,23 +46,35 @@ export const NOT_ON_NODE = {
     "Only the Session that claimed a task completes it: the Node keeps its claim token.",
   goal: "This task is not on the Node's boards. Read the board again, or use the CLI: maia board tasks list --workspace <workspace-id>",
   organisation: `The Node keeps each task on a Project's board: pick a Project under Scope, or use the CLI: ${CREATE_LINE}`,
-  people:
-    "People and Teams as assignees, reviewers and watchers are sample data: the Node assigns a task to an Agent only.",
+  stale:
+    "Someone changed this task since you opened it. Reload it, then make your change again.",
 } as const;
 
 const refuse = (text: string): GoalProgram => Effect.fail({ text });
 
-/** The full text of a goal as the Node took it: its title, then its description when the page read one. */
-const textOf = (goal: {
-  readonly description: string;
-  readonly title: string;
-}) =>
-  goal.description === "" ? goal.title : `${goal.title}\n\n${goal.description}`;
+/** A refusal for a revision the task moved past, in plain words with the reload hint. */
+const plainStale = (program: GoalProgram): GoalProgram =>
+  program.pipe(
+    Effect.mapError((failure) =>
+      failure.code === "board_revision_conflict"
+        ? { ...failure, text: NOT_ON_NODE.stale }
+        : failure,
+    ),
+  );
+
+/** Who an assignee id names: one of the Node's Agents, else a person. */
+const keeperOf = (
+  id: string | undefined,
+  agentIds: ReadonlySet<string>,
+): Keeper | undefined =>
+  id === undefined
+    ? undefined
+    : { id, kind: agentIds.has(id) ? "agent" : "person" };
 
 /**
- * A new goal on its Project's board. The page refuses a goal of no Project,
- * or of a Project the Node holds no board for, with the CLI line: the page never
- * keeps a goal the Node does not hold.
+ * A new task on its Project's board. The page refuses a task of no Project,
+ * or of a Project the Node holds no board for, with the CLI line: the page
+ * never keeps a task the Node does not hold.
  */
 const addProgram = (
   { goal }: Extract<GoalChange, { readonly kind: "add" }>,
@@ -65,29 +83,50 @@ const addProgram = (
   if (goal.projectId === undefined) return refuse(NOT_ON_NODE.organisation);
   const board = boards.find(({ projectId }) => projectId === goal.projectId);
   if (board === undefined) return refuse(NOT_ON_NODE.board(goal.projectId));
-  const agentId =
-    goal.assigneeId !== undefined && agentIds.has(goal.assigneeId)
-      ? goal.assigneeId
-      : undefined;
+  const keeper = keeperOf(goal.assigneeId, agentIds);
   return createGoal({
-    ...(agentId === undefined ? {} : { agentId }),
-    text: textOf(goal),
+    ...(keeper === undefined ? {} : { keeper }),
+    priority: goal.priority,
+    text: goalTextOf(goal),
+    triage: goal.state === "triage",
     workspaceId: board.workspaceId,
   });
 };
 
-/** The assignee a person picked: an Agent of the Node, or none (back to the pool); people and Teams stay sample. */
-const peopleProgram = (
-  change: Extract<GoalChange, { readonly kind: "set-people" }>,
-  at: { readonly revision: string; readonly taskId: string },
-  { agentIds }: GoalContext,
+type TaskAt = { readonly revision: string; readonly taskId: string };
+
+/** A person's edit, at the revision their editor read when it names one, else the board's. */
+const updateProgram = (
+  {
+    priority,
+    revision,
+    text,
+  }: Extract<GoalChange, { readonly kind: "update" }>,
+  at: TaskAt,
+): GoalProgram =>
+  plainStale(
+    updateGoal({
+      ...at,
+      ...(priority === undefined ? {} : { priority }),
+      ...(revision === undefined ? {} : { revision }),
+      ...(text === undefined ? {} : { text }),
+    }),
+  );
+
+/** Start: the New Session flow, given the task's full text and its Project. */
+const startProgram = (
+  goalId: string,
+  found: NonNullable<ReturnType<typeof taskOf>>,
+  context: GoalContext,
 ): GoalProgram => {
-  const picked = change.ids.at(-1);
-  if (change.role !== "assignee") return refuse(NOT_ON_NODE.people);
-  if (picked === undefined) return assignGoal(at);
-  return agentIds.has(picked)
-    ? assignGoal({ ...at, agentId: picked })
-    : refuse(NOT_ON_NODE.people);
+  const goal = context.board.goals.find(({ id }) => id === goalId);
+  return context.start({
+    revision: found.task.revision,
+    taskId: found.task.id,
+    ...(context.executor === undefined ? {} : { executor: context.executor }),
+    projectId: found.board.projectId,
+    text: goalTextOf(goal ?? { description: "", title: found.task.title }),
+  });
 };
 
 /**
@@ -102,24 +141,24 @@ export const goalProgramOf = (
   const found = taskOf(context.boards, change.goalId);
   if (found === undefined) return refuse(NOT_ON_NODE.goal);
   const at = { revision: found.task.revision, taskId: found.task.id };
-  if (change.kind === "set-people") return peopleProgram(change, at, context);
   switch (change.kind) {
+    case "accept":
+      return plainStale(updateGoal({ ...at, state: "accepted" }));
+    case "assign": {
+      const keeper = keeperOf(change.assigneeId, context.agentIds);
+      return plainStale(
+        assignGoal({ ...at, ...(keeper === undefined ? {} : { keeper }) }),
+      );
+    }
+    case "update":
+      return updateProgram(change, at);
     case "cancel":
-      return cancelGoal(at);
+      return plainStale(cancelGoal(at));
     case "complete":
       return refuse(NOT_ON_NODE.complete);
     case "reopen":
-      return reopenGoal(at);
-    case "start": {
-      const goal = context.board.goals.find(({ id }) => id === change.goalId);
-      return context.start({
-        ...at,
-        ...(context.executor === undefined
-          ? {}
-          : { executor: context.executor }),
-        projectId: found.board.projectId,
-        text: textOf(goal ?? { description: "", title: found.task.title }),
-      });
-    }
+      return plainStale(reopenGoal(at));
+    case "start":
+      return startProgram(change.goalId, found, context);
   }
 };

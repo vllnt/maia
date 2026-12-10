@@ -3,7 +3,8 @@
 import { cn } from "@vllnt/ui";
 import { Link2 } from "lucide-react";
 
-import { asciiBar, AsciiSpinner } from "../ascii";
+import { TOUCH_TARGET } from "../../rows";
+import { AsciiSpinner } from "../ascii";
 import { ShellLink as Link } from "../navigation";
 import { type Principal, PrincipalAvatar } from "../people";
 import { agentFaceOf } from "../rail";
@@ -19,7 +20,7 @@ import {
   startBlockerOf,
 } from "./board";
 import type { GoalSession } from "./changes";
-import type { Goal, GoalActionKind, GoalColumnId } from "./model";
+import type { Goal, GoalActionKind, GoalColumnId, GoalState } from "./model";
 
 import type { AgentRow, SessionStatus } from "..";
 
@@ -101,13 +102,33 @@ export const principalIn = (
 const DOT =
   "inline-block h-[var(--shell-thread-dot)] w-[var(--shell-thread-dot)] shrink-0 rounded-full";
 
-/** The goal's column as a shape: ring (backlog), half ring (in progress; the running motion while its Session runs), dot (done), triangle (failed), dash (cancelled). */
+/** Each lane's mark: the shape a task in it shows. */
+const MARK: Readonly<Record<GoalColumnId, string>> = {
+  backlog: cn(
+    DOT,
+    "border-[1.5px] border-dashed border-[oklch(var(--status-ring))]",
+  ),
+  cancelled:
+    "inline-block h-[1.5px] w-[var(--shell-thread-dot)] shrink-0 bg-[oklch(var(--shell-text-muted))]",
+  done: cn(DOT, "bg-[oklch(var(--status-done))]"),
+  "in-progress": cn(
+    DOT,
+    "border-[1.5px] border-[oklch(var(--status-ring))] bg-[linear-gradient(90deg,oklch(var(--status-ring))_50%,transparent_50%)]",
+  ),
+  "in-review": cn(DOT, "border-[1.5px] border-[oklch(var(--status-ring))]"),
+  triage: cn(
+    DOT,
+    "border-[1.5px] border-dashed border-[oklch(var(--status-ring))]",
+  ),
+};
+
+/** The task's state as a shape: dashed ring (triage, backlog), half ring (in progress; the running motion while its Session runs), full ring (in review), dot (done), triangle (failed), dash (cancelled). */
 export const GoalMark = ({
-  column,
   running = false,
+  state,
 }: {
-  readonly column: GoalColumnId;
   readonly running?: boolean;
+  readonly state: GoalState;
 }) => {
   if (running)
     return (
@@ -115,53 +136,18 @@ export const GoalMark = ({
         <AsciiSpinner label="Running" motion="run" />
       </span>
     );
-  switch (column) {
-    case "backlog":
-      return (
-        <span
-          aria-hidden="true"
-          className={cn(
-            DOT,
-            "border-[1.5px] border-dashed border-[oklch(var(--status-ring))]",
-          )}
-        />
-      );
-    case "in-progress":
-      return (
-        <span
-          aria-hidden="true"
-          className={cn(
-            DOT,
-            "border-[1.5px] border-[oklch(var(--status-ring))] bg-[linear-gradient(90deg,oklch(var(--status-ring))_50%,transparent_50%)]",
-          )}
-        />
-      );
-    case "done":
-      return (
-        <span
-          aria-hidden="true"
-          className={cn(DOT, "bg-[oklch(var(--status-done))]")}
-        />
-      );
-    case "failed":
-      return (
-        <svg
-          aria-hidden="true"
-          className="h-[var(--shell-thread-dot)] w-[var(--shell-thread-dot)] shrink-0 text-[oklch(var(--status-failed))]"
-          fill="currentColor"
-          viewBox="0 0 8 8"
-        >
-          <path d="M4 1.1 7 6.9H1z" />
-        </svg>
-      );
-    case "cancelled":
-      return (
-        <span
-          aria-hidden="true"
-          className="inline-block h-[1.5px] w-[var(--shell-thread-dot)] shrink-0 bg-[oklch(var(--shell-text-muted))]"
-        />
-      );
-  }
+  if (state === "failed")
+    return (
+      <svg
+        aria-hidden="true"
+        className="h-[var(--shell-thread-dot)] w-[var(--shell-thread-dot)] shrink-0 text-[oklch(var(--status-failed))]"
+        fill="currentColor"
+        viewBox="0 0 8 8"
+      >
+        <path d="M4 1.1 7 6.9H1z" />
+      </svg>
+    );
+  return <span aria-hidden="true" className={MARK[columnOf(state)]} />;
 };
 
 const SESSION_TONE: Readonly<Record<SessionStatus, string>> = {
@@ -206,7 +192,31 @@ export const LabelChips = ({ goal }: { readonly goal: Goal }) =>
     </ul>
   );
 
+const PRIORITY_STYLE = {
+  high: "text-[oklch(var(--status-needs-you))]",
+  low: "text-[oklch(var(--shell-text-muted))]",
+  urgent:
+    "bg-[oklch(var(--status-failed)/0.14)] text-[oklch(var(--status-failed))]",
+} as const;
+
+/** The task's priority as a small tag; normal, the default, shows none. */
+export const PriorityTag = ({ goal }: { readonly goal: Goal }) =>
+  goal.priority === "normal" ? null : (
+    <span
+      className={cn(
+        META,
+        "shrink-0 rounded-[0.3125rem] px-1.5 font-[var(--shell-fw-medium)] capitalize",
+        PRIORITY_STYLE[goal.priority],
+      )}
+      title={`Priority: ${goal.priority}`}
+    >
+      {goal.priority}
+    </span>
+  );
+
 const ACTION_STYLE: Readonly<Record<GoalActionKind, string>> = {
+  accept:
+    "bg-[oklch(var(--shell-text-primary))] text-[oklch(var(--shell-canvas))] hover:bg-[oklch(var(--shell-text-soft))]",
   cancel: "text-[oklch(var(--shell-text-secondary))]",
   complete: "text-[oklch(var(--shell-text-primary))]",
   reopen: "text-[oklch(var(--shell-text-secondary))]",
@@ -233,9 +243,11 @@ export const GoalActions = ({
           size === "sm"
             ? "h-6 text-[length:var(--shell-fs-meta)]"
             : "h-8 text-[length:var(--shell-fs-row)]",
+          TOUCH_TARGET,
           FOCUS,
           ACTION_STYLE[kind],
         )}
+        data-goal-action={kind}
         key={kind}
         onClick={(event) => {
           event.preventDefault();
@@ -255,21 +267,27 @@ export const GoalActions = ({
   </div>
 );
 
-const Progress = ({ value }: { readonly value: number }) => (
-  <span
-    aria-label={`${String(value)}% done`}
-    className="shrink-0 font-mono text-[length:var(--shell-fs-meta)] leading-none text-[oklch(var(--shell-text-secondary))]"
-    role="img"
-  >
-    {asciiBar(value / 100, 8)}
-  </span>
-);
-
 type ItemProps = {
   readonly context: GoalItemContext;
   readonly goal: Goal;
   readonly href: string;
 };
+
+/** A card's dependency hint ("Waits on …"), when it has one. */
+const CardHint = ({ hint }: { readonly hint?: string }) =>
+  hint === undefined ? null : (
+    <span
+      className={cn(
+        META,
+        "flex items-center gap-x-1 text-[oklch(var(--shell-text-muted))]",
+      )}
+    >
+      <Link2 aria-hidden="true" className="h-3 w-3 shrink-0" />
+      <span className="truncate" title={hint}>
+        {hint}
+      </span>
+    </span>
+  );
 
 /** A board card: title, labels, the dependency hint, the Session's status, the assignee and the age. */
 export const GoalCard = ({ context, goal, href }: ItemProps) => {
@@ -291,28 +309,22 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
         <span className="flex items-start gap-x-2">
           <span className="mt-[0.3125rem]">
             <GoalMark
-              column={columnOf(goal.state)}
               running={runningOf(goal, context.sessions)}
+              state={goal.state}
             />
           </span>
-          <span className={cn(TITLE, "line-clamp-2 whitespace-normal")}>
-            {goal.title}
-          </span>
-        </span>
-        <LabelChips goal={goal} />
-        {hint === undefined ? null : (
           <span
             className={cn(
-              META,
-              "flex items-center gap-x-1 text-[oklch(var(--shell-text-muted))]",
+              TITLE,
+              "line-clamp-2 min-w-0 flex-1 whitespace-normal",
             )}
           >
-            <Link2 aria-hidden="true" className="h-3 w-3 shrink-0" />
-            <span className="truncate" title={hint}>
-              {hint}
-            </span>
+            {goal.title}
           </span>
-        )}
+          <PriorityTag goal={goal} />
+        </span>
+        <LabelChips goal={goal} />
+        <CardHint hint={hint} />
         {line === undefined ? null : (
           <span className={cn(META, "line-clamp-2", line.tone)}>
             {line.text}
@@ -326,9 +338,6 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
           >
             {owner?.name ?? "Unassigned"}
           </span>
-          {goal.progress === undefined || goal.state !== "claimed" ? null : (
-            <Progress value={goal.progress} />
-          )}
           <span className={cn(META, "tabular-nums")}>
             {ageOf(goal.createdAt, context.now)}
           </span>
@@ -343,12 +352,29 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
   );
 };
 
-/** A list row (54 px, as the Sessions panel's rows): mark, avatar, title over its status line, labels, age, actions. */
-export const GoalRow = ({ context, goal, href }: ItemProps) => {
+/** A row's actions, over its age while a pointer rests on the row or the row holds the focus. */
+const HoverActions = ({
+  context: { onAction: handleAction },
+  goal,
+}: Pick<ItemProps, "context" | "goal">) => (
+  <div className="absolute right-2 top-1/2 hidden -translate-y-1/2 group-focus-within:block group-hover:block">
+    <span className="flex rounded-[0.5rem] bg-[oklch(var(--shell-composer-bg))]">
+      <GoalActions goal={goal} onAction={handleAction} />
+    </span>
+  </div>
+);
+
+/** A list row (54 px, as the Sessions panel's rows): mark, avatar, title over its status line, labels, age and, on hover or focus, its actions unless a view shows them itself. */
+export const GoalRow = ({
+  actions = true,
+  context,
+  goal,
+  href,
+}: ItemProps & { readonly actions?: boolean }) => {
   const owner = principalIn(context.principals, goal.assigneeId);
   const line = goalLineOf(goal, context.sessions);
   const hint = dependencyHintOf(goal, context.goals);
-  const handleAction = context.onAction;
+  const subtitle = line?.text ?? hint ?? owner?.name ?? "Unassigned";
   return (
     <li className="group relative">
       <Link
@@ -361,21 +387,19 @@ export const GoalRow = ({ context, goal, href }: ItemProps) => {
         scroll={false}
       >
         <GoalMark
-          column={columnOf(goal.state)}
           running={runningOf(goal, context.sessions)}
+          state={goal.state}
         />
         <OwnerFace owner={owner} />
         <span className="flex min-w-0 flex-1 flex-col">
           <span className={TITLE} title={goal.title}>
             {goal.title}
           </span>
-          <span
-            className={cn(META, "truncate", line?.tone)}
-            title={line?.text ?? hint ?? owner?.name ?? "Unassigned"}
-          >
-            {line?.text ?? hint ?? owner?.name ?? "Unassigned"}
+          <span className={cn(META, "truncate", line?.tone)} title={subtitle}>
+            {subtitle}
           </span>
         </span>
+        <PriorityTag goal={goal} />
         <span className="hidden min-w-0 max-w-[40%] lg:block">
           <LabelChips goal={goal} />
         </span>
@@ -388,11 +412,7 @@ export const GoalRow = ({ context, goal, href }: ItemProps) => {
           {ageOf(goal.createdAt, context.now)}
         </span>
       </Link>
-      <div className="absolute right-2 top-1/2 hidden -translate-y-1/2 group-focus-within:block group-hover:block">
-        <span className="flex rounded-[0.5rem] bg-[oklch(var(--shell-composer-bg))]">
-          <GoalActions goal={goal} onAction={handleAction} />
-        </span>
-      </div>
+      {actions ? <HoverActions context={context} goal={goal} /> : null}
     </li>
   );
 };

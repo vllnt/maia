@@ -1,13 +1,13 @@
 /**
- * What a goal action changes in the preview's local board, as pure
- * functions. A Node does the same through `board.task.*`; Start is one
- * prototype step here (create a Session for the assignee, then claim).
+ * What a task change does to the preview's local board, as pure functions.
+ * A Node does the same through `board.task.*`; Start is one prototype step
+ * here (create a Session for the assignee, then claim).
  */
 
 import { actionsOf } from "./board";
-import type { Goal, GoalActionKind, GoalRole, GoalState } from "./model";
+import type { Goal, GoalActionKind, GoalPriority, GoalState } from "./model";
 
-import type { ExecutorKind, SessionStatus } from "..";
+import type { AgentRow, ExecutorKind, SessionStatus } from "..";
 
 /** A Session as a goal shows it: enough for its status line and its link. */
 export type GoalSession = {
@@ -21,13 +21,27 @@ export type GoalSession = {
 };
 
 export type GoalBoardState = {
+  /** The Workspace's Agents, who can hold a task; the sample has none. */
+  readonly agents?: readonly AgentRow[];
   readonly goals: readonly Goal[];
   /** ISO time the preview reads as now. */
   readonly now: string;
   readonly sessions: Readonly<Record<string, GoalSession>>;
 };
 
+/** A person's change to a task's text or priority, at the revision they read (`board.task.update`). */
+export type GoalUpdate = {
+  readonly actor: string;
+  readonly goalId: string;
+  readonly kind: "update";
+  readonly priority?: GoalPriority;
+  /** The revision the editor opened on; a newer one on the Node refuses the change. */
+  readonly revision?: string;
+  readonly text?: string;
+};
+
 export type GoalChange =
+  | GoalUpdate
   | {
       /** The principal id of who acts. */
       readonly actor: string;
@@ -36,10 +50,10 @@ export type GoalChange =
     }
   | {
       readonly actor: string;
+      /** An Agent or a person; absent returns the task to the pool. */
+      readonly assigneeId?: string;
       readonly goalId: string;
-      readonly ids: readonly string[];
-      readonly kind: "set-people";
-      readonly role: GoalRole;
+      readonly kind: "assign";
     }
   | { readonly goal: Goal; readonly kind: "add" };
 
@@ -107,7 +121,6 @@ const start = (
       now: state.now,
       text: "Started a Session and claimed the task",
     }),
-    progress: 0,
     sessionId,
     sessionIds: [...goal.sessionIds, sessionId],
     state: "claimed",
@@ -128,6 +141,11 @@ type Settle = {
 
 const settle = (goal: Goal, { actor, goals, kind, now }: Settle): Goal => {
   switch (kind) {
+    case "accept":
+      return {
+        ...stamp(goal, { actor, now, text: "Accepted the task" }),
+        state: openStateOf(goal, goals),
+      };
     case "cancel":
       return {
         ...stamp(goal, { actor, now, text: "Cancelled the task" }),
@@ -137,7 +155,6 @@ const settle = (goal: Goal, { actor, goals, kind, now }: Settle): Goal => {
     case "complete":
       return {
         ...stamp(goal, { actor, now, text: "Completed the task" }),
-        progress: 100,
         sessionId: undefined,
         state: "completed",
       };
@@ -151,41 +168,33 @@ const settle = (goal: Goal, { actor, goals, kind, now }: Settle): Goal => {
   }
 };
 
-const ROLE_TEXT: Readonly<Record<GoalRole, string>> = {
-  assignee: "Changed the assignee",
-  reviewers: "Changed the reviewers",
-  watchers: "Changed the watchers",
+/** The goal after a person's update: its new text, priority or both. */
+const updated = (goal: Goal, change: GoalUpdate, now: string): Goal => {
+  const text = change.text === undefined ? {} : splitGoalText(change.text);
+  return {
+    ...stamp(goal, { actor: change.actor, now, text: "Updated the task" }),
+    ...text,
+    ...(change.priority === undefined ? {} : { priority: change.priority }),
+  };
 };
 
-/** The goal with one role's principals replaced: one assignee at most, reviewers and watchers as given. */
-const withPeople = (
-  goal: Goal,
-  change: Extract<GoalChange, { readonly kind: "set-people" }>,
-  now: string,
-): Goal => {
-  const stamped = stamp(goal, {
-    actor: change.actor,
-    now,
-    text: ROLE_TEXT[change.role],
-  });
-  switch (change.role) {
-    case "assignee":
-      return { ...stamped, assigneeId: change.ids.at(-1) };
-    case "reviewers":
-      return { ...stamped, reviewerIds: change.ids };
-    case "watchers":
-      return { ...stamped, watcherIds: change.ids };
-  }
-};
-
-const peopleChanged = (
+const changeOne = (
   state: GoalBoardState,
-  change: Extract<GoalChange, { readonly kind: "set-people" }>,
+  goalId: string,
+  change: (goal: Goal) => Goal,
 ): GoalBoardState => ({
   ...state,
-  goals: state.goals.map((goal) =>
-    goal.id === change.goalId ? withPeople(goal, change, state.now) : goal,
-  ),
+  goals: state.goals.map((goal) => (goal.id === goalId ? change(goal) : goal)),
+});
+
+/** The goal handed to a new keeper, or to none. */
+const assigned = (
+  goal: Goal,
+  change: Extract<GoalChange, { kind: "assign" }>,
+  now: string,
+): Goal => ({
+  ...stamp(goal, { actor: change.actor, now, text: "Changed the assignee" }),
+  assigneeId: change.assigneeId,
 });
 
 /** Applies a change; an action the goal does not allow leaves the board unchanged. */
@@ -195,7 +204,12 @@ export const changeBoard = (
 ): GoalBoardState => {
   if (change.kind === "add")
     return { ...state, goals: [...state.goals, change.goal] };
-  if (change.kind === "set-people") return peopleChanged(state, change);
+  if (change.kind === "assign" || change.kind === "update")
+    return changeOne(state, change.goalId, (goal) =>
+      change.kind === "assign"
+        ? assigned(goal, change, state.now)
+        : updated(goal, change, state.now),
+    );
   const goal = state.goals.find(({ id }) => id === change.goalId);
   if (goal === undefined || !actionsOf(goal).includes(change.kind))
     return state;
@@ -227,14 +241,24 @@ export const splitGoalText = (text: string) => {
   };
 };
 
+/** The full text of a task as the Node takes it: its title, then its description. */
+export const goalTextOf = (goal: {
+  readonly description: string;
+  readonly title: string;
+}) =>
+  goal.description === "" ? goal.title : `${goal.title}\n\n${goal.description}`;
+
 type NewGoal = {
   /** Who adds it: the first activity line's actor. */
   readonly actorId: string;
   readonly assigneeId?: string;
   readonly id: string;
   readonly now: string;
+  readonly priority?: GoalPriority;
   readonly projectId?: string;
   readonly text: string;
+  /** File it in Triage for a person to accept; else straight to the backlog. */
+  readonly triage?: boolean;
 };
 
 /** The board path of a Project's goals, or the organisation's. */
@@ -242,13 +266,13 @@ export const goalPathOf = (projectId?: string) =>
   projectId === undefined ? "goals" : `projects/${projectId}/goals`;
 
 /**
- * A goal from the quick-add line: its first line is the title (cut to the
+ * A goal from the create line: its first line is the title (cut to the
  * protocol bound), the rest its description. Undefined for blank text.
  */
 export const newGoalOf = (input: NewGoal): Goal | undefined => {
   const { description, title } = splitGoalText(input.text);
   if (title === "") return undefined;
-  const { actorId, assigneeId, id, now, projectId } = input;
+  const { actorId, assigneeId, id, now, priority, projectId, triage } = input;
   return {
     activity: [{ actorId, at: now, id: `${id}-a1`, text: "Created the task" }],
     assigneeId,
@@ -258,13 +282,11 @@ export const newGoalOf = (input: NewGoal): Goal | undefined => {
     labels: [],
     needs: [],
     path: goalPathOf(projectId),
-    priority: "normal",
+    priority: priority ?? "normal",
     projectId,
-    reviewerIds: [],
     sessionIds: [],
-    state: "ready",
+    state: triage === true ? "triage" : "ready",
     title,
     updatedAt: now,
-    watcherIds: [],
   };
 };

@@ -10,54 +10,64 @@ import type {
   GoalColumnId,
   GoalFilter,
   GoalLabel,
+  GoalPriority,
   GoalState,
 } from "./model";
-import { WORKSPACE_SCOPE } from "./model";
+import { GOAL_PRIORITIES, WORKSPACE_SCOPE } from "./model";
 
 import type { SessionStatus } from "..";
 
-/** The board's columns; Cancelled shows when the filter asks for it, never by default. */
+/** The six lanes, in the order the list and the board show them. */
 export const BOARD_COLUMNS: readonly GoalColumnId[] = [
+  "triage",
   "backlog",
   "in-progress",
+  "in-review",
   "done",
-  "failed",
+  "cancelled",
 ];
 
-/** Backlog = triage, waiting, ready and held (blocked); In progress = claimed and in review. */
+/** Backlog = ready, waiting and held (blocked); Done = completed and failed. */
 export const columnOf = (state: GoalState): GoalColumnId => {
   switch (state) {
+    case "triage":
+      return "triage";
     case "blocked":
     case "ready":
-    case "triage":
     case "waiting":
       return "backlog";
     case "claimed":
-    case "in_review":
       return "in-progress";
+    case "in_review":
+      return "in-review";
     case "completed":
-      return "done";
     case "failed":
-      return "failed";
+      return "done";
     case "cancelled":
       return "cancelled";
   }
 };
 
-export const columnLabelOf = (id: GoalColumnId) => {
-  switch (id) {
-    case "backlog":
-      return "Backlog";
-    case "cancelled":
-      return "Cancelled";
-    case "done":
-      return "Done";
-    case "failed":
-      return "Failed";
-    case "in-progress":
-      return "In progress";
-  }
+const COLUMN_LABELS: Readonly<Record<GoalColumnId, string>> = {
+  backlog: "Backlog",
+  cancelled: "Cancelled",
+  done: "Done",
+  "in-progress": "In progress",
+  "in-review": "In review",
+  triage: "Triage",
 };
+
+export const columnLabelOf = (id: GoalColumnId) => COLUMN_LABELS[id];
+
+/** The states the Triage view queues: each waits on a person's decision. */
+const TRIAGE_STATES: ReadonlySet<GoalState> = new Set([
+  "blocked",
+  "failed",
+  "triage",
+]);
+
+/** Whether a task waits on a person's decision (triage, held or failed). */
+export const inTriageOf = (goal: Goal) => TRIAGE_STATES.has(goal.state);
 
 /** `area: billing`, or the key alone. */
 export const labelTextOf = (label: GoalLabel) =>
@@ -124,6 +134,9 @@ export const filterGoals = (
         filter.assigneeIds.includes(goal.assigneeId ?? "")) &&
       (filter.column === undefined || columnOf(goal.state) === filter.column) &&
       (filter.label === undefined || hasLabel(goal, filter.label)) &&
+      (filter.priority === undefined || goal.priority === filter.priority) &&
+      (filter.query === undefined ||
+        goal.title.toLowerCase().includes(filter.query.trim().toLowerCase())) &&
       (filter.project === undefined ||
         (goal.projectId ?? WORKSPACE_SCOPE) === filter.project),
   );
@@ -132,19 +145,18 @@ export const filterGoals = (
 export const labelOptionsOf = (goals: readonly Goal[]): readonly string[] =>
   [...new Set(goals.flatMap((goal) => goal.labels.map(labelTextOf)))].sort();
 
-const PRIORITY_RANK = { high: 0, low: 2, normal: 1 } as const;
+const rankOf = (priority: GoalPriority) => GOAL_PRIORITIES.indexOf(priority);
 
-/** High priority first, then the oldest; Done and Failed show the newest change first. */
-const orderIn = (column: GoalColumnId, goals: readonly Goal[]) =>
-  [...goals].sort((a, b) =>
-    column === "backlog" || column === "in-progress"
-      ? PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
-        a.createdAt.localeCompare(b.createdAt)
-      : b.updatedAt.localeCompare(a.updatedAt),
+/** Urgent first, down to low; within a priority, the latest change first. */
+export const byPriority = (goals: readonly Goal[]): readonly Goal[] =>
+  goals.toSorted(
+    (a, b) =>
+      rankOf(a.priority) - rankOf(b.priority) ||
+      b.updatedAt.localeCompare(a.updatedAt),
   );
 
 /**
- * The board's columns for the filtered goals. Every board column shows,
+ * The six lanes for the filtered tasks, each by priority. Every lane shows,
  * empty ones included, so cards keep their place; the list hides empty ones.
  */
 export const columnsOf = (
@@ -153,21 +165,20 @@ export const columnsOf = (
   sessions: SessionStatuses = {},
 ): readonly GoalColumn[] => {
   const kept = filterGoals(goals, filter, sessions);
-  const ids: readonly GoalColumnId[] =
-    filter.column === "cancelled" ? ["cancelled"] : BOARD_COLUMNS;
-  return ids.map((id) => ({
-    goals: orderIn(
-      id,
-      kept.filter((goal) => columnOf(goal.state) === id),
-    ),
+  return BOARD_COLUMNS.map((id) => ({
+    goals: byPriority(kept.filter((goal) => columnOf(goal.state) === id)),
     id,
     label: columnLabelOf(id),
   }));
 };
 
-/** The goals in display order, the order J and K move through. */
-export const flatOrderOf = (columns: readonly GoalColumn[]): readonly Goal[] =>
-  columns.flatMap((column) => column.goals);
+/** The Triage view's queue: the filtered tasks that wait on a person, by priority. */
+export const triageQueueOf = (
+  goals: readonly Goal[],
+  filter: GoalFilter = {},
+  sessions: SessionStatuses = {},
+): readonly Goal[] =>
+  byPriority(filterGoals(goals, filter, sessions).filter(inTriageOf));
 
 /** What a card says about the goals it waits on; undefined when it waits on none. */
 export const dependencyHintOf = (
@@ -209,16 +220,18 @@ export const ageOf = (iso: string, nowIso: string) => {
  * The actions a goal allows, as the board operations allow them: Start
  * turns a ready goal into a Session (the Node takes a person's claim of an
  * unassigned task, and refuses one of a task kept for an Agent, in its own
- * words), Complete settles a claimed one, Cancel ends an open one, Reopen
- * brings back a settled one.
+ * words), Accept takes a triage or held one to the backlog, Complete
+ * settles a claimed one, Cancel ends an open one, Reopen brings back a
+ * settled one.
  */
 export const actionsOf = (goal: Goal): readonly GoalActionKind[] => {
   switch (goal.state) {
     case "ready":
       return ["start", "cancel"];
     case "triage":
-    case "waiting":
     case "blocked":
+      return ["accept", "cancel"];
+    case "waiting":
     case "in_review":
       return ["cancel"];
     case "claimed":
@@ -230,7 +243,16 @@ export const actionsOf = (goal: Goal): readonly GoalActionKind[] => {
   }
 };
 
+/** What `Y` does in triage: accept a triage or held task, reopen a failed one. */
+export const acceptOf = (goal: Goal): GoalActionKind | undefined =>
+  actionsOf(goal).find((kind) => kind === "accept" || kind === "reopen");
+
+/** What `X` does in triage: decline (cancel) an open task. */
+export const declineOf = (goal: Goal): GoalActionKind | undefined =>
+  actionsOf(goal).find((kind) => kind === "cancel");
+
 export const ACTION_LABELS: Readonly<Record<GoalActionKind, string>> = {
+  accept: "Accept",
   cancel: "Cancel",
   complete: "Complete",
   reopen: "Reopen",
@@ -240,8 +262,8 @@ export const ACTION_LABELS: Readonly<Record<GoalActionKind, string>> = {
 /** Why Start is missing on a backlog goal, for the card's hint; undefined when it can start. */
 export const startBlockerOf = (goal: Goal): string | undefined => {
   if (goal.state === "waiting") return "Waits on other tasks";
-  if (goal.state === "blocked") return "On hold";
-  if (goal.state === "triage") return "Waits for triage";
+  if (goal.state === "blocked") return "On hold: accept it to start again";
+  if (goal.state === "triage") return "Waits for triage: accept or decline";
   return undefined;
 };
 
@@ -255,9 +277,9 @@ export const goalCountsOf = (
   const inColumn = (id: GoalColumnId) =>
     own.filter((goal) => columnOf(goal.state) === id).length;
   return {
-    backlog: inColumn("backlog"),
+    backlog: inColumn("triage") + inColumn("backlog"),
     done: inColumn("done"),
-    inProgress: inColumn("in-progress"),
+    inProgress: inColumn("in-progress") + inColumn("in-review"),
     needsYou: own.filter((goal) => needsYouOf(goal, sessions)).length,
   };
 };

@@ -1,10 +1,17 @@
 "use client";
 
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+
 import { cn } from "@vllnt/ui";
 import { ArrowLeft, MessageSquare } from "lucide-react";
-import type { ReactNode } from "react";
 
-import { asciiBar } from "../ascii";
+import { TOUCH_TARGET } from "../../rows";
 import { ShellLink as Link } from "../navigation";
 import {
   type Principal,
@@ -16,13 +23,15 @@ import {
 } from "../people";
 
 import {
+  acceptOf,
   ageOf,
   columnLabelOf,
   columnOf,
+  declineOf,
   dependentsOf,
   runningOf,
 } from "./board";
-import type { GoalSession } from "./changes";
+import { type GoalSession, goalTextOf } from "./changes";
 import {
   CAPS,
   GoalActions,
@@ -34,9 +43,16 @@ import {
   principalIn,
   TITLE,
 } from "./items";
+import { type GoalKey, isTextField } from "./keys";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
-import type { Goal, GoalActionKind, GoalRole } from "./model";
+import type { Goal, GoalActionKind, GoalPriority } from "./model";
 import { useGoalBoard } from "./store";
+import {
+  focusFirstAction,
+  goalPressOf,
+  PrioritySelect,
+  useGoalKeys,
+} from "./toolbar";
 
 export type GoalDetailProps = {
   readonly goalId: string;
@@ -88,7 +104,7 @@ const GoalLinkList = ({
     {goals.map((other) => (
       <li key={other.id}>
         <Link className={ROW_LINK} href={links.goal(other.id)} scroll={false}>
-          <GoalMark column={columnOf(other.state)} />
+          <GoalMark state={other.state} />
           <span className={cn(TITLE, "font-normal")}>{other.title}</span>
           <span className={cn(META, "ml-auto shrink-0")}>
             {columnLabelOf(columnOf(other.state))}
@@ -99,83 +115,63 @@ const GoalLinkList = ({
   </ul>
 );
 
-const ROLE_LABELS: Readonly<Record<GoalRole, string>> = {
-  assignee: "Assignee",
-  reviewers: "Reviewers",
-  watchers: "Watchers",
-};
-
 type PeopleProps = {
-  readonly onPeople: (role: GoalRole, ids: readonly string[]) => void;
+  readonly onAssign: (assigneeId?: string) => void;
   readonly principals: readonly Principal[];
 };
 
-/** The picker's trigger: the chosen principals' avatars and names, or "Unassigned" / "None". */
-const PeopleButton = ({
-  chosen,
-  label,
+/** The picker's trigger (`A` opens it): the assignee's avatar and name, or "Unassigned" (the pool). */
+const AssigneeButton = ({
+  owner,
   ...trigger
 }: {
-  readonly chosen: readonly Principal[];
-  readonly label: string;
-}) => {
-  const names = chosen.map(({ name }) => name).join(", ");
-  return (
-    <button
-      {...trigger}
-      aria-label={`${label}: ${names === "" ? "none" : names}. Change`}
-      className={cn(ROW_LINK, "h-7 min-w-0 px-1.5")}
-      type="button"
-    >
-      {chosen.length === 0 ? (
-        <span className={META}>
-          {label === "Assignee" ? "Unassigned" : "None"}
-        </span>
-      ) : (
-        <>
-          <span className="flex shrink-0 gap-x-0.5">
-            {chosen.map((principal) => (
-              <PrincipalAvatar key={principal.id} principal={principal} />
-            ))}
-          </span>
-          <span className="truncate">{names}</span>
-        </>
-      )}
-    </button>
-  );
-};
+  readonly owner?: Principal;
+}) => (
+  <button
+    {...trigger}
+    aria-label={`Assignee: ${owner?.name ?? "none"}. Change`}
+    className={cn(ROW_LINK, "h-7 min-w-0 px-1.5", TOUCH_TARGET)}
+    data-goal-assign=""
+    type="button"
+  >
+    {owner === undefined ? (
+      <span className={META}>Unassigned</span>
+    ) : (
+      <>
+        <PrincipalAvatar principal={owner} />
+        <span className="truncate">{owner.name}</span>
+      </>
+    )}
+  </button>
+);
 
-/** One role's principals, changed through the shared People, Agents and Teams picker; an Agent assignee also offers its chat. */
-const PeopleFact = ({
-  ids,
+/** The assignee (a person, an Agent, or none: the pool), through the shared picker; an Agent also offers its chat. */
+const AssigneeFact = ({
+  goal,
   links,
-  onPeople,
-  part,
+  onAssign,
   principals,
 }: PeopleProps & {
-  readonly ids: readonly string[];
+  readonly goal: Goal;
   readonly links: GoalLinks;
-  /** Which of the goal's roles the fact shows. */
-  readonly part: GoalRole;
 }) => {
-  const chosen = ids.flatMap((id) => principalIn(principals, id) ?? []);
-  const single = part === "assignee";
-  const agent = single && chosen[0]?.kind === "agent" ? chosen[0] : undefined;
+  const owner = principalIn(principals, goal.assigneeId);
+  const agent = owner?.kind === "agent" ? owner : undefined;
   return (
     <Fact
-      label={ROLE_LABELS[part]}
+      label="Assignee"
       value={
         <>
           <PrincipalPicker
-            label={ROLE_LABELS[part]}
-            multiple={!single}
+            label="Assignee"
+            multiple={false}
             onChange={(next) => {
-              onPeople(part, next);
+              onAssign(next.at(-1));
             }}
             principals={principals}
-            selected={ids}
+            selected={goal.assigneeId === undefined ? [] : [goal.assigneeId]}
           >
-            <PeopleButton chosen={chosen} label={ROLE_LABELS[part]} />
+            <AssigneeButton {...(owner === undefined ? {} : { owner })} />
           </PrincipalPicker>
           {agent === undefined ? null : (
             <Link
@@ -203,29 +199,24 @@ const PeopleFact = ({
 const Facts = ({
   goal,
   links,
+  onPriority,
   ...people
 }: PeopleProps & {
   readonly goal: Goal;
   readonly links: GoalLinks;
+  readonly onPriority: (priority: GoalPriority) => void;
 }) => (
   <dl className="flex flex-col">
-    <PeopleFact
-      {...people}
-      ids={goal.assigneeId === undefined ? [] : [goal.assigneeId]}
-      links={links}
-      part="assignee"
-    />
-    <PeopleFact
-      {...people}
-      ids={goal.reviewerIds}
-      links={links}
-      part="reviewers"
-    />
-    <PeopleFact
-      {...people}
-      ids={goal.watcherIds}
-      links={links}
-      part="watchers"
+    <AssigneeFact {...people} goal={goal} links={links} />
+    <Fact
+      label="Priority"
+      value={
+        <PrioritySelect
+          label="Priority"
+          onChange={onPriority}
+          value={goal.priority}
+        />
+      }
     />
     <Fact
       label="Labels"
@@ -237,29 +228,6 @@ const Facts = ({
         )
       }
     />
-    <Fact
-      label="Priority"
-      value={<span className="capitalize">{goal.priority}</span>}
-    />
-    {goal.due === undefined ? null : (
-      <Fact
-        label="Due"
-        value={<span className="tabular-nums">{goal.due}</span>}
-      />
-    )}
-    {goal.progress === undefined ? null : (
-      <Fact
-        label="Progress"
-        value={
-          <span className="flex items-center gap-x-2 tabular-nums">
-            <span aria-hidden="true" className="font-mono">
-              {asciiBar(goal.progress / 100, 12)}
-            </span>
-            {`${String(goal.progress)}%`}
-          </span>
-        }
-      />
-    )}
     <Fact
       label="Path"
       value={
@@ -303,6 +271,12 @@ const Dependencies = ({
   );
 };
 
+/** How the claiming Session holds the task: a `session` claim holds until the Session ends. */
+const HOLDS = {
+  lease: "Holds the task",
+  session: "Holds the task until it ends",
+} as const;
+
 const SessionList = ({
   goal,
   links,
@@ -333,7 +307,7 @@ const SessionList = ({
                 </span>
                 <span className={cn(META, "ml-auto shrink-0 truncate")}>
                   {session.id === goal.sessionId
-                    ? `Holds the task · ${session.statusLine}`
+                    ? `${HOLDS[goal.claimBinding ?? "lease"]} · ${session.statusLine}`
                     : session.statusLine}
                 </span>
               </>
@@ -360,7 +334,7 @@ const SessionList = ({
 const nameIn = (roster: Roster, id: string) =>
   id === roster.viewerId ? "You" : (principalOf(roster, id)?.name ?? id);
 
-/** Who did what, newest first: the actor's avatar and name, "on behalf of" when an Agent acted for someone, the change and its age. */
+/** Who did what, newest first: the actor's avatar and name, the change and its age. */
 const Activity = ({
   goal,
   now,
@@ -380,17 +354,10 @@ const Activity = ({
               <OwnerFace owner={actor} />
             </span>
             <span className="flex min-w-0 flex-1 flex-col text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)]">
-              <span className="flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                <span className="text-[oklch(var(--shell-text-primary))]">
-                  {nameIn(roster, entry.actorId)}
-                </span>
-                {entry.onBehalfOfId === undefined ? null : (
-                  <span className={META}>
-                    {`on behalf of ${nameIn(roster, entry.onBehalfOfId)}`}
-                  </span>
-                )}
+              <span className="truncate text-[oklch(var(--shell-text-primary))]">
+                {nameIn(roster, entry.actorId)}
               </span>
-              <span className="text-[oklch(var(--shell-text-secondary))]">
+              <span className="whitespace-pre-wrap break-words text-[oklch(var(--shell-text-secondary))]">
                 {entry.text}
               </span>
             </span>
@@ -406,6 +373,7 @@ const Activity = ({
 
 const STATE_NOTES: Partial<Record<Goal["state"], string>> = {
   blocked: " · on hold",
+  failed: " · failed",
   waiting: " · waiting on its needs",
 };
 
@@ -424,10 +392,7 @@ const DetailHeader = ({
   return (
     <header className="flex flex-col gap-y-3">
       <p className={cn(META, "flex items-center gap-x-2")}>
-        <GoalMark
-          column={columnOf(goal.state)}
-          running={runningOf(goal, sessions)}
-        />
+        <GoalMark running={runningOf(goal, sessions)} state={goal.state} />
         {`${columnLabelOf(columnOf(goal.state))}${STATE_NOTES[goal.state] ?? ""}`}
         <span aria-hidden="true">·</span>
         <span className="tabular-nums">{`created ${ageOf(goal.createdAt, now)} ago`}</span>
@@ -446,30 +411,259 @@ const DetailHeader = ({
   );
 };
 
+/** The text in the editor, and the revision it opened on (compare-and-set). */
+type Editing = { readonly revision?: string; readonly text: string };
+
+const BUTTON = cn(
+  "h-8 rounded-[0.4375rem] px-3 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]",
+  TOUCH_TARGET,
+);
+
+type EditorProps = {
+  readonly editing: Editing;
+  readonly goal: Goal;
+  readonly onDone: () => void;
+  readonly onEdit: (editing: Editing) => void;
+  readonly onSave: () => void;
+};
+
+/** The editor's warning once the task moved past the revision it opened on, with Reload. */
+const StaleHint = ({
+  editing,
+  goal,
+  onEdit,
+}: Pick<EditorProps, "editing" | "goal" | "onEdit">) =>
+  editing.revision === goal.revision ? null : (
+    <p
+      className={cn(META, "text-[oklch(var(--status-needs-you))]")}
+      role="status"
+    >
+      This task changed since you started editing, so Save would be refused.{" "}
+      <button
+        className="underline underline-offset-2"
+        onClick={() => {
+          onEdit({ revision: goal.revision, text: goalTextOf(goal) });
+        }}
+        type="button"
+      >
+        Reload it
+      </button>
+    </p>
+  );
+
+const EditorButtons = ({ onDone }: Pick<EditorProps, "onDone">) => (
+  <div className="flex flex-wrap items-center gap-2">
+    <button
+      className={cn(
+        BUTTON,
+        "bg-[oklch(var(--shell-text-primary))] text-[oklch(var(--shell-canvas))]",
+      )}
+      type="submit"
+    >
+      Save
+    </button>
+    <button
+      className={cn(BUTTON, "text-[oklch(var(--shell-text-secondary))]")}
+      onClick={onDone}
+      type="button"
+    >
+      Cancel
+    </button>
+    <span className={cn(META, "text-[oklch(var(--shell-text-muted))]")}>
+      Mod+Enter saves, Esc cancels
+    </span>
+  </div>
+);
+
+/**
+ * `E`: the task's whole text, its first line the title. Save sends it at
+ * the revision the editor opened on; when the task changed since, the
+ * editor says so and Reload takes the newer text (the Node would refuse).
+ */
+const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
+  const field = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    field.current?.focus();
+  }, []);
+  return (
+    <form
+      aria-label="Edit the task"
+      className="flex flex-col gap-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSave();
+      }}
+    >
+      <textarea
+        aria-label="Task text"
+        className={cn(
+          BODY,
+          "min-h-40 w-full resize-y rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] p-3 outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]",
+        )}
+        onChange={(event) => {
+          onEdit({ ...editing, text: event.target.value });
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onDone();
+          else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+            event.preventDefault();
+            onSave();
+          }
+        }}
+        ref={field}
+        value={editing.text}
+      />
+      <StaleHint editing={editing} goal={goal} onEdit={onEdit} />
+      <EditorButtons onDone={onDone} />
+    </form>
+  );
+};
+
+/**
+ * The drawer's keys, over the task it shows: E edits, A opens the
+ * assignee picker, S focuses the actions, Y and X accept or decline, P
+ * then 1 to 4 set the priority. A press counts inside `root`'s drawer (or
+ * anywhere on the full page), never in a field.
+ */
+const useDetailKeys = (
+  root: RefObject<HTMLElement | null>,
+  goal: Goal | undefined,
+  act: {
+    readonly onAction: (kind: GoalActionKind) => void;
+    readonly onEdit: () => void;
+    readonly onPriority: (priority: GoalPriority) => void;
+  },
+) => {
+  useGoalKeys((event, { priority }) => {
+    const article = root.current;
+    const scope = article?.closest("[role='dialog']") ?? document.body;
+    if (goal === undefined || article === null) return false;
+    if (!(event.target instanceof Node) || !scope.contains(event.target))
+      return false;
+    if (priority !== undefined) {
+      act.onPriority(priority);
+      return true;
+    }
+    const key = goalPressOf(event, isTextField(event.target));
+    const kind =
+      key === "accept"
+        ? acceptOf(goal)
+        : key === "decline"
+          ? declineOf(goal)
+          : undefined;
+    const drawerAct: Partial<Record<GoalKey, () => void>> = {
+      assign: () =>
+        article.querySelector<HTMLElement>("[data-goal-assign]")?.click(),
+      edit: act.onEdit,
+      state: () => {
+        focusFirstAction(article);
+      },
+    };
+    const run = key === undefined ? undefined : drawerAct[key];
+    if (kind !== undefined) act.onAction(kind);
+    else if (run === undefined) return key === "priority";
+    else run();
+    return true;
+  });
+};
+
+/** The task's description and its Edit button (`E`). */
+const Description = ({
+  goal,
+  onEdit,
+}: {
+  readonly goal: Goal;
+  readonly onEdit: () => void;
+}) => (
+  <div className="flex flex-col items-start gap-y-2">
+    {goal.description === "" ? null : (
+      <p className={cn(BODY, "whitespace-pre-wrap break-words")}>
+        {goal.description}
+      </p>
+    )}
+    <button
+      className={cn(
+        BUTTON,
+        "-ml-3 inline-flex items-center gap-x-2 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
+      )}
+      onClick={onEdit}
+      type="button"
+    >
+      <span>Edit text</span>
+      <kbd
+        aria-hidden="true"
+        className="font-sans text-[oklch(var(--shell-text-muted))]"
+      >
+        E
+      </kbd>
+    </button>
+  </div>
+);
+
+/** The task's text: its description, or the editor while one is open. */
+const GoalText = ({
+  editing,
+  goal,
+  onEdit,
+  onSave,
+  onStart,
+}: {
+  readonly editing?: Editing;
+  readonly goal: Goal;
+  readonly onEdit: (editing?: Editing) => void;
+  readonly onSave: (editing: Editing) => void;
+  readonly onStart: () => void;
+}) =>
+  editing === undefined ? (
+    <Description goal={goal} onEdit={onStart} />
+  ) : (
+    <TextEditor
+      editing={editing}
+      goal={goal}
+      onDone={() => {
+        onEdit();
+      }}
+      onEdit={onEdit}
+      onSave={() => {
+        onSave(editing);
+        onEdit();
+      }}
+    />
+  );
+
 /** A goal's full detail: what it asks for, its assignee, its needs, its Sessions and its history. The page and the drawer both render it. */
 export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
   const links = previewGoalLinksOf(workspaceId);
   const { change, state } = useGoalBoard(workspaceId);
-  const roster = rosterOf(workspaceId);
+  const roster = rosterOf(workspaceId, state.agents);
   const goal = state.goals.find(({ id }) => id === goalId);
+  const [editing, setEditing] = useState<Editing>();
+  const root = useRef<HTMLElement>(null);
+  const actor = roster.viewerId;
+  const edit = () => {
+    if (goal !== undefined)
+      setEditing({ revision: goal.revision, text: goalTextOf(goal) });
+  };
+  const handlePriority = (priority: GoalPriority) => {
+    change({ actor, goalId, kind: "update", priority });
+  };
+  useDetailKeys(root, goal, {
+    onAction: (kind) => {
+      change({ actor, goalId, kind });
+    },
+    onEdit: edit,
+    onPriority: handlePriority,
+  });
   if (goal === undefined)
     return <p className={cn(META, "p-6")}>This task no longer exists.</p>;
   const handleAction = (id: string, kind: GoalActionKind) => {
-    change({ actor: roster.viewerId, goalId: id, kind });
-  };
-  const handlePeople = (role: GoalRole, ids: readonly string[]) => {
-    change({
-      actor: roster.viewerId,
-      goalId: goal.id,
-      ids,
-      kind: "set-people",
-      role,
-    });
+    change({ actor, goalId: id, kind });
   };
   return (
     <article
       aria-labelledby={`goal-${goal.id}-title`}
       className="flex flex-col gap-y-6"
+      ref={root}
     >
       <DetailHeader
         goal={goal}
@@ -477,13 +671,27 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
         onAction={handleAction}
         sessions={state.sessions}
       />
-      {goal.description === "" ? null : (
-        <p className={cn(BODY, "whitespace-pre-wrap")}>{goal.description}</p>
-      )}
+      <GoalText
+        editing={editing}
+        goal={goal}
+        onEdit={setEditing}
+        onSave={(saved) => {
+          change({ actor, goalId, kind: "update", ...saved });
+        }}
+        onStart={edit}
+      />
       <Facts
         goal={goal}
         links={links}
-        onPeople={handlePeople}
+        onAssign={(assigneeId) => {
+          change({
+            actor,
+            goalId,
+            kind: "assign",
+            ...(assigneeId === undefined ? {} : { assigneeId }),
+          });
+        }}
+        onPriority={handlePriority}
         principals={roster.principals}
       />
       <Dependencies goal={goal} goals={state.goals} links={links} />

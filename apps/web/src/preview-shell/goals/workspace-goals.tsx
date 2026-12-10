@@ -5,15 +5,27 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 import { cn } from "@vllnt/ui";
 
 import {
+  acceptOf,
   assignedToMeOf,
   columnsOf,
+  declineOf,
   filterGoals,
   goalFilterOf,
   labelOptionsOf,
+  triageQueueOf,
 } from "./board";
-import { CAPS, GoalCard, type GoalItemContext, GoalRow, META } from "./items";
+import {
+  CAPS,
+  GoalActions,
+  GoalCard,
+  type GoalItemContext,
+  GoalRow,
+  META,
+} from "./items";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
 import {
+  type Goal,
+  GOAL_LAYOUTS,
   type GoalColumn,
   type GoalFilter,
   type GoalLayout,
@@ -22,6 +34,7 @@ import {
 import { addGoalTo, useGoalItems, useGoalProjects } from "./store";
 import {
   GoalFilters,
+  type GoalKeyAct,
   LayoutToggle,
   QuickAdd,
   useGoalKeyboard,
@@ -61,6 +74,7 @@ type ViewProps = {
   readonly columns: readonly GoalColumn[];
   readonly context: GoalItemContext;
   readonly links: GoalLinks;
+  readonly triage: readonly Goal[];
 };
 
 /** The list: one caps section per non-empty column, 54 px rows. */
@@ -90,45 +104,95 @@ const GoalList = ({ columns, context, links }: ViewProps) =>
     ));
 
 /**
- * The board: Backlog, In progress, Done and Failed side by side when the
- * centre fits all four, two by two when it fits two, stacked below that.
+ * The board: the six lanes side by side, sharing the width when it fits
+ * them; on a narrower centre the lanes scroll sideways, one snap per lane.
  */
 const GoalBoard = ({ columns, context, links }: ViewProps) => (
-  <div className="[container-type:inline-size]">
-    <div className="grid grid-cols-1 gap-x-3 gap-y-6 pt-[var(--shell-thread-group-gap)] [@container(min-width:28rem)]:grid-cols-2 [@container(min-width:56rem)]:grid-cols-4">
-      {columns.map((column) => (
-        <section className="flex min-w-0 flex-col" key={column.id}>
-          <h2
-            aria-label={countedOf(column.label, column.goals.length)}
-            className={cn(CAPS, HEAD)}
-          >
-            {column.label}
-            <Count value={column.goals.length} />
-          </h2>
-          <ul className="flex flex-col gap-y-2">
-            {column.goals.map((goal) => (
-              <GoalCard
-                context={context}
-                goal={goal}
-                href={links.goal(goal.id)}
-                key={goal.id}
-              />
-            ))}
-            {column.goals.length === 0 ? (
-              <li
-                className={cn(
-                  META,
-                  "rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-divider))] p-3 text-[oklch(var(--shell-text-muted))]",
-                )}
-              >
-                Nothing here
-              </li>
-            ) : null}
-          </ul>
-        </section>
-      ))}
-    </div>
+  <div
+    aria-label="Task board"
+    className="flex snap-x snap-mandatory gap-x-3 overflow-x-auto overscroll-x-contain pt-[var(--shell-thread-group-gap)]"
+    role="region"
+  >
+    {columns.map((column) => (
+      <section
+        className="flex w-[min(16rem,85%)] min-w-[min(13rem,85%)] flex-1 shrink-0 snap-start flex-col"
+        key={column.id}
+      >
+        <h2
+          aria-label={countedOf(column.label, column.goals.length)}
+          className={cn(CAPS, HEAD)}
+        >
+          {column.label}
+          <Count value={column.goals.length} />
+        </h2>
+        <ul className="flex flex-col gap-y-2">
+          {column.goals.map((goal) => (
+            <GoalCard
+              context={context}
+              goal={goal}
+              href={links.goal(goal.id)}
+              key={goal.id}
+            />
+          ))}
+          {column.goals.length === 0 ? (
+            <li
+              className={cn(
+                META,
+                "rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-divider))] p-3 text-[oklch(var(--shell-text-muted))]",
+              )}
+            >
+              Nothing here
+            </li>
+          ) : null}
+        </ul>
+      </section>
+    ))}
   </div>
+);
+
+/**
+ * The Triage view: one column of the tasks that wait on a person (triage,
+ * held, failed), each with its Accept (`Y`) and Decline (`X`) at hand.
+ */
+const TriageQueue = ({ context, links, triage }: ViewProps) => (
+  <section className="mx-auto w-full max-w-3xl pt-[var(--shell-thread-group-gap)]">
+    <h2
+      aria-label={countedOf("Needs a decision", triage.length)}
+      className={cn(CAPS, HEAD)}
+    >
+      Needs a decision
+      <Count value={triage.length} />
+    </h2>
+    <ul className="flex flex-col gap-y-2">
+      {triage.map((goal) => (
+        <li
+          className="flex flex-col gap-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] p-2 sm:flex-row sm:items-center"
+          key={goal.id}
+        >
+          <ul className="min-w-0 flex-1">
+            <GoalRow
+              actions={false}
+              context={context}
+              goal={goal}
+              href={links.goal(goal.id)}
+            />
+          </ul>
+          <GoalActions
+            goal={goal}
+            onAction={(id, kind) => {
+              context.onAction(id, kind);
+            }}
+            size="md"
+          />
+        </li>
+      ))}
+    </ul>
+    {triage.length === 0 ? (
+      <p className={cn(META, "py-10 text-center")}>
+        Nothing waits on a decision. New tasks land here first.
+      </p>
+    ) : null}
+  </section>
 );
 
 const GoalsHeader = ({
@@ -161,6 +225,7 @@ const GoalsBody = ({
   total,
   ...view
 }: ViewProps & { readonly layout: GoalLayout; readonly total: number }) => {
+  if (layout === "triage") return <TriageQueue {...view} />;
   if (total === 0)
     return (
       <p className={cn(META, "py-10 text-center")}>
@@ -169,6 +234,11 @@ const GoalsBody = ({
     );
   return layout === "list" ? <GoalList {...view} /> : <GoalBoard {...view} />;
 };
+
+/** The view after `layout`: List, Board, Triage, then List again. */
+const nextLayoutOf = (layout: GoalLayout): GoalLayout =>
+  GOAL_LAYOUTS[(GOAL_LAYOUTS.indexOf(layout) + 1) % GOAL_LAYOUTS.length] ??
+  "list";
 
 /** The Workspace goals page's state: layout, filters, keys and quick add. */
 const useWorkspaceGoals = (
@@ -182,11 +252,30 @@ const useWorkspaceGoals = (
     goalFilterOf(initialProject),
   );
   const listRef = useRef<HTMLDivElement>(null);
-  const addRef = useGoalKeyboard(listRef, (goalId) => {
-    change({ actor: roster.viewerId, goalId, kind: "start" });
+  const onTask = (goalId: string, act: GoalKeyAct) => {
+    const goal = state.goals.find(({ id }) => id === goalId);
+    if (goal === undefined) return;
+    const actor = roster.viewerId;
+    if (typeof act === "object") {
+      change({ actor, goalId, kind: "update", priority: act.priority });
+      return;
+    }
+    const kind = act === "accept" ? acceptOf(goal) : declineOf(goal);
+    if (kind !== undefined) change({ actor, goalId, kind });
+  };
+  const { addRef, filtersRef } = useGoalKeyboard({
+    listRef,
+    onTask,
+    onView: () => {
+      setLayout(nextLayoutOf);
+    },
   });
   const columns = useMemo(
     () => columnsOf(state.goals, filter, state.sessions),
+    [state.goals, filter, state.sessions],
+  );
+  const triage = useMemo(
+    () => triageQueueOf(state.goals, filter, state.sessions),
     [state.goals, filter, state.sessions],
   );
   const total = columns.reduce((sum, column) => sum + column.goals.length, 0);
@@ -209,6 +298,7 @@ const useWorkspaceGoals = (
     columns,
     context,
     filter,
+    filtersRef,
     handleAdd,
     layout,
     listRef,
@@ -218,13 +308,15 @@ const useWorkspaceGoals = (
     setLayout,
     state,
     total,
+    triage,
   };
 };
 
 /**
- * The organisation's goals as a task manager: a list or a board (Backlog,
- * In progress, Done, Failed), filters, a quick-add line, J/K/Enter/N keys
- * and per-goal actions. Each goal opens its detail through `links.goal`.
+ * The Workspace's tasks: a List grouped by lane, a Board of six lanes or a
+ * Triage queue (`V` cycles them), filters and search, the create line
+ * (`C`) and the task keys of `useGoalKeyboard`. Each task opens its detail
+ * through `links.goal`.
  */
 export const WorkspaceGoals = ({
   creating = false,
@@ -240,6 +332,7 @@ export const WorkspaceGoals = ({
     columns,
     context,
     filter,
+    filtersRef,
     handleAdd,
     layout,
     listRef,
@@ -249,6 +342,7 @@ export const WorkspaceGoals = ({
     setLayout,
     state,
     total,
+    triage,
   } = useWorkspaceGoals(workspaceId, initialLayout, initialProject);
   const links = previewGoalLinksOf(workspaceId);
   return (
@@ -262,6 +356,7 @@ export const WorkspaceGoals = ({
       <div className="flex shrink-0 flex-col gap-y-3 px-3 pt-3 md:px-[var(--shell-thread-pad-x)]">
         <GoalFilters
           filter={filter}
+          filtersRef={filtersRef}
           labels={labelOptionsOf(state.goals)}
           mineIds={mineIds}
           needsYouCount={needsYouCount}
@@ -269,15 +364,10 @@ export const WorkspaceGoals = ({
           principals={context.principals}
           projects={projects}
         />
-        <QuickAdd
-          focusOnMount={creating}
-          inputRef={addRef}
-          onAdd={handleAdd}
-          placeholder="New task"
-        />
+        <QuickAdd focusOnMount={creating} inputRef={addRef} onAdd={handleAdd} />
       </div>
       <div
-        className="min-h-0 flex-1 overflow-auto px-3 pb-6 md:px-[var(--shell-thread-pad-x)]"
+        className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-6 md:px-[var(--shell-thread-pad-x)]"
         ref={listRef}
       >
         <GoalsBody
@@ -286,6 +376,7 @@ export const WorkspaceGoals = ({
           layout={layout}
           links={links}
           total={total}
+          triage={triage}
         />
       </div>
     </div>

@@ -2,6 +2,7 @@ import type {
   BoardActor,
   BoardMessage,
   BoardTask,
+  BoardTaskShowResult,
   BoardTaskSummary,
 } from "@maiaos/sdk";
 
@@ -35,19 +36,55 @@ export type ProjectBoard = {
   readonly workspaceId: string;
 };
 
-/** One goal's task as `board.task.show` gave it: its whole text, outcome and thread. */
+/** One entry of a task's activity log, as `board.task.show` gives it. */
+type BoardTaskActivity = BoardTaskShowResult["activity"][number];
+
+/** One task as `board.task.show` gave it: its whole text, outcome, activity and thread. */
 export type GoalThread = {
+  readonly activity: readonly BoardTaskActivity[];
   readonly messages: readonly BoardMessage[];
   readonly task: BoardTask;
 };
 
-/** Who did something on the board, as a principal id: the Session an Agent runs in, else the principal. */
-export const actorIdOf = (actor?: BoardActor): string => {
+/** Who did something on the board, as a principal id: the Session an Agent runs in, else the principal; a code host's account by its login. */
+export const actorIdOf = (actor?: BoardActor | BoardTaskActivity["actor"]) => {
   if (actor === undefined) return "";
+  if (actor.kind === "external") return `@${actor.login}`;
   return actor.kind === "session"
     ? (actor.sessionId ?? actor.via.id)
     : actor.id;
 };
+
+const ACTIVITY_TEXT: Readonly<Record<BoardTaskActivity["kind"], string>> = {
+  assigned: "Changed the assignee",
+  cancelled: "Cancelled the task",
+  claimed: "Claimed the task",
+  completed: "Completed the task",
+  created: "Created the task",
+  failed: "Failed the task",
+  "needs.replaced": "Changed what it waits on",
+  promoted: "Promoted it to a task",
+  readied: "Made it ready: its needs are done",
+  released: "Gave the task back",
+  renewed: "Renewed the claim",
+  reopened: "Reopened the task",
+  "session.ended": "Its Session ended",
+  updated: "Updated the task",
+};
+
+/** One activity entry as a line: what happened, and which fields an update changed. */
+const activityOf = (
+  taskId: string,
+  entry: BoardTaskActivity,
+): GoalActivity => ({
+  actorId: actorIdOf(entry.actor),
+  at: entry.at,
+  id: `${taskId}-r${entry.revision}-${entry.kind}`,
+  text:
+    entry.fields === undefined
+      ? ACTIVITY_TEXT[entry.kind]
+      : `${ACTIVITY_TEXT[entry.kind]}: ${entry.fields.join(", ")}`,
+});
 
 type BoardLabel = BoardTaskSummary["labels"][number];
 
@@ -99,9 +136,8 @@ const sessionsOf = (
 };
 
 /**
- * One board task as a goal; an urgent task shows as high, the goal's top
- * priority. Progress, due date, reviewers, watchers and person or Team
- * assignees have no protocol field here: they stay at their empty defaults. The summary has no text, so the description
+ * One board task as the views show it: its Agent or person assignee, its
+ * priority, revision and claim. The summary has no text, so the description
  * waits for the detail's read (`withThread`).
  */
 export const goalOf = (
@@ -110,24 +146,25 @@ export const goalOf = (
   entries: readonly SessionEntry[] = [],
 ): Goal => {
   const { sessionId, sessionIds } = sessionsOf(task, entries);
+  const assigneeId = task.assignee ?? task.personAssignee;
   return {
     activity: [created(task)],
-    ...(task.assignee === undefined ? {} : { assigneeId: task.assignee }),
+    ...(assigneeId === undefined ? {} : { assigneeId }),
+    ...(task.claim === undefined ? {} : { claimBinding: task.claim.binding }),
     createdAt: task.createdAt,
     description: "",
     id: task.id,
     labels: task.labels.map(labelOf),
     needs: task.needs ?? [],
     path: task.path,
-    priority: task.priority === "urgent" ? "high" : task.priority,
+    priority: task.priority,
     projectId,
-    reviewerIds: [],
+    revision: task.revision,
     ...(sessionId === undefined ? {} : { sessionId }),
     sessionIds,
     state: task.state,
     title: task.title,
     updatedAt: task.updatedAt,
-    watcherIds: [],
   };
 };
 
@@ -136,13 +173,13 @@ const descriptionOf = (text: string) =>
   text.trim().split("\n").slice(1).join("\n").trim();
 
 /**
- * A goal with what its detail read: the description from the task's text,
- * the result or reason, and each reply of its thread as an activity line
- * after the creation.
+ * A task with what its detail read: the description from the task's text,
+ * the result or reason, and its activity (`board.task.show`) with each
+ * reply of its thread, oldest first.
  */
 export const withThread = (
   goal: Goal,
-  { messages, task }: GoalThread,
+  { activity, messages, task }: GoalThread,
 ): Goal => {
   const replies = messages
     .filter(({ id }) => id !== task.id)
@@ -152,9 +189,13 @@ export const withThread = (
       id: message.id,
       text: message.text,
     }));
+  const history = activity.map((entry) => activityOf(task.id, entry));
   return {
     ...goal,
-    activity: [...goal.activity, ...replies],
+    activity: [
+      ...(history.length === 0 ? goal.activity : history),
+      ...replies,
+    ].toSorted((left, right) => left.at.localeCompare(right.at)),
     description: descriptionOf(task.text),
     ...(task.reason === undefined ? {} : { reason: task.reason }),
     ...(task.result === undefined ? {} : { result: task.result }),
@@ -174,6 +215,7 @@ export const goalBoardOf = (
   boards: readonly ProjectBoard[],
   { data, entries, readAt, thread }: BoardParts,
 ): GoalBoardState => ({
+  ...(data.agents === undefined ? {} : { agents: data.agents }),
   goals: boards.flatMap(({ projectId, tasks }) =>
     tasks.map((task) => {
       const goal = goalOf(task, projectId, entries);

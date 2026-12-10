@@ -10,25 +10,28 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@vllnt/ui";
-import { Columns3, List, Plus } from "lucide-react";
+import { Columns3, Inbox, List, Plus } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { type Principal, PrincipalPicker } from "../people";
 
 import { BOARD_COLUMNS, columnLabelOf } from "./board";
-import { META, OwnerFace, principalIn } from "./items";
-import { goalKeyOf, movedFocusOf } from "./keys";
+import { OwnerFace, principalIn } from "./items";
+import { goalKeyOf, isTextField, movedFocusOf, priorityOfDigit } from "./keys";
 import {
+  GOAL_PRIORITIES,
   type GoalColumnId,
   type GoalFilter,
   type GoalLayout,
+  type GoalPriority,
   WORKSPACE_SCOPE,
 } from "./model";
+import type { GoalDraft } from "./store";
 
 const ALL = "all";
 const FOCUS =
   "outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]";
-const CONTROL =
-  "h-7 rounded-[0.4375rem] border border-[oklch(var(--shell-divider))] bg-transparent px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]";
+const CONTROL = `h-7 rounded-[0.4375rem] border border-[oklch(var(--shell-divider))] bg-transparent px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))] ${TOUCH_TARGET}`;
 
 /** A filter's new value; undefined clears it. */
 type FilterChange = (value?: string) => void;
@@ -70,13 +73,53 @@ const FilterSelect = ({
   </Select>
 );
 
-const STATE_OPTIONS = [...BOARD_COLUMNS, "cancelled" as const].map((id) => ({
+const STATE_OPTIONS = BOARD_COLUMNS.map((id) => ({
   label: columnLabelOf(id),
   value: id,
 }));
 
 const isColumn = (value: string): value is GoalColumnId =>
   STATE_OPTIONS.some((option) => option.value === value);
+
+const PRIORITY_OPTIONS = GOAL_PRIORITIES.map((priority) => ({
+  label: `${priority.charAt(0).toUpperCase()}${priority.slice(1)}`,
+  value: priority,
+}));
+
+const priorityIn = (value?: string): GoalPriority | undefined =>
+  GOAL_PRIORITIES.find((priority) => priority === value);
+
+/** A task's priority, urgent to low (`P` then `1` to `4` sets it by key). */
+export const PrioritySelect = ({
+  label,
+  onChange,
+  value,
+}: {
+  readonly label: string;
+  readonly onChange: (priority: GoalPriority) => void;
+  readonly value: GoalPriority;
+}) => (
+  <Select
+    onValueChange={(next) => {
+      onChange(priorityIn(next) ?? value);
+    }}
+    value={value}
+  >
+    <SelectTrigger
+      aria-label={label}
+      className={cn(CONTROL, "w-auto min-w-[6.5rem] gap-x-1", FOCUS)}
+    >
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      {PRIORITY_OPTIONS.map((option, index) => (
+        <SelectItem key={option.value} value={option.value}>
+          {`${option.label}  ${String(index + 1)}`}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+);
 
 /** The "Needs you" chip: a toggle that narrows the list to goals waiting on a person. */
 const NeedsYouChip = ({
@@ -191,9 +234,61 @@ const ScopeSelect = ({
   />
 );
 
-/** The filter bar: Needs you, Assigned to me, scope (with `projects`), assignee, label and state, each "any" by default. */
+type FilterProps = {
+  readonly filter: GoalFilter;
+  readonly onChange: (filter: GoalFilter) => void;
+};
+
+/** `/`: the title search; Escape leaves it. */
+const SearchField = ({ filter, onChange }: FilterProps) => (
+  <input
+    aria-label="Search tasks"
+    className={cn(
+      CONTROL,
+      "w-full min-w-0 text-[oklch(var(--shell-text-primary))] placeholder:text-[oklch(var(--shell-text-placeholder))] sm:w-48",
+      FOCUS,
+    )}
+    onChange={(event) => {
+      const query = event.target.value;
+      onChange({ ...filter, query: query === "" ? undefined : query });
+    }}
+    onKeyDown={(event) => {
+      if (event.key === "Escape") event.currentTarget.blur();
+    }}
+    placeholder="Search  /"
+    type="search"
+    value={filter.query ?? ""}
+  />
+);
+
+const PriorityStateFilters = ({ filter, onChange }: FilterProps) => (
+  <>
+    <FilterSelect
+      label="Priority"
+      onChange={(priority) => {
+        onChange({ ...filter, priority: priorityIn(priority) });
+      }}
+      options={PRIORITY_OPTIONS}
+      value={filter.priority}
+    />
+    <FilterSelect
+      label="State"
+      onChange={(column) => {
+        onChange({
+          ...filter,
+          column: column !== undefined && isColumn(column) ? column : undefined,
+        });
+      }}
+      options={STATE_OPTIONS}
+      value={filter.column}
+    />
+  </>
+);
+
+/** The filter bar: search, Needs you, Assigned to me, scope (with `projects`), assignee, label, priority and state, each "any" by default. */
 export const GoalFilters = ({
   filter,
+  filtersRef,
   labels,
   mineIds,
   needsYouCount,
@@ -202,6 +297,8 @@ export const GoalFilters = ({
   projects,
 }: {
   readonly filter: GoalFilter;
+  /** The bar, which `F` and `/` focus into. */
+  readonly filtersRef?: RefObject<HTMLDivElement | null>;
   readonly labels: readonly string[];
   /** What "Assigned to me" keeps: the viewer's id and their Teams' ids. */
   readonly mineIds: readonly string[];
@@ -215,8 +312,10 @@ export const GoalFilters = ({
   <div
     aria-label="Filters"
     className="flex flex-wrap items-center gap-2"
+    ref={filtersRef}
     role="group"
   >
+    <SearchField filter={filter} onChange={onChange} />
     <NeedsYouChip
       count={needsYouCount}
       onToggle={() => {
@@ -251,21 +350,11 @@ export const GoalFilters = ({
       options={labels.map((label) => ({ label, value: label }))}
       value={filter.label}
     />
-    <FilterSelect
-      label="State"
-      onChange={(column) => {
-        onChange({
-          ...filter,
-          column: column !== undefined && isColumn(column) ? column : undefined,
-        });
-      }}
-      options={STATE_OPTIONS}
-      value={filter.column}
-    />
+    <PriorityStateFilters filter={filter} onChange={onChange} />
   </div>
 );
 
-/** List or board, as a two-button segmented control. */
+/** List, Board or Triage, as a segmented control; `V` cycles it. */
 export const LayoutToggle = ({
   layout,
   onChange,
@@ -282,12 +371,14 @@ export const LayoutToggle = ({
       [
         ["list", "List", List],
         ["board", "Board", Columns3],
+        ["triage", "Triage", Inbox],
       ] as const
     ).map(([value, label, Icon]) => (
       <button
         aria-checked={layout === value}
         className={cn(
-          "flex h-6 items-center gap-x-1.5 rounded-[0.375rem] px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]",
+          "flex h-6 items-center justify-center gap-x-1.5 rounded-[0.375rem] px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]",
+          TOUCH_TARGET,
           layout === value &&
             "bg-[oklch(var(--shell-bubble-bg))] text-[oklch(var(--shell-text-primary))]",
           FOCUS,
@@ -306,33 +397,53 @@ export const LayoutToggle = ({
   </div>
 );
 
-/** The "New task" line: Enter adds the task, Escape leaves it. */
+/** The create line's button: the task skips Triage, straight into the Backlog. */
+const BacklogButton = ({
+  onPress,
+}: {
+  readonly onPress: (event: { preventDefault: () => void }) => void;
+}) => (
+  <button
+    className={cn(CONTROL, "text-[oklch(var(--shell-text-primary))]", FOCUS)}
+    onClick={onPress}
+    type="button"
+  >
+    Add to backlog
+  </button>
+);
+
+/**
+ * The "New task" line (`C`): the title, then its priority; Enter files it
+ * in Triage, Mod+Enter or the button straight into the Backlog, Escape
+ * leaves it.
+ */
 export const QuickAdd = ({
   focusOnMount = false,
   inputRef,
   onAdd,
-  onCancel,
-  placeholder = "New task",
 }: {
-  /** Focus the line once it shows: the person asked for a new goal. */
+  /** Focus the line once it shows: the person asked for a new task. */
   readonly focusOnMount?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
-  readonly onAdd: (text: string) => void;
-  readonly onCancel?: () => void;
-  readonly placeholder?: string;
+  readonly onAdd: (draft: GoalDraft) => void;
 }) => {
   const [text, setText] = useState("");
+  const [priority, setPriority] = useState<GoalPriority>("normal");
   useEffect(() => {
     if (focusOnMount) inputRef?.current?.focus();
   }, [focusOnMount, inputRef]);
+  const add = (triage: boolean, event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    if (text.trim() === "") return;
+    onAdd({ priority, text, triage });
+    setText("");
+    setPriority("normal");
+  };
   return (
     <form
-      className="flex h-9 items-center gap-x-2 rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-composer-border))] px-[var(--shell-thread-row-pad-x)] focus-within:border-solid focus-within:bg-[oklch(var(--shell-composer-bg))]"
+      className="flex min-h-9 flex-wrap items-center gap-2 rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-composer-border))] px-[var(--shell-thread-row-pad-x)] py-1 focus-within:border-solid focus-within:bg-[oklch(var(--shell-composer-bg))]"
       onSubmit={(event) => {
-        event.preventDefault();
-        if (text.trim() === "") return;
-        onAdd(text);
-        setText("");
+        add(true, event);
       }}
     >
       <Plus
@@ -341,8 +452,11 @@ export const QuickAdd = ({
         strokeWidth={1.5}
       />
       <input
-        aria-label={placeholder}
-        className="min-w-0 flex-1 bg-transparent text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))] outline-none placeholder:text-[oklch(var(--shell-text-placeholder))]"
+        aria-label="New task"
+        className={cn(
+          "min-w-0 flex-1 basis-40 bg-transparent text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-primary))] outline-none placeholder:text-[oklch(var(--shell-text-placeholder))]",
+          TOUCH_TARGET,
+        )}
         maxLength={120}
         onChange={(event) => {
           setText(event.target.value);
@@ -351,35 +465,88 @@ export const QuickAdd = ({
           if (event.key === "Escape") {
             setText("");
             event.currentTarget.blur();
-            onCancel?.();
-          }
+          } else if (event.key === "Enter" && !event.nativeEvent.isComposing)
+            add(!(event.metaKey || event.ctrlKey), event);
         }}
-        placeholder={placeholder}
+        placeholder="New task, Enter for Triage"
         ref={inputRef}
         value={text}
       />
-      <span
-        className={cn(
-          META,
-          "hidden text-[oklch(var(--shell-text-muted))] sm:inline",
-        )}
-      >
-        Enter to add
-      </span>
+      <PrioritySelect
+        label="New task priority"
+        onChange={setPriority}
+        value={priority}
+      />
+      <BacklogButton
+        onPress={(event) => {
+          add(false, event);
+        }}
+      />
     </form>
   );
 };
-
-const isTyping = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) ||
-    target.closest("[role='listbox'],[role='dialog']") !== null);
 
 const focusedGoalIdOf = () =>
   document.activeElement instanceof HTMLElement
     ? document.activeElement.dataset.goalId
     : undefined;
+
+/** What a key does to the focused task: accept or decline it, or set its priority. */
+export type GoalKeyAct =
+  "accept" | "decline" | { readonly priority: GoalPriority };
+
+/** `S`: the focus moves to the first action the task allows (its legal changes of state). */
+export const focusFirstAction = (root: Element | null | undefined) => {
+  root?.querySelector<HTMLElement>("[data-goal-action]")?.focus();
+};
+
+/** A key press as `goalKeyOf` reads it; `field` says whether a field takes the keys itself. */
+export const goalPressOf = (event: KeyboardEvent, field: boolean) =>
+  goalKeyOf({
+    altKey: event.altKey,
+    ctrlKey: event.ctrlKey,
+    key: event.key,
+    metaKey: event.metaKey,
+    typing: field,
+  });
+
+/**
+ * Listens for the Tasks keys on the document while `handle` returns
+ * whether it took the press. `P` then `1` to `4` reaches it as a priority;
+ * any other key after `P` ends the chord. A taken press stops the frame's
+ * own single keys (they skip a prevented press).
+ */
+export const useGoalKeys = (
+  handle: (
+    event: KeyboardEvent,
+    press: { readonly priority?: GoalPriority },
+  ) => boolean,
+) => {
+  const handleRef = useRef(handle);
+  useEffect(() => {
+    handleRef.current = handle;
+  }, [handle]);
+  useEffect(() => {
+    let chord = false;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const priority = chord ? priorityOfDigit(event.key) : undefined;
+      chord = false;
+      const taken = handleRef.current(
+        event,
+        priority === undefined ? {} : { priority },
+      );
+      if (!taken) return;
+      event.preventDefault();
+      chord =
+        priority === undefined &&
+        goalPressOf(event, isTextField(event.target)) === "priority";
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+};
 
 /** J and K: the focus moves to the next or previous goal link inside `list`. */
 const moveFocus = (list: HTMLElement, key: "next" | "previous") => {
@@ -392,43 +559,99 @@ const moveFocus = (list: HTMLElement, key: "next" | "previous") => {
   items.find((item) => item.dataset.goalId === next)?.focus();
 };
 
-/**
- * The goal keys over `listRef` (each item's link carries `data-goal-id`):
- * J and K move the focus, Enter opens the focused goal (the link itself),
- * S starts it, N focuses the quick-add line this returns a ref for. No key
- * fires while the person types.
- */
-export const useGoalKeyboard = (
-  listRef: RefObject<HTMLElement | null>,
-  onStart: (goalId: string) => void,
+type PageKeys = {
+  readonly listRef: RefObject<HTMLElement | null>;
+  readonly onTask: (goalId: string, act: GoalKeyAct) => void;
+  readonly onView: () => void;
+};
+
+/** What the page does with a key on the focused task; false when it takes none. */
+const taskKey = (
+  key: ReturnType<typeof goalKeyOf>,
+  goalId: string,
+  onTask: PageKeys["onTask"],
 ) => {
+  const item = document.activeElement;
+  switch (key) {
+    case "accept":
+    case "decline":
+      onTask(goalId, key);
+      return true;
+    case "edit":
+    case "assign":
+      if (item instanceof HTMLElement) item.click();
+      return true;
+    case "state":
+      focusFirstAction(item?.closest("li:has([data-goal-action])"));
+      return true;
+    case "priority":
+      return true;
+    case "filters":
+    case "new":
+    case "next":
+    case "open":
+    case "previous":
+    case "search":
+    case "view":
+    case undefined:
+      return false;
+  }
+};
+
+/**
+ * The Tasks page keys over `listRef` (each item's link carries
+ * `data-goal-id`): V cycles the view, C focuses the create line, F and /
+ * the filters and search, J and K move the focus, Enter opens the focused
+ * task (the link itself), E and A open it to edit or assign there, S
+ * focuses its actions, Y and X accept or decline it, P then 1 to 4 set its
+ * priority. No key fires while the person types or a drawer has the focus.
+ */
+export const useGoalKeyboard = ({ listRef, onTask, onView }: PageKeys) => {
   const addRef = useRef<HTMLInputElement>(null);
-  const startRef = useRef(onStart);
-  useEffect(() => {
-    startRef.current = onStart;
-  }, [onStart]);
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      const command = goalKeyOf({
-        altKey: event.altKey,
-        ctrlKey: event.ctrlKey,
-        key: event.key,
-        metaKey: event.metaKey,
-        typing: isTyping(event.target),
-      });
-      const list = listRef.current;
-      if (command === undefined || command === "open" || list === null) return;
-      event.preventDefault();
-      if (command === "new") addRef.current?.focus();
-      else if (command === "start") {
-        const id = focusedGoalIdOf();
-        if (id !== undefined) startRef.current(id);
-      } else moveFocus(list, command);
-    };
-    document.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [listRef]);
-  return addRef;
+  const filtersRef = useRef<HTMLDivElement>(null);
+  useGoalKeys((event, { priority }) => {
+    const field =
+      isTextField(event.target) ||
+      (event.target instanceof Element &&
+        event.target.closest("[role='dialog']") !== null);
+    const key = goalPressOf(event, field);
+    const list = listRef.current;
+    const goalId = focusedGoalIdOf();
+    if (priority !== undefined && goalId !== undefined) {
+      onTask(goalId, { priority });
+      return true;
+    }
+    if (key === undefined || key === "open" || list === null) return false;
+    switch (key) {
+      case "view":
+        onView();
+        break;
+
+      case "new":
+        addRef.current?.focus();
+        break;
+
+      case "filters":
+      case "search":
+        filtersRef.current
+          ?.querySelector<HTMLElement>(key === "filters" ? "button" : "input")
+          ?.focus();
+        break;
+
+      case "next":
+      case "previous":
+        moveFocus(list, key);
+        break;
+
+      case "accept":
+      case "assign":
+      case "decline":
+      case "edit":
+      case "priority":
+      case "state":
+        return goalId !== undefined && taskKey(key, goalId, onTask);
+    }
+    return true;
+  });
+  return { addRef, filtersRef };
 };
