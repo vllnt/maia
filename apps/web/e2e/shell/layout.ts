@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-import { expectNoHorizontalOverflow } from "./shell.ts";
+import { expectNoHorizontalOverflow, settleAnimations } from "./shell.ts";
 
 /**
  * The layout checks every page runs, on what a person sees in the window:
@@ -119,23 +119,6 @@ export const expectTruncationKeepsText = async (page: Page) => {
 export const expectOverlaysInView = async (page: Page) => {
   const outside = await page.evaluate(scanOverlays, OVERLAYS);
   expect(outside, "overlays outside the window").toEqual([]);
-};
-
-/**
- * Waits for the page's finite animations to end, so a drawer or menu is
- * checked where it comes to rest, not while it slides in. The endless ones
- * (a running Session's ASCII motion) never end, so the wait skips them.
- */
-export const settleAnimations = async (page: Page) => {
-  await page.evaluate(async () => {
-    const finite = document
-      .getAnimations()
-      .filter(
-        (animation) =>
-          animation.effect?.getComputedTiming().iterations !== Infinity,
-      );
-    await Promise.allSettled(finite.map(async ({ finished }) => finished));
-  });
 };
 
 /** Every layout check: no page or element overflow, truncation keeps its text, overlays in view. */

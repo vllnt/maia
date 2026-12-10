@@ -160,27 +160,50 @@ export const whenHydrated = async (page: Page) => {
 /** Console errors and page errors; the shell starts in an empty browser, so nothing leaks between tests. */
 export const watchErrors = (page: Page) => collectErrors(page);
 
+/** How long `settleAnimations` waits at most, in milliseconds. */
+const SETTLE_LIMIT = 5000;
+
+/**
+ * Waits for the page's running animations that end to finish, so a check
+ * sees a drawer, menu or dialog where it comes to rest, not while it
+ * slides or fades in. An endless loop (a running Session's motion), a paused
+ * animation and a timeline-driven one never finish, so the wait skips
+ * them, and it gives up after `SETTLE_LIMIT` so a stuck one cannot hang.
+ */
+export const settleAnimations = async (page: Page) => {
+  await page.evaluate(async (limit) => {
+    const ending = document.getAnimations().filter((animation) => {
+      const end = animation.effect?.getComputedTiming().endTime;
+      return (
+        animation.playState === "running" &&
+        animation.playbackRate !== 0 &&
+        typeof end === "number" &&
+        Number.isFinite(end)
+      );
+    });
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, limit);
+      void Promise.allSettled(
+        ending.map(async ({ finished }) => finished),
+      ).then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }, SETTLE_LIMIT);
+};
+
 /**
  * Zero serious or critical axe violations on the page once it settled, or
  * within the part of it that `within` selects. A layer that opened a
  * moment ago still fades in, and axe would measure its text blended with
- * what lies behind, so the scan waits for every animation that ends (a
- * spinner's loop never does) to finish or cancel first.
+ * what lies behind, so the scan waits for its animations first.
  */
 export const expectNoSeriousViolations = async (
   page: Page,
   within?: string,
 ) => {
-  await page.evaluate(async () =>
-    Promise.allSettled(
-      document
-        .getAnimations()
-        .filter(
-          ({ effect }) => effect?.getComputedTiming().endTime !== Infinity,
-        )
-        .map(async ({ finished }) => finished),
-    ),
-  );
+  await settleAnimations(page);
   const builder = new AxeBuilder({ page });
   const { violations } = await (
     within === undefined ? builder : builder.include(within)
@@ -204,6 +227,7 @@ export const expectNoSeriousViolations = async (
  * gives) and found none too faint.
  */
 export const expectReadable = async (page: Page, selector: string) => {
+  await settleAnimations(page);
   const { incomplete, passes, violations } = await new AxeBuilder({ page })
     .include(selector)
     .withRules(["color-contrast"])
