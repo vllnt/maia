@@ -60,7 +60,7 @@ describe("the Session tab's chord", () => {
     expect(chord({ ctrlKey: true })).toBe("toggle-session");
   });
 
-  it("conflicts with no other command or key", () => {
+  it("keeps shifted launcher and dock chords available to DevTools", () => {
     const owners = [...COMMANDS]
       .filter(([, { keys }]) => {
         const lowered = new Set(keys.map((key) => key.toLowerCase()));
@@ -85,13 +85,18 @@ describe("the Session tab's chord", () => {
         typing: false,
       }),
     ).toBeUndefined();
-    expect(
-      resolveKey(
-        {},
-        { ...press("j", 0), metaKey: true, shiftKey: true },
-        FRAME_KEYS,
-      ).action,
-    ).toBe("toggle-bottom");
+    ["j", "k"].forEach((key) => {
+      expect(
+        resolveKey(
+          {},
+          { ...press(key, 0), metaKey: true, shiftKey: true },
+          FRAME_KEYS,
+        ),
+      ).toEqual({
+        handled: false,
+        state: {},
+      });
+    });
   });
 });
 

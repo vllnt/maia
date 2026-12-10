@@ -7,6 +7,11 @@
  * column is the design (hex in the comment); the light column keeps the same
  * roles on a light canvas. `tailwind.config.ts` names the new tokens.
  */
+:focus-visible {
+  outline: 2px solid oklch(var(--shell-text-primary));
+  outline-offset: 1px;
+}
+
 :root {
   /* A system monospace stack: the app ships no font file. */
   --font-mono:

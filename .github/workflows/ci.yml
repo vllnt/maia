@@ -727,6 +727,7 @@ jobs:
         run: >-
           pnpm --filter @maiaos/web exec playwright test
           e2e/shell/start-session.spec.ts
+          e2e/shell/keyboard-only.spec.ts
           e2e/shell/session-panel.spec.ts
           e2e/shell/session-tab.spec.ts
           e2e/shell/nodes.spec.ts

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { type KeyboardEvent, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 import {
@@ -40,10 +40,14 @@ const INDENT_PX = 12;
 const BASE_INDENT_PX = 10;
 
 const TreeLine = ({
+  focused,
+  onFocus,
   onPick,
   row,
   selected,
 }: {
+  readonly focused: boolean;
+  readonly onFocus: () => void;
   readonly onPick: (row: TreeRow) => void;
   readonly row: TreeRow;
   readonly selected: boolean;
@@ -54,10 +58,12 @@ const TreeLine = ({
   const Glyph = folder ? FolderGlyph : File;
   const mark = node.change === undefined ? undefined : CHANGE_MARK[node.change];
   return (
-    <li>
+    <li role="none">
       <button
         aria-current={selected ? "true" : undefined}
         aria-expanded={folder ? expanded : undefined}
+        aria-level={depth + 1}
+        aria-selected={selected}
         className={cn(
           ROW_TEXT,
           HOVER,
@@ -69,7 +75,10 @@ const TreeLine = ({
         onClick={() => {
           onPick(row);
         }}
+        onFocus={onFocus}
+        role="treeitem"
         style={{ paddingLeft: BASE_INDENT_PX + depth * INDENT_PX }}
+        tabIndex={focused ? 0 : -1}
         type="button"
       >
         <ChevronRight
@@ -140,18 +149,44 @@ const Preview = ({
   </section>
 );
 
+const handleTreeKey = (
+  event: KeyboardEvent<HTMLUListElement>,
+  rows: readonly TreeRow[],
+  onPick: (row: TreeRow) => void,
+) => {
+  const items = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>('[role="treeitem"]'),
+  ];
+  const index = items.indexOf(event.target as HTMLElement);
+  const row = rows[index];
+  if (row === undefined) return;
+  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+    items[index + (event.key === "ArrowDown" ? 1 : -1)]?.focus();
+  } else if (event.key === "ArrowRight" && row.node.children !== undefined) {
+    if (!row.expanded) onPick(row);
+    else if (rows[index + 1]?.depth === row.depth + 1)
+      items[index + 1]?.focus();
+  } else if (event.key === "ArrowLeft") {
+    if (row.expanded) onPick(row);
+    else
+      items[
+        rows.slice(0, index).findLastIndex(({ depth }) => depth < row.depth)
+      ]?.focus();
+  } else return;
+  event.preventDefault();
+};
+
+type FilesPaneProps = { readonly dock: DockId; readonly view: FilesView };
+
 /** The Session's worktree as a tree, opened on the changed files, beside a preview of the picked file. */
-export const FilesPane = ({
-  dock,
-  view,
-}: {
-  readonly dock: DockId;
-  readonly view: FilesView;
-}) => {
+export const FilesPane = ({ dock, view }: FilesPaneProps) => {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(
     () => new Set(changedFoldersOf(view.tree)),
   );
   const [picked, setPicked] = useState(() => firstFileOf(view.tree));
+  const [focusPath, setFocusPath] = useState<string>();
+  const rows = treeRowsOf(view.tree, expanded);
+  const focusRow = rows.find(({ node }) => node.path === focusPath) ?? rows[0];
   const handlePick = ({ node }: TreeRow) => {
     if (node.children === undefined) setPicked(node.path);
     else setExpanded((open) => toggledIn(open, node.path));
@@ -181,10 +216,21 @@ export const FilesPane = ({
           />
           <span className="truncate font-mono">{view.branch}</span>
         </p>
-        <ul className="min-h-0 flex-1 overflow-auto px-1.5 pb-2">
-          {treeRowsOf(view.tree, expanded).map((row) => (
+        <ul
+          aria-label="Worktree files"
+          className="min-h-0 flex-1 overflow-auto px-1.5 pb-2"
+          onKeyDown={(event) => {
+            handleTreeKey(event, rows, handlePick);
+          }}
+          role="tree"
+        >
+          {rows.map((row) => (
             <TreeLine
+              focused={row === focusRow}
               key={row.node.path}
+              onFocus={() => {
+                setFocusPath(row.node.path);
+              }}
               onPick={handlePick}
               row={row}
               selected={row.node.path === picked}

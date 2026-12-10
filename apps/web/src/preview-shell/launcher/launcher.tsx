@@ -41,6 +41,7 @@ export type LauncherProps = {
   readonly mode: LauncherMode;
   /** Backspace on an empty query in the Project step: back to the full launcher. */
   readonly onBack: () => void;
+  readonly onCloseAutoFocus?: (event: Event) => void;
   readonly onOpenChange: (open: boolean) => void;
   readonly onPick: (item: LauncherItem) => void;
   readonly open: boolean;
@@ -350,11 +351,18 @@ const Body = ({ isMac, ...choice }: BodyProps) => {
  * Project first); Backspace on its empty query goes back. Arrow keys move,
  * Enter picks, Esc closes; the query starts empty each time it opens.
  */
-export const Launcher = ({ onOpenChange, open, ...body }: LauncherProps) => (
+export const Launcher = ({
+  onCloseAutoFocus,
+  onOpenChange,
+  open,
+  ...body
+}: LauncherProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     <DialogContent
       aria-describedby={undefined}
       className="top-[12vh] max-w-xl translate-y-0 overflow-hidden p-0"
+      data-launcher=""
+      {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}
     >
       <DialogTitle className="sr-only">
         {body.mode === "all" ? "Launcher" : "New Session"}

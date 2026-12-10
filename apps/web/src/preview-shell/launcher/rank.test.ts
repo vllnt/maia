@@ -435,7 +435,9 @@ describe("the launcher and the command table", () => {
   /** Native menu rows a person reaches without a launcher row. */
   const NOT_A_ROW: ReadonlyMap<CommandId, string> = new Map([
     ["go-composer", "a focus move, which the closing launcher undoes"],
+    ["go-next-region", "a focus move, which the closing launcher undoes"],
     ["go-personal", "the Workspace switcher and its rows"],
+    ["go-previous-region", "a focus move, which the closing launcher undoes"],
     ["go-projects", "a focus move, which the closing launcher undoes"],
     ["go-sessions", "a focus move, which the closing launcher undoes"],
     ["launcher", "the launcher itself"],

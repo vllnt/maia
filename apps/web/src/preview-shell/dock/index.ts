@@ -1,5 +1,6 @@
 export { type PaneAction, type PaneActionId, paneActionsOf } from "./actions";
 export { DockArea, type DockAreaProps } from "./area";
+export { afterPaint } from "./browser";
 export { DOCK_LABEL, PANE_INFO } from "./catalog";
 export type {
   AgentView,
@@ -21,7 +22,6 @@ export type {
   TerminalLine,
   TerminalView,
 } from "./data";
-export { isFocusTerminalKey } from "./drag";
 export {
   type DockApi,
   DockHost,

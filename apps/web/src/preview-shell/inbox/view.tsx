@@ -49,7 +49,7 @@ import type { SessionRow } from "..";
 const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 const FOCUS =
-  "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[oklch(var(--status-unread))]";
+  "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[oklch(var(--shell-text-primary))]";
 
 /** An item's age, from the Node's last read. */
 const Age = ({ at }: { readonly at: string }) => (

@@ -49,6 +49,12 @@ describe("ProjectList", () => {
     expect(html.match(/data-rail-agent=/gu)?.length).toBe(5);
     expect(html).toContain("Show all 100");
     expect(html).toContain("New Agent");
+    expect(html).toMatch(
+      /aria-haspopup="menu"[^>]*role="treeitem"[^>]*>.*?Agent 000/u,
+    );
+    expect(html).toMatch(
+      /<button[^>]*aria-hidden="true"[^>]*tabindex="-1"[^>]*title="Actions for Agent 000"/u,
+    );
   });
 
   it("lists a Project with 5 Agents whole, with no Show all", () => {

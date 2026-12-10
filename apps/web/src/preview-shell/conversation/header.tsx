@@ -11,7 +11,7 @@ import {
 import { Archive, Shrink, UserRound } from "lucide-react";
 
 import { TOUCH_TARGET } from "../../rows";
-import { isTextField, onWindowKeyDown } from "../frame";
+import { activeLayer, isTextField, onWindowKeyDown } from "../frame";
 
 import { type HeaderMark, HeaderTile } from "./marks";
 import { NameField } from "./name-field";
@@ -118,7 +118,12 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
       renamable
         ? onWindowKeyDown((event) => {
             if (event.key !== "F2" || event.defaultPrevented) return;
-            if (isTextField(event.target)) return;
+            if (
+              event.isComposing ||
+              activeLayer() !== undefined ||
+              isTextField(event.target)
+            )
+              return;
             event.preventDefault();
             setEditing(true);
           })

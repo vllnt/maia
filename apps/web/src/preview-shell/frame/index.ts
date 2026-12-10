@@ -1,11 +1,14 @@
 export {
+  activeLayer,
   isDesktopApp,
   isMacPlatform,
   isTextField,
+  isVisible,
   onViewportChange,
   onWindowKeyDown,
   onWindowKeys,
   readStored,
+  tabStops,
   viewportWidth,
   writeStored,
 } from "./browser";

@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   dropIndexOf,
   isDrag,
-  isFocusTerminalKey,
   MORE_BUTTON_PX,
   overflowOf,
   stripFitOf,
@@ -92,32 +91,6 @@ describe("tabKeyOf", () => {
     ).toEqual({
       kind: "none",
     });
-  });
-});
-
-const press = (
-  key: string,
-  mods: Partial<Record<"altKey" | "ctrlKey" | "metaKey", boolean>>,
-) => ({
-  altKey: false,
-  ctrlKey: false,
-  key,
-  metaKey: false,
-  ...mods,
-});
-
-describe("isFocusTerminalKey", () => {
-  it("takes Ctrl+` and Cmd+`", () => {
-    expect(isFocusTerminalKey(press("`", { ctrlKey: true }))).toBe(true);
-    expect(isFocusTerminalKey(press("`", { metaKey: true }))).toBe(true);
-  });
-
-  it("ignores a bare backtick, Alt chords and other keys", () => {
-    expect(isFocusTerminalKey(press("`", {}))).toBe(false);
-    expect(
-      isFocusTerminalKey(press("`", { altKey: true, ctrlKey: true })),
-    ).toBe(false);
-    expect(isFocusTerminalKey(press("j", { ctrlKey: true }))).toBe(false);
   });
 });
 
