@@ -416,7 +416,6 @@ describe("the launcher and the command table", () => {
     ["tab-automation", "the right panel's tabs"],
     ["tab-home", "the right panel's tabs"],
     ["tab-settings", "the right panel's tabs"],
-    ["tool-device", "the Tools menu, turned off until Device has a pane"],
   ]);
 
   it("runs every create, Settings, About and shortcut-sheet action the in-app menus offered", () => {

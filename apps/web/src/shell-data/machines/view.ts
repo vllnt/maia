@@ -175,7 +175,7 @@ export const thisMachineOf = (
     isThis: true,
     name: THIS_MACHINE_NAME,
     profile: status?.profile ?? "default",
-    state: "online",
+    state: status === undefined ? "unknown" : "online",
     transport: { kind: "local" },
     ...capacityOf(placements),
     ...(health === undefined ? {} : { health }),

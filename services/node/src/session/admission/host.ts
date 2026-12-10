@@ -2,7 +2,16 @@ import { statfs } from "node:fs/promises";
 import { cpus, loadavg, totalmem } from "node:os";
 import { availableMemory, platform } from "node:process";
 
-import { Context, Data, Effect, FileSystem, Layer } from "effect";
+import {
+  Clock,
+  Context,
+  Data,
+  Effect,
+  FileSystem,
+  Layer,
+  Option,
+  SynchronizedRef,
+} from "effect";
 
 export type HostResource = "cpu" | "disk" | "memory";
 export class HostCapacityUnavailable extends Data.TaggedError(
@@ -24,6 +33,7 @@ export type HostCapacityFacts = {
  */
 export type HostCapacityReading = HostCapacityFacts & {
   readonly cpuCores?: number;
+  readonly cpuUsedPercent?: number | undefined;
   readonly diskTotalBytes?: number;
   readonly memoryAvailableBytes?: number;
   readonly memoryTotalBytes?: number;
@@ -81,13 +91,82 @@ const linuxMemoryReading = (text: string) =>
 export const linuxMemoryAvailablePercent = (text: string): number =>
   linuxMemoryReading(text).memoryAvailablePercent;
 
-const readLoad = Effect.try({
+const readCpu = Effect.try({
   catch: () => new HostCapacityUnavailable({ resource: "cpu" }),
   try: () => {
-    const cpuCores = cpus().length;
-    return { cpuCores, loadPerCpu: (loadavg()[0] ?? Number.NaN) / cpuCores };
+    const cores = cpus();
+    return { cores, loadPerCpu: (loadavg()[0] ?? Number.NaN) / cores.length };
   },
 });
+
+const readLoad = readCpu.pipe(
+  Effect.map(({ cores, loadPerCpu }) => ({
+    cpuCores: cores.length,
+    loadPerCpu,
+  })),
+);
+
+const readTicks = readCpu.pipe(
+  Effect.map(({ cores, loadPerCpu }) => {
+    const { idle, total } = cores.reduce(
+      (sum, { times }) => ({
+        idle: sum.idle + times.idle,
+        total:
+          sum.total +
+          times.idle +
+          times.user +
+          times.nice +
+          times.sys +
+          times.irq,
+      }),
+      { idle: 0, total: 0 },
+    );
+    return { cpuCores: cores.length, idle, loadPerCpu, total };
+  }),
+);
+
+type CpuBaseline = {
+  readonly at: number;
+  readonly cpuCores: number;
+  readonly idle: number;
+  readonly total: number;
+  readonly used?: number | undefined;
+};
+
+const busyPercent = (idle: number, total: number) =>
+  total > 0 && Number.isFinite(total) && Number.isFinite(idle)
+    ? Math.max(0, Math.min(100, (1 - idle / total) * 100))
+    : undefined;
+
+/** One host-wide baseline. Quick reads share its percentage until another second has elapsed. */
+export const makeHostCpuWindow = (ticks = readTicks) =>
+  Effect.gen(function* () {
+    const empty = Option.none<CpuBaseline>();
+    const baseline = yield* SynchronizedRef.make(empty);
+    return SynchronizedRef.modifyEffect(baseline, (previous) =>
+      Effect.gen(function* () {
+        const sample = yield* ticks.pipe(Effect.catch(() => Effect.undefined));
+        if (sample === undefined)
+          return [{ loadPerCpu: Number.NaN }, empty] as const;
+        const { cpuCores, idle, loadPerCpu, total } = sample;
+        const load = { cpuCores, loadPerCpu };
+        if (cpuCores === 0) return [load, empty] as const;
+        const at = yield* Clock.currentTimeMillis;
+        const prior = Option.getOrUndefined(previous);
+        const elapsed = prior?.cpuCores === cpuCores ? at - prior.at : -1;
+        if (prior !== undefined && elapsed >= 0 && elapsed < 1000)
+          return [{ ...load, cpuUsedPercent: prior.used }, previous] as const;
+        const used =
+          prior !== undefined && elapsed >= 1000 && elapsed <= 60_000
+            ? busyPercent(idle - prior.idle, total - prior.total)
+            : undefined;
+        return [
+          { ...load, cpuUsedPercent: used },
+          Option.some({ at, cpuCores, idle, total, used }),
+        ] as const;
+      }),
+    );
+  });
 
 const readMemory = (fs: FileSystem.FileSystem) => {
   if (platform === "linux")
@@ -111,12 +190,20 @@ const readDisk = (stateDirectory: string) =>
     try: () => statfs(stateDirectory, { bigint: true }),
   }).pipe(Effect.map(diskReading));
 
+export type StatusCpuReading = Effect.Effect<
+  Pick<HostCapacityReading, "cpuCores" | "cpuUsedPercent" | "loadPerCpu">,
+  HostCapacityUnavailable
+>;
+
 /** Status can report the other sensors even if one read fails. */
-export const observeHostCapacity = (stateDirectory: string) =>
+export const observeHostCapacity = (
+  stateDirectory: string,
+  cpuReading: StatusCpuReading = readLoad,
+) =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const [cpu, memory, disk] = yield* Effect.all([
-      readLoad.pipe(Effect.orElseSucceed(() => ({ loadPerCpu: Number.NaN }))),
+      cpuReading.pipe(Effect.orElseSucceed(() => ({ loadPerCpu: Number.NaN }))),
       readMemory(fs).pipe(
         Effect.orElseSucceed(() => ({ memoryAvailablePercent: Number.NaN })),
       ),

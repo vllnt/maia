@@ -70,9 +70,12 @@ const maximumDeclarationBytes = 256 * 1024;
  * `pr.checks.rerun.*`) beside it bring it to 2,458,088 B. Shipping a
  * Session's work and merging a pull request behind a person's confirmation
  * (`session.git.ship.*`, `pr.merge.*`) bring it to 2,475,426 B.
+ * Project archive and restore (PROJECT-LIFECYCLE: four preview and confirm
+ * schemas, and the optional archive time every Project result now expands)
+ * beside it bring it to 2,488,475 B.
  * Raise it with the measured value and the reason, as the file ceilings below.
  */
-const maximumGraphBytes = 2_475_426 + 8 * 1024;
+const maximumGraphBytes = 2_488_475 + 8 * 1024;
 /**
  * Declaration files that each package export may reach, measured after source
  * organization SO6d routed every public import through Effect-free scope

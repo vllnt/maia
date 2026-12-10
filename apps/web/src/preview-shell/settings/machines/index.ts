@@ -16,7 +16,7 @@ export {
   type HealthTransition,
   healthTransitionId,
   healthTransitionTitle,
-  HostPressureNotice,
+  MachineHealthCard,
   pressureResources,
   useDismissDisk,
   useFleetHealth,

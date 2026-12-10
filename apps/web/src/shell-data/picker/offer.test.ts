@@ -310,6 +310,11 @@ describe("pickerOfferOf", () => {
         connectionId: "gw_a",
         connectionOnly: true,
         id: "gateway",
+        modelAccounts: new Map([
+          ["m-1", "gw_a"],
+          ["m-2", "gw_a"],
+          ["m-3", "gw_b"],
+        ]),
         models: ["m-1", "m-2", "m-3"],
       }),
     ]);

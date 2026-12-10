@@ -151,8 +151,9 @@ describe("thisMachineOf", () => {
     ]);
   });
 
-  it("leaves out what the Node did not give", () => {
+  it("leaves out what the Node did not give and marks state unknown before first read", () => {
     const machine = thisMachineOf();
+    expect(machine.state).toBe("unknown");
     expect(machine.health).toBeUndefined();
     expect(machine.capacity).toBeUndefined();
     expect(machine.sessions).toBeUndefined();

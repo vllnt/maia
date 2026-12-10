@@ -19,6 +19,7 @@ export type PrSummary = {
   readonly review?: "approved" | "changes_requested" | "review_required";
   readonly state: "closed" | "merged" | "open";
   readonly title: string;
+  readonly updatedAt?: string;
 };
 
 /** One pull request linked to a Session (`pr.link`), with what the Node last read of it (`pr.status`). */
@@ -67,6 +68,14 @@ export const stateOf = (pr: PrBadge): PrSummary["state"] | undefined =>
 /** The pull request a badge stands for: the first open one, else the newest link. */
 export const leadOf = (prs: readonly PrBadge[]): PrBadge | undefined =>
   prs.find((pr) => stateOf(pr) === "open") ?? prs.at(-1);
+
+/** Selects a linked pull request by `linkId`, falling back to `leadOf` when unlinked or unset. */
+export const selectedLinkOf = (
+  prs: readonly PrBadge[],
+  linkId: string | undefined,
+): PrBadge | undefined =>
+  (linkId === undefined ? undefined : prs.find((pr) => pr.linkId === linkId)) ??
+  leadOf(prs);
 
 /** The checks as `4/5`: passed of all; absent before a reading or with no checks. */
 export const checksLineOf = (pr: PrBadge): string | undefined => {

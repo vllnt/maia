@@ -49,6 +49,8 @@ const SOURCE_PATHS = {
   nodeFeatureHandlers: "services/node/src/application/feature-handlers.ts",
   nodeSnapshotContract: "packages/protocol/src/node-snapshot/contract.ts",
   projectLinksContract: "packages/protocol/src/project-links/contract.ts",
+  projectWorkspaceContract:
+    "packages/protocol/src/project-workspace/contract.ts",
   sdk: "packages/sdk/src/client/local-node-client.ts",
   sdkAgentPermission: "packages/sdk/src/agent-permission/agent-permission.ts",
   sdkAgents: "packages/sdk/src/agents/agents.ts",
@@ -444,6 +446,7 @@ const USAGE_COMMAND = "Usage: registry-parity.mjs [--inventory]";
  *   mcpServersContract: RequiredSource;
  *   mergeContract: RequiredSource;
  *   projectLinksContract: RequiredSource;
+ *   projectWorkspaceContract: RequiredSource;
  *   sessionBackgroundContract: RequiredSource;
  *   sessionTriageContract: RequiredSource;
  *   shipContract: RequiredSource;
@@ -2510,6 +2513,7 @@ const loadRegistrySources = (root) => {
     nodeFeatureHandlers: read(SOURCE_PATHS.nodeFeatureHandlers),
     nodeSnapshotContract: read(SOURCE_PATHS.nodeSnapshotContract),
     projectLinksContract: read(SOURCE_PATHS.projectLinksContract),
+    projectWorkspaceContract: read(SOURCE_PATHS.projectWorkspaceContract),
     sessionBackgroundContract: read(SOURCE_PATHS.sessionBackgroundContract),
     sessionTriageContract: read(SOURCE_PATHS.sessionTriageContract),
     shipContract: read(SOURCE_PATHS.shipContract),
@@ -2760,6 +2764,7 @@ const parseContractSources = (required) =>
     required.mcpServersContract,
     required.nodeSnapshotContract,
     required.projectLinksContract,
+    required.projectWorkspaceContract,
     required.shipContract,
     required.sessionBackgroundContract,
     required.sessionTriageContract,

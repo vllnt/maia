@@ -236,7 +236,7 @@ const useTabKeys = ({
     }
     const target = panes[key.index];
     if (target === undefined) return;
-    api.activate(target);
+    api.open(target);
     afterPaint(() => {
       focusById(tabIdOf(target));
     });
@@ -298,7 +298,7 @@ const Tab = (props: TabProps) => {
             )}
             id={tabIdOf(pane)}
             onClick={() => {
-              if (!drag.consumeDrag()) api.activate(pane);
+              if (!drag.consumeDrag()) api.open(pane);
             }}
             onKeyDown={handleKeyDown}
             onPointerCancel={drag.handlePointerCancel}
@@ -364,7 +364,7 @@ const OverflowMenu = ({ panes }: { readonly panes: readonly PaneKind[] }) => {
             <DropdownMenuItem
               key={pane}
               onSelect={() => {
-                api.activate(pane);
+                api.open(pane);
               }}
             >
               <Icon

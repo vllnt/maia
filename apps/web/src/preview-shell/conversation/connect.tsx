@@ -293,7 +293,11 @@ export const offerFor = (
     executors: offer.executors.map((entry) => {
       if (entry.id !== executor || entry.connectionId === connectionId)
         return entry;
-      const { modelFacts: _oldFacts, ...kept } = entry;
+      const {
+        modelAccounts: _oldAccounts,
+        modelFacts: _oldFacts,
+        ...kept
+      } = entry;
       return { ...kept, connectionId, ...(catalog ?? { models: [] }) };
     }),
   };

@@ -1,8 +1,10 @@
 "use client";
 
-import { createContext, type ReactNode, use, useEffect } from "react";
+import { createContext, type ReactNode, use, useEffect, useState } from "react";
 
 import type { ChangesView } from "../dock";
+import type { ChangeFlow } from "../node-flow";
+import type { FlowState } from "../skills";
 
 import type { PrBadge, PullRequestRef } from "./pull-request";
 
@@ -116,4 +118,83 @@ export const useRowPullRequests = (
     [key, watchRows],
   );
   return book?.pullRequests;
+};
+
+export const MERGE_METHODS = ["squash", "merge", "rebase"] as const;
+export type MergeMethod = (typeof MERGE_METHODS)[number];
+
+export type MergeTarget = {
+  readonly number: number;
+  readonly repository: string;
+  readonly sessionId?: string;
+};
+
+export type MergeRequest = MergeTarget & {
+  readonly expectedHeadRevision?: string;
+  readonly mergeMethod?: MergeMethod;
+};
+
+export type MergeGuard = {
+  readonly headSha?: string;
+  readonly linkId: string;
+  readonly method: MergeMethod;
+  readonly sessionId: string;
+};
+
+export type MergeFlow = ChangeFlow<MergeRequest> & {
+  readonly hasPending: (target: MergeTarget) => boolean;
+  readonly reconcile: (target: MergeTarget) => void;
+};
+
+export const mergeTargetId = ({
+  number,
+  repository,
+  sessionId,
+}: MergeTarget): string =>
+  sessionId
+    ? `${sessionId}:${repository}#${String(number)}`
+    : `${repository}#${String(number)}`;
+
+export const mergeTargetKey = ({
+  headSha = "",
+  linkId,
+  method,
+  sessionId,
+}: MergeGuard): string => `${sessionId}:${linkId}:${headSha}:${method}`;
+
+const MergeContext = createContext<(() => MergeFlow) | undefined>(undefined);
+const IDLE_FLOW: FlowState = { step: "idle" };
+
+const useOfflineMerge = (): MergeFlow => {
+  const [state, setState] = useState<FlowState>(IDLE_FLOW);
+  const fail = () => {
+    setState({
+      step: "failed",
+      text: "This page is not connected to a Node, so it cannot merge a pull request.",
+    });
+  };
+  return {
+    ask: fail,
+    hasPending: () => false,
+    onAsk: fail,
+    onCancel: () => {
+      setState(IDLE_FLOW);
+    },
+    onConfirm: () => {
+      setState(IDLE_FLOW);
+    },
+    reconcile: fail,
+    state,
+  };
+};
+
+export const pullRequestMerge = {
+  Provider: ({
+    children,
+    hook,
+  }: {
+    readonly children: ReactNode;
+    readonly hook?: () => MergeFlow;
+  }) => <MergeContext value={hook}>{children}</MergeContext>,
+  useChange: (): MergeFlow => (use(MergeContext) ?? useOfflineMerge)(),
 };

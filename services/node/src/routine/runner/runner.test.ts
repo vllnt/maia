@@ -69,7 +69,11 @@ type PrecheckLaunch = Parameters<SetupContainment>[0];
  * contained script runner: the containment records each launch it confines,
  * and the test process manager runs the real script in the Workspace.
  */
-const setupPrecheck = (script: string, timeoutSeconds = 30) =>
+const setupPrecheck = (
+  script: string,
+  timeoutSeconds = 30,
+  afterClaim?: (database: DatabaseSync) => void,
+) =>
   Effect.gen(function* () {
     yield* TestClock.setTime(Date.parse(START));
     const root = yield* Effect.acquireRelease(
@@ -129,7 +133,17 @@ const setupPrecheck = (script: string, timeoutSeconds = 30) =>
       launch: launches.launch,
       precheck: precheck.run,
       stop: () => Effect.void,
-      store: operations,
+      store: {
+        ...operations,
+        claimDueRoutineFires: (limit) =>
+          operations.claimDueRoutineFires(limit).pipe(
+            Effect.tap(({ claimed }) =>
+              Effect.sync(() => {
+                if (claimed.length > 0) afterClaim?.(database);
+              }),
+            ),
+          ),
+      },
     });
     const body = {
       commandId: "command_routine_create",
@@ -214,6 +228,61 @@ describe("routine precheck", () => {
         yield* Fiber.interrupt(node.loop);
       }),
     ),
+  );
+
+  it.effect(
+    "leaves due slots and prechecks waiting until the Project is restored",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const node = yield* setupPrecheck("exit 0\n");
+          const archive = (at = "") =>
+            node.database
+              .prepare(
+                "UPDATE projects SET archived_at = NULLIF(?, '') WHERE project_id = 'project_01'",
+              )
+              .run(at);
+          archive(START);
+          yield* TestClock.adjust("31 minutes");
+          yield* node.scheduler.idle;
+          expect(fires(node.database)).toEqual([]);
+          expect(node.contained).toEqual([]);
+          expect(node.launches.count()).toBe(0);
+          archive();
+          yield* node.scheduler.tick;
+          yield* node.scheduler.idle;
+          expect(fires(node.database)).toMatchObject([
+            { outcome: "started", scheduledAt: "2026-10-03T10:30:00.000Z" },
+          ]);
+          expect(node.contained).toHaveLength(1);
+          expect(node.launches.count()).toBe(1);
+          yield* Fiber.interrupt(node.loop);
+        }),
+      ),
+  );
+
+  it.effect(
+    "rechecks the Project before a precheck if it was archived after the slot was claimed",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const node = yield* setupPrecheck("exit 0\n", 30, (database) => {
+            database
+              .prepare(
+                "UPDATE projects SET archived_at = ? WHERE project_id = 'project_01'",
+              )
+              .run(SLOT);
+          });
+          yield* TestClock.adjust("15 minutes");
+          yield* node.scheduler.idle;
+          expect(node.contained).toEqual([]);
+          expect(node.launches.count()).toBe(0);
+          expect(fires(node.database)).toMatchObject([
+            { outcome: "failed", reason: "workspace_unavailable" },
+          ]);
+          yield* Fiber.interrupt(node.loop);
+        }),
+      ),
   );
 
   it.effect(

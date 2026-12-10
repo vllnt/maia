@@ -229,17 +229,43 @@ const PANEL_KINDS: ReadonlySet<string> = new Set([
 export const hasProjectPanel = (route?: Route) =>
   route !== undefined && PANEL_KINDS.has(route.kind);
 
+/** The Session a page shows in the centre: a Project's, one in no Project or an Agent's; none elsewhere. */
+export const shownSessionIdOf = (route?: Route): string | undefined =>
+  route !== undefined && "sessionId" in route ? route.sessionId : undefined;
+
+/**
+ * A Project's page with one of its panel tabs named in the address, Home
+ * too: a link that names its tab shows the panel, on a phone as its sheet.
+ */
+export const projectPanelHrefOf = (
+  workspaceId: string,
+  projectId: string,
+  view: ProjectView,
+): string => {
+  const path = pathOf({ kind: "project", projectId, view, workspaceId });
+  return view === "home" ? `${path}?panel=home` : path;
+};
+
 /** The Assistant's row for its chat, the Agent's own row for another Agent's. */
 const agentTargetOf = (agentId: string, assistantId?: string): RailTarget =>
   agentId === assistantId ? { kind: "assistant" } : { agentId, kind: "agent" };
 
-/** The rail row a route highlights: a Project's own row on each of its pages. */
+/** A Project's rail row, with the Session a Session page shows. */
+const projectTargetOf = (
+  route: Extract<Route, { readonly projectId: string }>,
+): RailTarget => ({
+  kind: "project",
+  projectId: route.projectId,
+  ...(route.kind === "session" ? { sessionId: route.sessionId } : {}),
+});
+
+/** The rail row a route highlights: a Project's own row on each of its pages, and the row of the Session it shows. */
 export const railTargetOf = (
   route: Route | undefined,
   assistantId?: string,
 ): RailTarget | undefined => {
   if (route !== undefined && "projectId" in route)
-    return { kind: "project", projectId: route.projectId };
+    return projectTargetOf(route);
   switch (route?.kind) {
     case "agent":
       return agentTargetOf(route.agentId, assistantId);
@@ -263,6 +289,17 @@ export const railTargetOf = (
   }
 };
 
+/** A Project row leads to its Home, and a Session row in it to that Session. */
+const projectRowRouteOf = (
+  workspaceId: string,
+  target: Extract<RailTarget, { readonly kind: "project" }>,
+): Route => {
+  const { projectId, sessionId } = target;
+  return sessionId === undefined
+    ? { kind: "project", projectId, view: "home", workspaceId }
+    : { kind: "session", projectId, sessionId, workspaceId };
+};
+
 /** The route a rail row leads to. */
 export const railRouteOf = (
   workspaceId: string,
@@ -277,7 +314,7 @@ export const railRouteOf = (
         ? { kind: "agents", workspaceId }
         : { agentId: assistantId, kind: "agent", workspaceId };
     case "project":
-      return { ...target, view: "home", workspaceId };
+      return projectRowRouteOf(workspaceId, target);
     case "settings":
       return { kind: "settings" };
     case "workspace":

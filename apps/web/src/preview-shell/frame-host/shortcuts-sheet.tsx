@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "@vllnt/ui";
 
+import { PICKER_SHORTCUTS } from "../frame";
 import { COMMANDS, formatShortcut, shortcutGroupsOf } from "../topbar";
 
 const KEYS =
@@ -64,6 +65,16 @@ export const ShortcutsSheet = ({
               })}
             </CommandGroup>
           ))}
+          <CommandGroup heading={PICKER_SHORTCUTS.title}>
+            {PICKER_SHORTCUTS.shortcuts
+              .filter(({ keys }) => !isMac || !keys[0]?.startsWith("Alt+"))
+              .map(({ action, keys }) => (
+                <CommandItem key={action} value={`${action} ${keys.join(" ")}`}>
+                  <span className="min-w-0 truncate">{action}</span>
+                  <kbd className={KEYS}>{keys.join(" / ")}</kbd>
+                </CommandItem>
+              ))}
+          </CommandGroup>
         </CommandList>
       </Command>
     </DialogContent>

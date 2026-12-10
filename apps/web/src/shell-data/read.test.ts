@@ -14,6 +14,7 @@ import {
 
 import {
   heldThroughBusy,
+  isUnreachableRefresh,
   makeReadCache,
   readSnapshot,
   type ReadTranscript,
@@ -342,12 +343,12 @@ describe("readSnapshot's turn words", () => {
 
 /**
  * A Node with one Project and one Agent whose `agents.list` answers
- * `answered` reads, then stops answering (`unanswered`) or refuses the role
- * that reads (`refused`).
+ * `answered` reads, then turns away (`busy`), fails (`failed`), stops
+ * answering (`unanswered`) or refuses the role (`refused`).
  */
 const agentsThatStop = (
   answered: number,
-  then: "refused" | "unanswered" = "unanswered",
+  then: "busy" | "failed" | "refused" | "unanswered" = "unanswered",
 ) => {
   let reads = 0;
   return (sent: Sent) => {
@@ -360,6 +361,22 @@ const agentsThatStop = (
         return listed(sent, "session.list", []);
       case "agents.list":
         reads += 1;
+        if (reads > answered && then === "busy")
+          return failedWith(
+            sent,
+            {
+              code: "saturated",
+              message: "Busy.",
+              saturation: "admission",
+            },
+            429,
+          );
+        if (reads > answered && then === "failed")
+          return failedWith(
+            sent,
+            { code: "configuration_invalid", message: "Broken." },
+            500,
+          );
         if (reads > answered && then === "refused")
           return failedWith(
             sent,
@@ -379,48 +396,54 @@ const agentsThatStop = (
 };
 
 describe("readSnapshot's optional parts", () => {
-  it("keeps a part's last answer when its read fails, so one unanswered list never empties the page", async () => {
-    const page = fakePage(agentsThatStop(1));
-    const read = readSnapshot(makeReadCache());
-    const [first, second] = await Effect.runPromise(
+  it("keeps a part's last answer through a busy 429, and drops stale rows on failed, offline or refused refreshes", async () => {
+    const busyPage = fakePage(agentsThatStop(1, "busy"));
+    const busyRead = readSnapshot(makeReadCache());
+    const [first, held] = await Effect.runPromise(
       Effect.gen(function* () {
-        const before = yield* read;
+        const before = yield* busyRead;
         // The connection shares an answer for 2 s; forgetting it sends the second snapshot to the Node.
         yield* (yield* Connection).forgetReads;
-        return [before, yield* read] as const;
+        return [before, yield* busyRead] as const;
       }).pipe(
         Effect.provide(
-          Layer.succeed(Connection, makeConnection(page.platform)),
+          Layer.succeed(Connection, makeConnection(busyPage.platform)),
         ),
       ),
     );
     expect(first.agents).toHaveLength(1);
-    expect(
-      page.sent.filter((sent) => requestOf(sent).method === "agents.list"),
-    ).toHaveLength(2);
-    expect(second.agents).toHaveLength(1);
-  });
+    expect(held.agents).toHaveLength(1);
 
-  it("drops a list the Node refuses after it answered, so rows a role may no longer read go", async () => {
-    const page = fakePage(agentsThatStop(1, "refused"));
-    const read = readSnapshot(makeReadCache());
-    const [first, second] = await Effect.runPromise(
-      Effect.gen(function* () {
-        const before = yield* read;
-        yield* (yield* Connection).forgetReads;
-        return [before, yield* read] as const;
-      }).pipe(
-        Effect.provide(
-          Layer.succeed(Connection, makeConnection(page.platform)),
-        ),
-      ),
+    await Promise.all(
+      (["unanswered", "failed", "refused"] as const).map(async (fault) => {
+        const page = fakePage(agentsThatStop(1, fault));
+        const read = readSnapshot(makeReadCache());
+        const [before, after] = await Effect.runPromise(
+          Effect.gen(function* () {
+            const initial = yield* read;
+            yield* (yield* Connection).forgetReads;
+            return [initial, yield* read] as const;
+          }).pipe(
+            Effect.provide(
+              Layer.succeed(Connection, makeConnection(page.platform)),
+            ),
+          ),
+        );
+        expect(before.agents, fault).toHaveLength(1);
+        expect(after.agents, fault).toBeUndefined();
+      }),
     );
-    expect(first.agents).toHaveLength(1);
-    expect(second.agents).toBeUndefined();
   });
 
-  it("holds no list past a sign-out: after the signed-out read, a list that fails is absent", async () => {
-    const page = fakePage(agentsThatStop(1));
+  it("marks failed and offline refreshes unreachable, never busy or clear ones", () => {
+    expect(isUnreachableRefresh()).toBe(false);
+    expect(isUnreachableRefresh("busy")).toBe(false);
+    expect(isUnreachableRefresh("failed")).toBe(true);
+    expect(isUnreachableRefresh("offline")).toBe(true);
+  });
+
+  it("holds no list past a sign-out: after the signed-out read, even a busy list is absent", async () => {
+    const page = fakePage(agentsThatStop(1, "busy"));
     const cache = makeReadCache();
     const second = await Effect.runPromise(
       Effect.gen(function* () {

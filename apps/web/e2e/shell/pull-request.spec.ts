@@ -1,7 +1,13 @@
 import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
-import { type CodeHostCall, fakePullRequests, type Refusal } from "../faked.ts";
+import {
+  answer,
+  type CodeHostCall,
+  fakePullRequests,
+  operationOf,
+  type Refusal,
+} from "../faked.ts";
 import { nodeClientOf } from "../node.ts";
 
 import { expectLayoutHolds } from "./layout.ts";
@@ -12,6 +18,7 @@ import {
   shotOf,
   showPanel,
   stackOf,
+  type Theme,
   watchPage,
 } from "./shell.ts";
 
@@ -35,7 +42,9 @@ const REFUSED: Refusal = {
 
 /** The links the faked Node holds, which a link or an unlink changes. */
 type Links = {
+  expireNextMerge?: boolean;
   links: Json[];
+  merged: Set<number>;
   refuseNextLink: boolean;
   readonly sessionId: string;
 };
@@ -66,17 +75,74 @@ const receiptOf = (method: string, commandId: string, link: Json): Json => ({
   updatedAt: AT,
 });
 
-const summaryOf = (number: number): Json => ({
-  checks: "failing",
+const HEAD_SHA = "1234567890abcdef1234567890abcdef12345678";
+const MERGE_SHA = "abcdef1234567890abcdef1234567890abcdef12";
+
+const summaryOf = (number: number, merged = false): Json => ({
+  checks: merged ? "passing" : "failing",
   draft: false,
   mergeable: "mergeable",
   observedAt: AT,
-  review: "review_required",
-  state: "open",
-  title: "Fix the build",
+  review: merged ? "approved" : "review_required",
+  state: merged ? "merged" : "open",
+  title: number === 13 ? "Tighten checks" : "Fix the build",
   updatedAt: AT,
   url: addressOf(number),
 });
+
+const mergePreviewOf = (state: Links, commandId: string, parameters: Json) => {
+  const number = Number(parameters.number);
+  const validUntil = state.expireNextMerge
+    ? "2020-01-01T00:00:00.000Z"
+    : new Date(Date.now() + 60_000).toISOString();
+  state.expireNextMerge = false;
+  return {
+    allowedMethods: ["squash", "merge", "rebase"],
+    base: "main",
+    commandId,
+    head: "fix/panel",
+    headRevision: HEAD_SHA,
+    inputDigest: "d".repeat(64),
+    mergeMethod: String(parameters.mergeMethod ?? "squash"),
+    mergeState: "clean",
+    number,
+    proof: "p".repeat(43),
+    repository: REPOSITORY,
+    title: number === 13 ? "Tighten checks" : "Fix the build",
+    url: addressOf(number),
+    validUntil,
+  };
+};
+
+const mergeConfirmOf = (state: Links, commandId: string, parameters: Json) => {
+  const number = Number(parameters.number);
+  const already = state.merged.has(number);
+  state.merged.add(number);
+  return {
+    commandId,
+    delivery: already ? "duplicate" : "new",
+    headRevision: HEAD_SHA,
+    mergeMethod: String(parameters.mergeMethod ?? "squash"),
+    mergeRevision: MERGE_SHA,
+    number,
+    outcome: "merged",
+    receipt: {
+      actorId: "actor_local_user",
+      aggregateRevision: "2",
+      commandId,
+      createdAt: AT,
+      eventCursor: "2",
+      method: "pr.merge.confirm",
+      receiptId: `receipt_merge_${String(number)}`,
+      schemaVersion: 1,
+      state: "succeeded",
+      target: { id: `example:app:${String(number)}`, type: "pull-request" },
+      updatedAt: AT,
+    },
+    repository: REPOSITORY,
+    url: addressOf(number),
+  };
+};
 
 const linked = (state: Links, commandId: string, number: number) => {
   const link = linkOf(state.sessionId, number);
@@ -114,13 +180,20 @@ const answerOf =
     }
     if (method === "pr.unlink")
       return unlinked(state, commandId, parameters.linkId);
+    if (method === "pr.merge.preview")
+      return mergePreviewOf(state, commandId, parameters);
+    if (method === "pr.merge.confirm")
+      return mergeConfirmOf(state, commandId, parameters);
     return {
       sessionId: state.sessionId,
-      statuses: state.links.map((link) => ({
-        link,
-        summary: summaryOf(Number(link.number)),
-        wakes: { delivered: 0, skipped: 0 },
-      })),
+      statuses: state.links.map((link) => {
+        const number = Number(link.number);
+        return {
+          link,
+          summary: summaryOf(number, state.merged.has(number)),
+          wakes: { delivered: 0, skipped: 0 },
+        };
+      }),
     };
   };
 
@@ -144,8 +217,12 @@ const createWorktreeSession = async (title: string) => {
 };
 
 /** Opens the Session and its Pull request pane in the right panel. */
-const openPane = async (page: Page, sessionId: string) => {
-  await openIn(page, await projectUrl("docs", `/s/${sessionId}`));
+const openPane = async (
+  page: Page,
+  sessionId: string,
+  theme: Theme = "light",
+) => {
+  await openIn(page, await projectUrl("docs", `/s/${sessionId}`), { theme });
   await showPanel(page);
   await rightPanel(page).getByRole("button", { name: "Open a pane" }).click();
   await page.getByRole("menuitem", { name: /^Pull request/u }).click();
@@ -154,7 +231,12 @@ const openPane = async (page: Page, sessionId: string) => {
 
 const faked = async (page: Page, title: string, refuseNextLink = false) => {
   const sessionId = await createWorktreeSession(title);
-  const state: Links = { links: [], refuseNextLink, sessionId };
+  const state: Links = {
+    links: [],
+    merged: new Set(),
+    refuseNextLink,
+    sessionId,
+  };
   const fake = await fakePullRequests(page, answerOf(state));
   return { fake, sessionId, state };
 };
@@ -254,6 +336,274 @@ test.describe(
           (error) => !error.includes("Failed to load resource"),
         ),
       ).toEqual([]);
+    });
+
+    test("navigates Summary, Timeline, and Code tabs by keyboard, opens overflow menu, and renders light and dark themes", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const { sessionId, state } = await faked(page, "PR panel tabs");
+      state.links.push(linkOf(sessionId, 12));
+      const pane = await openPane(page, sessionId, "light");
+      const card = pane.getByRole("article", { name: "Pull request #12" });
+      await expect(card.getByText("Fix the build")).toBeVisible();
+      const summaryTab = card.getByRole("tab", { name: "Summary" });
+      await summaryTab.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(card.getByRole("tab", { name: "Timeline" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(
+        card.getByRole("link", { name: /Open conversation on GitHub/u }),
+      ).toHaveAttribute("href", addressOf(12));
+      await page.keyboard.press("ArrowRight");
+      await expect(card.getByRole("tab", { name: "Code" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(
+        card.getByRole("heading", { name: "Session changes" }),
+      ).toBeVisible();
+      await page.keyboard.press("Home");
+      await expect(summaryTab).toHaveAttribute("aria-selected", "true");
+      await card.getByRole("button", { name: "Pull request actions" }).click();
+      await expect(
+        page.getByRole("menuitem", { name: "Copy gh pr checkout 12" }),
+      ).toBeVisible();
+      await page.keyboard.press("Escape");
+      await card
+        .getByRole("button", { name: "Copy gh pr checkout 12" })
+        .click();
+      await expect(card.getByText(/gh pr checkout 12\./u)).toBeVisible();
+      await expectLayoutHolds(page);
+      await shotOf(page, "pull-request-panel", "light");
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/dark/u);
+      await expectLayoutHolds(page);
+      await shotOf(page, "pull-request-panel", "dark");
+      expect(watched.failed).toEqual([]);
+      expect(watched.errors).toEqual([]);
+    });
+
+    test("previews, cancels, blocks expired offers, discards vanished targets, and reconciles lost replies across pane remount", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const { fake, sessionId, state } = await faked(page, "Merge a PR");
+      state.links.push(linkOf(sessionId, 12), linkOf(sessionId, 13));
+      const droppedConfirms: string[] = [];
+      let dropFirstConfirm = true;
+      await page.route("**/panel/api/operations", async (route) => {
+        const operation = operationOf(route);
+        if (operation?.method === "pr.merge.confirm" && dropFirstConfirm) {
+          dropFirstConfirm = false;
+          const parameters = (operation.parameters ?? {}) as Json;
+          droppedConfirms.push(String(parameters.commandId));
+          state.merged.add(Number(parameters.number));
+          await route.abort("failed");
+          return;
+        }
+        await route.fallback();
+      });
+      const pane = await openPane(page, sessionId);
+      const card = pane.getByRole("article", { name: "Pull request #12" });
+      await expect(card.getByText("Fix the build")).toBeVisible();
+
+      // Cancel leaves zero confirm calls; expiry includes exact seconds.
+      await card.getByRole("button", { name: /^Merge$/u }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("Merge example/app#12?");
+      await expect(dialog).toContainText("main ← fix/panel at 1234567");
+      await expect(dialog).toContainText(/Offer expires .+:\d{2}:\d{2} UTC\./u);
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).toHaveCount(0);
+
+      // The page blocks an expired preview before sending pr.merge.confirm.
+      state.expireNextMerge = true;
+      await card.getByRole("button", { name: /^Merge$/u }).click();
+      await dialog.getByRole("button", { name: "Merge (squash)" }).click();
+      await expect(card.getByText(/merge preview expired/u)).toBeVisible();
+      expect(
+        fake.calls().filter(({ method }) => method === "pr.merge.confirm"),
+      ).toHaveLength(0);
+
+      // Removing the last link while the confirmation dialog is open invalidates it.
+      await card.getByRole("button", { name: /^Merge$/u }).click();
+      await expect(dialog).toContainText("Merge example/app#12?");
+      state.links = [];
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await expect(dialog).toHaveCount(0);
+      await expect(pane.getByText(/No pull request links/u)).toBeVisible();
+      state.links = [linkOf(sessionId, 13)];
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      const card13 = pane.getByRole("article", { name: "Pull request #13" });
+      await expect(card13.getByText("Tighten checks")).toBeVisible();
+
+      // A lost confirm reply preserves pending reconciliation across pane close/reopen even when status reports Merged.
+      await card13.getByRole("button", { name: /^Merge$/u }).click();
+      await expect(dialog).toContainText("Merge example/app#13?");
+      await dialog.getByRole("button", { name: "Merge (squash)" }).click();
+      await expect(
+        card13.getByRole("button", { name: "Check merge outcome" }),
+      ).toBeVisible();
+      expect(droppedConfirms).toHaveLength(1);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await expect(card13.getByText("Merged", { exact: true })).toBeVisible();
+      await expect(
+        card13.getByRole("button", { name: /^Merge$/u }),
+      ).toBeDisabled();
+
+      // Close and reopen the Pull request pane: recovery persists and reconciles reusing exact commandId.
+      await rightPanel(page)
+        .getByRole("button", { name: /^Close Pull request/u })
+        .click();
+      await rightPanel(page)
+        .getByRole("button", { name: "Open a pane" })
+        .click();
+      await page.getByRole("menuitem", { name: /^Pull request/u }).click();
+      const reopened = pane.getByRole("article", { name: "Pull request #13" });
+      await expect(reopened.getByText("Merged", { exact: true })).toBeVisible();
+      const previewCountBefore = fake
+        .calls()
+        .filter(({ method }) => method === "pr.merge.preview").length;
+      await reopened
+        .getByRole("button", { name: "Check merge outcome" })
+        .click();
+      await expect(
+        reopened.getByText(
+          /Already merged: pull request #13 \(squash, abcdef1\)/u,
+        ),
+      ).toBeVisible();
+      await expect(
+        reopened.getByRole("button", { name: "Check merge outcome" }),
+      ).toHaveCount(0);
+
+      const previews = fake
+        .calls()
+        .filter(({ method }) => method === "pr.merge.preview");
+      const confirms = fake
+        .calls()
+        .filter(({ method }) => method === "pr.merge.confirm");
+      expect(previews).toHaveLength(previewCountBefore);
+      expect(confirms).toHaveLength(1);
+      expect(confirms[0]?.parameters.commandId).toBe(droppedConfirms[0]);
+      expect(confirms[0]?.parameters.commandId).toBe(
+        previews.at(-1)?.parameters.commandId,
+      );
+      expect(
+        watched.errors.filter(
+          (error) => !error.includes("Failed to load resource"),
+        ),
+      ).toEqual([]);
+    });
+
+    test("ships an unlinked Session from the Pull request pane and refreshes its links", async ({
+      page,
+    }) => {
+      const watched = watchPage(page);
+      const { sessionId, state } = await faked(page, "Ship from PR pane");
+      const shipCalls: CodeHostCall[] = [];
+      await page.route("**/panel/api/operations", async (route) => {
+        const operation = operationOf(route);
+        if (!operation?.method.startsWith("session.git.ship.")) {
+          await route.fallback();
+          return;
+        }
+        const parameters = (operation.parameters ?? {}) as Json;
+        shipCalls.push({ method: operation.method, parameters });
+        const commandId = String(parameters.commandId);
+        if (operation.method === "session.git.ship.preview") {
+          const validUntil = new Date(Date.now() + 60_000).toISOString();
+          await answer(route, operation.messageId, {
+            body: "",
+            branch: "maia/ship-pane",
+            commandId,
+            deletions: 0,
+            draft: false,
+            files: [],
+            headRevision: HEAD_SHA,
+            inputDigest: "d".repeat(64),
+            insertions: 1,
+            method: "session.git.ship.preview",
+            proof: "p".repeat(43),
+            proposal: {
+              by: "person",
+              expiresAt: validUntil,
+              itemId: "item_ship_15",
+              requestDigest: "d".repeat(64),
+            },
+            pullRequest: { action: "create", base: "main" },
+            push: {
+              branch: "maia/ship-pane",
+              commits: 1,
+              repository: REPOSITORY,
+            },
+            sessionId,
+            title: "Ship from PR pane",
+            totalFiles: 1,
+            tree: "c".repeat(40),
+            validUntil,
+          });
+          return;
+        }
+        state.links.push(linkOf(sessionId, 15));
+        await answer(route, operation.messageId, {
+          branch: "maia/ship-pane",
+          commandId,
+          committed: true,
+          delivery: "new",
+          linkId: "prlink_e2e15",
+          method: "session.git.ship.confirm",
+          pullRequest: {
+            action: "created",
+            number: 15,
+            url: addressOf(15),
+          },
+          receipt: {
+            actorId: "actor_local_user",
+            aggregateRevision: "1",
+            commandId,
+            createdAt: AT,
+            eventCursor: "3",
+            method: "session.git.ship.confirm",
+            receiptId: "receipt_ship_15",
+            schemaVersion: 1,
+            state: "succeeded",
+            target: { id: sessionId, type: "session" },
+            updatedAt: AT,
+          },
+          repository: REPOSITORY,
+          revision: HEAD_SHA,
+          sessionId,
+        });
+      });
+      const pane = await openPane(page, sessionId);
+      await pane.getByRole("button", { name: "Ship session" }).click();
+      const dialog = page.getByRole("alertdialog");
+      await expect(dialog).toContainText("Ship maia/ship-pane?");
+      await dialog.getByRole("button", { name: "Ship" }).click();
+      await expect(
+        pane.getByRole("article", { name: "Pull request #15" }),
+      ).toBeVisible();
+      await expect(
+        pane.getByText(/Shipped: pull request #15 created/u),
+      ).toBeVisible();
+      expect(shipCalls.map(({ method }) => method)).toEqual([
+        "session.git.ship.preview",
+        "session.git.ship.confirm",
+      ]);
+      expect(shipCalls[1]?.parameters.commandId).toBe(
+        shipCalls[0]?.parameters.commandId,
+      );
+      expect(watched.failed).toEqual([]);
+      expect(watched.errors).toEqual([]);
     });
   },
 );

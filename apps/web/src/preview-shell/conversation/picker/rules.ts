@@ -10,13 +10,7 @@ import {
   type SessionToolGroup,
 } from "@maiaos/protocol";
 
-import type {
-  Machine,
-  Picker,
-  PickerExecutor,
-  PickerOptions,
-  SwitchTarget,
-} from "../..";
+import type { Machine, Picker, PickerExecutor, PickerOptions } from "../..";
 import type { ConversationRef, SessionCreateFields } from "../../frame";
 
 import {
@@ -55,6 +49,8 @@ export type PickerExecutorOffer = PickerExecutor & {
   readonly connectionId?: string;
   /** A Connection (an AI gateway) stands for the executor: `session.create` names the Connection, not an executor kind. */
   readonly connectionOnly?: boolean;
+  /** The account serving each model in a combined catalog. */
+  readonly modelAccounts?: ReadonlyMap<string, string>;
   /** The vendor permission modes the protocol defines for it; empty or absent hides the Permission section. */
   readonly permissions?: readonly string[];
   /** Where its CLI stands with Maia (`connection.detect`): absent when the Node did not say. */
@@ -137,6 +133,8 @@ export type PickerSection = {
 };
 
 export type PickerChange = {
+  /** A model picked from another harness in global search or Favorites. */
+  readonly executor?: string;
   /** A section's id, or a worktree field the person typed. */
   readonly kind: keyof WorktreeChoice | PickerSectionId;
   readonly value: string;
@@ -159,9 +157,6 @@ export type PickerSummary = {
 
 export const NEW_SESSION_WITH = "New Session with…";
 
-/** The switch a "New Session with…" item asks for: its section names what changes. */
-export const switchOf = (id: PickerSectionId, value: string): SwitchTarget =>
-  id === "model" ? { model: value } : { executor: value };
 /** A started Session keeps its machine here: the Node moves a Session through the CLI, which the browser cannot call yet. */
 export const MACHINE_FIXED_NOTE =
   "A Session stays on its machine. To move it, use the CLI: maia session move <session-id> --to-node <name>";
@@ -219,8 +214,6 @@ const CHECKOUT_LABELS: Readonly<Record<PickerCheckout, string>> = {
   local: "This checkout",
   worktree: "New worktree",
 };
-/** Sections whose choices add up to more than this get the filter field. */
-export const FILTER_FROM = 8;
 
 /**
  * A new Session's draft is new; any conversation the Node already holds is
@@ -236,7 +229,7 @@ export const effortLabel = (level: string): string =>
 const nonEmpty = (value: string | undefined) =>
   value === undefined || value === "" ? undefined : value;
 
-const executorIn = (options: PickerOffer, id: string) =>
+export const executorIn = (options: PickerOffer, id: string) =>
   options.executors.find((executor) => executor.id === id);
 
 const machineIn = (options: PickerOffer, id: string | undefined) =>
@@ -514,6 +507,14 @@ const valueItems = ({
 /** The model value that names none: the vendor CLI runs its own default. */
 export const DEFAULT_MODEL = "";
 
+/** The offered account serving a model, or the harness's account when it has one catalog. */
+export const modelAccountOf = (
+  executor: PickerExecutorOffer | undefined,
+  model: string | undefined,
+) =>
+  (model === undefined ? undefined : executor?.modelAccounts?.get(model)) ??
+  executor?.connectionId;
+
 /** What the Node says of a model the executor lists: its name and the effort levels it takes. */
 const modelFactsOf = (
   executor: PickerExecutorOffer | undefined,
@@ -547,17 +548,6 @@ export const effortsFor = (
   );
   return listed ?? levels;
 };
-
-/** Whether a new Session's selected model has an effort choice. */
-export const modelTakesEffort = (
-  executor: string,
-  options: PickerOffer,
-  model: string,
-): boolean =>
-  effortsFor(
-    executorIn(options, executor),
-    model === DEFAULT_MODEL ? undefined : model,
-  ).length > 0;
 
 /**
  * A started Session's model: the one it runs, fixed, and the others a new
@@ -861,7 +851,7 @@ const otherOf = (
 };
 
 /** The Model section, with Other model on a new Session of a vendor CLI. */
-const modelSection = (
+export const modelSection = (
   executor: PickerExecutorOffer | undefined,
   input: {
     readonly changeable: boolean;
@@ -918,12 +908,13 @@ const markDefaultEffort = (
  * chosen, the model's default level as the Node says shows as picked; that
  * level's item reads "Default" either way.
  */
-const effortSection = (
+export const effortSection = (
   executor: PickerExecutorOffer | undefined,
   choice: PickerChoice,
   input: { readonly changeable: boolean; readonly phase: PickerPhase },
 ): PickerSection | undefined => {
   const fallback = modelFactsOf(executor, choice.model)?.defaultEffort;
+  const levels = effortsFor(executor, choice.model);
   const canClear =
     input.phase === "started" &&
     input.changeable &&
@@ -935,10 +926,7 @@ const effortSection = (
     current: choice.effort ?? (canClear ? MODEL_DEFAULT_EFFORT : fallback),
     label: (value) =>
       value === MODEL_DEFAULT_EFFORT ? "Use model default" : effortLabel(value),
-    values: [
-      ...(canClear ? [MODEL_DEFAULT_EFFORT] : []),
-      ...effortsFor(executor, choice.model),
-    ],
+    values: [...(canClear ? [MODEL_DEFAULT_EFFORT] : []), ...levels],
   });
   return markDefaultEffort(section, fallback);
 };
@@ -984,42 +972,6 @@ export const pickerSections = (input: {
     toolsSection(choice, phase),
     mcpSection(options, choice, phase),
   ].filter((section) => section !== undefined);
-};
-
-/** The count of choices the sections list, which decides whether the filter field shows. */
-export const itemCount = (sections: readonly PickerSection[]): number =>
-  sections.reduce((sum, { items }) => sum + items.length, 0);
-
-/**
- * The sections whose items match a typed filter, case-insensitive on the
- * label and the protocol value; a section with no match leaves, and an empty
- * filter keeps everything.
- */
-export const filterSections = (
-  sections: readonly PickerSection[],
-  query: string,
-): readonly PickerSection[] => {
-  const needle = query.trim().toLowerCase();
-  if (needle === "") return sections;
-  const matches = ({ label, value }: PickerItem) =>
-    label.toLowerCase().includes(needle) ||
-    value.toLowerCase().includes(needle);
-  return sections
-    .map((section) => ({ ...section, items: section.items.filter(matches) }))
-    .filter(({ items }) => items.length > 0);
-};
-
-/** The first choice the filtered sections still offer, for Enter in the filter field. */
-export const firstPick = (
-  sections: readonly PickerSection[],
-): PickerChange | undefined => {
-  const section = sections.find(({ items }) =>
-    items.some(({ disabled }) => !disabled),
-  );
-  const item = section?.items.find(({ disabled }) => !disabled);
-  return section === undefined || item === undefined
-    ? undefined
-    : { kind: section.id, value: item.value };
 };
 
 const effortFor = (
@@ -1139,6 +1091,16 @@ const withTyped = (
   return value === "" ? rest : { ...rest, [kind]: value };
 };
 
+const pickHarness = (
+  choice: PickerChoice,
+  options: PickerOffer,
+  executor: string,
+) =>
+  withoutFanOut(
+    withExecutor(choice, options, executor),
+    (id) => id === executor,
+  );
+
 /**
  * A model, or Default, which names none. An effort the new model does not
  * take leaves, so the model runs its own default level.
@@ -1146,11 +1108,15 @@ const withTyped = (
 const withModel = (
   choice: PickerChoice,
   options: PickerOffer,
-  value: string,
-): PickerChoice => {
-  const { effort, model: _model, ...kept } = choice;
+  { executor, value }: PickerChange,
+) => {
+  const target =
+    executor === undefined || executor === choice.executor
+      ? choice
+      : pickHarness(choice, options, executor);
+  const { effort, model: _model, ...kept } = target;
   const model = value === DEFAULT_MODEL ? undefined : value;
-  const levels = effortsFor(executorIn(options, choice.executor), model);
+  const levels = effortsFor(executorIn(options, target.executor), model);
   return {
     ...kept,
     ...(effort !== undefined && levels.includes(effort) ? { effort } : {}),
@@ -1179,29 +1145,27 @@ export const choose = (
   options: PickerOffer,
   change: PickerChange,
 ): PickerChoice => {
-  switch (change.kind) {
+  const { kind, value } = change;
+  switch (kind) {
     case "baseRef":
     case "branch":
-      return withTyped(choice, change.kind, change.value);
+      return withTyped(choice, kind, value);
     case "checkout":
-      return withCheckout(choice, change.value);
+      return withCheckout(choice, value);
     case "effort":
-      return withEffort(choice, change.value);
+      return withEffort(choice, value);
     case "executor":
-      return withoutFanOut(
-        withExecutor(choice, options, change.value),
-        (id) => id === change.value,
-      );
+      return pickHarness(choice, options, value);
     case "fanOut":
     case "mcp":
     case "tools":
-      return withSet(choice, change.kind, change.value);
+      return withSet(choice, kind, value);
     case "machine":
-      return withMachine(choice, options, change.value);
+      return withMachine(choice, options, value);
     case "model":
-      return withModel(choice, options, change.value);
+      return withModel(choice, options, change);
     case "permission":
-      return withPermission(choice, change.value);
+      return withPermission(choice, value);
   }
 };
 
@@ -1285,7 +1249,7 @@ export const sessionCreateFieldsOf = (
   options: PickerOffer,
 ): SessionCreateFields => {
   const executor = executorIn(options, choice.executor);
-  const connectionId = executor?.connectionId;
+  const connectionId = modelAccountOf(executor, choice.model);
   const effort = definedBy(
     choice.effort,
     effortsFor(executor, choice.model),

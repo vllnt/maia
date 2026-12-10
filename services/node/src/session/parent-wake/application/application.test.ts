@@ -23,6 +23,7 @@ import {
   migrationOneHundredFortySevenSql,
   migrationOneHundredFortySql,
 } from "../../../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../../storage/migrations/v150-v159/index.js";
 import {
   applyMigrations,
   configureDatabase,
@@ -38,7 +39,14 @@ import {
   seedTriggersTableSql,
 } from "../../../testing/database.js";
 import {
+  steerUnsupported,
+  vendorExecutorRegistry,
+} from "../../../testing/executor-registry.js";
+import {
+  addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,
+  dropProjectArchivedAtSql,
+  dropSessionBindingSequenceSql,
   dropSessionExecutorSettingsSql,
   dropSessionPinnedAtSql,
   dropSessionUsageLimitSql,
@@ -131,6 +139,14 @@ const servicesFor = (database: DatabaseSync): ParentWakeServices => ({
       semaphore: Semaphore.makeUnsafe(1),
     }).spendGoalBudget,
   },
+  executors: vendorExecutorRegistry({
+    activateSession: unexpected,
+    interruptRunningTurn: unexpected,
+    observeSessions: Effect.succeed([]),
+    steerRunningTurn: steerUnsupported,
+    stopSession: unexpected,
+    wakeSession: () => Effect.void,
+  }),
   pi: { interruptRunningTurn: unexpected, wakeSession: () => Effect.void },
 });
 
@@ -266,6 +282,58 @@ const makeWaitingParents = (
     return parent;
   });
 
+const activationCopySchema = Schema.Struct({
+  commandId: Schema.String,
+  runtimeSessionId: Schema.String,
+  threadId: Schema.String,
+  version: Schema.String,
+  workingDirectory: Schema.String,
+});
+
+const bindLimitedParent = (
+  database: DatabaseSync,
+  sessionId: string,
+  connectionId: string,
+): void => {
+  insertSessionExecutorBinding(database, {
+    executor: { connectionId, kind: "codex-cli" },
+    recordedAt: AT,
+    sessionId,
+  });
+  const activation = Schema.decodeUnknownSync(activationCopySchema)(
+    database
+      .prepare(
+        `DELETE FROM session_runtime_activations WHERE session_id = ?
+         RETURNING command_id AS commandId, working_directory AS workingDirectory,
+           runtime_thread_id AS threadId, runtime_session_id AS runtimeSessionId,
+           executable_version AS version`,
+      )
+      .get(sessionId),
+  );
+  database
+    .prepare(
+      "UPDATE sessions SET runtime = 'codex', profile = 'codex' WHERE session_id = ?",
+    )
+    .run(sessionId);
+  database
+    .prepare(
+      `INSERT INTO session_runtime_activations(session_id, command_id, runtime,
+         profile, status, working_directory, runtime_thread_id, runtime_session_id,
+         executable_version, created_at, updated_at)
+       VALUES (?, ?, 'codex', 'codex', 'ready', ?, ?, ?, ?, ?, ?)`,
+    )
+    .run(
+      sessionId,
+      activation.commandId,
+      activation.workingDirectory,
+      activation.threadId,
+      activation.runtimeSessionId,
+      activation.version,
+      AT,
+      AT,
+    );
+};
+
 /** Running parents on a limited account, one wake turn waiting each: one more than a pass sends. */
 const makeLimitedParents = (database: DatabaseSync): readonly string[] => {
   const limited = makeWaitingParents(database, "limited", CHILD_WAKE_BATCH + 1);
@@ -283,11 +351,7 @@ const makeLimitedParents = (database: DatabaseSync): readonly string[] => {
     )
     .run(connectionId);
   limited.forEach((sessionId) => {
-    insertSessionExecutorBinding(database, {
-      executor: { connectionId, kind: "codex-cli" },
-      recordedAt: AT,
-      sessionId,
-    });
+    bindLimitedParent(database, sessionId, connectionId);
   });
   return limited;
 };
@@ -905,6 +969,8 @@ const makeStoppedPreSubscriptionStore = () => {
   database.exec(migrationOneHundredFortySevenSql);
   database.exec(migrationOneHundredFortyNineSql);
   database.exec(seedTriggersTableSql);
+  database.exec(migrationOneHundredFiftyThreeSql);
+  database.exec(addSessionBindingSequenceSql);
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
     revision: 2n,
@@ -966,6 +1032,8 @@ describe("parent wakes across the upgrade to subscriptions (SUB-1)", () => {
           DROP TABLE session_tool_selections;
           DROP TABLE mcp_server_previews;
           DROP TABLE mcp_servers;`);
+        database.exec(dropProjectArchivedAtSql);
+        database.exec(dropSessionBindingSequenceSql);
         applyMigrations(database, LATEST_SCHEMA_VERSION, AT);
         yield* sender(database);
         yield* sender(database);

@@ -753,3 +753,125 @@ void test("a confirmation whose result differs from its request is an unknown ou
     ),
   );
 });
+
+const lifecycle = {
+  commandId: "command_02",
+  expectedRevision: "1",
+  projectId: project.id,
+};
+const lifecycleCases = (["archive", "restore"] as const).map((verb) => {
+  const method = `project.${verb}.confirm` as const;
+  return {
+    confirm: (client: ReturnType<typeof clientFor>): Promise<unknown> =>
+      verb === "archive"
+        ? client.confirmProjectArchive(
+            { ...lifecycle, ...confirmation },
+            options,
+          )
+        : client.confirmProjectRestore(
+            { ...lifecycle, ...confirmation },
+            options,
+          ),
+    confirmed: {
+      actorId: issued.actorId,
+      commandId: lifecycle.commandId,
+      delivery: "new",
+      expectedRevision: "1",
+      inputDigest: confirmation.inputDigest,
+      method,
+      project: {
+        ...project,
+        ...(verb === "archive" ? { archivedAt: at } : {}),
+        revision: "2",
+      },
+      receipt: {
+        ...receipt,
+        aggregateRevision: "2",
+        commandId: lifecycle.commandId,
+        method,
+      },
+    },
+    preview: (client: ReturnType<typeof clientFor>): Promise<unknown> =>
+      verb === "archive"
+        ? client.previewProjectArchive(lifecycle, options)
+        : client.previewProjectRestore(lifecycle, options),
+    previewed: {
+      ...lifecycle,
+      ...issued,
+      method: `project.${verb}.preview`,
+      name: project.name,
+    },
+    verb,
+  };
+});
+void test("Project archive and restore send one exact request each and refuse an answer for another Project, revision or digest", () =>
+  Effect.runPromise(
+    Effect.forEach(
+      lifecycleCases,
+      (entry) =>
+        Effect.gen(function* () {
+          const sent: unknown[] = [];
+          const record = (payload: unknown) => {
+            sent.push(payload);
+          };
+          assert.deepEqual(
+            yield* Effect.promise(() =>
+              entry.preview(clientFor(entry.previewed, record)),
+            ),
+            entry.previewed,
+          );
+          assert.deepEqual(
+            yield* Effect.promise(() =>
+              entry.confirm(clientFor(entry.confirmed, record)),
+            ),
+            entry.confirmed,
+          );
+          assert.deepEqual(sent, [
+            { method: `project.${entry.verb}.preview`, parameters: lifecycle },
+            {
+              method: `project.${entry.verb}.confirm`,
+              parameters: { ...lifecycle, ...confirmation },
+            },
+          ]);
+          const previewPatches = [
+            { commandId: "other" },
+            { expectedRevision: "2" },
+            { projectId: "project_other" },
+          ];
+          yield* Effect.forEach(previewPatches, (patch) =>
+            Effect.promise(() =>
+              assert.rejects(
+                entry.preview(clientFor({ ...entry.previewed, ...patch })),
+                (error: unknown) =>
+                  error instanceof MaiaClientError &&
+                  error.code === "invalid_response",
+              ),
+            ),
+          );
+          const confirmPatches = [
+            { inputDigest: `sha256:${"b".repeat(64)}` },
+            {
+              expectedRevision: "2",
+              project: { ...entry.confirmed.project, revision: "3" },
+              receipt: { ...entry.confirmed.receipt, aggregateRevision: "3" },
+            },
+            {
+              project: { ...entry.confirmed.project, id: "project_other" },
+              receipt: {
+                ...entry.confirmed.receipt,
+                target: { id: "project_other", type: "project" },
+              },
+            },
+          ];
+          yield* Effect.forEach(confirmPatches, (patch) =>
+            Effect.promise(() =>
+              assert.rejects(
+                entry.confirm(clientFor({ ...entry.confirmed, ...patch })),
+                invalid,
+              ),
+            ),
+          );
+        }),
+      { discard: true },
+    ),
+  ));

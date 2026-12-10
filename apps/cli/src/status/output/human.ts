@@ -176,11 +176,16 @@ const measurement = (value: number | undefined, digits: number, unit = "") =>
 const hostLines = ({ host, hostHealth }: LocalNodeStatusResult): string[] => {
   const reading = hostHealth ?? host;
   const pressure = hostHealth?.pressure;
+  const used = hostHealth?.cpuUsedPercent;
   return [
     `host pressure: ${pressure?.level ?? "unknown"}${pressure?.resources.length ? ` (${pressure.resources.join(", ")})` : ""}`,
-    `CPU: ${measurement(reading?.loadPerCpu, 2)} load/core, ${measurement(hostHealth?.cpuCores, 0)} cores`,
+    `CPU: ${used === undefined ? "" : `${used.toFixed(0)}% used, `}${measurement(reading?.loadPerCpu, 2)} load/core, ${measurement(hostHealth?.cpuCores, 0)} cores`,
     `RAM available: ${measurement(reading?.memoryAvailablePercent, 0, "%")}, ${measurement(hostHealth?.memoryAvailableGib, 1, " GiB")} of ${measurement(hostHealth?.memoryTotalGib, 1, " GiB")}`,
     `State disk free: ${measurement(reading?.diskFreePercent, 0, "%")}, ${measurement(hostHealth?.diskFreeGib, 1, " GiB")} of ${measurement(hostHealth?.diskTotalGib, 1, " GiB")}`,
+    ...(hostHealth?.contributors ?? []).map(
+      ({ cpuPercent, projectId, rssBytes, sampleWindowMs, sessionId, title }) =>
+        `pressure from Session ${sessionId}${title === undefined ? "" : ` "${title}"`} (Project ${projectId}): CPU ${measurement(cpuPercent, 0, "%")}${sampleWindowMs === undefined ? "" : ` over ${measurement(sampleWindowMs / 1000, 0, " s")}`}, RAM ${measurement(rssBytes === undefined ? undefined : rssBytes / 1024 ** 3, 1, " GiB")}`,
+    ),
   ];
 };
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FIELD_CHORDS } from "../../conversation/picker";
+import { FIELD_CHORDS } from "../../frame";
 import { COMMANDS, formatShortcut } from "../../topbar";
 
 import {
@@ -101,18 +101,20 @@ describe("the shortcut list, generated from the key maps", () => {
 
   it("lists each picker chord with its Alt+Shift fallback, from the picker's own map", () => {
     const picker = GROUPS.find(({ id }) => id === "picker");
-    expect(picker?.shortcuts.map(({ keys }) => keys)).toEqual(
-      FIELD_CHORDS.map(({ letter }) => [
-        `Alt+${letter}`,
+    expect(
+      picker?.shortcuts.slice(0, FIELD_CHORDS.length).map(({ keys }) => keys),
+    ).toEqual(
+      FIELD_CHORDS.map(({ letter, shiftOnly }) => [
+        ...(shiftOnly === true ? [] : [`Alt+${letter}`]),
         `Alt+Shift+${letter}`,
       ]),
     );
-    expect(keysOf("Open the picker at the effort")).toEqual([
-      "Alt+E",
-      "Alt+Shift+E",
-    ]);
+    expect(keysOf("Open the picker at the effort")).toEqual(["Alt+Shift+E"]);
+    expect(keysOf("Pick a numbered model from the focused model list")).toEqual(
+      ["1…9"],
+    );
     expect(keysOf("Step the executor")).toEqual(["Alt+X", "Alt+Shift+X"]);
-    expect(picker?.note).toContain("Firefox");
+    expect(picker?.note).toContain("Option");
   });
 
   it("writes keys as the menus print them: a chord with +, a sequence with then", () => {
@@ -128,7 +130,16 @@ describe("the shortcut list, generated from the key maps", () => {
   });
 
   it("binds no browser-reserved combination", () => {
-    const reserved = new Set(["Mod+N", "Mod+T", "Mod+W", "Mod+L", "Ctrl+Tab"]);
+    const reserved = new Set([
+      "Mod+N",
+      "Mod+T",
+      "Mod+W",
+      "Mod+L",
+      "Ctrl+Tab",
+      "Mod+.",
+      "Mod+1",
+      "Alt+1",
+    ]);
     const all = GROUPS.flatMap(({ shortcuts }) =>
       shortcuts.flatMap(({ keys }) => keys),
     );
@@ -175,7 +186,7 @@ describe("filterGroups", () => {
   });
 
   it("keeps a group with a note when the note matches", () => {
-    const picker = filterGroups(GROUPS, "all", "firefox");
+    const picker = filterGroups(GROUPS, "all", "option stays");
     expect(picker.map(({ id }) => id)).toEqual(["picker"]);
   });
 

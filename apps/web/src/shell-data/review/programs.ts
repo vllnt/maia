@@ -68,12 +68,7 @@ const summaryOf = ({
   if (summaryError !== undefined)
     return { summaryError: SUMMARY_ERROR[summaryError], url };
   if (summary === undefined) return { url };
-  const {
-    observedAt: _observedAt,
-    updatedAt: _updatedAt,
-    url: read,
-    ...rest
-  } = summary;
+  const { observedAt: _observedAt, url: read, ...rest } = summary;
   return { summary: rest, url: read };
 };
 

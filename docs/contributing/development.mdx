@@ -560,17 +560,22 @@ directory that predates the hand-over (for example a bare clone's leftover
   names it as a `Loop-Time: <n> s` line for the last paragraph of the pull
   request description, so the squash commit records it for the phase exit.
   Each gate replaces the worktree's stamp, so
-  a push of an older gated tip runs the quick checks again. A push skips them when
-  each pushed tip matches the stamp on those four, the stamp is under 24 hours
-  old and the working tree is clean. The base must be the one the push would
-  compare against, so a stamp from a wider or narrower gate does not count.
+  a push of an older gated tip runs the quick checks again. A single-ref push
+  of `HEAD` skips them when the pushed tip matches the stamp on those four,
+  the stamp is under 24 hours old, the working tree is clean, and the stamp's
+  versioned step-coverage line proves every required format, script lint
+  (uncached when `scripts/eslint/` changed), tooling typecheck, and capped
+  related test target actually ran. A multi-ref push, a non-`HEAD` push, or a
+  stamp missing complete coverage fails closed and runs the quick checks.
   The signature and growth checks still run, so an empty commit or a push right
   after the gate takes seconds. Commit first, then run
-  `pnpm check:changed --quick`: the first push of the branch then runs the
-  quick checks once, not twice (measured: the hook after a quick pass took
-  17.2 s before the quick checks left a stamp and 0.2 s after). A later push
-  to the same branch compares against the remote's commit, so its stamp comes
-  from `pnpm check:changed --quick --since origin/<branch>`. Like the gate, the stamp covers each tip, not
+  `pnpm check:changed --quick`: the first push of the branch and follow-up
+  pushes whose required checks were all covered run the quick checks once, not
+  twice (measured: the hook after a quick pass took
+  17.2 s before the quick checks left a stamp and 0.2 s after). When a repeat
+  push needs a check the earlier run did not cover, the hook runs and prints
+  the exact `pnpm check:changed --quick --since <commit>` command. Like the
+  gate, the stamp covers each tip, not
   the commits below it. A push with a ref or commit range the hook cannot read
   in full runs the quick checks. A variable that changes which tests run or what they
   do goes in `globalEnv` or the `env` of the `turbo.json` task that runs them.

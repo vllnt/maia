@@ -90,12 +90,10 @@ const startDesktopWithProcessHost = (options: RunDesktopNodeOptions) =>
             running: runtime.version,
           }).pipe(Effect.provide(NodeFileSystem.layer)),
         headlessApprovals,
+        nodeExecutablePath: modulePath,
         ...(nativeProcessHostIdentity === undefined
           ? {}
-          : {
-              nativeProcessHostIdentity,
-              nodeExecutablePath: modulePath,
-            }),
+          : { nativeProcessHostIdentity }),
       }),
     ),
   );

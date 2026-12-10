@@ -1,5 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect } from "effect";
@@ -88,12 +89,22 @@ const fixtureWith = async (
 
 type Fixture = Awaited<ReturnType<typeof fixtureWith>>;
 
-const create = (fixture: Fixture, commandId: string) =>
+const create = (
+  fixture: Fixture,
+  commandId: string,
+  beforePersist = Effect.void,
+) =>
   Effect.runPromise(
     Effect.result(
       executeSessionRequest(
         {
-          database: fixture.database,
+          database: {
+            ...fixture.database,
+            createSession: (input) =>
+              beforePersist.pipe(
+                Effect.andThen(fixture.database.createSession(input)),
+              ),
+          },
           inspector: fixture.inspector,
           runtime: { maiaVersion: "0", runtimeDirectory: fixture.root },
           worktrees: fixture.service,
@@ -138,6 +149,52 @@ const managedFolders = async (fixture: Fixture) =>
   readdir(join(fixture.repository, "..", ".maia-worktrees")).catch(() => []);
 
 describe("coding Session creation under load", () => {
+  it.each(["before provisioning", "before Session commit"])(
+    "leaves no coding checkout when archive commits %s",
+    async (timing) => {
+      let adds = 0;
+      const fixture = await fixtureWith((request) => {
+        if (worktreeAdd(request)) adds += 1;
+        return Effect.succeed(request);
+      });
+      using database = new DatabaseSync(join(fixture.root, "maia.sqlite"));
+      const archive = Effect.sync(() => {
+        database
+          .prepare(
+            "UPDATE projects SET archived_at = updated_at WHERE project_id = ?",
+          )
+          .run(fixture.projectId);
+      });
+      const before = timing === "before provisioning";
+      if (before) await Effect.runPromise(archive);
+      const failed = await create(
+        fixture,
+        "command_archived_worktree",
+        before ? Effect.void : archive,
+      );
+      expect(failed).toMatchObject({
+        failure: {
+          code: "storage_conflict",
+          message: expect.stringContaining("Project is archived"),
+        },
+      });
+      const source = await Effect.runPromise(
+        fixture.database.sessionWorktrees.readSource(fixture.workspaceId),
+      );
+      expect(source.rootPath).toBe(fixture.repository);
+      expect(adds).toBe(before ? 0 : 1);
+      expect(await registeredWorktrees(fixture)).toEqual([fixture.repository]);
+      expect(await managedFolders(fixture)).toEqual([]);
+      expect(
+        database
+          .prepare(
+            "SELECT workspace_id FROM workspaces WHERE project_id = ? AND kind = 'git-worktree' AND state = 'ready'",
+          )
+          .all(fixture.projectId),
+      ).toEqual([]);
+    },
+  );
+
   it("creates a burst of 16 coding Sessions in one Project at once", async () => {
     const fixture = await fixtureWith();
     const sessions = await Promise.all(

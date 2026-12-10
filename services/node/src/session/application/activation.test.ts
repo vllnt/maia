@@ -68,19 +68,23 @@ import {
   migrationOneHundredFortyOneSql,
   migrationOneHundredFortySql,
 } from "../../storage/migrations/v140-v149/index.js";
+import { migrationOneHundredFiftyThreeSql } from "../../storage/migrations/v150-v159/index.js";
 import {
   seedSessionTestPrimaryCheckout,
   seedTriggersTableSql,
 } from "../../testing/database.js";
 import {
   addSessionActivityColumnsSql,
+  addSessionBindingSequenceSql,
   addSessionExecutorSettingsSql,
   addSessionStatusColumnsSql,
   downgradeLegacyJournal,
   dropEventRowStateSql,
   dropHostAuthoritySql,
+  dropProjectArchivedAtSql,
   dropRuntimeFailureColumnsSql,
   dropSessionArchivedAtSql,
+  dropSessionBindingSequenceSql,
   dropSessionExecutorSettingsSql,
   dropSessionLabelsSql,
   dropSessionPinnedAtSql,
@@ -551,7 +555,9 @@ describe("session activation application recovery", () => {
               migrationOneHundredFortyOneSql +
               migrationOneHundredFortyFourSql +
               migrationOneHundredFortyNineSql +
-              seedTriggersTableSql,
+              seedTriggersTableSql +
+              migrationOneHundredFiftyThreeSql +
+              addSessionBindingSequenceSql,
           );
         } finally {
           fixtureSchema.close();
@@ -591,6 +597,7 @@ describe("session activation application recovery", () => {
       ${dropSessionUsageLimitSql}
       DROP TABLE triggers;
       DROP TABLE session_agent_definitions;
+      ${dropSessionBindingSequenceSql}
       DROP TABLE session_executor_bindings;
       DROP TABLE hold_previews;
       DROP TABLE hold_targets;
@@ -617,6 +624,7 @@ describe("session activation application recovery", () => {
       ${dropSessionWakeOptInSql}
       ${dropSessionPinnedAtSql}
       ${dropSessionExecutorSettingsSql}
+      ${dropProjectArchivedAtSql}
       PRAGMA foreign_keys = OFF;
       UPDATE sessions SET runtime = 'codex', profile = 'codex'
       WHERE session_id = '${created.session.id}';

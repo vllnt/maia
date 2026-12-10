@@ -113,6 +113,30 @@ describe("shared Session conversation scheduler", () => {
       );
       expect(prompts[0]).not.toHaveProperty("settings");
     });
+
+    it("dispatches the settings snapshot captured on the claimed turn even if live settings changed after claim", async () => {
+      const claimed = {
+        ...turn,
+        settings: { effort: "high", model: "model-claimed" },
+      } as const;
+      const { prompts } = await runWithAttachments(
+        () => Effect.succeed([]),
+        "turn.completed",
+        {
+          queued: [claimed],
+          readSettings: Effect.succeed({
+            effort: "low",
+            model: "model-live-edited",
+          }),
+        },
+      );
+      expect(prompts).toMatchObject([
+        {
+          settings: { effort: "high", model: "model-claimed" },
+          turnId: claimed.id,
+        },
+      ]);
+    });
   });
 
   describe("attachments", () => {

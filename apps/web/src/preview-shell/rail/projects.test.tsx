@@ -62,3 +62,41 @@ describe("ProjectList", () => {
     expect(html).not.toContain("Show all");
   });
 });
+
+describe("a Project's Sessions in the rail", () => {
+  it("lists 7 of a Project's 9 active Sessions, keeps the open one, then All", () => {
+    const [first] = PREVIEW_DATA.projects.flatMap(({ sessions }) => sessions);
+    if (first === undefined) throw new Error("The fixture has no Session.");
+    const sessions = Array.from({ length: 10 }, (_, index) => ({
+      ...first,
+      id: `s${String(index)}`,
+      status:
+        (["needs-you", "failed", "unread"] as const)[index % 3] ?? first.status,
+      ...(index === 9 ? { archived: true as const } : {}),
+    }));
+    const html = renderToStaticMarkup(
+      <ProjectList
+        nav={{
+          active: { kind: "project", projectId: "crowd", sessionId: "s8" },
+          hrefOf: (target) =>
+            target.kind === "project" && target.sessionId !== undefined
+              ? `/p/${target.projectId}/s/${target.sessionId}`
+              : `/p/crowd`,
+        }}
+        projects={[{ ...crowded(1), sessions }]}
+      />,
+    );
+    const shown = [...html.matchAll(/data-rail-session="(s\d)"/gu)].map(
+      ([, id]) => id,
+    );
+    expect(shown).toEqual(["s0", "s1", "s2", "s3", "s4", "s5", "s6", "s8"]);
+    expect(html.match(/aria-current="page"/gu)?.length).toBe(1);
+    expect(html).toMatch(/aria-current="page"[^>]*href="\/p\/crowd\/s\/s8"/u);
+    expect(html).toContain(`title="${first.title}"`);
+    expect(html).toContain('href="/p/crowd?panel=home"');
+    expect(html).toContain("All 9 Sessions");
+    ["Needs you", "Failed", "Unread"].forEach((label) => {
+      expect(html).toContain(`aria-label="${label}"`);
+    });
+  });
+});

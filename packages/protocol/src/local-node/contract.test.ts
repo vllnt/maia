@@ -136,6 +136,15 @@ describe("node.status host health", () => {
     observedAt: "2026-08-01T12:00:00Z",
     pressure: { level: "overloaded", resources: ["disk"] },
   };
+  const contributor = {
+    containment: "none",
+    cpuPercent: 180.5,
+    projectId: "project-1",
+    rssBytes: 2_147_483_648,
+    sampleWindowMs: 5000,
+    sessionId: "s-1",
+    title: "Build the index",
+  };
 
   it("exposes detailed measurements only when explicitly requested", () => {
     expect(statusRequest({}).success).toBe(true);
@@ -157,6 +166,7 @@ describe("node.status host health", () => {
   it("accepts a warning with absolute host readings", () => {
     const warning = {
       ...hostHealth,
+      cpuUsedPercent: 37.5,
       diskFreeGib: 4.6,
       diskPressure: "warn",
       pressure: { level: "warn", resources: ["disk"] },
@@ -167,14 +177,33 @@ describe("node.status host health", () => {
     ).toEqual(warning);
   });
 
+  it("names the measured Sessions behind CPU or memory pressure", () => {
+    const pressured = {
+      ...hostHealth,
+      contributors: [contributor, { projectId: "project-1", sessionId: "s-2" }],
+      pressure: { level: "overloaded", resources: ["cpu", "memory"] },
+    };
+    expect(
+      localNodeStatusResultSchema.parse({ ...status, hostHealth: pressured })
+        .hostHealth,
+    ).toEqual(pressured);
+  });
+
   it.each([
     { cpuCores: 0 },
+    { cpuUsedPercent: -0.01 },
+    { cpuUsedPercent: 100.01 },
     { memoryAvailableGib: Number.POSITIVE_INFINITY },
     { diskFreePercent: 101 },
     { pressure: { level: "ok", resources: ["cpu"] } },
     { pressure: { level: "busy", resources: [] } },
     { pressure: { level: "warn", resources: [] } },
     { pressure: { level: "overloaded", resources: ["network"] } },
+    { contributors: [] },
+    { contributors: Array.from({ length: 6 }, () => contributor) },
+    { contributors: [{ ...contributor, cpuPercent: -1 }] },
+    { contributors: [{ ...contributor, sampleWindowMs: 60_000 }] },
+    { contributors: [{ ...contributor, cwd: "/tmp" }] },
   ])("rejects invalid readings or pressure %j", (invalid) => {
     expect(
       localNodeStatusResultSchema.safeParse({

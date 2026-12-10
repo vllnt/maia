@@ -8,7 +8,7 @@ import { TONE_TEXT } from "../../settings";
 
 import { chipLabelOf, metaOf, type PickerSummary } from "./rules";
 
-const ROW = `inline-flex h-7 min-w-0 max-w-full shrink items-center max-md:group-data-[compact]/composer:justify-center gap-x-1.5 rounded-full px-2 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-secondary))] sm:max-w-[16rem] ${TOUCH_TARGET}`;
+const ROW = `inline-flex h-7 min-w-0 max-w-full shrink items-center max-md:group-data-[compact]/composer:justify-center gap-x-1.5 rounded-[var(--radius-control)] px-2 text-[length:var(--shell-fs-row)] leading-[var(--shell-lh-row)] text-[oklch(var(--shell-text-secondary))] sm:max-w-[16rem] ${TOUCH_TARGET}`;
 
 /** The words a screen reader reads for the chip: the model, effort and harness, and host authority when the Session runs with it. */
 const spokenOf = (summary: PickerSummary): string =>
@@ -57,9 +57,6 @@ export const PickerReadout = ({
   </p>
 );
 
-/** The keys that open the picker at a column. */
-const CHIP_HINT = "Alt M model · Alt E effort";
-
 /**
  * The chip beside Send that opens the picker, `Opus · High`: the harness
  * icon, the model by name and the effort. Radix passes its trigger props
@@ -77,7 +74,7 @@ export const PickerChip = ({
       "cursor-pointer outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] data-[state=open]:bg-[oklch(var(--shell-row-hover))]",
       className,
     )}
-    title={`${metaOf(summary)} (${CHIP_HINT})`}
+    title={metaOf(summary)}
     type="button"
     {...props}
   >

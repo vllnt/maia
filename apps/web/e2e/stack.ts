@@ -1,5 +1,4 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -61,27 +60,13 @@ export const workspaceUrl = (
   path = "",
 ) => appUrl(view, `/w/${workspace}${path}`);
 
-/** A loopback port no one listens on now. */
-const freePort = () =>
-  new Promise<number>((resolve, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      const port =
-        typeof address === "object" && address !== null ? address.port : 0;
-      server.close(() => {
-        resolve(port);
-      });
-    });
-  });
-
 /**
- * The HTTPS front's origin is a setting of the Node, so the run picks the
- * front's port first, starts and seeds the Node, then starts the front. A
- * free port lets other stacks run beside the shared one. `appPort` is
- * where the front sends every path but `/panel/`: Next's standalone server
- * by default, or the static host of the export (`e2e/export`).
+ * The HTTPS front's origin is a setting of the Node, so the run binds the
+ * front on port 0 first, starts and seeds the Node with that origin, then
+ * wires the Node's port onto the already-bound front. Keeping the listener
+ * bound avoids closing and re-binding a free port across parallel stacks.
+ * `appPort` is where the front sends every path but `/panel/`: Next's
+ * standalone server by default, or the static host of the export (`e2e/export`).
  */
 export const startStack = async (
   options?: NodeOptions,
@@ -105,38 +90,59 @@ export type AppOptions = {
   readonly port?: number;
 };
 
+/** The Node contract `openSeededStack` needs: its loopback origin and how to stop it. */
+export type StackNode = Pick<TestNode, "origin" | "stop">;
+
 /**
- * A stack whose Node `seed` fills: the front starts once the seed ends (the
- * list benchmark seeds its own).
+ * Binds the HTTPS front on port 0, starts and seeds the Node against its
+ * origin, then enables forwarding to the started Node without releasing the
+ * port. Any failure closes both the bound front and the started Node.
+ */
+export const openSeededStack = async <TNode extends StackNode, TSeeded>(input: {
+  readonly fixtures?: boolean;
+  readonly nextPort: number;
+  readonly seed: (node: TNode) => Promise<TSeeded>;
+  readonly startNode: (panelOrigin: string) => Promise<TNode>;
+}): Promise<{
+  readonly front: Front;
+  readonly node: TNode;
+  readonly seeded: TSeeded;
+}> => {
+  const front = await startFront({
+    fixtures: input.fixtures ?? false,
+    nextPort: input.nextPort,
+    onRefusedUpgrade: (answer) => {
+      appendRunLog("refused-upgrades.log", answer.replaceAll(/\r?\n/gu, " | "));
+    },
+    port: 0,
+  });
+  const opened: { node?: TNode } = {};
+  try {
+    opened.node = await input.startNode(front.origin);
+    const seeded = await input.seed(opened.node);
+    front.setNodePort(Number(new URL(opened.node.origin).port));
+    return { front, node: opened.node, seeded };
+  } catch (error: unknown) {
+    await Promise.allSettled([front.close(), opened.node?.stop()]);
+    throw error;
+  }
+};
+
+/**
+ * A stack whose Node `seed` fills: the front stays bound from the start and
+ * enables forwarding once the seed ends (the list benchmark seeds its own).
  */
 export const startSeeded = async <TSeeded>(
   seed: (node: TestNode) => Promise<TSeeded>,
   options?: NodeOptions,
   { fixtures = false, port: nextPort = webPorts().e2e.next }: AppOptions = {},
-): Promise<StackOf<TSeeded>> => {
-  const port = await freePort();
-  const node = await startNode(`https://127.0.0.1:${String(port)}`, options);
-  try {
-    const seeded = await seed(node);
-    const nodePort = Number(new URL(node.origin).port);
-    const front = await startFront({
-      fixtures,
-      nextPort,
-      nodePort,
-      onRefusedUpgrade: (answer) => {
-        appendRunLog(
-          "refused-upgrades.log",
-          answer.replaceAll(/\r?\n/gu, " | "),
-        );
-      },
-      port,
-    });
-    return { front, node, seeded };
-  } catch (error: unknown) {
-    await node.stop();
-    throw error;
-  }
-};
+): Promise<StackOf<TSeeded>> =>
+  openSeededStack({
+    fixtures,
+    nextPort,
+    seed,
+    startNode: (panelOrigin) => startNode(panelOrigin, options),
+  });
 
 /**
  * A stack with the Web and Docs Projects alone (`seedBare`), for a spec that
@@ -149,10 +155,19 @@ export const startBareStack = async (
 ) => startSeeded(async (node) => seedBare(node, codex), options);
 
 export const stopStack = async (
-  stack: Pick<Stack, "front" | "node"> | undefined,
+  stack:
+    | undefined
+    | {
+        readonly front: Pick<Front, "close">;
+        readonly node: Pick<TestNode, "stop">;
+      },
 ) => {
-  await stack?.front.close();
-  await stack?.node.stop();
+  if (stack === undefined) return;
+  try {
+    await stack.front.close();
+  } finally {
+    await stack.node.stop();
+  }
 };
 
 /** A fresh sign-in link for the front, as `maia panel open` prints it. */

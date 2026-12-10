@@ -420,9 +420,8 @@ import type {
   ProjectKnowledgeRemovePreviewParameters,
   ProjectKnowledgeSearchParameters,
   ProjectListParameters,
+  ProjectMetadataChangeRequest,
   ProjectRegisterParameters,
-  ProjectRenameConfirmParameters,
-  ProjectRenamePreviewParameters,
   ProjectShowParameters,
   ProjectWorkspaceResult,
   WorkspaceBranchesListParameters,
@@ -655,6 +654,7 @@ import type {
   TerminalListParameters,
   TerminalReadParameters,
   TerminalResult,
+  TerminalScreenParameters,
   TerminalShowParameters,
   TerminalWaitParameters,
 } from "../terminal/index.js";
@@ -1179,8 +1179,6 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"project.page.restore", ProjectPageRestoreParameters>
   | LocalNodeRequest<"project.page.show", ProjectPageShowParameters>
   | LocalNodeRequest<"project.register", ProjectRegisterParameters>
-  | LocalNodeRequest<"project.rename.confirm", ProjectRenameConfirmParameters>
-  | LocalNodeRequest<"project.rename.preview", ProjectRenamePreviewParameters>
   | LocalNodeRequest<"project.show", ProjectShowParameters>
   | LocalNodeRequest<"provider.pool.list", ProviderPoolListParameters>
   | LocalNodeRequest<"receipt.get", ReceiptGetParameters>
@@ -1372,6 +1370,7 @@ export type LocalNodeRequestPayload =
       LiveTerminalObserverResyncParameters
     >
   | LocalNodeRequest<"terminal.read", TerminalReadParameters>
+  | LocalNodeRequest<"terminal.screen", TerminalScreenParameters>
   | LocalNodeRequest<"terminal.session.close", LiveTerminalCloseParameters>
   | LocalNodeRequest<"terminal.session.delete", LiveTerminalDeleteParameters>
   | LocalNodeRequest<"terminal.session.resize", LiveTerminalResizeParameters>
@@ -1461,6 +1460,7 @@ export type LocalNodeRequestPayload =
   | McpServersRequestPayload
   | NodeSnapshotRequestPayload
   | ProjectLinksRequestPayload
+  | ProjectMetadataChangeRequest
   | SessionBackgroundRequestPayload
   | SessionGitShipRequest
   | SessionTriageRequestPayload;

@@ -1,6 +1,6 @@
 import type { KeyboardEvent } from "react";
 
-import { nextRailIndex } from "./state";
+import { nextRailIndex, treeKeyActionOf } from "./state";
 
 /**
  * A rail row's key handler: ArrowUp, ArrowDown, Home and End move the focus
@@ -16,4 +16,16 @@ export const handleRailKey = (event: KeyboardEvent<HTMLElement>) => {
   if (next === undefined) return;
   event.preventDefault();
   rows[next]?.focus();
+};
+
+/** Left steps from a nested row back to its Project row. */
+export const handleParentKey = (event: KeyboardEvent<HTMLElement>) => {
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
+  if (treeKeyActionOf(event.key, { level: 2 }) !== "parent") return;
+  const parent = event.currentTarget
+    .closest("[data-rail-project]")
+    ?.querySelector<HTMLElement>("[data-rail-project-row]");
+  if (parent === null || parent === undefined) return;
+  event.preventDefault();
+  parent.focus();
 };

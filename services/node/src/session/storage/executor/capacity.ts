@@ -25,7 +25,7 @@ export const liveExecutorSessions = (
     database
       .prepare(
         `SELECT count(*) AS value FROM session_runtime_activations AS activation
-         JOIN session_executor_bindings AS binding USING (session_id)
+         JOIN session_current_binding AS binding USING (session_id)
          WHERE binding.connection_id = ?
            AND activation.status IN ('queued', 'launching', 'recovering', 'ready')`,
       )

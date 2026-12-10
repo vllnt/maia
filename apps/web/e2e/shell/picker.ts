@@ -8,31 +8,46 @@ export const pickerOf = (page: Page) =>
 export const pickerPanelOf = (page: Page) =>
   page.getByRole("dialog", { name: "What this Session runs on" });
 
-/** A row of one of the picker's columns by name. */
+const ROLES = {
+  ["Effort"]: ["radiogroup", "radio", "aria-checked"],
+  ["Harness"]: ["tablist", "tab", "aria-selected"],
+  ["Model"]: ["listbox", "option", "aria-selected"],
+} as const;
+
+/** A choice in one of the picker's controls, by name. */
 export const optionIn = (
   page: Page,
-  column: "Effort" | "Harness" | "Model",
-  name: RegExp | string,
-) =>
-  pickerPanelOf(page)
-    .getByRole("listbox", { name: column })
-    .getByRole("option", { name });
-
-/** Whether a row shows as the one picked. */
-export const expectSelected = async (
-  page: Page,
-  column: "Effort" | "Harness" | "Model",
+  control: keyof typeof ROLES,
   name: RegExp | string,
 ) => {
-  await expect(optionIn(page, column, name)).toHaveAttribute(
-    "aria-selected",
+  const [group, option] = ROLES[control];
+  return pickerPanelOf(page)
+    .getByRole(group, { name: control })
+    .getByRole(option, { name });
+};
+
+export const expectSelected = async (
+  page: Page,
+  control: keyof typeof ROLES,
+  name: RegExp | string,
+) => {
+  await expect(optionIn(page, control, name)).toHaveAttribute(
+    ROLES[control][2],
     "true",
   );
 };
 
 /** Closes the picker while open: a model pick stays on for the effort. */
 export const closePicker = async (page: Page) => {
-  if (await pickerPanelOf(page).isVisible())
+  const panel = pickerPanelOf(page);
+  const query = await panel
+    .getByRole("combobox", { name: "Search models" })
+    .evaluateAll(([search]) =>
+      search instanceof HTMLInputElement ? search.value : undefined,
+    );
+  if (query !== undefined) {
+    if (query !== "") await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
-  await expect(pickerPanelOf(page)).toBeHidden();
+  }
+  await expect(panel).toBeHidden();
 };

@@ -151,6 +151,7 @@ const LIST_HEADERS = [
   "READING",
   "PRESSURE",
   "SESSIONS",
+  "CPU USED",
   "LOAD/CPU",
   "CORES",
   "MEM FREE",
@@ -170,13 +171,14 @@ const storageCell = (share?: number, free?: number, total?: number): string =>
 /** What a Node measured of itself; `unknown` and dashes for a Node that gave no reading. */
 const readingCells = (reading: NodeReading): readonly string[] =>
   reading.state === "unknown"
-    ? ["unknown", "-", "-", "-", "-", "-", "-", "-"]
+    ? ["unknown", "-", "-", "-", "-", "-", "-", "-", "-"]
     : [
         reading.state,
         reading.pressure === undefined
           ? "unknown"
           : [reading.pressure.level, ...reading.pressure.resources].join(" "),
         String(reading.activeSessions ?? "-"),
+        percent(reading.cpuUsedPercent),
         reading.loadPerCpu?.toFixed(2) ?? "-",
         String(reading.cpuCores ?? "-"),
         storageCell(

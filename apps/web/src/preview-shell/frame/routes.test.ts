@@ -10,12 +10,14 @@ import {
   NO_PROJECT_ID,
   panelOf,
   pathOf,
+  projectPanelHrefOf,
   projectViewOf,
   railRouteOf,
   railTargetOf,
   type Route,
   routeOfSegments,
   sessionRouteOf,
+  shownSessionIdOf,
 } from "./routes";
 
 import {
@@ -241,7 +243,7 @@ describe("railTargetOf", () => {
     [{ kind: "settings" }, { kind: "settings" }],
     [
       { ...W, kind: "session", projectId: "pantry", sessionId: "s" },
-      { kind: "project", projectId: "pantry" },
+      { kind: "project", projectId: "pantry", sessionId: "s" },
     ],
     [
       { ...W, kind: "new-session", projectId: "pantry" },
@@ -283,12 +285,55 @@ describe("railRouteOf", () => {
     expect(
       pathOf(railRouteOf("home", { kind: "project", projectId: "ledger" })),
     ).toBe("/preview/w/home/p/ledger");
+    expect(
+      pathOf(
+        railRouteOf("home", {
+          kind: "project",
+          projectId: "ledger",
+          sessionId: "s1",
+        }),
+      ),
+    ).toBe("/preview/w/home/p/ledger/s/s1");
     expect(pathOf(railRouteOf("home", { kind: "settings" }))).toBe(
       "/preview/settings",
     );
     expect(
       pathOf(railRouteOf("home", { kind: "workspace", workspaceId: "studio" })),
     ).toBe("/preview/w/studio");
+  });
+});
+
+describe("shownSessionIdOf and projectPanelHrefOf", () => {
+  it("names the Session a Project's, a loose or an Agent's page shows, and none elsewhere", () => {
+    expect(
+      shownSessionIdOf({
+        ...W,
+        kind: "session",
+        projectId: "p",
+        sessionId: "a",
+      }),
+    ).toBe("a");
+    expect(
+      shownSessionIdOf({ ...W, kind: "loose-session", sessionId: "b" }),
+    ).toBe("b");
+    expect(
+      shownSessionIdOf({ ...W, agentId: "x", kind: "agent", sessionId: "c" }),
+    ).toBe("c");
+    expect(shownSessionIdOf({ ...W, agentId: "x", kind: "agent" })).toBe(
+      undefined,
+    );
+    expect(
+      shownSessionIdOf({ ...W, kind: "project", projectId: "p", view: "home" }),
+    ).toBe(undefined);
+  });
+
+  it("names every panel tab in the address, Home too", () => {
+    expect(projectPanelHrefOf("home", "ledger", "home")).toBe(
+      "/preview/w/home/p/ledger?panel=home",
+    );
+    expect(projectPanelHrefOf("home", "ledger", "github")).toBe(
+      "/preview/w/home/p/ledger?panel=github",
+    );
   });
 });
 

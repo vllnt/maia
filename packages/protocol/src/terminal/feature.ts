@@ -150,6 +150,34 @@ export const TERMINAL_FEATURE_OPERATIONS = [
     sdk: { client: "local-node", operation: "readTerminal" },
   },
   {
+    method: "terminal.screen",
+    nodeHandler: "terminal",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: false,
+      risk: "read",
+    },
+    primitives: ["read"],
+    projections: {
+      agent: {
+        access: "unsupported",
+        reason: "Agent definitions may not request terminal reads yet.",
+      },
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "readTerminalScreen" },
+  },
+  {
     method: "terminal.wait",
     nodeHandler: "terminal",
     policy: {

@@ -1,10 +1,6 @@
 export { type SessionStart, startsOf } from "./fan-out";
-export {
-  FIELD_CHORDS,
-  fieldStepOf,
-  type PickerColumn,
-  pickerColumnOf,
-} from "./field-keys";
+export { fieldStepOf, type PickerColumn, pickerColumnOf } from "./field-keys";
+export { isComposingKey } from "./keys";
 export { SessionPicker, type SessionPickerProps, StartProblem } from "./picker";
 export {
   decodeChoice,

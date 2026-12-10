@@ -17,7 +17,7 @@
  * everywhere else.
  */
 
-import type { PaneKind, ToolsMenuRows } from "../dock";
+import type { PaneKind } from "../dock";
 import type { NativeMenuRow, NativeMenus, ShortcutAction } from "../frame";
 
 export type Command = {
@@ -54,7 +54,7 @@ const ENTRIES = [
   ["go-personal", { keys: ["G", "M"], label: "Personal" }],
   ["go-projects", { keys: ["G", "P"], label: "Projects" }],
   ["go-routines", { keys: ["G", "R"], label: "Routines" }],
-  ["go-sessions", { keys: ["G", "S"], label: "Focus the panel" }],
+  ["go-sessions", { keys: ["G", "S"], label: "Focus the Sessions" }],
   ["inbox-done", { keys: ["D"], label: "Mark the item done" }],
   ["inbox-next", { keys: ["J"], label: "Next item" }],
   ["inbox-open", { keys: ["Enter"], label: "Open the item" }],
@@ -92,8 +92,6 @@ const ENTRIES = [
   ["tab-home", { keys: [], label: "Home tab" }],
   ["tab-settings", { keys: [], label: "Settings tab" }],
   ["tool-browser", { keys: ["B"], label: "Browser" }],
-  // Device waits for its pane: no key until it opens one.
-  ["tool-device", { keys: [], label: "Device" }],
   ["tool-diff", { keys: ["D"], label: "Diff" }],
   ["tool-files", { keys: ["F"], label: "Files" }],
   ["tool-linked-pull-requests", { keys: ["L"], label: "Linked pull requests" }],
@@ -144,10 +142,7 @@ export const formatShortcut = (keys: readonly string[], isMac: boolean) => {
   return keys.map((key) => names.get(key) ?? key).join(isMac ? "" : "+");
 };
 
-/**
- * The right dock's Tools menu, in its order: each opens or focuses its pane;
- * Device has no pane yet, so the menu shows it turned off.
- */
+/** The tools, in the order the View menu and the launcher list them: each opens or focuses its Session pane. */
 export const TOOL_IDS = [
   "tool-browser",
   "tool-terminal",
@@ -155,14 +150,6 @@ export const TOOL_IDS = [
   "tool-diff",
   "tool-pull-request",
   "tool-linked-pull-requests",
-  "tool-device",
-] as const satisfies readonly CommandId[];
-
-/** The Tools menu's layout rows, after the tools. */
-export const LAYOUT_IDS = [
-  "toggle-maximize",
-  "toggle-bottom",
-  "toggle-panel",
 ] as const satisfies readonly CommandId[];
 
 export type Tool = Extract<ShortcutAction, `tool-${string}`>;
@@ -207,7 +194,7 @@ export const NATIVE_MENU_IDS = {
     "toggle-bottom",
     "toggle-maximize",
     "launcher",
-    ...TOOL_IDS.filter((id) => id !== "tool-device"),
+    ...TOOL_IDS,
   ],
 } as const satisfies Record<
   Exclude<keyof NativeMenus, "go">,
@@ -236,27 +223,6 @@ export const nativeMenusOf = (): NativeMenus => ({
   help: NATIVE_MENU_IDS.help.map(nativeRowOf),
   view: NATIVE_MENU_IDS.view.map(nativeRowOf),
 });
-
-/**
- * The right dock's Tools menu from the table, as `nativeMenusOf` builds a
- * shell's menus: picking a row runs it through the frame's command runner,
- * as its key and the launcher do. Device stays off until it has a pane.
- */
-export const toolsMenuOf = (
-  run: (id: CommandId) => void,
-  isMac: boolean,
-): ToolsMenuRows => {
-  const rowOf = (id: CommandId) => ({
-    ...(id === "tool-device" ? { disabled: true } : {}),
-    id,
-    label: commandOf(id).label,
-    run: () => {
-      run(id);
-    },
-    shortcut: formatShortcut(commandOf(id).keys, isMac),
-  });
-  return { layout: LAYOUT_IDS.map(rowOf), tools: TOOL_IDS.map(rowOf) };
-};
 
 const COMMAND_IDS: ReadonlySet<string> = new Set(COMMANDS.keys());
 

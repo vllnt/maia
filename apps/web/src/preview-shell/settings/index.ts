@@ -37,6 +37,7 @@ export {
 export { ConfirmDialog } from "./confirm-dialog";
 export {
   countText,
+  formatExactInstant,
   formatInstant,
   nextFreeName,
   percentText,
@@ -105,6 +106,7 @@ export {
   SWITCH,
   TAB,
   TextLink,
+  TONE_BORDER,
   TONE_TEXT,
   WARNING_SURFACE,
 } from "./parts";

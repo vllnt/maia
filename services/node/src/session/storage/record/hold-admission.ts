@@ -17,6 +17,8 @@ import type { StoredSession } from "../projection/index.js";
 
 import { readSession } from "./record.js";
 
+export { requireActiveProject } from "../../../hold/index.js";
+
 /** The Project and account a Session's work runs under. */
 const subjectOf = (session: Pick<StoredSession, "executor" | "projectId">) => ({
   ...(session.executor === undefined
@@ -26,8 +28,9 @@ const subjectOf = (session: Pick<StoredSession, "executor" | "projectId">) => ({
 });
 
 /**
- * Rejects new work on a Project and account while a hold names either, and
- * when no grant offers the account to the Project or its Workspace.
+ * Rejects new work on an archived Project, on a Project and account while a
+ * hold names either, and when no grant offers the account to the Project or
+ * its Workspace. Callers run it inside the transaction that admits the work.
  */
 export const requireWorkAdmission = (
   database: DatabaseSync,
@@ -97,7 +100,7 @@ export const listHoldFenceSessions = (
          binding.connection_id AS connectionId, sessions.state AS state
        FROM sessions
        JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
-       LEFT JOIN session_executor_bindings AS binding
+       LEFT JOIN session_current_binding AS binding
          ON binding.session_id = sessions.session_id
        WHERE sessions.state IN (SELECT value FROM json_each(?))
          AND (workspaces.project_id IN (SELECT value FROM json_each(?))

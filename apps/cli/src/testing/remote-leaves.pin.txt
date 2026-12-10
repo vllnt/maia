@@ -157,6 +157,7 @@ presentation workspace-directory show
 principal add bot
 principal list
 principal revoke
+project archive
 project context list
 project context record
 project context show
@@ -183,6 +184,7 @@ project page show
 project propose
 project register
 project rename
+project restore
 project show
 project unlink
 provider pool list
@@ -316,6 +318,7 @@ terminal input write
 terminal list
 terminal read
 terminal resize
+terminal screen
 terminal show
 terminal signal
 terminal wait

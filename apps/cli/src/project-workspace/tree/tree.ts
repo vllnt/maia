@@ -48,7 +48,7 @@ export const PROJECT_TREE: TreeFragment = {
       "project discover [<folder>...]",
       1,
       "project.discover",
-      "Find Git repositories on the Node's machine that are no Project yet.",
+      "Find unregistered Git repositories on the Node.",
       {
         example: "maia --json project discover",
         run: [project, "runProjectDiscover"],
@@ -58,7 +58,7 @@ export const PROJECT_TREE: TreeFragment = {
       "project propose [--query <text>]",
       1,
       "source-control.repositories.list",
-      "Propose Projects: folders on the Node's machine and GitHub repositories.",
+      "Suggest Node folders and GitHub repositories.",
       {
         example: "maia --json project propose --query maia",
         run: [project, "runProjectPropose"],
@@ -85,15 +85,29 @@ export const PROJECT_TREE: TreeFragment = {
       "project create (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
       1,
       ["project.create.preview", "project.create.confirm"],
-      "Create a Project after a preview.",
+      "Create a Project.",
       { kind: "two-phase", run: [project, "runProjectCreate"] },
     ],
     [
       "project rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
       1,
       ["project.rename.preview", "project.rename.confirm"],
-      "Rename a Project after a preview.",
+      "Rename a Project.",
       { kind: "two-phase", run: [project, "runProjectRename"] },
+    ],
+    [
+      "project archive (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
+      1,
+      ["project.archive.preview", "project.archive.confirm"],
+      "Archive a Project and keep its history.",
+      { kind: "two-phase", run: [project, "runProjectArchive"] },
+    ],
+    [
+      "project restore (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
+      1,
+      ["project.restore.preview", "project.restore.confirm"],
+      "Restore a Project with the same ID.",
+      { kind: "two-phase", run: [project, "runProjectRestore"] },
     ],
     [
       "project guard show <project-id>",
@@ -106,7 +120,7 @@ export const PROJECT_TREE: TreeFragment = {
       "project guard set (<project-id> --expected-revision <revision> --max-depth <1..4> --max-live-children <1..64> --max-messages-per-minute <1..600> --max-leases-per-session <1..64> [--approval-coordinator <none|answer|decide>] [--browser-network <public|private>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["project.guard.preview", "project.guard.confirm"],
-      "Set a Project's guards after a preview.",
+      "Set Project guards.",
       {
         kind: "two-phase",
         route: "<project-id>",
@@ -130,7 +144,7 @@ export const PROJECT_TREE: TreeFragment = {
         "project.instructions.change.preview",
         "project.instructions.change.confirm",
       ],
-      "Set a Project's instructions from a file or standard input.",
+      "Set instructions from a file or stdin.",
       {
         kind: "two-phase",
         route: "--project",
@@ -148,7 +162,7 @@ export const PROJECT_TREE: TreeFragment = {
       "project page show --project <project-id> [--page <page-id> | --slug <slug>]",
       1,
       "project.page.show",
-      "Show a Project's page, the Home unless another is named.",
+      "Show a page. Defaults to Home.",
       { route: "--project", run: [page, "runProjectPageShow"] },
     ],
     [
@@ -162,14 +176,14 @@ export const PROJECT_TREE: TreeFragment = {
       "project page create --project <project-id> [--file <path>] [--command-id <id>]",
       1,
       "project.page.create",
-      "Create a page from a file of its slug, title, purpose and blocks.",
+      "Create a page from a file.",
       { route: "--project", run: [page, "runProjectPageCreate"] },
     ],
     [
       "project page patch --project <project-id> [--file <path>] [--command-id <id>]",
       1,
       "project.page.patch",
-      "Change a page's blocks from a file of its page id and ops.",
+      "Apply block edits from a file.",
       { route: "--project", run: [page, "runProjectPagePatch"] },
     ],
     [
@@ -204,14 +218,14 @@ export const PROJECT_TREE: TreeFragment = {
       "project link (--project <project-id> --container <container-id> (--repo <host>/<owner>/<name> | --folder <absolute-path> [--label <text>]) [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["project.links.change.preview", "project.links.change.confirm"],
-      "Link a repository or this machine's folder to a Project after a preview.",
+      "Link a repository or Node folder.",
       { kind: "two-phase", run: [links, "runProjectLink"] },
     ],
     [
       "project unlink (--project <project-id> --container <container-id> <link-id> --expected-revision <revision> [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)",
       1,
       ["project.links.change.preview", "project.links.change.confirm"],
-      "Unlink a Project's link after a preview.",
+      "Remove a Project link.",
       { kind: "two-phase", run: [links, "runProjectUnlink"] },
     ],
     [
@@ -231,7 +245,7 @@ export const PROJECT_TREE: TreeFragment = {
         "project.knowledge.add.chunk",
         "project.knowledge.add.commit",
       ],
-      "Add files and folders to a Project's knowledge after a preview.",
+      "Add files or folders to Project knowledge.",
       {
         kind: "composite",
         route: "<project-id>",
@@ -246,7 +260,7 @@ export const PROJECT_TREE: TreeFragment = {
         "project.knowledge.remove.preview",
         "project.knowledge.remove.confirm",
       ],
-      "Remove files from a Project's knowledge after a preview.",
+      "Remove files from Project knowledge.",
       {
         kind: "composite",
         route: "<project-id>",
@@ -292,7 +306,7 @@ export const PROJECT_TREE: TreeFragment = {
       "workspace branches list --workspace <workspace-id> [--kind <local|remote|all>] [--query <text>] [--limit <1..100>] [--after <cursor>]",
       1,
       "workspace.branches.list",
-      "List a Workspace's branches, as of the last fetch.",
+      "List branches as of the last fetch.",
       {
         example:
           "maia --json workspace branches list --workspace workspace_1 --kind local",
@@ -304,7 +318,7 @@ export const PROJECT_TREE: TreeFragment = {
       "workspace code-host show <workspace-id>",
       1,
       "workspace.code-host.show",
-      "Show the code host of a Workspace's repository.",
+      "Show the repository's code host.",
       {
         route: "<workspace-id>",
         run: [project, "runWorkspaceCodeHostShow"],
@@ -365,7 +379,7 @@ export const PROJECT_TREE: TreeFragment = {
       "workspace execution set <workspace-id> (--execution-profile <profile-id> | --policy <policy-id>) --expected-revision <revision> [--command-id <id>]",
       1,
       "workspace.execution.configure",
-      "Set a Workspace's execution profile or policy.",
+      "Set the execution profile or policy.",
       {
         kind: "discriminant",
         route: "<workspace-id>",
@@ -428,14 +442,14 @@ export const PROJECT_TREE: TreeFragment = {
       "container create (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
       1,
       ["container.create.preview", "container.create.confirm"],
-      "Create a container after a preview.",
+      "Create a container.",
       { kind: "two-phase", run: [container, "runContainerCreate"] },
     ],
     [
       "container rename (--input-stdin (--dry-run | --yes) | --confirm-stdin)",
       1,
       ["container.rename.preview", "container.rename.confirm"],
-      "Rename a container after a preview.",
+      "Rename a container.",
       { kind: "two-phase", run: [container, "runContainerRename"] },
     ],
   ],

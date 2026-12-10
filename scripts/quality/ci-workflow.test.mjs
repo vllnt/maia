@@ -1539,7 +1539,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --github-output journey plan`,
-    `${scopeScript} --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
+    `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
 
@@ -1640,6 +1640,9 @@ void test("the browser flows run in three Playwright shards and the primitives b
 void test("each web E2E instance runs only its part and names its artifacts", () => {
   const job = workflowJob("web-e2e");
   const flows = workflowStep(job, "Run the Session and Machines browser flows");
+  assert.ok(
+    String(flows.run).split(/\s+/u).includes("e2e/shell/session-panel.spec.ts"),
+  );
   assert.equal(flows.if, "${{ matrix.part != 'primitives' }}");
   assert.match(String(flows.run), / --shard=\$\{\{ matrix\.shard \}\}$/u);
   assert.equal(
@@ -1750,6 +1753,48 @@ void test("the Linux process host job requires the real host for exactly its six
     "services/node/src/storage/database/index.ts",
   ].forEach((path) => {
     assert.equal(planForPaths({ paths: [path] }, native).run, true, path);
+  });
+});
+
+void test("the native path plan covers root Cargo, toolchain, crates, and terminal screen service", () => {
+  const nativeLine = scopeStepLines().find((line) =>
+    line.endsWith("--github-output native plan"),
+  );
+  const native = Array.from(
+    String(nativeLine).matchAll(/--path '?([^' ]+)'?/gu),
+    (match) => match[1] ?? "",
+  );
+  [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "crates/maia-screen/src/lib.rs",
+    "services/node/src/terminal/screen/service.ts",
+  ].forEach((path) => {
+    assert.equal(planForPaths({ paths: [path] }, native).run, true, path);
+  });
+});
+
+void test("both native host jobs format-check, clippy, test and release-build maia-screen on the pinned toolchain", () => {
+  ["native-host-linux", "native-host-macos"].forEach((name) => {
+    const step = workflowStep(
+      workflowJob(name),
+      "Check and build the Rust terminal screen crate",
+    );
+    assert.equal(step.if, undefined, name);
+    const run = String(step.run);
+    assert.ok(run.includes("cargo fmt --check"), name);
+    assert.ok(
+      run.includes(
+        "cargo clippy --workspace --locked --all-targets -- -D warnings",
+      ),
+      name,
+    );
+    assert.ok(run.includes("cargo test --workspace --locked"), name);
+    assert.ok(
+      run.includes("cargo build --release --locked -p maia-screen"),
+      name,
+    );
   });
 });
 

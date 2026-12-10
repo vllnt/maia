@@ -50,6 +50,13 @@ export type TerminalReadParameters = InferRuntimeSchema<
   typeof terminalReadParametersSchema
 >;
 
+export const terminalScreenParametersSchema = wrap(
+  S.terminalScreenParametersEffectSchema,
+);
+export type TerminalScreenParameters = InferRuntimeSchema<
+  typeof terminalScreenParametersSchema
+>;
+
 export const terminalWaitParametersSchema = wrap(
   S.terminalWaitParametersEffectSchema,
 );
@@ -86,6 +93,13 @@ export type TerminalReadResult = InferRuntimeSchema<
   typeof terminalReadResultSchema
 >;
 
+export const terminalScreenResultSchema = wrap(
+  S.terminalScreenResultEffectSchema,
+);
+export type TerminalScreenResult = InferRuntimeSchema<
+  typeof terminalScreenResultSchema
+>;
+
 export const terminalWaitResultSchema = wrap(S.terminalWaitResultEffectSchema);
 export type TerminalWaitResult = InferRuntimeSchema<
   typeof terminalWaitResultSchema
@@ -97,6 +111,7 @@ export type TerminalResult =
   | TerminalEventsListResult
   | TerminalListResult
   | TerminalReadResult
+  | TerminalScreenResult
   | TerminalShowResult
   | TerminalWaitResult;
 

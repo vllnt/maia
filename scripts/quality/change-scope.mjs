@@ -451,6 +451,31 @@ export const localChangedPaths = (root, base) => {
     : { error: "git could not list the changed paths" };
 };
 
+/** Whether `base` names HEAD's own branch ref (e.g. local `main` with no `origin/main`). @param {string} root @param {string} base */
+const sameBranchRef = (root, base) => {
+  if (base === "HEAD") return true;
+  const ref = (/** @type {string} */ target) => {
+    const out = runGit(root, ["rev-parse", "--symbolic-full-name", target]);
+    return out.status === 0 ? out.stdout.trim() : "";
+  };
+  const head = ref("HEAD");
+  return head !== "" && head === ref(base);
+};
+
+/**
+ * Listed paths differing from `base`; fails closed to `paths` when `base`
+ * cannot resolve or names HEAD's own branch.
+ * @param {string} root @param {string} base @param {ReadonlyArray<string>} paths
+ * @returns {ReadonlyArray<string>}
+ */
+export const ownChangedPaths = (root, base, paths) => {
+  if (sameBranchRef(root, base)) return paths;
+  const fromBase = localChangedPaths(root, base);
+  if ("error" in fromBase) return paths;
+  const differs = new Set(fromBase.paths);
+  return paths.filter((path) => differs.has(path));
+};
+
 /**
  * A pull-request checkout is the merge commit; its first parent is the base
  * branch tip, so the diff against that parent shows the pull request.

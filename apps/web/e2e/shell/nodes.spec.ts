@@ -2,6 +2,8 @@ import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, type Page, test } from "@playwright/test";
 
 import { nodeClientOf, stopSession } from "../node.ts";
+import { shot } from "../page.ts";
+import { idOf } from "../seed.ts";
 
 import {
   composer,
@@ -10,6 +12,7 @@ import {
   inProject,
   isMobile,
   openRail,
+  seededOf,
   sidebar,
   stackOf,
   urlOf,
@@ -91,14 +94,14 @@ test.describe(
       const notice = page
         .getByRole("status")
         .filter({ hasText: "node-b is overloaded" });
-      await expect(notice).toContainText("node-b is overloaded · CPU", {
-        timeout: 4500,
-      });
       const remoteReading = page.getByRole("listitem").filter({
         has: page.getByRole("link", { exact: true, name: "node-b" }),
       });
       await expect(remoteReading.getByRole("group")).toHaveAccessibleName(
         "CPU 1.25 load/core, RAM 37.5%, Disk 88%",
+      );
+      await expect(notice, "no strip across the top of the page").toHaveCount(
+        0,
       );
       const offlineReading = page.getByRole("listitem").filter({
         has: page.getByRole("link", { exact: true, name: "node-c" }),
@@ -140,6 +143,102 @@ test.describe(
       await page.keyboard.press("Escape");
       await expect(inbox).toHaveCount(0);
       await expect(notice).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
+    test("shows machine health directly above Settings and opens the Session behind a Node's pressure", async ({
+      page,
+    }, { project }) => {
+      const watched = watchPage(page);
+      const seeded = await seededOf();
+      const sessionId = idOf(seeded, "work");
+      await openAsShell(page, await inProject("web"), {
+        remoteHealth: () => ({
+          contributors: [
+            {
+              cpuPercent: 182,
+              projectId: seeded.projects.web,
+              rssBytes: 3 * 1024 ** 3,
+              sampleWindowMs: 5000,
+              sessionId,
+              title: "Build the search index",
+            },
+          ],
+          cpuCores: 8,
+          loadPerCpu: 2.5,
+          memoryAvailablePercent: 6,
+          observedAt: new Date().toISOString(),
+          pressure: { level: "overloaded", resources: ["cpu", "memory"] },
+        }),
+      });
+      await openRail(page);
+      const card = sidebar(page).getByRole("region", {
+        name: "Machine health",
+      });
+      const nodeB = card.getByRole("listitem").filter({ hasText: "node-b" });
+      await expect(nodeB.first()).toContainText("Overloaded");
+      await expect(nodeB.first()).toContainText("CPU, RAM");
+      await expect(nodeB.first().locator("[data-tone]")).toHaveAttribute(
+        "data-tone",
+        "broken",
+      );
+      await expect(
+        card,
+        "the card takes its worst machine's colour",
+      ).toHaveAttribute("data-tone", "broken");
+      await expect(
+        card.getByRole("listitem").filter({ hasText: "node-c" }).first(),
+        "a Node that does not answer says so, never healthy",
+      ).toContainText("did not answer");
+      const settings = sidebar(page).getByRole("link", {
+        exact: true,
+        name: "Settings",
+      });
+      const [cardBox, settingsBox] = await Promise.all([
+        card.boundingBox(),
+        settings.boundingBox(),
+      ]);
+      const gap =
+        (settingsBox?.y ?? 0) - (cardBox?.y ?? 0) - (cardBox?.height ?? 0);
+      expect(
+        gap,
+        "the card sits directly above Settings",
+      ).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(16);
+      await expect(
+        page.getByRole("status").filter({ hasText: "is overloaded" }),
+      ).toHaveCount(0);
+      const culprit = card.getByRole("button", {
+        name: /Build the search index\s*CPU 182% · RAM 3\.0 GiB/u,
+      });
+      const target = await culprit.boundingBox();
+      if (isMobile(page))
+        expect(target?.height ?? 0, "a touch target").toBeGreaterThanOrEqual(
+          44,
+        );
+      await expectNoHorizontalOverflow(page);
+      await shot(page, `machine-health-${project.name}-light`);
+      await page.emulateMedia({ colorScheme: "dark" });
+      await expect(page.locator("html")).toHaveClass(/dark/u);
+      await shot(page, `machine-health-${project.name}-dark`);
+      const earlier = await sentOf(page);
+      await culprit.click();
+      await expect(page).toHaveURL(new RegExp(`/s/${sessionId}`, "u"));
+      await expect
+        .poll(
+          async () => {
+            const sent = await sentOf(page);
+            return sent
+              .slice(earlier.length)
+              .some(
+                ({ method, target }) =>
+                  target === "remote:node-b" &&
+                  /^(?:session|turn)\./u.test(method),
+              );
+          },
+          { message: "the Session opens through the Node that named it" },
+        )
+        .toBe(true);
       expectQuiet(watched);
     });
 
@@ -246,11 +345,16 @@ test.describe(
       const warn = page.getByRole("status").filter({
         hasText: "node-b is almost out of disk space · 4.6 GiB free",
       });
+      await openRail(page);
       await expect(
-        page
-          .getByText("node-b is almost out of disk space", { exact: false })
+        sidebar(page)
+          .getByRole("region", { name: "Machine health" })
+          .getByRole("listitem")
+          .filter({ hasText: "node-b" })
           .first(),
-      ).toBeVisible();
+        "the sidebar card names Node B's disk pressure",
+      ).toContainText(/Under pressure\s*disk/u);
+      if (isMobile(page)) await page.keyboard.press("Escape");
       await expect(composer(page)).toBeVisible();
       await expect(dismiss).toHaveCount(0);
       await page.goto(await inProject("web", "/new"));
@@ -331,17 +435,16 @@ test.describe(
       page,
     }) => {
       await openAsShell(page, await inProject("web"));
+      const offline = page
+        .getByTestId("chat")
+        .getByText("The Node did not answer. Check that it is running.");
       await pageNode(page).selectOption("remote:node-c");
-      await expect(
-        page.getByText("The Node did not answer. Check that it is running."),
-      ).toBeVisible();
+      await expect(offline).toBeVisible();
       const node = pageNode(page);
       await expect(node).toHaveValue("remote:node-c");
       await node.selectOption("local");
       await expect(pageNode(page)).toHaveValue("local");
-      await expect(
-        page.getByText("The Node did not answer. Check that it is running."),
-      ).toHaveCount(0);
+      await expect(offline).toHaveCount(0);
     });
   },
 );

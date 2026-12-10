@@ -1,8 +1,8 @@
-import { cn } from "@vllnt/ui";
+import { cn, StatusIndicator } from "@vllnt/ui";
 
 import { STATE_WORDS } from "../../words";
 
-import type { ProjectMark } from "./state";
+import type { ProjectMark, RailMark } from "./state";
 
 import type { AgentState, AvatarTone } from "..";
 
@@ -79,6 +79,32 @@ export const ProjectMarkView = ({ mark }: { readonly mark: ProjectMark }) => {
     case "none":
       return null;
   }
+};
+
+/** A Session's attention mark takes priority over its unread dot. */
+export const SessionMark = ({
+  mark,
+  unread,
+}: {
+  readonly mark: RailMark;
+  readonly unread: boolean;
+}) => {
+  if (mark === "question" || mark === "alert") {
+    const failed = mark === "alert";
+    return (
+      <StatusIndicator
+        aria-label={failed ? "Failed" : "Needs you"}
+        className="min-h-0 shrink-0 border-0 bg-transparent p-0 font-[var(--shell-fw-semibold)] leading-none"
+        icon={failed ? "!" : "?"}
+        role="img"
+        size="sm"
+        tone={failed ? "danger" : "warning"}
+      />
+    );
+  }
+  return mark === "unread" || unread ? (
+    <ProjectMarkView mark={{ kind: "unread" }} />
+  ) : null;
 };
 
 const AGENT_STATE_LABEL: Readonly<Record<AgentState, string>> = {

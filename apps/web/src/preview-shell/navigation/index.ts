@@ -1,5 +1,6 @@
 export {
   carryingAddress,
+  isClosingLayer,
   isShellHref,
   isShellPath,
   RenderedPathProvider,

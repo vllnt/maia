@@ -168,6 +168,40 @@ describe("trigger operations", () => {
       ...extra,
     }) as const;
 
+  it.effect("refuses to arm a new trigger while the Project is archived", () =>
+    Effect.gen(function* () {
+      yield* atStart;
+      const existing = yield* create(
+        database,
+        onTarget("command_before_archive"),
+      );
+      database.exec(
+        "UPDATE projects SET archived_at = updated_at WHERE project_id = 'project_01'",
+      );
+      const refused = yield* Effect.result(
+        create(database, onTarget("command_archived_trigger")),
+      );
+      expect(refused).toMatchObject({
+        failure: {
+          code: "storage_conflict",
+          message: expect.stringContaining("Project is archived"),
+        },
+      });
+      const replay = yield* create(
+        database,
+        onTarget("command_before_archive"),
+      );
+      expect(replay.receipt.receiptId).toBe(existing.receipt.receiptId);
+      database.exec(
+        "UPDATE projects SET archived_at = NULL WHERE project_id = 'project_01'",
+      );
+      expect(
+        (yield* create(database, onTarget("command_archived_trigger")))
+          .delivery,
+      ).toBe("new");
+    }),
+  );
+
   it.effect(
     "arms a trigger with a receipt and an event, lists it, and replays a retried create",
     () =>

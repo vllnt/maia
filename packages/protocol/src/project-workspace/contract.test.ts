@@ -198,6 +198,36 @@ const metadataRenamed = {
     method: "project.rename.confirm",
   },
 };
+const lifecycle = {
+  commandId: metadataRename.commandId,
+  expectedRevision: "1",
+  projectId: graph.project.id,
+};
+const lifecycleResult = {
+  actorId: metadataIssued.actorId,
+  commandId: lifecycle.commandId,
+  delivery: "new",
+  expectedRevision: lifecycle.expectedRevision,
+  inputDigest: metadataProof.inputDigest,
+};
+const archivedProject = { ...metadataRenamed.project, archivedAt: recordedAt };
+const metadataArchived = {
+  ...lifecycleResult,
+  method: "project.archive.confirm",
+  project: archivedProject,
+  receipt: { ...metadataRenamed.receipt, method: "project.archive.confirm" },
+};
+const metadataRestored = {
+  ...lifecycleResult,
+  expectedRevision: "2",
+  method: "project.restore.confirm",
+  project: { ...graph.project, revision: "3" },
+  receipt: {
+    ...metadataRenamed.receipt,
+    aggregateRevision: "3",
+    method: "project.restore.confirm",
+  },
+};
 const metadataCases = [
   [
     "project.create.preview",
@@ -232,10 +262,49 @@ const metadataCases = [
     projectContracts.projectRenameConfirmParametersSchema,
     projectContracts.projectRenameConfirmResultSchema,
   ],
+  [
+    "project.archive.preview",
+    lifecycle,
+    {
+      ...lifecycle,
+      ...metadataIssued,
+      method: "project.archive.preview",
+      name: graph.project.name,
+    },
+    projectContracts.projectArchivePreviewParametersSchema,
+    projectContracts.projectArchivePreviewResultSchema,
+  ],
+  [
+    "project.archive.confirm",
+    { ...lifecycle, ...metadataProof },
+    metadataArchived,
+    projectContracts.projectArchiveConfirmParametersSchema,
+    projectContracts.projectArchiveConfirmResultSchema,
+  ],
+  [
+    "project.restore.preview",
+    { ...lifecycle, expectedRevision: "2" },
+    {
+      ...lifecycle,
+      ...metadataIssued,
+      expectedRevision: "2",
+      method: "project.restore.preview",
+      name: graph.project.name,
+    },
+    projectContracts.projectRestorePreviewParametersSchema,
+    projectContracts.projectRestorePreviewResultSchema,
+  ],
+  [
+    "project.restore.confirm",
+    { ...lifecycle, ...metadataProof, expectedRevision: "2" },
+    metadataRestored,
+    projectContracts.projectRestoreConfirmParametersSchema,
+    projectContracts.projectRestoreConfirmResultSchema,
+  ],
 ] as const;
 
 describe("Project metadata protocol", () => {
-  it("maps four strict human-only operations and confirmation receipt filters", () => {
+  it("maps strict human-only operations and confirmation receipt filters", () => {
     metadataCases.forEach(
       ([method, parameters, result, inputSchema, outputSchema]) => {
         expect(inputSchema.parse(parameters)).toEqual(parameters);
@@ -263,22 +332,50 @@ describe("Project metadata protocol", () => {
               outputSchema.safeParse({ ...result, ...extra }).success,
             ).toBe(false);
         });
-        ["", " ", "a".repeat(129), "a\u0000b", "a\u0085b", "a\u2028b"].forEach(
-          (name) => {
+        if ("name" in parameters) {
+          [
+            "",
+            " ",
+            "a".repeat(129),
+            "a\u0000b",
+            "a\u0085b",
+            "a\u2028b",
+          ].forEach((name) => {
             expect(inputSchema.safeParse({ ...parameters, name }).success).toBe(
               false,
             );
-          },
-        );
-        expect(
-          inputSchema.parse({ ...parameters, name: "  Maia  " }),
-        ).toMatchObject({ name: "Maia" });
+          });
+          expect(
+            inputSchema.parse({ ...parameters, name: "  Maia  " }),
+          ).toMatchObject({ name: "Maia" });
+        }
         expect(
           inputSchema.safeParse({ ...parameters, containerId: "workspace_01" })
             .success,
         ).toBe(false);
       },
     );
+  });
+  it("requires the archive timestamp on archive and removes it on restore", () => {
+    const archive = projectContracts.projectArchiveConfirmResultSchema;
+    expect(
+      archive.safeParse({
+        ...metadataArchived,
+        project: metadataRenamed.project,
+      }).success,
+    ).toBe(false);
+    expect(
+      archive.safeParse({
+        ...metadataArchived,
+        project: { ...archivedProject, archivedAt: metadataIssued.expiresAt },
+      }).success,
+    ).toBe(false);
+    expect(
+      projectContracts.projectRestoreConfirmResultSchema.safeParse({
+        ...metadataRestored,
+        project: { ...metadataRestored.project, archivedAt: recordedAt },
+      }).success,
+    ).toBe(false);
   });
   it("rejects invalid revisions, proof syntax and preview intervals", () => {
     metadataCases.forEach(
@@ -315,7 +412,12 @@ describe("Project metadata protocol", () => {
     );
   });
   it("binds successful receipts to Project revisions, preserves duplicates and grants no runtime readiness", () => {
-    [metadataCreated, metadataRenamed].forEach((result) => {
+    [
+      metadataCreated,
+      metadataRenamed,
+      metadataArchived,
+      metadataRestored,
+    ].forEach((result) => {
       expect(
         localNodeSuccessResultSchema.parse({
           ...result,
@@ -331,7 +433,7 @@ describe("Project metadata protocol", () => {
       [
         { actorId: "other" },
         { commandId: "other" },
-        { aggregateRevision: "3" },
+        { aggregateRevision: "4" },
         { method: "project.register" },
         { state: "failed" },
         { target: { id: "other", type: "project" } },

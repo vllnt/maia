@@ -114,6 +114,7 @@ describe("readSessionReview", () => {
         review: "review_required",
         state: "open",
         title: "Fix the build",
+        updatedAt: AT,
       },
       url: summary.url,
     });

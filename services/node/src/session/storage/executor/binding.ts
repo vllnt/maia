@@ -41,7 +41,7 @@ const decodeExecutor = Schema.decodeUnknownSync(executorSchema, {
 });
 
 const effectiveEffortSql = `CASE WHEN sessions.executor_effort_default = 1 THEN NULL
-  ELSE COALESCE(sessions.executor_effort, session_executor_bindings.effort) END`;
+  ELSE COALESCE(sessions.executor_effort, session_current_binding.effort) END`;
 
 /**
  * SQL expression returning the binding as JSON, or NULL for Pi Sessions. The
@@ -53,7 +53,7 @@ export const sessionExecutorJsonColumn = `(SELECT json_patch('{}', json_object(
       'effort', ${effectiveEffortSql},
       'kind', executor,
       'model', COALESCE(sessions.executor_model, model)))
-    FROM session_executor_bindings WHERE session_id = sessions.session_id) AS executorJson`;
+    FROM session_current_binding WHERE session_id = sessions.session_id) AS executorJson`;
 
 export const executorFromJson = (
   value: null | string,
@@ -174,12 +174,12 @@ const lastExecutor = (
   const row = database
     .prepare(
       `SELECT json_patch('{}', json_object(
-           'connectionId', session_executor_bindings.connection_id,
+           'connectionId', session_current_binding.connection_id,
            'effort', ${effectiveEffortSql},
-           'kind', session_executor_bindings.executor,
-           'model', COALESCE(sessions.executor_model, session_executor_bindings.model))) AS executorJson
-       FROM session_executor_bindings
-       JOIN sessions ON sessions.session_id = session_executor_bindings.session_id
+           'kind', session_current_binding.executor,
+           'model', COALESCE(sessions.executor_model, session_current_binding.model))) AS executorJson
+       FROM session_current_binding
+       JOIN sessions ON sessions.session_id = session_current_binding.session_id
        JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
        JOIN command_receipts ON command_receipts.target_id = sessions.session_id
          AND command_receipts.method = 'session.create'
