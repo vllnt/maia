@@ -277,6 +277,7 @@ test.describe(
     }) => {
       await openIn(page, await projectUrl("web", "/s/new"));
       await pickerOf(page).click();
+      await choicesOf(page).getByText("Other model", { exact: true }).click();
       const field = choicesOf(page).getByRole("textbox", {
         name: "Other model…",
       });
@@ -308,11 +309,11 @@ test.describe(
       await page.setViewportSize({ height: 600, width: 390 });
       await openIn(page, await projectUrl("web", "/s/new"));
       await pickerOf(page).click();
-      const title = choicesOf(page).getByRole("heading", {
-        name: "What this Session runs on",
+      const search = choicesOf(page).getByRole("combobox", {
+        name: "Search models",
       });
       const done = choicesOf(page).getByRole("button", { name: "Done" });
-      await expect(title).toBeInViewport({ ratio: 1 });
+      await expect(search).toBeInViewport({ ratio: 1 });
       await expect(done).toBeInViewport({ ratio: 1 });
       await done.click();
       await expect(choicesOf(page)).toBeHidden();

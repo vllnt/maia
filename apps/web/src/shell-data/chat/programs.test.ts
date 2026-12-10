@@ -157,6 +157,12 @@ describe("confirmFork", () => {
   });
 });
 
+const TARGET = {
+  connectionId: "account-two",
+  executor: "exec-two",
+  model: "model-two",
+};
+
 const SWITCH: SwitchPreview = {
   commandId: "command_two",
   expectedRevision: "4",
@@ -165,7 +171,7 @@ const SWITCH: SwitchPreview = {
   path: "context-handoff",
   proof: "d".repeat(43),
   sessionId: "session_one",
-  target: { model: "model-two" },
+  target: TARGET,
   validUntil: "2026-11-26T18:45:00.000Z",
 };
 
@@ -174,7 +180,7 @@ describe("previewSwitch and confirmSwitch", () => {
     const page = fakePage(refused);
     await Effect.runPromise(
       Effect.all([
-        Effect.flip(previewSwitch("session_one", { executor: "exec-two" })),
+        Effect.flip(previewSwitch("session_one", TARGET)),
         Effect.flip(confirmSwitch(SWITCH)),
       ]).pipe(Effect.provide(layerOf(page))),
     );
@@ -186,10 +192,10 @@ describe("previewSwitch and confirmSwitch", () => {
       body.includes('"method":"session.switch.confirm"'),
     );
     expect(preview).toContain('"method":"session.switch.preview"');
-    expect(preview).toContain('"target":{"executor":"exec-two"}');
+    expect(preview).toContain(`"target":${JSON.stringify(SWITCH.target)}`);
     expect(confirm).toContain('"method":"session.switch.confirm"');
     expect(confirm).toContain('"commandId":"command_two"');
-    expect(confirm).toContain('"target":{"model":"model-two"}');
+    expect(confirm).toContain(`"target":${JSON.stringify(SWITCH.target)}`);
     expect(confirm).toContain(`"proof":"${"d".repeat(43)}"`);
     expect(confirm).toContain('"expectedRevision":"4"');
   });

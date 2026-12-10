@@ -171,29 +171,38 @@ const vendorOffer = (
   };
 };
 
-/** Every model the gateway accounts list, each once. */
-const gatewayModels = (
-  gateways: readonly ConnectionRecord[],
-  models: PickerSources["models"],
-) =>
-  modelsOffer(
-    gateways.flatMap(({ connectionId }) => models.get(connectionId) ?? []),
+const gatewayCatalog = (
+  accounts: readonly { connectionId: string }[],
+  catalogs: PickerSources["models"],
+) => {
+  const modelAccounts = new Map<string, string>();
+  const models = accounts.flatMap(({ connectionId }) =>
+    (catalogs.get(connectionId) ?? []).filter(({ id }) => {
+      if (modelAccounts.has(id)) return false;
+      modelAccounts.set(id, connectionId);
+      return true;
+    }),
   );
+  return { modelAccounts, models };
+};
 
-/** The AI gateway accounts as one executor: their listed models, each once, run through the first usable account. */
+/** One gateway tab. The first usable account serving each model owns that row. */
 const gatewayOffer = (
   sources: PickerSources,
 ): PickerExecutorOffer | undefined => {
   const gateways = sources.connections.filter(
     ({ executor }) => executor === GATEWAY_EXECUTOR,
   );
-  if (gateways.length === 0) return undefined;
-  const usable = gateways.find(
+  const usable = gateways.filter(
     (connection) => connectionBlock(connection, sources.now) === undefined,
   );
-  const chosen = usable ?? gateways[0];
+  const chosen = usable[0] ?? gateways[0];
   if (chosen === undefined) return undefined;
   const blocked = connectionBlock(chosen, sources.now);
+  const { modelAccounts, models } = gatewayCatalog(
+    blocked === undefined ? usable : [chosen],
+    sources.models,
+  );
   return {
     connectionId: chosen.connectionId,
     connectionOnly: true,
@@ -201,7 +210,8 @@ const gatewayOffer = (
     glyph: glyphOf(GATEWAY_EXECUTOR),
     id: GATEWAY_EXECUTOR,
     label: "AI gateway",
-    ...gatewayModels(gateways, sources.models),
+    modelAccounts,
+    ...modelsOffer(models),
     ...(blocked === undefined ? {} : { unavailable: blocked }),
   };
 };

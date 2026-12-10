@@ -68,11 +68,32 @@ test.describe(
         // A model offers the efforts the Node lists for it, its default marked.
         await optionIn(page, "Model", SMALL).click();
         await expect(
-          panel.getByRole("listbox", { name: "Effort" }).getByRole("option"),
+          panel.getByRole("radiogroup", { name: "Effort" }).getByRole("radio"),
         ).toHaveText([/^Low\s*Default/u, /^Medium/u]);
-        await expect(
-          panel.getByRole("listbox", { name: "Effort" }),
-        ).toBeFocused();
+        await expect(optionIn(page, "Effort", /^Low/u)).toBeFocused();
+        if (
+          await page.evaluate(() => matchMedia("(pointer: coarse)").matches)
+        ) {
+          const targets = await panel
+            .getByRole("tab")
+            .or(
+              panel.getByRole("listbox", { name: "Model" }).getByRole("option"),
+            )
+            .or(panel.getByRole("radio"))
+            .or(panel.getByRole("button", { name: /Favorite/u }))
+            .or(panel.getByRole("link", { name: "Add connection" }))
+            .or(panel.getByRole("combobox", { name: "Checkout" }))
+            .or(panel.getByRole("button", { name: /^(Access · |More…|Done)/u }))
+            .or(search)
+            .all();
+          await Promise.all(
+            targets.map(async (target) => {
+              const bounds = await target.boundingBox();
+              expect(bounds?.width).toBeGreaterThanOrEqual(44);
+              expect(bounds?.height).toBeGreaterThanOrEqual(44);
+            }),
+          );
+        }
         await expectNoHorizontalOverflow(page);
         await expectNoSeriousViolations(page);
         await shotOf(page, "model-picker-open", theme);
@@ -86,75 +107,122 @@ test.describe(
       });
     });
 
-    test("the keys open it at a column, walk it, pick by place and close it", async ({
+    test("keyboard selection scopes digits, clears search before closing, and restores each opener", async ({
       page,
     }) => {
       const watched = watchPage(page);
       await openIn(page, await projectUrl("web", "/s/new"));
       const panel = pickerPanelOf(page);
       const search = panel.getByRole("combobox", { name: "Search models" });
-      const efforts = panel.getByRole("listbox", { name: "Effort" });
-      await expect(pickerOf(page)).toBeVisible({ timeout: 20_000 });
+      const models = panel.getByRole("listbox", { name: "Model" });
+      const input = composer(page);
+      const chip = pickerOf(page);
+      await expect(chip).toBeVisible({ timeout: 20_000 });
 
-      // Alt M from the message box opens the picker at the model search.
-      await composer(page).click();
+      await input.focus();
       await page.keyboard.press("Alt+KeyM");
       await expect(search).toBeFocused();
-      await search.fill("large");
-      await expect(
-        panel.getByRole("listbox", { name: "Model" }).getByRole("option"),
-      ).toHaveText([new RegExp(LARGE, "u")]);
-      // Enter picks the first match and moves on to its efforts; Down and Enter pick one and close.
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
-      await expect(efforts).toBeFocused();
-      await page.keyboard.press("ArrowDown");
-      await page.keyboard.press("Enter");
-      await expect(panel).toBeHidden();
-      await expect(pickerOf(page)).toHaveAccessibleName(
-        new RegExp(`^${LARGE} · High`, "u"),
-      );
-
-      // Alt E opens it at the efforts; Left moves to the models' search, Escape closes.
-      await composer(page).click();
-      await page.keyboard.press("Alt+KeyE");
-      await expect(efforts).toBeFocused();
-      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.type("large 2");
+      await expect(search).toHaveValue("large 2");
+      await page.keyboard.press("Escape");
+      await expect(search).toHaveValue("");
       await expect(search).toBeFocused();
       await page.keyboard.press("Escape");
       await expect(panel).toBeHidden();
+      await expect(input).toBeFocused();
 
-      // Mod+1 picks the first model from anywhere in the picker.
-      await pickerOf(page).click();
-      await search.focus();
-      await page.keyboard.press("ControlOrMeta+Digit1");
-      await closePicker(page);
-      await expect(pickerOf(page)).toHaveAccessibleName(/^Default model/u);
-
-      // Tab reaches the typed model field before the Effort column.
-      await pickerOf(page).click();
-      await search.focus();
-      await page.keyboard.press("Tab");
-      await expect(
-        panel.getByRole("textbox", { name: "Other model…" }),
-      ).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(efforts).toBeFocused();
-      await page.keyboard.press("ArrowDown");
+      await chip.focus();
       await page.keyboard.press("Enter");
-      await expect(panel).toBeHidden();
-      await expect(pickerOf(page)).toHaveAccessibleName(/^Default model/u);
-      await pickerOf(page).click();
       await search.focus();
-      await page.keyboard.press("Shift+Tab");
-      await expect(
-        panel.getByRole("listbox", { name: "Harness" }),
-      ).toBeFocused();
-      await closePicker(page);
+      await page.keyboard.press("Tab");
+      await expect(models).toBeFocused();
+      await expect(optionIn(page, "Model", LARGE)).toHaveAttribute(
+        "aria-keyshortcuts",
+        "2",
+      );
+      await page.keyboard.press("2");
+      const effort = panel.getByRole("radiogroup", { name: "Effort" });
+      await expect(effort.locator(":focus")).toBeVisible();
+      await page.keyboard.press("ArrowRight");
+      await expect(effort.locator(":focus")).toHaveAttribute("tabindex", "0");
+      await page.keyboard.press("Space");
+      await expect(panel).toBeHidden();
+      await expect(chip).toBeFocused();
+      await expect(chip).toHaveAccessibleName(new RegExp(LARGE, "u"));
+
+      await input.focus();
+      await page.keyboard.press("Alt+Shift+KeyE");
+      await expect(effort.locator(":focus")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(input).toBeFocused();
       expectQuiet(watched);
     });
 
-    test("Alt E focuses model search when the selected model has no effort levels", async ({
+    test("harness tabs wrap and starred models survive a reload", async ({
+      page,
+    }) => {
+      await openIn(page, await projectUrl("web", "/s/new"));
+      const chip = pickerOf(page);
+      await chip.click();
+      const codex = optionIn(page, "Harness", /^Codex/u);
+      const favorites = optionIn(page, "Harness", "Favorites");
+      await codex.focus();
+      await page.keyboard.press("ArrowRight");
+      await expect(favorites).toBeFocused();
+      await expectSelected(page, "Harness", "Favorites");
+      await page.keyboard.press("ArrowLeft");
+      await expect(codex).toBeFocused();
+      const panel = pickerPanelOf(page);
+      const search = panel.getByRole("combobox", { name: "Search models" });
+      await search.fill("small");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("f");
+      await expect(
+        panel.getByRole("button", { name: /Favorite.*Small/iu }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await page.reload();
+      await chip.click();
+      await favorites.click();
+      await expect(
+        optionIn(page, "Model", new RegExp(SMALL, "u")),
+      ).toBeVisible();
+      await panel.getByRole("button", { name: /Favorite.*Small/iu }).click();
+      await expect(
+        panel.getByText("Star a model to keep it here."),
+      ).toBeVisible();
+      await closePicker(page);
+    });
+
+    test("Escape dismisses sandbox confirmation before it clears the model search", async ({
+      page,
+    }) => {
+      await openIn(page, await projectUrl("web", "/s/new"));
+      await pickerOf(page).click();
+      const panel = pickerPanelOf(page);
+      const search = panel.getByRole("combobox", { name: "Search models" });
+      await search.fill("large");
+      await panel
+        .getByRole("button", { name: /Access · Maia sandbox/u })
+        .click();
+      const access = page.getByRole("dialog", { name: "Access" });
+      await access.getByRole("button", { name: "Never ask" }).click();
+      const exit = page.getByRole("alertdialog", {
+        name: "Leave the Maia sandbox?",
+      });
+      await expect(
+        exit.getByRole("button", { name: "Keep the sandbox" }),
+      ).toBeFocused();
+      await page.keyboard.press("Escape");
+      await expect(exit).toBeHidden();
+      if (await access.isVisible()) await page.keyboard.press("Escape");
+      await expect(search).toHaveValue("large");
+      await page.keyboard.press("Escape");
+      await expect(search).toHaveValue("");
+      await page.keyboard.press("Escape");
+      await expect(panel).toBeHidden();
+    });
+
+    test("Alt+Shift+E focuses model search when the selected model has no effort levels", async ({
       page,
     }) => {
       const watched = watchPage(page);
@@ -168,13 +236,13 @@ test.describe(
 
       const input = composer(page);
       await input.fill("Keep this draft");
-      await page.keyboard.press("Alt+KeyE");
+      await page.keyboard.press("Alt+Shift+KeyE");
       await expect(
         panel.getByRole("combobox", { name: "Search models" }),
       ).toBeFocused();
-      await expect(panel.getByRole("listbox", { name: "Effort" })).toHaveCount(
-        0,
-      );
+      await expect(
+        panel.getByRole("radiogroup", { name: "Effort" }),
+      ).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(panel).toBeHidden();
       await expect(input).toHaveValue("Keep this draft");

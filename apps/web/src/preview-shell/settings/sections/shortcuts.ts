@@ -1,12 +1,10 @@
 /**
  * The keyboard shortcuts as Settings lists them, generated from the key maps
- * the app binds: the one command table (`COMMANDS`, grouped as the `?` sheet
- * groups it) and the picker's field chords. Nothing here lists a key by
- * hand, so the list cannot drift from what a key does. `Mod` is Cmd on macOS
- * and Ctrl elsewhere.
+ * the app binds, plus the keys available inside the picker. `Mod` is Cmd on
+ * macOS and Ctrl elsewhere.
  */
 
-import { FIELD_CHORDS } from "../../conversation/picker";
+import { PICKER_SHORTCUTS } from "../../frame";
 import { COMMANDS, shortcutGroupsOf } from "../../topbar";
 
 export type Shortcut = {
@@ -31,31 +29,6 @@ const MODIFIERS: ReadonlySet<string> = new Set(["Alt", "Ctrl", "Mod", "Shift"]);
 export const comboOf = (keys: readonly string[]): string =>
   keys.some((key) => MODIFIERS.has(key)) ? keys.join("+") : keys.join(" then ");
 
-/** The picker field each chord steps, in the words of its menu. */
-const FIELD_NAMES: Readonly<Record<string, string>> = {
-  checkout: "worktree",
-  effort: "effort",
-  executor: "executor",
-  fanOut: "fan-out",
-  machine: "machine",
-  model: "model",
-  permission: "permission",
-};
-
-/** The picker's chords, from its own key map. */
-const pickerGroupOf = (): ShortcutGroup => ({
-  id: "picker",
-  note: "In the message box and on the picker. Alt+M and Alt+E open the picker at the model or effort column; in it, Mod+1 to 9 picks a model, the arrows and Tab move and Esc closes. Alt+Shift with a stepping letter steps back, and it reaches the field where the browser keeps Alt with that letter for its own menu: Alt+E and Alt+H in Firefox on Windows and Linux, Alt+E in Chrome on Windows.",
-  shortcuts: FIELD_CHORDS.map(({ field, letter, opens }) => ({
-    action:
-      opens === true
-        ? `Open the picker at the ${FIELD_NAMES[field] ?? field}`
-        : `Step the ${FIELD_NAMES[field] ?? field}`,
-    keys: [`Alt+${letter}`, `Alt+Shift+${letter}`],
-  })),
-  title: "Session picker",
-});
-
 /**
  * Every shortcut the app binds, by area: the command table's groups with New
  * Session as it works here (`N` in a browser, Mod+N in the Desktop app), then
@@ -74,7 +47,7 @@ export const shortcutGroupsFor = (
       })),
       title: area,
     })),
-  pickerGroupOf(),
+  PICKER_SHORTCUTS,
 ];
 
 export type ShortcutTab = string;

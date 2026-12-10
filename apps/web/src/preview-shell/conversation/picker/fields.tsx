@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { cn } from "@vllnt/ui";
 
+import { TOUCH_TARGET } from "../../../rows";
 import { TONE_TEXT } from "../../settings";
 
 import { DEFAULT_MODEL, type PickerChange, type PickerSection } from "./rules";
@@ -17,8 +18,7 @@ import {
 const CAPTION =
   "block pb-1 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]";
 
-const BOX =
-  "flex h-8 min-w-0 items-center rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] px-2 focus-within:ring-2 focus-within:ring-[oklch(var(--shell-text-secondary))]";
+const BOX = `flex h-8 min-w-0 items-center rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] px-2 focus-within:ring-2 focus-within:ring-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`;
 
 const INPUT =
   "h-full w-full min-w-0 bg-transparent font-mono text-[length:var(--shell-fs-row)] text-[oklch(var(--shell-text-primary))] outline-none placeholder:font-sans placeholder:text-[oklch(var(--shell-text-muted))]";

@@ -10,8 +10,6 @@ import {
   choiceOf,
   choose,
   effortLabel,
-  filterSections,
-  firstPick,
   FIXED_NOTE,
   MACHINE_FIXED_NOTE,
   metaOf,
@@ -27,7 +25,6 @@ import {
   sessionCreateFieldsOf,
   startProblemOf,
   summaryOf,
-  switchOf,
 } from "./rules";
 
 const OPTIONS: PickerOptions = {
@@ -426,8 +423,6 @@ describe("pickerSections in a started Session", () => {
     expect(model?.switches?.items.every(({ disabled }) => !disabled)).toBe(
       true,
     );
-    expect(switchOf("model", "Model S")).toEqual({ model: "Model S" });
-    expect(switchOf("executor", "exec-two")).toEqual({ executor: "exec-two" });
   });
 
   it("enables only what the data marks changeable", () => {
@@ -970,27 +965,6 @@ describe("the Node's offer", () => {
   });
 });
 
-describe("filterSections", () => {
-  it("keeps the items whose label or value match, and drops empty sections", () => {
-    const shown = filterSections(sectionsOf(NEW_CHOICE), "MODEL-");
-    expect(shown.map(({ id }) => id)).toEqual(["model"]);
-    expect(shown[0]?.items.map(({ value }) => value)).toEqual([
-      "model-a",
-      "model-b",
-    ]);
-  });
-
-  it("keeps everything for an empty filter, and Enter picks the first enabled match", () => {
-    const sections = sectionsOf(NEW_CHOICE);
-    expect(filterSections(sections, "  ")).toBe(sections);
-    expect(firstPick(filterSections(sections, "executor"))).toEqual({
-      kind: "executor",
-      value: "exec-one",
-    });
-    expect(firstPick(filterSections(sections, "nothing"))).toBeUndefined();
-  });
-});
-
 describe("sessionCreateFieldsOf", () => {
   it("sends the executor, its Connection, model and effort", () => {
     expect(sessionCreateFieldsOf(NEW_CHOICE, OFFER)).toEqual({
@@ -1153,11 +1127,20 @@ describe("field keys", () => {
     ).toEqual({ kind: "checkout", value: "local" });
   });
 
-  it("opens the picker at the model or effort column with Alt M or Alt E, which step nothing", () => {
+  it("opens with Alt+M or Alt+Shift+E and leaves browser or text input chords alone", () => {
     const sections = sectionsOf(NEW_CHOICE);
     expect(pickerColumnOf(chord("KeyM"))).toBe("model");
     expect(pickerColumnOf(chord("KeyE", true))).toBe("effort");
+    expect(pickerColumnOf(chord("KeyE"))).toBeUndefined();
     expect(pickerColumnOf(chord("KeyX"))).toBeUndefined();
+    [{ altGraph: true }, { composing: true }, { mac: true }].forEach(
+      (guard) => {
+        expect(pickerColumnOf({ ...chord("KeyM"), ...guard })).toBeUndefined();
+        expect(
+          fieldStepOf({ ...chord("KeyW"), ...guard }, sections),
+        ).toBeUndefined();
+      },
+    );
     expect(pickerColumnOf({ ...chord("KeyM"), metaKey: true })).toBeUndefined();
     expect(pickerColumnOf({ ...chord("KeyE"), altKey: false })).toBeUndefined();
     expect(fieldStepOf(chord("KeyM"), sections)).toBeUndefined();
@@ -1497,9 +1480,13 @@ describe("the tool set a new Session starts with", () => {
       options: vendorOffer,
       phase: "started",
     });
-    expect(section(started, "effort")?.items).toMatchObject([
-      { label: "Use model default", value: "model-default" },
-    ]);
+    expect(section(started, "effort")?.items).toContainEqual(
+      expect.objectContaining({
+        checked: true,
+        label: "Use model default",
+        value: "model-default",
+      }),
+    );
   });
 
   it("drops selected MCP servers on leaving the sandbox and disables their picks under host authority", () => {

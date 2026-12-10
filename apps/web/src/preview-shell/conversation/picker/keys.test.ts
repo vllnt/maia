@@ -1,219 +1,200 @@
 import { describe, expect, it } from "vitest";
 
-import { panelLayoutOf, panelRowsOf } from "./columns";
+import { FAVORITES_TAB, harnessesOf, modelsOf, visibleModels } from "./columns";
+import { modelDigits, modelKeyOf, nextIndex, plainKey } from "./keys";
+import { favoriteId } from "./remember";
 import {
-  type PanelCursor,
-  panelKeyOf,
-  type PanelPress,
-  type PanelRows,
-} from "./keys";
-import { type PickerSection, pickerSections } from "./rules";
+  choose,
+  effortSection,
+  pickerSections,
+  sessionCreateFieldsOf,
+} from "./rules";
 
-const press = (key: string, fields: Partial<PanelPress> = {}): PanelPress => ({
+const enabled = [true, false, true, true];
+const digits = modelDigits(enabled);
+const press = {
   altKey: false,
-  code: "",
   ctrlKey: false,
-  key,
+  getModifierState: () => false,
   metaKey: false,
+  nativeEvent: { isComposing: false, keyCode: 0 },
   shiftKey: false,
-  ...fields,
-});
-
-/** Three harnesses (the second off), four models, three efforts with Medium checked. */
-const ROWS: PanelRows = {
-  effort: { checked: 1, enabled: [true, true, true] },
-  harness: { checked: 0, enabled: [true, false, true] },
-  model: { checked: 1, enabled: [true, true, false, true] },
 };
 
-const at = (column: PanelCursor["column"], index: number): PanelCursor => ({
-  column,
-  index,
-});
-
-const keyOf = (
-  pressed: PanelPress,
-  cursor: PanelCursor = at("model", 1),
-  inText = false,
-) => panelKeyOf({ cursor, inText, press: pressed, rows: ROWS });
-
-describe("the picker panel's keys", () => {
-  it("picks the Nth model with Mod and its digit, from anywhere in the panel", () => {
+describe("picker keys", () => {
+  it("assigns digits to enabled visible models and keeps digits typed in search", () => {
+    expect(digits).toEqual(["1", undefined, "2", "3"]);
     expect(
-      keyOf(press("1", { code: "Digit1", metaKey: true }), at("effort", 0)),
+      modelKeyOf("2", { active: 0, digits, enabled, inSearch: false }),
     ).toEqual({
-      cursor: at("model", 0),
+      index: 2,
       kind: "pick",
     });
-    expect(keyOf(press("4", { code: "Digit4", ctrlKey: true }))).toEqual({
-      cursor: at("model", 3),
-      kind: "pick",
-    });
-    // The person cannot pick the third model, and there is no ninth.
     expect(
-      keyOf(press("3", { code: "Digit3", metaKey: true })),
+      modelKeyOf("2", { active: 0, digits, enabled, inSearch: true }),
     ).toBeUndefined();
     expect(
-      keyOf(press("9", { code: "Digit9", metaKey: true })),
+      modelKeyOf("9", { active: 0, digits, enabled, inSearch: false }),
     ).toBeUndefined();
-    expect(keyOf(press("1", { code: "Digit1" }))).toBeUndefined();
-  });
-
-  it("moves to the model or effort column with Alt M or Alt E, at its checked row", () => {
     expect(
-      keyOf(press("µ", { altKey: true, code: "KeyM" }), at("effort", 2)),
+      modelDigits(Array.from({ length: 10 }, () => true)).at(-1),
+    ).toBeUndefined();
+  });
+
+  it("leaves modifiers and composition alone", () => {
+    expect(plainKey(press)).toBe(true);
+    expect(plainKey({ ...press, ctrlKey: true })).toBe(false);
+    expect(
+      plainKey({ ...press, getModifierState: (key) => key === "AltGraph" }),
+    ).toBe(false);
+    expect(
+      plainKey({ ...press, nativeEvent: { isComposing: true, keyCode: 0 } }),
+    ).toBe(false);
+    expect(
+      plainKey({ ...press, nativeEvent: { isComposing: false, keyCode: 229 } }),
+    ).toBe(false);
+  });
+
+  it("wraps around disabled rows, supports Enter from search, and stars from the focused list", () => {
+    expect(nextIndex(enabled, 0, -1)).toBe(3);
+    expect(nextIndex(enabled, 3, 1)).toBe(0);
+    expect(
+      modelKeyOf("ArrowDown", { active: 0, digits, enabled, inSearch: true }),
     ).toEqual({
-      cursor: at("model", 1),
+      index: 2,
       kind: "move",
     });
-    expect(keyOf(press("´", { altKey: true, code: "KeyE" }))).toEqual({
-      cursor: at("effort", 1),
-      kind: "move",
-    });
-  });
-
-  it("closes on Escape, wherever the focus is", () => {
-    expect(keyOf(press("Escape"))).toEqual({ kind: "close" });
-    expect(keyOf(press("Escape"), at("harness", 0), true)).toEqual({
-      kind: "close",
-    });
-  });
-
-  it("walks a column with the arrows, skipping rows that cannot be picked and wrapping round", () => {
-    expect(keyOf(press("ArrowDown"))).toEqual({
-      cursor: at("model", 3),
-      kind: "move",
-    });
-    expect(keyOf(press("ArrowDown"), at("model", 3))).toEqual({
-      cursor: at("model", 0),
-      kind: "move",
-    });
-    expect(keyOf(press("ArrowUp"), at("model", 0))).toEqual({
-      cursor: at("model", 3),
-      kind: "move",
-    });
-    expect(keyOf(press("ArrowDown"), at("harness", 0))).toEqual({
-      cursor: at("harness", 2),
-      kind: "move",
-    });
-    expect(keyOf(press("End"))).toEqual({
-      cursor: at("model", 3),
-      kind: "move",
-    });
-    expect(keyOf(press("Home"), at("model", 3))).toEqual({
-      cursor: at("model", 0),
-      kind: "move",
-    });
-  });
-
-  it("moves between columns with Left and Right, but leaves them to the search field's text", () => {
-    expect(keyOf(press("ArrowRight"))).toEqual({
-      cursor: at("effort", 1),
-      kind: "move",
-    });
-    expect(keyOf(press("ArrowLeft"))).toEqual({
-      cursor: at("harness", 0),
-      kind: "move",
-    });
-    expect(keyOf(press("ArrowRight"), at("effort", 0))).toBeUndefined();
-    expect(keyOf(press("ArrowRight"), at("model", 1), true)).toBeUndefined();
-    expect(keyOf(press("Home"), at("model", 3), true)).toBeUndefined();
-    // Down still walks the list from the search field.
-    expect(keyOf(press("ArrowDown"), at("model", 1), true)).toEqual({
-      cursor: at("model", 3),
-      kind: "move",
-    });
-  });
-
-  it("picks the row under the cursor with Enter, or Space outside the search field", () => {
-    expect(keyOf(press("Enter"), at("effort", 2))).toEqual({
-      cursor: at("effort", 2),
+    expect(
+      modelKeyOf("Enter", { active: 2, digits, enabled, inSearch: true }),
+    ).toEqual({
+      index: 2,
       kind: "pick",
     });
-    expect(keyOf(press(" "), at("harness", 2))).toEqual({
-      cursor: at("harness", 2),
-      kind: "pick",
+    expect(
+      modelKeyOf("Enter", { active: 1, digits, enabled, inSearch: true }),
+    ).toBeUndefined();
+    expect(
+      modelKeyOf("f", { active: 2, digits, enabled, inSearch: false }),
+    ).toEqual({
+      index: 2,
+      kind: "favorite",
     });
-    expect(keyOf(press(" "), at("model", 1), true)).toBeUndefined();
-    expect(keyOf(press("Enter"), at("model", 2))).toBeUndefined();
-    expect(keyOf(press("Tab"))).toBeUndefined();
   });
 });
 
-const OFFER = {
+const offer = {
   executors: [
     {
-      efforts: ["low", "high"],
+      efforts: ["low"],
       glyph: "alpha" as const,
       id: "one",
       label: "One",
-      modelFacts: new Map([["m-a", { name: "Model A 2" }]]),
-      models: ["m-a", "m-b"],
-      permissions: ["plan"],
+      models: ["shared"],
     },
     {
-      efforts: [],
+      connectionId: "first-account",
+      efforts: ["low", "high"],
       glyph: "beta" as const,
       id: "two",
-      label: "Two",
-      models: ["m-c"],
+      label: "Beta harness",
+      modelAccounts: new Map([["shared", "second-account"]]),
+      modelFacts: new Map([["shared", { efforts: [], name: "Shared 2" }]]),
+      models: ["shared", "a", "b", "c", "d", "e", "f", "g"],
     },
   ],
 };
-
-const labels = (sections: readonly PickerSection[], query = "") => {
-  const { columns, footer } = panelLayoutOf(sections, query);
-  return {
-    effort: columns.effort.rows.map(({ item }) => item.label),
-    footer: footer.map(({ id }) => id),
-    harness: columns.harness.rows.map(
-      ({ act, item }) => `${act}:${item.label}`,
-    ),
-    model: columns.model.rows.map(({ act, item }) => `${act}:${item.label}`),
-  };
+const input = {
+  choice: { executor: "one", model: "shared" },
+  options: offer,
+  phase: "started" as const,
 };
+const sections = pickerSections(input);
+const all = modelsOf(input, harnessesOf(sections, true), {
+  canSwitch: true,
+  sections,
+});
 
-describe("the picker panel's columns", () => {
-  it("lays a new Session's harnesses, models and efforts in columns and the rest in the footer", () => {
-    const sections = pickerSections({
-      choice: { executor: "one", model: "m-a" },
-      options: OFFER,
-      phase: "new",
+describe("picker offers", () => {
+  it("keeps full offered identities for cross-harness switch matches", () => {
+    const found = visibleModels(all, {
+      expanded: false,
+      favorites: new Set(),
+      query: "beta shared 2",
+      tab: "one",
+    }).rows;
+    expect(found).toHaveLength(1);
+    expect(found[0]?.switches).toBe(true);
+    expect(found[0]?.target).toEqual({
+      connectionId: "second-account",
+      executor: "two",
+      model: "shared",
     });
-    expect(labels(sections)).toEqual({
-      effort: ["Low", "High"],
-      footer: ["permission", "tools"],
-      harness: ["change:One", "change:Two"],
-      model: ["change:Model A 2", "change:m-b"],
-    });
-    expect(labels(sections, "model a").model).toEqual(["change:Model A 2"]);
-    expect(labels(sections, "M-B").model).toEqual(["change:m-b"]);
-    expect(panelRowsOf(panelLayoutOf(sections, "")).model).toEqual({
-      checked: 0,
-      enabled: [true, true],
-    });
+    expect(found[0]?.id).not.toBe(all[0]?.id);
   });
 
-  it("offers a started Session's other harnesses and models as new Sessions", () => {
-    const sections = pickerSections({
-      choice: { executor: "one", model: "m-a" },
-      options: OFFER,
-      phase: "started",
-    });
-    const layout = labels(sections);
-    expect(layout.harness).toEqual(["change:One", "switch:Two"]);
-    expect(layout.model).toEqual(["change:Model A 2", "switch:m-b"]);
-    const readOnly = panelLayoutOf(sections, "", false);
-    expect(readOnly.columns.harness.rows.map(({ act }) => act)).toEqual([
-      "change",
+  it("shows the first six and keeps favorites only when the exact offer remains", () => {
+    const favorites = new Set([
+      favoriteId({
+        connectionId: "first-account",
+        executor: "two",
+        model: "g",
+      }),
+      favoriteId({
+        connectionId: "replaced-account",
+        executor: "two",
+        model: "shared",
+      }),
     ]);
-    expect(readOnly.columns.model.rows.map(({ act }) => act)).toEqual([
-      "change",
-    ]);
-    expect(layout.footer).toEqual([]);
-    expect(panelRowsOf(panelLayoutOf(sections, "")).harness).toEqual({
-      checked: 0,
-      enabled: [false, true],
+    const folded = visibleModels(all, {
+      expanded: false,
+      favorites: favorites,
+      query: "",
+      tab: "two",
     });
+    expect(folded.rows.map(({ target }) => target.model)).toEqual([
+      "shared",
+      "a",
+      "b",
+      "c",
+      "d",
+      "e",
+      "g",
+    ]);
+    expect(folded.hidden).toBe(1);
+    expect(
+      visibleModels(all, {
+        expanded: false,
+        favorites: favorites,
+        query: "",
+        tab: FAVORITES_TAB,
+      }).rows.map(({ target }) => target.model),
+    ).toEqual(["g"]);
+    expect(
+      visibleModels(all, {
+        expanded: true,
+        favorites: favorites,
+        query: "",
+        tab: "two",
+      }).rows,
+    ).toHaveLength(8);
+  });
+
+  it("uses the picked model's account and leaves an explicit empty effort list empty", () => {
+    const choice = choose(input.choice, offer, {
+      executor: "two",
+      kind: "model",
+      value: "shared",
+    });
+    expect(sessionCreateFieldsOf(choice, offer)).toMatchObject({
+      connectionId: "second-account",
+      executor: "two",
+      model: "shared",
+    });
+    expect(
+      effortSection(offer.executors[1], choice, {
+        changeable: true,
+        phase: "started",
+      }),
+    ).toBeUndefined();
   });
 });

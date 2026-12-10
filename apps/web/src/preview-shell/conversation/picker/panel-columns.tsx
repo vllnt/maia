@@ -4,369 +4,478 @@ import {
   type KeyboardEvent,
   type ReactNode,
   type RefObject,
-  useSyncExternalStore,
+  useState,
 } from "react";
 
-import { cn } from "@vllnt/ui";
-import { Check, Search } from "lucide-react";
+import {
+  AlertDialogTrigger,
+  cn,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@vllnt/ui";
+import { Check, Plus, Search, Star } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../../rows";
 import { ExecutorIcon } from "../../executor-icon";
-import { TONE_TEXT } from "../../settings";
+import { ShellLink } from "../../navigation";
+import { sectionHref, TONE_TEXT } from "../../settings";
 
-import type { ColumnRow } from "./columns";
+import { FAVORITES_TAB, type ModelRow, optionId } from "./columns";
 import { ItemLabel } from "./item-label";
-import type { PanelColumn, PanelCursor } from "./keys";
+import { nextIndex, plainKey } from "./keys";
 import {
   NEW_SESSION_WITH,
   type PickerChange,
+  type PickerItem,
   type PickerSection,
+  sandboxExitOf,
 } from "./rules";
 
-export const HEADING =
-  "px-2 text-[length:var(--shell-fs-caps-rail)] font-[var(--shell-fw-semibold)] uppercase tracking-[var(--shell-caps-tracking)] text-[oklch(var(--shell-text-muted))]";
+export const SURFACE =
+  "border border-[oklch(var(--shell-divider))] bg-[oklch(var(--popover))] rounded-[var(--radius-surface)] !shadow-none !backdrop-blur-none";
+
+export const CONTROL = `rounded-[var(--radius-control)] text-[length:var(--shell-fs-row)] outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[oklch(var(--shell-text-primary))] hover:bg-[oklch(var(--shell-row-hover))] disabled:opacity-60 ${TOUCH_TARGET}`;
+
+const ACTIVE =
+  "border-[oklch(var(--shell-rail-row-active-border))] bg-[oklch(var(--shell-rail-row-active))]";
 
 export const NOTE =
-  "m-0 px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-muted))]";
+  "m-0 px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]";
 
-const LISTBOX = "flex flex-col gap-y-0.5 outline-none";
+const ROW_HEIGHT = "h-8 [@media(pointer:coarse)]:h-11";
+const PICK_ROW = `${CONTROL} ${ROW_HEIGHT} flex shrink-0 items-center border border-transparent`;
 
-const OPTION =
-  "flex min-h-11 w-full min-w-0 cursor-pointer items-center gap-x-2 rounded-md px-2 text-left text-[length:var(--shell-fs-row)] outline-none md:min-h-8 aria-disabled:cursor-default aria-disabled:opacity-60 hover:bg-[oklch(var(--shell-row-hover))] data-[cursor=true]:bg-[oklch(var(--shell-row-hover))] data-[cursor=true]:ring-1 data-[cursor=true]:ring-[oklch(var(--shell-text-muted))]";
-
-const PILL =
-  "min-h-11 rounded-md border border-[oklch(var(--shell-composer-border))] px-2 text-[length:var(--shell-fs-row)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] disabled:opacity-60 aria-pressed:bg-[oklch(var(--shell-row-hover))] aria-pressed:font-[var(--shell-fw-semibold)] md:min-h-7";
-
-/** The footer's name for each section; Permission reads Access. */
-const FOOTER_LABELS: Readonly<Record<string, string>> = {
-  permission: "Access",
-};
-
-const unsubscribe = (): void => undefined;
-const noSubscription = (): (() => void) => unsubscribe;
-/** An Apple platform, as `navigator.platform` names it. */
-const applePlatform = () => /Mac|iPhone|iPad|iPod/u.test(navigator.platform);
-const notApple = () => false;
-
-/** Whether the keys read ⌘ (an Apple platform) or Ctrl; the server draws Ctrl and the browser corrects it. */
-const useApple = (): boolean =>
-  useSyncExternalStore(noSubscription, applePlatform, notApple);
-
-/** The id of a column's row, for `aria-activedescendant`. */
-export const optionId = (base: string, column: PanelColumn, index: number) =>
-  `${base}-${column}-${String(index)}`;
-
-/** The id the column names as the row the keys stand on; none outside that column. */
-const activeOf = (base: string, column: PanelColumn, cursor: PanelCursor) =>
-  cursor.column === column && cursor.index >= 0
-    ? optionId(base, column, cursor.index)
-    : undefined;
-
-/** One row of a column; the pointer picks it, the keys stand on it, and the focus stays in the column. */
-const Option = ({
-  children,
-  cursor,
-  id,
-  keys,
-  onPick,
-  row,
-  title,
-}: {
-  readonly children: ReactNode;
-  readonly cursor: boolean;
-  readonly id: string;
-  /** The keys that pick it from anywhere in the panel, as `aria-keyshortcuts` names them. */
-  readonly keys?: string;
-  readonly onPick: () => void;
-  readonly row: ColumnRow;
-  readonly title?: string;
-}) => (
-  <button
-    aria-disabled={row.item.disabled || undefined}
-    aria-keyshortcuts={keys}
-    aria-selected={row.act === "change" && row.item.checked}
-    className={OPTION}
-    data-cursor={cursor}
-    id={id}
-    onClick={() => {
-      if (!row.item.disabled) onPick();
-    }}
-    onMouseDown={(event) => {
-      event.preventDefault();
-    }}
-    role="option"
-    tabIndex={-1}
-    title={title ?? row.item.reason}
-    type="button"
-  >
-    {children}
-  </button>
-);
-
-const Checked = ({ row }: { readonly row: ColumnRow }) =>
-  row.act === "change" && row.item.checked ? (
-    <Check
-      aria-hidden="true"
-      className="ml-auto h-4 w-4 shrink-0"
-      strokeWidth={1.5}
-    />
-  ) : null;
-
-/** What every column takes: its rows, the cursor, and what a pick or a key press does. */
-export type ColumnProps = {
+type HarnessTabProps = {
   readonly base: string;
-  readonly cursor: PanelCursor;
-  readonly onColumnFocus: (column: PanelColumn) => void;
-  readonly onKeys: (event: KeyboardEvent<HTMLElement>) => void;
-  readonly onPick: (column: PanelColumn, index: number) => void;
-  readonly rows: readonly ColumnRow[];
+  readonly onTab: (id: string) => void;
+  readonly rows: readonly PickerItem[];
+  readonly tab: string;
 };
 
-/** The words for a rail row: its harness, or the new Session a switch starts on it. */
-const railName = ({ act, item }: ColumnRow) =>
-  act === "switch"
-    ? `${NEW_SESSION_WITH.replace("…", "")} ${item.label}`
-    : item.label;
-
-/** The harness rail: the Session's harness, and the others a new Session can start on. */
-export const HarnessRail = ({
+const HarnessTab = ({
   base,
-  cursor,
-  listRef,
-  onColumnFocus,
-  onKeys,
-  onPick,
-  rows,
-}: ColumnProps & {
-  readonly listRef: RefObject<HTMLDivElement | null>;
-}) => (
-  <div
-    aria-activedescendant={activeOf(base, "harness", cursor)}
-    aria-label="Harness"
-    className={cn(LISTBOX, "flex-row flex-wrap md:flex-col")}
-    onFocus={() => {
-      onColumnFocus("harness");
-    }}
-    onKeyDown={onKeys}
-    ref={listRef}
-    role="listbox"
-    tabIndex={0}
-  >
-    {rows.map((row, index) => (
-      <Option
-        cursor={cursor.column === "harness" && cursor.index === index}
-        id={optionId(base, "harness", index)}
-        key={`${row.act}-${row.item.value}`}
-        onPick={() => {
-          onPick("harness", index);
-        }}
-        row={row}
-        title={
-          row.item.reason === undefined
-            ? railName(row)
-            : `${railName(row)}: ${row.item.reason}`
-        }
-      >
-        <span className="relative flex w-11 justify-center md:w-auto">
-          <ExecutorIcon
-            decorative
-            executorId={row.item.executorId ?? row.item.value}
-            size={18}
-          />
-          {row.item.tone === undefined ? null : (
-            <span
-              aria-hidden="true"
-              className={`absolute -bottom-0.5 -right-0.5 size-1.5 rounded-full bg-current ${TONE_TEXT[row.item.tone]}`}
-              data-tone={row.item.tone}
-            />
-          )}
-          <span className="sr-only">{railName(row)}</span>
-        </span>
-      </Option>
-    ))}
-  </div>
-);
-
-/** The place of a model a Mod+digit picks, as the keys read: ⌘1 or Ctrl+1. */
-const DigitHint = ({ index }: { readonly index: number }) => {
-  const apple = useApple();
-  return index < 9 ? (
-    <kbd
-      aria-hidden="true"
-      className="ml-auto shrink-0 font-sans text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-muted))]"
+  item,
+  onTab,
+  tab,
+}: Omit<HarnessTabProps, "rows"> & {
+  readonly item?: PickerItem;
+}) => {
+  const id = item?.value ?? FAVORITES_TAB;
+  const title =
+    item === undefined
+      ? undefined
+      : [item.label, item.reason].filter(Boolean).join(" · ");
+  return (
+    <button
+      aria-controls={`${base}-tab-panel`}
+      aria-label={title}
+      aria-selected={tab === id}
+      className={cn(
+        CONTROL,
+        "flex h-8 shrink-0 items-center justify-center gap-x-1 border-b-2 border-transparent px-2",
+        tab === id && "border-b-[oklch(var(--shell-text-primary))]",
+      )}
+      id={`${base}-tab-${id}`}
+      onClick={() => {
+        onTab(id);
+      }}
+      role="tab"
+      tabIndex={tab === id ? 0 : -1}
+      title={title}
+      type="button"
     >
-      {`${apple ? "⌘" : "Ctrl+"}${String(index + 1)}`}
-    </kbd>
-  ) : null;
+      {item === undefined ? (
+        <>
+          <Star aria-hidden="true" className="size-3.5" /> Favorites
+        </>
+      ) : (
+        <ExecutorIcon
+          decorative
+          executorId={item.executorId ?? item.value}
+          size={15}
+        />
+      )}
+      {item?.tone === undefined ? null : (
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 rounded-[var(--radius-control)] bg-current",
+            TONE_TEXT[item.tone],
+          )}
+          data-tone={item.tone}
+        />
+      )}
+    </button>
+  );
 };
 
-/** The search field: a combobox over the model list that keeps the focus while the arrows walk the list. */
+export const HarnessTabs = ({ base, onTab, rows, tab }: HarnessTabProps) => {
+  const ids = [FAVORITES_TAB, ...rows.map(({ value }) => value)];
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!plainKey(event)) return;
+    const step =
+      event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (step === 0) return;
+    const index = (ids.indexOf(tab) + step + ids.length) % ids.length;
+    const next = ids[index];
+    if (next === undefined) return;
+    event.preventDefault();
+    onTab(next);
+    const buttons =
+      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+    buttons[index]?.focus();
+  };
+  return (
+    <div className="order-2 flex gap-x-1 border-b border-[oklch(var(--shell-divider))]">
+      <div
+        aria-label="Harness"
+        className="flex min-w-0 gap-x-1 overflow-x-auto"
+        onKeyDown={onKeyDown}
+        role="tablist"
+        tabIndex={-1}
+      >
+        <HarnessTab base={base} onTab={onTab} tab={tab} />
+        {rows.map((item) => (
+          <HarnessTab
+            base={base}
+            item={item}
+            key={item.value}
+            onTab={onTab}
+            tab={tab}
+          />
+        ))}
+      </div>
+      <ShellLink
+        aria-label="Add connection"
+        className={cn(
+          CONTROL,
+          "ml-auto flex size-8 shrink-0 items-center justify-center",
+        )}
+        href={sectionHref("clis")}
+        title="Add connection"
+      >
+        <Plus aria-hidden="true" className="size-4" />
+      </ShellLink>
+    </div>
+  );
+};
+
+type ModelKeys = (event: KeyboardEvent<HTMLElement>) => void;
+
 export const ModelSearch = ({
+  activeId,
   base,
-  cursor,
   inputRef,
-  onColumnFocus,
   onKeys,
   onQuery,
   query,
-}: Pick<ColumnProps, "base" | "cursor" | "onColumnFocus" | "onKeys"> & {
+}: {
+  readonly activeId?: string | undefined;
+  readonly base: string;
   readonly inputRef: RefObject<HTMLInputElement | null>;
-  readonly onQuery: (query: string) => void;
+  readonly onKeys: ModelKeys;
+  readonly onQuery: (value: string) => void;
   readonly query: string;
 }) => (
-  <label className="flex items-center gap-x-2 rounded-md border border-[oklch(var(--shell-composer-border))] px-2">
+  <label className="order-1 flex items-center gap-x-2 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] px-2 focus-within:ring-2 focus-within:ring-[oklch(var(--shell-text-primary))]">
     <Search
       aria-hidden="true"
-      className="h-3.5 w-3.5 shrink-0 text-[oklch(var(--shell-text-muted))]"
-      strokeWidth={1.5}
+      className="size-3.5 shrink-0 text-[oklch(var(--shell-text-muted))]"
     />
     <span className="sr-only">Search models</span>
     <input
-      aria-activedescendant={activeOf(base, "model", cursor)}
+      aria-activedescendant={activeId}
       aria-autocomplete="list"
       aria-controls={`${base}-models`}
       aria-expanded="true"
       autoComplete="off"
-      className="h-9 w-full min-w-0 bg-transparent text-base text-[oklch(var(--shell-text-primary))] outline-none placeholder:text-[oklch(var(--shell-text-muted))] md:h-8 md:text-[length:var(--shell-fs-row)]"
+      className={cn(
+        "h-8 w-full min-w-0 bg-transparent text-base outline-none placeholder:text-[oklch(var(--shell-text-muted))] md:text-[length:var(--shell-fs-row)]",
+        TOUCH_TARGET,
+      )}
       onChange={(event) => {
         onQuery(event.target.value);
-      }}
-      onFocus={() => {
-        onColumnFocus("model");
       }}
       onKeyDown={onKeys}
       placeholder="Search models"
       ref={inputRef}
       role="combobox"
       spellCheck={false}
-      type="text"
       value={query}
     />
   </label>
 );
 
-/** The models by name, with a started Session's "New Session with…" ones after them. */
-export const ModelList = ({
-  base,
-  cursor,
-  onPick,
-  rows,
-}: Omit<ColumnProps, "onKeys">) => {
-  const switchAt = rows.findIndex(({ act }) => act === "switch");
+type ModelListProps = {
+  readonly activeId?: string | undefined;
+  readonly base: string;
+  readonly digits: readonly (string | undefined)[];
+  readonly favorites: Pick<ReadonlySet<string>, "has">;
+  readonly global: boolean;
+  readonly onFavorite: (row: ModelRow) => void;
+  readonly onKeys: ModelKeys;
+  readonly onPick: (row: ModelRow) => void;
+  readonly rows: readonly ModelRow[];
+};
+
+const modelOption = (row: ModelRow, index: number, props: ModelListProps) => {
+  const { activeId, base, digits, global, onPick } = props;
+  const digit = digits[index];
+  const id = optionId(base, row);
+  return (
+    <button
+      aria-disabled={row.item.disabled || undefined}
+      aria-keyshortcuts={digit}
+      aria-label={
+        global ? `${row.item.label}, ${row.harness.label}` : undefined
+      }
+      aria-selected={row.item.checked}
+      className={cn(
+        PICK_ROW,
+        "w-full gap-x-1.5 px-2 text-left aria-disabled:opacity-60",
+        (row.item.checked || id === activeId) && ACTIVE,
+      )}
+      id={id}
+      key={row.id}
+      onClick={() => {
+        onPick(row);
+      }}
+      onMouseDown={(event) => {
+        event.preventDefault();
+      }}
+      role="option"
+      tabIndex={-1}
+      title={
+        row.switches ? `${NEW_SESSION_WITH} ${row.item.label}` : row.item.reason
+      }
+      type="button"
+    >
+      {global ? (
+        <ExecutorIcon decorative executorId={row.harness.value} size={15} />
+      ) : null}
+      <ItemLabel item={row.item} />
+      {row.switches ? <span className={NOTE}>New Session</span> : null}
+      {row.item.checked ? (
+        <Check aria-hidden="true" className="ml-auto size-3.5 shrink-0" />
+      ) : null}
+      {digit === undefined ? null : (
+        <kbd
+          aria-hidden="true"
+          className="ml-auto shrink-0 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]"
+        >
+          {digit}
+        </kbd>
+      )}
+    </button>
+  );
+};
+
+export const ModelList = (props: ModelListProps) => {
+  const { activeId, base, favorites, onFavorite, onKeys, rows } = props;
   return (
     <div
-      aria-label="Model"
-      className={cn(LISTBOX, "relative max-h-60 overflow-y-auto md:max-h-64")}
-      id={`${base}-models`}
-      role="listbox"
+      className="grid max-h-56 grid-cols-[minmax(0,1fr)_auto] gap-x-1 overflow-y-auto overscroll-contain"
+      data-model-scroll
     >
-      {rows.length === 0 ? <p className={NOTE}>No match</p> : null}
-      {rows.map((row, index) => (
-        <div className="contents" key={`${row.act}-${row.item.value}`}>
-          {index === switchAt ? (
-            <p className={cn(NOTE, "pt-2")} role="presentation">
-              {NEW_SESSION_WITH}
-            </p>
-          ) : null}
-          <Option
-            cursor={cursor.column === "model" && cursor.index === index}
-            id={optionId(base, "model", index)}
-            {...(index < 9
-              ? {
-                  keys: `Meta+${String(index + 1)} Control+${String(index + 1)}`,
-                }
-              : {})}
-            onPick={() => {
-              onPick("model", index);
-            }}
-            row={row}
-          >
-            <ItemLabel item={row.item} />
-            <Checked row={row} />
-            <DigitHint index={index} />
-          </Option>
-        </div>
-      ))}
+      <div
+        aria-activedescendant={activeId}
+        aria-label="Model"
+        className={cn(CONTROL, "flex min-w-0 flex-col hover:bg-transparent")}
+        id={`${base}-models`}
+        onKeyDown={onKeys}
+        role="listbox"
+        tabIndex={0}
+      >
+        {rows.map((row, index) => modelOption(row, index, props))}
+      </div>
+      <div className="flex flex-col">
+        {rows.map((row) =>
+          row.listed ? (
+            <button
+              aria-label={`Favorite ${row.item.label}, ${row.harness.label}`}
+              aria-pressed={favorites.has(row.id)}
+              className={cn(
+                PICK_ROW,
+                "w-8 justify-center",
+                favorites.has(row.id) && ACTIVE,
+              )}
+              key={row.id}
+              onClick={() => {
+                onFavorite(row);
+              }}
+              type="button"
+            >
+              <Star
+                aria-hidden="true"
+                className="size-3.5"
+                fill={favorites.has(row.id) ? "currentColor" : "none"}
+              />
+            </button>
+          ) : (
+            <span className={ROW_HEIGHT} key={row.id} />
+          ),
+        )}
+      </div>
     </div>
   );
 };
 
-/** The effort levels the model takes; the model's own default reads "Default". */
-export const EffortList = ({
-  base,
-  cursor,
-  listRef,
-  onColumnFocus,
-  onKeys,
-  onPick,
-  rows,
-}: ColumnProps & {
-  readonly listRef: RefObject<HTMLDivElement | null>;
-}) => (
-  <div
-    aria-activedescendant={activeOf(base, "effort", cursor)}
-    aria-label="Effort"
-    className={LISTBOX}
-    onFocus={() => {
-      onColumnFocus("effort");
-    }}
-    onKeyDown={onKeys}
-    ref={listRef}
-    role="listbox"
-    tabIndex={0}
-  >
-    {rows.map((row, index) => (
-      <Option
-        cursor={cursor.column === "effort" && cursor.index === index}
-        id={optionId(base, "effort", index)}
-        key={row.item.value}
-        onPick={() => {
-          onPick("effort", index);
-        }}
-        row={row}
-      >
-        <span className="min-w-0 truncate">{row.item.label}</span>
-        {row.item.reason === undefined ? null : (
-          <span className="shrink-0 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-muted))]">
-            {row.item.reason}
-          </span>
-        )}
-        <Checked row={row} />
-      </Option>
-    ))}
-  </div>
-);
+const effortKeys =
+  (choices: readonly boolean[]) => (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!plainKey(event)) return;
+    const step =
+      event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+    if (step === 0) return;
+    const buttons = [...event.currentTarget.querySelectorAll("button")];
+    const index = nextIndex(
+      choices,
+      buttons.indexOf(event.target as HTMLButtonElement),
+      step,
+    );
+    if (index === undefined) return;
+    event.preventDefault();
+    buttons[index]?.focus();
+  };
 
-/** One footer section as a row of buttons: access, machine, where it runs, also run on. */
-export const FooterSection = ({
-  onChange,
+export const EffortBar = ({
+  enabled,
+  groupRef,
+  onPick,
   section,
 }: {
-  readonly onChange: (change: PickerChange) => void;
+  readonly enabled: boolean;
+  readonly groupRef: RefObject<HTMLDivElement | null>;
+  readonly onPick: (item: PickerItem) => void;
   readonly section: PickerSection;
 }) => {
-  const label = FOOTER_LABELS[section.id] ?? section.label;
+  const [focused, setFocused] = useState<number>();
+  const choices = section.items.map((item) => enabled && !item.disabled);
+  const stop = [
+    focused,
+    section.items.findIndex(({ checked }) => checked),
+    choices.indexOf(true),
+  ].find((index) => index !== undefined && choices[index] === true);
   return (
-    <div aria-label={label} className="flex flex-col gap-y-1" role="group">
-      <span className={HEADING}>{label}</span>
-      {section.note === undefined ? null : (
-        <p className={NOTE}>{section.note}</p>
-      )}
-      <div className="flex flex-wrap gap-1 px-2">
-        {section.items.map((item) => (
+    <div>
+      <p className={NOTE}>
+        Effort{section.note === undefined ? "" : ` · ${section.note}`}
+      </p>
+      <div
+        aria-label="Effort"
+        className="flex gap-x-0.5 overflow-x-auto"
+        onKeyDown={effortKeys(choices)}
+        ref={groupRef}
+        role="radiogroup"
+        tabIndex={-1}
+      >
+        {section.items.map((item, index) => (
           <button
-            aria-pressed={item.checked}
-            className={PILL}
-            disabled={item.disabled}
+            aria-checked={item.checked}
+            className={cn(
+              CONTROL,
+              "flex min-h-8 flex-1 shrink-0 flex-col items-center justify-center whitespace-nowrap border border-[oklch(var(--shell-divider))] px-1.5",
+              item.checked && ACTIVE,
+            )}
+            disabled={!choices[index]}
             key={item.value}
             onClick={() => {
-              onChange({ kind: section.id, value: item.value });
+              onPick(item);
             }}
-            title={item.reason}
+            onFocus={() => {
+              setFocused(index);
+            }}
+            role="radio"
+            tabIndex={index === stop ? 0 : -1}
             type="button"
           >
             {item.label}
+            {item.reason === undefined ? null : (
+              <span className="text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]">
+                {item.reason}
+              </span>
+            )}
           </button>
         ))}
+      </div>
+    </div>
+  );
+};
+
+export const FooterPopover = ({
+  children,
+  label,
+  name = label,
+}: {
+  readonly children: ReactNode;
+  readonly label: string;
+  readonly name?: string;
+}) => (
+  <Popover>
+    <PopoverTrigger className={cn(CONTROL, "min-h-8 shrink-0 px-2")}>
+      {label}
+    </PopoverTrigger>
+    <PopoverContent
+      aria-label={name}
+      className={cn(
+        SURFACE,
+        "z-[60] max-h-[min(50dvh,20rem)] w-[min(21rem,calc(100vw-1.5rem))] space-y-2 overflow-y-auto p-2",
+      )}
+      material="solid"
+      side="top"
+    >
+      {children}
+    </PopoverContent>
+  </Popover>
+);
+
+export const FooterSection = ({
+  confirmSandboxExit,
+  onChange,
+  section,
+}: {
+  readonly confirmSandboxExit?: boolean;
+  readonly onChange: (change: PickerChange) => void;
+  readonly section: PickerSection;
+}) => {
+  const label = section.id === "permission" ? "Access" : section.label;
+  return (
+    <div aria-label={label} className="space-y-1" role="group">
+      <p className={NOTE}>
+        {label}
+        {section.note === undefined ? "" : ` · ${section.note}`}
+      </p>
+      <div className="flex flex-wrap gap-1">
+        {section.items.map((item) => {
+          const change = { kind: section.id, value: item.value };
+          const button = (
+            <button
+              aria-pressed={item.checked}
+              className={cn(
+                CONTROL,
+                "min-h-8 border border-[oklch(var(--shell-divider))] px-2",
+                item.checked && ACTIVE,
+              )}
+              disabled={item.disabled}
+              key={item.value}
+              onClick={() => {
+                onChange(change);
+              }}
+              title={item.reason}
+              type="button"
+            >
+              {item.label}
+            </button>
+          );
+          return confirmSandboxExit === true &&
+            sandboxExitOf(change, [section]) !== undefined ? (
+            <AlertDialogTrigger asChild key={item.value}>
+              {button}
+            </AlertDialogTrigger>
+          ) : (
+            button
+          );
+        })}
       </div>
     </div>
   );

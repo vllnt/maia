@@ -19,9 +19,11 @@ export type {
   ShortcutAction,
 } from "./keyboard-map";
 export {
+  FIELD_CHORDS,
   isShortcutAction,
   keyBindingsOf,
   keyLabelOf,
+  PICKER_SHORTCUTS,
   resolveKey,
 } from "./keyboard-map";
 export { crumbLabelsOf } from "./labels";
