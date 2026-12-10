@@ -244,8 +244,29 @@ void test("compiles the macOS process host on a hosted macOS runner", () => {
   assert.equal(upload["if-no-files-found"], "error");
   assert.equal(
     upload.path,
-    "services/node/dist/bin/maia-process-host-darwin-arm64\nservices/node/dist/bin/maia-process-host-darwin-arm64.build.json\n",
+    "services/node/dist/bin/maia-process-host-darwin-arm64\nservices/node/dist/bin/maia-process-host-darwin-arm64.build.json\nservices/node/dist/bin/maia-screen-darwin-arm64\n",
   );
+});
+
+void test("packs a terminal screen sidecar for each process host's target beside the Node bundle", () => {
+  const darwin = stepRunning("darwin-host", /-p maia-screen/u);
+  assert.equal(
+    darwin.run,
+    "cargo build --release --locked -p maia-screen\ncp target/release/maia-screen services/node/dist/bin/maia-screen-darwin-arm64",
+  );
+  assert.ok(
+    stepPosition("darwin-host", darwin) <
+      stepPosition("darwin-host", stepUsing("darwin-host", "upload-artifact")),
+  );
+  const build = stepIndex("build", BUILD);
+  const pack = stepIndex("build", NODE_PACK);
+  [
+    "cargo build --release --locked -p maia-screen\ninstall -m 755 target/release/maia-screen services/node/dist/bin/maia-screen-linux-x64",
+    "install -m 755 .artifacts/darwin-process-host/maia-screen-darwin-arm64 services/node/dist/bin/",
+  ].forEach((command) => {
+    const index = commandsOf("build").indexOf(command);
+    assert.ok(build < index && index < pack, command);
+  });
 });
 
 void test("builds the tarballs with both process hosts", () => {

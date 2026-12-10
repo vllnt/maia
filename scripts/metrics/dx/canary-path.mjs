@@ -47,6 +47,15 @@ const buildStep = "Build the public packages and the web app";
 const turboBuild = "pnpm exec turbo run build --cache=local:,remote:";
 const workflowBuild = `${turboBuild} --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web`;
 
+const screenSidecar = `cargo build --release --locked -p maia-screen
+install -m 755 target/release/maia-screen services/node/dist/bin/maia-screen-linux-x64`;
+const packAndVerify = `mkdir -p "$ARTIFACTS"
+for DIRECTORY in packages/protocol packages/sdk packages/agent services/node packages/client-core apps/cli
+do
+  pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
+done
+node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"`;
+
 /** @param {string} step @returns {ReadonlyArray<Mirrored>} a step of the build job that the path runs unchanged */
 const built = (step) => [{ job: "build", step }];
 
@@ -82,14 +91,21 @@ const steps = [
       'node scripts/release/npm-packages.mjs prepare --version "$VERSION"',
   },
   {
-    mirrors: built("Pack and verify the tarballs"),
+    // Verify requires the sidecar the workflow compiles after its build; this step compiles it first.
+    mirrors: [
+      {
+        job: "build",
+        script: packAndVerify,
+        step: "Pack and verify the tarballs",
+      },
+      {
+        job: "build",
+        script: screenSidecar,
+        step: "Compile the Linux terminal screen sidecar",
+      },
+    ],
     name: "tarballs packed and verified",
-    script: `mkdir -p "$ARTIFACTS"
-for DIRECTORY in packages/protocol packages/sdk packages/agent services/node packages/client-core apps/cli
-do
-  pnpm --dir "$DIRECTORY" pack --pack-destination "$ARTIFACTS"
-done
-node scripts/release/npm-packages.mjs verify --directory "$ARTIFACTS" --version "$VERSION"`,
+    script: `${screenSidecar}\n${packAndVerify}`,
   },
   {
     mirrors: built("Check that no test switch reaches the tarballs"),
@@ -166,12 +182,14 @@ export const leftOut = Object.freeze({
   ["build: Install dependencies"]:
     "the command runs in a checkout whose dependencies are installed",
   ["build: Pack the web app into a release file"]: web,
+  ["build: Put the macOS terminal screen sidecar in the Node package"]: noMac,
   ["build: Put the web archive's digest in the Node package"]: web,
   ["build: Record the digests of the web archive"]: web,
   ["build: Report the digest of the digest list as a job output"]:
     "a job output for the publish job, and nothing is published",
   ["build: Write the machine-readable references"]: references,
   ["darwin-host: Compile the helper"]: noMac,
+  ["darwin-host: Compile the terminal screen sidecar"]: noMac,
   ["test-linux: Check the tarballs against the build's digests"]:
     "one host packs and installs the same files, so no download needs a check",
   ["test-linux: Give the Node.js runtime private permissions"]: runtime,
