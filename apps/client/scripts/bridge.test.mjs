@@ -199,7 +199,7 @@ void test("MaiaShellView delivers stream frames bound to the document generation
 void test("ShellBridge binds queued subscriptions to the originating document and settles failed provisional navigations", () => {
   assert.match(
     bridge,
-    /let originDocument = document\s+let originEpoch = navigationEpoch\s+Task \{ @MainActor in/u,
+    /let originDocument = document\s+let originEpoch = navigationEpoch\s+let originAckGeneration = relayAckGeneration\s+Task \{ @MainActor in/u,
   );
   assert.match(
     bridge,
@@ -256,14 +256,22 @@ void test("seeded Maestro confines relay acks to a generation-bound loopback tap
   assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
 });
 
-void test("ShellBridge binds loopback relay-tap admission to relayAckGeneration across navigation and unpair", () => {
+void test("ShellBridge captures relayAckGeneration before Task dispatch and checks it before and after await", () => {
   assert.match(
-    bridge,
-    /origin\.host == "127\.0\.0\.1", relayAckOrigins\.contains\(origin\.absoluteString\)[\s\S]*?forHTTPHeaderField: "x-maia-relay-ack"/u,
+    swiftFunction(bridge, "request"),
+    /ackGeneration: UInt64[\s\S]*?let task = Task \{[\s\S]*?ackGeneration: ackGeneration,/u,
   );
   assert.match(
-    bridge,
-    /let ackGeneration = relayAckGeneration[\s\S]*?if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"/u,
+    swiftFunction(bridge, "send"),
+    /if let relayAcks, ackGeneration == relayAckGeneration, origin\.host == "127\.0\.0\.1",[\s\S]*?forHTTPHeaderField: "x-maia-relay-ack"/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "send"),
+    /if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"/u,
+  );
+  assert.doesNotMatch(
+    swiftFunction(bridge, "send"),
+    /let ackGeneration = relayAckGeneration/u,
   );
   assert.match(
     swiftFunction(bridge, "advanceDocument"),

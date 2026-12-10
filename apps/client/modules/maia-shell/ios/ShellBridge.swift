@@ -162,6 +162,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     let relayAcks = (body["relayAcks"] as? String).flatMap { Self.isRelayAcks($0) ? $0 : nil }
     let originDocument = document
     let originEpoch = navigationEpoch
+    let originAckGeneration = relayAckGeneration
     Task { @MainActor in
       replyHandler(
         Self.reply(
@@ -170,6 +171,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
             parameters,
             originDocument: originDocument,
             originEpoch: originEpoch,
+            originAckGeneration: originAckGeneration,
             relayAcks: relayAcks)),
         nil)
     }
@@ -188,6 +190,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     _ parameters: [String: Any],
     originDocument: UInt64,
     originEpoch: UInt64,
+    originAckGeneration: UInt64,
     relayAcks: String?
   ) async -> Result<Any, Refusal> {
     guard originDocument == document else {
@@ -203,7 +206,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
         "schemaVersion": Self.capabilitiesVersion,
       ])
     case "shell_ready": return .success(NSNull())
-    case "shell_pair": return await pair(parameters)
+    case "shell_pair": return await pair(parameters, ackGeneration: originAckGeneration)
     // Sign-out: streams end and the credential leaves the Keychain, so the next
     // lifecycle read is `not_paired` and the page draws the pairing form.
     case "shell_unpair":
@@ -211,7 +214,8 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return PairingStore.forget()
         ? .success(NSNull())
         : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
-    case "node_request": return await request(parameters, relayAcks: relayAcks)
+    case "node_request":
+      return await request(parameters, ackGeneration: originAckGeneration, relayAcks: relayAcks)
     case "node_cancel": return .success(cancel(parameters))
     case "observation_subscribe":
       guard originEpoch == navigationEpoch else {
@@ -254,14 +258,19 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
 
   /// Redeems a one-time code: sends the SDK's envelope with the code, keeps
   /// the credential the Node returns, and answers without it.
-  private func pair(_ parameters: [String: Any]) async -> Result<Any, Refusal> {
+  private func pair(_ parameters: [String: Any], ackGeneration: UInt64) async -> Result<Any, Refusal> {
     guard let code = parameters["code"] as? String, Self.isSecret(code),
       let originText = parameters["origin"] as? String, let origin = Self.nodeOrigin(originText),
       let envelope = parameters["envelope"]
     else {
       return .failure(Refusal(reason: "request_denied", message: "The pairing request was not valid."))
     }
-    let answer = await send(envelope, to: origin, credential: code, deadline: parameters["deadlineMs"])
+    let answer = await send(
+      envelope,
+      to: origin,
+      credential: code,
+      deadline: parameters["deadlineMs"],
+      ackGeneration: ackGeneration)
     guard case .success(let response) = answer else { return answer }
     guard var root = response as? [String: Any], var payload = root["payload"] as? [String: Any],
       payload["ok"] as? Bool == true, var result = payload["result"] as? [String: Any],
@@ -281,7 +290,11 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   /// One request to the paired Node, which the page may cancel by its ID.
-  private func request(_ parameters: [String: Any], relayAcks: String? = nil) async -> Result<Any, Refusal> {
+  private func request(
+    _ parameters: [String: Any],
+    ackGeneration: UInt64,
+    relayAcks: String? = nil
+  ) async -> Result<Any, Refusal> {
     if parameters["target"] != nil {
       return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
     }
@@ -301,6 +314,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
         to: origin,
         credential: pairing.credential,
         deadline: deadline,
+        ackGeneration: ackGeneration,
         relayAcks: relayAcks)
     }
     requests[requestId] = task
@@ -349,6 +363,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     to origin: URL,
     credential: String,
     deadline: Any?,
+    ackGeneration: UInt64,
     relayAcks: String? = nil
   ) async -> Result<Any, Refusal> {
     guard JSONSerialization.isValidJSONObject(envelope),
@@ -365,11 +380,12 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.setValue("application/json", forHTTPHeaderField: "accept")
     request.setValue("\(Self.pairingScheme) \(credential)", forHTTPHeaderField: "authorization")
-    if let relayAcks, origin.host == "127.0.0.1", relayAckOrigins.contains(origin.absoluteString) {
+    if let relayAcks, ackGeneration == relayAckGeneration, origin.host == "127.0.0.1",
+      relayAckOrigins.contains(origin.absoluteString)
+    {
       request.setValue(relayAcks, forHTTPHeaderField: "x-maia-relay-ack")
     }
     request.httpBody = body
-    let ackGeneration = relayAckGeneration
     do {
       let (bytes, response) = try await session.bytes(for: request)
       guard let http = response as? HTTPURLResponse else {
