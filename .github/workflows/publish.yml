@@ -168,6 +168,10 @@ jobs:
         env:
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
         run: node services/node/scripts/build-process-host.mjs --output services/node/dist/bin/maia-process-host-darwin-arm64
+      # `maia terminal screen` starts this sidecar from beside the Node
+      # bundle; the build job puts it there.
+      - name: Compile the terminal screen sidecar
+        run: node services/node/scripts/build-screen-sidecar.mjs
       - name: Upload the helper
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -176,6 +180,7 @@ jobs:
           path: |
             services/node/dist/bin/maia-process-host-darwin-arm64
             services/node/dist/bin/maia-process-host-darwin-arm64.build.json
+            services/node/dist/bin/maia-screen-darwin-arm64
           retention-days: 14
 
   build:
@@ -268,6 +273,13 @@ jobs:
           MAIA_SOURCE_REVISION: ${{ env.RELEASE_SHA }}
         run: |-
           pnpm exec turbo run build --cache=local:,remote: --filter=@maiaos/node... --filter=@maiaos/client-core... --filter=@maiaos/cli... --filter=@maiaos/web
+      # The Node starts `maia terminal screen`'s sidecar from beside its
+      # bundle, so each process host's target ships its sidecar. The build
+      # above clears dist, so both go in after it.
+      - name: Compile the Linux terminal screen sidecar
+        run: node services/node/scripts/build-screen-sidecar.mjs
+      - name: Put the macOS terminal screen sidecar in the Node package
+        run: install -m 755 .artifacts/darwin-process-host/maia-screen-darwin-arm64 services/node/dist/bin/
       # The archive goes in a directory of its own: the npm checks, the publish
       # step and the upload glob treat every *.tgz in the npm directory as an
       # npm package. Its digest travels in the Node package, which npm signs,
