@@ -10,10 +10,18 @@ tags:
 - runFlow: open-session.yaml
 # apps/web/src/preview-shell/conversation/composer/field.tsx
 - tapOn: "Message"
-- inputText: ${MAIA_SEND_TEXT}
-- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 2000
+- inputText: "${MAIA_SEND_TEXT}"
+- runFlow:
+    when:
+      notVisible: "Send message|Steer the running turn"
+    commands:
+      - hideKeyboard
 # apps/web/src/preview-shell/conversation/composer/parts.tsx
 # While an earlier run's turn still runs, the same button steers it.
+- waitForAnimationToEnd:
+    timeout: 2000
 - tapOn: "Send message|Steer the running turn"
 # The bubble reads "Sending…" until the Node takes the message, then shows it
 # plainly or says why it refused
@@ -22,5 +30,13 @@ tags:
     notVisible: "Sending…"
     timeout: 30000
 - assertNotVisible: "(Not sent|No answer from the Node).*"
-- assertVisible: ${MAIA_SEND_TEXT}
+- extendedWaitUntil:
+    visible: "${MAIA_SEND_TEXT}"
+    timeout: 45000
+# On a seeded run, waits for the stand-in Codex driver's single-prefix reply
+# ("Heard: <words>"); maestro-node.mjs independently verifies native stream
+# delivery over /api/v1/observations so fallback polling cannot mask a failure.
+- extendedWaitUntil:
+    visible: "${MAIA_EXPECT_REPLY}"
+    timeout: 45000
 - takeScreenshot: send-message

@@ -1,0 +1,279 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { connect } from "node:net";
+
+import type { StreamRelayEvent } from "@maiaos/sdk";
+import { describe, expect, it } from "vitest";
+
+import { messageBridgeOf } from "../src/host/message-bridge";
+
+import {
+  parseSeededMaestroCommand,
+  relayFrameDigest,
+  startRelayTap,
+  verifySeededRelay,
+} from "./relay-tap.ts";
+
+/** Builds an unmasked RFC 6455 server-to-client text frame. */
+const textFrame = (payload: string) => {
+  const body = Buffer.from(payload, "utf8");
+  const header =
+    body.length < 126
+      ? Buffer.from([129, body.length])
+      : Buffer.from([129, 126, (body.length >> 8) & 255, body.length & 255]);
+  return Buffer.concat([header, body]);
+};
+
+type Deliver = (id: unknown, event: unknown, documentId?: unknown) => boolean;
+
+const noDelivery: Deliver = () => false;
+
+const makeShellWindow = (
+  onPost: (body: Record<string, unknown>) => unknown,
+) => {
+  let deliver: Deliver = noDelivery;
+  const mark = Object.freeze({
+    get _deliver() {
+      return deliver;
+    },
+    set _deliver(next: Deliver) {
+      deliver = next;
+    },
+    version: 1,
+  });
+  const postMessage = (body: Record<string, unknown>) =>
+    Promise.resolve(onPost(body));
+  return {
+    deliver: (id: unknown, event: unknown, documentId?: unknown) =>
+      mark._deliver(id, event, documentId),
+    window: {
+      ["__MAIA_SHELL__"]: mark,
+      webkit: { messageHandlers: { maiaShell: { postMessage } } },
+    },
+  };
+};
+
+const openRawPairedSocket = (tapOrigin: string) =>
+  new Promise<string>((resolve, reject) => {
+    const tapPort = Number(new URL(tapOrigin).port);
+    const socket = connect(tapPort, "127.0.0.1", () => {
+      socket.write(
+        `GET /api/v1/observations HTTP/1.1\r\nHost: 127.0.0.1:${String(tapPort)}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nAuthorization: Maia-Pairing secret\r\n\r\n`,
+      );
+    });
+    let received = "";
+    socket.on("data", (chunk) => {
+      received += chunk.toString("latin1");
+    });
+    socket.on("end", () => {
+      resolve(received);
+    });
+    socket.on("error", reject);
+  });
+
+const startMockNode = async (frames: readonly string[]) => {
+  const seenAckHeaders: (string | string[] | undefined)[] = [];
+  const server = createServer((incoming, response) => {
+    seenAckHeaders.push(incoming.headers["x-maia-relay-ack"]);
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        ok: true,
+        replies: ["Heard: Live turn check #1", "Heard: Live turn check #2"],
+      }),
+    );
+  });
+  server.on("upgrade", (incoming, socket) => {
+    if (incoming.headers.authorization !== "Maia-Pairing secret") {
+      socket.end("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      return;
+    }
+    socket.write("HTTP/1.1 101 Switching Protocols\r\n\r\n");
+    frames.forEach((frame) => {
+      socket.write(textFrame(frame));
+    });
+    socket.end();
+  });
+  await new Promise<void>((resolve) => {
+    server.listen(0, "127.0.0.1", () => {
+      resolve();
+    });
+  });
+  const { port } = server.address() as AddressInfo;
+  return {
+    close: () => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => {
+        server.close(() => {
+          resolve();
+        });
+      });
+    },
+    origin: `http://127.0.0.1:${String(port)}`,
+    seenAckHeaders,
+  };
+};
+
+describe("the loopback relay tap", () => {
+  const snapshot =
+    '{"kind":"snapshot","operationId":"observe.events","sequence":"0"}';
+  const attached =
+    '{"kind":"attached","terminal":false,"operationId":"session.attach"}';
+  const catchUpTurn2 =
+    '{"kind":"records","terminal":false,"operationId":"session.attach","streamId":"stream_catchup","data":{"records":[{"sequence":2,"text":"Heard: Live turn check #2"}]}}';
+  const synced =
+    '{"kind":"synchronized","terminal":false,"operationId":"session.attach"}';
+  const liveTurn1 =
+    '{"kind":"records","terminal":false,"operationId":"session.attach","streamId":"stream_live","data":{"records":[{"sequence":1,"text":"Heard: Live turn check #1"}]}}';
+  const liveTurn2 =
+    '{"kind":"records","terminal":false,"operationId":"session.attach","streamId":"stream_live","data":{"records":[{"sequence":2,"text":"Heard: Live turn check #2"}]}}';
+
+  it("passes when the renderer acknowledges each seeded live-lane turn frame and strips the ack header upstream", async () => {
+    const upstream = await startMockNode([
+      snapshot,
+      attached,
+      synced,
+      liveTurn1,
+      liveTurn2,
+    ]);
+    const tap = await startRelayTap(upstream.origin);
+    try {
+      const probe = await fetch(`${tap.origin}/api/v1/operations`, {
+        method: "POST",
+      });
+      expect(probe.headers.get("x-maia-relay-tap")).toBe("1");
+      await openRawPairedSocket(tap.origin);
+      expect(verifySeededRelay(tap.stats, 2)).toMatchObject({
+        missingTurns: [1, 2],
+        ok: false,
+      });
+
+      const postedAcks: string[] = [];
+      const shell = makeShellWindow(async (body) => {
+        if (body.command === "node_request") {
+          const ack =
+            typeof body.relayAcks === "string" ? body.relayAcks : undefined;
+          if (ack !== undefined) postedAcks.push(ack);
+          const reply = await fetch(`${tap.origin}/api/v1/operations`, {
+            headers: ack === undefined ? {} : { "x-maia-relay-ack": ack },
+            method: "POST",
+          });
+          return { ok: true, value: await reply.json() };
+        }
+        return { ok: true, value: undefined };
+      });
+      const bridge = messageBridgeOf(shell.window);
+      const events: StreamRelayEvent[] = [];
+      const frames = bridge.openChannel((event) => {
+        events.push(event);
+      });
+      await bridge.command("session_attach", { attachId: "attach_1", frames });
+
+      expect(shell.deliver(1, { kind: "frame", text: liveTurn1 })).toBe(true);
+      expect(shell.deliver(1, { kind: "frame", text: liveTurn2 })).toBe(true);
+      await bridge.request("node_request", {
+        envelope: { operationId: "session.items" },
+        requestId: "req_1",
+      });
+
+      expect(events).toHaveLength(2);
+      expect(postedAcks).toEqual([
+        `${relayFrameDigest(liveTurn1)},${relayFrameDigest(liveTurn2)}`,
+      ]);
+      expect(upstream.seenAckHeaders).toEqual([undefined, undefined]);
+      expect(verifySeededRelay(tap.stats, 2)).toMatchObject({
+        missingTurns: [],
+        ok: true,
+      });
+      expect(verifySeededRelay(tap.stats, 2).summary).toContain("http=[200:2]");
+    } finally {
+      await tap.close();
+      await upstream.close();
+    }
+  });
+
+  it("fails deterministically when live relay delivery is suppressed even if pre-synchronized catch-up and fallback HTTP polling return the suppressed turn", async () => {
+    const upstream = await startMockNode([
+      snapshot,
+      attached,
+      catchUpTurn2,
+      synced,
+      liveTurn1,
+      liveTurn2,
+    ]);
+    const tap = await startRelayTap(upstream.origin);
+    try {
+      await openRawPairedSocket(tap.origin);
+      const shell = makeShellWindow(async (body) => {
+        if (body.command === "node_request") {
+          const ack =
+            typeof body.relayAcks === "string" ? body.relayAcks : undefined;
+          const reply = await fetch(`${tap.origin}/api/v1/operations`, {
+            headers: ack === undefined ? {} : { "x-maia-relay-ack": ack },
+            method: "POST",
+          });
+          return { ok: true, value: await reply.json() };
+        }
+        return { ok: true, value: undefined };
+      });
+      const bridge = messageBridgeOf(shell.window);
+      const events: StreamRelayEvent[] = [];
+      const frames = bridge.openChannel((event) => {
+        events.push(event);
+      });
+      await bridge.command("session_attach", { attachId: "attach_1", frames });
+
+      // Deliver pre-synchronized catch-up for turn #2 plus live turn #1, while suppressing live turn #2.
+      expect(shell.deliver(1, { kind: "frame", text: snapshot })).toBe(true);
+      expect(shell.deliver(1, { kind: "frame", text: catchUpTurn2 })).toBe(
+        true,
+      );
+      expect(shell.deliver(1, { kind: "frame", text: liveTurn1 })).toBe(true);
+      expect(events).toHaveLength(3);
+
+      // Fallback HTTP polling still returns both replies to the UI.
+      const polled = (await bridge.request("node_request", {
+        envelope: { operationId: "session.items" },
+        requestId: "req_poll",
+      })) as { replies: string[] };
+      expect(polled.replies).toEqual([
+        "Heard: Live turn check #1",
+        "Heard: Live turn check #2",
+      ]);
+
+      // Verification fails because turn #2 arrived before synchronized rather than on the live lane.
+      expect(verifySeededRelay(tap.stats, 2)).toMatchObject({
+        missingTurns: [2],
+        ok: false,
+      });
+    } finally {
+      await tap.close();
+      await upstream.close();
+    }
+  });
+
+  it("parses seeded Maestro device targets and custom commands", () => {
+    expect(parseSeededMaestroCommand(["ipad", "3"], "maestro.sh", {})).toEqual({
+      arguments_: ["maestro.sh", "ipad", "3"],
+      command: "sh",
+      custom: false,
+      expectedTurns: 3,
+      verifyRelay: true,
+    });
+    expect(
+      parseSeededMaestroCommand(["--", "node", "probe.mjs"], "maestro.sh", {
+        ["MAIA_REQUIRE_RELAY"]: "1",
+        ["MAIA_REQUIRE_RELAY_TURNS"]: "2",
+      }),
+    ).toEqual({
+      arguments_: ["probe.mjs"],
+      command: "node",
+      custom: true,
+      expectedTurns: 2,
+      verifyRelay: true,
+    });
+    expect(() =>
+      parseSeededMaestroCommand(["android"], "maestro.sh", {}),
+    ).toThrow(/usage: maestro-node\.mjs/u);
+  });
+});

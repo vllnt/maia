@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import {
   createServer,
   type IncomingMessage,
@@ -34,7 +33,6 @@ import {
   NODE_API_PANEL_PATH,
   NODE_API_PANEL_SESSION_HEADER,
   NODE_API_PANEL_SESSION_PATH,
-  NODE_API_PANEL_TICKET_PARAMETER,
   NODE_API_PRINCIPAL_HEADER,
   NODE_API_SESSION_CREDENTIAL_BYTES,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
@@ -77,6 +75,7 @@ import {
   makeNodeApiHeaderDeadline,
   makeNodeApiPipelineRejectionHandler,
   makeNodeApiSlots,
+  type PendingPermit,
   racePeerDisconnect,
   readNodeApiHttpBody,
   rejectNodeApiUpgrade,
@@ -106,8 +105,11 @@ import {
   panelCookie,
   panelResponseHeaders,
   panelSessionCookie,
-  panelSessionEnded,
+  panelTicket,
   type PanelTickets,
+  requestedWebSocketProtocols,
+  takePanelTicket,
+  validPanelUpgrade,
 } from "./panel/index.js";
 import type { NodeApiReachBind } from "./reach-bind/index.js";
 import {
@@ -1270,12 +1272,6 @@ const handleRequest = (context: RequestContext) =>
     (effect) => withOrigin(effect, context.bind, context.request),
   );
 
-const requestedWebSocketProtocols = (request: IncomingMessage): string[] =>
-  (singleHeader(request, "sec-websocket-protocol") ?? "")
-    .split(",")
-    .map((value) => value.trim())
-    .filter((value) => value.length > 0);
-
 const validateUpgrade = (
   request: IncomingMessage,
   bind: ListenerBind,
@@ -1680,9 +1676,14 @@ const observeUpgrade = (
   );
 
 /** A pending permit alone until the subscription authenticates, then an established stream's slots. */
-const admitHandshake = (context: UpgradeContext, upgrade: UpgradeRequest) =>
+const admitHandshake = (
+  context: UpgradeContext,
+  upgrade: UpgradeRequest,
+  held?: PendingPermit,
+) =>
   Effect.gen(function* () {
-    const pending = yield* takePendingPermit(context.admission.handshakes);
+    const pending =
+      held ?? (yield* takePendingPermit(context.admission.handshakes));
     if (!pending.held)
       return yield* rejectNodeApiUpgrade(
         upgrade.socket,
@@ -1705,7 +1706,11 @@ const admitHandshake = (context: UpgradeContext, upgrade: UpgradeRequest) =>
   }).pipe(Effect.scoped);
 
 /** Refuses an upgrade while the stream slots are full; a local loopback peer takes them at once. */
-const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) => {
+const admitUpgrade = (
+  context: UpgradeContext,
+  upgrade: UpgradeRequest,
+  held?: PendingPermit,
+) => {
   const refuse = (reason: string) =>
     rejectNodeApiUpgrade(upgrade.socket, 400, reason);
   if (!context.bind.reach)
@@ -1724,82 +1729,44 @@ const admitUpgrade = (context: UpgradeContext, upgrade: UpgradeRequest) => {
     (reason) => refuse(reason).pipe(Effect.as(false)),
   ).pipe(
     Effect.flatMap((open) =>
-      open ? admitHandshake(context, upgrade) : Effect.void,
+      open ? admitHandshake(context, upgrade, held) : Effect.void,
     ),
   );
-};
-
-/** The ticket of a panel upgrade: the one query parameter, a 32-byte secret. */
-const panelTicket = (url: string): string | undefined => {
-  const query = url.slice(NODE_API_PANEL_OBSERVATION_PATH.length);
-  if (!query.startsWith("?")) return undefined;
-  const parameters = [...new URLSearchParams(query.slice(1))];
-  const [name, value] = parameters[0] ?? [];
-  return parameters.length === 1 &&
-    name === NODE_API_PANEL_TICKET_PARAMETER &&
-    isPanelSecret(value)
-    ? value
-    : undefined;
 };
 
 const isPanelUpgrade = (request: IncomingMessage, bind: ListenerBind) =>
   !bind.reach &&
   request.url?.startsWith(`${NODE_API_PANEL_OBSERVATION_PATH}?`) === true;
 
-/** The upgrade's shape: the Host and Origin of one admitted authority, GET and the observation protocol. */
-const validPanelUpgrade = (request: IncomingMessage, listener: PanelListener) =>
-  hasSafeHeaders(request) &&
-  panelAuthority(request, {
-    bindHost: listener.bind.host,
-    configuredOrigin: listener.input.panel?.origin,
-    originRequired: true,
-  }) !== undefined &&
-  request.method === "GET" &&
-  requestedWebSocketProtocols(request).includes(NODE_API_WEBSOCKET_PROTOCOL);
+const bindPanelTicket = (
+  context: UpgradeContext,
+  grant: Effect.Success<ReturnType<typeof takePanelTicket>>,
+) =>
+  Option.map(grant, (value): UpgradeContext => ({
+    ...context,
+    ...value,
+    input: { ...context.input, localCredential: value.localCredential },
+  }));
 
-/** A panel session's principal: a digest of its store key, so a cursor names the session and never its key. */
-const panelPrincipalId = (key: string) =>
-  `principal_panel_${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
-
-/**
- * Spends the ticket. While the session it names still resolves, the upgrade
- * serves with the ticket as the subscribe frame's token and closes the
- * socket when that session ends.
- */
-const panelTicketContext = (context: UpgradeContext, ticket: string) =>
-  Effect.gen(function* () {
-    const { database, panel } = context.input;
-    const key = yield* context.admission.panelTickets.take(ticket);
-    if (panel === undefined || key === undefined) return Option.none();
-    const live = yield* Effect.option(panel.sessions.resolve(key));
-    return Option.map(live, ({ role }): UpgradeContext => ({
-      ...context,
-      input: { ...context.input, localCredential: ticket },
-      principalId: panelPrincipalId(key),
-      role,
-      sessionEnded: panelSessionEnded(
-        database.observationCommits,
-        panel.sessions,
-        key,
-      ),
-    }));
-  });
-
-/**
- * A panel's observation upgrade spends its ticket; the subscribe frame then
- * presents the same ticket as its token, so the operator's bearer never
- * reaches the browser. The socket closes when the session ends.
- */
 const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
   function* (context: UpgradeContext, upgrade: UpgradeRequest) {
     const ticket = panelTicket(upgrade.request.url ?? "");
-    if (ticket === undefined || !validPanelUpgrade(upgrade.request, context))
+    const { host } = context.bind;
+    if (
+      ticket === undefined ||
+      !validPanelUpgrade(upgrade.request, host, context.input.panel?.origin)
+    )
       return yield* rejectNodeApiUpgrade(
         upgrade.socket,
         400,
         "Invalid Node API panel observation upgrade.",
       );
-    const admitted = yield* panelTicketContext(context, ticket);
+    const grant = yield* takePanelTicket(
+      context.input.database.observationCommits,
+      context.input.panel,
+      { ticket, tickets: context.admission.panelTickets },
+    );
+    const admitted = bindPanelTicket(context, grant);
     yield* Option.isSome(admitted)
       ? admitUpgrade(admitted.value, upgrade)
       : rejectNodeApiUpgrade(
@@ -1808,6 +1775,67 @@ const admitPanelUpgrade = Effect.fn("NodeApiServer.admitPanelUpgrade")(
           "The panel observation ticket is not valid.",
         );
   },
+);
+
+const pairedUpgradeSecret = (request: IncomingMessage) => {
+  const header = singleHeader(request, "authorization") ?? "";
+  return header.startsWith(PAIRING_PREFIX)
+    ? Effect.map(
+        Effect.option(
+          pairingSecret(request, header.slice(PAIRING_PREFIX.length)),
+        ),
+        Option.getOrUndefined,
+      )
+    : Effect.void;
+};
+
+const bindPairedUpgrade = (
+  context: UpgradeContext,
+  secret: string,
+  resolve: NonNullable<NodeApiObservationInput["resolvePairedCredential"]>,
+): UpgradeContext => ({
+  ...context,
+  input: {
+    ...context.input,
+    localCredential: "\u0000",
+    resolvePairedCredential: (token) =>
+      localNodeCredentialsMatch(secret, token)
+        ? resolve(token)
+        : Effect.fail(
+            makeNodeRuntimeError(
+              "authentication_failed",
+              "Node API pairing authentication failed.",
+            ),
+          ),
+  },
+});
+
+const admitPairedUpgrade = Effect.fn("NodeApiServer.admitPairedUpgrade")(
+  function* (context: UpgradeContext, upgrade: UpgradeRequest) {
+    const held = context.bind.reach
+      ? yield* takePendingPermit(context.admission.handshakes)
+      : undefined;
+    if (held !== undefined && !held.held)
+      return yield* rejectNodeApiUpgrade(
+        upgrade.socket,
+        400,
+        "The Node API pending observation limit was reached.",
+      );
+    const secret = yield* pairedUpgradeSecret(upgrade.request);
+    const resolve = context.input.resolvePairedCredential;
+    const live =
+      secret !== undefined && resolve !== undefined
+        ? yield* Effect.option(resolve(secret))
+        : Option.none();
+    yield* Option.isSome(live) && secret !== undefined && resolve !== undefined
+      ? admitUpgrade(bindPairedUpgrade(context, secret, resolve), upgrade, held)
+      : rejectNodeApiUpgrade(
+          upgrade.socket,
+          401,
+          "Node API pairing authentication failed.",
+        );
+  },
+  Effect.scoped,
 );
 
 const handleUpgrade =
@@ -1831,6 +1859,12 @@ const handleUpgrade =
           400,
           "Invalid Node API observation upgrade.",
         ),
+      );
+      return;
+    }
+    if (request.headersDistinct.authorization !== undefined) {
+      void admission.run(
+        admitPairedUpgrade(context, { head, request, socket }),
       );
       return;
     }

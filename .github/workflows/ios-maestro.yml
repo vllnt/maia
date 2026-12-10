@@ -30,9 +30,9 @@ env:
 
 jobs:
   boot:
-    name: iOS shell boots to the pairing form (iPhone, iPad)
+    name: iOS shell Maestro journeys (iPhone, iPad)
     runs-on: macos-latest
-    timeout-minutes: 60
+    timeout-minutes: 105
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,6 +49,8 @@ jobs:
           node-version-file: .node-version
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the Node with its macOS process host
+        run: pnpm exec turbo run build --filter=@maiaos/node...
       # Maestro runs on the runner's own JDK 21 (no workflow here pins
       # actions/setup-java). The release zip is checked against the digest
       # the release publishes in checksums_sha256.txt.
@@ -78,37 +80,67 @@ jobs:
           xcrun simctl bootstatus maia-ios-iphone -b
       # A step timeout fails a hung Maestro run instead of cancelling the job,
       # so the screenshots below still upload.
-      - name: Run the boot flow 3 times on iPhone
-        timeout-minutes: 15
+      - name: Run the seeded Maestro flows 3 times on iPhone
+        timeout-minutes: 35
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
-        run: pnpm --filter @maiaos/client test:maestro iphone 3
+        run: pnpm --filter @maiaos/client test:maestro --seeded iphone 3
       - name: Swap to the iPad simulator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcrun simctl shutdown maia-ios-iphone || true
+          xcrun simctl shutdown all || true
           xcrun simctl bootstatus maia-ios-ipad -b
+          xcrun simctl launch maia-ios-ipad dev.maia.mobile || true
       # A failed iPhone run does not hide the iPad's result.
-      - name: Run the boot flow 3 times on iPad
+      - name: Run the seeded Maestro flows 3 times on iPad
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 15
+        timeout-minutes: 35
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
-        run: pnpm --filter @maiaos/client test:maestro ipad 3
-      # TODO(pair journey in CI): the pair-and-list, open-session and
-      # send-message flows need a Dev Node on this runner. Missing: a script
-      # that starts a seeded Node (apps/web/e2e/sample-node.ts seeds Projects
-      # and Sessions but prints a web sign-in link) and prints a shell pairing
-      # code from `maia node pair --role operator` for that Node's profile,
-      # to pass as MAIA_NODE_URL and MAIA_PAIR_CODE.
-      - name: Keep the Maestro screenshots and logs
+        run: pnpm --filter @maiaos/client test:maestro --seeded ipad 3
+      # Stage only explicitly named takeScreenshot PNG outputs; raw Maestro
+      # logs, commands.json, hierarchy JSON and automatic failure captures
+      # (including pairing-step screenshots) are never uploaded.
+      - name: Stage allowlisted Maestro screenshots
+        id: stage_artifacts
         if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          rm -rf .artifacts/maestro-upload
+          mkdir -p .artifacts/maestro-upload
+          if [ -d .artifacts/maestro ]; then
+            find .artifacts/maestro -type f -path '*/takeScreenshot/*' \
+              \( -name 'boot-not-paired.png' -o -name 'pair-and-list.png' -o -name 'open-session.png' -o -name 'send-message.png' \) \
+              -print0 |
+              while IFS= read -r -d '' file; do
+                rel="${file#.artifacts/maestro/}"
+                dest=".artifacts/maestro-upload/$rel"
+                mkdir -p "$(dirname "$dest")"
+                cp "$file" "$dest"
+              done
+          fi
+          unexpected=$(find .artifacts/maestro-upload -type f ! \( -path '*/takeScreenshot/*' -a \( -name 'boot-not-paired.png' -o -name 'pair-and-list.png' -o -name 'open-session.png' -o -name 'send-message.png' \) \))
+          if [ -n "$unexpected" ]; then
+            echo "Refusing to upload non-allowlisted files: $unexpected" >&2
+            exit 1
+          fi
+          set +e
+          grep -r -a -F "MAIA_PAIR_CODE" .artifacts/maestro-upload > /dev/null
+          scan_status=$?
+          set -e
+          if [ "$scan_status" -eq 0 ]; then
+            echo "Refusing to upload artifact containing MAIA_PAIR_CODE" >&2
+            exit 1
+          fi
+          if [ "$scan_status" -ne 1 ]; then
+            echo "Refusing to upload artifact: hygiene scan failed with status $scan_status" >&2
+            exit 1
+          fi
+      - name: Keep the sanitized Maestro screenshots
+        if: ${{ !cancelled() && steps.stage_artifacts.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: ios-maestro
-          # commands.json records typed text, such as a pairing code.
-          path: |
-            .artifacts/maestro
-            !.artifacts/maestro/**/commands.json
+          path: .artifacts/maestro-upload/**/takeScreenshot/*.png
           if-no-files-found: ignore
           retention-days: 14

@@ -6,7 +6,12 @@ export {
   panelAssetPath,
   panelResponseHeaders,
 } from "./assets.js";
-export { type PanelAuthority, panelAuthority } from "./authority.js";
+export {
+  type PanelAuthority,
+  panelAuthority,
+  requestedWebSocketProtocols,
+  validPanelUpgrade,
+} from "./authority.js";
 export {
   clearedPanelCookie,
   isPanelSecret,
@@ -17,5 +22,7 @@ export {
   panelSessionCookie,
   panelSessionEnded,
   type PanelSessionGrant,
+  panelTicket,
   type PanelTickets,
+  takePanelTicket,
 } from "./session.js";

@@ -2,7 +2,9 @@ import { createHash, randomBytes } from "node:crypto";
 
 import {
   type LocalNodeRequestEnvelope,
+  NODE_API_PANEL_OBSERVATION_PATH,
   NODE_API_PANEL_PATH,
+  NODE_API_PANEL_TICKET_PARAMETER,
 } from "@maiaos/protocol";
 import { Clock, DateTime, Duration, Effect, Option } from "effect";
 
@@ -106,6 +108,40 @@ export const panelSessionCookie = (
 export const clearedPanelCookie = (secure: boolean): string =>
   `${PANEL_COOKIE_NAME}=; ${cookieAttributes(secure)}; Max-Age=0`;
 
+/** The ticket of a panel upgrade: the one query parameter, a 32-byte secret. */
+export const panelTicket = (url: string): string | undefined => {
+  const query = url.slice(NODE_API_PANEL_OBSERVATION_PATH.length);
+  if (!query.startsWith("?")) return undefined;
+  const parameters = [...new URLSearchParams(query.slice(1))];
+  const [name, value] = parameters[0] ?? [];
+  return parameters.length === 1 &&
+    name === NODE_API_PANEL_TICKET_PARAMETER &&
+    isPanelSecret(value)
+    ? value
+    : undefined;
+};
+
+const sha256Hex = (value: string): string =>
+  createHash("sha256").update(value).digest("hex");
+
+/** Spends one panel observation ticket and resolves its live session. */
+export const takePanelTicket = (
+  commits: CommitSignal,
+  panel: NodeApiPanelInput | undefined,
+  grant: { readonly ticket: string; readonly tickets: PanelTickets },
+) =>
+  Effect.gen(function* () {
+    const key = yield* grant.tickets.take(grant.ticket);
+    if (panel === undefined || key === undefined) return Option.none();
+    const live = yield* Effect.option(panel.sessions.resolve(key));
+    return Option.map(live, ({ role }) => ({
+      localCredential: grant.ticket,
+      principalId: `principal_panel_${sha256Hex(key).slice(0, 32)}`,
+      role,
+      sessionEnded: panelSessionEnded(commits, panel.sessions, key),
+    }));
+  });
+
 /** One-use observation tickets of one listener; each names the session that asked for it. */
 export type PanelTickets = {
   readonly issue: (key: string) => Effect.Effect<{
@@ -115,9 +151,6 @@ export type PanelTickets = {
   /** The session that asked for an unexpired ticket; taking a ticket spends it in every case. */
   readonly take: (ticket: string) => Effect.Effect<string | undefined>;
 };
-
-const ticketDigest = (ticket: string): string =>
-  createHash("sha256").update(ticket).digest("hex");
 
 type IssuedTickets = Map<
   string,
@@ -139,7 +172,7 @@ const issueTicket = (issued: IssuedTickets, key: string) =>
     pruneTickets(issued, now);
     const ticket = randomBytes(32).toString("base64url");
     const expiresAt = now + TICKET_TTL_MS;
-    issued.set(ticketDigest(ticket), { expiresAt, key });
+    issued.set(sha256Hex(ticket), { expiresAt, key });
     return {
       expiresAt: DateTime.formatIso(DateTime.makeUnsafe(expiresAt)),
       ticket,
@@ -148,7 +181,7 @@ const issueTicket = (issued: IssuedTickets, key: string) =>
 
 const takeTicket = (issued: IssuedTickets, ticket: string) =>
   Effect.map(Clock.currentTimeMillis, (now) => {
-    const digest = ticketDigest(ticket);
+    const digest = sha256Hex(ticket);
     const entry = issued.get(digest);
     issued.delete(digest);
     return entry !== undefined && entry.expiresAt > now ? entry.key : undefined;

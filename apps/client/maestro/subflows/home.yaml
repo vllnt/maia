@@ -10,11 +10,32 @@ appId: dev.maia.mobile
 # (apps/web/src/preview-shell/workspace-home/group-list.tsx).
 - extendedWaitUntil:
     visible: "Pairing code|Sessions"
-    timeout: 30000
+    timeout: 60000
 - runFlow:
     when:
       visible: "Pairing code"
-    file: pair.yaml
+    commands:
+      - runFlow: pair.yaml
+      # On a loaded simulator, WKWebView's first focus/inputText can drop a
+      # character or tap before the form submits. Wait for Sessions or a
+      # client-side validation alert, then retry once on a clean relaunch if
+      # the pairing form is still shown.
+      - extendedWaitUntil:
+          visible: "Sessions|The Node address must be|A pairing code has 43"
+          timeout: 20000
+          optional: true
+      - runFlow:
+          when:
+            visible: "Pairing code"
+          commands:
+            - launchApp
+            - extendedWaitUntil:
+                visible: "Pairing code|Sessions"
+                timeout: 60000
+            - runFlow:
+                when:
+                  visible: "Pairing code"
+                file: pair.yaml
 - extendedWaitUntil:
     visible: "Sessions"
-    timeout: 30000
+    timeout: 60000
