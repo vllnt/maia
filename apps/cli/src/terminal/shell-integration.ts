@@ -1,11 +1,3 @@
-import * as Effect from "effect/Effect";
-
-import {
-  CliArgumentError,
-  type CommandContext,
-  type CommandEffect,
-} from "../command-line/index.js";
-
 const SCRIPTS = {
   bash: `# Maia terminal shell integration (bash >= 5.1). Source explicitly to opt in.
 [[ $- == *i* ]] || return 0; [ "\${MAIA_TERMINAL_PANE:-}" = "1" ] || return 0; (( BASH_VERSINFO[0] > 5 || (BASH_VERSINFO[0] == 5 && BASH_VERSINFO[1] >= 1) )) || return 0; [[ -z "\${__MAIA_SHELL_INTEGRATION_BASH:-}" ]] || return 0; __MAIA_SHELL_INTEGRATION_BASH=1; __maia_in_cmd=0; __maia_osc7_cwd() { local LC_ALL=C p="$PWD" out="" ch hex; local -i i; for ((i = 0; i < \${#p}; i++)); do ch="\${p:i:1}"; case "$ch" in [a-zA-Z0-9/._~-]) out+="$ch" ;; *) printf -v hex '%%%02X' "'$ch"; out+="$hex" ;; esac; done; printf '\\e]7;file://%s\\a' "$out"; }; __maia_precmd() { local __maia_status=$?; if [[ "$__maia_in_cmd" = "1" ]]; then __maia_in_cmd=0; printf '\\e]133;D;%d\\a' "$__maia_status"; fi; __maia_osc7_cwd; printf '\\e]133;A\\a'; return "$__maia_status"; }; if [[ "$(declare -p PROMPT_COMMAND 2>/dev/null)" == "declare -a"* ]]; then PROMPT_COMMAND=(__maia_precmd "\${PROMPT_COMMAND[@]}"); elif [[ -n "\${PROMPT_COMMAND:-}" ]]; then PROMPT_COMMAND=(__maia_precmd "$PROMPT_COMMAND"); else PROMPT_COMMAND=(__maia_precmd); fi; PS1="\${PS1:-}\\[\\e]133;B\\a\\]"; PS0="\${PS0:-}"'\${__maia_in_cmd:$((__maia_in_cmd=1)):0}'$'\\e]133;C\\a'
@@ -20,13 +12,7 @@ status is-interactive; or return 0; test "$MAIA_TERMINAL_PANE" = 1; or return 0;
 
 export type ShellIntegrationShell = keyof typeof SCRIPTS;
 export const shellIntegrationScript = (s: ShellIntegrationShell) => SCRIPTS[s];
-export const runTerminalShellIntegration = (
-  [shell, ...rest]: readonly string[],
-  context: CommandContext,
-): CommandEffect =>
-  Effect.sync(() => {
-    if (rest.length > 0 || shell === undefined || !(shell in SCRIPTS))
-      throw new CliArgumentError("Name one shell: bash, zsh or fish.");
-    context.io.stdout(SCRIPTS[shell as ShellIntegrationShell]);
-    return 0;
-  });
+export const lookupShellIntegration = (shell: string | undefined) =>
+  shell !== undefined && shell in SCRIPTS
+    ? SCRIPTS[shell as ShellIntegrationShell]
+    : undefined;

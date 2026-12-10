@@ -5,6 +5,7 @@ export {
   runTerminalList,
   runTerminalRead,
   runTerminalScreen,
+  runTerminalShellIntegration,
   runTerminalShow,
   runTerminalWait,
 } from "./commands.js";
@@ -18,4 +19,3 @@ export {
   runTerminalResize,
   runTerminalSignal,
 } from "./control-commands.js";
-export { runTerminalShellIntegration } from "./shell-integration.js";
