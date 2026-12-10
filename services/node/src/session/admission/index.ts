@@ -1,6 +1,7 @@
 export {
   type ContributorRecord,
   contributorResources,
+  HostHealthWindow,
   makeContributorWindow,
   type SessionUsage,
 } from "./contributors.js";

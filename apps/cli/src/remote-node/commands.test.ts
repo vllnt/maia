@@ -767,6 +767,7 @@ void test("node list text lines up health, load and the reason a host failed", a
     "READING",
     "PRESSURE",
     "SESSIONS",
+    "CPU USED",
     "LOAD/CPU",
     "CORES",
     "MEM FREE",
@@ -880,10 +881,11 @@ void test("node list shows a frozen host reading as stale beside the time the No
     .trimEnd()
     .split("\n")
     .map((line) => line.split(/ {2,}/u))[2];
-  assert.deepEqual(frozenRow?.slice(7, 15), [
+  assert.deepEqual(frozenRow?.slice(7, 16), [
     "stale",
     "unknown",
     "0",
+    "-",
     "0.37",
     "-",
     "62%",
@@ -896,6 +898,7 @@ void test("node list keeps each host's reported pressure and absolute readings",
   const version = "0.1.0-nightly.20261023.1";
   const hostHealth = {
     cpuCores: 4,
+    cpuUsedPercent: 37.5,
     diskFreeGib: 12,
     diskFreePercent: 12,
     diskTotalGib: 100,
@@ -968,7 +971,7 @@ void test("node list keeps each host's reported pressure and absolute readings",
   assert.equal(human.code, 0);
   assert.match(
     human.stdout,
-    /overloaded cpu +0 +1\.25 +4 +- +12% \(12\.0\/100\.0 GiB\)/u,
+    /overloaded cpu +0 +38% +1\.25 +4 +- +12% \(12\.0\/100\.0 GiB\)/u,
   );
 });
 

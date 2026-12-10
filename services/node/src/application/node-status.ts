@@ -25,7 +25,7 @@ import type { ProcessResourceManager } from "../runtime/process/resource/index.j
 import {
   type ContributorRecord,
   contributorResources,
-  type makeContributorWindow,
+  type HostHealthWindow,
   readHostStatus,
   type SessionUsage,
 } from "../session/admission/index.js";
@@ -178,6 +178,7 @@ export type StatusInput = {
   };
   /** The environment worker launches inherit; with a `runtimeDirectory`, status reads where the host check's denials lie. */
   readonly executorEnvironment?: Readonly<NodeJS.ProcessEnv>;
+  readonly hostCpu?: HostHealthWindow["Service"]["cpu"];
   readonly options?: NodeBuild & {
     readonly headlessApprovals?: "off" | "on";
     readonly hostAuthority?: HostAuthoritySetting;
@@ -220,10 +221,11 @@ const buildFacts = ({ checkout, commit, version }: NodeBuild = {}) => ({
 const statusOfHost = (
   stateDirectory: string | undefined,
   hostHealthDetail?: "pressure" | true,
+  hostCpu?: StatusInput["hostCpu"],
 ) =>
   stateDirectory === undefined
     ? Effect.succeed<Pick<LocalNodeStatusResult, "host" | "hostHealth">>({})
-    : readHostStatus(stateDirectory, hostHealthDetail).pipe(
+    : readHostStatus(stateDirectory, hostHealthDetail, hostCpu).pipe(
         Effect.provide(NodeFileSystem.layer),
       );
 
@@ -233,7 +235,7 @@ export type StatusSessions = {
     sessionId: string,
   ) => Effect.Effect<ContributorRecord | undefined>;
   readonly usage: Effect.Effect<readonly SessionUsage[]>;
-  readonly window: ReturnType<typeof makeContributorWindow>;
+  readonly window: HostHealthWindow["Service"]["contributors"];
 };
 
 type HostStatus = Pick<LocalNodeStatusResult, "host" | "hostHealth">;
@@ -268,10 +270,12 @@ export const withContributors = Effect.fn("DesktopNode.statusContributors")(
 
 /** The host's readings; a pressure read also names the Sessions behind them. */
 const hostStatusOf = (input: StatusInput, detail?: "pressure" | true) =>
-  Effect.flatMap(statusOfHost(input.paths.stateDirectory, detail), (host) =>
-    detail === "pressure" && input.sessions !== undefined
-      ? withContributors(input.sessions, host)
-      : Effect.succeed(host),
+  Effect.flatMap(
+    statusOfHost(input.paths.stateDirectory, detail, input.hostCpu),
+    (host) =>
+      detail === "pressure" && input.sessions !== undefined
+        ? withContributors(input.sessions, host)
+        : Effect.succeed(host),
   );
 
 /** Builds `node.status`; each run reads storage health and the host again. */

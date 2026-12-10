@@ -195,7 +195,10 @@ import {
   type SecretStoreService,
   systemdCredsStoreFor,
 } from "../secret-store/index.js";
-import type { HostCapacity } from "../session/admission/index.js";
+import {
+  type HostCapacity,
+  HostHealthWindow,
+} from "../session/admission/index.js";
 import {
   reconcileSessionActivations,
   type SessionActivationServices,
@@ -754,9 +757,10 @@ const accessServices = Effect.fn("DesktopNode.accessServices")(function* (
 
 const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
   function* (input: RuntimeInput, resources: LocalRuntimePrerequisites) {
-    const scope = { ...resources, input };
+    const window = yield* HostHealthWindow;
+    const scope = { ...resources, input: { ...input, hostCpu: window.cpu } };
     const executeRequest = makeLocalNodeRequestExecutor(
-      makeNodeRequestExecutorInput(scope),
+      makeNodeRequestExecutorInput(scope, window.contributors),
     );
     const cursorSigningKey = yield* Effect.acquireRelease(
       Effect.sync(() => randomBytes(32)),
@@ -780,6 +784,7 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
       ...coordinatorServices(resources.database, input.options),
     };
   },
+  Effect.provide(HostHealthWindow.layer()),
 );
 
 /** The Node's bounded background schedules: event retention and goal drift. */

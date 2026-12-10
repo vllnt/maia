@@ -57,7 +57,6 @@ import {
 import type { ProcessResourceManager } from "../runtime/process/resource/index.js";
 import type { SecretUseService } from "../secret/index.js";
 import type { SecretStoreService } from "../secret-store/index.js";
-import { makeContributorWindow } from "../session/admission/index.js";
 import {
   observeSessions,
   sessionListReads,
@@ -348,11 +347,10 @@ export const makeSessionRequestExecutor = (resources: NodeApiResources) =>
   });
 
 /** The live Sessions' last process measurements and records; a failed read names none. */
-const statusSessions = ({
-  database,
-  executors,
-  pi,
-}: NodeApiResources): StatusSessions => ({
+const statusSessions = (
+  { database, executors, pi }: NodeApiResources,
+  window: StatusSessions["window"],
+): StatusSessions => ({
   record: (sessionId) =>
     database.showSession(sessionId).pipe(
       Effect.map(({ session }) => ({
@@ -374,11 +372,12 @@ const statusSessions = ({
     ),
     Effect.orElseSucceed(() => []),
   ),
-  window: makeContributorWindow(),
+  window,
 });
 
 export const makeNodeRequestExecutorInput = (
   resources: NodeApiResources,
+  window: StatusSessions["window"],
 ): NodeRequestExecutorInput => ({
   executeControlRequest: (request, commandId, invocationCredential) =>
     executeControlRequest(resources, request, {
@@ -387,7 +386,7 @@ export const makeNodeRequestExecutorInput = (
     }),
   localCredential: resources.secret.token,
   status: configuredStatus(
-    { ...resources.input, sessions: statusSessions(resources) },
+    { ...resources.input, sessions: statusSessions(resources, window) },
     resources.database,
     resources.manager,
   ),
