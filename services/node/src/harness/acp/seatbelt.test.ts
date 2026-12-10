@@ -57,34 +57,50 @@ describe("the macOS Seatbelt profile of an ACP reading Session (ACP-2)", () => {
     await writeFile(join(gitDirectory, "commondir"), "../..\n");
     const link = join(base, "linked", "shortcut");
     await symlink(worktree, link);
+    await mkdir(join(base, "vault"));
+    await symlink(join(base, "vault"), join(base, "alias"));
 
     const { parameters, profile } = await render(link, [
       join(base, "secret"),
-      join(base, "missing", "leaf"),
+      join(base, "alias", "missing", "leaf"),
     ]);
 
     const roots = [worktree, gitDirectory, join(main, ".git")];
-    const expectedAncestors = [...new Set(roots.flatMap(ancestors))].filter(
-      (path) => !roots.includes(path),
+    const denials = [
+      join(base, "secret"),
+      join(base, "vault", "missing", "leaf"),
+    ];
+    const named = [...roots, ...denials];
+    const expectedAncestors = [...new Set(named.flatMap(ancestors))].filter(
+      (path) => !named.some((p) => path === p || path.startsWith(`${p}/`)),
     );
     const values = Object.values(parameters);
     expect(group(parameters, "ROOT_")).toEqual(roots);
+    expect(group(parameters, "DENY_")).toEqual(denials);
     expect(group(parameters, "ANCESTOR_")).toEqual(expectedAncestors);
+    expect(expectedAncestors).toContain(join(base, "vault", "missing"));
     expect(new Set(values).size).toBe(values.length);
     expect(values).toContain(join(base, "linked"));
     expect(values).not.toContain("/");
-    expect(parameters).toMatchObject({
-      ["DENY_0"]: join(base, "secret"),
-      ["DENY_1"]: join(base, "missing", "leaf"),
-    });
     expect(profile).not.toContain(base);
     expect(profile).toContain(
-      '(deny file-write*\n  (subpath (param "ROOT_0"))',
+      '(deny file-write* file-link\n  (subpath (param "ROOT_0"))',
     );
     expect(profile).toContain('(literal (param "ANCESTOR_0"))');
-    expect(profile).toContain(
-      '(deny file-read* file-write*\n  (subpath (param "DENY_0"))',
-    );
+    expect(profile).toContain('(deny file*\n  (subpath (param "DENY_0"))');
+  });
+
+  it("denies a SQLite database together with its write-ahead log, shared memory and journal", async () => {
+    const folder = join(base, "database-tree");
+    await mkdir(folder);
+    const database = join(base, "node", "maia.sqlite");
+    const { parameters } = await render(folder, [database]);
+    expect(group(parameters, "DENY_")).toEqual([
+      database,
+      `${database}-wal`,
+      `${database}-shm`,
+      `${database}-journal`,
+    ]);
   });
 
   it("protects a plain repository's .git directory and a folder without Git as roots", async () => {
@@ -120,6 +136,24 @@ describe("the macOS Seatbelt profile of an ACP reading Session (ACP-2)", () => {
         const tree = join(base, "dangling");
         await mkdir(tree);
         await writeFile(join(tree, ".git"), "gitdir: ../nowhere\n");
+        return tree;
+      },
+    ],
+    [
+      "an empty commondir",
+      async () => {
+        const tree = join(base, "empty-common");
+        await mkdir(join(tree, ".git"), { recursive: true });
+        await writeFile(join(tree, ".git", "commondir"), " \n");
+        return tree;
+      },
+    ],
+    [
+      "a .git symbolic link whose target is gone",
+      async () => {
+        const tree = join(base, "dangling-link");
+        await mkdir(tree);
+        await symlink(join(base, "gone"), join(tree, ".git"));
         return tree;
       },
     ],

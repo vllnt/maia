@@ -18,11 +18,11 @@ const unresolved = (what: string): NodeRuntimeError =>
     `The ${what} of an ACP reading Session could not be resolved for its macOS sandbox, so Maia does not start it.`,
   );
 
-/** What a profile parameter can hold: an absolute, normalized path on one line. */
+/** What a profile parameter can hold: an absolute, normalized path on one line, not `/`. */
 const usable = (path: string): boolean =>
   isAbsolute(path) &&
   posix.normalize(path) === path &&
-  path !== "/" &&
+  !path.endsWith("/") &&
   !/[\0\n]/u.test(path);
 
 /** The path with every symbolic link resolved, as Seatbelt matches it. */
@@ -68,8 +68,16 @@ const commonDirectoryOf = Effect.fn("Acp.seatbeltCommonDirectory")(function* (
   const file = join(gitDirectory, "commondir");
   if (!(yield* exists(fs, file, what))) return gitDirectory;
   const named = (yield* text(fs, file, what)).trim();
+  if (named === "") return yield* Effect.fail(unresolved(what));
   return yield* real(fs, resolve(gitDirectory, named), what);
 });
+
+/** Whether `.git` is there, counting a dangling symbolic link. */
+const hasGit = (fs: FileSystem.FileSystem, dotGit: string) =>
+  fs.readLink(dotGit).pipe(
+    Effect.as(true),
+    Effect.catch(() => exists(fs, dotGit, "Git directory")),
+  );
 
 /** The worktree, its Git directory and common directory, each real and once. */
 const rootsOf = Effect.fn("Acp.seatbeltRoots")(function* (
@@ -77,8 +85,7 @@ const rootsOf = Effect.fn("Acp.seatbeltRoots")(function* (
   workingDirectory: string,
 ) {
   const worktree = yield* real(fs, workingDirectory, "worktree");
-  if (!(yield* exists(fs, join(worktree, ".git"), "Git directory")))
-    return [worktree];
+  if (!(yield* hasGit(fs, join(worktree, ".git")))) return [worktree];
   const gitDirectory = yield* gitDirectoryOf(fs, worktree);
   const common = yield* commonDirectoryOf(fs, gitDirectory);
   return [...new Set([worktree, gitDirectory, common])];
@@ -90,16 +97,32 @@ const ancestorsOf = (path: string): readonly string[] =>
     ? []
     : [dirname(path), ...ancestorsOf(dirname(path))];
 
-/** A denial's real path; a missing leaf under a real parent keeps its name. */
-const realDenial = (fs: FileSystem.FileSystem, path: string) =>
-  fs.realPath(path).pipe(
-    Effect.catch(() =>
-      fs
-        .realPath(dirname(path))
-        .pipe(Effect.map((parent) => join(parent, basename(path)))),
-    ),
-    Effect.catch(() => Effect.succeed(path)),
-  );
+/** A denial's real path: its deepest existing ancestor resolved, the missing rest kept. */
+const realDenial = (
+  fs: FileSystem.FileSystem,
+  path: string,
+): Effect.Effect<string> =>
+  fs
+    .realPath(path)
+    .pipe(
+      Effect.catch(() =>
+        dirname(path) === path
+          ? Effect.succeed(path)
+          : realDenial(fs, dirname(path)).pipe(
+              Effect.map((parent) => join(parent, basename(path))),
+            ),
+      ),
+    );
+
+/** SQLite keeps a database's recent writes beside it, so a denial covers those files too. */
+const withSidecars = (path: string): readonly string[] =>
+  path.endsWith(".sqlite")
+    ? [path, `${path}-wal`, `${path}-shm`, `${path}-journal`]
+    : [path];
+
+/** Whether `path` is one of `paths` or lies beneath one. */
+const coveredBy = (paths: readonly string[]) => (path: string) =>
+  paths.some((p) => path === p || path.startsWith(`${p}/`));
 
 const numbered = (prefix: string, paths: readonly string[]) =>
   paths.map((path, index) => [`${prefix}_${String(index)}`, path] as const);
@@ -123,11 +146,12 @@ const render = (
   roots: readonly string[],
   denials: readonly string[],
 ): DarwinSeatbelt => {
+  const named = [...roots, ...denials];
   const groups = {
     ancestors: numbered(
       "ANCESTOR",
-      [...new Set(roots.flatMap(ancestorsOf))].filter(
-        (path) => !roots.includes(path),
+      [...new Set(named.flatMap(ancestorsOf))].filter(
+        (path) => !coveredBy(named)(path),
       ),
     ),
     denials: numbered("DENY", denials),
@@ -142,20 +166,21 @@ const render = (
     profile: [
       "(version 1)",
       "(allow default)",
-      ...rule("file-write*", "subpath", groups.roots),
+      ...rule("file-write* file-link", "subpath", groups.roots),
       ...rule("file-write*", "literal", groups.ancestors),
-      ...rule("file-read* file-write*", "subpath", groups.denials),
+      ...rule("file*", "subpath", groups.denials),
     ].join("\n"),
   };
 };
 
 /**
  * The macOS Seatbelt profile of an ACP reading Session (ACP-2): the kernel
- * refuses every write beneath the worktree, its Git directory and common
- * directory, every write to one of their ancestors (so no rename moves them
- * out from under the rule), and every read or write of the read denials.
- * Every path travels as a parameter, never as profile text. Any root it
- * cannot resolve fails the launch.
+ * refuses every write or hard link beneath the worktree, its Git directory
+ * and common directory, every file operation on the read denials (and a
+ * SQLite denial's sidecar files), and every write to an ancestor of any of
+ * them, so no rename moves one out from under its rule. Every path travels
+ * as a parameter, never as profile text. Any root it cannot resolve fails
+ * the launch.
  */
 export const acpDarwinSeatbelt = Effect.fn("Acp.darwinSeatbelt")(function* (
   fs: FileSystem.FileSystem,
@@ -164,7 +189,11 @@ export const acpDarwinSeatbelt = Effect.fn("Acp.darwinSeatbelt")(function* (
 ): Effect.fn.Return<DarwinSeatbelt, NodeRuntimeError> {
   const roots = yield* rootsOf(fs, workingDirectory);
   const denials = [
-    ...new Set(yield* Effect.forEach(readDenials, (p) => realDenial(fs, p))),
+    ...new Set(
+      yield* Effect.forEach(readDenials.flatMap(withSidecars), (p) =>
+        realDenial(fs, p),
+      ),
+    ),
   ];
   return denials.every(usable)
     ? render(roots, denials)

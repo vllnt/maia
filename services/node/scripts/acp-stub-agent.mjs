@@ -99,17 +99,35 @@ const say = (client, sessionId, text) =>
     },
   });
 
+/** @type {readonly import("@agentclientprotocol/sdk").ToolKind[]} */
+const KINDS = [
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "switch_mode",
+  "other",
+];
+
 /**
- * The tool call `ask` runs, of the kind the prompt names; `none` names none.
- * @param {string} kind
+ * The tool call `ask` runs, of the kind the prompt names; any other word,
+ * such as `none`, names no kind.
+ * @param {string} name
  * @returns {import("@agentclientprotocol/sdk").ToolCall}
  */
-const toolOf = (kind) => ({
-  ...(kind === "none" ? {} : { kind }),
-  rawInput: { command: "stub-command" },
-  title: "Run stub-command",
-  toolCallId: "stub-call-1",
-});
+const toolOf = (name) => {
+  const kind = KINDS.find((known) => known === name);
+  return {
+    ...(kind === undefined ? {} : { kind }),
+    rawInput: { command: "stub-command" },
+    title: "Run stub-command",
+    toolCallId: "stub-call-1",
+  };
+};
 
 /**
  * @param {Client} client @param {string} sessionId

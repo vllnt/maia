@@ -26,14 +26,15 @@ import { acpDarwinSeatbelt } from "./seatbelt.js";
 
 const describeDarwin = supportsDarwinHost ? describe : describe.skip;
 
-/** A worktree with a tracked file and `.git`, a scratch folder and a secret, under one new folder. */
+/** A worktree with a tracked file and `.git`, a scratch folder and a secret in its own folder, under one new folder. */
 const layout = async (name: string) => {
   const base = await mkdtemp(join(fixture.root, `${name}-`));
   const parent = join(base, "parent");
   const worktree = join(parent, "tree");
   const scratch = join(base, "scratch");
-  const secret = join(base, "secret");
+  const secret = join(base, "vault", "secret");
   await mkdir(join(worktree, ".git"), { recursive: true });
+  await mkdir(join(base, "vault"));
   await mkdir(scratch);
   await writeFile(join(worktree, "tracked"), "tracked\n");
   await writeFile(secret, "secret\n");
@@ -111,10 +112,10 @@ const probe = async (name: string, sandboxed: boolean) => {
 describeDarwin(
   "an ACP tree under its Seatbelt profile on macOS (ACP-2)",
   () => {
-    it("lets the kernel refuse every worktree, .git, ancestor and secret access the profile names, and keeps reads and scratch writes", async () => {
+    it("lets the kernel refuse every worktree, .git, ancestor, hard link and secret access the profile names, and keeps reads and scratch writes", async () => {
       // Without the profile every probe gets through, so each bit below is live.
       await expect(probe("seatbelt-open", false)).resolves.toBe(
-        "seatbelt:63:3",
+        "seatbelt:255:3",
       );
       await expect(probe("seatbelt-closed", true)).resolves.toBe(
         "seatbelt:0:3",

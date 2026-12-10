@@ -575,10 +575,10 @@ const spawnVouchedHelper = (input: VouchedHelperInput) =>
   );
 
 /** An ACP tree on macOS runs under its Seatbelt profile or never starts. */
-const requireDarwinSeatbelt = ({
-  artifact,
-  request,
-}: VouchedHelperInput): Effect.Effect<void, NodeRuntimeError> =>
+export const requireDarwinSeatbelt = (
+  artifact: Pick<NativeProcessHostArtifactLease, "targetTriple">,
+  request: Pick<HelperLaunch, "darwinSeatbelt" | "owner">,
+): Effect.Effect<void, NodeRuntimeError> =>
   artifact.targetTriple.startsWith("darwin-") &&
   DARWIN_SEATBELT_OWNERS.has(request.owner.kind) &&
   request.darwinSeatbelt === undefined
@@ -594,7 +594,7 @@ const openHelper = Effect.fnUntraced(function* (
   input: VouchedHelperInput,
 ): Effect.fn.Return<NativeProcessHostTransport, NodeRuntimeError, Scope.Scope> {
   yield* requirePosixHost(input.artifact);
-  yield* requireDarwinSeatbelt(input);
+  yield* requireDarwinSeatbelt(input.artifact, input.request);
   const keep: HelperKeep = { kept: false };
   const child = yield* Effect.acquireRelease(
     spawnVouchedHelper(input),

@@ -842,7 +842,7 @@ const snapshotDarwinSeatbelt = (
 
 const seatbeltPath = (path: string): boolean =>
   isAbsolute(path) &&
-  path !== "/" &&
+  !path.endsWith("/") &&
   posix.normalize(path) === path &&
   boundedText(path, processResourcePolicy.maximumPathBytes) &&
   !path.includes("\n");

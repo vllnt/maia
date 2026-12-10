@@ -278,7 +278,15 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
   });
 
   it("refuses a request to edit, run or change anything without asking a person, even one they would approve", async () => {
-    const kinds = ["edit", "delete", "move", "execute", "other", "none"];
+    const kinds = [
+      "edit",
+      "delete",
+      "move",
+      "execute",
+      "switch_mode",
+      "other",
+      "none",
+    ];
     const answers = await Promise.all(
       kinds.map((kind) =>
         withConversation(

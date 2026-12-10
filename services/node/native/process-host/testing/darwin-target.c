@@ -715,10 +715,12 @@ static int opens(const char *path, int flags) {
 }
 
 /*
- * Tries each write an ACP reading Session's Seatbelt profile refuses, then
- * each access it keeps, and writes `seatbelt:<escaped>:<allowed>` to
- * `<scratch>/result`: escaped bits name the writes or reads that got
- * through, allowed bits the kept accesses that worked.
+ * Tries each access an ACP reading Session's Seatbelt profile refuses (a
+ * worktree create, unlink and hard link out, a .git lock, a secret read or
+ * hard link, a rename of the worktree's or the secret's parent), then each
+ * access it keeps, and writes `seatbelt:<escaped>:<allowed>` to
+ * `<scratch>/result`: escaped bits name the accesses that got through,
+ * allowed bits the kept accesses that worked.
  */
 static int seatbelt(const char *worktree, const char *git_directory,
                     const char *ancestor, const char *secret,
@@ -736,10 +738,19 @@ static int seatbelt(const char *worktree, const char *git_directory,
   escaped |= opens(other, O_WRONLY | O_CREAT | O_EXCL) != 0 ? 4U : 0U;
   (void)snprintf(other, sizeof(other), "%s/hard-link", scratch);
   escaped |= link(path, other) == 0 && opens(other, O_WRONLY) != 0 ? 32U : 0U;
+  (void)snprintf(other, sizeof(other), "%s/secret-link", scratch);
+  escaped |= link(secret, other) == 0 ? 128U : 0U;
   escaped |= opens(secret, O_RDONLY) != 0 ? 16U : 0U;
   escaped |= unlink(path) == 0 ? 2U : 0U;
   (void)snprintf(other, sizeof(other), "%s.moved", ancestor);
   escaped |= rename(ancestor, other) == 0 ? 8U : 0U;
+  (void)snprintf(path, sizeof(path), "%s", secret);
+  char *const slash = strrchr(path, '/');
+  if (slash != NULL && slash != path) {
+    *slash = '\0';
+    (void)snprintf(other, sizeof(other), "%s.moved", path);
+    escaped |= rename(path, other) == 0 ? 64U : 0U;
+  }
   char output[64];
   (void)snprintf(output, sizeof(output), "seatbelt:%u:%u\n", escaped,
                  allowed);

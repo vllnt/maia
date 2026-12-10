@@ -713,6 +713,7 @@ describe("an ACP tree's Seatbelt profile", () => {
       withParameters({ ["HOME"]: "/home/u" }),
       withParameters({ ["ROOT_1"]: "relative/tree" }),
       withParameters({ ["ROOT_1"]: "/" }),
+      withParameters({ ["ROOT_1"]: "/work/tree/" }),
       withParameters({ ["ROOT_1"]: "/work/../tree" }),
       withParameters({ ["ROOT_1"]: "/work/a\nb" }),
     ].forEach((candidate) => {
