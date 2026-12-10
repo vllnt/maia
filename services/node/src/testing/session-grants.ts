@@ -121,7 +121,7 @@ const registerProject = (database: NodeDatabaseResource) => {
 type Placement = {
   readonly connectionId?: string;
   /** The harness and model a gateway account needs named; a gateway serves any harness. */
-  readonly executor?: "claude-code" | "codex-cli" | "pi";
+  readonly executor?: "antigravity" | "claude-code" | "codex-cli" | "pi";
   readonly model?: string;
 };
 

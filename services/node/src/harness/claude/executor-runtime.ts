@@ -202,6 +202,7 @@ export const claudeCodeRegistration = (
     toolsAndMcp: true,
     turnStart: true,
   }),
+  carriesProjectInstructions: true,
   commands: CLAUDE_CODE_COMMANDS,
   id: "claude-code",
   runtime,

@@ -32,7 +32,6 @@ import {
 import { operatorProfileDeliveryFor } from "../../operator-profile/index.js";
 import {
   projectInstructionsDeliveryFor,
-  type ProjectInstructionsLaunch,
   projectInstructionsLaunchFor,
 } from "../../project-instructions/index.js";
 import { projectKnowledgeDeliveryFor } from "../../project-knowledge/index.js";
@@ -950,16 +949,21 @@ const makeTurnContext = (
 ];
 
 /**
- * The Project instructions revision an executor launch counts as received. A
- * resumed thread counts none: the engine keeps what an earlier launch gave it,
- * and the Node cannot tell whether the text it gives now replaced that, so the
- * first turn after a resume carries the block again.
+ * Whether an executor launch counts its Project instructions as received: a
+ * start whose registration declares the launch carries them does. A
+ * resumed thread counts none: the engine keeps what an earlier launch gave
+ * it, and the Node cannot tell whether the text it gives now replaced that,
+ * so the first turn after a resume carries the block again.
  */
 const receivedAtLaunch = (
-  launch: ProjectInstructionsLaunch | undefined,
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
   request: PiActivationRequest,
-): string | undefined =>
-  request.kind === "start" ? launch?.revision : undefined;
+) =>
+  request.kind === "start" &&
+  services.executors?.registrations.find(
+    ({ id }) => id === activation.executor?.kind,
+  )?.carriesProjectInstructions === true;
 
 /**
  * What an executor launch carries of the Project instructions and what its
@@ -981,7 +985,9 @@ const executorInstructionsInput = Effect.fn(
   const launch = projectInstructionsLaunchFor(
     yield* services.database.readSessionProjectInstructions(sessionId),
   );
-  const launched = receivedAtLaunch(launch, request);
+  const launched = receivedAtLaunch(services, activation, request)
+    ? launch?.revision
+    : undefined;
   return {
     ...(launch?.block === undefined
       ? {}
