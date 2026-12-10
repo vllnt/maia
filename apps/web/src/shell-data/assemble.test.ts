@@ -96,12 +96,19 @@ describe("shellDataOf", () => {
       "Web fixture",
       "Docs fixture",
     ]);
-    expect(data.workspaces).toEqual([
-      { id: DEFAULT_WORKSPACE_ID, name: "Workspace" },
+    expect(data.workspaces, "a refused index invents no Workspace").toEqual([
+      { id: DEFAULT_WORKSPACE_ID, name: "Workspaces not readable" },
     ]);
+    expect(
+      shellDataOf({ ...live, containers: [] }, DEFAULT_WORKSPACE_ID).workspaces,
+    ).toEqual([{ id: DEFAULT_WORKSPACE_ID, name: "Workspace" }]);
     expect(data.assistant).toBeUndefined();
-    expect(data.agents).toEqual([]);
-    expect(data.routines).toEqual([]);
+    expect(data.agents).toBeUndefined();
+    expect(data.routines).toBeUndefined();
+    expect(data.projects[0]?.agents).toBeUndefined();
+    expect(
+      shellDataOf({ ...live, agents: [], routines: [] }, DEFAULT_WORKSPACE_ID),
+    ).toMatchObject({ agents: [], routines: [] });
     expect(data.usage).toEqual([]);
     expect(data.pickerOptions).toBeUndefined();
     expect(data.panelTools).toBeUndefined();
@@ -556,9 +563,9 @@ describe("workspacesOf", () => {
       { id: "container_studio", name: "Studio", needsYou: 1 },
       { id: DEFAULT_WORKSPACE_ID, name: "Workspace", needsYou: 1 },
     ]);
-    expect(shellDataOf(live, DEFAULT_WORKSPACE_ID).workspaces).toEqual([
-      { id: DEFAULT_WORKSPACE_ID, name: "Workspace" },
-    ]);
+    expect(
+      shellDataOf({ ...live, containers: [] }, DEFAULT_WORKSPACE_ID).workspaces,
+    ).toEqual([{ id: DEFAULT_WORKSPACE_ID, name: "Workspace" }]);
   });
 
   it("counts nothing in a Workspace whose Sessions are done or idle, and the failed Session in the other one (the live Docs and Web fixtures)", () => {

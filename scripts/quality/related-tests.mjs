@@ -9,8 +9,7 @@ import { stripVTControlCharacters } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { makeTemporaryDirectory } from "../lib/temporary-directory.mjs";
 
-import { localChangedPaths, runGit } from "./change-scope.mjs";
-import { ownChangedPaths } from "./check-changed.mjs";
+import { localChangedPaths, ownChangedPaths, runGit } from "./change-scope.mjs";
 import {
   KNOWN_FAILURES_FILE,
   readKnownFailures,
@@ -553,34 +552,46 @@ const vitestSuite = (root, directory, tests) => ({
 });
 
 /**
+ * The Vitest suites whose workspace dependencies are current.
+ * @param {Readonly<{ note: (line: string) => void; root: string; tests: ReadonlyArray<RelatedTest>; trackedPaths: ReadonlyArray<string> }>} input
+ */
+const vitestSuites = ({ note, root, tests, trackedPaths }) =>
+  vitestPackages(root, trackedPaths).flatMap(({ directory, roots }) => {
+    const unit = testsOf({ directory, roots }, tests);
+    if (unit.length === 0) return [];
+    const stale = staleDependencies(root, directory, trackedPaths);
+    if (stale.length === 0) return [vitestSuite(root, directory, unit)];
+    note(
+      `${directory}: ${String(unit.length)} related test file(s) not run: ${stale.join(", ")} need a build first (pnpm --filter "${stale.join('" --filter "')}" build); CI runs them.`,
+    );
+    return [];
+  });
+
+/**
  * The suites to run: the tooling tests, and each Vitest package's unit
  * tests when its dependencies' `dist` is current. Says what it leaves out.
- * @param {Readonly<{ root: string; tests: ReadonlyArray<RelatedTest>; trackedPaths: ReadonlyArray<string> }>} input
+ * @param {Readonly<{ quiet?: boolean; root: string; tests: ReadonlyArray<RelatedTest>; trackedPaths: ReadonlyArray<string> }>} input
  * @returns {ReadonlyArray<Suite>}
  */
-const plannedSuites = ({ root, tests: related, trackedPaths }) => {
+const plannedSuites = ({
+  quiet = false,
+  root,
+  tests: related,
+  trackedPaths,
+}) => {
+  const note = (/** @type {string} */ line) => {
+    if (!quiet) console.info(line);
+  };
   const tests = related.filter(({ builtCode }) => !builtCode);
   if (tests.length < related.length) {
-    console.info(
+    note(
       `${String(related.length - tests.length)} related test file(s) run built code (integration tests, or tests that reach ../dist/); CI runs them.`,
     );
   }
   const tooling = tests.filter(({ path }) => toolingTestPattern.test(path));
-  const vitest = vitestPackages(root, trackedPaths).flatMap(
-    ({ directory, roots }) => {
-      const unit = testsOf({ directory, roots }, tests);
-      if (unit.length === 0) return [];
-      const stale = staleDependencies(root, directory, trackedPaths);
-      if (stale.length === 0) return [vitestSuite(root, directory, unit)];
-      console.info(
-        `${directory}: ${String(unit.length)} related test file(s) not run: ${stale.join(", ")} need a build first (pnpm --filter "${stale.join('" --filter "')}" build); CI runs them.`,
-      );
-      return [];
-    },
-  );
   return [
     ...(tooling.length === 0 ? [] : [toolingSuite(root, tooling)]),
-    ...vitest,
+    ...vitestSuites({ note, root, tests, trackedPaths }),
   ];
 };
 
@@ -610,6 +621,28 @@ const repositoryState = (root, changedPaths) => {
     existsSync(join(root, path)) ? readFileSync(join(root, path), "utf8") : "";
   const tests = relatedTests({ changedPaths, read, trackedPaths });
   return { root, tests, trackedPaths };
+};
+
+/**
+ * The exact repository-relative test files `runRelatedTests` executes within
+ * each runner's cap, or undefined when changed paths cannot resolve.
+ * @param {Readonly<{ base: string; root: string; since?: string }>} input
+ * @returns {ReadonlyArray<string> | undefined}
+ */
+export const plannedRelatedTestFiles = ({ base, root, since }) => {
+  const changes = localChangedPaths(root, since ?? base);
+  if ("error" in changes) return;
+  const paths =
+    since === undefined
+      ? changes.paths
+      : ownChangedPaths(root, base, changes.paths);
+  return plannedSuites({ ...repositoryState(root, paths), quiet: true })
+    .flatMap((suite) =>
+      suite.tests
+        .slice(0, suite.cap)
+        .map((file) => (suite.cwd === root ? file : `${suite.label}/${file}`)),
+    )
+    .toSorted();
 };
 
 /**

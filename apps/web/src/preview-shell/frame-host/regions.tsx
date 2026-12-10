@@ -51,6 +51,7 @@ import {
 } from "../routines";
 import { SessionPane, sessionShip } from "../session-tab";
 import { SessionsGroups } from "../sessions-panel";
+import { MachineHealthCard } from "../settings/machines";
 import { formatShortcut, newSessionKeysOf } from "../topbar";
 import { UsageOf } from "../usage-slot";
 
@@ -112,6 +113,7 @@ export const RailRegion = ({ store }: { readonly store: PreviewStore }) => {
             active={railTargetOf(route, assistantId)}
             agents={data.agents}
             assistant={data.assistant}
+            health={<MachineHealthCard />}
             hrefOf={hrefOf}
             isMac={isMac}
             onNewProject={newProject.handleOpen}

@@ -976,6 +976,7 @@ const makeDefaultCliDependencies = (
         "listTerminalEvents",
         "listTerminals",
         "readTerminal",
+        "readTerminalScreen",
         "releaseTerminalController",
         "requestTerminalController",
         "resizeTerminal",

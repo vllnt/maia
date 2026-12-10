@@ -248,6 +248,31 @@ export const runTerminalRead = (
     );
   });
 
+export const runTerminalScreen = (
+  tokens: readonly string[],
+  context: CommandContext,
+): CommandEffect =>
+  Effect.gen(function* () {
+    const terminalId = requireTerminalId(
+      parseOptions(tokens, new Set()).positionals,
+    );
+    const { readTerminalScreen } = context.dependencies;
+    if (readTerminalScreen === undefined)
+      return reportError(
+        {
+          code: "command_not_implemented",
+          message: "Terminal screen is unavailable.",
+          retryable: false,
+        },
+        context,
+      );
+    return Output.writeTerminalResult(
+      yield* readTerminalScreen({ terminalId }),
+      context,
+      (result) => ({ command: "terminal.screen", result }),
+    );
+  });
+
 const WAIT_OPTIONS = new Set([
   "--after",
   "--pattern",

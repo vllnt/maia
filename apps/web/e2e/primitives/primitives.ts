@@ -4,9 +4,8 @@ import { EXECUTOR_IDS } from "@maiaos/sdk";
 import { expect, test } from "@playwright/test";
 
 import { CODEX_DRIVER_SOURCE } from "../codex-driver.ts";
-import { runCli, runCliAtTerminal } from "../node.ts";
-import type { BareProject } from "../seed.ts";
-import { type StackOf, startBareStack } from "../stack.ts";
+import { runCli, runCliAtTerminal, startNode, type TestNode } from "../node.ts";
+import { type BareProject, seedBare } from "../seed.ts";
 
 /**
  * TEST INFRASTRUCTURE for the collaboration primitives' journeys. Each
@@ -16,9 +15,10 @@ import { type StackOf, startBareStack } from "../stack.ts";
  * <JSON>` makes it call one of Maia's worker tools with the Session's own
  * credential, as a model would, and reply with the tool's text.
  */
-export type PrimitivesNode = StackOf<
-  Readonly<Record<"docs" | "web", BareProject>>
->;
+export type PrimitivesNode = {
+  readonly node: TestNode;
+  readonly seeded: Readonly<Record<"docs" | "web", BareProject>>;
+};
 
 /** A Session on the Node: what a turn, a tool call or a read acts on. */
 export type Actor = {
@@ -26,17 +26,25 @@ export type Actor = {
   readonly sessionId: string;
 };
 
-/** A fresh Node for the spec's tests, with the stand-in Codex on the Web Project. */
+/** Placeholder panel origin for CLI specs that run no HTTPS front. */
+const CLI_ONLY_ORIGIN = "https://127.0.0.1:9";
+
+/** A fresh CLI Node for the spec's tests, with the stand-in Codex on the Web Project. */
 export const useNode = (): (() => PrimitivesNode) => {
   const held: { node?: PrimitivesNode } = {};
   test.beforeAll(async () => {
     test.setTimeout(180_000);
-    held.node = await startBareStack({ codexDriver: CODEX_DRIVER_SOURCE }, [
-      "web",
-    ]);
+    const node = await startNode(CLI_ONLY_ORIGIN, {
+      codexDriver: CODEX_DRIVER_SOURCE,
+    });
+    try {
+      held.node = { node, seeded: await seedBare(node, ["web"]) };
+    } catch (error: unknown) {
+      await node.stop();
+      throw error;
+    }
   });
   test.afterAll(async () => {
-    await held.node?.front.close();
     await held.node?.node.stop();
   });
   return () => {

@@ -11,6 +11,7 @@ import {
   type HostCapacityReading,
   hostFactsOf,
   observeHostCapacity,
+  type StatusCpuReading,
 } from "./host.js";
 
 const positive = (bytes: number | undefined): bytes is number =>
@@ -20,6 +21,7 @@ const gib = (bytes: number) => bytes / 1024 ** 3;
 const hostSizes = (
   {
     cpuCores,
+    cpuUsedPercent,
     diskFreePercent,
     diskTotalBytes,
     memoryAvailableBytes,
@@ -28,9 +30,8 @@ const hostSizes = (
   disk: boolean,
   memory: boolean,
 ) => ({
-  ...(cpuCores !== undefined && Number.isInteger(cpuCores) && cpuCores > 0
-    ? { cpuCores }
-    : {}),
+  ...(positive(cpuCores) && Number.isInteger(cpuCores) ? { cpuCores } : {}),
+  ...(cpuUsedPercent === undefined ? {} : { cpuUsedPercent }),
   ...(positive(diskTotalBytes)
     ? {
         diskTotalGib: gib(diskTotalBytes),
@@ -81,10 +82,14 @@ export const hostStatusOf = (
 export const readHostStatus = (
   stateDirectory: string,
   hostHealthDetail?: "pressure" | true,
+  cpu?: StatusCpuReading,
 ) =>
   Effect.gen(function* () {
     const config = yield* readHeadroomConfig;
-    const reading = yield* observeHostCapacity(stateDirectory);
+    const reading = yield* observeHostCapacity(
+      stateDirectory,
+      hostHealthDetail === "pressure" ? cpu : undefined,
+    );
     const status = hostStatusOf(config, reading, {
       includeWarnings: hostHealthDetail === "pressure",
       observedAt: DateTime.formatIso(yield* DateTime.now),

@@ -11,6 +11,12 @@ import {
   type KeptTerminalRecords,
   makeKeptTerminalRecords,
 } from "../kept/index.js";
+import {
+  developmentRootFromNodeExecutable,
+  makeNodeTerminalScreenService,
+  type ScreenSidecarOptions,
+  type TerminalScreenService,
+} from "../screen/index.js";
 import { liveTerminalCommandRequestDigest } from "../storage/commands/index.js";
 
 import { adoptKeptTerminals } from "./adoption.js";
@@ -48,6 +54,10 @@ export type LiveTerminalRuntimeService = {
   readonly resize: (
     parameters: P.LiveTerminalResizeParameters,
   ) => Effect.Effect<P.LiveTerminalResizeResult, NodeRuntimeError>;
+  /** `terminal.screen`: visible VT snapshot rendered on demand by `maia-screen`. */
+  readonly screen: (
+    parameters: P.TerminalScreenParameters,
+  ) => Effect.Effect<P.TerminalScreenResult, NodeRuntimeError>;
   readonly showControllerRequest: (
     parameters: P.LiveTerminalControllerRequestShowParameters,
   ) => Effect.Effect<
@@ -98,6 +108,8 @@ type RuntimeInput = {
   readonly manager: ProcessResourceManagerService;
   /** Where Terminal adoption records live; absent, no Terminal outlives its Node. */
   readonly records?: KeptTerminalRecords;
+  readonly screen?: TerminalScreenService;
+  readonly screenOptions?: ScreenSidecarOptions;
 };
 
 type NativeParameters =
@@ -203,11 +215,38 @@ const runtimeService = (
     Effect.flatMap(input.database.showTerminal(parameters.terminalId), (row) =>
       state.output.read(row.terminal, parameters),
     ),
+  screen: (parameters) =>
+    Effect.flatMap(input.database.showTerminal(parameters.terminalId), (row) =>
+      state.screen === undefined
+        ? Effect.die("LiveTerminalRuntime missing screen service.")
+        : state.screen.snapshot(row.terminal, state.output),
+    ),
   wait: (parameters) =>
     waitLiveTerminal(
       { database: input.database, output: state.output, waitAdmission },
       parameters,
     ),
+});
+
+const makeRuntimeState = Effect.fn("LiveTerminal.makeState")(function* (
+  input: RuntimeInput,
+  terminals: Scope.Closeable,
+): Effect.fn.Return<LiveTerminalRuntimeState, never, Scope.Scope> {
+  const screen =
+    input.screen ?? (yield* makeNodeTerminalScreenService(input.screenOptions));
+  return {
+    active: new Map(),
+    database: input.database,
+    fatal: yield* Deferred.make<never, NodeRuntimeError>(),
+    fibers: yield* FiberSet.make<unknown, never>(),
+    inspector: input.inspector,
+    launchAdmission: yield* Semaphore.make(P.MAX_TERMINAL_LAUNCH_CONCURRENCY),
+    manager: input.manager,
+    output: yield* makeLiveTerminalOutput(),
+    ...(input.records === undefined ? {} : { records: input.records }),
+    scope: terminals,
+    screen,
+  };
 });
 
 /**
@@ -224,18 +263,7 @@ export const makeLiveTerminalRuntime = Effect.fn("LiveTerminal.makeRuntime")(
     Scope.Scope
   > {
     const terminals = yield* Scope.make("sequential");
-    const state: LiveTerminalRuntimeState = {
-      active: new Map(),
-      database: input.database,
-      fatal: yield* Deferred.make<never, NodeRuntimeError>(),
-      fibers: yield* FiberSet.make<unknown, never>(),
-      inspector: input.inspector,
-      launchAdmission: yield* Semaphore.make(P.MAX_TERMINAL_LAUNCH_CONCURRENCY),
-      manager: input.manager,
-      output: yield* makeLiveTerminalOutput(),
-      ...(input.records === undefined ? {} : { records: input.records }),
-      scope: terminals,
-    };
+    const state = yield* makeRuntimeState(input, terminals);
     const waitAdmission = yield* Semaphore.make(
       P.MAX_TERMINAL_ACTIVE_LONG_POLLS_GLOBAL,
     );
@@ -255,12 +283,47 @@ type ProfileRuntimeInput = {
   readonly storage: { readonly database: NodeDatabaseResource };
 };
 
+type ProfileScreenOptions = {
+  readonly commit?: string;
+  readonly nodeExecutablePath?: string;
+};
+
+const profileScreenOptions = (
+  options?: ProfileScreenOptions,
+): ScreenSidecarOptions | undefined => {
+  if (options === undefined) return undefined;
+  const developmentRoot = developmentRootFromNodeExecutable(
+    options.nodeExecutablePath,
+    options.commit,
+  );
+  return {
+    ...(developmentRoot === undefined ? {} : { developmentRoot }),
+    ...(options.nodeExecutablePath === undefined
+      ? {}
+      : { nodeExecutablePath: options.nodeExecutablePath }),
+  };
+};
+
+type ProfileRuntimeLocation =
+  | {
+      readonly options?: ProfileScreenOptions;
+      readonly paths: { readonly stateDirectory: string };
+    }
+  | { readonly stateDirectory: string };
+
 /** The runtime of one Node profile: its adoption records live in the profile's state folder. */
 export const makeProfileLiveTerminalRuntime = (
-  paths: { readonly stateDirectory: string },
+  location: ProfileRuntimeLocation,
   base: ProfileRuntimeInput,
-): Effect.Effect<LiveTerminalRuntimeService, NodeRuntimeError, Scope.Scope> =>
-  makeKeptTerminalRecords(keptTerminalDirectory(paths.stateDirectory)).pipe(
+): Effect.Effect<LiveTerminalRuntimeService, NodeRuntimeError, Scope.Scope> => {
+  const stateDirectory =
+    "paths" in location
+      ? location.paths.stateDirectory
+      : location.stateDirectory;
+  const resolved = profileScreenOptions(
+    "paths" in location ? location.options : undefined,
+  );
+  return makeKeptTerminalRecords(keptTerminalDirectory(stateDirectory)).pipe(
     Effect.provide(NodeFileSystem.layer),
     Effect.flatMap((records) =>
       makeLiveTerminalRuntime({
@@ -268,9 +331,11 @@ export const makeProfileLiveTerminalRuntime = (
         inspector: base.runtime.inspector,
         manager: base.processResources.manager,
         records,
+        ...(resolved === undefined ? {} : { screenOptions: resolved }),
       }),
     ),
   );
+};
 
 export class LiveTerminalRuntime extends Context.Service<
   LiveTerminalRuntime,

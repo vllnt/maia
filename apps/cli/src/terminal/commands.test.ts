@@ -1205,3 +1205,56 @@ void test("maia terminal wait forwards options, prints text and JSON, and refuse
   );
   assert.equal(seen.length, 2);
 });
+
+void test("maia terminal screen prints rows in human mode, structured JSON in --json mode, and rejects missing id", async () => {
+  const seen: unknown[] = [];
+  const snapshot = {
+    altScreen: true,
+    cols: 20,
+    cursor: { col: 3, row: 1, visible: false },
+    cursorSeq: "12",
+    method: "terminal.screen" as const,
+    rows: ["┌───┐", "alt"],
+    rowsCount: 2,
+    terminalId: "terminal_01",
+    title: "tui",
+    truncated: false,
+  };
+  const cli = makeTestCli(
+    makeDependencies({
+      readTerminalScreen: (input) => {
+        seen.push(input);
+        return Effect.succeed({ ok: true, value: snapshot });
+      },
+    }),
+  );
+
+  const io = createIo();
+  assert.equal(
+    await cli(["terminal", "screen", "terminal_01"], "0.0.0", io.io),
+    0,
+  );
+  assert.deepEqual(seen[0], { terminalId: "terminal_01" });
+  assert.equal(io.stdout.join(""), "┌───┐\nalt\n");
+
+  const jsonIo = createIo();
+  assert.equal(
+    await cli(
+      ["--json", "terminal", "screen", "terminal_01"],
+      "0.0.0",
+      jsonIo.io,
+    ),
+    0,
+  );
+  assert.deepEqual(JSON.parse(jsonIo.stdout.join("")), {
+    ok: true,
+    result: {
+      command: "terminal.screen",
+      result: snapshot,
+    },
+  });
+
+  const badIo = createIo();
+  assert.equal(await cli(["terminal", "screen"], "0.0.0", badIo.io), 64);
+  assert.equal(seen.length, 2);
+});

@@ -47,6 +47,7 @@ const LIFECYCLE: Readonly<
 const FAILURE: Readonly<Record<Fault, string>> = {
   busy: "Refreshing…",
   denied: "Access denied",
+  failed: "Node error",
   full: "Node has no room",
   offline: "Node unreachable",
   unavailable: "Node out of date",

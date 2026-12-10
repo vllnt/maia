@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 
 import { writeKey } from "../../../browser-store";
 
@@ -110,3 +110,46 @@ export const decodeChoice = (
 /** Keeps the choice for the Project's next new Session; a store that refuses keeps nothing. */
 export const rememberChoice = (projectId: string, choice: PickerChoice) =>
   writeKey(rememberKey(projectId), encodeChoice(choice));
+
+export const FAVORITES_KEY = "maia.picker.favorites.v1";
+const MAX_FAVORITES = 48;
+const identityPart = Schema.String.check(
+  Schema.isMinLength(1),
+  Schema.isMaxLength(256),
+);
+const favoriteSchema = Schema.Struct({
+  connectionId: Schema.optionalKey(identityPart),
+  executor: identityPart,
+  model: identityPart,
+});
+export type Favorite = typeof favoriteSchema.Type;
+const favoritesSchema = Schema.fromJsonString(
+  Schema.Struct({
+    models: Schema.Array(favoriteSchema).check(
+      Schema.isMaxLength(MAX_FAVORITES),
+    ),
+    version: Schema.Literal(1),
+  }),
+);
+const decodeFavorites = Schema.decodeUnknownOption(favoritesSchema);
+const encodeFavorites = Schema.encodeOption(favoritesSchema);
+
+export const favoriteId = ({ connectionId, executor, model }: Favorite) =>
+  JSON.stringify([executor, connectionId, model]);
+
+export const favoritesOf = (stored: string | undefined) => {
+  const models = Option.getOrUndefined(decodeFavorites(stored))?.models ?? [];
+  return new Map(models.map((model) => [favoriteId(model), model]));
+};
+
+export const rememberFavorites = (models: ReadonlyMap<string, Favorite>) => {
+  const encoded = Option.getOrUndefined(
+    encodeFavorites({
+      models: [...models.values()].slice(-MAX_FAVORITES),
+      version: 1,
+    }),
+  );
+  return writeKey(FAVORITES_KEY, encoded ?? '{"models":[],"version":1}').pipe(
+    Effect.as(encoded),
+  );
+};

@@ -1,11 +1,15 @@
 import { spawnSync } from "node:child_process";
+import console from "node:console";
 import { readFileSync } from "node:fs";
 import process from "node:process";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 import { gitFixtureLocalEnvironmentVariables } from "../lib/git-fixture-environment.mjs";
 import { runRepositoryGit } from "../lib/process.mjs";
-import { defaultBase } from "../quality/check-changed.mjs";
+import {
+  defaultBase,
+  requiredQuickCoverage,
+} from "../quality/check-changed.mjs";
 import {
   commitLog,
   trailerParagraph,
@@ -118,8 +122,9 @@ const git = (root, arguments_) =>
  * @returns {string | undefined}
  */
 export const pushedSince = (updates, root) => {
-  const [push, ...others] = commitPushes(updates);
-  if (push?.remoteSha === undefined || others.length > 0) return;
+  if (updates.length !== 1) return;
+  const [push] = commitPushes(updates);
+  if (push?.remoteSha === undefined) return;
   if (!push.remoteRef.startsWith("refs/heads/")) return;
   const { localSha, remoteSha } = push;
   if (zeroSha.test(remoteSha)) return;
@@ -421,9 +426,15 @@ export const quickChecksArguments = (since) => [
   ...(since === undefined ? [] : ["--since", since]),
 ];
 
+/** @param {string} [since] */
+export const quickChecksCommand = (since) =>
+  `pnpm ${quickChecksArguments(since).join(" ")}`;
+
 /** @param {string | undefined} since */
-const quickChecksStep = (since) =>
-  timeStep("Quick checks (pnpm check:changed --quick)", () => {
+const quickChecksStep = (since) => {
+  const command = quickChecksCommand(since);
+  return timeStep(`Quick checks (${command})`, () => {
+    console.info(`pre-push: running ${command}`);
     const result = spawnSync("pnpm", quickChecksArguments(since), {
       cwd: repositoryRoot,
       env: unlocatedEnvironment(process.env),
@@ -434,11 +445,12 @@ const quickChecksStep = (since) =>
       result.status === 0
         ? { problems: [] }
         : {
-            fix: "fix the failing check above, commit, and push again; pnpm check:changed --quick reruns it",
+            fix: `fix the failing check above, commit, and push again; ${command} reruns it`,
             problems: ["a check failed; its output is above"],
           },
     );
   });
+};
 
 /**
  * The stamps showing that this machine passed the quick checks on the tree of
@@ -446,7 +458,7 @@ const quickChecksStep = (since) =>
  * checks uncommitted files, which a stamp says nothing about, so a dirty
  * working tree has none. `base` is what the gate would compare against.
  * @param {ReadonlyArray<RefUpdate>} updates
- * @param {Readonly<{ base: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; root: string }>} options
+ * @param {Readonly<{ base: string; environment?: Readonly<NodeJS.ProcessEnv>; node?: string; now?: number; required?: import("../quality/gate-stamp.mjs").StampCoverage | (() => import("../quality/gate-stamp.mjs").StampCoverage | undefined); root: string }>} options
  * @returns {ReadonlyArray<Stamp> | undefined}
  */
 export const passedStamps = (updates, options) => {
@@ -575,6 +587,20 @@ export const trailersStep = (
  * }>} PushContext
  */
 
+/** @param {ReadonlyArray<RefUpdate> | undefined} updates @param {Readonly<{ base: string; root: string; since?: string }>} push */
+const headRequired = (updates, { base, root, since }) => {
+  if (updates?.length !== 1) return;
+  const [push] = commitPushes(updates);
+  const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+  if (push?.localSha !== head) return;
+  return () =>
+    requiredQuickCoverage({
+      base,
+      root,
+      ...(since === undefined ? {} : { since }),
+    });
+};
+
 /**
  * The outcome once no step refused: a tree this machine already passed the
  * gate on skips it, unless a ref or a commit range of the push went unchecked
@@ -586,10 +612,17 @@ export const trailersStep = (
  */
 const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
   const since = updates === undefined ? undefined : pushedSince(updates, root);
+  const required = headRequired(updates, {
+    base,
+    root,
+    ...(since === undefined ? {} : { since }),
+  });
   const stamps =
-    updates === undefined || (steps[0]?.notes ?? []).length > 0
+    updates === undefined ||
+    required === undefined ||
+    (steps[0]?.notes ?? []).length > 0
       ? undefined
-      : passedStamps(updates, { base: since ?? base, root });
+      : passedStamps(updates, { base: since ?? base, required, root });
   if (stamps !== undefined) {
     return {
       steps: [...steps, await growthStep(root, base)],
@@ -601,7 +634,7 @@ const gatedOutcome = async ({ base, gate, root }, updates, steps) => {
     summary:
       since === undefined
         ? "signatures and quick checks passed"
-        : `signatures and quick checks passed for the changes since ${since.slice(0, 8)}`,
+        : `signatures and quick checks passed for the changes since ${since.slice(0, 8)} (${quickChecksCommand(since)})`,
   };
 };
 

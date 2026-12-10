@@ -8,6 +8,7 @@ export {
   SidebarPanel,
 } from "./context";
 export type { RailNav } from "./item";
+export { handleRailKey } from "./keys";
 export { ProjectMarkView, WorkspaceTile } from "./marks";
 export type { RailProps } from "./rail";
 export { Rail } from "./rail";

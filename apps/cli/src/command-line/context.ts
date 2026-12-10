@@ -394,6 +394,7 @@ export type CliDependencies = Partial<
     readonly limit: number;
     readonly terminalId: string;
   }) => CliNodeEffect<TerminalReadResult>;
+  readonly readTerminalScreen?: TerminalClient["readTerminalScreen"];
   readonly readTurnAttachment?: (
     sessionId: string,
     sha256: string,

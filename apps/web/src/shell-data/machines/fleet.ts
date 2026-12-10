@@ -1,6 +1,11 @@
 import { Clock, Effect, Stream } from "effect";
 
-import { type Fault, LOCAL_SHELL_NODE, type NodeEntry } from "../../connection";
+import {
+  type Fault,
+  FAULT_MESSAGES,
+  LOCAL_SHELL_NODE,
+  type NodeEntry,
+} from "../../connection";
 import { type LiveSource, type NodeChoice, shownAgain } from "../../host";
 import { backgroundNotificationWake } from "../../preview-shell/attention";
 import type {
@@ -18,30 +23,35 @@ export const hostOfEntry = ({ key, label }: NodeEntry): FleetHost => ({
   name: label,
 });
 
+/** A Node's status, or the fault that left it without one. */
+type HostAnswer = {
+  readonly fault?: Fault;
+  readonly status?: Effect.Success<typeof readHostStatus>;
+};
+
 const askHost = (choice: NodeChoice | undefined, entry: NodeEntry) =>
   (entry.reachable
     ? (choice === undefined
         ? readHostStatus
         : choice.runOn(entry, readHostStatus)
       ).pipe(
-        Effect.map((status) => ({ denied: false, status })),
-        Effect.catch((error) =>
-          Effect.succeed({ denied: error === "denied", status: undefined }),
-        ),
+        Effect.map((status): HostAnswer => ({ status })),
+        Effect.catch((error) => Effect.succeed<HostAnswer>({ fault: error })),
       )
-    : Effect.succeed({ denied: false, status: undefined })
+    : Effect.succeed<HostAnswer>({ fault: "offline" })
   ).pipe(
-    Effect.map(({ denied, status }) => {
+    Effect.map(({ fault, status }: HostAnswer) => {
       const health = healthOf(status?.hostHealth ?? status?.host);
       const host: FleetHost = {
         ...(health === undefined ? {} : { health }),
         ...hostOfEntry(entry),
+        ...(fault === undefined ? {} : { unread: FAULT_MESSAGES[fault] }),
         name:
           entry.key === LOCAL_SHELL_NODE.key
             ? (status?.hostName ?? entry.label)
             : entry.label,
       };
-      return { denied, host };
+      return { denied: fault === "denied", host };
     }),
   );
 

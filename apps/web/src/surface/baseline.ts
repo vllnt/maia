@@ -194,6 +194,7 @@ export const SURFACE_BASELINE: Partial<
   ["terminal.controller.request.show"]: "SP-W9",
   ["terminal.create"]: "SP-W9",
   ["terminal.events.list"]: "SP-W9",
+  ["terminal.screen"]: "SP-W9",
   ["terminal.session.close"]: "SP-W9",
   ["terminal.session.resize"]: "SP-W9",
   ["terminal.session.signal"]: "SP-W9",

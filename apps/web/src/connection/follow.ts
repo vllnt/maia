@@ -17,14 +17,14 @@ export type Pace = {
 };
 
 /**
- * The failures a live read asks again for on its own: a busy Node and one
- * that did not answer. A machine or an account with no room (`full`), a
+ * The failures a live read asks again for on its own: a busy Node, one
+ * that answered with an error, and one that did not answer. A machine or an account with no room (`full`), a
  * role that may not read (`denied`) and a read the Node lacks
  * (`unavailable`) hold until a person acts, so the read waits for a change
  * or the safety poll instead (D-398).
  */
 export const retriedFault = (fault: Fault): boolean =>
-  fault === "busy" || fault === "offline";
+  fault === "busy" || fault === "failed" || fault === "offline";
 
 /** The page's wake for the records `interest` names, ticking every `fallback` while the change stream is down. */
 export const nodeChanges = (

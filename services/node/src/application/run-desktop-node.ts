@@ -195,7 +195,10 @@ import {
   type SecretStoreService,
   systemdCredsStoreFor,
 } from "../secret-store/index.js";
-import type { HostCapacity } from "../session/admission/index.js";
+import {
+  type HostCapacity,
+  HostHealthWindow,
+} from "../session/admission/index.js";
 import {
   reconcileSessionActivations,
   type SessionActivationServices,
@@ -754,9 +757,10 @@ const accessServices = Effect.fn("DesktopNode.accessServices")(function* (
 
 const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
   function* (input: RuntimeInput, resources: LocalRuntimePrerequisites) {
-    const scope = { ...resources, input };
+    const window = yield* HostHealthWindow;
+    const scope = { ...resources, input: { ...input, hostCpu: window.cpu } };
     const executeRequest = makeLocalNodeRequestExecutor(
-      makeNodeRequestExecutorInput(scope),
+      makeNodeRequestExecutorInput(scope, window.contributors),
     );
     const cursorSigningKey = yield* Effect.acquireRelease(
       Effect.sync(() => randomBytes(32)),
@@ -780,6 +784,7 @@ const makeNodeApiServerInput = Effect.fn("DesktopNode.nodeApiServerInput")(
       ...coordinatorServices(resources.database, input.options),
     };
   },
+  Effect.provide(HostHealthWindow.layer()),
 );
 
 /** The Node's bounded background schedules: event retention and goal drift. */
@@ -1549,7 +1554,7 @@ const acquireLocalExtensions = Effect.fn("DesktopNode.acquireExtensions")(
   function* (input: RuntimeInput, base: LocalPrerequisites) {
     const { pi, providerPools } = yield* acquirePiExtensions(base);
     const vendors = yield* acquireVendors(input, base);
-    const terminal = yield* makeProfileLiveTerminalRuntime(input.paths, base);
+    const terminal = yield* makeProfileLiveTerminalRuntime(input, base);
     const executionCandidates = yield* acquireExecutionCandidates(input, base);
     const monitor = yield* acquireMonitor(input, {
       database: base.storage.database,

@@ -62,6 +62,10 @@ describe("sortMachines", () => {
 describe("stateView", () => {
   it("names each state with a status tone", () => {
     expect(stateView(THIS)).toEqual({ label: "Online", tone: "ok" });
+    expect(stateView({ state: "unknown" })).toEqual({
+      label: "No reading",
+      tone: "off",
+    });
     expect(stateView(machine("lab"))).toEqual({
       label: "Install failed",
       tone: "broken",

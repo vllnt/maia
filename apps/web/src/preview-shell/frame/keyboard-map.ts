@@ -215,3 +215,51 @@ export const keyLabelOf = (key: string, isMac: boolean) => {
   if (key !== "Mod") return key;
   return isMac ? "⌘" : "Ctrl";
 };
+
+type FieldChord = {
+  readonly field:
+    "checkout" | "effort" | "executor" | "machine" | "model" | "permission";
+  readonly letter: string;
+  readonly opens?: true;
+  readonly shiftOnly?: true;
+};
+
+/** The effort chord uses Shift because Alt+E can open the browser menu. */
+export const FIELD_CHORDS: readonly FieldChord[] = [
+  { field: "effort", letter: "E", opens: true, shiftOnly: true },
+  { field: "model", letter: "M", opens: true },
+  { field: "machine", letter: "H" },
+  { field: "permission", letter: "P" },
+  { field: "checkout", letter: "W" },
+  { field: "executor", letter: "X" },
+];
+
+/** The picker's chords, from its own key map. */
+export const PICKER_SHORTCUTS = {
+  id: "picker",
+  note: "Tab to the picker chip and press Enter to open it. Alt chords work in the message box where the browser delivers them. On Apple keyboards, use the chip so Option stays available for typing. Shift reverses a field step.",
+  shortcuts: [
+    ...FIELD_CHORDS.map(({ field, letter, opens, shiftOnly }) => ({
+      action:
+        opens === true
+          ? `Open the picker at the ${field === "checkout" ? "worktree" : field}`
+          : `Step the ${field === "checkout" ? "worktree" : field}`,
+      keys: [
+        ...(shiftOnly === true ? [] : [`Alt+${letter}`]),
+        `Alt+Shift+${letter}`,
+      ],
+    })),
+    { action: "Browse harness tabs or efforts", keys: ["Left", "Right"] },
+    { action: "Browse the models", keys: ["Up", "Down"] },
+    {
+      action: "Pick a numbered model from the focused model list",
+      keys: ["1…9"],
+    },
+    {
+      action: "Toggle the active model's favorite from the model list",
+      keys: ["F"],
+    },
+    { action: "Clear model search, then close the picker", keys: ["Esc"] },
+  ],
+  title: "Session picker",
+};

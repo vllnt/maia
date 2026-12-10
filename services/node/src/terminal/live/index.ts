@@ -1,3 +1,4 @@
+export { liveTerminalOutputPolicy, makeLiveTerminalOutput } from "./output.js";
 export {
   type LiveTerminalRuntimeService,
   makeLiveTerminalRuntime,

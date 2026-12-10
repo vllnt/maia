@@ -251,6 +251,7 @@ const terminalRuntime: LiveTerminalRuntimeService = {
   releaseController: () => routedFailure("terminal.controller.release"),
   requestController: () => routedFailure("terminal.controller.request"),
   resize: () => routedFailure("terminal.session.resize"),
+  screen: () => routedFailure("terminal.screen"),
   showControllerRequest: () =>
     routedFailure("terminal.controller.request.show"),
   signal: () => routedFailure("terminal.session.signal"),

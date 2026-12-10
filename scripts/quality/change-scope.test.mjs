@@ -2194,3 +2194,25 @@ void test("mixed package, missing-base and lockfile diffs alongside llms.txt pre
     rmSync(root, { force: true, recursive: true });
   }
 });
+
+void test("root Cargo workspace, lock, toolchain and Node screen paths select node/global scope cleanly", () => {
+  const realPackages = listWorkspacePackages(repositoryRoot, []);
+  const classifyReal = (/** @type {ReadonlyArray<string>} */ changedPaths) =>
+    classifyChanges({ changedPaths, packages: realPackages, rootInputs });
+  [
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "crates/maia-screen/src/lib.rs",
+  ].forEach((path) => {
+    const scope = classifyReal([path]);
+    assert.equal(scope.kind, "all", path);
+  });
+  const nodeOnly = classifyReal([
+    "services/node/src/terminal/screen/service.ts",
+  ]);
+  assert.equal(nodeOnly.kind, "packages");
+  assert.deepEqual(nodeOnly.kind === "packages" ? nodeOnly.names : [], [
+    "@maiaos/node",
+  ]);
+});

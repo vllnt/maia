@@ -257,8 +257,10 @@ export type UsageMeter = {
  * executor, or another model on the same one. The Node starts a new Session
  * there with this conversation handed over; this one keeps its history.
  */
-export type SwitchTarget =
-  { readonly executor: string } | { readonly model: string };
+export type SwitchTarget = { readonly connectionId?: string } & (
+  | { readonly executor: string; readonly model?: string }
+  | { readonly executor?: never; readonly model: string }
+);
 
 /**
  * What a started Claude Code or Codex Session takes in place from its next
