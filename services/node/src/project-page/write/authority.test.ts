@@ -8,7 +8,7 @@ import { describe, expect } from "vitest";
 
 import { sessionTestRecordedAt } from "../../testing/database.js";
 import { ensureAgentMemoryPage, sessionPageCaller } from "../index.js";
-import type { ProjectPageResult } from "../stored/index.js";
+import type { ProjectPageRequest, ProjectPageResult } from "../stored/index.js";
 import {
   createdPageId,
   createNotes,
@@ -877,6 +877,153 @@ describe("the keeper of a Session's new block", () => {
         });
         expect(restored.method).toBe("project.page.restore");
         expect((yield* readsOf(store, agentX)).shown.state).toBe("active");
+      }),
+  );
+});
+
+const rulesTable = (rule: string) =>
+  ({
+    columns: [
+      { key: "id", label: "Id", type: "text" },
+      { key: "slot", label: "Slot", type: "text" },
+      { key: "rule", label: "Rule", type: "text" },
+    ],
+    rows: [["r-merge", "workflow.git.merge", rule]],
+  }) as const;
+
+const createProfile = (
+  commandId: string,
+  editors: readonly string[] = [],
+): ProjectPageRequest => ({
+  method: "project.page.create",
+  parameters: {
+    blocks: [
+      {
+        body: rulesTable("Squash merge."),
+        editors,
+        id: "blk_profile_rules",
+        purpose: "Rules the person keeps.",
+        type: "table",
+      },
+      {
+        body: { text: "Drafts." },
+        id: "blk_profile_proposals",
+        keeper: "agent:builder",
+        purpose: "Candidates the Project Session drafts.",
+        type: "markdown",
+      },
+    ],
+    commandId,
+    projectId: "project_01",
+    purpose: "How the operator works in this Project.",
+    slug: "operator-profile",
+    title: "Operator Profile",
+  },
+});
+
+describe("only a person authors the Operator Profile Page", () => {
+  it.effect(
+    "refuses a Session's create, archive, restore and move of the reserved slug",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makePageTestStore;
+        expect(
+          yield* Effect.flip(store.run(createProfile("cmd_s"), ORCHESTRATOR)),
+        ).toMatchObject(denied);
+        const pageId = createdPageId(yield* store.run(createProfile("cmd_p")));
+        const page = { pageId, projectId: "project_01" };
+        const archive: ProjectPageRequest = {
+          method: "project.page.archive",
+          parameters: { ...page, commandId: "c1", expectedRevision: "1" },
+        };
+        const refusals: readonly ProjectPageRequest[] = [
+          archive,
+          {
+            method: "project.page.restore",
+            parameters: {
+              ...page,
+              commandId: "c2",
+              expectedRevision: "1",
+              toRevision: "1",
+            },
+          },
+          {
+            method: "project.page.move",
+            parameters: { ...page, after: HOME_01, commandId: "c3" },
+          },
+        ];
+        yield* Effect.forEach(refusals, (request) =>
+          Effect.flip(store.run(request, ORCHESTRATOR)).pipe(
+            Effect.map((error) => {
+              expect(error).toMatchObject(denied);
+            }),
+          ),
+        );
+        const archived = yield* store.run(archive);
+        expect(archived.method).toBe("project.page.archive");
+      }),
+  );
+
+  it.effect(
+    "refuses a granted Session's write or add of a rules or settings block, and lands its own block",
+    () =>
+      Effect.gen(function* () {
+        const store = yield* makePageTestStore;
+        const pageId = createdPageId(
+          yield* store.run(createProfile("cmd_p", ["agent:builder"])),
+        );
+        const setRules: ProjectPagePatchOp = {
+          blockId: "blk_profile_rules",
+          body: rulesTable("Rebase."),
+          expectedRevision: "1",
+          op: "block.set",
+          type: "table",
+        };
+        const addSettings: ProjectPagePatchOp = {
+          block: {
+            body: { items: [{ key: "inherit", value: "full" }] },
+            id: "blk_profile_settings",
+            keeper: "person:actor_local_user",
+            purpose: "Settings.",
+            type: "kv",
+          },
+          op: "block.add",
+        };
+        const addRules: ProjectPagePatchOp = {
+          block: {
+            body: rulesTable("Rebase."),
+            id: "blk_profile_rules_2",
+            purpose: "More rules.",
+            type: "table",
+          },
+          op: "block.add",
+        };
+        yield* Effect.forEach([setRules, addSettings, addRules], (op, at) =>
+          Effect.flip(
+            store.run(
+              patch(`cmd_s_${String(at)}`, [op], {
+                expectedStructureRevision: "1",
+                pageId,
+              }),
+              ORCHESTRATOR,
+            ),
+          ).pipe(
+            Effect.map((error) => {
+              expect(error).toMatchObject(denied);
+            }),
+          ),
+        );
+        const own = yield* store.run(
+          patch("cmd_own", [setText("blk_profile_proposals", "Squash?")], {
+            pageId,
+          }),
+          ORCHESTRATOR,
+        );
+        expect(outcomeOf(own)).toBe("applied");
+        const person = yield* store.run(
+          patch("cmd_person", [setRules], { pageId }),
+        );
+        expect(outcomeOf(person)).toBe("applied");
       }),
   );
 });

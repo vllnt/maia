@@ -13,7 +13,11 @@ import type {
   ProjectPageSession,
   ProjectPageStoreContext,
 } from "../stored/index.js";
-import { memoryOwnerAgentOfSlug, readRevisionRow } from "../stored/index.js";
+import {
+  memoryOwnerAgentOfSlug,
+  OPERATOR_PROFILE_SLUG,
+  readRevisionRow,
+} from "../stored/index.js";
 
 /**
  * What a Session may change on a Page (KNOWLEDGE K1). A person changes
@@ -164,12 +168,24 @@ const byId = (snapshot: PageSnapshot) =>
 const RESERVED_SLUG =
   "The Node reserves agent-*-memory slugs for Agent memory Pages.";
 
-/** Reserves memory slugs on create across all callers; restricts writes to owner Agent or operator. */
-export const authorizeMemoryPage = (
-  { caller: { session } }: ProjectPageStoreContext,
+/** Whether a person, never a Session or a bot, makes the request. */
+const isPerson = ({ actor, session }: ProjectPageCaller): boolean =>
+  session === undefined && actor.principal.kind === "person";
+
+/**
+ * Reserves memory slugs on create across all callers and restricts their
+ * writes to the owner Agent or an operator. A person alone creates, archives,
+ * restores or moves the Operator Profile Page; `authorizePatch` checks each
+ * change to its blocks.
+ */
+export const authorizeReservedPage = (
+  { caller }: ProjectPageStoreContext,
   slug: string,
   what: string,
 ): void => {
+  const { session } = caller;
+  if (slug === OPERATOR_PROFILE_SLUG && what !== "changes" && !isPerson(caller))
+    throw denied(`Only a person ${what} the Operator Profile Page.`);
   const owner = memoryOwnerAgentOfSlug(slug);
   if (owner === undefined) return;
   if (what === "creates")
@@ -232,6 +248,22 @@ const keeperOf = (
   };
 };
 
+/** Refuses a Session's or bot's change to the Operator Profile's settings or rules blocks. */
+const refuseProfileBlocks = (
+  context: ProjectPageStoreContext,
+  page: CurrentPage,
+  ops: readonly ProjectPagePatchOp[],
+): void => {
+  if (page.row.slug !== OPERATOR_PROFILE_SLUG || isPerson(context.caller))
+    return;
+  ops.forEach((op) => {
+    if (op.op === "page.set") return;
+    const blockId = op.op === "block.add" ? op.block.id : op.blockId;
+    if (/^blk_profile_(?:settings|rules)/u.test(blockId))
+      throw denied(`A person alone writes the Operator Profile ${blockId}.`);
+  });
+};
+
 /**
  * Refuses a Session's patch that names a change its role or grants do not
  * reach, or that hands a block to `node`, before the conflict check and
@@ -243,6 +275,7 @@ export const authorizePatch = (
   page: CurrentPage,
   ops: readonly ProjectPagePatchOp[],
 ): void => {
+  refuseProfileBlocks(context, page, ops);
   if (context.caller.session === undefined) return;
   ops.forEach((op) => {
     const named = keeperOf(op);
@@ -261,7 +294,7 @@ export const authorizePageArchive = (
   context: ProjectPageStoreContext,
   page: CurrentPage,
 ): void => {
-  authorizeMemoryPage(context, page.row.slug, "archives");
+  authorizeReservedPage(context, page.row.slug, "archives");
   requireOrchestrator(context, "archives a Page");
   requireChange(context, page, { kind: "page" });
 };

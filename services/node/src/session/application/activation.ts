@@ -26,6 +26,7 @@ import type {
   TurnContextBlock,
   TurnContextSource,
 } from "../../harness/turn-context/index.js";
+import { operatorProfileDeliveryFor } from "../../operator-profile/index.js";
 import {
   projectInstructionsDeliveryFor,
   type ProjectInstructionsLaunch,
@@ -548,7 +549,9 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     request,
     sessionId: activation.sessionId,
     stillWanted: launchStillWanted(services, activation),
-    turnContext: makeProjectTurnContext(services, activation.sessionId),
+    turnContext: makeProjectTurnContext(services, activation.sessionId, {
+      resumed: request.kind === "resume" && request.empty !== true,
+    }),
     turns:
       pi.restoresHistory === true
         ? makePiTurnOperations(services, activation)
@@ -793,28 +796,21 @@ const projectKnowledgeSource = (
     projectKnowledgeDeliveryFor,
   );
 
-/** What every Session's turns lead with from its Project, in order: the instructions, then the knowledge. */
+type ProjectTurnOptions = {
+  readonly boundAgent?: boolean;
+  readonly launched?: string;
+  readonly resumed?: boolean;
+};
+
+/** What every Session's turns lead with from its Project, in order: instructions, knowledge, bound Agent memory, then the Operator Profile. */
 const makeProjectTurnContext = (
   services: SessionActivationServices,
   sessionId: string,
-  launched?: string,
+  options: ProjectTurnOptions = {},
 ): readonly TurnContextSource[] => [
-  projectInstructionsSource(services, sessionId, launched),
+  projectInstructionsSource(services, sessionId, options.launched),
   projectKnowledgeSource(services, sessionId),
-];
-
-/** What each turn of an executor Session may lead with: instructions, knowledge, bound Agent memory, then goal. */
-const makeExecutorTurnContext = (
-  services: SessionActivationServices,
-  sessionId: string,
-  options: {
-    readonly boundAgent: boolean;
-    readonly launched?: string;
-    readonly resumed: boolean;
-  },
-): readonly TurnContextSource[] => [
-  ...makeProjectTurnContext(services, sessionId, options.launched),
-  ...(options.boundAgent
+  ...(options.boundAgent === true
     ? [
         turnContextSource(
           "agent-memory",
@@ -824,6 +820,21 @@ const makeExecutorTurnContext = (
         ),
       ]
     : []),
+  turnContextSource(
+    "operator-profile",
+    services.database.readSessionOperatorProfile(sessionId),
+    (page, delivered) =>
+      operatorProfileDeliveryFor(page, delivered, options.resumed),
+  ),
+];
+
+/** What each turn of an executor Session may lead with: its Project's sources, then goal. */
+const makeExecutorTurnContext = (
+  services: SessionActivationServices,
+  sessionId: string,
+  options: ProjectTurnOptions,
+): readonly TurnContextSource[] => [
+  ...makeProjectTurnContext(services, sessionId, options),
   turnContextSource(
     "goal",
     services.database.readSessionGoal(sessionId),

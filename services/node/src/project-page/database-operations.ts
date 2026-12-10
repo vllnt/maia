@@ -10,6 +10,7 @@ import { wrapStoreRead, wrapStoreWrite } from "../storage/journal/index.js";
 
 import { sessionPageCaller } from "./caller.js";
 import * as memory from "./memory.js";
+import { readSessionOperatorProfile } from "./profile.js";
 import { executeProjectPageStoreRequest } from "./store.js";
 import type {
   ProjectPageCaller,
@@ -45,6 +46,9 @@ export type ProjectPageDatabaseOperations = {
   ) => Effect.Effect<ProjectPageResult, NodeRuntimeError>;
   readonly readSessionAgentMemory: SessionOp<
     ReturnType<typeof memory.readSessionAgentMemory>
+  >;
+  readonly readSessionOperatorProfile: SessionOp<
+    ReturnType<typeof readSessionOperatorProfile>
   >;
 };
 
@@ -100,5 +104,7 @@ export const makeProjectPageDatabaseOperations = (
       ),
     readSessionAgentMemory: (id) =>
       wrapStoreRead(() => memory.readSessionAgentMemory(input.database, id)),
+    readSessionOperatorProfile: (id) =>
+      wrapStoreRead(() => readSessionOperatorProfile(input.database, id)),
   };
 };

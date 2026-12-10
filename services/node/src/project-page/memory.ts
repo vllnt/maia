@@ -185,8 +185,11 @@ export const redactMemorySecrets = (text: string): string =>
     .replaceAll(ASSIGN, maskAssign)
     .replaceAll(BEARER, "$1$2[REDACTED]")
     .replaceAll(PREFIXED, "[REDACTED]");
-const inert = (t: string) => t.replaceAll(/<(\/?)maia-/giu, "&lt;$1maia-");
-const kv = (k: string, v?: string) =>
+/** Text that would open or close a Maia block becomes inert, so stored text cannot end its own block. */
+export const inert = (t: string) =>
+  t.replaceAll(/<(\/?)maia-/giu, "&lt;$1maia-");
+/** One escaped XML attribute, or nothing for an absent value. */
+export const kv = (k: string, v?: string) =>
   v === undefined
     ? ""
     : ` ${k}="${v.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}"`;

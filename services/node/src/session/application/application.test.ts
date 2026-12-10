@@ -493,6 +493,7 @@ it.effect(
       expect(launch.turnContext?.map(({ name }) => name)).toEqual([
         "project-instructions",
         "project-knowledge",
+        "operator-profile",
         "goal",
       ]);
       const message = yield* messageOf(
@@ -513,6 +514,80 @@ it.effect(
       expect(message).toContain(
         `<maia-knowledge-file path="${LAUNCH_FILE}">\n${LAUNCH_FACT}\n</maia-knowledge-file>\n</maia-project-knowledge>\n\nWhat is the launch code?`,
       );
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "a turn leads with the Operator Profile after the knowledge, once per compiled revision, and withdraws it once on archive",
+  () =>
+    Effect.gen(function* () {
+      const fixture = yield* knowledgeFixture;
+      yield* fixture.addFiles("0", [[LAUNCH_FILE, LAUNCH_FACT]]);
+      const person = {
+        actor: { principal: { id: OPERATOR, kind: "person" as const } },
+        actorId: OPERATOR,
+      };
+      const created = yield* fixture.database.executeProjectPageRequest(
+        person,
+        {
+          method: "project.page.create",
+          parameters: {
+            blocks: [
+              {
+                body: {
+                  columns: ["id", "slot", "value", "rule"].map((key) => ({
+                    key,
+                    label: key,
+                    type: "text" as const,
+                  })),
+                  rows: [
+                    [
+                      "r-merge",
+                      "workflow.git.merge",
+                      "squash",
+                      "Squash merge.",
+                    ],
+                  ],
+                },
+                id: "blk_profile_rules",
+                purpose: "Rules the person keeps.",
+                type: "table",
+              },
+            ],
+            commandId: unique("cmd_profile_create"),
+            projectId: fixture.projectId,
+            purpose: "How the operator works in this Project.",
+            slug: "operator-profile",
+            title: "Operator Profile",
+          },
+        },
+      );
+      if (created.method !== "project.page.create")
+        throw new Error(created.method);
+      const launch = yield* resumedLaunch(fixture);
+      const received = openTurnContext(launch.turnContext);
+      const turn1 = yield* messageOf(launch, received, "hello");
+      const profileAt = turn1.indexOf("<maia-operator-profile");
+      expect(profileAt).toBeGreaterThan(
+        turn1.indexOf("</maia-project-knowledge>"),
+      );
+      expect(profileAt).toBeLessThan(turn1.lastIndexOf("hello"));
+      expect(turn1).toContain(
+        "- [r-merge] workflow.git.merge=squash: Squash merge.",
+      );
+      expect(yield* messageOf(launch, received, "second")).toBe("second");
+      yield* fixture.database.executeProjectPageRequest(person, {
+        method: "project.page.archive",
+        parameters: {
+          commandId: unique("cmd_profile_archive"),
+          expectedRevision: "1",
+          pageId: created.receipt.target.id,
+          projectId: fixture.projectId,
+        },
+      });
+      const turn3 = yield* messageOf(launch, received, "third");
+      expect(turn3).toMatch(/<maia-operator-profile [^>]*withdrawn="true">/u);
+      expect(yield* messageOf(launch, received, "fourth")).toBe("fourth");
     }).pipe(Effect.scoped),
 );
 
@@ -717,6 +792,7 @@ it.effect(
         "project-instructions",
         "project-knowledge",
         "agent-memory",
+        "operator-profile",
         "goal",
       ]);
 
@@ -807,7 +883,12 @@ it.effect(
         firstLaunch(yield* unboundFixture.launches).turnContext?.map(
           ({ name }) => name,
         ),
-      ).toEqual(["project-instructions", "project-knowledge", "goal"]);
+      ).toEqual([
+        "project-instructions",
+        "project-knowledge",
+        "operator-profile",
+        "goal",
+      ]);
     }).pipe(Effect.scoped),
 );
 

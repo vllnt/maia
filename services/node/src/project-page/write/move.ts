@@ -23,7 +23,7 @@ import {
   updatePagePosition,
 } from "../stored/index.js";
 
-import { authorizeMemoryPage, requireOrchestrator } from "./authority.js";
+import { authorizeReservedPage, requireOrchestrator } from "./authority.js";
 import {
   type CommandIdentity,
   commandIdentity,
@@ -108,11 +108,11 @@ const authorizedOrder = (
   const rows = listPageRows(context.database, parameters.projectId);
   const ids = new Set([parameters.pageId, parameters.after, parameters.before]);
   rows.forEach((r) => {
-    if (ids.has(r.pageId)) authorizeMemoryPage(context, r.slug, "moves");
+    if (ids.has(r.pageId)) authorizeReservedPage(context, r.slug, "moves");
   });
   const order = reordered(rows, parameters);
   order.forEach((r, pos) => {
-    if (r.position !== pos) authorizeMemoryPage(context, r.slug, "moves");
+    if (r.position !== pos) authorizeReservedPage(context, r.slug, "moves");
   });
   return order;
 };
