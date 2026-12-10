@@ -105,6 +105,14 @@ export type SessionDelegation = {
 
 export type CreateSessionInput = {
   readonly actorId: string;
+  /**
+   * A write that commits with the new Session or not at all, such as the
+   * board claim a delegation makes. It throws to refuse the create.
+   */
+  readonly alongside?: (
+    session: Pick<StoredSession, "id">,
+    recordedAt: string,
+  ) => void;
   /** The revision of `parameters.agentId` the Node checked the executor for. */
   readonly checkedAgentRevision?: string;
   readonly definitionSnapshot?: AgentDefinitionSnapshot;
@@ -999,6 +1007,7 @@ const commitSessionCreation = (
       if (agent !== undefined) insertSessionAgent(database, session.id, agent);
       persistToolSelection(database, { ...creating, ...prepared });
       setFirstGoal(database, creation, session.id);
+      input.alongside?.(session, recordedAt);
     },
     recordedAt,
   });

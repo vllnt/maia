@@ -6,9 +6,11 @@ import type {
   BoardTaskDelegatePreviewResult,
   SessionCreateParameters,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { DateTime, Effect } from "effect";
 
+import { asNodeRuntimeError } from "../../runtime/errors/index.js";
 import { makePreviewProofs } from "../../session/preview-proof/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import type { BoardCaller } from "../contract.js";
 import {
   type DelegateServices,
@@ -21,36 +23,48 @@ import { insertSession, OPERATOR } from "./store.js";
 import { command } from "./thread.js";
 
 /**
- * Sessions a delegation creates, as rows the board can bind a claim to: a
- * create answers its command ID once, and `beforeClaim` runs after the
- * create, where a racing change lands.
+ * Sessions a delegation creates, as rows the board can bind a claim to,
+ * each with its `alongside` write in one SQLite transaction: a refused
+ * write leaves no row. A create answers its command ID once.
+ * `beforeCreate` runs after the delegation's checks, where a racing change
+ * lands.
  */
 export const delegateSessions = (
   database: DatabaseSync,
-  beforeClaim: () => Effect.Effect<void> = () => Effect.void,
+  beforeCreate: Effect.Effect<unknown> = Effect.void,
 ) => {
   const created: SessionCreateParameters[] = [];
-  const stopped: string[] = [];
   const byCommand = new Map<string, string>();
   const sessions: DelegateSessions = {
-    create: (parameters) =>
-      Effect.gen(function* () {
-        const known = byCommand.get(parameters.commandId);
-        if (known !== undefined) return { id: known, role: "worker" };
-        created.push(parameters);
-        const id = `session_d${String(created.length)}`;
-        insertSession(database, id);
-        byCommand.set(parameters.commandId, id);
-        yield* beforeClaim();
-        return { id, role: "worker" };
-      }),
-    stop: ({ sessionId }) =>
-      Effect.sync(() => {
-        stopped.push(sessionId);
-      }),
+    create: (parameters, { alongside }) =>
+      Effect.flatMap(Effect.andThen(beforeCreate, DateTime.now), (now) =>
+        Effect.try({
+          catch: (error) =>
+            asNodeRuntimeError(error, "storage_failed", "The create failed."),
+          try: () => {
+            const known = byCommand.get(parameters.commandId);
+            if (known !== undefined)
+              return { delivery: "duplicate" as const, id: known };
+            const id = `session_d${String(created.length + 1)}`;
+            inImmediateTransaction(database, () => {
+              insertSession(database, id);
+              alongside({ id }, DateTime.formatIso(now));
+            });
+            created.push(parameters);
+            byCommand.set(parameters.commandId, id);
+            return { delivery: "new" as const, id };
+          },
+        }),
+      ),
   };
-  return { created, sessions, stopped };
+  return { created, sessions };
 };
+
+/** Whether the Session row exists: a refused delegation leaves none. */
+export const sessionExists = (database: DatabaseSync, sessionId: string) =>
+  database
+    .prepare("SELECT 1 AS found FROM sessions WHERE session_id = ?")
+    .get(sessionId) !== undefined;
 
 export const delegateServices = (
   board: BoardStore,

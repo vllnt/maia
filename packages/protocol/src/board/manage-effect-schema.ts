@@ -166,7 +166,9 @@ export const boardTaskDelegateConfirmResultEffectSchema = Schema.Struct({
     (value) =>
       binds(value) &&
       value.task.state === "claimed" &&
-      value.task.claim?.binding === "session",
+      value.task.claim?.binding === "session" &&
+      value.task.claim.claimant.kind === "session" &&
+      value.task.claim.claimant.sessionId === value.sessionId,
     { expected: "a delegated task claimed for its Session" },
   ),
 );

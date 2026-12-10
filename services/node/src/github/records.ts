@@ -11,7 +11,11 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { applyBoardSignal } from "../board/delegate/index.js";
+import {
+  delegatedSessionSql,
+  type FollowedPull,
+  reconcileDelegatedTasks,
+} from "../board/delegate/index.js";
 import { archivedProjectForSessionSql } from "../hold/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
@@ -253,13 +257,16 @@ export const requireReadableLink = (
 };
 
 /**
- * A link a poll reads: live, and watched by a person or waited on by an
- * armed `pull_request` trigger. The query uses l for `pr_links`.
+ * A link a poll reads: live, and watched by a person, waited on by an armed
+ * `pull_request` trigger, or of a Session that holds a delegated board task,
+ * which the poll follows without waking the Session. The query uses l for
+ * `pr_links`.
  */
 const POLLED_LINK_SQL = `l.unlinked_at IS NULL AND (l.watching = 1
   OR EXISTS (SELECT 1 FROM triggers t WHERE t.source = 'pull_request'
     AND t.target_key = l.link_id AND t.state = 'armed'
-    AND t.origin <> 'default'))`;
+    AND t.origin <> 'default')
+  OR ${delegatedSessionSql("l.session_id")})`;
 
 /**
  * Whether a link may join the links a poll reads: `ok` when it already does
@@ -373,7 +380,7 @@ export const isPrLinkProjectArchived = (
     .get(linkId) !== undefined;
 
 /** The links a poll reads, through the host or an active Connection, oldest first. */
-export const listWatchedLinks = (
+const listWatchedLinks = (
   database: DatabaseSync,
   limit: number,
 ): readonly WatchedLink[] =>
@@ -400,6 +407,59 @@ export const withinHostCap = (
     links.filter(({ app }) => app === undefined).slice(cap),
   );
   return links.filter((link) => !beyond.has(link));
+};
+
+/** The links one poll reads: oldest first, within the Node's cap and the host `gh`'s. */
+export const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
+  withinHostCap(
+    listWatchedLinks(database, MAX_WATCHED_LINKS),
+    MAX_HOST_WATCHED_LINKS,
+  );
+
+const decodePullStates = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ linkId: Schema.String, state: Schema.String })),
+);
+
+/** The Session's pull requests among the links a poll reads, each open until a reading says otherwise. */
+const followedPullsOf = (
+  database: DatabaseSync,
+  sessionId: string,
+): readonly FollowedPull[] => {
+  const states = new Map(
+    decodePullStates(
+      database
+        .prepare(
+          `SELECT link_id AS linkId,
+             coalesce(json_extract(observation_json, '$.state'), 'open') AS state
+           FROM pr_links WHERE session_id = ? AND unlinked_at IS NULL`,
+        )
+        .all(sessionId),
+    ).map(({ linkId, state }) => [linkId, state]),
+  );
+  return polledLinks(database).flatMap(({ link }) => {
+    const state = states.get(link.linkId);
+    return state === undefined
+      ? []
+      : [{ number: link.number, repository: link.repository, state }];
+  });
+};
+
+/**
+ * Settles the board tasks the Session holds by delegation against the pull
+ * requests the Node polls for it and its goal, in the caller's transaction.
+ */
+export const reconcileBoardOf = (
+  database: DatabaseSync,
+  input: {
+    readonly at: string;
+    readonly linked?: { readonly number: number; readonly repository: string };
+    readonly sessionId: string;
+  },
+): void => {
+  reconcileDelegatedTasks(database, {
+    ...input,
+    followed: () => followedPullsOf(database, input.sessionId),
+  });
 };
 
 export const listEventKeys = (
@@ -441,49 +501,6 @@ export const signalPrStatus = (
     kind: "pr.status.changed",
     payloadJson: JSON.stringify({ linkId }),
     recordedAt,
-  });
-};
-
-/** A linked pull request's address on github.com, as a board task links it. */
-export const pullRequestUrl = (pull: {
-  readonly number: number;
-  readonly repository: string;
-}): string =>
-  `https://github.com/${pull.repository}/pull/${String(pull.number)}`;
-
-const decodeLinkTarget = Schema.decodeUnknownSync(
-  Schema.Struct({ number: Schema.Number, repository: Schema.String }),
-);
-
-/**
- * Tells the board that the link's pull request merged or closed, in the
- * caller's transaction; the board moves a task its Session holds in review
- * on it, once per event.
- */
-export const signalPrSettled = (
-  database: DatabaseSync,
-  input: {
-    readonly events: readonly PrEvent[];
-    readonly linkId: string;
-    readonly now: string;
-    readonly sessionId: string;
-  },
-): void => {
-  const { events, linkId, now, sessionId } = input;
-  events.forEach(({ key, kind }) => {
-    if (kind !== "merged" && kind !== "closed") return;
-    const url = pullRequestUrl(
-      decodeLinkTarget(
-        database
-          .prepare("SELECT number, repository FROM pr_links WHERE link_id = ?")
-          .get(linkId),
-      ),
-    );
-    applyBoardSignal(database, {
-      at: now,
-      sessionId,
-      signal: { key: `${linkId}:${key}`, kind: `pull_request.${kind}`, url },
-    });
   });
 };
 
@@ -564,8 +581,9 @@ export const writeObservation = (
         : "UPDATE pr_links SET poll_error = ? WHERE link_id = ?",
     )
     .run(value, linkId);
-  if (sessionId !== undefined)
-    signalPrStatus(database, { linkId, recordedAt, sessionId });
+  if (sessionId === undefined) return;
+  signalPrStatus(database, { linkId, recordedAt, sessionId });
+  if (reads) reconcileBoardOf(database, { at: recordedAt, sessionId });
 };
 
 /** Which pull requests of which repository, as the Sessions of which Workspace linked them. */

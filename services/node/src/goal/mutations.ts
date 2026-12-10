@@ -12,6 +12,7 @@ import {
 import { Option } from "effect";
 
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
+import { reconcileBoardOf } from "../github/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
@@ -37,7 +38,6 @@ import {
   readGoalRecord,
   requireGoalSession,
   requireSession,
-  signalBoardOfGoal,
 } from "./records.js";
 
 /** What a goal change reads and writes as: the pause's preview proofs aside. */
@@ -769,11 +769,10 @@ export const mutateGoal = (
       input: journalInput(identity, request.parameters.sessionId, prepared),
       mutate: () => {
         prepared.apply();
-        signalBoardOfGoal(
-          context.database,
-          request.parameters.sessionId,
-          context.now,
-        );
+        reconcileBoardOf(context.database, {
+          at: context.now,
+          sessionId: request.parameters.sessionId,
+        });
       },
       recordedAt: context.now,
     }),

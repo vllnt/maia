@@ -1,5 +1,6 @@
 import { it } from "@effect/vitest";
 import { Effect } from "effect";
+import { TestClock } from "effect/testing";
 import { afterEach, describe, expect } from "vitest";
 
 import {
@@ -8,6 +9,7 @@ import {
   delegateSessions,
   delegateTask,
   previewDelegation,
+  sessionExists,
 } from "../testing/delegate.js";
 import {
   AGENT,
@@ -79,6 +81,7 @@ describe("a person's delegation of a task to a new Session", () => {
         expect(thread.messages.at(-1)?.links).toEqual([
           { kind: "session", target: "session_d1" },
         ]);
+        yield* TestClock.adjust("1 minute");
         const replayed = yield* confirmDelegation(services, preview);
         expect(replayed).toMatchObject({
           delivery: "duplicate",
@@ -90,20 +93,22 @@ describe("a person's delegation of a task to a new Session", () => {
   );
 
   it.effect(
-    "stops the Session it created when the claim loses its race, and leaves the winner's claim",
+    "creates no Session when the task moved after the preview, and leaves the winner's claim",
     () =>
       Effect.gen(function* () {
         const { database, store } = setup();
         const task = yield* createTask(store);
-        const { sessions, stopped } = delegateSessions(database, () =>
-          Effect.asVoid(Effect.orDie(claimTask(store, task))),
+        const { created, sessions } = delegateSessions(
+          database,
+          Effect.orDie(claimTask(store, task)),
         );
         const services = delegateServices(store, sessions);
         const preview = yield* previewDelegation(services, task);
         expect(yield* codeOf(confirmDelegation(services, preview))).toBe(
           "board_revision_conflict",
         );
-        expect(stopped).toEqual(["session_d1"]);
+        expect(created).toEqual([]);
+        expect(sessionExists(database, "session_d1")).toBe(false);
         const held = yield* showTask(store, task.id);
         expect(held.claim?.binding).toBe("lease");
         expect(held.state).toBe("claimed");

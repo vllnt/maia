@@ -2,7 +2,10 @@ import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
 import { afterEach, describe, expect } from "vitest";
 
-import { makeGithubDatabaseOperations } from "../../github/index.js";
+import {
+  makeGithubDatabaseOperations,
+  reconcileBoardOf,
+} from "../../github/index.js";
 import { makeGoalDatabaseOperations } from "../../goal/index.js";
 import { makePreviewProofs } from "../../session/preview-proof/index.js";
 import {
@@ -14,99 +17,184 @@ import { AT, insertSession, sessionCaller } from "../testing/store.js";
 import { claimTask, createTask, showTask } from "../testing/task.js";
 import { closeOpened, setup } from "../testing/thread.js";
 
-import { applyBoardSignal, type BoardSignal } from "./signals.js";
-
 afterEach(closeOpened);
 
-const PR = "https://github.com/example/app/pull/7";
+/** The Node operator the GitHub and goal operations act for. */
+const OPERATOR_ID = "actor_local_user";
+const url = (number: number) =>
+  `https://github.com/example/app/pull/${String(number)}`;
 
-/** A store with one task the operator delegated to `session_d1`. */
+/** One task the operator delegated to `session_d1`, with the real GitHub and goal operations over the same database. */
 const delegated = Effect.gen(function* () {
   const { database, store } = setup();
   const { sessions } = delegateSessions(database);
   const services = delegateServices(store, sessions);
   const task = yield* createTask(store);
   yield* delegateTask(services, task);
-  const signal = (signal: BoardSignal, sessionId = "session_d1") => {
-    applyBoardSignal(database, { at: AT, sessionId, signal });
-  };
+  let next = 0;
+  const github = makeGithubDatabaseOperations({
+    database,
+    makeId: Effect.sync(() => String(++next).padStart(4, "0")),
+    semaphore: yield* Semaphore.make(1),
+  });
+  const goals = makeGoalDatabaseOperations({
+    database,
+    previewProofs: makePreviewProofs(),
+    semaphore: yield* Semaphore.make(1),
+  });
+  const link = (number: number, sessionId = "session_d1") =>
+    Effect.map(
+      github.executeGithubRequest(OPERATOR_ID, {
+        method: "pr.link",
+        parameters: {
+          commandId: `command_link_${String(number)}`,
+          number,
+          repository: "example/app",
+          sessionId,
+        },
+      }),
+      () =>
+        database
+          .prepare(
+            "SELECT link_id AS linkId, watching FROM pr_links WHERE number = ?",
+          )
+          .get(number) ?? {},
+    );
+  const observe = (linkId: unknown, state: "closed" | "merged" | "open") =>
+    github.recordPrObservation(String(linkId), {
+      observation: {
+        checks: { failed: 0, passed: 1, pending: 0 },
+        headSeenAt: AT,
+        headSha: "a".repeat(40),
+        mergeable: "mergeable",
+        observedAt: AT,
+        state,
+      },
+    });
+  const goal = (state: "done" | "failed") =>
+    Effect.andThen(
+      goals.executeGoalRequest(OPERATOR_ID, {
+        method: "goal.set",
+        parameters: {
+          commandId: "command_set",
+          sessionId: "session_d1",
+          text: "Ship the slice.",
+        },
+      }),
+      goals.executeGoalRequest(OPERATOR_ID, {
+        method: "goal.transition",
+        parameters: {
+          commandId: `command_${state}`,
+          expectedRevision: "1",
+          sessionId: "session_d1",
+          state,
+        },
+      }),
+    );
+  const polled = Effect.map(github.listWatchedPrLinks, (links) =>
+    links.map(({ link }) => link.number),
+  );
   const activity = () =>
-    database
-      .prepare(
-        "SELECT count(*) AS n FROM board_task_activity WHERE task_id = ?",
-      )
-      .get(task.id)?.n;
+    Number(
+      database
+        .prepare(
+          "SELECT count(*) AS n FROM board_task_activity WHERE task_id = ?",
+        )
+        .get(task.id)?.n,
+    );
   return {
     activity,
     database,
+    github,
+    goal,
+    link,
+    observe,
+    polled,
     services,
     show: () => showTask(store, task.id),
-    signal,
     store,
     task,
   };
 });
 
-describe("the signals that move a delegated task", () => {
+describe("a delegated task follows its Session's pull requests and goal", () => {
   it.effect(
-    "a linked pull request puts the task in review once, and its merge completes it once",
+    "a link joins the polled links, unwatched, and puts the task in review once; its merge completes it once and readies what waits on it",
     () =>
       Effect.gen(function* () {
-        const { activity, show, signal, store, task } = yield* delegated;
+        const { activity, link, observe, polled, show, store, task } =
+          yield* delegated;
         const dependent = yield* createTask(store, { needs: [task.id] });
-        signal({ kind: "pull_request.linked", url: PR });
+        const linked = yield* link(7);
+        expect(linked).toMatchObject({ watching: 0 });
+        expect(yield* polled).toEqual([7]);
         expect(yield* show()).toMatchObject({ state: "in_review" });
         const inReview = activity();
-        signal({ kind: "pull_request.linked", url: PR });
+        yield* observe(linked.linkId, "open");
         expect(activity()).toBe(inReview);
-        signal({
-          key: "link_01:closed:abc",
-          kind: "pull_request.merged",
-          url: "https://github.com/example/app/pull/8",
-        });
-        expect((yield* show()).state).toBe("in_review");
-        signal({
-          key: "link_01:merged:abc",
-          kind: "pull_request.merged",
-          url: PR,
-        });
+        yield* observe(linked.linkId, "merged");
         const done = yield* show();
-        expect(done).toMatchObject({ result: `pr:${PR}`, state: "completed" });
+        expect(done).toMatchObject({
+          result: `pr:${url(7)}`,
+          state: "completed",
+        });
         expect(done.claim).toBeUndefined();
         expect((yield* showTask(store, dependent.id)).state).toBe("ready");
         const completed = activity();
-        signal({
-          key: "link_01:merged:abc",
-          kind: "pull_request.merged",
-          url: PR,
-        });
+        yield* observe(linked.linkId, "merged");
         expect(activity()).toBe(completed);
       }),
   );
 
   it.effect(
-    "a closed pull request returns the task to its live Session, or blocks it once the Session ended",
+    "a closed pull request leaves the task in review while another is open, and that one's merge completes it",
     () =>
       Effect.gen(function* () {
-        const { database, show, signal, task } = yield* delegated;
-        signal({ kind: "pull_request.linked", url: PR });
-        signal({
-          key: "link_01:closed:a",
-          kind: "pull_request.closed",
-          url: PR,
+        const { link, observe, show } = yield* delegated;
+        const first = yield* link(7);
+        const second = yield* link(8);
+        yield* observe(first.linkId, "closed");
+        expect((yield* show()).state).toBe("in_review");
+        yield* observe(second.linkId, "merged");
+        expect(yield* show()).toMatchObject({
+          result: `pr:${url(8)}`,
+          state: "completed",
+        });
+      }),
+  );
+
+  it.effect(
+    "a goal done during review completes the task when its last pull request closes",
+    () =>
+      Effect.gen(function* () {
+        const { goal, link, observe, show } = yield* delegated;
+        const linked = yield* link(7);
+        yield* goal("done");
+        expect((yield* show()).state).toBe("in_review");
+        yield* observe(linked.linkId, "closed");
+        expect(yield* show()).toMatchObject({
+          result: "goal done",
+          state: "completed",
+        });
+      }),
+  );
+
+  it.effect(
+    "an unlinked pull request returns the task to its Session, and a failed goal blocks it",
+    () =>
+      Effect.gen(function* () {
+        const { github, goal, link, show } = yield* delegated;
+        const linked = yield* link(7);
+        yield* github.executeGithubRequest(OPERATOR_ID, {
+          method: "pr.unlink",
+          parameters: {
+            commandId: "command_unlink",
+            expectedRevision: "1",
+            linkId: String(linked.linkId),
+          },
         });
         expect((yield* show()).state).toBe("claimed");
-        signal({ kind: "pull_request.linked", url: `${PR}0` });
-        database
-          .prepare(
-            "UPDATE board_tasks SET claimant_session_ended = 1 WHERE thread_id = ?",
-          )
-          .run(task.id);
-        signal({
-          key: "link_02:closed:b",
-          kind: "pull_request.closed",
-          url: `${PR}0`,
-        });
+        yield* goal("failed");
         const blocked = yield* show();
         expect(blocked.state).toBe("blocked");
         expect(blocked.claim).toBeUndefined();
@@ -114,131 +202,57 @@ describe("the signals that move a delegated task", () => {
   );
 
   it.effect(
-    "a done goal completes a claimed task but not one in review, and a failed goal blocks it",
+    "an ended Session's task stays as it reads, blocked, when its pull request closes, and completes on a merge",
     () =>
       Effect.gen(function* () {
-        const first = yield* delegated;
-        first.signal({ kind: "pull_request.linked", url: PR });
-        first.signal({
-          key: "session_d1:3",
-          kind: "goal.done",
-          result: "Done.",
-        });
-        expect((yield* first.show()).state).toBe("in_review");
-        first.signal({ key: "session_d1:4", kind: "goal.blocked" });
-        expect((yield* first.show()).state).toBe("blocked");
-        const second = yield* delegated;
-        second.signal({
-          key: "session_d1:3",
-          kind: "goal.done",
-          result: "Done.",
-        });
-        expect(yield* second.show()).toMatchObject({
-          result: "Done.",
-          state: "completed",
-        });
+        const { activity, database, link, observe, show, task } =
+          yield* delegated;
+        const first = yield* link(7);
+        const second = yield* link(8);
+        database
+          .prepare(
+            "UPDATE board_tasks SET claimant_session_ended = 1 WHERE thread_id = ?",
+          )
+          .run(task.id);
+        const before = activity();
+        yield* observe(first.linkId, "closed");
+        yield* observe(second.linkId, "closed");
+        expect(activity()).toBe(before);
+        expect((yield* show()).state).toBe("blocked");
+        yield* observe(second.linkId, "merged");
+        expect((yield* show()).state).toBe("completed");
       }),
   );
 
-  it.effect("leaves a task a Session holds by lease alone", () =>
-    Effect.gen(function* () {
-      const { database, store } = setup();
-      insertSession(database, "session_01");
-      const task = yield* createTask(store);
-      yield* claimTask(store, task, { caller: sessionCaller("session_01") });
-      applyBoardSignal(database, {
-        at: AT,
-        sessionId: "session_01",
-        signal: { key: "session_01:2", kind: "goal.blocked" },
-      });
-      expect((yield* showTask(store, task.id)).state).toBe("claimed");
-    }),
-  );
-});
-
-/** The Node operator the GitHub and goal operations act for. */
-const OPERATOR_ID = "actor_local_user";
-
-describe("the GitHub and goal operations signal a delegated task", () => {
   it.effect(
-    "a link puts the task in review, and the watcher's merge completes it once",
+    "keeps the task claimed for a link past the host's poll cap, which the poll never reads",
     () =>
       Effect.gen(function* () {
-        const { activity, database, show } = yield* delegated;
-        let next = 0;
-        const github = makeGithubDatabaseOperations({
-          database,
-          makeId: Effect.sync(() => String(++next).padStart(4, "0")),
-          semaphore: yield* Semaphore.make(1),
-        });
-        yield* github.executeGithubRequest(OPERATOR_ID, {
-          method: "pr.link",
-          parameters: {
-            commandId: "command_link",
-            number: 7,
-            repository: "example/app",
-            sessionId: "session_d1",
-          },
-        });
-        expect((yield* show()).state).toBe("in_review");
-        const linkId = String(
-          database.prepare("SELECT link_id AS id FROM pr_links").get()?.id,
+        const { link, polled, services, show, store } = yield* delegated;
+        yield* Effect.forEach([1, 2, 3, 4], (number) =>
+          Effect.gen(function* () {
+            yield* delegateTask(services, yield* createTask(store));
+            yield* link(number, `session_d${String(number + 1)}`);
+          }),
         );
-        const merged = {
-          current: [{ key: `merged:${"a".repeat(40)}`, kind: "merged" }],
-          wakes: [],
-        } as const;
-        const link = { linkId, sessionId: "session_d1" };
-        yield* github.recordPrWakes(link, merged);
-        expect(yield* show()).toMatchObject({
-          result: `pr:${PR}`,
-          state: "completed",
-        });
-        const settled = activity();
-        yield* github.recordPrWakes(link, merged);
-        expect(activity()).toBe(settled);
+        yield* link(7);
+        expect(yield* polled).toEqual([1, 2, 3, 4]);
+        expect((yield* show()).state).toBe("claimed");
       }),
   );
 
   it.effect(
-    "a done goal completes the task, and a failed goal blocks another Session's task",
+    "leaves a lease claim alone, and a link of a Session without a delegated task out of the poll",
     () =>
       Effect.gen(function* () {
-        const { database, services, show, store } = yield* delegated;
-        const other = yield* createTask(store);
-        yield* delegateTask(services, other);
-        const goals = makeGoalDatabaseOperations({
-          database,
-          previewProofs: makePreviewProofs(),
-          semaphore: yield* Semaphore.make(1),
-        });
-        const finish = (sessionId: string, state: "done" | "failed") =>
-          Effect.andThen(
-            goals.executeGoalRequest(OPERATOR_ID, {
-              method: "goal.set",
-              parameters: {
-                commandId: `command_set_${sessionId}`,
-                sessionId,
-                text: "Ship the slice.",
-              },
-            }),
-            goals.executeGoalRequest(OPERATOR_ID, {
-              method: "goal.transition",
-              parameters: {
-                commandId: `command_${state}_${sessionId}`,
-                expectedRevision: "1",
-                sessionId,
-                state,
-              },
-            }),
-          );
-        yield* finish("session_d1", "done");
-        expect(yield* show()).toMatchObject({
-          result: "goal done",
-          state: "completed",
-        });
-        yield* finish("session_d2", "failed");
-        expect((yield* showTask(store, other.id)).state).toBe("blocked");
+        const { database, link, polled, store } = yield* delegated;
+        insertSession(database, "session_01");
+        const task = yield* createTask(store);
+        yield* claimTask(store, task, { caller: sessionCaller("session_01") });
+        yield* link(9, "session_01");
+        expect(yield* polled).toEqual([]);
+        reconcileBoardOf(database, { at: AT, sessionId: "session_01" });
+        expect((yield* showTask(store, task.id)).state).toBe("claimed");
       }),
   );
 });

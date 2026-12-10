@@ -5,7 +5,7 @@ import {
   type SessionCreateParameters,
   sessionCreateParametersSchema,
 } from "@maiaos/protocol";
-import { Clock, Effect } from "effect";
+import { Effect } from "effect";
 
 import { canonicalJson, hash } from "../../canonical-json/index.js";
 import {
@@ -16,6 +16,7 @@ import {
   previewDeadline,
   previewProofBinding,
   type PreviewProofs,
+  requireMintedPreview,
 } from "../../session/preview-proof/index.js";
 import type {
   BoardCaller,
@@ -41,23 +42,26 @@ type ConfirmRequest = Extract<
 >;
 
 /**
- * The Session side of a delegation, which the Node composes, each as the
- * confirming person `actorId`: a create under a command ID, which a retry
- * with that ID answers again, and a stop that undoes a create whose claim
- * lost its race.
+ * The Node's Session create, as the confirming person `actorId`: a create
+ * under a command ID, which a retry with that ID answers again as a
+ * `duplicate`, whose
+ * transaction runs `alongside` with the new Session and commits it with
+ * the Session or not at all.
  */
 export type DelegateSessions = {
   readonly create: (
     parameters: SessionCreateParameters,
-    actorId: string,
+    creator: {
+      readonly actorId: string;
+      readonly alongside: (
+        session: { readonly id: string },
+        recordedAt: string,
+      ) => void;
+    },
   ) => Effect.Effect<
-    { readonly id: string; readonly role?: string },
+    { readonly delivery: "duplicate" | "new"; readonly id: string },
     NodeRuntimeError
   >;
-  readonly stop: (
-    input: { readonly commandId: string; readonly sessionId: string },
-    actorId: string,
-  ) => Effect.Effect<void, NodeRuntimeError>;
 };
 
 export type DelegateServices = {
@@ -163,85 +167,87 @@ const previewOf = Effect.fn("Board.previewDelegation")(function* (
   } satisfies BoardTaskDelegatePreviewResult;
 });
 
-/** A new confirmation carries what this Node's preview minted for the same request, within its expiry. */
-const requireMinted = Effect.fn("Board.requireDelegationPreview")(function* (
-  services: DelegateServices,
-  parameters: Parameters<"board.task.delegate.confirm">,
-  digest: string,
-) {
-  const { inputDigest, proof, validUntil } = parameters;
-  const minted =
-    inputDigest === digest &&
-    services.previewProofs.matches(
-      previewProofBinding(inputDigest, validUntil),
-      proof,
-    );
-  if (!minted || (yield* Clock.currentTimeMillis) >= Date.parse(validUntil))
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "storage_conflict",
-        "The delegation confirmation no longer matches its preview or has expired.",
-      ),
-    );
-});
-
-/** Records the claim for the created Session; when the claim loses its race, stops that Session, so none runs without its task. */
-const claimOrStop = (
+/** The Session the preview sealed, created with the task's claim in its transaction. */
+const createClaimed = (
   services: DelegateServices,
   caller: BoardCaller,
   input: {
+    readonly create: SessionCreateParameters;
     readonly request: ConfirmRequest;
-    readonly session: { readonly id: string; readonly role?: string };
   },
-) => {
-  const { request, session } = input;
-  return services.board
-    .transact(caller, (context) =>
-      recordDelegation(context, request, {
-        agent: session.role ?? "worker",
-        id: session.id,
-      }),
-    )
-    .pipe(
-      Effect.tapError(() =>
-        services.sessions
-          .stop(
-            {
-              commandId: `${request.parameters.commandId}.stop`,
-              sessionId: session.id,
-            },
-            caller.actorId,
-          )
-          .pipe(Effect.ignore),
-      ),
-    );
-};
+) =>
+  services.sessions.create(input.create, {
+    actorId: caller.actorId,
+    alongside: (session, recordedAt) => {
+      recordDelegation(
+        services.board.contextAt(caller, recordedAt),
+        input.request,
+        session.id,
+      );
+    },
+  });
 
-/** Creates the Session the preview sealed, then claims the task for it. A recorded command answers as it first did. */
+/** The delegation's recorded answer, `new` when this call created its Session; a Session command ID used without one conflicts. */
+const answered = (
+  services: DelegateServices,
+  caller: BoardCaller,
+  {
+    delivery,
+    request,
+  }: Pick<BoardTaskDelegateConfirmResult, "delivery"> & {
+    readonly request: ConfirmRequest;
+  },
+) =>
+  Effect.flatMap(
+    services.board.inspect(caller, (context) =>
+      recordedDelegation(context, request),
+    ),
+    (recorded) =>
+      recorded === undefined
+        ? Effect.fail(
+            makeNodeRuntimeError(
+              "storage_conflict",
+              "The Session's command identifier was already used without this delegation; confirm with another command ID.",
+            ),
+          )
+        : Effect.succeed({ ...recorded, delivery }),
+  );
+
+/**
+ * Creates the Session the preview sealed with the task's claim in the same
+ * transaction: a task that moved since refuses the create, so no Session
+ * exists without its task. A recorded command answers as it first did.
+ */
 const confirmOf = Effect.fn("Board.confirmDelegation")(function* (
   services: DelegateServices,
   caller: BoardCaller,
   request: ConfirmRequest,
 ) {
-  const recorded = yield* services.board.inspect(caller, (context) =>
+  const replayed = yield* services.board.inspect(caller, (context) =>
     recordedDelegation(context, request),
   );
-  if (recorded !== undefined) return recorded;
+  if (replayed !== undefined) return replayed;
   const { parameters } = request;
   const { create } = yield* requireCreatable(services, caller, parameters);
-  yield* requireMinted(
-    services,
-    parameters,
-    delegateDigest(caller.actorId, parameters, create),
+  yield* requireMintedPreview(
+    { database: { previewProofs: services.previewProofs } },
+    {
+      digest: delegateDigest(caller.actorId, parameters, create),
+      operation: "delegation",
+      parameters,
+    },
   );
-  const session = yield* services.sessions.create(create, caller.actorId);
-  return yield* claimOrStop(services, caller, { request, session });
+  const { delivery } = yield* createClaimed(services, caller, {
+    create,
+    request,
+  });
+  return yield* answered(services, caller, { delivery, request });
 });
 
 /**
  * A person's delegation of a board task to a new Session (TASK-FLOW-1):
  * the preview drafts the goal and seals the request; the confirmation
- * creates the Session with that goal and claims the task for it.
+ * creates the Session with that goal and its claim on the task at once.
  */
 export const executeDelegateRequest = (
   services: DelegateServices,

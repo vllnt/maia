@@ -495,9 +495,7 @@ const parseDelegateConfirm = (
   requireMatch(
     result.commandId === input.commandId &&
       result.task.id === input.taskId &&
-      nextRevision(result.task, input.expectedRevision) &&
-      result.task.claim?.claimant.kind === "session" &&
-      result.task.claim.claimant.sessionId === result.sessionId,
+      nextRevision(result.task, input.expectedRevision),
   );
   return result;
 };

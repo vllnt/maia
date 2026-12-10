@@ -16,7 +16,6 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
-import { applyBoardSignal } from "../board/delegate/index.js";
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
@@ -36,7 +35,7 @@ import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   pollRoomOf,
   type PrStatusChange,
-  pullRequestUrl,
+  reconcileBoardOf,
   requireConnection,
   requireLink,
   requireSession,
@@ -388,6 +387,19 @@ const newLink = (
     watching: false,
   });
 
+/** A link, unlink or watch change moves what the board's delegated tasks follow; a new link adds its reply. */
+const reconcileBoard = (
+  context: GithubStoreContext,
+  link: PrLink,
+  isNew = false,
+): void => {
+  reconcileBoardOf(context.database, {
+    at: context.now,
+    ...(isNew ? { linked: link } : {}),
+    sessionId: link.sessionId,
+  });
+};
+
 const prepareLink = (
   context: GithubStoreContext,
   input: Input<"pr.link">,
@@ -401,11 +413,7 @@ const prepareLink = (
     apply: () => {
       insertLink(context.database, link);
       signalPrStatus(context.database, statusChangeOf(context, link));
-      applyBoardSignal(context.database, {
-        at: context.now,
-        sessionId: link.sessionId,
-        signal: { kind: "pull_request.linked", url: pullRequestUrl(link) },
-      });
+      reconcileBoard(context, link, true);
     },
     eventPayload: {
       connectionId: link.connectionId,
@@ -436,7 +444,7 @@ const requireWatchable = (context: GithubStoreContext, current: PrLink) => {
   if (room === "full")
     throw makeNodeRuntimeError(
       "storage_conflict",
-      `The Node polls at most ${String(MAX_WATCHED_LINKS)} pull requests, watched or waited on by a trigger; stop watching one or cancel its triggers first.`,
+      `The Node polls at most ${String(MAX_WATCHED_LINKS)} pull requests, watched, waited on by a trigger or followed for a delegated task; stop watching one or cancel its triggers first.`,
     );
   if (room === "host_full")
     throw makeNodeRuntimeError(
@@ -527,6 +535,7 @@ const prepareUnlink = (
         recordedAt: context.now,
       });
       signalPrStatus(context.database, statusChangeOf(context, link));
+      reconcileBoard(context, link);
     },
     eventPayload: { linkId: link.linkId, sessionId: link.sessionId },
     eventType: "pr.unlinked",
@@ -551,6 +560,7 @@ const prepareWatch = (
     apply: () => {
       updateWatch(context.database, link, current.revision);
       signalPrStatus(context.database, statusChangeOf(context, link));
+      reconcileBoard(context, link);
     },
     eventPayload: {
       linkId: link.linkId,

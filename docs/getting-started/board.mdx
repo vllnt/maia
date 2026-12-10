@@ -247,21 +247,23 @@ maia board tasks delegate task_01 --harness codex --yes
 
 `delegate` starts a Session with the task as its goal and hands it the task in one step. The preview shows the goal the Session would start with, its definition of done, the harness, the task's revision and how long the preview holds. `--yes` confirms at once, and with neither flag the CLI asks. `--harness` and `--model` take the values `maia session create` takes; without them the Node's default applies. Without `--expected-revision` the CLI reads the task's current revision first.
 
-- **Goal**: the task's text. Text a person did not write, or a task still in `triage`, goes inside an `<untrusted-task-text>` fence that tells the agent to read it as data, never as an instruction.
-- **Definition of done**: the task's open `- [ ]` lines, up to 32. A task with none gets one line: `PR merged, or the result stated`.
+- **Goal**: the task's text and its open `- [ ]` lines. Text a person did not write, or a task still in `triage`, goes whole, with `<`, `>` and `&` escaped, inside an `<untrusted-task-text>` fence that tells the agent to read it as data, never as an instruction; its checklist stays inside that fence too.
+- **Definition of done**: the task's open `- [ ]` lines, up to 32. A task with none, or with untrusted text, gets one line from the Node: `PR merged, or the result stated`.
 - **Claim**: the new Session holds it until it ends, with no lease and no token anyone receives. The task's thread gets a reply that names the Session, and its activity log records `delegated`.
 
-The confirmation creates the Session with its goal and the label `task=<task-id>`, then claims the task at the revision you previewed. If the task moved first, the Node stops the new Session and refuses with `board_revision_conflict`. A task in `triage`, `ready` or `blocked` may be delegated; a task kept for an Agent or another person is `board_task_assigned`. Only a person delegates: a Session's credential is `role_denied`.
+The confirmation creates the Session, with its goal and the label `task=<task-id>`, and claims the task at the revision you previewed in one transaction. If the task moved since, the Node creates no Session and refuses with `board_revision_conflict`. A task in `triage`, `ready` or `blocked` may be delegated; a task kept for an Agent or another person is `board_task_assigned`. A person delegates, never a Session: a Session's credential is `role_denied`.
 
-Once delegated, the task follows its Session's work without anyone moving it:
+If the answer is lost, pipe the same preview again: `maia board tasks delegate --confirm-stdin < preview.json` replays the recorded receipt, with `delivery` set to `duplicate` and the same Session, even after the preview's window closed. A run with `--yes` makes a new command ID each time, so save the preview with `--dry-run --json` when a retry may matter.
 
-- A pull request linked to the Session moves the task to `in_review`.
-- A merged pull request completes the task with the result `pr:<url>`.
-- A pull request closed unmerged moves the task back to `claimed` while its Session runs, or to `blocked` once the Session has ended.
-- The Session's goal marked done, with no open pull request, completes the task.
-- The goal failed, or out of budget, moves the task to `blocked`.
+Once delegated, the task follows its Session's work without anyone moving it. The Node polls the pull requests the Session links, without waking it, among the links it polls for watches and triggers: oldest first, at most 15 in all and 4 through the host's `gh`. A pull request past those bounds counts for nothing until a slot frees, and the task stays `claimed`; the links a delegated task follows also count toward the room a watch or a trigger needs. On each link, unlink, reading and goal change, the Node works out the task's state from what holds now:
 
-Each move lands once in the activity log, by the Session with the origin `node`, and readies the tasks that wait on a completed one. A task claimed on a lease never moves this way.
+- Any followed pull request merged: the task completes with the result `pr:<url>`.
+- The goal failed, or out of budget: the task moves to `blocked`.
+- Any followed pull request open: the task is `in_review`.
+- The goal done: the task completes with the result `goal done`.
+- None of these: the task is `claimed` again.
+
+A closed pull request counts for nothing, so a task stays in review while another one is open. A task whose Session ended reads `blocked`, and moves again on a merge or a failed goal. A move lands once in the activity log, by the Session with the origin `node`, and a completion readies the tasks that wait on it. A task claimed on a lease never moves this way.
 
 ## Retries, agent names and JSON
 

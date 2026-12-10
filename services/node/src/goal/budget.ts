@@ -1,15 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { reconcileBoardOf } from "../github/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { SESSION_GOAL_AGGREGATE } from "./contract.js";
 import { isUnderPersonPause } from "./paused.js";
-import {
-  ENDED_GOAL_STATES,
-  readGoalRecord,
-  signalBoardOfGoal,
-} from "./records.js";
+import { ENDED_GOAL_STATES, readGoalRecord } from "./records.js";
 
 /**
  * What one turn did to the Session's goal budget: `none` when no open goal
@@ -47,7 +44,7 @@ const exhaust = (
     }),
     recordedAt,
   });
-  signalBoardOfGoal(database, sessionId, recordedAt);
+  reconcileBoardOf(database, { at: recordedAt, sessionId });
 };
 
 /**

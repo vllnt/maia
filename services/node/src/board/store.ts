@@ -39,13 +39,10 @@ import type { BoardSource } from "./records.js";
 import { mutateThread } from "./thread-mutations.js";
 import { readBoardThreads } from "./thread-reads.js";
 
-/** A write's context: `sampleNow` reads the clock inside the writer lock. */
-export type BoardWriteContext = Omit<Context, "now"> & {
-  readonly sampleNow: () => string;
-};
-
 /** Board task authority over the Node database; every change takes the Node's writer lock. */
 export type BoardStore = {
+  /** The board at `now` for a write inside a transaction another owner holds, as the Session create a delegation joins. */
+  readonly contextAt: (caller: BoardCaller, now: string) => Context;
   /** The board tasks each Session holds at the clock's now, in one query; a Session holding none holds 0. */
   readonly heldTasks: (
     sessionIds: readonly string[],
@@ -74,11 +71,6 @@ export type BoardStore = {
     caller: BoardCaller,
     request: BoardThreadRequest,
   ) => Effect.Effect<BoardResult, NodeRuntimeError>;
-  /** A write under the Node's writer lock, for the board's delegation scope. */
-  readonly transact: <TValue>(
-    caller: BoardCaller,
-    write: (context: BoardWriteContext) => TValue,
-  ) => Effect.Effect<TValue, NodeRuntimeError>;
 };
 
 /** 128-bit ids and a 256-bit claim token. */
@@ -141,46 +133,43 @@ const threadWith =
           ),
         );
 
-/** A read samples the clock once; a write samples it inside the writer lock. */
-const accessWith = (
-  input: BoardStoreInput,
-): Pick<BoardStore, "inspect" | "transact"> => {
-  const base = (caller: BoardCaller) => ({
-    caller,
-    database: input.database,
-    mint: input.mint ?? randomMint,
-    readLedgerRun: input.readLedgerRun,
-  });
-  return {
-    inspect: (caller, read) =>
-      Effect.flatMap(DateTime.now, (now) =>
-        wrapStoreRead(() =>
-          read({ ...base(caller), now: DateTime.formatIso(now) }),
-        ),
+/** A caller's context without its clock. */
+const baseWith = (input: BoardStoreInput) => (caller: BoardCaller) => ({
+  caller,
+  database: input.database,
+  mint: input.mint ?? randomMint,
+  readLedgerRun: input.readLedgerRun,
+});
+
+/** A read that samples the clock once. */
+const inspectWith =
+  (base: ReturnType<typeof baseWith>): BoardStore["inspect"] =>
+  (caller, read) =>
+    Effect.flatMap(DateTime.now, (now) =>
+      wrapStoreRead(() =>
+        read({ ...base(caller), now: DateTime.formatIso(now) }),
       ),
-    transact: (caller, write) =>
-      wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) =>
-        write({ ...base(caller), sampleNow }),
-      ),
-  };
-};
+    );
 
 /**
  * `mint` is for tests that need fixed ids and tokens. The clock is Effect's,
  * so a lease runs on `TestClock` in tests.
  */
 export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
-  const access = accessWith(input);
+  const base = baseWith(input);
+  const inspect = inspectWith(base);
   return {
-    ...access,
+    contextAt: (caller, now) => ({ ...base(caller), now }),
     heldTasks: (sessionIds) =>
       Effect.flatMap(DateTime.now, (now) =>
         wrapStoreRead(() =>
           readHeldTasks(input.database, sessionIds, DateTime.formatIso(now)),
         ),
       ),
+    inspect,
     mutate: (caller, request, binding) =>
-      access.transact(caller, (context) => {
+      wrapStoreWriteAtLock(input.semaphore, Effect.void, (sampleNow) => {
+        const context = { ...base(caller), sampleNow };
         if (request.method === "board.task.plan")
           return planBoardTasks(context, request);
         return isBoardManageRequest(request)
@@ -188,9 +177,7 @@ export const makeBoardStore = (input: BoardStoreInput): BoardStore => {
           : mutateBoard(context, request, binding);
       }),
     read: (caller, request) =>
-      access.inspect(caller, ({ now }) =>
-        readWith(input, now)(caller, request),
-      ),
+      inspect(caller, ({ now }) => readWith(input, now)(caller, request)),
     thread: threadWith(input),
   };
 };

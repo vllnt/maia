@@ -11,7 +11,6 @@ import {
 } from "@maiaos/protocol";
 import { Option, Schema } from "effect";
 
-import { applyBoardSignal } from "../board/delegate/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 
 const rowSchema = Schema.Struct({
@@ -168,43 +167,6 @@ export const readGoalRecord = (
       version: row.version,
     },
   };
-};
-
-/**
- * Tells the board that the Session's goal ended, in the caller's
- * transaction, once per goal revision: done completes a task the Session
- * holds by delegation and no open pull request holds in review; failed and
- * budget block it.
- */
-export const signalBoardOfGoal = (
-  database: DatabaseSync,
-  sessionId: string,
-  at: string,
-): void => {
-  const goal = readGoalRecord(database, sessionId)?.goal;
-  if (goal === undefined) return;
-  const key = `${sessionId}:${goal.revision}`;
-  if (goal.state === "done") {
-    const done = goal.dod.filter((line) => line.done !== null).length;
-    applyBoardSignal(database, {
-      at,
-      sessionId,
-      signal: {
-        key,
-        kind: "goal.done",
-        result:
-          goal.dod.length === 0
-            ? "goal done"
-            : `goal done: ${String(done)} of ${String(goal.dod.length)} lines`,
-      },
-    });
-  }
-  if (goal.state === "failed" || goal.state === "budget")
-    applyBoardSignal(database, {
-      at,
-      sessionId,
-      signal: { key, kind: "goal.blocked" },
-    });
 };
 
 const versionRowSchema = Schema.Struct({

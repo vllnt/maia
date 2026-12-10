@@ -5,28 +5,23 @@ import {
   type BoardTaskDelegateConfirmResult,
   boardTaskDelegateConfirmResultSchema,
 } from "@maiaos/protocol";
-import { Schema } from "effect";
 
-import { commandReceiptFromPersisted } from "../../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import {
   commitCommandInCurrentTransaction,
   findPersistedCommand,
   type PersistedCommandResult,
 } from "../../storage/journal/index.js";
-import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   appendActivity,
   boardCommandIdentity,
   type BoardDelegateRequest,
-  type BoardWriteContext,
   type Context,
-  readTaskBody,
+  recordedAnswer,
   requireBoardTask,
   requireRevision,
   requireState,
   reread,
-  titleOf,
   writeClaim,
 } from "../index.js";
 
@@ -36,8 +31,6 @@ type ConfirmRequest = Extract<
   BoardDelegateRequest,
   { readonly method: "board.task.delegate.confirm" }
 >;
-
-type CreatedSession = { readonly agent: string; readonly id: string };
 
 /** Intake, the backlog and a hold for a person: the states a person delegates a task from. */
 const DELEGABLE = ["triage", "ready", "blocked"] as const;
@@ -86,10 +79,6 @@ export const requireDelegable = (
   return reread(context, taskId);
 };
 
-const storedSchema = Schema.fromJsonString(
-  Schema.Struct({ sessionId: Schema.String, task: Schema.Unknown }),
-);
-
 /** The recorded answer, with the task's text and labels read back from its root message. */
 const answerOf = (
   context: Context,
@@ -101,22 +90,15 @@ const answerOf = (
       "storage_conflict",
       "The command identifier was already used for another request.",
     );
-  const { commandId } = request.parameters;
-  const { sessionId, task } = Schema.decodeUnknownSync(storedSchema)(
-    persisted.resultJson,
+  const { stored, ...recorded } = recordedAnswer(
+    context,
+    request.parameters.commandId,
+    persisted,
   );
-  const body = readTaskBody(context.database, persisted.targetId);
   return boardTaskDelegateConfirmResultSchema.parse({
-    commandId,
-    delivery: persisted.duplicate ? "duplicate" : "new",
+    ...recorded,
     method: request.method,
-    receipt: commandReceiptFromPersisted(commandId, persisted),
-    sessionId,
-    task: {
-      ...(typeof task === "object" ? task : {}),
-      ...body,
-      title: titleOf(body.text),
-    },
+    sessionId: stored.sessionId,
   });
 };
 
@@ -134,16 +116,43 @@ export const recordedDelegation = (
     : answerOf(context, request, persisted);
 };
 
+/**
+ * The claim for the new Session, held until it ends, with a reply that
+ * links the Session and a `delegated` activity entry. Its token goes to no
+ * one: the Node settles the task from the Session's pull request and goal.
+ */
+const claimForSession = (
+  context: Context,
+  task: BoardTask,
+  input: { readonly commandId: string; readonly sessionId: string },
+): { readonly claimant: BoardActor; readonly claimed: BoardTask } => {
+  const { sessionId } = input;
+  const claimant: BoardActor = {
+    agent: "worker",
+    kind: "session",
+    sessionId,
+    via: context.caller.principal,
+  };
+  writeClaim(context, requireBoardTask(context, task.id), {
+    claimant,
+    leaseExpiresAt: "",
+    sessionId,
+    token: context.mint.token(),
+  });
+  const claimed = reread(context, task.id);
+  noteDelegation(context, claimed, input);
+  return { claimant, claimed };
+};
+
 /** The thread's reply that links the Session, and the `delegated` activity entry. */
 const noteDelegation = (
   context: Context,
-  input: {
-    readonly claimed: BoardTask;
-    readonly commandId: string;
-    readonly sessionId: string;
-  },
+  claimed: BoardTask,
+  {
+    commandId,
+    sessionId,
+  }: { readonly commandId: string; readonly sessionId: string },
 ): void => {
-  const { claimed, commandId, sessionId } = input;
   appendLinkReply(context.database, {
     at: context.now,
     author: context.caller.principal,
@@ -164,42 +173,34 @@ const noteDelegation = (
 };
 
 /**
- * The claim for the created Session, held until it ends, with a reply that
- * links the Session and a `delegated` activity entry. Its token goes to no
- * one: the Node settles the task from the Session's pull request and goal.
+ * In the new Session's create transaction, at the revision the person
+ * read: the task's claim for that Session, its reply and activity entry,
+ * and the confirmation's receipt and `board.task.delegated` event. A task
+ * that moved since throws, and the Session is never created.
  */
-const claimForSession = (
+export const recordDelegation = (
   context: Context,
-  task: BoardTask,
-  input: { readonly commandId: string; readonly session: CreatedSession },
-): { readonly claimant: BoardActor; readonly claimed: BoardTask } => {
-  const { commandId, session } = input;
-  const claimant: BoardActor = {
-    agent: session.agent,
-    kind: "session",
-    sessionId: session.id,
-    via: context.caller.principal,
-  };
-  writeClaim(context, requireBoardTask(context, task.id), {
-    claimant,
-    leaseExpiresAt: "",
-    sessionId: session.id,
-    token: context.mint.token(),
+  request: ConfirmRequest,
+  sessionId: string,
+): void => {
+  const task = requireDelegable(context, request.parameters);
+  const { commandId } = request.parameters;
+  const { claimant, claimed } = claimForSession(context, task, {
+    commandId,
+    sessionId,
   });
-  const claimed = reread(context, task.id);
-  noteDelegation(context, { claimed, commandId, sessionId: session.id });
-  return { claimant, claimed };
+  commitDelegation(context, request, { claimant, claimed, sessionId });
 };
 
-/** The confirmation's receipt and `board.task.delegated` event, answered as a replay reads it. */
+/** The confirmation's receipt and `board.task.delegated` event, in the open transaction. */
 const commitDelegation = (
   context: Context,
   request: ConfirmRequest,
   input: ReturnType<typeof claimForSession> & { readonly sessionId: string },
-): BoardTaskDelegateConfirmResult => {
+): void => {
   const { claimant, claimed, sessionId } = input;
   const { labels: _labels, text: _text, ...kept } = claimed;
-  const persisted = commitCommandInCurrentTransaction(
+  commitCommandInCurrentTransaction(
     context.database,
     {
       ...boardCommandIdentity(context.caller, request),
@@ -219,28 +220,4 @@ const commitDelegation = (
     },
     context.now,
   );
-  return answerOf(context, request, persisted);
 };
-
-/**
- * In one transaction, at the revision the person read: the task's claim for
- * the new Session, its reply and activity entry, and the confirmation's
- * receipt. A command already recorded answers as it first did.
- */
-export const recordDelegation = (
-  context: BoardWriteContext,
-  request: ConfirmRequest,
-  session: CreatedSession,
-): BoardTaskDelegateConfirmResult =>
-  inImmediateTransaction(context.database, () => {
-    const atLock = { ...context, now: context.sampleNow() };
-    const recorded = recordedDelegation(atLock, request);
-    if (recorded !== undefined) return recorded;
-    const task = requireDelegable(atLock, request.parameters);
-    const { commandId } = request.parameters;
-    const claim = claimForSession(atLock, task, { commandId, session });
-    return commitDelegation(atLock, request, {
-      ...claim,
-      sessionId: session.id,
-    });
-  });

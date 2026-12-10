@@ -12,29 +12,6 @@ import {
   readyDependents,
 } from "../index.js";
 
-/**
- * What moves a delegated task without a request (TASK-FLOW-1): its Session
- * linked a pull request, that pull request merged or closed, or the
- * Session's goal ended. `key` names the source event, so a re-poll or a
- * retry applies it once.
- */
-export type BoardSignal =
-  | { readonly key: string; readonly kind: "goal.blocked" }
-  | {
-      readonly key: string;
-      readonly kind: "goal.done";
-      /** What the done goal produced, as the goal module states it. */
-      readonly result: string;
-    }
-  | {
-      readonly key: string;
-      readonly kind: "pull_request.closed" | "pull_request.merged";
-      readonly url: string;
-    }
-  | { readonly kind: "pull_request.linked"; readonly url: string };
-
-type Settled = Exclude<BoardSignal, { readonly kind: "pull_request.linked" }>;
-
 type Link = {
   readonly kind: "pull_request" | "session";
   readonly target: string;
@@ -51,10 +28,7 @@ const INSERT_REPLY = `INSERT INTO board_messages(message_id, thread_id, author,
     body, labels, links, created_at)
   VALUES (?, ?, ?, ?, '[]', ?, ?) ON CONFLICT(message_id) DO NOTHING`;
 
-/**
- * A reply on the task's thread that links `link`, with an id `key` derives,
- * so the same event adds it once. Returns whether it added the reply.
- */
+/** A reply on the task's thread that links `link`, with an id `key` derives, so the same event adds it once. */
 export const appendLinkReply = (
   database: DatabaseSync,
   reply: {
@@ -65,7 +39,7 @@ export const appendLinkReply = (
     readonly taskId: string;
     readonly text: string;
   },
-): boolean =>
+): void => {
   database
     .prepare(INSERT_REPLY)
     .run(
@@ -75,7 +49,8 @@ export const appendLinkReply = (
       reply.text,
       JSON.stringify([reply.link]),
       reply.at,
-    ).changes > 0;
+    );
+};
 
 const heldSchema = Schema.Struct({
   claimant: Schema.String,
@@ -93,213 +68,190 @@ const HELD = `SELECT thread_id AS taskId, state, revision, claimant,
   WHERE claimant_session_id = ? AND lease_expires_at IS NULL
     AND state IN ('claimed', 'in_review')`;
 
-/** The thread links the pull request: the linked signal's reply named it. */
-const LINKS_PULL_REQUEST = `SELECT 1 AS linked
-  FROM board_messages m, json_each(m.links) l
-  WHERE m.thread_id = ? AND json_extract(l.value, '$.kind') = 'pull_request'
-    AND json_extract(l.value, '$.target') = ? LIMIT 1`;
+const GOAL =
+  "SELECT state FROM session_goals WHERE session_id = ? AND text IS NOT NULL";
 
-const APPLIED = `SELECT 1 AS applied FROM board_task_activity
-  WHERE task_id = ? AND command_id = ? LIMIT 1`;
+const decodeHeld = Schema.decodeUnknownSync(Schema.Array(heldSchema));
+const decodeGoal = Schema.decodeUnknownSync(
+  Schema.UndefinedOr(Schema.Struct({ state: Schema.String })),
+);
 
-/** A move: the state it lands in, its columns, its activity kind and the outcome a completion keeps. */
-type Move = {
+type Pull = { readonly number: number; readonly repository: string };
+
+/** A pull request of the Session's that the Node polls, open until a reading says it merged or closed. */
+export type FollowedPull = Pull & { readonly state: string };
+
+/** A pull request's address on github.com, as a board task links it. */
+const urlOf = ({ number, repository }: Pull): string =>
+  `https://github.com/${repository}/pull/${String(number)}`;
+
+/** Where a delegated task belongs: the state, its columns, its activity kind and the outcome a completion keeps. */
+type Target = {
   readonly assignments: string;
   readonly kind: "completed" | "updated";
   readonly outcome?: string;
   readonly state: "blocked" | "claimed" | "completed" | "in_review";
 };
 
-const BLOCKED: Move = {
+const BLOCKED: Target = {
   assignments: `state = 'blocked', ${CLEAR_CLAIM}`,
   kind: "updated",
   state: "blocked",
 };
-const CLAIMED: Move = {
+const CLAIMED: Target = {
   assignments: "state = 'claimed'",
   kind: "updated",
   state: "claimed",
 };
-const REVIEW: Move = {
+const REVIEW: Target = {
   assignments: "state = 'in_review'",
   kind: "updated",
   state: "in_review",
 };
-const completed = (outcome: string): Move => ({
+const completed = (outcome: string): Target => ({
   assignments: `state = 'completed', outcome = :outcome, ${CLEAR_CLAIM}`,
   kind: "completed",
   outcome,
   state: "completed",
 });
 
-const linksPullRequest = (
-  database: DatabaseSync,
-  taskId: string,
-  url: string,
-): boolean =>
-  database.prepare(LINKS_PULL_REQUEST).get(taskId, url) !== undefined;
-
 /**
- * Where a signal moves one held task, if anywhere. A merge completes a
- * task in review on that pull request; a close returns it to its live
- * Session, else blocks it. A done goal completes a task no open pull
- * request holds in review; a failed or spent goal blocks it.
+ * The state the Session's work puts its delegated tasks in, from what holds
+ * now, whatever order it arrived in: a merged pull request completes them; a
+ * failed or spent goal blocks them; an open pull request holds them in
+ * review; a done goal completes them; otherwise its Session works on them.
  */
-const moveOf = (
+const targetOf = (
   database: DatabaseSync,
-  held: Held,
-  signal: Settled,
-): Move | undefined => {
-  if (signal.kind === "goal.blocked") return BLOCKED;
-  if (signal.kind === "goal.done")
-    return held.state === "claimed" ? completed(signal.result) : undefined;
-  if (
-    held.state !== "in_review" ||
-    !linksPullRequest(database, held.taskId, signal.url)
-  )
-    return undefined;
-  if (signal.kind === "pull_request.merged")
-    return completed(`pr:${signal.url}`);
-  return held.ended === 0 ? CLAIMED : BLOCKED;
+  sessionId: string,
+  pulls: readonly FollowedPull[],
+): Target => {
+  const merged = pulls.find(({ state }) => state === "merged");
+  if (merged !== undefined) return completed(`pr:${urlOf(merged)}`);
+  const goal = decodeGoal(database.prepare(GOAL).get(sessionId))?.state;
+  if (goal === "failed" || goal === "budget") return BLOCKED;
+  if (pulls.some(({ state }) => state === "open")) return REVIEW;
+  return goal === "done" ? completed("goal done") : CLAIMED;
 };
 
-type MoveInput = Move & { readonly at: string; readonly commandId: string };
+/** The move's event. A Node move keeps no receipt, so its event names no command. */
+const appendMoveEvent = (
+  database: DatabaseSync,
+  move: Target & { readonly actor: BoardActor; readonly at: string },
+  task: { readonly revision: number; readonly taskId: string },
+): void => {
+  appendDerivedEvent(database, {
+    aggregateId: task.taskId,
+    aggregateType: BOARD_TASK_AGGREGATE_TYPE,
+    kind: `board.task.${move.kind}`,
+    payloadJson: JSON.stringify({
+      actor: move.actor,
+      revision: String(task.revision),
+      state: move.state,
+      taskId: task.taskId,
+    }),
+    recordedAt: move.at,
+  });
+};
 
-/** The task's row one revision on, at the revision the signal read. */
+/** The task's row at the move's state, one revision on from the one read. */
 const writeMove = (
   database: DatabaseSync,
-  held: Held,
-  move: MoveInput,
+  { revision: previous, taskId }: Held,
+  move: Target & { readonly at: string },
 ): void => {
   database
     .prepare(
       `UPDATE board_tasks SET ${move.assignments}, revision = :revision,
-         updated_at = :at
-       WHERE thread_id = :taskId AND revision = :previous`,
+         updated_at = :at WHERE thread_id = :taskId AND revision = :previous`,
     )
     .run({
       at: move.at,
       ...(move.outcome === undefined ? {} : { outcome: move.outcome }),
-      previous: held.revision,
-      revision: held.revision + 1,
-      taskId: held.taskId,
+      previous,
+      revision: previous + 1,
+      taskId,
     });
 };
 
-/** The move's event. A Node signal keeps no receipt, so its events name no command. */
-const appendMoveEvent = (
-  database: DatabaseSync,
-  move: MoveInput & { readonly actor: BoardActor; readonly taskId: string },
-  revision: number,
-): void => {
-  const { actor, at, kind, state, taskId } = move;
-  appendDerivedEvent(database, {
-    aggregateId: taskId,
-    aggregateType: BOARD_TASK_AGGREGATE_TYPE,
-    kind: `board.task.${kind}`,
-    payloadJson: JSON.stringify({
-      actor,
-      revision: String(revision),
-      state,
-      taskId,
-    }),
-    recordedAt: at,
-  });
-};
-
-/** Writes the move with a Node activity entry in the claimant's name, its event, and the tasks its completion readies. */
+/** Moves the task one revision on, with a Node activity entry in the claimant's name, its event, and the tasks its completion readies. */
 const applyMove = (
   database: DatabaseSync,
   held: Held,
-  move: MoveInput,
+  move: Target & { readonly at: string },
 ): void => {
   writeMove(database, held, move);
-  const revision = held.revision + 1;
-  const actor = parseActor(held.claimant);
-  const { at, commandId, kind } = move;
-  const { taskId } = held;
+  const { claimant, revision: previous, taskId } = held;
+  const revision = previous + 1;
+  const actor = parseActor(claimant);
+  const commandId = `board_signal_${digestOf("maia.board/signal/v2", taskId, String(revision))}`;
   appendActivity(database, {
     actor,
-    at,
+    at: move.at,
     commandId,
-    ...(kind === "updated" ? { fields: ["state"] } : {}),
-    kind,
+    ...(move.kind === "updated" ? { fields: ["state"] } : {}),
+    kind: move.kind,
     origin: "node",
     revision,
     taskId,
   });
-  appendMoveEvent(database, { ...move, actor, taskId }, revision);
-  if (kind === "completed")
+  appendMoveEvent(database, { ...move, actor }, { revision, taskId });
+  if (move.kind === "completed")
     readyDependents(database, {
       actor,
       commandId,
-      now: at,
+      now: move.at,
       receipted: false,
       taskId,
     });
 };
 
-/** The command ID a signal's move records, a protocol identifier its source event derives. */
-const signalCommandId = (kind: BoardSignal["kind"], key: string): string =>
-  `board_signal_${digestOf("maia.board/signal/v1", kind, key)}`;
-
-/** A linked pull request adds its reply once, and the first link puts a claimed task in review. */
-const applyLinked = (
-  database: DatabaseSync,
-  held: Held,
-  input: { readonly at: string; readonly url: string },
-): void => {
-  const { at, url } = input;
-  const added = appendLinkReply(database, {
-    at,
-    author: parseActor(held.claimant),
-    key: `pr:${url}`,
-    link: { kind: "pull_request", target: url },
-    taskId: held.taskId,
-    text: `Opened ${url} for review.`,
-  });
-  if (added && held.state === "claimed")
-    applyMove(database, held, {
-      ...REVIEW,
-      at,
-      commandId: signalCommandId("pull_request.linked", url),
-    });
-};
-
-/** A settled pull request or goal moves the task once per source event. */
-const applySettled = (
-  database: DatabaseSync,
-  held: Held,
-  input: { readonly at: string; readonly signal: Settled },
-): void => {
-  const { at, signal } = input;
-  const commandId = signalCommandId(signal.kind, signal.key);
-  if (database.prepare(APPLIED).get(held.taskId, commandId) !== undefined)
-    return;
-  const move = moveOf(database, held, signal);
-  if (move !== undefined) applyMove(database, held, { ...move, at, commandId });
-};
-
 /**
- * Applies one signal to every task the Session holds by delegation, in the
- * caller's open transaction: the board owns `board_tasks`, and the `github`
- * and `goal` modules reach it through this alone. Each task takes a signal
- * once, as often as its source repeats it.
+ * Settles every task the Session holds by delegation against its work now,
+ * in the caller's open transaction: the `github` scope calls it on each
+ * link, unlink, reading and goal change, with `followed` reading the
+ * Session's pull requests among the ones its poll reads, and the board alone
+ * writes `board_tasks`. A task moves when its state changes, never
+ * otherwise; an ended Session's task reads `blocked` until a merge or a
+ * failed goal settles it. `linked` adds the reply that links a new pull
+ * request.
  */
-export const applyBoardSignal = (
+export const reconcileDelegatedTasks = (
   database: DatabaseSync,
   input: {
     readonly at: string;
+    readonly followed: () => readonly FollowedPull[];
+    readonly linked?: Pull;
     readonly sessionId: string;
-    readonly signal: BoardSignal;
   },
 ): void => {
-  const { at, sessionId, signal } = input;
-  Schema.decodeUnknownSync(Schema.Array(heldSchema))(
-    database.prepare(HELD).all(sessionId),
-  ).forEach((held) => {
-    if (signal.kind === "pull_request.linked")
-      applyLinked(database, held, { at, url: signal.url });
-    else applySettled(database, held, { at, signal });
+  const { at, linked, sessionId } = input;
+  const held = decodeHeld(database.prepare(HELD).all(sessionId));
+  if (held.length === 0) return;
+  const target = targetOf(database, sessionId, input.followed());
+  held.forEach((task) => {
+    if (linked !== undefined)
+      appendLinkReply(database, {
+        at,
+        author: parseActor(task.claimant),
+        key: `pr:${urlOf(linked)}`,
+        link: { kind: "pull_request", target: urlOf(linked) },
+        taskId: task.taskId,
+        text: `Opened ${urlOf(linked)} for review.`,
+      });
+    const settles = target.state === "completed" || target.state === "blocked";
+    if (target.state !== task.state && (task.ended === 0 || settles))
+      applyMove(database, task, { ...target, at });
   });
 };
+
+/**
+ * The SQL test that a link's Session, `<link>.session_id`, holds a task by
+ * delegation: the `github` poll reads that link, within its bounds, without
+ * a wake grant.
+ */
+export const delegatedSessionSql = (sessionColumn: string): string =>
+  `EXISTS (SELECT 1 FROM board_tasks b
+    WHERE b.claimant_session_id = ${sessionColumn}
+      AND b.claimant IS NOT NULL AND b.lease_expires_at IS NULL
+      AND b.state IN ('claimed', 'in_review'))`;

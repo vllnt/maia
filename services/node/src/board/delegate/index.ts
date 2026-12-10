@@ -3,4 +3,8 @@ export {
   type DelegateSessions,
   executeDelegateRequest,
 } from "./delegate.js";
-export { applyBoardSignal, type BoardSignal } from "./signals.js";
+export {
+  delegatedSessionSql,
+  type FollowedPull,
+  reconcileDelegatedTasks,
+} from "./signals.js";

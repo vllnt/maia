@@ -281,6 +281,7 @@ describe("board task delegation", () => {
     expect(accepts(boardTaskDelegateConfirmResultSchema, confirmed)).toBe(true);
     [
       { ...confirmed, sessionId: undefined },
+      { ...confirmed, sessionId: "session_02" },
       {
         ...confirmed,
         task: {

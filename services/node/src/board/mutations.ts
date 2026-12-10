@@ -164,6 +164,26 @@ const requireAnswerable = (
  * root message and its title from that text, so a replay after a later
  * update reads the newer text consistently.
  */
+export const recordedAnswer = (
+  context: Context,
+  commandId: string,
+  persisted: PersistedCommandResult,
+) => {
+  const stored = decodeJson(persisted.resultJson);
+  const task =
+    Predicate.isObject(stored) && Predicate.isObject(stored.task)
+      ? stored.task
+      : {};
+  const body = readTaskBody(context.database, persisted.targetId);
+  return {
+    commandId,
+    delivery: persisted.duplicate ? "duplicate" : "new",
+    receipt: commandReceiptFromPersisted(commandId, persisted),
+    stored: Predicate.isObject(stored) ? stored : {},
+    task: { ...task, ...body, title: titleOf(body.text) },
+  };
+};
+
 const resultFromCommand = (
   context: Context,
   request: BoardTaskChangeRequest,
@@ -171,20 +191,15 @@ const resultFromCommand = (
 ): BoardResult => {
   requireAnswerable(request, answer);
   const { claimToken, persisted } = answer;
-  const { commandId } = request.parameters;
-  const stored = decodeJson(persisted.resultJson);
-  const task =
-    Predicate.isObject(stored) && Predicate.isObject(stored.task)
-      ? stored.task
-      : {};
-  const body = readTaskBody(context.database, persisted.targetId);
+  const { stored: _stored, ...recorded } = recordedAnswer(
+    context,
+    request.parameters.commandId,
+    persisted,
+  );
   return parseResult(request.method, {
     ...(claimToken === undefined ? {} : { claimToken }),
-    commandId,
-    delivery: persisted.duplicate ? "duplicate" : "new",
+    ...recorded,
     method: request.method,
-    receipt: commandReceiptFromPersisted(commandId, persisted),
-    task: { ...task, ...body, title: titleOf(body.text) },
   });
 };
 

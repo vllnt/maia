@@ -123,7 +123,6 @@ import {
   type SessionMailboxRequest,
   type SessionRequestServices,
   startSessionRequest,
-  stopSessionRequest,
   triageSessionRequest,
   withPersonTriage,
 } from "../session/application/index.js";
@@ -1221,34 +1220,19 @@ const shipConfirmationOf = ({
   validUntil,
 });
 
-/** A delegation's Session create and the stop that undoes it, as the confirming person. */
+/** A delegation's Session create, as the confirming person, with the claim in its transaction. */
 const delegateSessions = (
   sessions: SessionRequestServices,
 ): DelegateSessions => ({
-  create: (parameters, actorId) =>
+  create: (parameters, creator) =>
     Effect.map(
       createSessionRequest(
         sessions,
         { method: "session.create", parameters },
-        { actorId },
+        creator,
       ),
-      ({ session }) => session,
+      ({ delivery, session }) => ({ delivery, id: session.id }),
     ),
-  stop: ({ commandId, sessionId }, actorId) =>
-    Effect.flatMap(sessions.database.showSession(sessionId), ({ session }) =>
-      stopSessionRequest(
-        sessions,
-        {
-          method: "session.stop",
-          parameters: {
-            commandId,
-            expectedRevision: session.revision,
-            sessionId,
-          },
-        },
-        actorId,
-      ),
-    ).pipe(Effect.asVoid),
 });
 
 /**

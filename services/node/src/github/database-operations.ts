@@ -28,20 +28,17 @@ import {
   wakeLine,
   writtenAtOf,
 } from "./events.js";
-import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
   isPrLinkProjectArchived,
   linkedSessionsOf,
   type LinkedSessionsQuery,
   listEventKeys,
-  listWatchedLinks,
+  polledLinks,
   type RecordedEvent,
   requireReadableLink,
-  signalPrSettled,
   signalPrStatus,
   type WatchedLink,
-  withinHostCap,
   writeObservation,
 } from "./records.js";
 import {
@@ -238,7 +235,6 @@ const fireOperations = ({
         linkId,
         recordedAt: now,
       });
-      signalPrSettled(database, { events: current, linkId, now, sessionId });
     }),
 });
 
@@ -283,10 +279,7 @@ const watcherOperations = ({
         ]),
     ),
   listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
-    withinHostCap(
-      listWatchedLinks(database, MAX_WATCHED_LINKS),
-      MAX_HOST_WATCHED_LINKS,
-    ),
+    polledLinks(database),
   ),
   recordPrEvents: (linkId, events) =>
     writePollResult({ database, semaphore }, linkId, (now) => {

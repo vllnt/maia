@@ -14,6 +14,7 @@ export {
   type BoardMint,
   CLEAR_CLAIM,
   type Context,
+  recordedAnswer,
   requireBoardTask,
   requireRevision,
   requireState,
@@ -22,14 +23,5 @@ export {
 } from "./mutations.js";
 export { readyDependents } from "./needs.js";
 export type { SessionHeldTasks } from "./reads.js";
-export {
-  appendActivity,
-  parseActor,
-  readTaskBody,
-  titleOf,
-} from "./records.js";
-export {
-  type BoardStore,
-  type BoardWriteContext,
-  makeBoardStore,
-} from "./store.js";
+export { appendActivity, parseActor } from "./records.js";
+export { type BoardStore, makeBoardStore } from "./store.js";

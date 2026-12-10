@@ -209,6 +209,10 @@ const resolveDefinitionSnapshot = (
 /** Who creates: the operator, or a Session's own credential creating a child. A spawn names its parent through `delegation`, which may live on another Node. */
 export type SessionCreator = {
   readonly actorId: string;
+  /** A write the create transaction commits with the Session, as a board delegation's claim. */
+  readonly alongside?: Parameters<
+    NodeDatabaseResource["createSession"]
+  >[0]["alongside"];
   readonly delegation?: SessionDelegation;
   readonly parentSessionId?: string;
 };
