@@ -43,13 +43,14 @@ const extractOsc = (text: string): readonly string[] =>
 const commandExists = (bin: string): boolean =>
   spawnSync("which", [bin], { encoding: "utf8" }).status === 0;
 
-void test("snapshots bash, zsh and fish opt-in shell integration snippets without rc writes", () => {
+void test("snapshots bash, zsh and fish opt-in shell integration snippets without rc writes or top-level returns", () => {
   const bash = shellIntegrationScript("bash");
   assert.match(
     bash,
     /^# Maia terminal shell integration \(bash >= 5\.1\)\. Source explicitly to opt in\./u,
   );
-  assert.match(bash, /\[\[ \$- == \*i\* \]\] \|\| return 0/u);
+  assert.match(bash, /^if \[\[ \$- == \*i\* /mu);
+  assert.equal(bash.includes("|| return 0"), false);
   assert.match(bash, /MAIA_TERMINAL_PANE:-/u);
   assert.match(bash, /BASH_VERSINFO\[0\] > 5/u);
   assert.match(bash, /__MAIA_SHELL_INTEGRATION_BASH/u);
@@ -63,7 +64,8 @@ void test("snapshots bash, zsh and fish opt-in shell integration snippets withou
     zsh,
     /^# Maia terminal shell integration \(zsh\)\. Source explicitly to opt in\./u,
   );
-  assert.match(zsh, /\[\[ -o interactive \]\] \|\| return 0/u);
+  assert.match(zsh, /^if \[\[ -o interactive /mu);
+  assert.equal(zsh.includes("|| return 0"), false);
   assert.match(zsh, /MAIA_TERMINAL_PANE:-/u);
   assert.match(zsh, /__MAIA_SHELL_INTEGRATION_ZSH/u);
   assert.match(zsh, /precmd_functions=/u);
@@ -76,7 +78,8 @@ void test("snapshots bash, zsh and fish opt-in shell integration snippets withou
     fish,
     /^# Maia terminal shell integration \(fish\)\. Source explicitly to opt in\./u,
   );
-  assert.match(fish, /status is-interactive; or return 0/u);
+  assert.match(fish, /^if status is-interactive; and test /mu);
+  assert.equal(fish.includes("or return 0"), false);
   assert.match(fish, /MAIA_TERMINAL_PANE/u);
   assert.match(fish, /__MAIA_SHELL_INTEGRATION_FISH/u);
   assert.match(fish, /--on-event fish_preexec/u);
@@ -85,7 +88,7 @@ void test("snapshots bash, zsh and fish opt-in shell integration snippets withou
   assert.equal(fish.includes("config.fish"), false);
 });
 
-void test("CLI prints only the selected snippet locally and rejects bad shells, extra args and --json", async () => {
+void test("CLI prints only the selected snippet locally and rejects bad shells, prototype keys, extra args and --json", async () => {
   const io = captureIo();
   const code = await Effect.runPromise(
     runCli(["terminal", "shell-integration", "bash"], "0.0.0", io.io),
@@ -98,6 +101,9 @@ void test("CLI prints only the selected snippet locally and rejects bad shells, 
     [
       ["terminal", "shell-integration"],
       ["terminal", "shell-integration", "pwsh"],
+      ["terminal", "shell-integration", "toString"],
+      ["terminal", "shell-integration", "constructor"],
+      ["terminal", "shell-integration", "__proto__"],
       ["terminal", "shell-integration", "bash", "extra"],
       ["--json", "terminal", "shell-integration", "zsh"],
     ].map(async (bad) => {
@@ -109,7 +115,7 @@ void test("CLI prints only the selected snippet locally and rejects bad shells, 
   );
 });
 
-void test("exercises a bash prompt loop with isolated home, existing hooks, spaces/non-ASCII cwd and exit status", () => {
+void test("exercises eval in bash with and without MAIA_TERMINAL_PANE=1, trailing rc commands, double eval and prompt loop", () => {
   assert.equal(
     spawnSync("bash", ["-n"], {
       encoding: "utf8",
@@ -121,38 +127,68 @@ void test("exercises a bash prompt loop with isolated home, existing hooks, spac
   const root = mkdtempSync(join(tmpdir(), "maia-shell-bash-"));
   const home = join(root, "home");
   const snippetPath = join(root, "maia-hooks.bash");
-  const rcPath = join(root, "test.bashrc");
+  const rcNoPanePath = join(root, "no-pane.bashrc");
+  const rcPanePath = join(root, "pane.bashrc");
   const workDirectory = join(home, "dir with spaces", "caf\u00E9");
   mkdirSync(workDirectory, { recursive: true });
   writeFileSync(snippetPath, shellIntegrationScript("bash"), "utf8");
+  const evalLine = `eval "$(cat ${JSON.stringify(snippetPath)})"`;
+
   writeFileSync(
-    rcPath,
+    rcNoPanePath,
+    [
+      `unset MAIA_TERMINAL_PANE`,
+      evalLine,
+      `printf 'AFTER_EVAL_NO_PANE=%d\\n' "$?"`,
+    ].join("\n"),
+    "utf8",
+  );
+  writeFileSync(
+    rcPanePath,
     [
       `export MAIA_TERMINAL_PANE=1`,
       `PS1='CUSTOM> '`,
       `existing_hook() { printf 'HOOK_STATUS=%d\\n' "$?"; }`,
       `PROMPT_COMMAND=(existing_hook)`,
-      `source ${JSON.stringify(snippetPath)}`,
-      `source ${JSON.stringify(snippetPath)}`,
+      evalLine,
+      evalLine,
+      `printf 'AFTER_DOUBLE_EVAL=%d\\n' "$?"`,
     ].join("\n"),
     "utf8",
   );
   try {
-    const run = spawnSync(
+    const baseEnvironment = {
+      ["HISTFILE"]: "/dev/null",
+      ["HOME"]: home,
+      ["LANG"]: "C.UTF-8",
+      ["PATH"]: process.env.PATH ?? "",
+    };
+
+    const noPane = spawnSync(
       "bash",
-      ["-c", `bash --rcfile ${JSON.stringify(rcPath)} -i 2>&1`],
+      ["-c", `bash --rcfile ${JSON.stringify(rcNoPanePath)} -i 2>&1`],
       {
         encoding: "utf8",
-        env: {
-          ["HISTFILE"]: "/dev/null",
-          ["HOME"]: home,
-          ["LANG"]: "C.UTF-8",
-          ["PATH"]: process.env.PATH ?? "",
-        },
+        env: baseEnvironment,
+        input: `${evalLine}; printf 'INTERACTIVE_EVAL_EXIT=%d\\n' "$?"\nexit 0\n`,
+      },
+    );
+    const noPaneOut = `${noPane.stdout}${noPane.stderr}`;
+    assert.match(noPaneOut, /AFTER_EVAL_NO_PANE=0/u);
+    assert.match(noPaneOut, /INTERACTIVE_EVAL_EXIT=0/u);
+    assert.deepEqual(extractOsc(noPaneOut), []);
+
+    const run = spawnSync(
+      "bash",
+      ["-c", `bash --rcfile ${JSON.stringify(rcPanePath)} -i 2>&1`],
+      {
+        encoding: "utf8",
+        env: baseEnvironment,
         input: `cd ${JSON.stringify(workDirectory)}\ntrue\n(exit 42)\nexit 0\n`,
       },
     );
     const combined = `${run.stdout}${run.stderr}`;
+    assert.match(combined, /AFTER_DOUBLE_EVAL=0/u);
     const osc = extractOsc(combined);
     const expectedUri = `7;file://${home}/dir%20with%20spaces/caf%C3%A9`;
     assert.ok(
