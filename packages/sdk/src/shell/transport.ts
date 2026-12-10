@@ -20,11 +20,12 @@ export type ShellInvoke = (
 ) => Promise<unknown>;
 
 /**
- * Which Node a request addresses: the local Node, or a remote Node by the
- * name its local Node registered. The shell resolves the name; the page
+ * Which Node a request addresses: the local Node, a remote Node by the name
+ * its local Node registered, or a Node the shell paired with by the ID it
+ * listed (`listShellNodes`). The shell resolves the name or ID; the page
  * never names a host.
  */
-export type ShellNodeTarget = "local" | `remote:${string}`;
+export type ShellNodeTarget = "local" | `paired:${string}` | `remote:${string}`;
 
 /** What a host gives the shell transport besides `invoke`. */
 export type ShellTransportOptions = {

@@ -11,6 +11,7 @@ import {
   type ShellChannelOpener,
   type ShellStreamInvoke,
 } from "./relay.js";
+import type { ShellNodeTarget } from "./transport.js";
 
 /**
  * The `NodeChangeSource` of a page that a native shell hosts: Node changes
@@ -20,22 +21,30 @@ import {
  * subscription the shell refuses fails its stream with the shell's reason as
  * the error's code.
  *
- * @param invoke - The host's command call.
- * @param openChannel - Opens the channel the shell sends frames on.
+ * @param shell - The host's command call, the opener of the channel the
+ *   shell sends frames on, and the Node it reaches (the shell's active Node
+ *   when absent).
  * @param nextId - Fresh IDs, one per subscription: the prefix, `_`, then letters and digits.
  * @returns The live sources of the shell's Node.
  * @example
- * const source = createShellNodeChangeSource(invoke, openChannel, nextId);
+ * const source = createShellNodeChangeSource({ invoke, openChannel }, nextId);
  * const changes = source.watchNodeChanges(instanceId);
  */
 export const createShellNodeChangeSource = (
-  invoke: ShellStreamInvoke,
-  openChannel: ShellChannelOpener,
+  {
+    invoke,
+    openChannel,
+    target,
+  }: {
+    readonly invoke: ShellStreamInvoke;
+    readonly openChannel: ShellChannelOpener;
+    readonly target?: ShellNodeTarget;
+  },
   nextId: (prefix: "attach" | "observation") => Effect.Effect<string>,
 ): NodeChangeSource => {
   const relays = {
-    changes: createShellStreamRelay(invoke, openChannel),
-    session: createShellSessionRelay(invoke, openChannel),
+    changes: createShellStreamRelay(invoke, openChannel, target),
+    session: createShellSessionRelay(invoke, openChannel, target),
   };
   const changes = makeNodeChangeSource(relays, () => nextId("observation"));
   const session = makeNodeChangeSource(relays, () => nextId("attach"));

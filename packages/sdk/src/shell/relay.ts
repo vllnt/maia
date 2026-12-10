@@ -9,6 +9,7 @@ import {
   bridgeClientError,
   isShellRefusal,
   shellBridgePolicy,
+  type ShellNodeTarget,
 } from "./transport.js";
 
 /** The shell's stream commands, as the host's `invoke` offers them. */
@@ -47,10 +48,12 @@ export const SHELL_RELAYS = {
   },
 } as const satisfies Record<string, RelayCommands>;
 
-/** One stream operation over a host: its pair of commands, the host's command call and its channel opener. */
+/** One stream operation over a host: its pair of commands, the host's command call, its channel opener and the Node it reaches. */
 type RelayBridge = RelayCommands & {
   readonly invoke: ShellStreamInvoke;
   readonly openChannel: ShellChannelOpener;
+  /** The shell's active Node when absent or `local`. */
+  readonly target?: ShellNodeTarget | undefined;
 };
 
 /** Asks the shell to end the subscription `named`; it ends within the transport's cancellation deadline, whatever the shell answers. */
@@ -73,6 +76,15 @@ const refused = (error: unknown, cancel: Effect.Effect<void>) =>
     Effect.fail(bridgeClientError(error)),
   );
 
+/** A subscription's parameters, naming a paired Node to the shell; the active Node needs no name. */
+const targeted = (
+  target: ShellNodeTarget | undefined,
+  parameters: Record<string, unknown>,
+) =>
+  target === undefined || target === "local"
+    ? parameters
+    : { ...parameters, target };
+
 /**
  * One subscription over a pair of shell commands; it answers the effect that
  * cancels it. The subscription's message ID names it; the shell adds the
@@ -88,6 +100,7 @@ export const subscribeThroughShell = (
 ): Effect.Effect<Effect.Effect<void>, MaiaClientError> =>
   Effect.suspend(() => {
     const named = { [bridge.id]: subscribe.messageId };
+    const sent = targeted(bridge.target, { ...named, subscribe });
     const channel = { refused: false };
     return Effect.try({
       catch: bridgeClientError,
@@ -99,8 +112,7 @@ export const subscribeThroughShell = (
       Effect.flatMap((frames) =>
         Effect.tryPromise({
           catch: (error) => error,
-          try: () =>
-            bridge.invoke(bridge.subscribe, { ...named, frames, subscribe }),
+          try: () => bridge.invoke(bridge.subscribe, { ...sent, frames }),
         }).pipe(
           Effect.catch((error) => {
             channel.refused = true;
@@ -132,6 +144,7 @@ const relayOver =
  *
  * @param invoke - The host's command call.
  * @param openChannel - Opens the channel the shell sends frames on.
+ * @param target - The Node it reaches; the shell's active Node when absent.
  * @returns The relay `watchNodeChanges` runs on.
  * @example
  * watchNodeChanges(createShellStreamRelay(invoke, openChannel), { instanceId, newId });
@@ -139,8 +152,9 @@ const relayOver =
 export const createShellStreamRelay = (
   invoke: ShellStreamInvoke,
   openChannel: ShellChannelOpener,
+  target?: ShellNodeTarget,
 ): StreamRelay<NodeChangesSubscribe> =>
-  relayOver({ ...SHELL_RELAYS.changes, invoke, openChannel });
+  relayOver({ ...SHELL_RELAYS.changes, invoke, openChannel, target });
 
 /**
  * The shell's `session.attach` relay for one Session's items, over
@@ -150,5 +164,6 @@ export const createShellStreamRelay = (
 export const createShellSessionRelay = (
   invoke: ShellStreamInvoke,
   openChannel: ShellChannelOpener,
+  target?: ShellNodeTarget,
 ): StreamRelay<SessionWatchSubscribe> =>
-  relayOver({ ...SHELL_RELAYS.session, invoke, openChannel });
+  relayOver({ ...SHELL_RELAYS.session, invoke, openChannel, target });

@@ -55,6 +55,10 @@ final class MaiaShellView: ExpoView, WKNavigationDelegate {
     controller.addScriptMessageHandler(bridge, contentWorld: .page, name: ShellBridge.handlerName)
     webView.navigationDelegate = self
     webView.allowsBackForwardNavigationGestures = true
+    // The page runs to the screen's edges (`viewport-fit=cover`) and pads its
+    // own safe areas with `env(safe-area-inset-*)`; an inset the scroll view
+    // added too would pad the page twice.
+    webView.scrollView.contentInsetAdjustmentBehavior = .never
     #if DEBUG
       webView.isInspectable = true
     #endif
