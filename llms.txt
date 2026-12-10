@@ -49,7 +49,7 @@
 
 ## Executors
 
-- [Antigravity executor](docs/executors/antigravity.mdx): The antigravity executor id, how a Session runs `agy acp` through the generic ACP adapter, its sign-in, approval and capabilities.
+- [Antigravity executor](docs/executors/antigravity.mdx): The antigravity executor id, how a Session runs the official ACP CLI through the generic ACP adapter, its sign-in, approval and capabilities.
 - [Claude Code executor](docs/executors/claude-code.mdx): The claude-code executor id, the capabilities the Node declares for it, its permission modes and the files that register it.
 - [Codex executor](docs/executors/codex-cli.mdx): The codex-cli executor id, the capabilities the Node declares for it, its permission modes and the files that register it.
 - [Grok CLI executor](docs/executors/grok-cli.mdx): The grok-cli executor id, how a Session runs `grok agent --no-leader stdio` through the generic ACP adapter, its sign-in, steer and approval.

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { validateProcessLaunch } from "../../runtime/process/resource/index.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { ACP_ENTRIES } from "../registry/index.js";
+import { ACP_ENTRIES, ANTIGRAVITY_ACP_ENTRY } from "../registry/index.js";
 
 import { acpLaunchRequest } from "./launch.js";
 
@@ -44,4 +44,59 @@ describe("an ACP launch request", () => {
       expect(validateProcessLaunch(request)).toBeUndefined();
     },
   );
+
+  it("denies Node secrets and HOME credential stores while allowlisting native keyring env (F5)", () => {
+    const request = acpLaunchRequest({
+      activation,
+      base: {
+        ["DBUS_SESSION_BUS_ADDRESS"]: "unix:path=/run/user/1000/bus",
+        ["HOME"]: "/home/person",
+        ["HTTP_PROXY"]: "http://198.51.100.1:8080",
+        ["MAIA_SECRET"]: "redacted-secret-value",
+        ["PATH"]: "/usr/bin",
+        ["XDG_RUNTIME_DIR"]: "/run/user/1000",
+      },
+      entry: ANTIGRAVITY_ACP_ENTRY,
+      executable: "/opt/acp/bin/agy",
+      readDenials: ["/state/run/0", "/home/person/.maia/auth.json"],
+      temporary: "/state/private/harness/antigravity/session_acp/tmp",
+    });
+    expect(validateProcessLaunch(request)).toBeUndefined();
+    expect(request.readDenials).toEqual([
+      "/state/run/0",
+      "/home/person/.maia/auth.json",
+      "/state/private/maia.sqlite",
+      "/home/person/.ssh",
+      "/home/person/.gnupg",
+      "/home/person/.aws",
+      "/home/person/.netrc",
+    ]);
+    // Extra caller denials never truncate built-in HOME credential denials.
+    const withExtra = acpLaunchRequest({
+      activation,
+      base: { ["HOME"]: "/home/person", ["PATH"]: "/usr/bin" },
+      entry: ANTIGRAVITY_ACP_ENTRY,
+      executable: "/opt/acp/bin/agy",
+      readDenials: [
+        "/state/run/0",
+        "/home/person/.maia/auth.json",
+        "/extra/secret-1",
+        "/extra/secret-2",
+        "/extra/secret-3",
+      ],
+      temporary: "/state/private/harness/antigravity/session_acp/tmp",
+    });
+    expect(withExtra.readDenials).toContain("/home/person/.aws");
+    expect(withExtra.readDenials).toContain("/home/person/.netrc");
+    expect(request.environment).toMatchObject({
+      ["DBUS_SESSION_BUS_ADDRESS"]: "unix:path=/run/user/1000/bus",
+      ["HOME"]: "/home/person",
+      ["LANG"]: "C.UTF-8",
+      ["PATH"]: "/usr/bin",
+      ["TMPDIR"]: "/state/private/harness/antigravity/session_acp/tmp",
+      ["XDG_RUNTIME_DIR"]: "/run/user/1000",
+    });
+    expect(request.environment.HTTP_PROXY).toBeUndefined();
+    expect(request.environment.MAIA_SECRET).toBeUndefined();
+  });
 });

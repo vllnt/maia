@@ -1,10 +1,13 @@
 import type { PermissionOption } from "@agentclientprotocol/sdk";
+import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
-import { Effect, Ref } from "effect";
+import { Effect, FileSystem, Ref } from "effect";
 import { describe, expect } from "vitest";
 
+import { acpVouchPolicyRevision } from "../../integration-authorization/index.js";
 import type { NodeRuntimeError } from "../../runtime/errors/index.js";
+import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import type { AcpEntry } from "../registry/index.js";
 
 import { permissionResponse } from "./conversation.js";
@@ -12,17 +15,18 @@ import {
   acpCapabilities,
   acpExecutorUnavailable,
   authorizedAcpExecutable,
+  makeAcpExecutorRegistration,
   requireUsableAcpSession,
 } from "./executor-runtime.js";
 
 const entry: AcpEntry = {
   command: "stub-agent",
-  id: EXECUTOR_IDS.pi,
+  id: EXECUTOR_IDS.antigravity,
   label: "Stub",
-  ownerKind: "execution-command",
-  readMode: { modeId: "read-only" },
+  ownerKind: "antigravity-session",
+  readMode: { enforcedPlatforms: [process.platform], modeId: "read-only" },
   resume: true,
-  serverArguments: ["acp"],
+  serverArguments: ["acp", "--stdio"],
   signInStep: "run 'stub-agent login'",
 };
 
@@ -39,13 +43,19 @@ const ALL = [
 ];
 
 describe("a person's decision on an ACP permission request", () => {
-  it("selects a one-time allow for a yes, and the standing allow only for a yes for the Session", () => {
+  it("selects allow_once alone and refuses allow_always even when forSession is true (F4)", () => {
     expect(
       permissionResponse(ALL, { decision: "approve", forSession: false }),
     ).toEqual({ outcome: { optionId: "once", outcome: "selected" } });
     expect(
       permissionResponse(ALL, { decision: "approve", forSession: true }),
-    ).toEqual({ outcome: { optionId: "always", outcome: "selected" } });
+    ).toEqual({ outcome: { optionId: "once", outcome: "selected" } });
+    expect(
+      permissionResponse([option("always", "allow_always")], {
+        decision: "approve",
+        forSession: true,
+      }),
+    ).toEqual({ outcome: { outcome: "cancelled" } });
   });
 
   it("selects a reject for a no, and cancels when the agent offers no option that matches", () => {
@@ -118,7 +128,7 @@ describe("an ACP executor's Sessions", () => {
             false,
             authorizedAcpExecutable(entry, () => Effect.undefined),
           ),
-        ).toContain(`maia integration plan ${EXECUTOR_IDS.pi}`);
+        ).toContain(`maia integration plan ${EXECUTOR_IDS.antigravity}`);
         expect(yield* reason(false, approvedStub)).toBeUndefined();
         expect(
           yield* acpExecutorUnavailable(
@@ -129,56 +139,120 @@ describe("an ACP executor's Sessions", () => {
             },
           )(),
         ).toBe(
-          `The ${EXECUTOR_IDS.pi} executor cannot keep a reading Session read-only, so it runs no Session.`,
+          `The ${EXECUTOR_IDS.antigravity} executor cannot keep a reading Session read-only, so it runs no Session.`,
         );
       }),
   );
 
   it.effect(
-    "are refused on an entry that declares no read mode, before the approval is read",
+    "refuse vendor mode alone when OS-level read-only workspace enforcement is unlisted on the platform (F1)",
     () =>
       Effect.gen(function* () {
         const reads = yield* Ref.make(0);
-        const refused = yield* Effect.flip(
+        const resolveExecutable = () =>
+          Ref.update(reads, (count) => count + 1).pipe(Effect.as("/opt/stub"));
+        const unenforced = yield* Effect.flip(
           requireUsableAcpSession(
             { ...entry, readMode: "unenforced" },
+            { resolveExecutable, signedOut: Effect.succeed(false) },
+          )("read"),
+        );
+        expect(unenforced.code).toBe("command_not_implemented");
+        const modeOnly = yield* Effect.flip(
+          requireUsableAcpSession(
+            { ...entry, readMode: { enforcedPlatforms: [], modeId: "plan" } },
             {
-              resolveExecutable: () =>
-                Ref.update(reads, (count) => count + 1).pipe(
-                  Effect.as("/opt/stub"),
-                ),
+              platform: "linux",
+              resolveExecutable,
               signedOut: Effect.succeed(false),
             },
           )("read"),
         );
-        expect(refused).toMatchObject({
+        expect(modeOnly).toMatchObject({
           code: "command_not_implemented",
-          message: `The ${EXECUTOR_IDS.pi} executor cannot keep a reading Session read-only, so it runs no Session.`,
+          message: `The ${EXECUTOR_IDS.antigravity} executor cannot enforce an OS-level read-only workspace on linux, so it runs no Session.`,
         });
         expect(yield* Ref.get(reads)).toBe(0);
       }),
   );
 
-  it.effect("launch only the executable an active approval vouches", () =>
-    Effect.gen(function* () {
-      const shown = (state: string) => () =>
-        Effect.succeed({
-          authorization: { executablePath: "/opt/stub", state },
+  it.effect(
+    "launch only an active approval matching exact owner and pinned argv policy (B3)",
+    () =>
+      Effect.gen(function* () {
+        const validVouch = acpVouchPolicyRevision(entry);
+        const shown =
+          (overrides: {
+            readonly ownerKinds?: readonly string[];
+            readonly state?: string;
+            readonly vouchPolicyRevision?: string;
+          }) =>
+          () =>
+            Effect.succeed({
+              authorization: {
+                executablePath: "/opt/stub",
+                ownerKinds: overrides.ownerKinds ?? [entry.ownerKind],
+                state: overrides.state ?? "active",
+                vouchPolicyRevision:
+                  overrides.vouchPolicyRevision ?? validVouch,
+              },
+            });
+        expect(yield* authorizedAcpExecutable(entry, shown({}))()).toBe(
+          "/opt/stub",
+        );
+        const staleArgv = yield* Effect.flip(
+          authorizedAcpExecutable(
+            entry,
+            shown({
+              vouchPolicyRevision: acpVouchPolicyRevision({
+                id: entry.id,
+                serverArguments: ["acp"],
+              }),
+            }),
+          )(),
+        );
+        expect(staleArgv.code).toBe("command_not_implemented");
+        expect(staleArgv.message).toContain(
+          `maia integration plan ${entry.id}`,
+        );
+        const wrongOwner = yield* Effect.flip(
+          authorizedAcpExecutable(
+            entry,
+            shown({ ownerKinds: ["grok-cli-session"] }),
+          )(),
+        );
+        expect(wrongOwner.code).toBe("command_not_implemented");
+        const missing = yield* Effect.flip(
+          authorizedAcpExecutable(entry, () => Effect.undefined)(),
+        );
+        expect(missing.message).toContain(`maia integration plan ${entry.id}`);
+        const fenced = yield* Effect.flip(
+          authorizedAcpExecutable(entry, shown({ state: "cleanup_unknown" }))(),
+        );
+        expect(fenced.message).toContain("fenced");
+      }),
+  );
+
+  it.effect(
+    "clears cached signed-out availability on explicit refresh without TTL (S5)",
+    () =>
+      Effect.gen(function* () {
+        const fileSystem = yield* FileSystem.FileSystem;
+        const registration = yield* makeAcpExecutorRegistration(entry, {
+          environment: {},
+          fileSystem,
+          manager: makeTestProcessResourceManager().manager,
+          resolveExecutable: approvedStub,
         });
-      expect(yield* authorizedAcpExecutable(entry, shown("active"))()).toBe(
-        "/opt/stub",
-      );
-      const missing = yield* Effect.flip(
-        authorizedAcpExecutable(entry, () => Effect.undefined)(),
-      );
-      expect(missing.message).toContain(
-        `maia integration plan ${EXECUTOR_IDS.pi}`,
-      );
-      const fenced = yield* Effect.flip(
-        authorizedAcpExecutable(entry, shown("cleanup_unknown"))(),
-      );
-      expect(fenced.message).toContain("fenced");
-    }),
+        expect(registration.refreshAvailability).toBeDefined();
+        expect(
+          yield* registration.unavailable?.() ?? Effect.undefined,
+        ).toBeUndefined();
+        yield* registration.refreshAvailability?.() ?? Effect.void;
+        expect(
+          yield* registration.unavailable?.() ?? Effect.undefined,
+        ).toBeUndefined();
+      }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
   );
 
   it("declare steer and resume from the entry alone", () => {

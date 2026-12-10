@@ -42,6 +42,7 @@ import {
   readLiveTerminalMutation,
   transitionControllerLease,
   transitionControllerRequest,
+  transitionLiveTerminalRecovery,
   transitionLiveTerminalSession,
   updateAcknowledgedMutation,
 } from "../live/index.js";
@@ -1314,7 +1315,10 @@ const persistUnknownMutation = (
   );
   if (isCleanCreateCompensation(input, authority))
     compensateCleanCreate(database, { authority, input, sessionRevision });
-  else
+  else if (
+    transitionLiveTerminalRecovery(authority.current, false) ===
+    "disconnectedUnknown"
+  )
     disconnectUnknownTerminal(database, { authority, input, sessionRevision });
 };
 

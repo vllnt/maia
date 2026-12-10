@@ -19,8 +19,18 @@ import {
   turnSendRequestDigest,
 } from "../session/turn/storage/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
+import {
+  claimLiveTerminalMutationDispatch,
+  markLiveTerminalMutationAttempted,
+  recordLiveTerminalProcessSettlement,
+  recoverLiveTerminalAuthorityAfterNodeRestart,
+} from "../terminal/storage/live/index.js";
 import { seedSessionTestWorkspace } from "../testing/database.js";
 import { scopedDirectory } from "../testing/database-files.js";
+import {
+  prepareLiveTerminalOperation,
+  seedRunningLiveTerminal,
+} from "../testing/live-terminal.js";
 import { makeReadySession } from "../testing/ready-session.js";
 
 import {
@@ -127,7 +137,40 @@ const seedNodeA = (database: DatabaseSync) => {
     },
     at,
   );
+  seedLiveTerminals(database);
   return { running, stopped };
+};
+
+/**
+ * Three live Terminals a hot snapshot can hold: one disconnected by an
+ * earlier restart, one whose process ended while a native resize was in
+ * flight, and one still running.
+ */
+const seedLiveTerminals = (database: DatabaseSync) => {
+  seedRunningLiveTerminal(database, "terminal_restore_disconnected");
+  recoverLiveTerminalAuthorityAfterNodeRestart(database, at);
+  const ended = "terminal_restore_ended";
+  seedRunningLiveTerminal(database, ended);
+  prepareLiveTerminalOperation(database, ended, "terminal.session.resize");
+  const identity = {
+    commandId: `command_terminal.session.resize_${ended}`,
+    effectPhase: "native-effect",
+    generation: 1,
+    mutationSequence: 2,
+    nativeOperationSequence: 2,
+    recordedAt: at,
+    terminalId: ended,
+  } as const;
+  claimLiveTerminalMutationDispatch(database, identity);
+  markLiveTerminalMutationAttempted(database, identity);
+  recordLiveTerminalProcessSettlement(database, {
+    cleanup: "unknown",
+    exit: { failed: true },
+    generation: 1,
+    recordedAt: at,
+    terminalId: ended,
+  });
+  seedRunningLiveTerminal(database, "terminal_restore_running");
 };
 
 const acquire = (paths: ResolvedProfilePaths) =>
@@ -239,6 +282,39 @@ describe("Node snapshot restore onto a fresh Node (IR-6)", () => {
               )
               .all(),
           ).toEqual([{ id: "approval_restore_01", status: "pending" }]);
+          expect(
+            database
+              .prepare(
+                `SELECT terminal_id AS id, state, cleanup_reason AS reason
+                 FROM terminal_live_sessions ORDER BY terminal_id`,
+              )
+              .all(),
+          ).toEqual([
+            {
+              id: "terminal_restore_disconnected",
+              reason: "node_restarted",
+              state: "disconnected",
+            },
+            {
+              id: "terminal_restore_ended",
+              reason: "host_failed",
+              state: "disconnected",
+            },
+            {
+              id: "terminal_restore_running",
+              reason: "node_restarted",
+              state: "disconnected",
+            },
+          ]);
+          expect(
+            database
+              .prepare(
+                `SELECT dispatch_state AS state, unknown_reason AS reason
+                 FROM terminal_live_mutations
+                 WHERE method = 'terminal.session.resize'`,
+              )
+              .all(),
+          ).toEqual([{ reason: "node_restarted", state: "outcome_unknown" }]);
           expect(
             count(database, "SELECT count(*) AS value FROM inbox_items"),
           ).toBe(inboxA);

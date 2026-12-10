@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import {
+  lstat,
+  mkdir,
+  mkdtemp,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -9,11 +16,13 @@ import {
   integrationApplyClaudeCodeResultSchema,
   integrationPlanClaudeCodeResultSchema,
   integrationRemoveClaudeCodeResultSchema,
+  integrationStatusAntigravityResultSchema,
   integrationStatusClaudeCodeResultSchema,
 } from "@maiaos/protocol";
 import { Effect, Ref } from "effect";
 import { expect } from "vitest";
 
+import { ANTIGRAVITY_ACP_ENTRY } from "../harness/registry/index.js";
 import type { ResolvedProfilePaths } from "../runtime/index.js";
 import {
   processResourceManagerRevokeIntegrationAuthorization,
@@ -22,7 +31,9 @@ import {
 import { unavailableProcessResourceManagerHealth } from "../runtime/process/resource/index.js";
 import { nodeDatabaseInternals } from "../storage/database/index.js";
 
+import { acpVouchPolicyRevision } from "./acp-executable.js";
 import {
+  acpIntegrationApplication,
   applyVendorIntegration,
   claudeCodeIntegrationApplication,
   codexIntegrationApplication,
@@ -339,5 +350,108 @@ it.effect.skipIf(process.platform !== "darwin")(
       expect(applied.authorization.state).toBe("active");
       expect(status.items[0]).toMatchObject({ nextAction: "none" });
       expect(removed.outcome).toBe("revoked");
+    }).pipe(Effect.scoped),
+);
+
+const nativeAgyBytes = (): Buffer => {
+  const buf = Buffer.alloc(64);
+  buf.write("\u007FELF", 0, "latin1");
+  buf[4] = 2;
+  buf[5] = 1;
+  buf[6] = 1;
+  buf.writeUInt16LE(3, 16);
+  buf.writeUInt16LE(62, 18);
+  return buf;
+};
+
+it.effect(
+  "binds Antigravity approval to native binary, pinned argv, refuses shims, and clears sign-in cache on status read (B3, S5)",
+  () =>
+    Effect.gen(function* () {
+      const { application, root } = yield* openApplication;
+      const realRoot = yield* Effect.promise(() => realpath(root));
+      const agyBin = join(realRoot, "agy-bin");
+      const shimBin = join(realRoot, "shim-bin");
+      const agyPath = join(agyBin, "agy");
+      const bytes = nativeAgyBytes();
+      const expectedSha = createHash("sha256").update(bytes).digest("hex");
+      yield* Effect.promise(async () => {
+        await mkdir(agyBin);
+        await mkdir(shimBin);
+        await writeFile(agyPath, bytes, { mode: 0o755 });
+        await writeFile(join(shimBin, "agy"), "#!/bin/sh\nexec true\n", {
+          mode: 0o755,
+        });
+      });
+
+      const statusReads = yield* Ref.make<readonly string[]>([]);
+      const agyApp = acpIntegrationApplication(ANTIGRAVITY_ACP_ENTRY);
+      const withAgy = (
+        searchPath: string,
+      ): IntegrationAuthorizationApplication => ({
+        ...application,
+        acpProvenance: { arch: "x64", platform: "linux" },
+        onIntegrationStatusRead: (integration) =>
+          Ref.update(statusReads, (list) => [...list, integration]),
+        searchPath,
+      });
+
+      const shimRefused = yield* Effect.flip(
+        planVendorIntegration(withAgy(shimBin), agyApp, {
+          commandId: "command_plan_shim",
+          requestDigest: digest("digest_plan_shim"),
+        }),
+      );
+      expect(shimRefused.code).toBe("configuration_invalid");
+
+      const plan = yield* planVendorIntegration(withAgy(agyBin), agyApp, {
+        commandId: "command_plan_agy",
+        requestDigest: digest("digest_plan_agy"),
+      });
+      expect(plan.target).toMatchObject({
+        executablePath: agyPath,
+        executableSha256: expectedSha,
+        ownerKinds: ["antigravity-session"],
+        vouchPolicyRevision: acpVouchPolicyRevision(ANTIGRAVITY_ACP_ENTRY),
+      });
+
+      const applied = yield* applyVendorIntegration(withAgy(agyBin), agyApp, {
+        commandId: "command_apply_agy",
+        planId: plan.planId,
+        requestDigest: digest("digest_apply_agy"),
+      });
+      expect(applied.authorization.state).toBe("active");
+
+      const status = integrationStatusAntigravityResultSchema.parse(
+        yield* executeIntegrationAuthorizationRequest(
+          withAgy(agyBin),
+          {
+            method: "integration.status.antigravity",
+            parameters: { integration: "antigravity" },
+          },
+          "command_status_agy",
+        ),
+      );
+      expect(status.items[0]).toMatchObject({ nextAction: "none" });
+      expect(yield* Ref.get(statusReads)).toEqual(["antigravity"]);
+
+      // Replacing the binary after planning refuses apply.
+      const secondPlan = yield* planVendorIntegration(withAgy(agyBin), agyApp, {
+        commandId: "command_plan_agy_2",
+        requestDigest: digest("digest_plan_agy_2"),
+      });
+      yield* Effect.promise(() =>
+        writeFile(agyPath, Buffer.concat([bytes, Buffer.from("replaced")]), {
+          mode: 0o755,
+        }),
+      );
+      const replaced = yield* Effect.flip(
+        applyVendorIntegration(withAgy(agyBin), agyApp, {
+          commandId: "command_apply_replaced",
+          planId: secondPlan.planId,
+          requestDigest: digest("digest_apply_replaced"),
+        }),
+      );
+      expect(replaced.code).toBe("transport_failed");
     }).pipe(Effect.scoped),
 );
