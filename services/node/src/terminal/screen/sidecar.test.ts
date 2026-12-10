@@ -140,6 +140,32 @@ describe("maia-screen binary resolution and safety", () => {
     await symlink(targetReal, join(root, "target"));
     await checkRejected({ developmentRoot: root }, /symlink/iu);
 
+    // Reject a symlink at trustedRoot itself (both injected parent and developmentRoot).
+    const linkRoot = join(root, "link-root");
+    await symlink(join(targetReal, "release"), linkRoot);
+    await checkRejected(
+      { resolveBinary: () => Effect.succeed(join(linkRoot, "maia-screen")) },
+      /symlink/iu,
+    );
+    const realDevelopmentRoot = join(root, "real-dev-root");
+    await mkdir(join(realDevelopmentRoot, "target", "release"), {
+      recursive: true,
+    });
+    await chmod(realDevelopmentRoot, 0o755);
+    await chmod(join(realDevelopmentRoot, "target"), 0o755);
+    await chmod(join(realDevelopmentRoot, "target", "release"), 0o755);
+    await writeFile(
+      join(realDevelopmentRoot, "target", "release", "maia-screen"),
+      "#!/bin/sh\n",
+    );
+    await chmod(
+      join(realDevelopmentRoot, "target", "release", "maia-screen"),
+      0o755,
+    );
+    const linkDevelopmentRoot = join(root, "link-dev-root");
+    await symlink(realDevelopmentRoot, linkDevelopmentRoot);
+    await checkRejected({ developmentRoot: linkDevelopmentRoot }, /symlink/iu);
+
     // Reject an untrusted group-writable ancestor ABOVE trustedRoot (full walk to /).
     const writableGrandparent = join(root, "writable-grandparent");
     const safeChild = join(writableGrandparent, "safe-child");

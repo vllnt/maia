@@ -131,22 +131,25 @@ const directoryStatError = (stat: FileSystem.File.Info): string | undefined => {
   return undefined;
 };
 
-const verifyAncestorsToRoot = (
+const verifyAncestors = (
   fileSystem: FileSystem.FileSystem,
   path: Path.Path,
-  directory: string,
+  walk: { readonly directory: string; readonly stopAt?: string },
 ): Effect.Effect<void, NodeRuntimeError> =>
-  fileSystem.lstat(directory).pipe(
+  fileSystem.lstat(walk.directory).pipe(
     Effect.mapError(() =>
       transport("Could not inspect the maia-screen parent directory.", false),
     ),
     Effect.flatMap((stat) => {
       const error = directoryStatError(stat);
       if (error !== undefined) return Effect.fail(transport(error, false));
-      const parent = path.dirname(directory);
-      return parent === directory
+      const parent = path.dirname(walk.directory);
+      return walk.directory === walk.stopAt || parent === walk.directory
         ? Effect.void
-        : verifyAncestorsToRoot(fileSystem, path, parent);
+        : verifyAncestors(fileSystem, path, {
+            directory: parent,
+            ...(walk.stopAt === undefined ? {} : { stopAt: walk.stopAt }),
+          });
     }),
   );
 
@@ -162,10 +165,30 @@ const resolveRealPath = (
       ),
     );
 
+const verifyCanonicalLeaf = (
+  fileSystem: FileSystem.FileSystem,
+  canonical: string,
+): Effect.Effect<string, NodeRuntimeError> =>
+  fileSystem.lstat(canonical).pipe(
+    Effect.mapError(() =>
+      transport("Could not inspect the maia-screen binary.", false),
+    ),
+    Effect.flatMap((stat) => {
+      const error = binaryStatError(stat);
+      return error === undefined
+        ? Effect.succeed(canonical)
+        : Effect.fail(transport(error, false));
+    }),
+  );
+
 const verifyCanonicalPath = Effect.fn("TerminalScreen.verifyCanonicalPath")(
   function* (spec: CandidateSpec) {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    yield* verifyAncestors(fileSystem, path, {
+      directory: path.dirname(spec.candidate),
+      stopAt: spec.trustedRoot,
+    });
     const canonical = yield* resolveRealPath(fileSystem, spec.candidate);
     const trustedCanonical = yield* resolveRealPath(
       fileSystem,
@@ -179,18 +202,10 @@ const verifyCanonicalPath = Effect.fn("TerminalScreen.verifyCanonicalPath")(
         transport("The maia-screen path must not traverse a symlink.", false),
       );
     }
-    yield* verifyAncestorsToRoot(fileSystem, path, path.dirname(canonical));
-    const stat = yield* fileSystem
-      .lstat(canonical)
-      .pipe(
-        Effect.mapError(() =>
-          transport("Could not inspect the maia-screen binary.", false),
-        ),
-      );
-    const error = binaryStatError(stat);
-    return error === undefined
-      ? canonical
-      : yield* Effect.fail(transport(error, false));
+    yield* verifyAncestors(fileSystem, path, {
+      directory: path.dirname(canonical),
+    });
+    return yield* verifyCanonicalLeaf(fileSystem, canonical);
   },
 );
 
