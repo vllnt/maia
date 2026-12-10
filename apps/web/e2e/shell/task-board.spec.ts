@@ -11,6 +11,7 @@ import {
   workspaceUrl,
 } from "../stack.ts";
 
+import { expectNoElementOverflow } from "./layout.ts";
 import {
   expectNoHorizontalOverflow,
   expectQuiet,
@@ -123,13 +124,57 @@ const laneOf = (page: Page, lane: string) =>
     has: page.getByRole("heading", { name: new RegExp(`^${lane}, `, "u") }),
   });
 
+const layoutOf = (page: Page) => page.getByRole("group", { name: "Layout" });
+
 const expectView = async (page: Page, view: "Board" | "List" | "Triage") => {
   await expect(
-    page.getByRole("radiogroup", { name: "Layout" }).getByRole("radio", {
-      name: view,
-    }),
-  ).toBeChecked();
+    layoutOf(page).getByRole("button", { name: view }),
+  ).toHaveAttribute("aria-pressed", "true");
   await expectNoHorizontalOverflow(page);
+};
+
+/** The `data-goal-id` of the focused element: the task link J and K move to. */
+const focusedTaskOf = (page: Page) =>
+  page.evaluate(() =>
+    document.activeElement instanceof HTMLElement
+      ? document.activeElement.dataset.goalId
+      : undefined,
+  );
+
+/** Files a task from the create line with Enter; the line clears once the Node took it. */
+const fileTask = async (page: Page, title: string) => {
+  const create = page.getByRole("textbox", { name: "New task" });
+  await create.fill(title);
+  await create.press("Enter");
+  await expect(taskLink(page, title)).toBeVisible();
+  await expect(create).toHaveValue("");
+};
+
+/** The id of a task once the Node lists it. */
+const filedIdOf = async (stack: Bare, workspaceId: string, title: string) => {
+  await expect.poll(() => taskIdOf(stack, workspaceId, title)).toBeDefined();
+  const taskId = await taskIdOf(stack, workspaceId, title);
+  if (taskId === undefined) throw new Error("The Node holds no new task.");
+  return taskId;
+};
+
+/** Waits for the drawer's read of the task's text: Edit text and E wait for it. */
+const expectTextRead = async (drawer: Locator) => {
+  await expect(drawer.getByText("Loading the task's text…")).toHaveCount(0);
+};
+
+/** Moves the task to a newer revision from outside the page, as another client would. */
+const changeElsewhere = async (stack: Bare, taskId: string, tag: string) => {
+  const { revision } = await taskOf(stack, taskId);
+  await stack.node.client.updateBoardTask(
+    {
+      commandId: `command_task_board_${tag}_${taskId}`,
+      expectedRevision: revision,
+      priority: "low",
+      taskId,
+    },
+    options(`task_board_${tag}_${taskId}`),
+  );
 };
 
 test.describe(
@@ -159,7 +204,7 @@ test.describe(
         await expectView(page, "List");
 
         await expectTouchTargets(page, [
-          ...(await page.getByRole("radio").all()),
+          ...(await layoutOf(page).getByRole("button").all()),
           page.getByRole("textbox", { name: "New task" }),
           page.getByRole("combobox", { name: "New task priority" }),
           page.getByRole("button", { name: "Add to backlog" }),
@@ -170,15 +215,9 @@ test.describe(
         await page.keyboard.press("c");
         const create = page.getByRole("textbox", { name: "New task" });
         await expect(create).toBeFocused();
-        await create.fill(title);
-        await create.press("Enter");
+        await fileTask(page, title);
         await expect(taskLink(laneOf(page, "Triage"), title)).toBeVisible();
-        await expect
-          .poll(() => taskIdOf(stack, workspaceId, title))
-          .toBeDefined();
-        const taskId = await taskIdOf(stack, workspaceId, title);
-        if (taskId === undefined)
-          throw new Error("The Node holds no new task.");
+        const taskId = await filedIdOf(stack, workspaceId, title);
         await expect
           .poll(async () => fieldOf(stack, taskId, "state"))
           .toBe("triage");
@@ -226,6 +265,7 @@ test.describe(
         await expect(
           drawer.getByRole("heading", { name: title }),
         ).toBeVisible();
+        await expectTextRead(drawer);
         await page.keyboard.press("e");
         const text = drawer.getByRole("textbox", { name: "Task text" });
         await expect(text).toBeFocused();
@@ -245,35 +285,149 @@ test.describe(
         ).toBeVisible();
 
         // A change made elsewhere while the editor is open shows the reload hint.
-        await drawer.getByRole("button", { name: /^Edit text/u }).click();
+        const editText = drawer.getByRole("button", { name: /^Edit text/u });
+        await expectTextRead(drawer);
+        await editText.click();
         await expect(text).toBeFocused();
-        const { revision } = await taskOf(stack, taskId);
-        await stack.node.client.updateBoardTask(
-          {
-            commandId: `command_task_board_low_${taskId}`,
-            expectedRevision: revision,
-            priority: "low",
-            taskId,
-          },
-          options(`task_board_low_${taskId}`),
-        );
+        await changeElsewhere(stack, taskId, "low");
         const stale = drawer.getByRole("status").filter({
           hasText: "This task changed since you started editing",
         });
         await expect(stale).toBeVisible();
-        await stale.getByRole("button", { name: "Reload it" }).click();
+        // Reload waits for the newer text, so it never pairs old text with the new revision.
+        const reload = stale.getByRole("button", { name: "Reload it" });
+        await expect(reload).not.toHaveAttribute("aria-disabled", "true");
+        await reload.click();
         await expect(stale).toHaveCount(0);
-        await expect(text).toBeVisible();
-        await text.focus();
+        await expect(text).toBeFocused();
 
-        // Esc leaves the editor first, then the drawer.
-        await text.press("Escape");
+        // Esc leaves the editor first and gives the focus back to Edit
+        // text, so the drawer's keys still act; the next Esc closes it.
+        await page.keyboard.press("Escape");
         await expect(text).toHaveCount(0);
         await expect(drawer).toBeVisible();
+        await expect(editText).toBeFocused();
+        await page.keyboard.press("s");
+        await expect(drawer.locator("[data-goal-action]:focus")).toHaveCount(1);
         await page.keyboard.press("Escape");
         await expect(drawer).toBeHidden();
         await expectNoHorizontalOverflow(page);
         expectQuiet(watched);
+      });
+
+      test(`moves, searches, declines, and keeps a refused save (${theme})`, async ({
+        page,
+      }, info) => {
+        test.setTimeout(180_000);
+        const { stack, workspaceId } = stackOf();
+        const watched = watchPage(page);
+        const first = `Sort the ${theme} intake queue on ${info.project.name}`;
+        const second = `Close the ${theme} duplicate report on ${info.project.name}`;
+        await openTasks(page, stack, theme);
+        await page.keyboard.press("c");
+        await fileTask(page, first);
+        await fileTask(page, second);
+        const firstId = await filedIdOf(stack, workspaceId, first);
+        const secondId = await filedIdOf(stack, workspaceId, second);
+        await page.getByRole("textbox", { name: "New task" }).press("Escape");
+
+        // J and K move the focus down and back up the list.
+        await page.keyboard.press("j");
+        const top = await focusedTaskOf(page);
+        expect(top).toBeDefined();
+        await page.keyboard.press("j");
+        await expect.poll(() => focusedTaskOf(page)).not.toBe(top);
+        await page.keyboard.press("k");
+        await expect.poll(() => focusedTaskOf(page)).toBe(top);
+
+        // X declines the focused task in Triage.
+        await taskLink(page, first).focus();
+        await page.keyboard.press("x");
+        await expect
+          .poll(async () => fieldOf(stack, firstId, "state"))
+          .toBe("cancelled");
+
+        // / searches the titles; F focuses the filters.
+        await taskLink(page, second).focus();
+        await page.keyboard.press("/");
+        const search = page.getByRole("searchbox", { name: "Search tasks" });
+        await expect(search).toBeFocused();
+        await search.fill(second);
+        await expect(taskLink(page, second)).toBeVisible();
+        await expect(
+          page.getByRole("link").filter({ hasText: /intake queue/u }),
+        ).toHaveCount(0);
+        await search.blur();
+        await page.keyboard.press("f");
+        await expect(page.locator("[aria-label='Filters'] :focus")).toHaveCount(
+          1,
+        );
+
+        // In the drawer: A opens the assignee picker, S focuses the actions.
+        await taskLink(page, second).click();
+        const drawer = page.getByRole("dialog", { name: "Task" });
+        await expect(
+          drawer.getByRole("heading", { name: second }),
+        ).toBeVisible();
+        await expectTextRead(drawer);
+        // On a phone the picker is its own sheet over the drawer.
+        await page.keyboard.press("a");
+        const picker = page.getByRole("listbox", { name: "Assignee" });
+        await expect(picker).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(picker).toBeHidden();
+        await expect(drawer).toBeVisible();
+        const assignee = drawer.locator("[data-goal-assign]");
+        await page.keyboard.press("s");
+        await expect(drawer.locator("[data-goal-action]:focus")).toHaveCount(1);
+
+        // A Save the Node refuses (the task moved) keeps the draft and says why.
+        await page.keyboard.press("e");
+        const text = drawer.getByRole("textbox", { name: "Task text" });
+        await expect(text).toBeFocused();
+        const draft = `${second}\n\nKeep this draft through a refusal.`;
+        await text.fill(draft);
+        await changeElsewhere(stack, secondId, "conflict");
+        await expect(
+          drawer.getByRole("status").filter({ hasText: "This task changed" }),
+        ).toBeVisible();
+        const save = drawer.getByRole("button", { exact: true, name: "Save" });
+        await save.click();
+        await expect(
+          drawer.getByRole("alert").filter({
+            hasText: "Someone changed this task since you opened it",
+          }),
+        ).toBeVisible();
+        await expect(text).toHaveValue(draft);
+        await expectTouchTargets(page, [
+          save,
+          drawer.getByRole("button", { exact: true, name: "Cancel" }),
+          drawer.getByRole("button", { name: "Reload it" }),
+          assignee,
+          drawer.getByRole("combobox", { name: "Priority" }),
+        ]);
+        await expectNoElementOverflow(page);
+
+        // Esc on Save leaves the editor, not the drawer.
+        await save.focus();
+        await page.keyboard.press("Escape");
+        await expect(text).toHaveCount(0);
+        await expect(drawer).toBeVisible();
+        await expect(
+          drawer.getByRole("button", { name: /^Edit text/u }),
+        ).toBeFocused();
+        await page.keyboard.press("Escape");
+        await expect(drawer).toBeHidden();
+        // The refusal is the answer under test: the browser logs the refused
+        // request, the page logs nothing else and nothing else fails. The
+        // HTTP status is the Node's to pick, so the check names the operation.
+        expect(
+          watched.errors.filter(
+            (error) => !error.includes("Failed to load resource"),
+          ),
+        ).toEqual([]);
+        expect(watched.failed).toHaveLength(1);
+        expect(watched.failed[0]).toMatch(/^board\.task\.update \d{3}$/u);
       });
     });
   },

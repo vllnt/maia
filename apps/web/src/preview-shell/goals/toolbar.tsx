@@ -12,12 +12,13 @@ import {
 } from "@vllnt/ui";
 import { Columns3, Inbox, List, Plus } from "lucide-react";
 
-import { TOUCH_TARGET } from "../../rows";
+import { FOCUS, TOUCH_TARGET } from "../../rows";
+import type { WriteOutcome } from "../frame";
 import { type Principal, PrincipalPicker } from "../people";
 
 import { BOARD_COLUMNS, columnLabelOf } from "./board";
 import { OwnerFace, principalIn } from "./items";
-import { goalKeyOf, isTextField, movedFocusOf, priorityOfDigit } from "./keys";
+import { goalKeyOf, movedFocusOf, priorityOfDigit, takesKeys } from "./keys";
 import {
   GOAL_PRIORITIES,
   type GoalColumnId,
@@ -29,8 +30,6 @@ import {
 import type { GoalDraft } from "./store";
 
 const ALL = "all";
-const FOCUS =
-  "outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]";
 const CONTROL = `h-7 rounded-[0.4375rem] border border-[oklch(var(--shell-divider))] bg-transparent px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))] ${TOUCH_TARGET}`;
 
 /** A filter's new value; undefined clears it. */
@@ -354,7 +353,7 @@ export const GoalFilters = ({
   </div>
 );
 
-/** List, Board or Triage, as a segmented control; `V` cycles it. */
+/** List, Board or Triage, as a group of toggle buttons (Tab reaches each); `V` cycles it. */
 export const LayoutToggle = ({
   layout,
   onChange,
@@ -364,8 +363,8 @@ export const LayoutToggle = ({
 }) => (
   <div
     aria-label="Layout"
-    className="flex rounded-[0.5rem] border border-[oklch(var(--shell-divider))] p-0.5"
-    role="radiogroup"
+    className="flex shrink-0 rounded-[0.5rem] border border-[oklch(var(--shell-divider))] p-0.5"
+    role="group"
   >
     {(
       [
@@ -375,7 +374,7 @@ export const LayoutToggle = ({
       ] as const
     ).map(([value, label, Icon]) => (
       <button
-        aria-checked={layout === value}
+        aria-pressed={layout === value}
         className={cn(
           "flex h-6 items-center justify-center gap-x-1.5 rounded-[0.375rem] px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]",
           TOUCH_TARGET,
@@ -387,7 +386,6 @@ export const LayoutToggle = ({
         onClick={() => {
           onChange(value);
         }}
-        role="radio"
         type="button"
       >
         <Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
@@ -415,7 +413,8 @@ const BacklogButton = ({
 /**
  * The "New task" line (`C`): the title, then its priority; Enter files it
  * in Triage, Mod+Enter or the button straight into the Backlog, Escape
- * leaves it.
+ * leaves it. The line clears once the Node took the task and keeps its
+ * text on a refusal, which the page shows under it.
  */
 export const QuickAdd = ({
   focusOnMount = false,
@@ -425,26 +424,29 @@ export const QuickAdd = ({
   /** Focus the line once it shows: the person asked for a new task. */
   readonly focusOnMount?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
-  readonly onAdd: (draft: GoalDraft) => void;
+  readonly onAdd: (
+    draft: GoalDraft,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => void;
 }) => {
   const [text, setText] = useState("");
   const [priority, setPriority] = useState<GoalPriority>("normal");
   useEffect(() => {
     if (focusOnMount) inputRef?.current?.focus();
   }, [focusOnMount, inputRef]);
-  const add = (triage: boolean, event: { preventDefault: () => void }) => {
+  const add = (triage: boolean) => (event: { preventDefault: () => void }) => {
     event.preventDefault();
     if (text.trim() === "") return;
-    onAdd({ priority, text, triage });
-    setText("");
-    setPriority("normal");
+    onAdd({ priority, text, triage }, ({ status }) => {
+      if (status === "failed") return;
+      setText("");
+      setPriority("normal");
+    });
   };
   return (
     <form
-      className="flex min-h-9 flex-wrap items-center gap-2 rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-composer-border))] px-[var(--shell-thread-row-pad-x)] py-1 focus-within:border-solid focus-within:bg-[oklch(var(--shell-composer-bg))]"
-      onSubmit={(event) => {
-        add(true, event);
-      }}
+      className="flex min-h-9 flex-wrap items-center gap-2 rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-composer-border))] px-[var(--shell-thread-row-pad-x)] py-1 focus-within:border-solid focus-within:bg-[oklch(var(--shell-composer-bg))] focus-within:ring-1 focus-within:ring-ring"
+      onSubmit={add(true)}
     >
       <Plus
         aria-hidden="true"
@@ -466,7 +468,7 @@ export const QuickAdd = ({
             setText("");
             event.currentTarget.blur();
           } else if (event.key === "Enter" && !event.nativeEvent.isComposing)
-            add(!(event.metaKey || event.ctrlKey), event);
+            add(!(event.metaKey || event.ctrlKey))(event);
         }}
         placeholder="New task, Enter for Triage"
         ref={inputRef}
@@ -477,14 +479,21 @@ export const QuickAdd = ({
         onChange={setPriority}
         value={priority}
       />
-      <BacklogButton
-        onPress={(event) => {
-          add(false, event);
-        }}
-      />
+      <BacklogButton onPress={add(false)} />
     </form>
   );
 };
+
+/** A refusal in words, read out as it shows; nothing without one. */
+export const Refusal = ({ text }: { readonly text?: string }) =>
+  text === undefined || text === "" ? null : (
+    <p
+      className="text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--status-failed))]"
+      role="alert"
+    >
+      {text}
+    </p>
+  );
 
 const focusedGoalIdOf = () =>
   document.activeElement instanceof HTMLElement
@@ -529,7 +538,13 @@ export const useGoalKeys = (
   useEffect(() => {
     let chord = false;
     const onKeyDown = (event: KeyboardEvent) => {
-      const priority = chord ? priorityOfDigit(event.key) : undefined;
+      const digit =
+        chord &&
+        !takesKeys(event.target) &&
+        !event.metaKey &&
+        !event.ctrlKey &&
+        !event.altKey;
+      const priority = digit ? priorityOfDigit(event.key) : undefined;
       chord = false;
       const taken = handleRef.current(
         event,
@@ -539,7 +554,7 @@ export const useGoalKeys = (
       event.preventDefault();
       chord =
         priority === undefined &&
-        goalPressOf(event, isTextField(event.target)) === "priority";
+        goalPressOf(event, takesKeys(event.target)) === "priority";
     };
     document.addEventListener("keydown", onKeyDown);
     return () => {
@@ -611,7 +626,7 @@ export const useGoalKeyboard = ({ listRef, onTask, onView }: PageKeys) => {
   const filtersRef = useRef<HTMLDivElement>(null);
   useGoalKeys((event, { priority }) => {
     const field =
-      isTextField(event.target) ||
+      takesKeys(event.target) ||
       (event.target instanceof Element &&
         event.target.closest("[role='dialog']") !== null);
     const key = goalPressOf(event, field);

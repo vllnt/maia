@@ -94,7 +94,8 @@ const DESKTOP_ONLY = new Map<string, string>(
  * sheet, queued turn edits until the native sheet shows full escaped text
  * up to the 16 KiB limit, and task updates (text, priority, Accept) until
  * the registry projects `board.task.update` to Desktop and its bridge lists
- * it.
+ * it; until then a shell's page says so (`HostPage.taskUpdates`) and shows
+ * those controls disabled.
  */
 const DESKTOP_HELD: ReadonlySet<string> = new Set([
   "board.task.claim",

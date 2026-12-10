@@ -75,6 +75,7 @@ describe("goalOf", () => {
       revision: "1",
       sessionIds: [],
       state: "waiting",
+      textLoaded: false,
       title: "Ship the release notes",
       updatedAt: FIXTURE_AT,
     });
@@ -160,6 +161,7 @@ describe("withThread", () => {
       task,
     });
     expect(goal.description).toBe("Cover the 1.8 changes.");
+    expect(goal.textLoaded).toBe(true);
     expect(goal.result).toBe("Published.");
     expect(goal.reason).toBeUndefined();
     expect(goal.activity.map(({ id, text }) => [id, text])).toEqual([
@@ -202,6 +204,18 @@ describe("withThread", () => {
       ["actor_operator", "Draft is up."],
       ["actor_operator", "Updated the task: priority, text"],
     ]);
+  });
+
+  it("leaves a newer task's text unloaded when the read is of an older revision", () => {
+    const summary = goalOf(boardTaskOf({ revision: "3" }), "project_one");
+    const goal = withThread(summary, {
+      activity: [],
+      messages: [],
+      task: { ...boardTaskOf({ revision: "2" }), text: "Old\n\nOld body." },
+    });
+    // Old text under the newer revision would pass the compare-and-set.
+    expect(goal).toBe(summary);
+    expect(goal.textLoaded).toBe(false);
   });
 });
 

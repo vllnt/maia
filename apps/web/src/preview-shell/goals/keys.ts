@@ -3,6 +3,8 @@
  * read by the page and by a task's drawer, so the two never drift.
  */
 
+import { isTextField } from "../frame";
+
 import { GOAL_PRIORITIES, type GoalPriority } from "./model";
 
 export type GoalKey =
@@ -59,11 +61,10 @@ export const goalKeyOf = ({
 export const priorityOfDigit = (key: string): GoalPriority | undefined =>
   GOAL_PRIORITIES[Number(key) - 1];
 
-/** Whether a key press lands in a field, list box or menu that takes the keys itself. */
-export const isTextField = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    ["INPUT", "SELECT", "TEXTAREA"].includes(target.tagName) ||
+/** Whether a key press lands in a field (the frame's `isTextField`), or a list box or menu, that takes the keys itself. */
+export const takesKeys = (target: EventTarget | null) =>
+  isTextField(target) ||
+  (target instanceof Element &&
     target.closest("[role='listbox'],[role='menu']") !== null);
 
 /** The goal J or K moves the focus to: clamped to the list, the first one when the focus sits elsewhere. */

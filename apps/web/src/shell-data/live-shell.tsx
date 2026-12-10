@@ -493,6 +493,8 @@ const useGoalThread = (live: LiveSnapshot | undefined, goalId?: string) => {
 };
 
 type GoalParts = {
+  /** Whether the host sends `board.task.update` (`HostPage.taskUpdates`). */
+  readonly canUpdate: boolean;
   readonly command: Command<unknown>;
   readonly live: LiveSnapshot;
   readonly refresh: () => void;
@@ -507,6 +509,7 @@ type GoalParts = {
  * each add, never a goal the browser keeps alone.
  */
 const goalSourceOf = ({
+  canUpdate,
   command,
   live,
   refresh,
@@ -532,7 +535,8 @@ const goalSourceOf = ({
   return {
     boardOf: (workspaceId, local) =>
       mergeGoalBoards(local, boardIn(workspaceId)),
-    change: (workspaceId, change) => {
+    canUpdate,
+    change: (workspaceId, change, onOutcome) => {
       const program = goalProgramOf(change, {
         agentIds: new Set((agents ?? []).map(({ id }) => id)),
         board: boardIn(workspaceId),
@@ -540,7 +544,27 @@ const goalSourceOf = ({
         ...(executor === undefined ? {} : { executor }),
         start: startGoal,
       });
-      command.run(program, refresh);
+      if (onOutcome === undefined) {
+        command.run(program, refresh);
+        return;
+      }
+      // As the queue's change: the program tells both outcomes itself, so
+      // the caller keeps its draft until the Node took it.
+      command.run(
+        tellingFailure(
+          program.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                onOutcome({ status: "done" });
+                refresh();
+              }),
+            ),
+          ),
+          ({ text }) => {
+            onOutcome({ status: "failed", text });
+          },
+        ),
+      );
     },
     projectsOf: (workspaceId) =>
       shellDataOf(live, workspaceId).projects.map(({ id, name }) => ({
@@ -1139,6 +1163,7 @@ const LiveSource = memo(function LiveSource({
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const commands = useCommands();
+  const { taskUpdates } = useHost();
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const agents =
@@ -1151,6 +1176,7 @@ const LiveSource = memo(function LiveSource({
       : {
           ...(agents === undefined ? {} : { agents }),
           goals: goalSourceOf({
+            canUpdate: taskUpdates !== false,
             command: commands.command,
             live: ready,
             refresh: sourceReads.refresh,

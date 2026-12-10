@@ -4,6 +4,8 @@ import { type ReactNode, useMemo, useRef, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 
+import type { WriteOutcome } from "../frame";
+
 import {
   acceptOf,
   assignedToMeOf,
@@ -14,13 +16,16 @@ import {
   labelOptionsOf,
   triageQueueOf,
 } from "./board";
+import type { GoalChange } from "./changes";
 import {
   CAPS,
   GoalActions,
   GoalCard,
   type GoalItemContext,
   GoalRow,
+  GoalRowLink,
   META,
+  NOT_OFFERED_HERE,
 } from "./items";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
 import {
@@ -31,12 +36,18 @@ import {
   type GoalLayout,
   WORKSPACE_SCOPE,
 } from "./model";
-import { addGoalTo, useGoalItems, useGoalProjects } from "./store";
+import {
+  addGoalTo,
+  type GoalDraft,
+  useGoalItems,
+  useGoalProjects,
+} from "./store";
 import {
   GoalFilters,
   type GoalKeyAct,
   LayoutToggle,
   QuickAdd,
+  Refusal,
   useGoalKeyboard,
 } from "./toolbar";
 
@@ -169,15 +180,14 @@ const TriageQueue = ({ context, links, triage }: ViewProps) => (
           className="flex flex-col gap-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] p-2 sm:flex-row sm:items-center"
           key={goal.id}
         >
-          <ul className="min-w-0 flex-1">
-            <GoalRow
-              actions={false}
-              context={context}
-              goal={goal}
-              href={links.goal(goal.id)}
-            />
-          </ul>
+          <GoalRowLink
+            className="sm:w-auto sm:flex-1 sm:shrink"
+            context={context}
+            goal={goal}
+            href={links.goal(goal.id)}
+          />
           <GoalActions
+            canUpdate={context.canUpdate}
             goal={goal}
             onAction={(id, kind) => {
               context.onAction(id, kind);
@@ -210,7 +220,7 @@ const GoalsHeader = ({
     {headerStart}
     <h1
       aria-label={countedOf("Tasks", total)}
-      className="flex-1 text-[length:var(--shell-fs-body)] font-[var(--shell-fw-semibold)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]"
+      className="min-w-0 flex-1 truncate text-[length:var(--shell-fs-body)] font-[var(--shell-fw-semibold)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]"
       id="goals-title"
     >
       Tasks
@@ -240,29 +250,68 @@ const nextLayoutOf = (layout: GoalLayout): GoalLayout =>
   GOAL_LAYOUTS[(GOAL_LAYOUTS.indexOf(layout) + 1) % GOAL_LAYOUTS.length] ??
   "list";
 
+/** `Y` or `X` on a task as a change, when its state allows one. */
+const taskActionOf = (
+  act: "accept" | "decline",
+  goal: Goal,
+  actor: string,
+): GoalChange | undefined => {
+  const kind = act === "accept" ? acceptOf(goal) : declineOf(goal);
+  return kind === undefined ? undefined : { actor, goalId: goal.id, kind };
+};
+
+/**
+ * The page's changes: each goes to the board as the viewer, and a refusal
+ * shows under the create line until the next change; where the host cannot
+ * send `board.task.update`, a priority or Accept stops here with the reason.
+ */
+const useTaskChanges = (workspaceId: string) => {
+  const items = useGoalItems(workspaceId);
+  const { change, roster, state } = items;
+  const [problem, setProblem] = useState<string>();
+  const report = (outcome: WriteOutcome) => {
+    setProblem(outcome.status === "failed" ? outcome.text : undefined);
+  };
+  const actor = roster.viewerId;
+  const run = (next: GoalChange) => {
+    if (
+      !items.context.canUpdate &&
+      (next.kind === "update" || next.kind === "accept")
+    )
+      setProblem(NOT_OFFERED_HERE);
+    else change(next, report);
+  };
+  const context: GoalItemContext = {
+    ...items.context,
+    onAction: (goalId, kind) => {
+      run({ actor, goalId, kind });
+    },
+  };
+  const onTask = (goalId: string, act: GoalKeyAct) => {
+    const goal = state.goals.find(({ id }) => id === goalId);
+    if (goal === undefined) return;
+    const next: GoalChange | undefined =
+      typeof act === "object"
+        ? { actor, goalId, kind: "update", priority: act.priority }
+        : taskActionOf(act, goal, actor);
+    if (next !== undefined) run(next);
+  };
+  return { change, context, onTask, problem, report, roster, state };
+};
+
 /** The Workspace goals page's state: layout, filters, keys and quick add. */
 const useWorkspaceGoals = (
   workspaceId: string,
   initialLayout: GoalLayout,
   initialProject: string | undefined,
 ) => {
-  const { change, context, roster, state } = useGoalItems(workspaceId);
+  const { change, context, onTask, problem, report, roster, state } =
+    useTaskChanges(workspaceId);
   const [layout, setLayout] = useState<GoalLayout>(initialLayout);
   const [filter, setFilter] = useState<GoalFilter>(() =>
     goalFilterOf(initialProject),
   );
   const listRef = useRef<HTMLDivElement>(null);
-  const onTask = (goalId: string, act: GoalKeyAct) => {
-    const goal = state.goals.find(({ id }) => id === goalId);
-    if (goal === undefined) return;
-    const actor = roster.viewerId;
-    if (typeof act === "object") {
-      change({ actor, goalId, kind: "update", priority: act.priority });
-      return;
-    }
-    const kind = act === "accept" ? acceptOf(goal) : declineOf(goal);
-    if (kind !== undefined) change({ actor, goalId, kind });
-  };
   const { addRef, filtersRef } = useGoalKeyboard({
     listRef,
     onTask,
@@ -284,7 +333,7 @@ const useWorkspaceGoals = (
     { ...filter, needsYou: true },
     state.sessions,
   ).length;
-  const handleAdd = addGoalTo(
+  const add = addGoalTo(
     { change, state },
     {
       actorId: roster.viewerId,
@@ -293,6 +342,15 @@ const useWorkspaceGoals = (
         filter.project === WORKSPACE_SCOPE ? undefined : filter.project,
     },
   );
+  const handleAdd = (
+    draft: GoalDraft,
+    onOutcome: (outcome: WriteOutcome) => void,
+  ) => {
+    add(draft, (outcome) => {
+      report(outcome);
+      onOutcome(outcome);
+    });
+  };
   return {
     addRef,
     columns,
@@ -304,6 +362,7 @@ const useWorkspaceGoals = (
     listRef,
     mineIds: assignedToMeOf(roster.principals, roster.viewerId),
     needsYouCount,
+    problem,
     setFilter,
     setLayout,
     state,
@@ -338,6 +397,7 @@ export const WorkspaceGoals = ({
     listRef,
     mineIds,
     needsYouCount,
+    problem,
     setFilter,
     setLayout,
     state,
@@ -365,6 +425,7 @@ export const WorkspaceGoals = ({
           projects={projects}
         />
         <QuickAdd focusOnMount={creating} inputRef={addRef} onAdd={handleAdd} />
+        <Refusal text={problem} />
       </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-6 md:px-[var(--shell-thread-pad-x)]"

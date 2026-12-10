@@ -3,7 +3,7 @@
 import { cn } from "@vllnt/ui";
 import { Link2 } from "lucide-react";
 
-import { TOUCH_TARGET } from "../../rows";
+import { FOCUS, ListRowBody, listRowClass, TOUCH_TARGET } from "../../rows";
 import { AsciiSpinner } from "../ascii";
 import { ShellLink as Link } from "../navigation";
 import { type Principal, PrincipalAvatar } from "../people";
@@ -24,8 +24,14 @@ import type { Goal, GoalActionKind, GoalColumnId, GoalState } from "./model";
 
 import type { AgentRow, SessionStatus } from "..";
 
+/** Why a host without `board.task.update` shows Accept, priority and Edit text disabled. */
+export const NOT_OFFERED_HERE =
+  "Not available in the desktop and mobile apps yet: change it in the browser or with the CLI.";
+
 /** What every goal item reads beside its goal. */
 export type GoalItemContext = {
+  /** Whether the host sends `board.task.update` (Accept). */
+  readonly canUpdate: boolean;
   readonly goals: readonly Goal[];
   readonly now: string;
   readonly onAction: (goalId: string, kind: GoalActionKind) => void;
@@ -40,8 +46,6 @@ export const META =
   "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-text-secondary))]";
 export const CAPS =
   "text-[length:var(--shell-fs-caps)] font-[var(--shell-fw-semibold)] uppercase leading-[var(--shell-lh-meta)] tracking-[var(--shell-caps-tracking)] text-[oklch(var(--shell-text-secondary))]";
-const FOCUS =
-  "outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))] focus-visible:bg-[oklch(var(--shell-row-hover))]";
 
 /** An Agent's initial on a grey square (18 px; colour stays for status), or a dashed square when the goal has no assignee. */
 export const AgentFace = ({
@@ -225,45 +229,53 @@ const ACTION_STYLE: Readonly<Record<GoalActionKind, string>> = {
 };
 
 /** The goal's allowed actions as small buttons; Start reads as one step (a Session, then the claim). */
+const ACTION_TITLE: Partial<Record<GoalActionKind, string>> = {
+  start: "Claim the task and start a Session on it",
+};
+
+/** The goal's allowed actions as small buttons; Start reads as one step (a Session, then the claim). Accept stays in place, disabled, where the host cannot send it. */
 export const GoalActions = ({
+  canUpdate,
   goal,
   onAction,
   size = "sm",
 }: {
+  readonly canUpdate: boolean;
   readonly goal: Goal;
   readonly onAction: (goalId: string, kind: GoalActionKind) => void;
   readonly size?: "md" | "sm";
 }) => (
   <div className="flex shrink-0 items-center gap-1">
-    {actionsOf(goal).map((kind) => (
-      <button
-        aria-label={`${ACTION_LABELS[kind]} “${goal.title}”`}
-        className={cn(
-          "rounded-[0.4375rem] px-2 font-[var(--shell-fw-medium)] hover:bg-[oklch(var(--shell-row-hover))]",
-          size === "sm"
-            ? "h-6 text-[length:var(--shell-fs-meta)]"
-            : "h-8 text-[length:var(--shell-fs-row)]",
-          TOUCH_TARGET,
-          FOCUS,
-          ACTION_STYLE[kind],
-        )}
-        data-goal-action={kind}
-        key={kind}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onAction(goal.id, kind);
-        }}
-        title={
-          kind === "start"
-            ? "Claim the task and start a Session on it"
-            : undefined
-        }
-        type="button"
-      >
-        {ACTION_LABELS[kind]}
-      </button>
-    ))}
+    {actionsOf(goal).map((kind) => {
+      const held = kind === "accept" && !canUpdate;
+      return (
+        <button
+          aria-disabled={held ? true : undefined}
+          aria-label={`${ACTION_LABELS[kind]} “${goal.title}”`}
+          className={cn(
+            "rounded-[0.4375rem] px-2 font-[var(--shell-fw-medium)] hover:bg-[oklch(var(--shell-row-hover))]",
+            size === "sm"
+              ? "h-6 text-[length:var(--shell-fs-meta)]"
+              : "h-8 text-[length:var(--shell-fs-row)]",
+            TOUCH_TARGET,
+            FOCUS,
+            ACTION_STYLE[kind],
+            held && "cursor-not-allowed opacity-50",
+          )}
+          data-goal-action={kind}
+          key={kind}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!held) onAction(goal.id, kind);
+          }}
+          title={held ? NOT_OFFERED_HERE : ACTION_TITLE[kind]}
+          type="button"
+        >
+          {ACTION_LABELS[kind]}
+        </button>
+      );
+    })}
   </div>
 );
 
@@ -294,9 +306,8 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
   const owner = principalIn(context.principals, goal.assigneeId);
   const line = goalLineOf(goal, context.sessions);
   const hint = dependencyHintOf(goal, context.goals);
-  const handleAction = context.onAction;
   return (
-    <li className="group relative">
+    <li className="group/row relative">
       <Link
         className={cn(
           "flex flex-col gap-y-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-canvas))] p-3 hover:bg-[oklch(var(--shell-row-hover))]",
@@ -343,76 +354,97 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
           </span>
         </span>
       </Link>
-      <div className="absolute right-2 top-2 hidden group-focus-within:block group-hover:block">
-        <span className="flex rounded-[0.5rem] bg-[oklch(var(--shell-composer-bg))] shadow-sm">
-          <GoalActions goal={goal} onAction={handleAction} />
-        </span>
-      </div>
+      <HoverActions at="right-2 top-2" context={context} goal={goal} />
     </li>
   );
 };
 
-/** A row's actions, over its age while a pointer rests on the row or the row holds the focus. */
+/**
+ * An item's actions over its corner (`at`), shown while a pointer rests on
+ * the item (`group/row`) or it holds the focus, as the Sessions list's menu.
+ * A touch screen has no hover: the task's page holds them there.
+ */
 const HoverActions = ({
-  context: { onAction: handleAction },
+  at,
+  context: { canUpdate, onAction: handleAction },
   goal,
-}: Pick<ItemProps, "context" | "goal">) => (
-  <div className="absolute right-2 top-1/2 hidden -translate-y-1/2 group-focus-within:block group-hover:block">
-    <span className="flex rounded-[0.5rem] bg-[oklch(var(--shell-composer-bg))]">
-      <GoalActions goal={goal} onAction={handleAction} />
-    </span>
-  </div>
+}: Pick<ItemProps, "context" | "goal"> & { readonly at: string }) => (
+  <span
+    className={cn(
+      "absolute flex rounded-[var(--shell-rail-row-radius)] bg-[oklch(var(--shell-row-hover))] opacity-0 focus-within:opacity-100 group-hover/row:opacity-100 group-focus-within/row:opacity-100 [@media(hover:none)]:hidden",
+      at,
+    )}
+  >
+    <GoalActions canUpdate={canUpdate} goal={goal} onAction={handleAction} />
+  </span>
 );
 
-/** A list row (54 px, as the Sessions panel's rows): mark, avatar, title over its status line, labels, age and, on hover or focus, its actions unless a view shows them itself. */
-export const GoalRow = ({
-  actions = true,
+/** The age a row's actions cover, where a pointer can show them. */
+const AGE_UNDER_ACTIONS =
+  "w-10 group-focus-within/row:invisible group-hover/row:invisible [@media(hover:none)]:visible";
+
+/** A task as the shell's two-line list row: mark, owner, title over its status line, priority, labels and age. */
+export const GoalRowLink = ({
+  actions = false,
+  className,
   context,
   goal,
   href,
-}: ItemProps & { readonly actions?: boolean }) => {
+}: ItemProps & {
+  /** Hover actions cover the age. */
+  readonly actions?: boolean;
+  /** Classes besides the row's own, such as sharing a line with buttons. */
+  readonly className?: string;
+}) => {
   const owner = principalIn(context.principals, goal.assigneeId);
   const line = goalLineOf(goal, context.sessions);
-  const hint = dependencyHintOf(goal, context.goals);
-  const subtitle = line?.text ?? hint ?? owner?.name ?? "Unassigned";
+  const subtitle =
+    line?.text ??
+    dependencyHintOf(goal, context.goals) ??
+    owner?.name ??
+    "Unassigned";
   return (
-    <li className="group relative">
-      <Link
-        className={cn(
-          "flex h-[var(--shell-thread-row-h)] items-center gap-x-3 rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] hover:bg-[oklch(var(--shell-row-hover))]",
-          FOCUS,
-        )}
-        data-goal-id={goal.id}
-        href={href}
-        scroll={false}
-      >
-        <GoalMark
-          running={runningOf(goal, context.sessions)}
-          state={goal.state}
-        />
-        <OwnerFace owner={owner} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className={TITLE} title={goal.title}>
-            {goal.title}
-          </span>
-          <span className={cn(META, "truncate", line?.tone)} title={subtitle}>
-            {subtitle}
-          </span>
-        </span>
-        <PriorityTag goal={goal} />
-        <span className="hidden min-w-0 max-w-[40%] lg:block">
-          <LabelChips goal={goal} />
-        </span>
-        <span
-          className={cn(
-            META,
-            "w-10 shrink-0 text-right tabular-nums group-focus-within:invisible group-hover:invisible",
-          )}
-        >
-          {ageOf(goal.createdAt, context.now)}
-        </span>
-      </Link>
-      {actions ? <HoverActions context={context} goal={goal} /> : null}
-    </li>
+    <Link
+      className={cn(listRowClass({ twoLines: true }), className)}
+      data-goal-id={goal.id}
+      href={href}
+      scroll={false}
+    >
+      <ListRowBody
+        icon={<OwnerFace owner={owner} />}
+        marks={
+          <>
+            <PriorityTag goal={goal} />
+            <span className="hidden min-w-0 max-w-[40%] lg:block">
+              <LabelChips goal={goal} />
+            </span>
+          </>
+        }
+        status={
+          <GoalMark
+            running={runningOf(goal, context.sessions)}
+            state={goal.state}
+          />
+        }
+        subtitle={<span className={line?.tone}>{subtitle}</span>}
+        subtitleText={subtitle}
+        time={ageOf(goal.createdAt, context.now)}
+        timeClassName={actions ? AGE_UNDER_ACTIONS : "w-10"}
+        title={goal.title}
+        titleText={goal.title}
+      />
+    </Link>
   );
 };
+
+/** A list row with its actions over its age on hover or focus. */
+export const GoalRow = (props: ItemProps) => (
+  <li className="group/row relative">
+    <GoalRowLink {...props} actions />
+    <HoverActions
+      at="right-[calc(var(--shell-thread-row-pad-x)-0.25rem)] top-1/2 -translate-y-1/2"
+      context={props.context}
+      goal={props.goal}
+    />
+  </li>
+);

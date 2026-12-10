@@ -65,6 +65,8 @@ export type Goal = {
   /** Every Session that worked on it, oldest first; the current one last. */
   readonly sessionIds: readonly string[];
   readonly state: GoalState;
+  /** False while the description waits for the detail's read at this revision; absent where the text is whole (the sample). */
+  readonly textLoaded?: boolean;
   readonly title: string;
   /** ISO time. */
   readonly updatedAt: string;

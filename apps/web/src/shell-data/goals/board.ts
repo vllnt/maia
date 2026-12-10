@@ -163,6 +163,7 @@ export const goalOf = (
     ...(sessionId === undefined ? {} : { sessionId }),
     sessionIds,
     state: task.state,
+    textLoaded: false,
     title: task.title,
     updatedAt: task.updatedAt,
   };
@@ -175,12 +176,15 @@ const descriptionOf = (text: string) =>
 /**
  * A task with what its detail read: the description from the task's text,
  * the result or reason, and its activity (`board.task.show`) with each
- * reply of its thread, oldest first.
+ * reply of its thread, oldest first. A read of another revision leaves the
+ * goal as the board shows it, text not loaded: an older text under a newer
+ * revision would let an edit pass the compare-and-set and lose the newer one.
  */
 export const withThread = (
   goal: Goal,
   { activity, messages, task }: GoalThread,
 ): Goal => {
+  if (task.revision !== goal.revision) return goal;
   const replies = messages
     .filter(({ id }) => id !== task.id)
     .map((message): GoalActivity => ({
@@ -199,6 +203,7 @@ export const withThread = (
     description: descriptionOf(task.text),
     ...(task.reason === undefined ? {} : { reason: task.reason }),
     ...(task.result === undefined ? {} : { result: task.result }),
+    textLoaded: true,
   };
 };
 

@@ -6,12 +6,17 @@ import type { ReactNode } from "react";
 import { useHistorySteps } from "../navigation";
 
 /**
- * Escape in a text editor ends the edit first; the next Escape closes the
- * drawer. The sheet asks once it closes, after the editor took the press
- * and gave up the focus, so the press's own target tells.
+ * Escape anywhere in the task's editor (its text, Save, Cancel, Reload)
+ * ends the edit first; the next Escape closes the drawer. The sheet asks
+ * once it closes, after the editor took the press and left the page, so
+ * the press's own target, still inside the editor's form, tells.
  */
 const editFirst = (event: KeyboardEvent) => {
-  if (event.target instanceof HTMLTextAreaElement) event.preventDefault();
+  if (
+    event.target instanceof Element &&
+    event.target.closest("form[aria-label='Edit the task']") !== null
+  )
+    event.preventDefault();
 };
 
 /**

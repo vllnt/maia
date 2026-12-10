@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  type KeyboardEvent,
   type ReactNode,
   type RefObject,
   useEffect,
+  useId,
   useRef,
   useState,
 } from "react";
@@ -11,7 +13,8 @@ import {
 import { cn } from "@vllnt/ui";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 
-import { TOUCH_TARGET } from "../../rows";
+import { FOCUS, ListRowBody, listRowClass, TOUCH_TARGET } from "../../rows";
+import type { WriteOutcome } from "../frame";
 import { ShellLink as Link } from "../navigation";
 import {
   type Principal,
@@ -31,7 +34,7 @@ import {
   dependentsOf,
   runningOf,
 } from "./board";
-import { type GoalSession, goalTextOf } from "./changes";
+import { type GoalChange, type GoalSession, goalTextOf } from "./changes";
 import {
   CAPS,
   GoalActions,
@@ -39,11 +42,11 @@ import {
   GoalMark,
   LabelChips,
   META,
+  NOT_OFFERED_HERE,
   OwnerFace,
   principalIn,
-  TITLE,
 } from "./items";
-import { type GoalKey, isTextField } from "./keys";
+import { type GoalKey, takesKeys } from "./keys";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
 import type { Goal, GoalActionKind, GoalPriority } from "./model";
 import { useGoalBoard } from "./store";
@@ -51,6 +54,7 @@ import {
   focusFirstAction,
   goalPressOf,
   PrioritySelect,
+  Refusal,
   useGoalKeys,
 } from "./toolbar";
 
@@ -62,8 +66,13 @@ export type GoalDetailProps = {
 
 const BODY =
   "text-[length:var(--shell-fs-body)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]";
-const ROW_LINK =
-  "flex h-8 items-center gap-x-2 rounded-[0.4375rem] px-2 hover:bg-[oklch(var(--shell-row-hover))] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]";
+/** A small control in a fact's line: the assignee, Chat. */
+const PILL = cn(
+  "flex h-7 min-w-0 items-center gap-x-2 rounded-[0.4375rem] px-1.5 hover:bg-[oklch(var(--shell-row-hover))]",
+  TOUCH_TARGET,
+  FOCUS,
+);
+const HELD = "cursor-not-allowed opacity-50";
 
 const Section = ({
   children,
@@ -103,12 +112,17 @@ const GoalLinkList = ({
   <ul className="flex flex-col">
     {goals.map((other) => (
       <li key={other.id}>
-        <Link className={ROW_LINK} href={links.goal(other.id)} scroll={false}>
-          <GoalMark state={other.state} />
-          <span className={cn(TITLE, "font-normal")}>{other.title}</span>
-          <span className={cn(META, "ml-auto shrink-0")}>
-            {columnLabelOf(columnOf(other.state))}
-          </span>
+        <Link
+          className={listRowClass()}
+          href={links.goal(other.id)}
+          scroll={false}
+        >
+          <ListRowBody
+            status={<GoalMark state={other.state} />}
+            time={columnLabelOf(columnOf(other.state))}
+            title={other.title}
+            titleText={other.title}
+          />
         </Link>
       </li>
     ))}
@@ -130,7 +144,7 @@ const AssigneeButton = ({
   <button
     {...trigger}
     aria-label={`Assignee: ${owner?.name ?? "none"}. Change`}
-    className={cn(ROW_LINK, "h-7 min-w-0 px-1.5", TOUCH_TARGET)}
+    className={PILL}
     data-goal-assign=""
     type="button"
   >
@@ -176,10 +190,7 @@ const AssigneeFact = ({
           {agent === undefined ? null : (
             <Link
               aria-label={`Chat with ${agent.name}`}
-              className={cn(
-                ROW_LINK,
-                "h-6 text-[oklch(var(--shell-text-secondary))]",
-              )}
+              className={cn(PILL, "text-[oklch(var(--shell-text-secondary))]")}
               href={links.agent(agent.id)}
             >
               <MessageSquare
@@ -196,28 +207,56 @@ const AssigneeFact = ({
   );
 };
 
-const Facts = ({
+/** The priority, or where the host cannot send a change, the priority in a disabled control that says why. */
+const PriorityFact = ({
   goal,
-  links,
+  heldBy,
   onPriority,
-  ...people
-}: PeopleProps & {
+}: {
   readonly goal: Goal;
-  readonly links: GoalLinks;
+  /** The id of the line that says why the host cannot change it. */
+  readonly heldBy?: string;
   readonly onPriority: (priority: GoalPriority) => void;
 }) => (
-  <dl className="flex flex-col">
-    <AssigneeFact {...people} goal={goal} links={links} />
-    <Fact
-      label="Priority"
-      value={
+  <Fact
+    label="Priority"
+    value={
+      heldBy === undefined ? (
         <PrioritySelect
           label="Priority"
           onChange={onPriority}
           value={goal.priority}
         />
-      }
-    />
+      ) : (
+        <button
+          aria-describedby={heldBy}
+          aria-disabled="true"
+          aria-label={`Priority: ${goal.priority}`}
+          className={cn(PILL, HELD, "capitalize")}
+          type="button"
+        >
+          {goal.priority}
+        </button>
+      )
+    }
+  />
+);
+
+const Facts = ({
+  goal,
+  heldBy,
+  links,
+  onPriority,
+  ...people
+}: PeopleProps & {
+  readonly goal: Goal;
+  readonly heldBy?: string;
+  readonly links: GoalLinks;
+  readonly onPriority: (priority: GoalPriority) => void;
+}) => (
+  <dl className="flex flex-col">
+    <AssigneeFact {...people} goal={goal} links={links} />
+    <PriorityFact goal={goal} heldBy={heldBy} onPriority={onPriority} />
     <Fact
       label="Labels"
       value={
@@ -300,24 +339,29 @@ const SessionList = ({
         <ul className="flex flex-col">
           {rows.map((session) => {
             const href = links.session(session);
+            const line =
+              session.id === goal.sessionId
+                ? `${HOLDS[goal.claimBinding ?? "lease"]} · ${session.statusLine}`
+                : session.statusLine;
             const content = (
-              <>
-                <span className={cn(TITLE, "font-normal")}>
-                  {session.title}
-                </span>
-                <span className={cn(META, "ml-auto shrink-0 truncate")}>
-                  {session.id === goal.sessionId
-                    ? `${HOLDS[goal.claimBinding ?? "lease"]} · ${session.statusLine}`
-                    : session.statusLine}
-                </span>
-              </>
+              <ListRowBody
+                subtitle={line}
+                subtitleText={line}
+                title={session.title}
+                titleText={session.title}
+              />
             );
             return (
               <li key={session.id}>
                 {href === undefined ? (
-                  <span className={ROW_LINK}>{content}</span>
+                  <span className={listRowClass({ twoLines: true })}>
+                    {content}
+                  </span>
                 ) : (
-                  <Link className={ROW_LINK} href={href}>
+                  <Link
+                    className={listRowClass({ twoLines: true })}
+                    href={href}
+                  >
                     {content}
                   </Link>
                 )}
@@ -378,11 +422,13 @@ const STATE_NOTES: Partial<Record<Goal["state"], string>> = {
 };
 
 const DetailHeader = ({
+  canUpdate,
   goal,
   now,
   onAction,
   sessions,
 }: {
+  readonly canUpdate: boolean;
   readonly goal: Goal;
   readonly now: string;
   readonly onAction: (goalId: string, kind: GoalActionKind) => void;
@@ -406,18 +452,36 @@ const DetailHeader = ({
       {line === undefined ? null : (
         <p className={cn(META, line.tone)}>{line.text}</p>
       )}
-      <GoalActions goal={goal} onAction={onAction} size="md" />
+      <GoalActions
+        canUpdate={canUpdate}
+        goal={goal}
+        onAction={onAction}
+        size="md"
+      />
     </header>
   );
 };
 
-/** The text in the editor, and the revision it opened on (compare-and-set). */
-type Editing = { readonly revision?: string; readonly text: string };
+/**
+ * The text in the editor, the task and revision it opened on
+ * (compare-and-set), whether a Save waits on the Node, and its refusal.
+ */
+type Editing = {
+  readonly goalId: string;
+  readonly problem?: string;
+  readonly revision?: string;
+  readonly saving?: boolean;
+  readonly text: string;
+};
 
 const BUTTON = cn(
-  "h-8 rounded-[0.4375rem] px-3 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)] outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]",
+  "h-8 rounded-[0.4375rem] px-3 text-[length:var(--shell-fs-row)] font-[var(--shell-fw-medium)]",
   TOUCH_TARGET,
+  FOCUS,
 );
+
+/** Why Edit text waits: the detail's read at this revision has not come. */
+const TEXT_LOADING = "Loading the task's text…";
 
 type EditorProps = {
   readonly editing: Editing;
@@ -427,44 +491,74 @@ type EditorProps = {
   readonly onSave: () => void;
 };
 
-/** The editor's warning once the task moved past the revision it opened on, with Reload. */
+/** The editor's warning once the task moved past the revision it opened on, with Reload once the page holds the newer text. */
 const StaleHint = ({
   editing,
   goal,
   onEdit,
-}: Pick<EditorProps, "editing" | "goal" | "onEdit">) =>
-  editing.revision === goal.revision ? null : (
+  onEscape,
+}: Pick<EditorProps, "editing" | "goal" | "onEdit"> & {
+  readonly onEscape: (event: KeyboardEvent) => void;
+}) => {
+  if (editing.revision === goal.revision) return null;
+  const loaded = goal.textLoaded !== false;
+  return (
     <p
       className={cn(META, "text-[oklch(var(--status-needs-you))]")}
       role="status"
     >
       This task changed since you started editing, so Save would be refused.{" "}
       <button
-        className="underline underline-offset-2"
+        aria-disabled={loaded ? undefined : true}
+        className={cn(
+          "rounded-[0.3125rem] underline underline-offset-2",
+          TOUCH_TARGET,
+          FOCUS,
+          !loaded && HELD,
+        )}
         onClick={() => {
-          onEdit({ revision: goal.revision, text: goalTextOf(goal) });
+          if (loaded)
+            onEdit({
+              goalId: goal.id,
+              revision: goal.revision,
+              text: goalTextOf(goal),
+            });
         }}
+        onKeyDown={onEscape}
+        title={loaded ? undefined : TEXT_LOADING}
         type="button"
       >
         Reload it
       </button>
     </p>
   );
+};
 
-const EditorButtons = ({ onDone }: Pick<EditorProps, "onDone">) => (
+const EditorButtons = ({
+  onDone,
+  onEscape,
+  saving,
+}: Pick<EditorProps, "onDone"> & {
+  readonly onEscape: (event: KeyboardEvent) => void;
+  readonly saving: boolean;
+}) => (
   <div className="flex flex-wrap items-center gap-2">
     <button
+      aria-disabled={saving ? true : undefined}
       className={cn(
         BUTTON,
         "bg-[oklch(var(--shell-text-primary))] text-[oklch(var(--shell-canvas))]",
+        saving && HELD,
       )}
+      onKeyDown={onEscape}
       type="submit"
     >
-      Save
+      {saving ? "Saving…" : "Save"}
     </button>
     <button
       className={cn(BUTTON, "text-[oklch(var(--shell-text-secondary))]")}
       onClick={onDone}
+      onKeyDown={onEscape}
       type="button"
     >
       Cancel
@@ -485,36 +579,53 @@ const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
   useEffect(() => {
     field.current?.focus();
   }, []);
+  const handleEscape = (event: KeyboardEvent) => {
+    if (event.key === "Escape") onDone();
+  };
   return (
     <form
       aria-label="Edit the task"
       className="flex flex-col gap-y-2"
       onSubmit={(event) => {
         event.preventDefault();
-        onSave();
+        if (editing.saving !== true) onSave();
       }}
     >
       <textarea
         aria-label="Task text"
         className={cn(
           BODY,
-          "min-h-40 w-full resize-y rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] p-3 outline-none focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))]",
+          "min-h-40 w-full resize-y rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-composer-bg))] p-3",
+          FOCUS,
         )}
         onChange={(event) => {
           onEdit({ ...editing, text: event.target.value });
         }}
         onKeyDown={(event) => {
-          if (event.key === "Escape") onDone();
-          else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+          handleEscape(event);
+          if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            onSave();
+            if (editing.saving !== true) onSave();
           }
         }}
         ref={field}
         value={editing.text}
       />
-      <StaleHint editing={editing} goal={goal} onEdit={onEdit} />
-      <EditorButtons onDone={onDone} />
+      <StaleHint
+        editing={editing}
+        goal={goal}
+        onEdit={(next) => {
+          onEdit(next);
+          field.current?.focus();
+        }}
+        onEscape={handleEscape}
+      />
+      <Refusal text={editing.problem} />
+      <EditorButtons
+        onDone={onDone}
+        onEscape={handleEscape}
+        saving={editing.saving === true}
+      />
     </form>
   );
 };
@@ -544,7 +655,7 @@ const useDetailKeys = (
       act.onPriority(priority);
       return true;
     }
-    const key = goalPressOf(event, isTextField(event.target));
+    const key = goalPressOf(event, takesKeys(event.target));
     const kind =
       key === "accept"
         ? acceptOf(goal)
@@ -567,98 +678,224 @@ const useDetailKeys = (
   });
 };
 
-/** The task's description and its Edit button (`E`). */
+/**
+ * The task's description and its Edit button (`E`), disabled while the
+ * text loads or where the host cannot send the edit (`heldBy` names the
+ * line that says why).
+ */
 const Description = ({
+  buttonRef,
   goal,
+  heldBy,
   onEdit,
 }: {
+  readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly goal: Goal;
+  readonly heldBy?: string;
   readonly onEdit: () => void;
-}) => (
-  <div className="flex flex-col items-start gap-y-2">
-    {goal.description === "" ? null : (
-      <p className={cn(BODY, "whitespace-pre-wrap break-words")}>
-        {goal.description}
-      </p>
-    )}
-    <button
-      className={cn(
-        BUTTON,
-        "-ml-3 inline-flex items-center gap-x-2 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
+}) => {
+  const loaded = goal.textLoaded !== false;
+  const held = heldBy !== undefined || !loaded;
+  return (
+    <div className="flex flex-col items-start gap-y-2">
+      {loaded ? null : <p className={META}>{TEXT_LOADING}</p>}
+      {goal.description === "" ? null : (
+        <p className={cn(BODY, "whitespace-pre-wrap break-words")}>
+          {goal.description}
+        </p>
       )}
-      onClick={onEdit}
-      type="button"
-    >
-      <span>Edit text</span>
-      <kbd
-        aria-hidden="true"
-        className="font-sans text-[oklch(var(--shell-text-muted))]"
+      <button
+        aria-describedby={heldBy}
+        aria-disabled={held ? true : undefined}
+        className={cn(
+          BUTTON,
+          "-ml-3 inline-flex items-center gap-x-2 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
+          held && HELD,
+        )}
+        onClick={() => {
+          if (!held) onEdit();
+        }}
+        ref={buttonRef}
+        type="button"
       >
-        E
-      </kbd>
-    </button>
-  </div>
-);
+        <span>Edit text</span>
+        <kbd
+          aria-hidden="true"
+          className="font-sans text-[oklch(var(--shell-text-muted))]"
+        >
+          E
+        </kbd>
+      </button>
+    </div>
+  );
+};
+
+/**
+ * The open editor of the task on show, kept while a Save waits: it closes
+ * once the Node took the text, and keeps the text with the refusal when it
+ * did not. A move to another task leaves the draft behind. Closing gives
+ * the focus back to Edit text, so the drawer's keys still reach the task.
+ */
+const useEditor = (
+  goal: Goal | undefined,
+  goalId: string,
+  save: (editing: Editing, onOutcome: (outcome: WriteOutcome) => void) => void,
+) => {
+  const [opened, setOpened] = useState<Editing>();
+  const editing = opened?.goalId === goalId ? opened : undefined;
+  const editButton = useRef<HTMLButtonElement>(null);
+  const editedId = useRef<string>(undefined);
+  useEffect(() => {
+    if (editing === undefined && editedId.current === goalId)
+      editButton.current?.focus();
+    editedId.current = editing?.goalId;
+  }, [editing, goalId]);
+  const settle = (outcome: WriteOutcome) => {
+    setOpened((current) => {
+      if (current?.goalId !== goalId) return current;
+      return outcome.status === "done"
+        ? undefined
+        : { ...current, problem: outcome.text, saving: false };
+    });
+  };
+  return {
+    close: () => {
+      setOpened(undefined);
+    },
+    editButton,
+    editing,
+    open: () => {
+      if (goal !== undefined)
+        setOpened({ goalId, revision: goal.revision, text: goalTextOf(goal) });
+    },
+    save: (next: Editing) => {
+      setOpened({ ...next, problem: undefined, saving: true });
+      save(next, settle);
+    },
+    update: setOpened,
+  };
+};
 
 /** The task's text: its description, or the editor while one is open. */
 const GoalText = ({
-  editing,
+  editor: { close, editButton, editing, open, save, update },
   goal,
-  onEdit,
-  onSave,
-  onStart,
+  heldBy,
 }: {
-  readonly editing?: Editing;
+  readonly editor: ReturnType<typeof useEditor>;
   readonly goal: Goal;
-  readonly onEdit: (editing?: Editing) => void;
-  readonly onSave: (editing: Editing) => void;
-  readonly onStart: () => void;
+  readonly heldBy?: string;
 }) =>
   editing === undefined ? (
-    <Description goal={goal} onEdit={onStart} />
+    <Description
+      buttonRef={editButton}
+      goal={goal}
+      heldBy={heldBy}
+      onEdit={open}
+    />
   ) : (
     <TextEditor
       editing={editing}
       goal={goal}
-      onDone={() => {
-        onEdit();
-      }}
-      onEdit={onEdit}
+      onDone={close}
+      onEdit={update}
       onSave={() => {
-        onSave(editing);
-        onEdit();
+        save(editing);
       }}
     />
   );
 
-/** A goal's full detail: what it asks for, its assignee, its needs, its Sessions and its history. The page and the drawer both render it. */
-export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
-  const links = previewGoalLinksOf(workspaceId);
-  const { change, state } = useGoalBoard(workspaceId);
+/** One refusal of the detail, kept with the task it belongs to. */
+type Problem = { readonly goalId: string; readonly text: string };
+
+/**
+ * The detail's changes to one task: each goes to the board, and a refusal
+ * shows over the text; where the host cannot send `board.task.update`, an
+ * update or Accept stops here with the reason.
+ */
+const useDetailChanges = (workspaceId: string, goalId: string) => {
+  const { canUpdate = true, change, state } = useGoalBoard(workspaceId);
   const roster = rosterOf(workspaceId, state.agents);
-  const goal = state.goals.find(({ id }) => id === goalId);
-  const [editing, setEditing] = useState<Editing>();
-  const root = useRef<HTMLElement>(null);
-  const actor = roster.viewerId;
-  const edit = () => {
-    if (goal !== undefined)
-      setEditing({ revision: goal.revision, text: goalTextOf(goal) });
+  const [problem, setProblem] = useState<Problem>();
+  const report = (outcome: WriteOutcome) => {
+    setProblem(
+      outcome.status === "failed" ? { goalId, text: outcome.text } : undefined,
+    );
   };
+  return {
+    canUpdate,
+    problem: problem?.goalId === goalId ? problem.text : undefined,
+    refuse: (text: string) => {
+      setProblem({ goalId, text });
+    },
+    roster,
+    run: (next: GoalChange, onOutcome = report) => {
+      if (!canUpdate && (next.kind === "update" || next.kind === "accept"))
+        onOutcome({ status: "failed", text: NOT_OFFERED_HERE });
+      else change(next, onOutcome);
+    },
+    state,
+  };
+};
+
+/** The detail's task, its changes, its editor and its keys over `root`. */
+const useGoalDetail = (workspaceId: string, goalId: string) => {
+  const changes = useDetailChanges(workspaceId, goalId);
+  const { canUpdate, refuse, roster, run, state } = changes;
+  const goal = state.goals.find(({ id }) => id === goalId);
+  const actor = roster.viewerId;
+  const editor = useEditor(goal, goalId, ({ revision, text }, onOutcome) => {
+    run(
+      {
+        actor,
+        goalId,
+        kind: "update",
+        text,
+        ...(revision === undefined ? {} : { revision }),
+      },
+      onOutcome,
+    );
+  });
+  const root = useRef<HTMLElement>(null);
   const handlePriority = (priority: GoalPriority) => {
-    change({ actor, goalId, kind: "update", priority });
+    run({ actor, goalId, kind: "update", priority });
   };
   useDetailKeys(root, goal, {
     onAction: (kind) => {
-      change({ actor, goalId, kind });
+      run({ actor, goalId, kind });
     },
-    onEdit: edit,
+    onEdit: () => {
+      // While the text loads, the detail already says so: E waits.
+      if (!canUpdate) refuse(NOT_OFFERED_HERE);
+      else if (goal?.textLoaded !== false) editor.open();
+    },
     onPriority: handlePriority,
   });
+  return { ...changes, actor, editor, goal, handlePriority, root };
+};
+
+/** A goal's full detail: what it asks for, its assignee, its needs, its Sessions and its history. The page and the drawer both render it. */
+export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
+  const links = previewGoalLinksOf(workspaceId);
+  const {
+    actor,
+    canUpdate,
+    editor,
+    goal,
+    handlePriority,
+    problem,
+    root,
+    roster,
+    run,
+    state,
+  } = useGoalDetail(workspaceId, goalId);
+  const heldHint = useId();
   if (goal === undefined)
     return <p className={cn(META, "p-6")}>This task no longer exists.</p>;
   const handleAction = (id: string, kind: GoalActionKind) => {
-    change({ actor, goalId: id, kind });
+    run({ actor, goalId: id, kind });
   };
+  const heldBy = canUpdate ? undefined : heldHint;
   return (
     <article
       aria-labelledby={`goal-${goal.id}-title`}
@@ -666,25 +903,25 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
       ref={root}
     >
       <DetailHeader
+        canUpdate={canUpdate}
         goal={goal}
         now={state.now}
         onAction={handleAction}
         sessions={state.sessions}
       />
-      <GoalText
-        editing={editing}
-        goal={goal}
-        onEdit={setEditing}
-        onSave={(saved) => {
-          change({ actor, goalId, kind: "update", ...saved });
-        }}
-        onStart={edit}
-      />
+      {canUpdate ? null : (
+        <p className={META} id={heldHint}>
+          {NOT_OFFERED_HERE}
+        </p>
+      )}
+      <Refusal text={problem} />
+      <GoalText editor={editor} goal={goal} heldBy={heldBy} />
       <Facts
         goal={goal}
+        heldBy={heldBy}
         links={links}
         onAssign={(assigneeId) => {
-          change({
+          run({
             actor,
             goalId,
             kind: "assign",
@@ -719,7 +956,9 @@ export const GoalPage = (props: GoalDetailProps) => {
       <Link
         className={cn(
           META,
-          "flex w-fit items-center gap-x-1.5 hover:text-[oklch(var(--shell-text-primary))]",
+          "flex w-fit items-center gap-x-1.5 rounded-[0.3125rem] hover:text-[oklch(var(--shell-text-primary))]",
+          TOUCH_TARGET,
+          FOCUS,
         )}
         href={previewGoalLinksOf(props.workspaceId).goals(projectId)}
       >
