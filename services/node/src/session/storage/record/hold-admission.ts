@@ -100,7 +100,7 @@ export const listHoldFenceSessions = (
          binding.connection_id AS connectionId, sessions.state AS state
        FROM sessions
        JOIN workspaces ON workspaces.workspace_id = sessions.workspace_id
-       LEFT JOIN session_executor_bindings AS binding
+       LEFT JOIN session_current_binding AS binding
          ON binding.session_id = sessions.session_id
        WHERE sessions.state IN (SELECT value FROM json_each(?))
          AND (workspaces.project_id IN (SELECT value FROM json_each(?))

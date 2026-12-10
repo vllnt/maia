@@ -2,6 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 
 import { describe, expect, it } from "vitest";
 
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 describe("migration 149 Session background marks", () => {
@@ -10,7 +11,11 @@ describe("migration 149 Session background marks", () => {
     configureDatabase(database);
     const now = "2026-12-07T12:00:00.000Z";
     applyMigrations(database, 148, now);
-    database.exec("PRAGMA foreign_keys = OFF");
+    seedSessionTestWorkspace(database, {
+      projectId: "project_x",
+      revision: 1n,
+      workspaceId: "workspace_x",
+    });
     database
       .prepare(
         `INSERT INTO sessions(session_id, workspace_id, workspace_revision,
@@ -18,7 +23,6 @@ describe("migration 149 Session background marks", () => {
       VALUES ('session_x', 'workspace_x', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
       )
       .run(now, now);
-    database.exec("PRAGMA foreign_keys = ON");
     applyMigrations(database, 149, now);
     const mark = database.prepare(
       `INSERT INTO session_background_marks(session_id, job_id, command_id, marked_at)

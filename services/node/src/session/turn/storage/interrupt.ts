@@ -573,6 +573,9 @@ export const completeSteeredTurnInOpenTransaction = (
   });
 };
 
+const steeredAttributionColumns =
+  "runtime_turn_id, harness, connection_id, model, requested_model, runtime_thread_id, activation_command_id";
+
 const updateSteeredTurnRow = (
   database: DatabaseSync,
   input: {
@@ -586,9 +589,10 @@ const updateSteeredTurnRow = (
   const result = database
     .prepare(
       `UPDATE session_turns SET state = 'completed', response_text = '',
-       runtime_turn_id = (SELECT runtime_turn_id FROM session_turns
-         WHERE turn_id = ? AND state = 'running'),
-       revision = ?, session_revision = ?, updated_at = ?
+         (${steeredAttributionColumns}) = (
+           SELECT ${steeredAttributionColumns}
+           FROM session_turns WHERE turn_id = ? AND state = 'running'),
+         revision = ?, session_revision = ?, updated_at = ?
        WHERE turn_id = ? AND state = 'queued' AND revision = ?`,
     )
     .run(

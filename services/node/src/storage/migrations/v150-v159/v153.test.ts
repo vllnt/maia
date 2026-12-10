@@ -63,7 +63,7 @@ describe(`migration ${String(VERSION)} Project archive`, () => {
 
     expect(storageCompatibilityOf(database)).toEqual({
       schemaVersion: VERSION,
-      verdict: "readable",
+      verdict: "migrates",
     });
     expect(
       database.prepare("SELECT command_id AS commandId FROM ship_claims").all(),

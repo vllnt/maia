@@ -14,12 +14,24 @@ import {
 } from "../../../testing/connection-access.js";
 import {
   makeSessionTestDatabase,
+  seedSessionTestPrimaryCheckout,
   seedSessionTestWorkspace,
   sessionTestRecordedAt,
 } from "../../../testing/database.js";
-import { createSession, sessionCreateRequestDigest } from "../index.js";
+import {
+  claimQueuedSessionActivation,
+  completeSessionActivation,
+  createSession,
+  readSession,
+  sessionCreateRequestDigest,
+  sessionStartRequestDigest,
+  startSession,
+} from "../index.js";
+import { listHoldFenceSessions } from "../record/index.js";
 
 import { readSessionDefaults } from "./binding.js";
+import { liveExecutorSessions } from "./capacity.js";
+import { selectExecutorConnection } from "./selection.js";
 
 const person = "actor_local_user";
 
@@ -142,5 +154,107 @@ describe("session defaults", () => {
       SESSION_DEFAULT_STALE_ERROR_CODE,
     );
     expect(() => read({ workspaceId: "workspace_01" })).toThrow(work);
+  });
+
+  it("projects only the current binding across live reads when sequences append or runtime switches to Pi", () => {
+    seedSessionTestPrimaryCheckout(database, {
+      path: "/workspace/project",
+      workspaceId: "workspace_01",
+    });
+    const first = account("codex-first");
+    const second = seedTestConnection(database, "claude-second", {
+      executor: "claude-code",
+    });
+    grantTestConnection(database, second, {
+      id: "project_01",
+      kind: "project",
+    });
+    const created = create({ connectionId: first, effort: "high" });
+    const sessionId = created.session.id;
+
+    // Pending idle Session reserves first's slot until sequence 2 moves it to second.
+    const startParameters = {
+      commandId: "command_multi_start",
+      expectedRevision: "1",
+      sessionId,
+    } as const;
+    startSession(
+      database,
+      {
+        actorId: person,
+        maximumActiveSessions: 8,
+        parameters: startParameters,
+        requestDigest: sessionStartRequestDigest(startParameters),
+      },
+      sessionTestRecordedAt,
+    );
+    claimQueuedSessionActivation(database, sessionId, sessionTestRecordedAt);
+    completeSessionActivation(
+      database,
+      {
+        executableVersion: "0.147.0",
+        runtimeSessionId: "rt_session_1",
+        runtimeThreadId: "rt_thread_1",
+        sessionId,
+      },
+      sessionTestRecordedAt,
+    );
+    expect(liveExecutorSessions(database, first)).toBe(1);
+    expect(liveExecutorSessions(database, second)).toBe(0);
+
+    // Append sequence 2 on second account: every live read moves atomically to second.
+    database
+      .prepare(
+        `INSERT INTO session_executor_bindings(session_id, sequence, executor,
+           connection_id, model, effort, created_at)
+         VALUES (?, 2, 'claude-code', ?, 'claude-sonnet', 'medium', ?)`,
+      )
+      .run(sessionId, second, "2026-08-10T08:05:00.000Z");
+
+    expect(readSession(database, sessionId).executor).toEqual({
+      connectionId: second,
+      effort: "medium",
+      kind: "claude-code",
+      model: "claude-sonnet",
+    });
+    expect(read({ projectId: "project_01" }).executor).toEqual({
+      connectionId: second,
+      effort: "medium",
+      kind: "claude-code",
+      model: "claude-sonnet",
+    });
+    expect(liveExecutorSessions(database, first)).toBe(0);
+    expect(liveExecutorSessions(database, second)).toBe(1);
+    expect(
+      selectExecutorConnection(database, {
+        kind: "codex-cli",
+        projectId: "project_01",
+        recordedAt: sessionTestRecordedAt,
+      }).connectionId,
+    ).toBe(first);
+    expect(
+      listHoldFenceSessions(database, [{ id: first, kind: "connection" }], 10),
+    ).toEqual([]);
+    expect(
+      listHoldFenceSessions(database, [{ id: second, kind: "connection" }], 10),
+    ).toEqual([
+      {
+        connectionId: second,
+        projectId: "project_01",
+        sessionId,
+        state: "running",
+      },
+    ]);
+
+    // Switching the Session row to Pi hides historical vendor bindings from live reads.
+    database.exec(
+      `DELETE FROM session_runtime_activations WHERE session_id = '${sessionId}'`,
+    );
+    database.exec(
+      `UPDATE sessions SET runtime = 'pi', profile = 'pi-rpc' WHERE session_id = '${sessionId}'`,
+    );
+    expect(readSession(database, sessionId).executor).toBeUndefined();
+    expect(read({ projectId: "project_01" }).executor).toBeUndefined();
+    expect(liveExecutorSessions(database, second)).toBe(0);
   });
 });

@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 
 import { makeMigratedTestDatabase } from "../../testing/database.js";
 
-import { readTurnKeys } from "./reads.js";
+import { nativeKey } from "./model.js";
+import { readKnowledge, readNativeIdentity, readTurnKeys } from "./reads.js";
 
 const now = "2026-12-04T10:00:00.000Z";
 const sqlNull = Option.getOrNull(Option.none());
@@ -50,5 +51,64 @@ describe("a Session's turn keys", () => {
       { turnId: "turn_2" },
     ]);
     expect(readTurnKeys(database, "session_none")).toEqual([]);
+  });
+});
+
+describe("current-binding discovery reads", () => {
+  it("uses the latest binding sequence for owned keys and native identity, and hides Pi Sessions", () => {
+    const database = makeMigratedTestDatabase(now);
+    database.exec("PRAGMA foreign_keys = OFF");
+    database
+      .prepare(
+        `INSERT INTO connections(connection_id, name, executor, config_root_kind,
+           config_root_path, state, max_concurrent_sessions, revision, created_at, updated_at)
+         VALUES
+           ('conn_codex', 'codex', 'codex-cli', 'system-default', NULL, 'enabled', 2, 1, ?, ?),
+           ('conn_claude', 'claude', 'claude-code', 'maia-managed', '/private/claude', 'enabled', 2, 1, ?, ?)`,
+      )
+      .run(now, now, now, now);
+    database
+      .prepare(
+        `INSERT INTO session_executor_bindings(session_id, sequence, executor, connection_id, created_at)
+         VALUES
+           ('session_1', 1, 'codex-cli', 'conn_codex', ?),
+           ('session_1', 2, 'claude-code', 'conn_claude', ?)`,
+      )
+      .run(now, now);
+    database
+      .prepare(
+        `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
+           profile, state, revision, created_at, updated_at)
+         VALUES ('session_1', 'workspace_01', 1, 'codex', 'codex', 'running', 1, ?, ?)`,
+      )
+      .run(now, now);
+    database
+      .prepare(
+        `INSERT INTO session_runtime_activations(session_id, command_id, runtime, profile,
+           status, working_directory, runtime_thread_id, runtime_session_id,
+           executable_version, created_at, updated_at)
+         VALUES ('session_1', 'cmd_1', 'codex', 'codex', 'ready', '/workspace/project',
+           'native_2', 'rt_2', '0.147.0', ?, ?)`,
+      )
+      .run(now, now);
+
+    expect(readKnowledge(database).maiaNativeKeys).toEqual(
+      new Set([nativeKey("claude-code", "native_2")]),
+    );
+    expect(readNativeIdentity(database, "session_1")).toEqual({
+      account: { kind: "maia-managed", path: "/private/claude" },
+      executor: "claude-code",
+      nativeId: "native_2",
+    });
+
+    database.exec(
+      "DELETE FROM session_runtime_activations WHERE session_id = 'session_1'",
+    );
+    database.exec(
+      "UPDATE sessions SET runtime = 'pi', profile = 'pi-rpc' WHERE session_id = 'session_1'",
+    );
+    expect(readKnowledge(database).maiaNativeKeys).toEqual(new Set());
+    expect(readNativeIdentity(database, "session_1")).toBeUndefined();
+    database.close();
   });
 });

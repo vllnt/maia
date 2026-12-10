@@ -315,10 +315,13 @@ const activationSelect = `SELECT activation.session_id AS sessionId,
   NOT EXISTS (SELECT 1 FROM session_turns
     WHERE session_turns.session_id = activation.session_id
       AND (session_turns.runtime_turn_id IS NOT NULL OR
-        session_turns.state NOT IN ('queued', 'failed'))) AS empty
+        session_turns.state NOT IN ('queued', 'failed'))
+      AND activation.runtime_thread_id IS NOT NULL
+      AND session_turns.runtime_thread_id = activation.runtime_thread_id
+      AND session_turns.activation_command_id = activation.command_id) AS empty
   FROM session_runtime_activations AS activation
   JOIN sessions ON sessions.session_id = activation.session_id
-  LEFT JOIN session_executor_bindings AS binding
+  LEFT JOIN session_current_binding AS binding
     ON binding.session_id = activation.session_id
   JOIN workspace_checkouts ON
     workspace_checkouts.workspace_id = sessions.workspace_id AND

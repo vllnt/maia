@@ -661,16 +661,18 @@ const settleTurn = Effect.fn("Conversation.settleTurn")(function* (
 });
 
 /**
- * The files a turn carries and the model and effort the Session holds as it
- * dispatches, each left out when there is none.
+ * The files a turn carries and the model and effort captured at claim time
+ * (or read from the Session when a synthetic turn carries none).
  */
 const dispatchedWith = (
   turns: TurnContext["activation"]["turns"],
-  turnId: string,
+  turn: ClaimedTurn,
 ) =>
   Effect.all([
-    turns.readAttachments?.(turnId) ?? Effect.succeed([]),
-    turns.readSettings ?? Effect.undefined,
+    turns.readAttachments?.(turn.id) ?? Effect.succeed([]),
+    turn.settings === undefined
+      ? (turns.readSettings ?? Effect.undefined)
+      : Effect.succeed(turn.settings),
   ]).pipe(
     Effect.map(([attachments, settings]) => ({
       ...(attachments.length === 0 ? {} : { attachments }),
@@ -681,7 +683,7 @@ const dispatchedWith = (
 /** Sends `message` as the turn, with the files and settings its dispatch holds. */
 const sendTurnOf =
   (context: TurnContext, turn: ClaimedTurn) => (message: string) =>
-    dispatchedWith(context.activation.turns, turn.id).pipe(
+    dispatchedWith(context.activation.turns, turn).pipe(
       Effect.flatMap((extras) =>
         context.conversation.prompt({
           ...extras,

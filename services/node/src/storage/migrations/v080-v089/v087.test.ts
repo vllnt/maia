@@ -100,8 +100,20 @@ const insertTurn = (
     readonly sessionId: string;
     readonly turnId: string;
   },
-) =>
+) => {
+  const commandId = `command_${turn.turnId}`;
   run(
+    database,
+    `INSERT INTO command_receipts(
+       command_id, receipt_id, method, request_digest, result_json,
+       event_cursor, created_at, actor_id, target_type, target_id
+     ) VALUES (?, ?, 'turn.send', 'digest', '{}', 0, ?, 'actor_local_user', 'session', ?)`,
+    commandId,
+    `receipt_${turn.turnId}`,
+    at,
+    turn.sessionId,
+  );
+  return run(
     database,
     `INSERT INTO session_turns(
        sequence, turn_id, session_id, command_id, state, input_text, revision,
@@ -110,10 +122,11 @@ const insertTurn = (
     turn.sequence,
     turn.turnId,
     turn.sessionId,
-    `command_${turn.turnId}`,
+    commandId,
     at,
     at,
   );
+};
 
 /** One dispatch of a task on a Session's turn. An outcome, when present, settles it. */
 const dispatch = (
@@ -214,8 +227,6 @@ const recordedLedger = (): DatabaseSync => {
       });
     });
   });
-  // The turns' command receipts are outside what this migration owns.
-  database.exec("PRAGMA foreign_keys = OFF");
   ["turn_1", "turn_2", "turn_3", "turn_4", "turn_5"].forEach(
     (turnId, index) => {
       insertTurn(database, {
@@ -225,7 +236,6 @@ const recordedLedger = (): DatabaseSync => {
       });
     },
   );
-  database.exec("PRAGMA foreign_keys = ON");
   dispatch(database, {
     ordinal: 1,
     outcome: "succeeded",

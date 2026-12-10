@@ -11,6 +11,10 @@ import {
   seedSessionTestWorkspace,
   seedTriggersTableSql,
 } from "../../../testing/database.js";
+import {
+  addSessionBindingSequenceSql,
+  dropSessionBindingSequenceSql,
+} from "../../../testing/legacy-session.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 import { migrationOneHundredFiftyThreeSql } from "../v150-v159/index.js";
 
@@ -30,7 +34,8 @@ const openBelow = () => {
   database.exec(
     seedTriggersTableSql +
       migrationOneHundredFortyNineSql +
-      migrationOneHundredFiftyThreeSql,
+      migrationOneHundredFiftyThreeSql +
+      addSessionBindingSequenceSql,
   );
   seedSessionTestWorkspace(database, {
     projectId: "project_01",
@@ -58,6 +63,7 @@ const openBelow = () => {
     DROP TABLE triggers;
     DROP TABLE session_background_marks;
     ALTER TABLE projects DROP COLUMN archived_at;
+    ${dropSessionBindingSequenceSql}
   `);
   return { database, ...sessions };
 };

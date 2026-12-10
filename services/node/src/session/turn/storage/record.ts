@@ -18,7 +18,9 @@ import {
 import { noteUnreadableFailure } from "../../storage/record/index.js";
 
 const turnRowSchema = Schema.Struct({
+  activationCommandId: Schema.NullOr(Schema.String),
   commandId: Schema.String,
+  connectionId: Schema.NullOr(Schema.String),
   createdAt: Schema.String,
   failureCode: Schema.NullOr(Schema.String),
   failureMessage: Schema.NullOr(Schema.String),
@@ -28,10 +30,12 @@ const turnRowSchema = Schema.Struct({
   inputText: Schema.String,
   model: Schema.NullOr(Schema.String),
   reportedCostUsd: Schema.NullOr(Schema.Number),
+  requestedModel: Schema.NullOr(Schema.String),
   responseText: Schema.NullOr(Schema.String),
   /** What the runtime gets instead of the input when the turn continues after a Node stop cut it. */
   resumeText: Schema.NullOr(Schema.String),
   revision: Schema.BigInt,
+  runtimeThreadId: Schema.NullOr(Schema.String),
   runtimeTurnId: Schema.NullOr(Schema.String),
   sequence: Schema.BigInt,
   sessionId: Schema.String,
@@ -60,7 +64,10 @@ export const turnSelect = `SELECT sequence, turn_id AS id,
   token_usage_json AS tokenUsageJson, failure_reason AS failureReason,
   resume_text AS resumeText,
   failure_code AS failureCode, failure_message AS failureMessage,
-  harness, model, reported_cost_usd AS reportedCostUsd,
+  harness, connection_id AS connectionId, model,
+  requested_model AS requestedModel,
+  reported_cost_usd AS reportedCostUsd, runtime_thread_id AS runtimeThreadId,
+  activation_command_id AS activationCommandId,
   revision, session_revision AS sessionRevision, created_at AS createdAt,
   updated_at AS updatedAt FROM session_turns`;
 

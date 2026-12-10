@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Option } from "effect";
 import { describe, expect, it } from "vitest";
 
+import { seedSessionTestWorkspace } from "../../../testing/database.js";
 import { applyMigrations, configureDatabase } from "../../schema/index.js";
 
 const VERSION = 108;
@@ -19,7 +20,11 @@ const migrated = (version: number): DatabaseSync => {
 
 /** A Session with a goal written the way the Node wrote one before this migration. */
 const withGoal = (database: DatabaseSync): DatabaseSync => {
-  database.exec("PRAGMA foreign_keys = OFF");
+  seedSessionTestWorkspace(database, {
+    projectId: "project_01",
+    revision: 1n,
+    workspaceId: "workspace_01",
+  });
   database
     .prepare(
       `INSERT INTO sessions(session_id, workspace_id, workspace_revision, runtime,
@@ -27,7 +32,6 @@ const withGoal = (database: DatabaseSync): DatabaseSync => {
        VALUES ('session_a', 'workspace_01', 1, 'pi', 'pi-rpc', 'running', 1, ?, ?)`,
     )
     .run(now, now);
-  database.exec("PRAGMA foreign_keys = ON");
   database
     .prepare(
       `INSERT INTO session_goals(session_id, revision, text, digest, set_at, updated_at)

@@ -9,7 +9,7 @@ import { Effect, Result } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
-import { goalPreviewOf } from "./records.js";
+import { goalPreviewOf, requireGoalSession } from "./records.js";
 import {
   absent,
   clearGoal,
@@ -279,4 +279,21 @@ describe("the open goals a Session list carries", () => {
     expect(emoji.length).toBeLessThanOrEqual(SESSION_LIST_GOAL_PREVIEW_LENGTH);
     expect(emoji).toBe(`${"🚀".repeat(99)}…`);
   });
+
+  it.effect(
+    "checks session_current_binding for goal admission when a Session switches to Pi",
+    () =>
+      Effect.gen(function* () {
+        const { database } = yield* stored;
+        expect(() => {
+          requireGoalSession(database, "session_01");
+        }).not.toThrow();
+        database.exec(
+          "UPDATE sessions SET runtime = 'pi', profile = 'pi-rpc' WHERE session_id = 'session_01'",
+        );
+        expect(() => {
+          requireGoalSession(database, "session_01");
+        }).toThrow(/Claude Code and Codex/u);
+      }),
+  );
 });

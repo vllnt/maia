@@ -190,6 +190,7 @@ import {
   migrationOneHundredFortyTwoSql,
 } from "../migrations/v140-v149/index.js";
 import {
+  migrationOneHundredFiftyFourSql,
   migrationOneHundredFiftyOneSql,
   migrationOneHundredFiftySql,
   migrationOneHundredFiftyThreeSql,
@@ -1136,6 +1137,12 @@ const migrations: readonly Migration[] = [
     sql: migrationOneHundredFiftyThreeSql,
     version: 153,
   },
+  {
+    checksum: migrationChecksum(migrationOneHundredFiftyFourSql),
+    name: "session-binding-sequence",
+    sql: migrationOneHundredFiftyFourSql,
+    version: 154,
+  },
 ];
 
 export const LATEST_SCHEMA_VERSION = migrations.at(-1)?.version ?? 0;
@@ -1506,6 +1513,18 @@ const verifyCurrentSchema = (
   verifySchemaTag(database, targetVersion);
 };
 
+const verifyForeignKeysIfEnabled = (database: DatabaseSync): void => {
+  if (
+    readPragmaNumber(database, "PRAGMA foreign_keys") === 1 &&
+    database.prepare("PRAGMA foreign_key_check").get() !== undefined
+  ) {
+    throw makeNodeRuntimeError(
+      "storage_corrupt",
+      "The Maia database failed its foreign key check.",
+    );
+  }
+};
+
 const applyMigrationBatch = (input: MigrationBatchInput): void => {
   const { database, targetVersion } = input;
   const currentVersion = requireSupportedVersion(database, targetVersion);
@@ -1528,6 +1547,7 @@ const applyMigrationBatch = (input: MigrationBatchInput): void => {
     verifyAppliedMigrations(database, targetVersion);
     verifySchemaTag(database, targetVersion);
     verifyInitializedApplicationId(database);
+    verifyForeignKeysIfEnabled(database);
     database.exec("COMMIT");
   } catch (error) {
     database.exec("ROLLBACK");

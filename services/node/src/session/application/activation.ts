@@ -4,7 +4,6 @@ import {
   HOLD_ADMISSION_ERROR_CODE,
   isVendorExecutorId,
   type Session,
-  type Turn,
 } from "@maiaos/protocol";
 import { Effect } from "effect";
 
@@ -17,6 +16,7 @@ import type {
   QueueConversationWake,
 } from "../../harness/conversation/index.js";
 import type {
+  ClaimedTurn,
   PiManagedRuntimeService,
   PiManagedSessionBinding,
   PiManagedTurnOperations,
@@ -315,7 +315,7 @@ const activationCommand =
 const restartTurn = Effect.fn("Session.restartTurn")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
-  turn: Turn | undefined,
+  turn: ClaimedTurn | undefined,
 ) {
   if (turn === undefined) return turn;
   const isDeclaredCommand = activationCommand(services, activation);
