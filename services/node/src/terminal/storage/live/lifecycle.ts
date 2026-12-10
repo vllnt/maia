@@ -76,6 +76,8 @@ const terminalRecoveryMachine = setup({
       on: { recoverUnknown: "disconnectedUnknown" },
     },
     disconnectedUnknown: { type: "final" },
+    ended: { on: { recoverUnknown: "endedOutcomeUnknown" } },
+    endedOutcomeUnknown: { type: "final" },
     restartingComplete: {
       on: { targetStartUnknown: "disconnectedUnknown" },
     },
@@ -231,6 +233,8 @@ type TerminalRecoveryState =
   | "closingPending"
   | "creatingPending"
   | "disconnectedUnknown"
+  | "ended"
+  | "endedOutcomeUnknown"
   | "restartingComplete"
   | "restartingPending"
   | "runningPending";
@@ -238,6 +242,9 @@ type TerminalRecoveryState =
 const recoveryState = (
   current: RecoverableTerminalProjection,
 ): TerminalRecoveryState => {
+  if (current.state === "disconnected" || current.state === "exited") {
+    return "ended";
+  }
   if (current.state === "creating" && current.cleanup.state === "pending") {
     return "creatingPending";
   }
@@ -259,10 +266,16 @@ const recoveryState = (
   throw illegalTransition();
 };
 
+/**
+ * Where a Terminal goes when a native outcome becomes unknown: a live one
+ * disconnects; one its process settlement already ended keeps its state
+ * (`endedOutcomeUnknown`) while the mutation settles. A target start of an
+ * ended Terminal stays illegal.
+ */
 export const transitionLiveTerminalRecovery = (
   current: RecoverableTerminalProjection,
   targetStart: boolean,
-): "disconnectedUnknown" => {
+): "disconnectedUnknown" | "endedOutcomeUnknown" => {
   const currentState = recoveryState(current);
   const event = {
     type: targetStart ? "targetStartUnknown" : "recoverUnknown",
@@ -275,7 +288,12 @@ export const transitionLiveTerminalRecovery = (
     }),
     event,
   );
-  if (next.value !== "disconnectedUnknown") throw illegalTransition();
+  if (
+    next.value !== "disconnectedUnknown" &&
+    next.value !== "endedOutcomeUnknown"
+  ) {
+    throw illegalTransition();
+  }
   return next.value;
 };
 

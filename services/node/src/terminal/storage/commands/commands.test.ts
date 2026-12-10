@@ -17,6 +17,8 @@ import { seedSessionTestProject } from "../../../testing/database.js";
 import {
   claimLiveTerminalMutationDispatch,
   markLiveTerminalMutationAttempted,
+  recoverLiveTerminalAuthorityAfterNodeRestart,
+  transitionLiveTerminalRecovery,
 } from "../live/index.js";
 import { readLiveTerminalSession } from "../record/index.js";
 
@@ -764,6 +766,119 @@ describe("live Terminal command storage", () => {
     ).toThrow(expect.objectContaining({ code: "storage_conflict" }));
     expect(headsAndMutations(terminal.id, "terminal.input.write")).toEqual(
       before,
+    );
+  });
+
+  /** A write left attempted when its Terminal's process settlement ended it first. */
+  const attemptWriteThenSettleProcess = (
+    cleanup: "known_identity_members_complete" | "unknown",
+  ) => {
+    const terminal = createRunning();
+    const acquired = acquireController(terminal);
+    const { mutation } = writeInput({
+      controller: acquired.controller,
+      expectedTerminalRevision: acquired.terminalRevision,
+      recordedAt: later(6),
+    });
+    const identity = {
+      commandId: mutation.commandId,
+      effectPhase: "native-effect" as const,
+      generation: 1,
+      mutationSequence: mutation.mutationSequence,
+      nativeOperationSequence: mutation.nativeOperationSequence,
+      terminalId: terminal.id,
+    };
+    claimLiveTerminalMutationDispatch(database, {
+      ...identity,
+      recordedAt: later(7),
+    });
+    markLiveTerminalMutationAttempted(database, {
+      ...identity,
+      recordedAt: later(8),
+    });
+    const settled = recordLiveTerminalProcessSettlement(database, {
+      cleanup,
+      exit:
+        cleanup === "unknown"
+          ? { failed: true }
+          : { code: 0, signal: nullValue },
+      generation: 1,
+      recordedAt: later(9),
+      terminalId: terminal.id,
+    });
+    return { mutation, settled };
+  };
+
+  const settledFacts = (commandId: string, terminalId: string) => ({
+    lifecycleEvents: database
+      .prepare(
+        `SELECT COUNT(*) AS count FROM terminal_live_events
+         WHERE terminal_id = ? AND event_type = 'lifecycle-transition'`,
+      )
+      .get(terminalId)?.count,
+    mutation: database
+      .prepare(
+        `SELECT dispatch_state AS state FROM terminal_live_mutations
+         WHERE command_id = ?`,
+      )
+      .get(commandId)?.state,
+    receipt: database
+      .prepare(
+        `SELECT result_json AS json FROM command_receipts WHERE command_id = ?`,
+      )
+      .get(commandId)?.json,
+    terminal: readLiveTerminalSession(database, terminalId),
+  });
+
+  it.each(["unknown", "known_identity_members_complete"] as const)(
+    "records a write's unknown outcome after a %s process settlement ended its Terminal",
+    (cleanup) => {
+      const { mutation, settled } = attemptWriteThenSettleProcess(cleanup);
+      const before = settledFacts(mutation.commandId, settled.id);
+      expect(
+        recordLiveTerminalNativeOutcomeUnknown(database, {
+          commandId: mutation.commandId,
+          reason: "host_failed",
+          recordedAt: later(10),
+          requestDigest: mutation.requestDigest,
+        }),
+      ).toMatchObject({
+        method: "terminal.input.write",
+        outcome: "outcome_unknown",
+      });
+      expect(settledFacts(mutation.commandId, settled.id)).toMatchObject({
+        lifecycleEvents: before.lifecycleEvents,
+        mutation: "outcome_unknown",
+        terminal: { revision: settled.revision, state: settled.state },
+      });
+    },
+  );
+
+  it.each(["unknown", "known_identity_members_complete"] as const)(
+    "recovers at restart a write left attempted on a Terminal a %s process settlement ended",
+    (cleanup) => {
+      const { mutation, settled } = attemptWriteThenSettleProcess(cleanup);
+      const before = settledFacts(mutation.commandId, settled.id);
+      expect(
+        recoverLiveTerminalAuthorityAfterNodeRestart(database, later(10)),
+      ).toEqual({ recoveredCommandIds: [mutation.commandId] });
+      const after = settledFacts(mutation.commandId, settled.id);
+      expect(after).toMatchObject({
+        lifecycleEvents: before.lifecycleEvents,
+        mutation: "outcome_unknown",
+        terminal: { revision: settled.revision, state: settled.state },
+      });
+      expect(JSON.parse(String(after.receipt))).toMatchObject({
+        method: "terminal.input.write",
+        outcome: "outcome_unknown",
+      });
+    },
+  );
+
+  it("keeps a target-start recovery of an ended Terminal illegal", () => {
+    const { settled } = attemptWriteThenSettleProcess("unknown");
+    expect(() => transitionLiveTerminalRecovery(settled, true)).toThrow(
+      expect.objectContaining({ code: "storage_conflict" }),
     );
   });
 
