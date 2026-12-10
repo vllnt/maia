@@ -132,6 +132,16 @@ export const checks = [
     source: "scripts/quality/protocol-public-exports.mjs",
   }),
   solo({
+    command: ["scripts/quality/native-gate.mjs", "--all"],
+    id: "native-gate",
+    owner: tooling,
+    removal:
+      "when the native go/no-go drops scriptc, with its pin; a package's baseline goes when it reaches zero",
+    rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic sites and fences only shrink",
+    runs: "pnpm native:gate <package>; no CI job until the native go/no-go promotes it",
+    source: "scripts/quality/native-gate.mjs",
+  }),
+  solo({
     id: "headless-surface",
     owner: "CLI maintainers",
     removal: "its gap list is deleted at zero gaps; the check stays strict",

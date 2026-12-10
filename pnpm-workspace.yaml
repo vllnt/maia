@@ -122,6 +122,9 @@ allowBuilds:
   esbuild: false
   koffi: false
   protobufjs: false
+  # scriptc copies its native compiler from the matching @scriptc/cli-*
+  # optional package into its bin folder; it fetches nothing.
+  scriptc: true
 
 # Approved by the operator (2 Oct 2026): a dependency version installs only
 # after it has been published for 7 days (in minutes). pnpm re-checks every
