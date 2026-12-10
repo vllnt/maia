@@ -4,6 +4,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { cn } from "@vllnt/ui";
 
+import { useMeterVisibility } from "../../browser-store";
 import {
   FOCUS_RING,
   HomeSection as Section,
@@ -12,15 +13,23 @@ import {
   StatusGlyph,
   useDock,
 } from "../dock";
+import { useNodeSwitch } from "../node-switch";
 import { useRowPullRequests } from "../review";
 import { Fact, PullRequestLine, useNodeName } from "../session-card";
-import { ResourceMeters } from "../settings/machines";
+import {
+  type FleetHost,
+  HostIdentity,
+  ResourceMeters,
+  useFleetHealth,
+} from "../settings/machines";
 
 import { BackgroundJobs } from "./background-section";
+import { ContextMeter } from "./context-meter";
 import {
   earlierPageOf,
   type SessionTab,
   sessionTabOf,
+  type SessionTabReading,
   type TabLine,
 } from "./model";
 import { sessionShip, ShipButton, ShipOutcome } from "./ship";
@@ -154,44 +163,138 @@ const Branch = ({
   );
 };
 
+type RelatedNode = {
+  readonly id: string;
+  readonly name?: string | undefined;
+  readonly role: string;
+};
+
+const relatedNodesOf = (
+  hosts: readonly FleetHost[],
+  primaryId: string | undefined,
+  remoteChildren: SessionTabReading["remoteChildren"],
+): readonly RelatedNode[] => {
+  const byId = new Map(hosts.map((host) => [host.id, host]));
+  const seen = new Set(primaryId ? [primaryId] : []);
+  const items: RelatedNode[] = [];
+  (remoteChildren ?? []).forEach((child) => {
+    if (seen.has(child.node)) return;
+    seen.add(child.node);
+    const matched = byId.get(child.node);
+    items.push({ id: child.node, name: matched?.name, role: "Runner" });
+  });
+  hosts.forEach((host) => {
+    if (seen.has(host.id)) return;
+    seen.add(host.id);
+    items.push({ id: host.id, name: host.name, role: "Connected" });
+  });
+  return items;
+};
+
+/** Selected Session's Node identity, live resource meters, capacity, and connected/runner Nodes. */
+const NodeSection = ({
+  lines,
+  nodeName,
+  remoteChildren,
+}: {
+  readonly lines: readonly TabLine[];
+  readonly nodeName?: string | undefined;
+  readonly remoteChildren?: SessionTabReading["remoteChildren"];
+}) => {
+  const fleet = useFleetHealth();
+  const switchKey = useNodeSwitch()?.current.key;
+  const visible = useMeterVisibility();
+  const hosts = fleet?.hosts ?? [];
+  const primary =
+    switchKey === undefined
+      ? hosts[0]
+      : (hosts.find(({ id }) => id === switchKey) ?? hosts[0]);
+  const hostId = switchKey ?? primary?.id;
+  const hostName = nodeName?.trim() || primary?.name?.trim() || undefined;
+  const facts = lines.filter(([label]) => label !== "Name");
+  const related = relatedNodesOf(hosts, hostId, remoteChildren);
+  const showMeters = visible === "on" && fleet !== undefined;
+  if (
+    !hostName &&
+    !hostId &&
+    facts.length === 0 &&
+    related.length === 0 &&
+    !showMeters
+  )
+    return null;
+  const identity = <HostIdentity id={hostId} name={hostName} />;
+  return (
+    <Section title="Node">
+      {showMeters ? (
+        <ResourceMeters className={PAD_X} header={identity} hostId={hostId} />
+      ) : hostName || hostId ? (
+        <div className={cn(LIST, "py-0.5")}>{identity}</div>
+      ) : null}
+      {facts.length > 0 ? <Lines lines={facts} /> : null}
+      {related.length > 0 ? (
+        <div
+          className={cn(
+            LIST,
+            "mt-1.5 border-t border-[oklch(var(--shell-divider))] pt-1.5",
+          )}
+        >
+          <p className="mb-1 text-[oklch(var(--shell-text-muted))]">
+            Related nodes
+          </p>
+          <ul className="space-y-1">
+            {related.map((item) => (
+              <li
+                className="flex min-w-0 items-center justify-between gap-2"
+                key={item.id}
+              >
+                <HostIdentity id={item.id} name={item.name} />
+                <span className="shrink-0 text-[oklch(var(--shell-text-muted))]">
+                  {item.role}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </Section>
+  );
+};
+
 /** The tab's sections, each left out when empty; Changes and Pull request open their own panes. */
 const TabView = ({
   background,
+  context,
+  nodeSection,
   sessionId,
-  tab: { branch, changes, details, lineage, node, pullRequests },
+  tab: { branch, changes, details, lineage, pullRequests },
   worktree,
 }: {
   readonly background: ReactNode;
+  readonly context: ReactNode;
+  readonly nodeSection: ReactNode;
   readonly sessionId: string;
   readonly tab: SessionTab;
   readonly worktree: ReactNode;
 }) => {
   const dock = useDock();
+  const visible = useMeterVisibility();
+  const open = (pane: "changes" | "pullRequest") => () => {
+    dock.open(pane);
+  };
+  const showDetails = details.length > 0 || visible === "on";
   return (
     <div className="h-full overflow-y-auto pb-4">
-      {(
-        [
-          ["Node", node],
-          ["Details", details],
-        ] as const
-      ).map(([title, lines]) =>
-        lines.length === 0 ? null : (
-          <Section key={title} title={title}>
-            <Lines lines={lines} />
-          </Section>
-        ),
-      )}
+      {nodeSection}
+      {showDetails ? (
+        <Section title="Details">
+          {details.length > 0 ? <Lines lines={details} /> : null}
+          {context}
+        </Section>
+      ) : null}
       <Branch lines={branch} sessionId={sessionId} />
       {changes.length === 0 ? null : (
         <Section
-          action={
-            <Button
-              label="Open Changes"
-              onClick={() => {
-                dock.open("changes");
-              }}
-            />
-          }
+          action={<Button label="Open Changes" onClick={open("changes")} />}
           title="Changes"
         >
           <Lines lines={changes} />
@@ -201,12 +304,7 @@ const TabView = ({
       {pullRequests.length === 0 ? null : (
         <Section
           action={
-            <Button
-              label="Open Pull request"
-              onClick={() => {
-                dock.open("pullRequest");
-              }}
-            />
+            <Button label="Open Pull request" onClick={open("pullRequest")} />
           }
           title="Pull requests"
         >
@@ -221,7 +319,6 @@ const TabView = ({
       )}
       {background}
       <Lineage lineage={lineage} />
-      <ResourceMeters className={PAD_X} />
     </div>
   );
 };
@@ -232,6 +329,7 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
   const prs = useRowPullRequests([sessionId])?.get(sessionId);
   if (read.status === "ready") {
     const path = read.value.worktreePath;
+    const tab = sessionTabOf(read.value, node, prs);
     return (
       <TabView
         background={
@@ -241,8 +339,16 @@ const LiveTab = ({ sessionId }: { readonly sessionId: string }) => {
             stopJob={read.stopJob}
           />
         }
+        context={<ContextMeter breakdown={read.value.contextBreakdown} />}
+        nodeSection={
+          <NodeSection
+            lines={tab.node}
+            nodeName={node}
+            remoteChildren={read.value.remoteChildren}
+          />
+        }
         sessionId={sessionId}
-        tab={sessionTabOf(read.value, node, prs)}
+        tab={tab}
         worktree={
           path === undefined ? null : (
             <Worktree

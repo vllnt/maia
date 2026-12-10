@@ -1,3 +1,4 @@
+export { readSessionContextBreakdown } from "./context-breakdown.js";
 export {
   type PersistedSessionIdentity,
   projectPersistedSession,

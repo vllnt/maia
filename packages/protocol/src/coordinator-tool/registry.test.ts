@@ -159,6 +159,9 @@ describe("coordinator tool registry", () => {
     expect(
       operationParametersJsonSchemas()["session.show"]?.properties,
     ).toHaveProperty("includeWorktreePath");
+    expect(
+      operationParametersJsonSchemas()["session.show"]?.properties,
+    ).toHaveProperty("includeContextBreakdown");
   });
 
   it("offers optional host health to the coordinator and Session tools", () => {

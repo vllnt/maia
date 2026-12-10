@@ -332,19 +332,22 @@ const requireResumable = (services: ControlServices, sessionId: string) =>
 
 const withWorktreePath = Effect.fn("LocalControl.sessionWorktreePath")(
   function* (session: SessionRequestServices, request: SessionControlRequest) {
-    if (
-      request.method === "session.show" &&
-      request.parameters.includeWorktreePath === true &&
-      session.worktrees !== undefined
-    ) {
-      const caller = yield* CallerOperations;
-      if (
-        caller.kind === "operator" ||
-        (caller.kind === "role" && caller.role === "operator")
-      )
-        return { ...session, readWorktreePath: session.worktrees.path };
-    }
-    return session;
+    if (request.method !== "session.show") return session;
+    const caller = yield* CallerOperations;
+    const { includeContextBreakdown, includeWorktreePath } = request.parameters;
+    const isOp =
+      caller.kind === "operator" ||
+      (caller.kind === "role" && caller.role === "operator");
+    return {
+      ...session,
+      ...(includeWorktreePath === true && isOp && session.worktrees
+        ? { readWorktreePath: session.worktrees.path }
+        : {}),
+      ...(includeContextBreakdown === true &&
+      callerAdmits(caller, "session.show")
+        ? { readContextBreakdown: session.database.readSessionContextBreakdown }
+        : {}),
+    };
   },
 );
 

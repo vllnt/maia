@@ -80,6 +80,7 @@ import {
 } from "./delegate.js";
 import { forkDigest, type ForkRerun, rerunLabel } from "./fork.js";
 import {
+  type SessionShowReads,
   showSessionHolding,
   showSessionWithWorktree,
   withSessionHeldTasks,
@@ -140,34 +141,33 @@ type SessionRequest = Extract<
 
 const LOCAL_USER_ACTOR_ID = "actor_local_user";
 
-export type SessionRequestServices = SessionSettingsServices & {
-  /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
-  readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
-  readonly database: NodeDatabaseResource;
-  readonly definitions?: AgentDefinitionResolver["Service"];
-  readonly executors?: ExecutorRegistry;
-  readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
-  /** The Node's kill switch for host-authority Sessions; absent means disabled. */
-  readonly hostAuthority?: HostAuthoritySetting;
-  /** The host check a create passes, as an answer a placement read carries. */
-  readonly hostPlacement?: PlacementServices["hostPlacement"];
-  readonly inferResumeParent?: boolean;
-  readonly inspector: RepositoryInspector["Service"];
-  readonly pi?: PiManagedRuntimeService;
-  readonly providerPools?: ProviderPoolService;
-  readonly queueWake?: SessionActivationServices["queueWake"];
-  /** The authenticated operator's lookup for an opted-in Session read. */
-  readonly readWorktreePath?: SessionWorktreeService["path"];
-  readonly runtime: {
-    readonly maiaVersion: string;
-    readonly runtimeDirectory: string;
-    readonly stateDirectory?: string;
+export type SessionRequestServices = SessionSettingsServices &
+  SessionShowReads & {
+    /** The host-Session adoption check every activation runs; absent refuses host Sessions. */
+    readonly adoptionGuard?: SessionActivationServices["adoptionGuard"];
+    readonly database: NodeDatabaseResource;
+    readonly definitions?: AgentDefinitionResolver["Service"];
+    readonly executors?: ExecutorRegistry;
+    readonly headroom?: Effect.Effect<void, NodeRuntimeError>;
+    /** The Node's kill switch for host-authority Sessions; absent means disabled. */
+    readonly hostAuthority?: HostAuthoritySetting;
+    /** The host check a create passes, as an answer a placement read carries. */
+    readonly hostPlacement?: PlacementServices["hostPlacement"];
+    readonly inferResumeParent?: boolean;
+    readonly inspector: RepositoryInspector["Service"];
+    readonly pi?: PiManagedRuntimeService;
+    readonly providerPools?: ProviderPoolService;
+    readonly queueWake?: SessionActivationServices["queueWake"];
+    readonly runtime: {
+      readonly maiaVersion: string;
+      readonly runtimeDirectory: string;
+      readonly stateDirectory?: string;
+    };
+    /** The synced Skills a Session launching now gets; absent without a skills sync. */
+    readonly syncedSkills?: SessionActivationServices["syncedSkills"];
+    /** Coding Sessions; a Node without it refuses them. */
+    readonly worktrees?: SessionWorktreeService;
   };
-  /** The synced Skills a Session launching now gets; absent without a skills sync. */
-  readonly syncedSkills?: SessionActivationServices["syncedSkills"];
-  /** Coding Sessions; a Node without it refuses them. */
-  readonly worktrees?: SessionWorktreeService;
-};
 
 const decodePersistedSessionCreation = Effect.fn(
   "Session.decodePersistedCreation",

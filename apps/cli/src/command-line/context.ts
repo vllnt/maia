@@ -477,6 +477,7 @@ export type CliDependencies = Partial<
   readonly showSession: (
     sessionId: string,
     includeWorktreePath?: true,
+    includeContextBreakdown?: true,
   ) => CliNodeEffect<SessionShowResult>;
   readonly showTask: (input: {
     readonly runId: string;

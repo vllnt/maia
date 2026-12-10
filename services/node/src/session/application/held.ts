@@ -1,5 +1,6 @@
 import {
   type Session,
+  type SessionContextBreakdown,
   type SessionShowParameters,
   type SessionShowResult,
   sessionShowResultSchema,
@@ -74,35 +75,54 @@ export const showSessionHolding = (
     ),
   );
 
-type SessionShowServices = {
-  readonly database: Parameters<typeof showSessionHolding>[0];
+export type SessionShowReads = {
+  readonly readContextBreakdown?: (
+    sessionId: string,
+  ) => Effect.Effect<SessionContextBreakdown | undefined, NodeRuntimeError>;
   readonly readWorktreePath?: (
     workspaceId: string,
   ) => Effect.Effect<string | undefined, NodeRuntimeError>;
 };
 
-/** The operator's Session read can opt in to the path of a verified worktree. */
+type SessionShowServices = SessionShowReads & {
+  readonly database: Parameters<typeof showSessionHolding>[0];
+};
+
+const validOr = (next: SessionShowResult, fallback: SessionShowResult) =>
+  sessionShowResultSchema.safeParse(next).success ? next : fallback;
+
+const readOptContext = (
+  parameters: SessionShowParameters,
+  read?: SessionShowServices["readContextBreakdown"],
+) =>
+  parameters.includeContextBreakdown === true && read !== undefined
+    ? read(parameters.sessionId).pipe(Effect.catch(() => Effect.undefined))
+    : Effect.undefined;
+
+/** The operator's Session read can opt in to the worktree path and context breakdown. */
 export const showSessionWithWorktree = (
-  { database, readWorktreePath }: SessionShowServices,
+  { database, readContextBreakdown, readWorktreePath }: SessionShowServices,
   parameters: SessionShowParameters,
 ) =>
   Effect.gen(function* () {
-    const result = yield* showSessionHolding(database, parameters);
+    let result = yield* showSessionHolding(database, parameters);
     const { workspaceId, worktree } = result.session;
-    if (
-      parameters.includeWorktreePath !== true ||
-      readWorktreePath === undefined ||
-      worktree === undefined ||
-      worktree.state === "removed"
-    )
-      return result;
-    const path = yield* readWorktreePath(workspaceId);
-    if (path === undefined) return result;
-    const withPath = {
-      ...result,
-      session: { ...result.session, worktree: { ...worktree, path } },
-    };
-    return sessionShowResultSchema.safeParse(withPath).success
-      ? withPath
-      : result;
+    const path =
+      parameters.includeWorktreePath === true &&
+      readWorktreePath !== undefined &&
+      worktree !== undefined &&
+      worktree.state !== "removed"
+        ? yield* readWorktreePath(workspaceId)
+        : undefined;
+    if (path !== undefined && worktree !== undefined) {
+      const next = { ...result.session, worktree: { ...worktree, path } };
+      result = validOr({ ...result, session: next }, result);
+    }
+    const contextBreakdown = yield* readOptContext(
+      parameters,
+      readContextBreakdown,
+    );
+    return contextBreakdown === undefined
+      ? result
+      : validOr({ ...result, contextBreakdown }, result);
   });

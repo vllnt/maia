@@ -45,6 +45,8 @@ export {
   type SessionBaseRef,
   sessionBaseRefSchema,
   sessionBranchNameSchema,
+  type SessionContextBreakdown,
+  sessionContextBreakdownSchema,
   type SessionCreateParameters,
   sessionCreateParametersSchema,
   type SessionCreateResult,

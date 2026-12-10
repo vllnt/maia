@@ -130,6 +130,7 @@ export const shownWorktreeEffectSchema = Schema.Struct({
 );
 
 export const sessionShowParametersEffectSchema = Schema.Struct({
+  includeContextBreakdown: Schema.optional(Schema.Literal(true)),
   /** Ask for the absolute path of the Session's live worktree on its Node. */
   includeWorktreePath: Schema.optional(Schema.Literal(true)),
   sessionId: protocolIdentifierEffectSchema,

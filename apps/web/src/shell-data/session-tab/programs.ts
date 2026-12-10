@@ -124,8 +124,9 @@ const attemptParts = ({ executor, id: sessionId, worktree }: Session) => {
   );
 };
 
-const readParts = (session: SessionShowResult["session"]) =>
+const readParts = (shown: SessionShowResult) =>
   Effect.gen(function* () {
+    const { contextBreakdown, remoteChildren, session } = shown;
     const parts = yield* attemptParts(session);
     const now = yield* Clock.currentTimeMillis;
     const diff = Result.getOrUndefined(parts.diff);
@@ -134,24 +135,23 @@ const readParts = (session: SessionShowResult["session"]) =>
     const others = {
       background: Result.getOrUndefined(parts.background),
       children: Result.getOrUndefined(parts.children),
+      ...(contextBreakdown && { contextBreakdown }),
       now,
       placement: Result.getOrUndefined(parts.placement),
+      ...(remoteChildren && { remoteChildren }),
       toolSet: { mcpServers, tools },
     };
-    // Apply a confirmed removal even while another part needs to retry.
-    if (
+    const noGit =
       worktree?.state === "removed" ||
       diff === INVALID_REPOSITORY ||
-      git === INVALID_REPOSITORY
-    ) {
-      return { ...others, diff: undefined, git: undefined };
-    }
+      git === INVALID_REPOSITORY;
+    if (noGit) return { ...others, diff: undefined, git: undefined };
     yield* Effect.fromResult(Result.all(parts));
     return {
       ...others,
       diff,
       git,
-      ...(worktree?.path === undefined ? {} : { worktreePath: worktree.path }),
+      ...(worktree?.path && { worktreePath: worktree.path }),
     };
   });
 
@@ -178,7 +178,10 @@ export const readSessionTab = (
 ): Effect.Effect<SessionTabReading, Fault, Connection> =>
   Effect.gen(function* () {
     const shown = yield* attemptNode((client, options) =>
-      client.showSession({ includeWorktreePath: true, sessionId }, options),
+      client.showSession(
+        { includeContextBreakdown: true, includeWorktreePath: true, sessionId },
+        options,
+      ),
     ).pipe(
       Effect.catchIf(mayRejectPathOptIn, () =>
         attemptNode((client, options) =>
@@ -187,5 +190,5 @@ export const readSessionTab = (
       ),
       Effect.mapError(faultOf),
     );
-    return yield* readParts(shown.session);
+    return yield* readParts(shown);
   });

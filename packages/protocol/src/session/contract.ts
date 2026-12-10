@@ -73,6 +73,7 @@ import {
   sessionSpawnCapsShowResultEffectSchema,
 } from "./effect-schema.js";
 import {
+  sessionContextBreakdownEffectSchema,
   sessionToolsSetConfirmParametersEffectSchema,
   sessionToolsSetPreviewParametersEffectSchema,
   sessionToolsSetPreviewResultEffectSchema,
@@ -81,6 +82,7 @@ import type { SessionObserveResult } from "./observation-contract.js";
 import type { SessionPlacementShowResult } from "./placement/index.js";
 import type { SessionSearchResult } from "./search/index.js";
 import type {
+  SessionRemoteChild,
   SessionResumeResult,
   SessionStopResult,
 } from "./stop-resume-contract.js";
@@ -241,12 +243,34 @@ export type SessionListResult = InferRuntimeSchema<
   typeof sessionListResultSchema
 >;
 
-export const sessionShowResultSchema = makeEffectRuntimeSchema(
-  sessionShowResultEffectSchema,
+export type SessionContextBreakdown = {
+  readonly basis: "estimated" | "reported";
+  readonly compacted?: true;
+  readonly overestimated?: true;
+  readonly segments: readonly {
+    readonly basis: "estimated" | "measured";
+    readonly kind: "messages" | "other" | "system" | "tool_outputs" | "tools";
+    readonly percent: number;
+    readonly tokens: number;
+  }[];
+  readonly totalTokens: number;
+  readonly windowTokens?: number;
+};
+export const sessionContextBreakdownSchema =
+  namedRuntimeSchema<SessionContextBreakdown>()(
+    makeEffectRuntimeSchema(sessionContextBreakdownEffectSchema),
+  );
+export type SessionShowResult = {
+  readonly contextBreakdown?: SessionContextBreakdown;
+  readonly method: "session.show";
+  readonly remoteChildren?: readonly SessionRemoteChild[];
+  readonly session: Omit<Session, "worktree"> & {
+    readonly worktree?: SessionWorktree & { readonly path?: string };
+  };
+};
+export const sessionShowResultSchema = namedRuntimeSchema<SessionShowResult>()(
+  makeEffectRuntimeSchema(sessionShowResultEffectSchema),
 );
-export type SessionShowResult = InferRuntimeSchema<
-  typeof sessionShowResultSchema
->;
 
 export const sessionEventsListResultSchema = makeEffectRuntimeSchema(
   sessionEventsListResultEffectSchema,

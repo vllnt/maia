@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SETTINGS_MACHINES as MACHINES } from "../../testing/settings-machines";
 
 import { MachineDetail } from "./detail";
-import { ResourceMeters } from "./fleet-health";
+import { HostIdentity, ResourceMeters } from "./fleet-health";
 import type { FlowControls, FlowState } from "./flow";
 import { MachinesSection } from "./list";
 import { MeterBar } from "./meter";
@@ -140,6 +140,19 @@ describe("setting CLIs up from a machine's page", () => {
 describe("meter graphics", () => {
   it("leaves the server empty until the browser knows visibility", () => {
     expect(renderToStaticMarkup(<ResourceMeters />)).toBe("");
+  });
+
+  it("renders distinct machine name paired with compact mono id, or id when unnamed", () => {
+    const named = renderToStaticMarkup(
+      <HostIdentity id="node-1" name="Build machine" />,
+    );
+    expect(named).toContain("Build machine");
+    expect(named).toContain("node-1");
+    expect(named).toContain("font-mono");
+    expect(named).not.toContain("resources");
+    const unnamed = renderToStaticMarkup(<HostIdentity id="runner-2" />);
+    expect(unnamed).toContain("runner-2");
+    expect(unnamed).toContain("font-mono");
   });
 
   it("names the combined share and keeps positive segments visible even when rounded to zero", () => {

@@ -327,26 +327,51 @@ const usageLimitFields = (
 const sessionLabels = (session: SessionShowResult["session"]) =>
   session.labels === undefined ? undefined : labelCells(session.labels);
 
+const tok = (n: number) => {
+  if (n >= 1e6) return `${String(Math.round(n / 1e5) / 10)}m`;
+  return n >= 1e3 ? `${String(Math.round(n / 100) / 10)}k` : String(n);
+};
+const ctxTag = (k: string) =>
+  k === "other" ? "unattributed" : k.replace("_", " ");
+const formatContext = (b: SessionShowResult["contextBreakdown"]) => {
+  if (!b) return;
+  const [t, w] = [b.totalTokens, b.windowTokens];
+  const est = b.basis === "estimated" ? `~${tok(t)} est.` : tok(t);
+  const pct = w ? ` (${String(Math.round((t / w) * 100))}%)` : "";
+  const head = w ? `${tok(t)} / ${tok(w)}${pct}` : est;
+  const parts = b.segments
+    .filter((s) => s.tokens > 0)
+    .map(
+      (s) =>
+        `${ctxTag(s.kind)} ${w ? `${String(Math.round(s.percent))}%` : tok(s.tokens)}`,
+    );
+  if (b.compacted) parts.push("compacted");
+  if (b.overestimated) parts.push("normalized");
+  return parts.length > 0 ? `${head} (${parts.join(", ")})` : head;
+};
+
 export const formatSessionShow = ({
+  contextBreakdown,
   remoteChildren = [],
   session,
-}: Pick<SessionShowResult, "remoteChildren" | "session">): string =>
+}: Pick<
+  SessionShowResult,
+  "contextBreakdown" | "remoteChildren" | "session"
+>): string =>
   `${fields([
     ["session", session.id],
     ["state", session.state],
-    ...(session.status === undefined
-      ? []
-      : [["status", session.status] as [string, string]]),
-    ...(session.activity === undefined
-      ? []
-      : [["activity", activityLabel(session)] as [string, string]]),
-    ...(session.latestTurnState === undefined
-      ? []
-      : [["latest-turn", session.latestTurnState] as [string, string]]),
+    ["status", session.status],
+    [
+      "activity",
+      session.activity === undefined ? undefined : activityLabel(session),
+    ],
+    ["latest-turn", session.latestTurnState],
     ["revision", session.revision],
     ["project", session.projectId],
     ["workspace", session.workspaceId],
     ...runFields(session),
+    ["context", formatContext(contextBreakdown)],
     ["containment", session.containment],
     ["access", accessLabel(session)],
     ["permission", session.permission],

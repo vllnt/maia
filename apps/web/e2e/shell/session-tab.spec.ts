@@ -202,7 +202,7 @@ const expectSections = async (panel: Locator, branch: string) => {
   const section = (name: string) => panel.getByRole("region", { name });
   const line = (name: string, label: string) =>
     section(name).locator(`dt:text-is("${label}") + dd`);
-  await expect(line("Node", "Name")).toHaveText(HOST_NAME);
+  await expect(section("Node").getByText(HOST_NAME)).toBeVisible();
   const worktree = section("Worktree");
   await expect(worktree.getByText(HOST_NAME)).toBeVisible();
   await expect(
@@ -354,6 +354,148 @@ test.afterEach(async ({ page }) => {
 
 test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
   THEMES.map((theme) => {
+    test(`context breakdown meter expands, shares visibility and holds layout in ${theme}`, async ({
+      page,
+    }, { project }) => {
+      test.skip(
+        !["desktop", "mobile"].includes(project.name),
+        "Desktop and phone widths cover the dock and sheet.",
+      );
+      const mobile = project.name === "mobile";
+      if (!mobile) await page.setViewportSize({ height: 900, width: 1440 });
+      const watched = watchPage(page);
+      await layNodeStatus(page, {
+        hostHealth: {
+          cpuUsedPercent: 12,
+          diskFreeGib: 700,
+          diskTotalGib: 1500,
+          loadPerCpu: 0.25,
+          memoryAvailableGib: 40,
+          memoryTotalGib: 64,
+          observedAt: AT,
+          pressure: { level: "ok", resources: [] },
+        },
+        hostName: "Build machine",
+      });
+      let sawOptIn = false;
+      await page.route("**/panel/api/operations", async (route) => {
+        const operation = operationOf(route);
+        if (operation?.method !== "session.show") {
+          await route.fallback();
+          return;
+        }
+        const parameters = operation.parameters;
+        if (
+          typeof parameters === "object" &&
+          parameters !== null &&
+          Reflect.get(parameters, "includeContextBreakdown") === true
+        )
+          sawOptIn = true;
+        const upstream = await route.fetch();
+        const body = (await upstream.json()) as {
+          payload?: { ok?: boolean; result?: Record<string, unknown> };
+        };
+        if (body.payload?.ok === true && body.payload.result !== undefined) {
+          body.payload.result.contextBreakdown = {
+            basis: "reported",
+            segments: [
+              {
+                basis: "estimated",
+                kind: "system",
+                percent: 6,
+                tokens: 60_000,
+              },
+              {
+                basis: "estimated",
+                kind: "tools",
+                percent: 11,
+                tokens: 110_000,
+              },
+              {
+                basis: "estimated",
+                kind: "messages",
+                percent: 18,
+                tokens: 180_000,
+              },
+              {
+                basis: "estimated",
+                kind: "tool_outputs",
+                percent: 6,
+                tokens: 60_000,
+              },
+              { basis: "estimated", kind: "other", percent: 9, tokens: 90_000 },
+            ],
+            totalTokens: 500_000,
+            windowTokens: 1_000_000,
+          };
+        }
+        await route.fulfill({ json: body, status: upstream.status() });
+      });
+
+      const sessionId = idOf(await seededOf(), "work");
+      await openIn(page, await projectUrl("web", `/s/${sessionId}`), { theme });
+      await showPanel(page);
+      const inspector = tabPanel(page);
+      const nodeSection = inspector.getByRole("region", { name: "Node" });
+      const detailsSection = inspector.getByRole("region", { name: "Details" });
+      await expect(nodeSection.getByText("Build machine")).toBeVisible();
+      await expect(meters(nodeSection)).toBeVisible();
+      await expect(page.getByText(/resources$/iu)).toHaveCount(0);
+      const ctx = detailsSection.getByRole("region", {
+        name: "Session context",
+      });
+      await expect(ctx).toBeVisible();
+      expect(sawOptIn).toBe(true);
+      await expect(ctx.getByText("Last reported context")).toBeVisible();
+      await expect(ctx.getByText("Est.", { exact: true })).toBeVisible();
+      await expect(ctx.getByText("500k / 1m (50%)")).toBeVisible();
+      const bar = ctx.getByRole("meter", { name: "Session context" });
+      await expect(bar).toHaveAttribute("aria-valuenow", "50");
+      await expect(bar.locator("span > span")).toHaveCount(5);
+      await expect(ctx.getByText("System 6%")).toBeVisible();
+      await expect(ctx.getByText("Unattributed 9%")).toBeVisible();
+
+      const toggle = ctx.getByRole("button", {
+        name: /Last reported context/u,
+      });
+      await toggle.scrollIntoViewIfNeeded();
+      if (mobile) {
+        const box = await toggle.boundingBox();
+        expect(box?.width ?? 0).toBeGreaterThanOrEqual(44);
+        expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+      }
+      await toggle.click();
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await expect(ctx.getByText("180k · 18% win · 36% used")).toBeVisible();
+      const openUsage = ctx.getByRole("button", { name: "Open Usage" });
+      await expect(openUsage).toBeVisible();
+      await openUsage.scrollIntoViewIfNeeded();
+      await expectLayoutHolds(page);
+      if (process.env.WEB_SHOTS_DIR) {
+        await page.screenshot({
+          path: `${process.env.WEB_SHOTS_DIR}/${project.name}-${theme}.png`,
+        });
+      }
+
+      // Hiding meters hides Context + CPU/RAM/Disk together; re-enabling restores both.
+      await meters(inspector)
+        .getByRole("button", { name: "Hide resource meters" })
+        .click();
+      await expect(ctx).toHaveCount(0);
+      await expect(meters(inspector)).toHaveCount(0);
+      await page.evaluate(() => {
+        window.localStorage.setItem("maia.shell.meters.visible", "on");
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: "maia.shell.meters.visible",
+            newValue: "on",
+          }),
+        );
+      });
+      await expect(ctx).toBeVisible();
+      await expect(meters(inspector)).toBeVisible();
+      expectQuiet(watched);
+    });
     test(`resource meters share readings and visibility in ${theme}`, async ({
       context,
       page,
@@ -448,9 +590,7 @@ test.describe("the Session tab", { tag: "@flow:session-tab" }, () => {
       await expect(toggle).toBeChecked();
       await capture(settings, "appearance");
       await expectFigures(rail);
-      await meters(rail)
-        .getByRole("button", { name: "Hide resource meters" })
-        .click();
+      await rail.getByRole("button", { name: "Hide resource meters" }).click();
       await expect(toggle).not.toBeChecked();
       await settings.close();
       expectQuiet(watched);

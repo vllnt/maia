@@ -273,3 +273,53 @@ void test("names the tool groups and MCP servers a Session started with in the h
   );
   assert.doesNotMatch(show({}), /tools:|mcp:/u);
 });
+
+void test("prints a one-line context breakdown when present and omits it when absent", () => {
+  const session = {
+    createdAt: "2026-11-03T08:00:00.000Z",
+    id: "session_01",
+    projectId: "project_01",
+    revision: "3",
+    schemaVersion: 4,
+    state: "running",
+    updatedAt: "2026-11-03T08:00:00.000Z",
+    workspaceId: "workspace_01",
+    workspaceRevision: "2",
+  } as const;
+  const reported = formatSessionShow({
+    contextBreakdown: {
+      basis: "reported",
+      compacted: true,
+      segments: [
+        { basis: "estimated", kind: "system", percent: 6, tokens: 60_000 },
+        { basis: "estimated", kind: "tools", percent: 11, tokens: 110_000 },
+        { basis: "estimated", kind: "messages", percent: 18, tokens: 180_000 },
+        {
+          basis: "estimated",
+          kind: "tool_outputs",
+          percent: 6,
+          tokens: 60_000,
+        },
+      ],
+      totalTokens: 410_000,
+      windowTokens: 1_000_000,
+    },
+    session,
+  });
+  assert.match(
+    reported,
+    /context:\s+410k \/ 1m \(41%\) \(system 6%, tools 11%, messages 18%, tool outputs 6%, compacted\)\n/u,
+  );
+  const estimated = formatSessionShow({
+    contextBreakdown: {
+      basis: "estimated",
+      segments: [
+        { basis: "estimated", kind: "messages", percent: 100, tokens: 14_000 },
+      ],
+      totalTokens: 14_000,
+    },
+    session,
+  });
+  assert.match(estimated, /context:\s+~14k est\. \(messages 14k\)\n/u);
+  assert.doesNotMatch(formatSessionShow({ session }), /context:/u);
+});

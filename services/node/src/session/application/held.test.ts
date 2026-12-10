@@ -8,6 +8,7 @@ import { Effect } from "effect";
 import { describe, expect } from "vitest";
 
 import { RepositoryInspector } from "../../project-workspace/repository/index.js";
+import { makeNodeRuntimeError } from "../../runtime/errors/index.js";
 import type { ResolvedProfilePaths } from "../../runtime/index.js";
 import {
   nodeDatabaseInternals,
@@ -18,6 +19,7 @@ import {
   sessionTestRecordedAt,
 } from "../../testing/database.js";
 
+import { showSessionWithWorktree } from "./held.js";
 import {
   executeChildSessionRequest,
   executeSessionRequest,
@@ -216,6 +218,26 @@ describe("the board tasks a Session holds", () => {
             }),
           );
           expect(projected.code).toBe("storage_failed");
+        }),
+      ),
+  );
+
+  it.live(
+    "omits optional contextBreakdown when its read fails on an opted-in show",
+    () =>
+      Effect.scoped(
+        Effect.gen(function* () {
+          const { database } = yield* holdingNode;
+          const shown = yield* showSessionWithWorktree(
+            {
+              database,
+              readContextBreakdown: () =>
+                Effect.fail(makeNodeRuntimeError("storage_corrupt", "boom")),
+            },
+            { includeContextBreakdown: true, sessionId: "session_01" },
+          );
+          expect(shown.session.id).toBe("session_01");
+          expect(shown.contextBreakdown).toBeUndefined();
         }),
       ),
   );
