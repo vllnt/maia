@@ -37,6 +37,7 @@ export type InPlaceSwitchDeps = {
   readonly openQuestionSql: (column: string) => string;
   readonly pendingApprovalSql: (column: string) => string;
   readonly readSession: (db: Db, id: string) => SS;
+  readonly requireActiveCapacity: (db: Db) => void;
   readonly requireBindableConnection: (
     db: Db,
     input: {
@@ -53,6 +54,9 @@ export type InPlaceSwitchDeps = {
   ) => void;
   readonly requireHostAccount: (db: Db, x: Ex) => void;
   readonly requireNotArchived: (db: Db, id: string) => void;
+  readonly requirePiProvider: (
+    provider: InPlaceSwitchInput["provider"],
+  ) => void;
   readonly requireWorkAdmission: (
     db: Db,
     input: { readonly connectionId: string; readonly projectId: string },
@@ -104,12 +108,9 @@ type ReplayInput = Pick<
 type Context = {
   readonly at: string;
   readonly deps: InPlaceSwitchDeps;
-  readonly max: number;
 };
 
 const AGGREGATE = "session" as const;
-const ID_PAT = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/u;
-const MODEL_PAT = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u;
 const ENDED = new Set(["failed", "stopped"]);
 
 const LIVE = new Set(["launching", "queued", "ready", "recovering"]);
@@ -277,44 +278,22 @@ const resolveVendor = (
   return next;
 };
 
-const checkActiveCapacity = (db: Db, max: number) => {
-  const row = q1(
-    db,
-    "SELECT count(*) v FROM session_runtime_activations WHERE status IN ('queued','launching','recovering','ready')",
-  );
-  const measured = Number(row?.v ?? 0);
-  if (measured >= max)
-    throw e.makeSaturatedError(
-      undefined,
-      "Active session capacity exhausted.",
-      {
-        measured,
-        required: max,
-      },
-    );
-};
-
-const validId = (value: string, max: number, pat: RegExp) =>
-  value.length > 0 &&
-  Buffer.byteLength(value, "utf8") <= max &&
-  pat.test(value);
-
-const requirePiTarget = (db: Db, s: SS, input: InPlaceSwitchInput) => {
-  if (input.target.connectionId || s.containment)
+const requirePiTarget = (
+  db: Db,
+  s: SS,
+  ctx: {
+    readonly deps: InPlaceSwitchDeps;
+    readonly input: InPlaceSwitchInput;
+  },
+) => {
+  if (ctx.input.target.connectionId || s.containment)
     fail("configuration_invalid", "Session cannot switch to Pi.");
   const bound =
     s.agentDefinitionRef ??
     q1(db, "SELECT 1 FROM session_agents WHERE session_id=?", s.id);
   if (bound)
     fail("command_not_implemented", "Bound Agent Session cannot switch to Pi.");
-  const pv = input.provider;
-  if (
-    !pv ||
-    !validId(pv.poolId, 128, ID_PAT) ||
-    !validId(pv.providerId, 128, ID_PAT) ||
-    !validId(pv.model, 256, MODEL_PAT)
-  )
-    fail("configuration_invalid", "The session provider selection is invalid.");
+  ctx.deps.requirePiProvider(ctx.input.provider);
   requireAdmission(db, { projectId: s.projectId });
 };
 
@@ -325,7 +304,7 @@ const validate = (db: Db, input: InPlaceSwitchInput, ctx: Context) => {
   if (act && !live) {
     if (s.parentSessionId !== undefined && ENDED.has(s.state))
       requireResumeSlot(db, s.parentSessionId, { inferLocalParent: true });
-    checkActiveCapacity(db, ctx.max);
+    ctx.deps.requireActiveCapacity(db);
   }
   if (input.target.kind !== p.EXECUTOR_IDS.pi) {
     const next = resolveVendor(db, s, { ...ctx, live, target: input.target });
@@ -337,7 +316,7 @@ const validate = (db: Db, input: InPlaceSwitchInput, ctx: Context) => {
       s,
     };
   }
-  requirePiTarget(db, s, input);
+  requirePiTarget(db, s, { deps: ctx.deps, input });
   const runtime = p.EXECUTOR_IDS.pi;
   return { act, next: undefined, profile: "pi-rpc" as const, runtime, s };
 };
@@ -584,12 +563,11 @@ type RunSwitch = <T>(
 type SwitchStore = {
   readonly db: Db;
   readonly deps: InPlaceSwitchDeps;
-  readonly max: number;
 };
 
 export const makeInPlaceSwitchOps = (store: SwitchStore, run: RunSwitch) => {
-  const { db, deps, max } = store;
-  const ctx = (at: string) => ({ at, deps, max });
+  const { db, deps } = store;
+  const ctx = (at: string) => ({ at, deps });
   return {
     commit: (input: CommitInput) =>
       run("Switch commit failed.", (at) => commitTx(db, input, ctx(at))),

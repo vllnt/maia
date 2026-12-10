@@ -259,6 +259,17 @@ const sqliteNull = JSON.parse("null") as null;
 const validBounded = (value: string, maximumBytes: number): boolean =>
   value.length > 0 && Buffer.byteLength(value, "utf8") <= maximumBytes;
 
+const validPiProvider = (
+  provider: SessionPiProviderSelection | undefined,
+): boolean =>
+  provider !== undefined &&
+  validBounded(provider.poolId, 128) &&
+  identifierPattern.test(provider.poolId) &&
+  validBounded(provider.providerId, 128) &&
+  identifierPattern.test(provider.providerId) &&
+  validBounded(provider.model, 256) &&
+  modelPattern.test(provider.model);
+
 const requireActivationProvider = (
   session: StoredSession,
   provider: SessionPiProviderSelection | undefined,
@@ -266,13 +277,7 @@ const requireActivationProvider = (
   const valid =
     session.runtime === "codex"
       ? provider === undefined
-      : provider !== undefined &&
-        validBounded(provider.poolId, 128) &&
-        identifierPattern.test(provider.poolId) &&
-        validBounded(provider.providerId, 128) &&
-        identifierPattern.test(provider.providerId) &&
-        validBounded(provider.model, 256) &&
-        modelPattern.test(provider.model);
+      : validPiProvider(provider);
   if (!valid) {
     throw makeNodeRuntimeError(
       "configuration_invalid",
@@ -473,6 +478,16 @@ export const sessionStartResultFromCommand = (
   result: PersistedCommandResult,
 ): SessionStartResult => startResultFromCommand(commandId, result);
 
+const requireSwitchPiProvider = (
+  provider: SessionPiProviderSelection | undefined,
+): void => {
+  if (!validPiProvider(provider))
+    throw makeNodeRuntimeError(
+      "configuration_invalid",
+      "The session provider selection is invalid.",
+    );
+};
+
 const inPlaceSwitchDeps = {
   clearSessionUsageLimit,
   insertSessionExecutorBinding,
@@ -485,6 +500,7 @@ const inPlaceSwitchDeps = {
   requireExecutorCapacity,
   requireHostAccount,
   requireNotArchived,
+  requirePiProvider: requireSwitchPiProvider,
   requireWorkAdmission,
   selectExecutorConnection,
   sessionRuntimeProfile,
@@ -496,4 +512,16 @@ export const makeSessionInPlaceSwitch = (
   db: DatabaseSync,
   run: Parameters<typeof makeInPlaceSwitchOps>[1],
   max: number,
-) => makeInPlaceSwitchOps({ db, deps: inPlaceSwitchDeps, max }, run);
+) =>
+  makeInPlaceSwitchOps(
+    {
+      db,
+      deps: {
+        ...inPlaceSwitchDeps,
+        requireActiveCapacity: (database) => {
+          requireActivationCapacity(database, max);
+        },
+      },
+    },
+    run,
+  );
