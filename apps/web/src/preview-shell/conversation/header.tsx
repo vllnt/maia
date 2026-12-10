@@ -157,7 +157,7 @@ const Name = ({ name, onRename }: Pick<HeaderProps, "name" | "onRename">) => {
       <button
         aria-keyshortcuts="F2"
         aria-label={`Rename ${shown}`}
-        className="min-w-0 truncate rounded-[var(--radius-control)] px-1 text-left outline-none [@media(pointer:coarse)]:min-h-11 hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))]"
+        className={`min-w-0 truncate rounded-[var(--radius-control)] px-1 text-left outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--shell-text-primary))] ${TOUCH_TARGET}`}
         onClick={() => {
           setEditing(true);
         }}

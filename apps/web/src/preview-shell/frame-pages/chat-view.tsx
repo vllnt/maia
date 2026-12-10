@@ -101,7 +101,7 @@ const ShowPanel = ({
     ) : null}
     <button
       aria-label="Show the panel"
-      className={`${ICON_LINK}${session ? " max-md:hidden" : ""}`}
+      className={`${ICON_LINK} ${TOUCH_TARGET}${session ? " max-md:hidden" : ""}`}
       onClick={onShow}
       title="Panel ]"
       type="button"

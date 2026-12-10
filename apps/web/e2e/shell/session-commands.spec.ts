@@ -191,8 +191,14 @@ test.describe(
         page.getByRole("button", { name: "Find in Session" }),
         page.getByRole("heading", { level: 1 }).getByRole("button"),
         page.getByRole("button", { name: "Compact context" }),
+        page.getByRole("link", { name: /^Back to /u }),
+        page
+          .getByRole("button", { name: "Show the panel" })
+          .or(page.getByRole("button", { name: "Show Session details" }))
+          .filter({ visible: true }),
         more,
       ]);
+      await expectLayoutHolds(page);
       expectQuiet(watched);
     });
 

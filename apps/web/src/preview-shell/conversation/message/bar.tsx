@@ -19,6 +19,7 @@ import {
   SquareCode,
 } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../../rows";
 import type { ConversationMessage, ForkPoint } from "../..";
 
 import {
@@ -49,8 +50,8 @@ const IN_ROW: ReadonlySet<ActionId> = new Set([
   "permalink",
 ]);
 
-const BUTTON =
-  "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))] md:h-7 md:w-7";
+/** 44 px on a phone and wherever a finger presses; 28 px under a mouse from 768 px. */
+const BUTTON = `inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-secondary))] outline-none hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] focus-visible:ring-2 focus-visible:ring-[oklch(var(--status-unread))] md:h-7 md:w-7 ${TOUCH_TARGET}`;
 const ICON = "h-3.5 w-3.5";
 
 export type MessageBarProps = {
