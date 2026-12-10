@@ -47,7 +47,7 @@ export const tabKeyOf = (
     return { index: (index + step + count) % count, kind: "focus" };
   if (key === "Home") return { index: 0, kind: "focus" };
   if (key === "End") return { index: last, kind: "focus" };
-  if (key === "Delete") return { kind: "close" };
+  if (key === "Delete" || key === "Backspace") return { kind: "close" };
   return { kind: "none" };
 };
 

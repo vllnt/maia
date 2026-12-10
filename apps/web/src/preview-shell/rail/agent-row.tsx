@@ -12,6 +12,7 @@ import {
 } from "@vllnt/ui";
 import { MoreHorizontal, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { AsciiSpinner } from "../ascii";
 
 import { type AgentMenuAction, useRailActions } from "./actions";
@@ -100,6 +101,11 @@ const MENU_ICON = {
   strokeWidth: 1.5,
 } as const;
 
+const MENU_TRIGGER = cn(
+  TOUCH_TARGET,
+  "absolute right-1 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded opacity-0 hover:bg-[oklch(var(--shell-row-hover))] group-focus-within/agent:opacity-100 group-hover/agent:opacity-100 [@media(pointer:coarse)]:opacity-100",
+);
+
 const AgentMenu = ({
   agent,
   isDefault,
@@ -109,8 +115,9 @@ const AgentMenu = ({
   open,
 }: AgentMenuProps) => {
   const { onAgentMenu, onRenameAgent } = useRailActions();
-  const renaming = useRef(false);
+  const chosen = useRef<"action" | "rename" | undefined>(undefined);
   const pick = (action: AgentMenuAction) => () => {
+    chosen.current = "action";
     onAgentMenu?.(action, agent);
   };
   return (
@@ -118,7 +125,7 @@ const AgentMenu = ({
       <DropdownMenuTrigger asChild>
         <button
           aria-hidden="true"
-          className="absolute right-1 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded opacity-0 hover:bg-[oklch(var(--shell-row-hover))] group-focus-within/agent:opacity-100 group-hover/agent:opacity-100"
+          className={MENU_TRIGGER}
           tabIndex={-1}
           title={`Actions for ${agent.name}`}
           type="button"
@@ -130,17 +137,17 @@ const AgentMenu = ({
         className="min-w-44 font-[family-name:var(--shell-font-sans)]"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (renaming.current) {
-            renaming.current = false;
-            onRename();
-          } else onCloseFocus();
+          const picked = chosen.current;
+          chosen.current = undefined;
+          if (picked === "rename") onRename();
+          else if (picked === undefined) onCloseFocus();
         }}
       >
         {onRenameAgent === undefined ? null : (
           <DropdownMenuItem
             className={MENU_ITEM}
             onSelect={() => {
-              renaming.current = true;
+              chosen.current = "rename";
             }}
           >
             <Pencil {...MENU_ICON} />
@@ -213,6 +220,7 @@ const RenameField = ({
             event.currentTarget.select();
           }}
           onKeyDown={(event) => {
+            event.stopPropagation();
             if (event.nativeEvent.isComposing || event.key === "Process")
               return;
             if (event.key !== "Enter" && event.key !== "Escape") return;

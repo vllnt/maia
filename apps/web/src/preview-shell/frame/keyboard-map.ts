@@ -100,7 +100,15 @@ const PLAIN_ALIASES: readonly (readonly [string, ShortcutAction])[] = [
   ["]", "toggle-panel"],
 ];
 
-const lower = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
+const KEY_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["ArrowDown", "Down"],
+  ["ArrowLeft", "Left"],
+  ["ArrowRight", "Right"],
+  ["ArrowUp", "Up"],
+]);
+
+const lower = (key: string) =>
+  key.length === 1 ? key.toLowerCase() : (KEY_ALIASES.get(key) ?? key);
 
 /**
  * The frame's bindings from a command table: `G X` jumps, `Mod X` and

@@ -450,10 +450,19 @@ const captureShortcut = (event: KeyboardEvent, cursor: ShortcutCursor) => {
   }
 };
 
+/** macOS Desktop alone builds a native menu bar with accelerators (`shell_menu.rs`). */
+export const hasNativeMenuAccelerators = (
+  hasMenuBinder: boolean,
+  isMac: boolean,
+) => hasMenuBinder && isMac;
+
 /** Handle jumps before local keys and leave other shortcuts to the bubble phase. */
 export const useShortcuts = (act: (action: ShortcutAction) => void) => {
   const onAction = useEffectEvent(act);
-  const nativeMenu = useShellMenuBinder() !== undefined;
+  const nativeMenu = hasNativeMenuAccelerators(
+    useShellMenuBinder() !== undefined,
+    isMacPlatform(),
+  );
   useEffect(() => {
     const cursor: ShortcutCursor = { nativeMenu, onAction, state: {} };
     const onFocus = () => {

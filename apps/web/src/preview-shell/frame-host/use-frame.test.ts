@@ -5,7 +5,12 @@ import { defaultLayoutOf, type DockLayout } from "../dock";
 const DEFAULT_LAYOUT = defaultLayoutOf("project");
 
 import { newGoalPathOf } from "./top-row";
-import { type Overlay, togglesOf, workspaceIdOf } from "./use-frame";
+import {
+  hasNativeMenuAccelerators,
+  type Overlay,
+  togglesOf,
+  workspaceIdOf,
+} from "./use-frame";
 
 import { DEFAULT_WORKSPACE_ID } from "..";
 
@@ -294,5 +299,14 @@ describe("workspaceIdOf and newGoalPathOf", () => {
 
   it("opens the Workspace goals with the new-goal line", () => {
     expect(newGoalPathOf("studio")).toBe("/preview/w/studio/goals?new=1");
+  });
+});
+
+describe("hasNativeMenuAccelerators", () => {
+  it("defers Mod+K and Mod+, only when macOS Desktop binds a native menu bar", () => {
+    expect(hasNativeMenuAccelerators(true, true)).toBe(true);
+    expect(hasNativeMenuAccelerators(true, false)).toBe(false);
+    expect(hasNativeMenuAccelerators(false, true)).toBe(false);
+    expect(hasNativeMenuAccelerators(false, false)).toBe(false);
   });
 });

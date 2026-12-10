@@ -51,12 +51,12 @@ const ENTRIES = [
   ["go-inbox", { keys: ["G", "I"], label: "Inbox" }],
   [
     "go-next-region",
-    { keys: ["G", "ArrowRight"], label: "Focus next region (also F6)" },
+    { keys: ["G", "Right"], label: "Focus next region (also F6)" },
   ],
   [
     "go-previous-region",
     {
-      keys: ["G", "ArrowLeft"],
+      keys: ["G", "Left"],
       label: "Focus previous region (also Shift+F6)",
     },
   ],

@@ -182,3 +182,21 @@ it("keeps Settings reachable by a G chord and Mod+comma where delivered", () => 
   expect(resolveKey(pending, press(","), KEYS).action).toBe("settings");
   expect(actionOf(",", { metaKey: true })).toBe("settings");
 });
+
+it("keeps every native menu key within Desktop's 8-char limit and resolves arrow region jumps", () => {
+  const rows = Object.values(nativeMenusOf()).flat();
+  rows.forEach(({ keys }) => {
+    expect(keys.length).toBeLessThanOrEqual(4);
+    keys.forEach((key) => {
+      expect(key.length).toBeGreaterThanOrEqual(1);
+      expect(key.length).toBeLessThanOrEqual(8);
+    });
+  });
+  const pending = resolveKey({}, press("g"), KEYS).state;
+  expect(resolveKey(pending, press("ArrowRight"), KEYS).action).toBe(
+    "go-next-region",
+  );
+  expect(resolveKey(pending, press("ArrowLeft"), KEYS).action).toBe(
+    "go-previous-region",
+  );
+});
