@@ -2,7 +2,9 @@ import { MaiaClientError } from "@maiaos/sdk";
 import type { SignInStatus } from "@maiaos/sdk/browser/effect";
 import {
   bindShellMenu,
+  listShellNodes,
   pickShellFolder,
+  selectShellNode,
   setShellBadge,
   type ShellCapabilities,
   type ShellMenus,
@@ -21,12 +23,14 @@ import {
   Connection,
   type ConnectionService,
   type Fault,
+  faultOf,
   LOCAL_SHELL_NODE,
   makeNodeSwitch,
   makeShellConnection,
   type NodeEntry,
   type NodeSwitch,
   type PageConnection,
+  pairedEntryOf,
   readNode,
   type ShellBridge,
   shellNodesOf,
@@ -38,6 +42,7 @@ import {
   bridgeKindOf,
   capabilitiesAtBoot,
   makeBoot,
+  type PairInput,
   shellLifecycleOf,
 } from "./boot";
 import {
@@ -78,6 +83,14 @@ export type NodeChoice = {
   readonly current: NodeEntry;
   /** Read through the Node that lists them, whichever Node the page shows. */
   readonly list: Effect.Effect<readonly NodeEntry[], Fault>;
+  /**
+   * Where the host pairs: pairing another Node by a one-time code, which
+   * opens on it once paired, and forgetting the current Node's pairing.
+   */
+  readonly pairing?: {
+    readonly pair: (input: PairInput) => Effect.Effect<void, MaiaClientError>;
+    readonly unpair: Effect.Effect<void>;
+  };
   /** Runs `program` (a read or a write) on `entry`'s Node over that Node's own connection, whichever Node the page shows. */
   readonly runOn: <TValue, TError>(
     entry: NodeEntry,
@@ -202,15 +215,77 @@ const signedInWhileReady = (boot: Boot, status: SignInStatus) =>
   );
 
 /**
- * A remote Node's page: the shell holds its credential too, so the page is
+ * Another Node's page: the shell holds its credential too, so the page is
  * signed in at once. A Node that does not answer shows the frame's offline
- * state, never a sign-in.
+ * state, never a sign-in. A paired Node's sign-out is `forget`.
  */
-const remoteConnectionOf = (bridge: ShellBridge, entry: NodeEntry) => {
-  const connection = makeShellConnection(bridge, entry.route.target);
+const remoteConnectionOf = (
+  bridge: ShellBridge,
+  entry: NodeEntry,
+  forget?: Effect.Effect<void>,
+) => {
+  const connection = makeShellConnection(bridge, entry.route.target, forget);
   connection.status.set("signed-in");
   return connection;
 };
+
+/** The Nodes a shell that pairs keeps, from the shell's own store: no Node needs to answer. */
+const pairedNodesOf = (bridge: ShellBridge) =>
+  Effect.tryPromise({
+    catch: faultOf,
+    try: () => listShellNodes(bridge.command),
+  });
+
+const PAIRED = "paired:";
+
+/** A pick of a paired Node shows its page and makes it the Node the shell opens on. */
+const pickPairedOf =
+  (bridge: ShellBridge, nodes: NodeSwitch<HostPage>) => (entry: NodeEntry) => {
+    nodes.select(entry);
+    const { target } = entry.route;
+    if (target.startsWith(PAIRED))
+      Effect.runFork(
+        Effect.ignore(
+          Effect.tryPromise(() =>
+            selectShellNode(bridge.command, target.slice(PAIRED.length)),
+          ),
+        ),
+      );
+  };
+
+/**
+ * A shell that pairs shows its active Node: each Node the boot screen finds
+ * ready (at launch, after a pairing, or the next one once a pairing is
+ * forgotten) opens that Node's page; with none paired, the local page shows
+ * the pairing form.
+ */
+const followActive = (
+  bridge: ShellBridge,
+  boot: Boot,
+  nodes: NodeSwitch<HostPage>,
+) =>
+  SubscriptionRef.changes(boot.state).pipe(
+    Stream.filter(({ step }) => step === "ready" || step === "pairing"),
+    Stream.map((state) =>
+      state.step === "ready" ? state.instanceId : undefined,
+    ),
+    Stream.changes,
+    Stream.runForEach((instance) =>
+      instance === undefined
+        ? Effect.sync(() => {
+            nodes.select(LOCAL_SHELL_NODE);
+          })
+        : pairedNodesOf(bridge).pipe(
+            Effect.map((listed) => listed.find(({ active }) => active)),
+            Effect.flatMap((active) =>
+              Effect.sync(() => {
+                if (active !== undefined) nodes.select(pairedEntryOf(active));
+              }),
+            ),
+            Effect.ignore,
+          ),
+    ),
+  );
 
 /** Runs a program on a Node over its own page's connection, which the first run or pick of that Node makes. */
 const runOnOf =
@@ -232,30 +307,54 @@ const ownPartsOf = (bridge: ShellBridge, { capabilities }: ShellParts) => ({
 });
 
 /**
+ * What each page offers of the shell's Nodes: the list, read through the
+ * local Node or, where the shell pairs, from the Nodes the shell keeps; the
+ * pick of one; and, where the shell pairs, pairing another.
+ */
+const choicesOf = (
+  bridge: ShellBridge,
+  shell: ShellParts,
+  local: PageConnection,
+) => {
+  const paired = shell.capabilities.pairing;
+  const list = paired
+    ? Effect.map(pairedNodesOf(bridge), (listed) => listed.map(pairedEntryOf))
+    : shellNodeList(local.connection, shell.boot);
+  const pairing = {
+    pair: shellLifecycleOf(bridge.command).pair,
+    unpair: shell.boot.forget,
+  };
+  return (nodes: NodeSwitch<HostPage>, entry: NodeEntry): NodeChoice => ({
+    current: entry,
+    list,
+    ...(paired ? { pairing } : {}),
+    runOn: runOnOf(nodes),
+    select: paired ? pickPairedOf(bridge, nodes) : nodes.select,
+  });
+};
+
+/**
  * One page per Node over the shell's bridge: the local Node's page holds
  * `local`, every other Node's page its own connection and runtime. Every
- * page shares the shell's parts and lists the Nodes through the local one.
+ * page shares the shell's parts; a paired Node's sign-out forgets it.
  */
 const shellPagesOf = (
   bridge: ShellBridge,
   shell: ShellParts,
   local: PageConnection,
 ): NodeSwitch<HostPage> => {
-  const list = shellNodeList(local.connection, shell.boot);
+  const choiceOf = choicesOf(bridge, shell, local);
+  const forget = shell.capabilities.pairing ? shell.boot.forget : undefined;
   const nodes: NodeSwitch<HostPage> = makeNodeSwitch(
     LOCAL_SHELL_NODE,
     (entry) => {
       const own = entry.key === LOCAL_SHELL_NODE.key;
-      const page = own ? local : pageOf(remoteConnectionOf(bridge, entry));
-      const choice: NodeChoice = {
-        current: entry,
-        list,
-        runOn: runOnOf(nodes),
-        select: nodes.select,
-      };
+      const page = own
+        ? local
+        : pageOf(remoteConnectionOf(bridge, entry, forget));
       return {
         ...page,
-        nodes: choice,
+        nodes: choiceOf(nodes, entry),
         ...(own ? ownPartsOf(bridge, shell) : {}),
         shell,
       };
@@ -263,6 +362,12 @@ const shellPagesOf = (
   );
   return nodes;
 };
+
+/** Runs a page's programs for the window's life over the local Node's runtime. */
+const runAll = (
+  local: PageConnection,
+  programs: readonly Effect.Effect<unknown>[],
+) => local.runtime.runFork(Effect.all(programs, { concurrency: "unbounded" }));
 
 /**
  * The pages of a window a shell hosts, one per Node: it asks the shell once
@@ -284,21 +389,18 @@ export const makeShellPage = (
       shellUpdateCallsOf(bridge.command),
       nodeIdleOf(local.connection),
     );
-    local.runtime.runFork(
-      Effect.all(
-        [
-          boot.run,
-          signedInWhileReady(boot, local.connection.status),
-          update.follow,
-        ],
-        { concurrency: "unbounded" },
-      ),
-    );
-    return shellPagesOf(
+    const nodes = shellPagesOf(
       bridge,
       { ...chromeOf(bridge), boot, capabilities, reportReady, update },
       local,
     );
+    runAll(local, [
+      boot.run,
+      signedInWhileReady(boot, local.connection.status),
+      update.follow,
+      capabilities.pairing ? followActive(bridge, boot, nodes) : Effect.void,
+    ]);
+    return nodes;
   });
 
 /** The shell's page of this window, which React reads through `useSyncExternalStore`. */

@@ -8,7 +8,11 @@ import { TestClock } from "effect/testing";
 import { MaiaClientError } from "../request/index.js";
 
 import {
+  listShellNodes,
   pairShellNode,
+  selectShellNode,
+  type ShellNodeSelectInvoke,
+  type ShellNodesInvoke,
   type ShellPairInvoke,
   type ShellUnpairInvoke,
   unpairShellNode,
@@ -82,10 +86,11 @@ void test("a credential a shell passes on never reaches the page", async () => {
   assert.equal(Object.hasOwn(paired, "credential"), false);
 });
 
-void test("an origin off loopback or a private IPv4 address, or a malformed code, never reaches the shell", async () => {
+void test("an origin the Node API refuses, or a malformed code, never reaches the shell", async () => {
   const shell = shellAnswering(PAIRED);
   const refused = [
-    { ...PAIRING, origin: "https://example.com" },
+    { ...PAIRING, origin: "https://192.0.2.10" },
+    { ...PAIRING, origin: "https://example.com:443" },
     { ...PAIRING, origin: "http://203.0.113.7:4449" },
     { ...PAIRING, origin: "127.0.0.1:4448" },
     { ...PAIRING, code: "short" },
@@ -103,7 +108,11 @@ void test("an origin off loopback or a private IPv4 address, or a malformed code
     ...PAIRING,
     origin: "http://192.168.1.20:4449",
   });
-  assert.equal(shell.sent.length, 1);
+  await pairShellNode(shell.invoke, {
+    ...PAIRING,
+    origin: "https://node.example.ts.net",
+  });
+  assert.equal(shell.sent.length, 2);
 });
 
 const refusing: ShellPairInvoke = () =>
@@ -157,6 +166,58 @@ void test("an unpairing asks the shell once over shell_unpair and resolves on it
   };
   await unpairShellNode(invoke);
   assert.deepEqual(calls, ["shell_unpair"]);
+});
+
+void test("an unpairing of one paired Node names it to shell_unpair", async () => {
+  const calls: unknown[] = [];
+  const invoke: ShellUnpairInvoke = (command, parameters) => {
+    calls.push([command, parameters]);
+    return Promise.resolve(JSON.parse("null"));
+  };
+  await unpairShellNode(invoke, "node_b");
+  assert.deepEqual(calls, [["shell_unpair", { nodeId: "node_b" }]]);
+});
+
+void test("the paired Nodes list decodes the shell's answer and refuses any other shape", async () => {
+  const nodes = [
+    { active: true, id: "node_a", label: "node-a.example.ts.net" },
+    { active: false, id: "node_b", label: "192.0.2.10:4449" },
+  ];
+  const answering =
+    (answer: unknown): ShellNodesInvoke =>
+    () =>
+      Promise.resolve(answer);
+  assert.deepEqual(await listShellNodes(answering(nodes)), nodes);
+  assert.deepEqual(
+    await Promise.all(
+      [
+        JSON.parse("null"),
+        [{ active: "yes", id: "node_a", label: "a" }],
+        [{ active: true, id: "node a", label: "a" }],
+        [{ active: true, id: "node_a", label: "" }],
+      ].map((answer) => codeOf(listShellNodes(answering(answer)))),
+    ),
+    [
+      "invalid_response",
+      "invalid_response",
+      "invalid_response",
+      "invalid_response",
+    ],
+  );
+});
+
+void test("a Node pick asks shell_node_select once and resolves on its null answer", async () => {
+  const calls: unknown[] = [];
+  const invoke: ShellNodeSelectInvoke = (command, parameters) => {
+    calls.push([command, parameters]);
+    return Promise.resolve(JSON.parse("null"));
+  };
+  await selectShellNode(invoke, "node_b");
+  assert.deepEqual(calls, [["shell_node_select", { nodeId: "node_b" }]]);
+  assert.equal(
+    await codeOf(selectShellNode(() => Promise.resolve(true), "node_b")),
+    "invalid_response",
+  );
 });
 
 void test("an unpairing rejects any answer but null and a refusal, and leaves a silent shell's outcome unknown", async () => {

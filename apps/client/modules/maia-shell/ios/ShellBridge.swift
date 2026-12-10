@@ -38,11 +38,15 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   private static let operationPath = "/api/v1/operations"
   static let pairingScheme = "Maia-Pairing"
   static let maximumBadgeCount = 9999
-  /// The shell keeps 4 requests in flight and refuses the next as `saturated`, as Desktop does.
+  /// The shell keeps 4 requests in flight per Node, 16 in all, and refuses the next as `saturated`.
   private static let requestsAtOnce = 4
+  private static let requestsInAll = 16
   private static let maximumRequestBytes = 512 * 1024
   private static let maximumResponseBytes = 4 * 1024 * 1024
   private static let secret = try! NSRegularExpression(pattern: "^[A-Za-z0-9_-]{43}$")
+  /// The protocol's HTTPS origin grammar (`HTTPS_ORIGIN` in `packages/protocol`).
+  private static let httpsOrigin = try! NSRegularExpression(
+    pattern: "^https://((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)(?::([1-9]\\d{0,4}))?$")
   private static let relayAckPattern = try! NSRegularExpression(
     pattern: "^[0-9a-f]{8}(?:,[0-9a-f]{8}){0,15}$")
   /// How the Node refuses a pairing credential it looked up: HTTP 401, this
@@ -65,7 +69,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     configuration.waitsForConnectivity = false
     return URLSession(configuration: configuration, delegate: sessionDelegate, delegateQueue: nil)
   }()
-  private var requests: [String: Task<Result<Any, Refusal>, Never>] = [:]
+  private var requests: [String: (node: String, task: Task<Result<Any, Refusal>, Never>)] = [:]
   private(set) var document: UInt64 = 0
   private var navigationEpoch: UInt64 = 0
   private var provisionalTargets: [ObjectIdentifier?: [StreamRelay.ChannelTarget]] = [:]
@@ -134,6 +138,12 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       settleTargets((cancelled + pending).filter { $0.document == document })
     }
     return cancelled
+  }
+
+  /// Ends the open streams of the paired Nodes `matching` names, settling them on the page.
+  private func endStreams(_ matching: (String) -> Bool) {
+    observations.cancelAll(notify: true, matching: matching)
+    attachments.cancelAll(notify: true, matching: matching)
   }
 
   private func settleTargets(_ targets: [StreamRelay.ChannelTarget]) {
@@ -207,11 +217,27 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       ])
     case "shell_ready": return .success(NSNull())
     case "shell_pair": return await pair(parameters, ackGeneration: originAckGeneration)
-    // Sign-out: streams end and the credential leaves the Keychain, so the next
-    // lifecycle read is `not_paired` and the page draws the pairing form.
+    case "shell_nodes_list":
+      let active = PairingStore.activeId()
+      return .success(PairingStore.list().map { ["active": $0.id == active, "id": $0.id, "label": $0.label] })
+    // A pick ends every other Node's streams; the page opens the picked Node's own.
+    case "shell_node_select":
+      guard let id = parameters["nodeId"] as? String, PairingStore.select(id) else {
+        return .failure(Refusal(reason: "request_denied", message: "The shell holds no pairing with that Node."))
+      }
+      endStreams { $0 != id }
+      return .success(NSNull())
+    // Sign-out of one Node, the active one without `nodeId`: its streams end and
+    // its credential leaves the Keychain; with none left, the next lifecycle
+    // read is `not_paired` and the page draws the pairing form.
     case "shell_unpair":
-      resetStreams(notify: true)
-      return PairingStore.forget()
+      let named = parameters["nodeId"]
+      guard named == nil || named is String else {
+        return .failure(Refusal(reason: "request_denied", message: "The unpairing was not valid."))
+      }
+      guard let id = named as? String ?? PairingStore.activeId() else { return .success(NSNull()) }
+      endStreams { $0 == id }
+      return PairingStore.forget(id: id)
         ? .success(NSNull())
         : .failure(Refusal(reason: "outcome_unknown", message: "The shell could not forget its pairing."))
     case "node_request":
@@ -295,16 +321,20 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     ackGeneration: UInt64,
     relayAcks: String? = nil
   ) async -> Result<Any, Refusal> {
-    if parameters["target"] != nil {
-      return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Node alone."))
+    guard Self.isPairedTarget(parameters["target"]) else {
+      return .failure(Refusal(reason: "request_denied", message: "This shell reaches its paired Nodes alone."))
     }
     guard let requestId = parameters["requestId"] as? String, let envelope = parameters["envelope"] else {
       return .failure(Refusal(reason: "request_denied", message: "The request was not valid."))
     }
-    guard let pairing = PairingStore.load(), let origin = Self.nodeOrigin(pairing.origin) else {
+    guard let pairing = PairingStore.load(target: parameters["target"]), let origin = Self.nodeOrigin(pairing.origin)
+    else {
       return .failure(Refusal(reason: "credential_invalid", message: "This shell holds no pairing."))
     }
-    guard requests.count < Self.requestsAtOnce, requests[requestId] == nil else {
+    let node = PairingStore.id(of: pairing.origin)
+    guard requests.count < Self.requestsInAll, requests.values.filter({ $0.node == node }).count < Self.requestsAtOnce,
+      requests[requestId] == nil
+    else {
       return .failure(Refusal(reason: "saturated", message: "The shell has too many requests in flight."))
     }
     let deadline = parameters["deadlineMs"]
@@ -317,14 +347,15 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
         ackGeneration: ackGeneration,
         relayAcks: relayAcks)
     }
-    requests[requestId] = task
+    requests[requestId] = (node: node, task: task)
     let outcome = await task.value
     requests.removeValue(forKey: requestId)
     // A Node that refused the credential itself (revoked, expired or unknown)
-    // will refuse every request: when that pairing is still the one kept, the
-    // shell forgets it and settles its streams, never a newer pairing's.
+    // will refuse every request: when that pairing is still the one kept for
+    // that Node, the shell forgets it and settles that Node's streams, never a
+    // newer pairing's or another Node's.
     if case .failure(let refusal) = outcome, refusal.pairingRefused, PairingStore.forget(pairing) {
-      resetStreams(notify: true)
+      endStreams { $0 == node }
     }
     return outcome
   }
@@ -348,7 +379,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
   }
 
   private func cancel(_ parameters: [String: Any]) -> Bool {
-    guard let requestId = parameters["requestId"] as? String, let task = requests[requestId] else { return false }
+    guard let requestId = parameters["requestId"] as? String, let task = requests[requestId]?.task else { return false }
     task.cancel()
     return true
   }
@@ -380,7 +411,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     request.setValue("application/json", forHTTPHeaderField: "content-type")
     request.setValue("application/json", forHTTPHeaderField: "accept")
     request.setValue("\(Self.pairingScheme) \(credential)", forHTTPHeaderField: "authorization")
-    if let relayAcks, ackGeneration == relayAckGeneration, origin.host == "127.0.0.1",
+    if let relayAcks, ackGeneration == relayAckGeneration, origin.scheme == "http", origin.host == "127.0.0.1",
       relayAckOrigins.contains(origin.absoluteString)
     {
       request.setValue(relayAcks, forHTTPHeaderField: "x-maia-relay-ack")
@@ -392,7 +423,7 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
         return .failure(Refusal(reason: "outcome_unknown", message: "The Node's answer was not HTTP."))
       }
       if ackGeneration == relayAckGeneration,
-        origin.host == "127.0.0.1",
+        origin.scheme == "http", origin.host == "127.0.0.1",
         http.value(forHTTPHeaderField: "x-maia-relay-tap") == "1"
       {
         relayAckOrigins.insert(origin.absoluteString)
@@ -422,8 +453,11 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
       return .success(value)
     } catch let error as URLError {
       switch error.code {
+      // A refused TLS handshake ends before the request is sent, as a refused connection does.
       case .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .notConnectedToInternet,
-        .appTransportSecurityRequiresSecureConnection:
+        .appTransportSecurityRequiresSecureConnection, .secureConnectionFailed,
+        .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
+        .serverCertificateHasUnknownRoot, .clientCertificateRequired, .clientCertificateRejected:
         return .failure(Refusal(reason: "node_unreachable", message: "The paired Node is unreachable."))
       default:
         return .failure(Refusal(reason: "outcome_unknown", message: "The Node did not answer in time."))
@@ -450,9 +484,23 @@ final class ShellBridge: NSObject, WKScriptMessageHandlerWithReply {
     relayAckPattern.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) != nil
   }
 
+  /// Whether a page's `target` names the active Node (none) or a paired one.
+  static func isPairedTarget(_ target: Any?) -> Bool {
+    target == nil || (target as? String)?.hasPrefix("paired:") == true
+  }
+
   /// An HTTP origin on loopback or a private IPv4 address with an explicit
-  /// port, the origins the Node API admits (`nodeApiEndpointSchema`).
+  /// port, or a canonical HTTPS origin on a DNS name, the origins the Node
+  /// API admits (`nodeApiEndpointSchema`).
   static func nodeOrigin(_ text: String) -> URL? {
+    let whole = NSRange(text.startIndex..., in: text)
+    if let match = httpsOrigin.firstMatch(in: text, range: whole),
+      let host = Range(match.range(at: 1), in: text), text[host].count <= 253
+    {
+      let port = Range(match.range(at: 2), in: text).flatMap { Int(text[$0]) }
+      guard port.map({ $0 <= 65535 && $0 != 443 }) ?? true else { return nil }
+      return URL(string: text)
+    }
     guard let parts = URLComponents(string: text), parts.scheme == "http",
       let host = parts.host, let port = parts.port, (1024...65535).contains(port),
       parts.path.isEmpty || parts.path == "/", parts.query == nil, parts.fragment == nil,

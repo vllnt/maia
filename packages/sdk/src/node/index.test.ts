@@ -592,15 +592,21 @@ const awaitSocket = <TValue>(
   event: Deferred.Deferred<TValue>,
 ): Promise<TValue> => Effect.runPromise(Deferred.await(event));
 
+const LOOPBACK_AT = {
+  origin: "http://127.0.0.1:12345",
+  url: "ws://127.0.0.1:12345/api/v1/observations",
+};
+
 const observationOptions = (
   socket: FakeWebSocket,
   signal?: AbortSignal,
+  at = LOOPBACK_AT,
 ): NodeApiObservationOptions => ({
   credential: randomBytes(32).toString("base64url"),
   endpoint: {
     observationPath: NODE_API_OBSERVATION_PATH,
     operationPath: NODE_API_OPERATION_PATH,
-    origin: "http://127.0.0.1:12345",
+    origin: at.origin,
     transport: "http-websocket" as const,
   },
   ...(signal === undefined ? {} : { signal }),
@@ -616,7 +622,7 @@ const observationOptions = (
     schemaVersion: NODE_API_SCHEMA_VERSION,
   },
   webSocketFactory: (url: string, protocols: readonly string[]) => {
-    assert.equal(url, "ws://127.0.0.1:12345/api/v1/observations");
+    assert.equal(url, at.url);
     assert.deepEqual(protocols, [NODE_API_WEBSOCKET_PROTOCOL]);
     return socket;
   },
@@ -641,6 +647,23 @@ const observationResetFrame = (): NodeApiObservationFrame => ({
   sequence: "0",
   streamId: "stream_sdk_01",
   terminal: true,
+});
+
+void test("opens an HTTPS front's observations over TLS", async () => {
+  const socket = new FakeWebSocket();
+  const at = {
+    origin: "https://node.example.ts.net",
+    url: "wss://node.example.ts.net/api/v1/observations",
+  };
+  const iterator = subscribeNodeApiObservations(
+    observationOptions(socket, undefined, at),
+  )[Symbol.asyncIterator]();
+  const first = iterator.next();
+  await awaitSocket(socket.listening);
+  socket.open();
+  await awaitSocket(socket.firstSent);
+  socket.emitClose(1000, "done");
+  await first;
 });
 
 void test("authenticates observations and preserves a terminal frame", async () => {

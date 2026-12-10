@@ -72,7 +72,9 @@ const answerRequest =
   };
 
 /** What a fake shell answers to a command beyond the boot ones. */
-type Answers = Readonly<Record<string, () => Promise<unknown>>>;
+type Answers = Readonly<
+  Record<string, (parameters?: Record<string, unknown>) => Promise<unknown>>
+>;
 
 /**
  * A shell whose Node is ready, or still starting while `starting.now`
@@ -88,7 +90,7 @@ const fakeShell = (
   const sent: Sent[] = [];
   const request = answerRequest(sent);
   const bridge: ShellBridge = {
-    command: (command) => {
+    command: (command, parameters) => {
       calls.push(command);
       if (command === "node_lifecycle_status" && starting?.now === true)
         return Promise.resolve({ profile: "default", state: "starting" });
@@ -104,7 +106,7 @@ const fakeShell = (
         });
       if (command === "shell_ready") return Promise.resolve(READY_ANSWER);
       const answer = answers[command];
-      if (answer !== undefined) return answer();
+      if (answer !== undefined) return answer(parameters);
       return Promise.reject(new Error(`command ${command} not found`));
     },
     openChannel: () => ({}),
@@ -289,6 +291,63 @@ describe("the page of a window a shell hosts", () => {
     expect(store.current()).toBe(local);
     await remote?.runtime.dispose();
     await local.runtime.dispose();
+  });
+
+  it("lists a pairing shell's own Nodes, opens on the active one and makes a pick the active one", async () => {
+    const active = { id: "node_a" };
+    const shell = fakeShell({
+      ["shell_capabilities"]: () =>
+        Promise.resolve({
+          nodeService: false,
+          nodeServiceInstalled: false,
+          pairing: true,
+          schemaVersion: "maia.shell/capabilities/v1",
+        }),
+      ["shell_node_select"]: (parameters) => {
+        active.id = String(parameters?.nodeId);
+        return Promise.resolve(READY_ANSWER);
+      },
+      ["shell_nodes_list"]: () =>
+        Promise.resolve(
+          ["node_a", "node_b"].map((id) => ({
+            active: id === active.id,
+            id,
+            label: `${id}.example.ts.net`,
+          })),
+        ),
+    });
+    const store = makeShellPageStore(Effect.succeed(shell.bridge));
+    await pageOf(store);
+    await settle();
+    const nodeA = store.current();
+    expect(nodeA?.nodes?.current.key).toBe("paired:node_a");
+    expect(nodeA?.nodes?.pairing).toBeDefined();
+    const listed = nodeA === undefined ? [] : await listOf(nodeA);
+    expect(listed.map(({ key, live }) => ({ key, live }))).toStrictEqual([
+      { key: "paired:node_a", live: true },
+      { key: "paired:node_b", live: true },
+    ]);
+    const nodeB = listed[1];
+    if (nodeB !== undefined) nodeA?.nodes?.select(nodeB);
+    await settle();
+    expect(active.id).toBe("node_b");
+    const picked = store.current();
+    expect(picked?.nodes?.current.key).toBe("paired:node_b");
+    shell.sent.length = 0;
+    if (picked !== undefined) await readStatus(picked);
+    expect(shell.sent).toStrictEqual([
+      { method: "node.status", target: "paired:node_b" },
+    ]);
+    await picked?.runtime.dispose();
+    await nodeA?.runtime.dispose();
+  });
+
+  it("offers no pairing actions where the shell does not pair", async () => {
+    const page = await pageOf(
+      makeShellPageStore(Effect.succeed(fakeShell().bridge)),
+    );
+    expect(page.nodes?.pairing).toBeUndefined();
+    await page.runtime.dispose();
   });
 
   it("reads a Node the shell cannot reach as offline, and the local Node still answers", async () => {

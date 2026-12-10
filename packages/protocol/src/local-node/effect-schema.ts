@@ -1031,6 +1031,27 @@ const reachOriginEffectSchema = Schema.String.check(
   ),
 );
 
+const HTTPS_ORIGIN =
+  /^https:\/\/((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?)(?::([1-9]\d{0,4}))?$/u;
+
+// A TLS front of a Node (a tailnet name or a private DNS name): a canonical
+// lowercase name of two labels or more whose last label starts with a letter,
+// which refuses an IP literal, and an explicit port other than 443.
+const httpsOriginEffectSchema = Schema.String.check(
+  Schema.isBetweenLength(12, 268),
+  Schema.isPattern(HTTPS_ORIGIN),
+  Schema.makeFilter(
+    (origin) => {
+      const [, host = "", port] = HTTPS_ORIGIN.exec(origin) ?? [];
+      return (
+        host.length <= 253 &&
+        (port === undefined || (Number(port) <= 65_535 && port !== "443"))
+      );
+    },
+    { expected: "a canonical HTTPS origin on a DNS name" },
+  ),
+);
+
 const nodeApiEndpointFields = {
   observationPath: Schema.Literal(NODE_API_OBSERVATION_PATH),
   operationPath: Schema.Literal(NODE_API_OPERATION_PATH),
@@ -1043,10 +1064,14 @@ export const nodeApiLoopbackEndpointEffectSchema = Schema.Struct({
   origin: loopbackOriginEffectSchema,
 });
 
-/** The endpoint a client connects to: the Node's loopback origin or a private-network reach origin. */
+/** The endpoint a client connects to: the Node's loopback origin, a private-network reach origin or an HTTPS front. */
 export const nodeApiEndpointEffectSchema = Schema.Struct({
   ...nodeApiEndpointFields,
-  origin: Schema.Union([loopbackOriginEffectSchema, reachOriginEffectSchema]),
+  origin: Schema.Union([
+    loopbackOriginEffectSchema,
+    reachOriginEffectSchema,
+    httpsOriginEffectSchema,
+  ]),
 });
 
 export const nodeApiReadyRecordEffectSchema = Schema.Struct({

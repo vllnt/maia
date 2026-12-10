@@ -21,14 +21,15 @@ changing its scope.
 
 - The shell answers the commands `@maiaos/sdk/shell` names and nothing
   else: the lifecycle reads, `shell_capabilities`, `shell_ready`,
-  `shell_pair`, `shell_unpair`, `node_request`, `node_cancel`,
+  `shell_pair`, `shell_unpair`, `shell_nodes_list`, `shell_node_select`,
+  `node_request`, `node_cancel`,
   `observation_subscribe`, `observation_cancel`, `session_attach`,
   `session_detach` and `shell_badge_set`.
   `scripts/bridge.test.mjs`
   checks the Swift bridge against the SDK's names.
-- It sends each envelope the SDK built to the paired Node and returns the
-  answer. It never builds, inspects or rewrites an operation, with three
-  exceptions:
+- It sends each envelope the SDK built to the paired Node the request
+  targets (`paired:<id>`, or the active one) and returns the answer. It never
+  builds, inspects or rewrites an operation, with four exceptions:
   - it removes the credential from a redemption's answer before the page
     sees it;
   - on an HTTP 401 it reads only the error's code and message, to forget a
@@ -37,14 +38,21 @@ changing its scope.
   - for `observation_subscribe` and `session_attach`, `StreamRelay.swift`
     checks the unauthenticated subscribe message's shape, adds the paired
     credential on `/api/v1/observations` and delivers bounded frames to
-    `window.__MAIA_SHELL__._deliver`.
-- The credential lives in the iOS Keychain alone (this device, after first
-  unlock). Never log it, the pairing code, the Node's address or a payload.
+    `window.__MAIA_SHELL__._deliver`;
+  - a test hook for seeded Maestro runs: it sends `x-maia-relay-ack` only to
+    an `http://127.0.0.1` origin that answered `x-maia-relay-tap: 1` in the
+    same document generation, never to any other Node.
+- Each paired Node's credential lives in its own iOS Keychain item (this
+  device, after first unlock); the Node list reads the items' labels, never
+  a credential. Never log it, the pairing code, the Node's address or a
+  payload.
 - The only App Transport Security exception is `NSAllowsLocalNetworking`.
   Never add arbitrary loads, a per-domain exception or a transport that
   sidesteps ATS.
 - Admit only an HTTP origin on loopback or a private IPv4 address with an
-  explicit port, as the Node API does; refuse anything else before I/O.
+  explicit port, or a canonical HTTPS origin on a DNS name, as the Node API
+  does; refuse anything else before I/O. TLS uses the system's validation
+  alone, and a refused handshake is `node_unreachable`.
 
 ## Proof floor
 

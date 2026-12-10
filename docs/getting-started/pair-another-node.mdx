@@ -7,6 +7,8 @@ When you run Maia on several machines, each machine's Node stays the authority f
 
 Pairing works over HTTP, so the other Node must be reachable from this machine. A Node listens on loopback alone until a person there turns on its private-network listener.
 
+A client may also reach a Node through an HTTPS front on a private DNS name, such as a TLS reverse proxy before its private-network listener. Give the front's canonical origin: `https://node.example.ts.net`, lowercase, with no path, no trailing dot, and a port only when it is not 443. The front must forward the `Host` the Node's listener expects (its reach address and port). The client checks the certificate the system trusts and nothing else.
+
 ## 1. On the other Node's machine
 
 Let the Node listen on a private address, then mint a code for one client:
@@ -47,6 +49,10 @@ A paired Node acts within the role of its pairing: an operation the role does no
 
 - `maia mcp` coordinators do not use a person's pairing. A coordinator that names a paired Node is refused.
 - `maia login --node <name>` signs in on a Node registered over SSH.
+
+## On the iOS app
+
+The iOS app pairs with the same one-time code: type the Node's address (an HTTPS front, or a private-network address) and the code. It keeps one credential per Node in the device's Keychain, and opens on the Node picked last. The Machine field of a Workspace's header lists every paired Node; picking one shows its live pages. **Pair another Node** under that field pairs one more and opens on it, and **Remove this Node** forgets the current Node's credential and opens on the next one, or on the pairing form when none is left.
 
 ## Remove a paired Node
 
