@@ -107,7 +107,11 @@ describe("a shell's native menu bar", () => {
     rows.forEach(({ id, keys, label }) => {
       expect(isCommandId(id)).toBe(true);
       if (!isCommandId(id)) return;
-      expect({ keys, label }).toEqual(commandOf(id));
+      expect({ keys, label }).toEqual(
+        id === "settings"
+          ? { ...commandOf(id), keys: ["Mod", ","] }
+          : commandOf(id),
+      );
     });
     expect(new Set(idsOf(rows)).size).toBe(rows.length);
   });
@@ -171,4 +175,10 @@ describe("the tools' keys", () => {
       "toggle-maximize",
     );
   });
+});
+
+it("keeps Settings reachable by a G chord and Mod+comma where delivered", () => {
+  const pending = resolveKey({}, press("g"), KEYS).state;
+  expect(resolveKey(pending, press(","), KEYS).action).toBe("settings");
+  expect(actionOf(",", { metaKey: true })).toBe("settings");
 });

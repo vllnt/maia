@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { useTheme } from "next-themes";
 
 import { openCustomise } from "../customize";
+import { afterPaint } from "../dock";
 import {
   panelOf,
   pathOf,
   type PreviewStore,
   sessionRouteOf,
   type ShortcutAction,
+  tabStops,
 } from "../frame";
 import { inboxPath } from "../inbox";
 import {
@@ -25,7 +27,7 @@ import { useNavigate } from "../navigation";
 import { type NodeSwitchView, useNodeSwitch } from "../node-switch";
 import { type CommandId, isTool, type Tool, TOOL_PANES } from "../topbar";
 
-import { CENTRE_ID, RAIL_ID } from "./regions";
+import { CENTRE_ID, PANEL_ID, RAIL_ID } from "./regions";
 import { useCommandRunner } from "./top-row";
 import {
   type togglesOf,
@@ -37,12 +39,15 @@ import {
 /** Whether the launcher is open, in which mode, and the recent picks. */
 export const useLauncher = () => {
   const [open, setOpen] = useState(false);
+  const returnFocus = useRef<HTMLElement>(null);
   const [mode, setMode] = useState<LauncherMode>("all");
   const [recents, setRecents] = useState<readonly string[]>([]);
   return {
     mode,
     open,
     openLauncher: (next: LauncherMode = "all") => {
+      if (!open && document.activeElement instanceof HTMLElement)
+        returnFocus.current = document.activeElement;
       setMode(next);
       setOpen(true);
     },
@@ -50,17 +55,32 @@ export const useLauncher = () => {
     remember: (id: string) => {
       setRecents((before) => pushRecent(before, id));
     },
+    returnFocus,
     setOpen,
   };
 };
 
 /** Moves focus to the first control of a region, for the `G` jumps. */
-const focusIn = (
-  id: string,
-  selector = "a[href], button, textarea, [tabindex='0']",
-) => {
-  const target = document.querySelector(`#${id} :is(${selector})`);
-  if (target instanceof HTMLElement) target.focus();
+const focusIn = (id: string, selector: string) => {
+  const region = document.querySelector<HTMLElement>(`#${id}`);
+  if (region === null) return;
+  const stops = tabStops(region);
+  (stops.find((node) => node.matches(selector)) ?? stops[0])?.focus();
+};
+
+const IDS = ["preview-topbar", RAIL_ID, CENTRE_ID, PANEL_ID, "preview-bottom"];
+
+const cycleRegion = (direction: number) => {
+  const regions = IDS.flatMap((id) => {
+    const region = document.querySelector<HTMLElement>(`#${id}`);
+    const first = region && tabStops(region)[0];
+    return first ? [{ first, region }] : [];
+  });
+  const index = regions.findIndex(({ region }) =>
+    region?.contains(document.activeElement),
+  );
+  const next = index < 0 && direction < 0 ? -1 : index + direction;
+  regions[(next + regions.length) % regions.length]?.first.focus();
 };
 
 type FrameParts = {
@@ -70,23 +90,16 @@ type FrameParts = {
   readonly toggles: ReturnType<typeof togglesOf>;
 };
 
-/** The next Session that needs the person, among the panel's. */
-const needsYouRoute = ({ data, route }: FrameParts["store"]) => {
+/** Opens the next Session that needs the person, among the panel's. */
+const goToNeedsYou = (
+  { data, route }: FrameParts["store"],
+  go: (path: string) => void,
+) => {
   const first = panelOf(data, route).sessions.find(
     ({ status }) => status === "needs-you",
   );
-  return first === undefined
-    ? undefined
-    : sessionRouteOf(data, route, first.id);
-};
-
-/** Opens the next Session that needs the person, if any. */
-const goToNeedsYou = (
-  store: FrameParts["store"],
-  go: (path: string) => void,
-) => {
-  const next = needsYouRoute(store);
-  if (next !== undefined) go(pathOf(next));
+  const next = first && sessionRouteOf(data, route, first.id);
+  if (next) go(pathOf(next));
 };
 
 /** Opens the person's Personal Workspace, when they have one. */
@@ -109,75 +122,67 @@ const pressOpenInEditor = () => {
   if (button instanceof HTMLElement) button.click();
 };
 
-/** Mod+K closes an open launcher and opens a closed one. */
-const flipLauncher = (launcher: FrameParts["launcher"]) => {
-  if (launcher.open) launcher.setOpen(false);
-  else launcher.openLauncher();
-};
-
 type Jump = Extract<ShortcutAction, `go-${string}`>;
 type Toggle = Extract<ShortcutAction, `toggle-${string}`>;
-type Opener = Exclude<ShortcutAction, Jump | Toggle | Tool>;
+type HostAction = "focus-terminal" | "settings";
+type Opener = Exclude<ShortcutAction, HostAction | Jump | Toggle | Tool>;
 
-type FocusJump = Extract<Jump, "go-composer" | "go-projects" | "go-sessions">;
-const FOCUS_JUMPS: ReadonlySet<Jump> = new Set<FocusJump>([
-  "go-composer",
-  "go-projects",
-  "go-sessions",
+const ROUTE_JUMPS = new Map<Jump, "agents" | "goals" | "routines">([
+  ["go-agents", "agents"],
+  ["go-goals", "goals"],
+  ["go-routines", "routines"],
 ]);
-const isFocusJump = (jump: Jump): jump is FocusJump => FOCUS_JUMPS.has(jump);
 
-/** The `G` jumps that move focus to a region of the frame. */
-const runFocusJump = (jump: FocusJump) => {
+type RegionJump =
+  | "go-composer"
+  | "go-next-region"
+  | "go-previous-region"
+  | "go-projects"
+  | "go-sessions";
+
+const runRegionJump = (jump: RegionJump, toggles: FrameParts["toggles"]) => {
   switch (jump) {
     case "go-composer":
       focusIn(CENTRE_ID, "textarea");
       return;
+    case "go-next-region":
+      cycleRegion(1);
+      return;
+    case "go-previous-region":
+      cycleRegion(-1);
+      return;
     case "go-projects":
-      focusIn(RAIL_ID);
+      if (!toggles.railOpen) toggles.toggleRail();
+      afterPaint(() => {
+        focusIn(RAIL_ID, '[data-rail-project] [aria-level="1"]');
+      });
       return;
     case "go-sessions":
-      // The Sessions under the Projects in the rail.
-      focusIn(RAIL_ID, "[data-rail-session] [data-rail-row]");
+      if (!toggles.panelOpen) toggles.togglePanel();
+      afterPaint(() => {
+        focusIn(PANEL_ID, '[role="tab"][aria-selected="true"]');
+      });
   }
 };
 
-/** The `G` jumps that open a page, or what needs the person. */
-const runPageJump = (
-  jump: Exclude<Jump, FocusJump>,
-  store: FrameParts["store"],
+const runJump = (
+  jump: Jump,
+  { store, toggles }: FrameParts,
   go: (path: string) => void,
 ) => {
   const workspaceId = workspaceIdOf(store.route, store.data);
-  switch (jump) {
-    case "go-agents":
-      go(pathOf({ kind: "agents", workspaceId }));
-      return;
-    case "go-goals":
-      go(pathOf({ kind: "goals", workspaceId }));
-      return;
-    case "go-inbox":
-      go(inboxPath(workspaceId));
-      return;
-    case "go-needs-you":
-      goToNeedsYou(store, go);
-      return;
-    case "go-personal":
-      goToPersonal(store, go);
-      return;
-    case "go-routines":
-      go(pathOf({ kind: "routines", workspaceId }));
+  const routeKind = ROUTE_JUMPS.get(jump);
+  if (routeKind !== undefined) {
+    go(pathOf({ kind: routeKind, workspaceId }));
+    return;
   }
-};
-
-/** The `G` jumps: focus a region, or open a page. */
-const runJump = (
-  jump: Jump,
-  store: FrameParts["store"],
-  go: (path: string) => void,
-) => {
-  if (isFocusJump(jump)) runFocusJump(jump);
-  else runPageJump(jump, store, go);
+  if (jump === "go-inbox") {
+    go(inboxPath(workspaceId));
+    return;
+  }
+  if (jump === "go-needs-you") goToNeedsYou(store, go);
+  else if (jump === "go-personal") goToPersonal(store, go);
+  else runRegionJump(jump as RegionJump, toggles);
 };
 
 /**
@@ -197,7 +202,6 @@ const newSessionIn = (
   go(pathOf({ kind: "new-session", projectId, workspaceId }));
 };
 
-/** The shortcuts that open the launcher, a New Session or the shortcut sheet. */
 const runOpener = (
   opener: Opener,
   parts: Pick<FrameParts, "launcher" | "overlay" | "store">,
@@ -209,7 +213,8 @@ const runOpener = (
       pressOpenInEditor();
       return;
     case "launcher":
-      flipLauncher(launcher);
+      if (launcher.open) launcher.setOpen(false);
+      else launcher.openLauncher();
       return;
     case "new-session":
       newSessionIn(parts, go);
@@ -223,22 +228,13 @@ const runOpener = (
 };
 
 const runToggle = (toggle: Toggle, toggles: FrameParts["toggles"]) => {
-  switch (toggle) {
-    case "toggle-bottom":
-      toggles.toggleBottom();
-      return;
-    case "toggle-maximize":
-      toggles.toggleMaximize();
-      return;
-    case "toggle-panel":
-      toggles.togglePanel();
-      return;
-    case "toggle-rail":
-      toggles.toggleRail();
-      return;
-    case "toggle-session":
-      toggles.toggleSession();
-  }
+  new Map<Toggle, () => void>([
+    ["toggle-bottom", toggles.toggleBottom],
+    ["toggle-maximize", toggles.toggleMaximize],
+    ["toggle-panel", toggles.togglePanel],
+    ["toggle-rail", toggles.toggleRail],
+    ["toggle-session", toggles.toggleSession],
+  ]).get(toggle)?.();
 };
 
 const isJump = (action: ShortcutAction): action is Jump =>
@@ -248,13 +244,13 @@ const isToggle = (action: ShortcutAction): action is Toggle =>
 
 /** Runs one global shortcut in this frame. */
 const runShortcut = (
-  action: ShortcutAction,
+  action: Exclude<ShortcutAction, HostAction>,
   parts: FrameParts,
   go: (path: string) => void,
 ) => {
   if (isTool(action)) parts.toggles.openTool(TOOL_PANES[action]);
   else if (isToggle(action)) runToggle(action, parts.toggles);
-  else if (isJump(action)) runJump(action, parts.store, go);
+  else if (isJump(action)) runJump(action, parts, go);
   else runOpener(action, parts, go);
 };
 
@@ -327,49 +323,52 @@ const launcherItemsFor = (
     ? projectPickItemsOf(data, workspaceId)
     : launcherItemsOf(data, workspaceId);
 
-/** The frame's command runner, wired to its panes, its shortcuts and its About dialog. */
-const useFrameCommands = (
-  { overlay, store, toggles }: FrameParts & { readonly store: PreviewStore },
-  onShortcut: (action: ShortcutAction) => void,
-) =>
-  useCommandRunner({
-    onAbout: () => {
-      overlay.setOverlay("about");
-    },
-    onShortcut,
-    shown: {
-      bottom: toggles.bottomOpen,
-      panel: toggles.panelOpen,
-      rail: toggles.railOpen,
-    },
-    store,
-  });
+type FrameActionsParts = FrameParts & { readonly store: PreviewStore };
 
-/**
- * The launcher's items and what a pick does, and the global shortcuts.
- * Every navigation goes through the router, so the URL stays the truth.
- */
-export const useFrameActions = (
-  parts: FrameParts & { readonly store: PreviewStore },
+const isHostAction = (action: ShortcutAction): action is HostAction =>
+  action === "settings" || action === "focus-terminal";
+
+const useHostCommands = (
+  parts: FrameActionsParts,
+  go: (path: string) => void,
 ) => {
-  const navigate = useNavigate();
+  const runCommand = useCommandRunner({
+    focusTerminal: parts.toggles.focusTerminal,
+    onAbout: () => {
+      parts.overlay.setOverlay("about");
+    },
+    onShortcut: (action) => {
+      if (!isHostAction(action)) runShortcut(action, parts, go);
+    },
+    store: parts.store,
+  });
+  const handleShortcut = (action: ShortcutAction) => {
+    if (isHostAction(action)) runCommand(action);
+    else runShortcut(action, parts, go);
+  };
+  useShortcuts(handleShortcut);
+  return { handleShortcut, runCommand };
+};
+
+export const useFrameActions = (parts: FrameActionsParts) => {
+  const go = useNavigate();
   const toggleTheme = useToggleTheme();
   const openOnNode = openOnNodeOf(useNodeSwitch());
   const { launcher, store } = parts;
   const workspaceId = workspaceIdOf(store.route, store.data);
-  const go = (path: string) => {
-    navigate(path);
+  const { handleShortcut, runCommand } = useHostCommands(parts, go);
+  const context = {
+    ...parts,
+    go,
+    openOnNode,
+    runCommand,
+    toggleTheme,
+    workspaceId,
   };
-  const handleShortcut = (action: ShortcutAction) => {
-    runShortcut(action, parts, go);
-  };
-  useShortcuts(handleShortcut);
-  const runCommand = useFrameCommands(parts, handleShortcut);
-  const context = { ...parts, go, openOnNode, runCommand, toggleTheme };
   return {
     go,
     handlePick: (item: LauncherItem) => {
-      pickItem(item, { ...context, workspaceId });
+      pickItem(item, context);
     },
     handleShortcut,
     launcherItems: launcherItemsFor(launcher.mode, store.data, workspaceId),

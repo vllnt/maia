@@ -285,3 +285,8 @@ describe("e2e flows (flows.ts): the denominator of 100% e2e", () => {
     ).toBe(BASELINE_SIZE);
   });
 });
+
+it("keeps the zero-mouse gate free of pointer activation calls", () => {
+  const source = readFileSync(join(E2E, "shell/keyboard-only.spec.ts"), "utf8");
+  expect(source).not.toMatch(/\.\s*(?:click|tap)\s*\(/u);
+});

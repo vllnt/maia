@@ -18,7 +18,7 @@ import type {
   HistoryFindReader,
   HistoryMatchPage,
 } from "../../frame";
-import { onWindowKeyDown } from "../../frame";
+import { activeLayer, onWindowKeyDown } from "../../frame";
 
 import {
   contextStartOf,
@@ -187,6 +187,7 @@ const useFindFocus = (
     return onWindowKeyDown((event) => {
       if (
         event.defaultPrevented ||
+        activeLayer() !== undefined ||
         event.isComposing ||
         event.altKey ||
         event.shiftKey ||

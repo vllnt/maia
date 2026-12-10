@@ -1,17 +1,12 @@
 "use client";
 
-import { type KeyboardEvent, type MouseEvent, useId, useState } from "react";
+import { type KeyboardEvent, useId, useState } from "react";
 
-import { cn, ContextMenu, ContextMenuTrigger } from "@vllnt/ui";
+import { cn } from "@vllnt/ui";
 import { ChevronRight, Plus, Search } from "lucide-react";
 
 import { useProjectExpansion, useRailActions } from "./actions";
-import {
-  AddAgentRow,
-  AgentMenu,
-  AgentTreeRow,
-  ShowAllAgentsRow,
-} from "./agent-row";
+import { AddAgentRow, AgentTreeRow, ShowAllAgentsRow } from "./agent-row";
 import { RailItem, type RailNav } from "./item";
 import { handleParentKey } from "./keys";
 import { InitialAvatar, ProjectMarkView, SessionMark } from "./marks";
@@ -21,7 +16,6 @@ import {
   filterProjects,
   isActiveTarget,
   PROJECT_FILTER_FROM,
-  type ProjectAgentRow,
   projectAgentRowsOf,
   projectMarkOf,
   railMarkOf,
@@ -309,18 +303,13 @@ const ProjectNode = ({
   nav,
   onAddAgent,
   onExpandedChange,
-  onRenameDone,
   project,
-  renamingId,
 }: {
   readonly expanded: boolean;
   readonly nav: RailNav;
   readonly onAddAgent: () => void;
   readonly onExpandedChange: (open: boolean) => void;
-  readonly onRenameDone: () => void;
   readonly project: Project;
-  /** The Agent whose row shows the name field. */
-  readonly renamingId?: string;
 }) => {
   const groupId = useId();
   const sessionsId = `${groupId}sessions`;
@@ -351,9 +340,7 @@ const ProjectNode = ({
             <AgentTreeRow
               key={row.agent.id}
               nav={nav}
-              onRenameDone={onRenameDone}
               projectId={project.id}
-              renaming={row.agent.id === renamingId}
               row={row}
             />
           ))}
@@ -373,29 +360,6 @@ const ProjectNode = ({
   );
 };
 
-/**
- * The Agent row a right-click (or the menu key) lands on, read from the row's
- * `data-rail-agent` and its Project's `data-rail-project`; anything else in
- * the tree keeps the browser's own menu.
- */
-const menuRowOf = (
-  event: MouseEvent<HTMLElement>,
-  projects: readonly Project[],
-): ProjectAgentRow | undefined => {
-  const target = event.target instanceof Element ? event.target : null;
-  const agentId =
-    target?.closest<HTMLElement>("[data-rail-agent]")?.dataset.railAgent;
-  const projectId = target?.closest<HTMLElement>("[data-rail-project]")?.dataset
-    .railProject;
-  const project = projects.find(({ id }) => id === projectId);
-  if (project === undefined || agentId === undefined) return undefined;
-  return projectAgentRowsOf(project).find((row) => row.agent.id === agentId);
-};
-
-/**
- * The tree itself, under one context menu: a right-click on an Agent row
- * opens that Agent's menu; anywhere else keeps the browser's.
- */
 const ProjectTree = ({
   expansion,
   nav,
@@ -406,50 +370,23 @@ const ProjectTree = ({
   readonly projects: readonly Project[];
 }) => {
   const { onAddAgent } = useRailActions();
-  const [menuFor, setMenuFor] = useState<ProjectAgentRow | undefined>();
-  const [renamingId, setRenamingId] = useState<string | undefined>();
   return (
-    <ContextMenu>
-      <ContextMenuTrigger asChild>
-        <ul
-          aria-labelledby="rail-projects"
-          onContextMenuCapture={(event) => {
-            const picked = menuRowOf(event, projects);
-            if (picked === undefined) event.stopPropagation();
-            else setMenuFor(picked);
+    <ul aria-labelledby="rail-projects" role="tree">
+      {projects.map((project) => (
+        <ProjectNode
+          expanded={expansion.isExpanded(project.id)}
+          key={project.id}
+          nav={nav}
+          onAddAgent={() => {
+            onAddAgent?.(project.id);
           }}
-          role="tree"
-        >
-          {projects.map((project) => (
-            <ProjectNode
-              expanded={expansion.isExpanded(project.id)}
-              key={project.id}
-              nav={nav}
-              onAddAgent={() => {
-                onAddAgent?.(project.id);
-              }}
-              onExpandedChange={(open) => {
-                expansion.setExpanded(project.id, open);
-              }}
-              onRenameDone={() => {
-                setRenamingId(undefined);
-              }}
-              project={project}
-              {...(renamingId === undefined ? {} : { renamingId })}
-            />
-          ))}
-        </ul>
-      </ContextMenuTrigger>
-      {menuFor === undefined ? null : (
-        <AgentMenu
-          agent={menuFor.agent}
-          isDefault={menuFor.kind === "default"}
-          onRename={() => {
-            setRenamingId(menuFor.agent.id);
+          onExpandedChange={(open) => {
+            expansion.setExpanded(project.id, open);
           }}
+          project={project}
         />
-      )}
-    </ContextMenu>
+      ))}
+    </ul>
   );
 };
 

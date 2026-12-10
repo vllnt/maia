@@ -7,48 +7,25 @@
  * `G` starts a two-key jump, and `Mod` means Cmd on macOS and Ctrl elsewhere.
  */
 
-export type ShortcutAction =
-  | "go-agents"
-  | "go-composer"
-  | "go-goals"
-  | "go-inbox"
-  | "go-needs-you"
-  | "go-personal"
-  | "go-projects"
-  | "go-routines"
-  | "go-sessions"
-  | "launcher"
-  | "new-session"
-  | "new-session-pick"
-  | "open-in-editor"
-  | "shortcuts"
-  | "toggle-bottom"
-  | "toggle-maximize"
-  | "toggle-panel"
-  | "toggle-rail"
-  | "toggle-session"
-  | "tool-browser"
-  | "tool-diff"
-  | "tool-files"
-  | "tool-linked-pull-requests"
-  | "tool-pull-request"
-  | "tool-terminal";
-
 /** Every action the frame runs: a command table's other ids stay the menus' own. */
-export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
+const ACTIONS = [
   "go-agents",
   "go-composer",
   "go-goals",
   "go-inbox",
   "go-needs-you",
+  "go-next-region",
+  "go-previous-region",
   "go-personal",
   "go-projects",
   "go-routines",
   "go-sessions",
+  "focus-terminal",
   "launcher",
   "new-session",
   "new-session-pick",
   "open-in-editor",
+  "settings",
   "shortcuts",
   "toggle-bottom",
   "toggle-maximize",
@@ -61,7 +38,10 @@ export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set<ShortcutAction>([
   "tool-linked-pull-requests",
   "tool-pull-request",
   "tool-terminal",
-]);
+] as const;
+
+export type ShortcutAction = (typeof ACTIONS)[number];
+export const SHORTCUT_ACTIONS: ReadonlySet<string> = new Set(ACTIONS);
 
 export const isShortcutAction = (id: string): id is ShortcutAction =>
   SHORTCUT_ACTIONS.has(id);
@@ -89,7 +69,7 @@ export const GO_WINDOW_MS = 1500;
 export type KeyBindings = {
   /** The letter after `G`. */
   readonly go: ReadonlyMap<string, ShortcutAction>;
-  /** The key held with Mod; `shift+s` for `Mod Shift S`, and other Mod+Shift keys fall to their Mod key. */
+  /** The key held with Mod; `shift+s` for `Mod Shift S`, with no fallback for shifted keys. */
   readonly mod: ReadonlyMap<string, ShortcutAction>;
   /** One key outside a text field. */
   readonly plain: ReadonlyMap<string, ShortcutAction>;
@@ -110,6 +90,8 @@ export type CommandKeys = readonly [
  */
 const MOD_ALIASES: readonly (readonly [string, ShortcutAction])[] = [
   ["/", "shortcuts"],
+  [",", "settings"],
+  ["`", "focus-terminal"],
   ["n", "new-session"],
 ];
 
@@ -122,8 +104,8 @@ const lower = (key: string) => (key.length === 1 ? key.toLowerCase() : key);
 
 /**
  * The frame's bindings from a command table: `G X` jumps, `Mod X` and
- * `Mod Shift X` chords and single keys. Other shapes (Ctrl+`, the
- * browser's Back) stay with their owners.
+ * `Mod Shift X` chords and single keys. Native menu labels can advertise
+ * a different chord from the one the browser receives.
  */
 export const keyBindingsOf = (commands: Iterable<CommandKeys>): KeyBindings => {
   const rows = [...commands].flatMap(([id, { keys }]) => {
@@ -179,6 +161,19 @@ const afterGo = (key: string, bindings: KeyBindings): KeyResult => {
     : { action, exclusive: true, handled: true, state: IDLE };
 };
 
+const outcomeOf = (action: ShortcutAction | undefined): KeyResult =>
+  action === undefined
+    ? { handled: false, state: IDLE }
+    : { action, handled: true, state: IDLE };
+
+const isPlainBlocked = (press: KeyPress, key: string) =>
+  press.inTextField ||
+  press.metaKey ||
+  press.ctrlKey ||
+  press.altKey ||
+  key === "Tab" ||
+  key === "Escape";
+
 /** Resolves one key press against the pending `G`, if any. */
 export const resolveKey = (
   state: KeyState,
@@ -188,26 +183,23 @@ export const resolveKey = (
   if (MODIFIER_KEYS.has(press.key)) return { handled: false, state };
   const key = lower(press.key);
   const module_ = press.metaKey || press.ctrlKey;
-  if (module_ && !press.altKey) {
-    const shifted = press.shiftKey === true ? `shift+${key}` : key;
-    const action = bindings.mod.get(shifted) ?? bindings.mod.get(key);
-    return action === undefined
-      ? { handled: false, state: IDLE }
-      : { action, handled: true, state: IDLE };
-  }
-  if (press.inTextField || module_ || press.altKey)
-    return { handled: false, state: IDLE };
-  const goAt = state.goAt;
-  if (goAt !== undefined && press.at - goAt <= GO_WINDOW_MS)
+  if (module_ && !press.altKey)
+    return outcomeOf(
+      bindings.mod.get(press.shiftKey === true ? `shift+${key}` : key),
+    );
+  if (press.key === "F6" && !module_ && !press.altKey)
+    return outcomeOf(
+      press.shiftKey === true ? "go-previous-region" : "go-next-region",
+    );
+  if (isPlainBlocked(press, key)) return { handled: false, state: IDLE };
+  if (state.goAt !== undefined && press.at - state.goAt <= GO_WINDOW_MS)
     return afterGo(key, bindings);
   if (key === "g" && bindings.go.size > 0)
     return { exclusive: true, handled: true, state: { goAt: press.at } };
-  const action =
+  return outcomeOf(
     (press.shiftKey === true ? bindings.shift.get(key) : undefined) ??
-    bindings.plain.get(key);
-  return action === undefined
-    ? { handled: false, state: IDLE }
-    : { action, handled: true, state: IDLE };
+      bindings.plain.get(key),
+  );
 };
 
 /** Prints `Mod` for the person's platform. */

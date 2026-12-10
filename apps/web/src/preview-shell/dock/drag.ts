@@ -51,14 +51,6 @@ export const tabKeyOf = (
   return { kind: "none" };
 };
 
-/** Ctrl+` (and Cmd+` where the system lets it through) focuses the terminal. */
-export const isFocusTerminalKey = (press: {
-  readonly altKey: boolean;
-  readonly ctrlKey: boolean;
-  readonly key: string;
-  readonly metaKey: boolean;
-}) => press.key === "`" && (press.ctrlKey || press.metaKey) && !press.altKey;
-
 /** The gap between two tabs and the width of the "more" button, in px. */
 export const TAB_GAP_PX = 4;
 export const MORE_BUTTON_PX = 32;

@@ -31,6 +31,9 @@ const parts = ({
   const toggles = togglesOf({
     allowPanel,
     dock: {
+      focusTerminal: () => {
+        calls.push(["focusTerminal"]);
+      },
       isOpen: (dock) =>
         (dock === "right" && rightOpen) || (dock === "bottom" && bottomOpen),
       layout,
@@ -63,6 +66,12 @@ const parts = ({
   });
   return { calls, toggles };
 };
+
+it("delegates terminal focus to the dock's focus owner", () => {
+  const { calls, toggles } = parts({ mode: "desktop", rightOpen: false });
+  toggles.focusTerminal();
+  expect(calls).toEqual([["focusTerminal"]]);
+});
 
 describe("togglesOf", () => {
   it("folds the right dock in place on desktop", () => {

@@ -26,7 +26,13 @@ import { ChevronsRight, X } from "lucide-react";
 import { TOUCH_TARGET } from "../../rows";
 
 import { paneActionsOf } from "./actions";
-import { afterPaint, elementAt, focusById, observeWidth } from "./browser";
+import {
+  afterPaint,
+  elementAt,
+  focusById,
+  observeWidth,
+  tabIdOf,
+} from "./browser";
 import {
   PANE_INFO,
   statusWidthOf,
@@ -43,10 +49,9 @@ import {
   tabWidthOf,
 } from "./drag";
 import { type DragState, useDock } from "./host";
-import { type DockId, isPinned, type PaneKind } from "./layout";
+import { closePane, type DockId, isPinned, type PaneKind } from "./layout";
 import { StatusGlyph } from "./panes";
 
-export const tabIdOf = (pane: PaneKind) => `dock-tab-${pane}`;
 export const panelIdOf = (dock: DockId) => `dock-panel-${dock}`;
 
 const STRIP = "data-dock-strip";
@@ -211,6 +216,12 @@ type TabProps = {
   readonly status?: TabStatus;
 };
 
+const focusAfter = (id: string) => {
+  afterPaint(() => {
+    focusById(id);
+  });
+};
+
 /** The keys of a focused tab: move between tabs, move the tab, close it. */
 const useTabKeys = ({
   dock,
@@ -224,22 +235,22 @@ const useTabKeys = ({
     if (key.kind === "none") return;
     event.preventDefault();
     if (key.kind === "close") {
+      const next = closePane(api.layout, pane);
+      if (next === api.layout) return;
       api.close(pane);
+      const active = next[dock].active;
+      focusAfter(active === undefined ? "preview-topbar" : tabIdOf(active));
       return;
     }
     if (key.kind === "reorder") {
       api.move(pane, { dock, index: key.index });
-      afterPaint(() => {
-        focusById(tabIdOf(pane));
-      });
+      focusAfter(tabIdOf(pane));
       return;
     }
     const target = panes[key.index];
     if (target === undefined) return;
     api.open(target);
-    afterPaint(() => {
-      focusById(tabIdOf(target));
-    });
+    focusAfter(tabIdOf(target));
   };
 };
 
@@ -254,12 +265,13 @@ const CloseButton = ({
   const api = useDock();
   return (
     <button
-      aria-label={`Close ${label}`}
+      aria-hidden="true"
       className={`mr-1 flex h-5 w-5 items-center justify-center rounded-[var(--radius-control)] text-[oklch(var(--shell-text-muted))] opacity-60 hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] hover:opacity-100 group-hover:opacity-100 ${TOUCH_TARGET}`}
       onClick={() => {
         api.close(pane);
       }}
       tabIndex={-1}
+      title={`Close ${label}`}
       type="button"
     >
       <X aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />

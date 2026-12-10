@@ -26,6 +26,7 @@ import {
 import { CliOnly } from "../node-flow";
 
 import { paneActionsOf } from "./actions";
+import { tabIdOf } from "./browser";
 import { DOCK_LABEL, PANE_INFO } from "./catalog";
 import type { AgentView, HomeRoutines, PanelTools } from "./data";
 import { useDock } from "./host";
@@ -54,7 +55,7 @@ import {
   SettingsPane,
   UsagePane,
 } from "./project";
-import { DockTabs, panelIdOf, tabIdOf } from "./tabs";
+import { DockTabs, panelIdOf } from "./tabs";
 
 const ICON_BUTTON =
   "h-11 w-11 shrink-0 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))] md:h-[var(--shell-header-btn)] md:w-[var(--shell-header-btn)]";
@@ -382,6 +383,8 @@ export const DockArea = ({
         "flex h-full min-h-0 min-w-0 flex-col bg-[oklch(var(--shell-canvas))] text-[oklch(var(--shell-text-primary))] max-md:fixed max-md:inset-0 max-md:z-50",
         className,
       )}
+      data-mobile-dock={dock === "bottom" ? "" : undefined}
+      id={dock === "bottom" ? "preview-bottom" : undefined}
     >
       <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-0.5 border-b border-[oklch(var(--shell-divider))] pl-[var(--shell-header-pad-x)] pr-0.5 md:pr-2.5">
         <DockTabs dock={dock} tools={tools} />

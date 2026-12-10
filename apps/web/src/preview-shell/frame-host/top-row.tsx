@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 
 import {
+  activeLayer,
   crumbLabelsOf,
   isShortcutAction,
   type NodeLink,
@@ -102,11 +103,11 @@ export const titleOf = (labels: ReturnType<typeof crumbLabelsOf>) =>
   labels.session ?? labels.agent ?? labels.routine ?? labels.project ?? "";
 
 type CommandParts = {
+  readonly focusTerminal: () => void;
   readonly navigate: (href: string) => void;
   /** Opens About Maia, a dialog of the frame. */
   readonly onAbout: () => void;
   readonly onShortcut: (action: ShortcutAction) => void;
-  readonly shown: PanesShown;
   readonly steps: ReturnType<typeof useHistorySteps>;
   readonly store: PreviewStore;
 };
@@ -123,9 +124,8 @@ const HOST_COMMANDS: ReadonlyMap<CommandId, Run> = new Map<CommandId, Run>([
   ],
   [
     "focus-terminal",
-    ({ onShortcut, shown }) => {
-      // The terminal lives in the bottom panel, so showing the panel focuses it.
-      if (!shown.bottom) onShortcut("toggle-bottom");
+    ({ focusTerminal }) => {
+      focusTerminal();
     },
   ],
   [
@@ -160,9 +160,10 @@ const runCommand = (id: CommandId, parts: CommandParts) => {
     store.route,
     workspaceIdOf(store.route, store.data),
   );
+  const runHost = HOST_COMMANDS.get(id);
   if (path !== undefined) navigate(path);
+  else if (runHost !== undefined) runHost(parts);
   else if (isShortcutAction(id)) onShortcut(id);
-  else HOST_COMMANDS.get(id)?.(parts);
 };
 
 /** The bell's rows: a Workspace's open Inbox items (the Sessions that wait on the person), named from its roster. */
@@ -257,7 +258,13 @@ const useNativeMenu = (run: (id: CommandId) => void) => {
   });
   useEffect(() => {
     bind?.(nativeMenusOf(), (id) => {
-      if (isCommandId(id)) latest.current(id);
+      if (!isCommandId(id)) return;
+      const layer = activeLayer();
+      if (
+        layer === undefined ||
+        (id === "launcher" && layer.hasAttribute("data-launcher"))
+      )
+        latest.current(id);
     });
   }, [bind]);
 };
@@ -270,7 +277,10 @@ const useNativeMenu = (run: (id: CommandId) => void) => {
  * opens the Project picker, where N starts in the open Project.
  */
 export const useCommandRunner = (
-  parts: Pick<CommandParts, "onAbout" | "onShortcut" | "shown" | "store">,
+  parts: Pick<
+    CommandParts,
+    "focusTerminal" | "onAbout" | "onShortcut" | "store"
+  >,
 ) => {
   const navigate = useNavigate();
   const steps = useHistorySteps();

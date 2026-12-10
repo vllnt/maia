@@ -14,6 +14,7 @@ import type { ConversationMessage, ForkPoint } from "../..";
 
 import { anchorOf } from "./anchor";
 import { MessageBar } from "./bar";
+import { focusMessageBar } from "./keys";
 
 export type MessageFrameProps = {
   readonly children: ReactNode;
@@ -62,7 +63,11 @@ const EditPrompt = ({ onCancel, onSend, text }: EditPromptProps) => {
           setDraft(event.target.value);
         }}
         onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
-          if (event.key === "Escape") onCancel();
+          if (event.nativeEvent.isComposing || event.key === "Process") return;
+          if (event.key === "Escape") {
+            event.preventDefault();
+            onCancel();
+          }
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             send();
@@ -175,6 +180,7 @@ export const MessageFrame = ({
         <EditPrompt
           onCancel={() => {
             setEditing(undefined);
+            focusMessageBar(article.current);
           }}
           onSend={(text) => {
             setEditing(undefined);

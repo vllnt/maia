@@ -1,9 +1,11 @@
 "use client";
 
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -16,12 +18,14 @@ import {
   type PaneKind,
 } from "../dock";
 import {
+  activeLayer,
   type FrameMode,
   frameModeOf,
   frontSheetOf,
   isDesktopApp,
   isMacPlatform,
   isTextField,
+  isVisible,
   type KeyState,
   onViewportChange,
   onWindowKeys,
@@ -31,6 +35,8 @@ import {
   type Sheet,
   type SheetsOpen,
   type ShortcutAction,
+  tabStops,
+  useShellMenuBinder,
   useShellSource,
   viewportWidth,
 } from "../frame";
@@ -114,13 +120,19 @@ export type Overlay =
 /** Which drawer or sheet is open; a navigation closes the drawers. */
 export const useOverlay = () => {
   const pathname = useShellPath();
-  const [overlay, setOverlay] = useState<Overlay>();
+  const [drawer, setDrawer] = useState<Overlay>();
   const [seenPath, setSeenPath] = useState(pathname);
   if (seenPath !== pathname) {
     setSeenPath(pathname);
-    if (overlay !== "shortcuts") setOverlay(undefined);
+    if (drawer !== "shortcuts") setDrawer(undefined);
   }
-  return { overlay, setOverlay };
+  const returnFocus = useRef<HTMLElement>(null);
+  const setOverlay = useCallback((next: Overlay) => {
+    if (next === "shortcuts" && document.activeElement instanceof HTMLElement)
+      returnFocus.current = document.activeElement;
+    setDrawer(next);
+  }, []);
+  return { overlay: drawer, returnFocus, setOverlay };
 };
 
 /**
@@ -154,10 +166,16 @@ type ToggleParts = {
   readonly allowPanel: boolean;
   readonly dock: Pick<
     DockApi,
-    "isOpen" | "layout" | "open" | "setCollapsed" | "toggle" | "toggleMaximized"
+    | "focusTerminal"
+    | "isOpen"
+    | "layout"
+    | "open"
+    | "setCollapsed"
+    | "toggle"
+    | "toggleMaximized"
   >;
   readonly mode: FrameMode;
-  readonly overlay: ReturnType<typeof useOverlay>;
+  readonly overlay: Omit<ReturnType<typeof useOverlay>, "returnFocus">;
   readonly row: Pick<PaneGroup, "collapsed" | "toggle">;
 };
 
@@ -256,6 +274,7 @@ export const togglesOf = (parts: ToggleParts) => {
       : !row.collapsed("rail");
   return {
     bottomOpen: dock.isOpen("bottom"),
+    focusTerminal: dock.focusTerminal,
     openTool: toolOpenerOf(parts),
     panelOpen,
     railOpen,
@@ -313,6 +332,35 @@ export const usePanelReveal = ({
  * the tablet sidebar and bottom dock) takes none, so Back on a wide window
  * moves the page and never folds a panel.
  */
+const useMobileBottomDock = (open: boolean, onClose: () => void) => {
+  const close = useEffectEvent(onClose);
+  useLayoutEffect(() => {
+    if (!open) return;
+    const node = document.querySelector<HTMLElement>("#preview-bottom");
+    if (node === null) return;
+    if (isVisible(node) && !node.contains(document.activeElement))
+      tabStops(node)[0]?.focus();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || activeLayer() !== node)
+        return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        close();
+        document.querySelector<HTMLElement>("#preview-topbar")?.focus();
+      } else if (event.key === "Tab") {
+        const stops = tabStops(node);
+        if (event.target !== (event.shiftKey ? stops[0] : stops.at(-1))) return;
+        event.preventDefault();
+        (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+      }
+    };
+    node.addEventListener("keydown", onKeyDown);
+    return () => {
+      node.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+};
+
 export const useLayerHistory = ({
   dock,
   mode,
@@ -333,11 +381,13 @@ export const useLayerHistory = ({
   useEffect(() => {
     if (stale) setOverlay(undefined);
   }, [setOverlay, stale]);
+  const closeBottom = () => {
+    dock.setCollapsed("bottom", true);
+  };
   useBackCloses(mode === "mobile" && toggles.railOpen, shut);
   useBackCloses(mode !== "desktop" && toggles.panelOpen, shut);
-  useBackCloses(mode === "mobile" && toggles.bottomOpen, () => {
-    dock.setCollapsed("bottom", true);
-  });
+  useBackCloses(mode === "mobile" && toggles.bottomOpen, closeBottom);
+  useMobileBottomDock(mode === "mobile" && toggles.bottomOpen, closeBottom);
 };
 
 const pressOf = (event: KeyboardEvent) => ({
@@ -350,35 +400,81 @@ const pressOf = (event: KeyboardEvent) => ({
   shiftKey: event.shiftKey,
 });
 
-/**
- * Runs the global shortcuts for the frame's lifetime; `act` always sees the
- * latest frame. A `G` jump takes its keys before the page sees them; other
- * shortcuts run after the page, unless the page already used the key.
- */
+export const restoreFocus =
+  (opener: { readonly current: HTMLElement | null }) => (event: Event) => {
+    event.preventDefault();
+    if (opener.current !== null && isVisible(opener.current))
+      opener.current.focus();
+    else document.querySelector<HTMLElement>("#preview-topbar")?.focus();
+  };
+
+type ShortcutCursor = {
+  readonly nativeMenu: boolean;
+  readonly onAction: (action: ShortcutAction) => void;
+  state: KeyState;
+  waiting?: ShortcutAction;
+};
+
+const resolveCapture = (event: KeyboardEvent, cursor: ShortcutCursor) => {
+  const result = resolveKey(cursor.state, pressOf(event), FRAME_KEYS);
+  cursor.state = result.state;
+  if (!result.handled) return;
+  if (result.exclusive === true) {
+    event.preventDefault();
+    event.stopPropagation();
+    if (result.action !== undefined) cursor.onAction(result.action);
+  } else cursor.waiting = result.action;
+};
+
+const captureShortcut = (event: KeyboardEvent, cursor: ShortcutCursor) => {
+  cursor.waiting = undefined;
+  const chord =
+    (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey
+      ? event.key.toLowerCase()
+      : undefined;
+  const blocked =
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.key === "Process" ||
+    event.getModifierState("AltGraph") ||
+    (cursor.nativeMenu && (chord === "k" || chord === ","));
+  const layer = activeLayer();
+  if (!blocked && layer === undefined) {
+    resolveCapture(event, cursor);
+    return;
+  }
+  cursor.state = {};
+  if (!blocked && chord === "k" && layer?.hasAttribute("data-launcher")) {
+    event.preventDefault();
+    cursor.onAction("launcher");
+  }
+};
+
+/** Handle jumps before local keys and leave other shortcuts to the bubble phase. */
 export const useShortcuts = (act: (action: ShortcutAction) => void) => {
   const onAction = useEffectEvent(act);
+  const nativeMenu = useShellMenuBinder() !== undefined;
   useEffect(() => {
-    let state: KeyState = {};
-    let waiting: ShortcutAction | undefined;
-    return onWindowKeys(
+    const cursor: ShortcutCursor = { nativeMenu, onAction, state: {} };
+    const onFocus = () => {
+      if (activeLayer() !== undefined) cursor.state = {};
+    };
+    window.addEventListener("focusin", onFocus);
+    const stop = onWindowKeys(
       (event) => {
-        const result = resolveKey(state, pressOf(event), FRAME_KEYS);
-        state = result.state;
-        waiting = undefined;
-        if (!result.handled) return;
-        if (result.exclusive === true) {
-          event.preventDefault();
-          event.stopPropagation();
-          if (result.action !== undefined) onAction(result.action);
-        } else waiting = result.action;
+        captureShortcut(event, cursor);
       },
       (event) => {
-        const action = waiting;
-        waiting = undefined;
+        const action = cursor.waiting;
+        cursor.waiting = undefined;
         if (action === undefined || event.defaultPrevented) return;
         event.preventDefault();
         onAction(action);
       },
     );
-  }, []);
+    return () => {
+      stop();
+      window.removeEventListener("focusin", onFocus);
+    };
+  }, [nativeMenu]);
 };

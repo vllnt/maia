@@ -337,7 +337,9 @@ export const TopBar = ({
           "flex min-h-8 shrink-0 items-center [@media(pointer:coarse)]:min-h-11 gap-1 border-b border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-canvas))] px-2 text-[oklch(var(--shell-text-primary))] md:px-3",
           className,
         )}
+        id="preview-topbar"
         ref={header}
+        tabIndex={-1}
       >
         {shown.rail ? null : (
           <SidebarButton

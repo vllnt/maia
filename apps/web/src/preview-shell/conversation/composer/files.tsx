@@ -5,7 +5,7 @@ import { TOUCH_TARGET } from "../../../rows";
 import { TONE_TEXT } from "../../settings";
 import type { ComposerAttach } from "../attachments";
 
-const SIDE = `inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full outline-none ${TOUCH_TARGET}`;
+const SIDE = `inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full ${TOUCH_TARGET}`;
 
 const LINE =
   "m-0 px-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]";
