@@ -11,6 +11,7 @@ import {
 import { DateTime, Schema } from "effect";
 
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import { childOfSql } from "../session/storage/parent-link/index.js";
 
 import { sessionGuardLimits } from "./limits.js";
 
@@ -32,6 +33,11 @@ const decodeLineageRow = Schema.decodeUnknownSync(lineageRowSchema);
 const countRowSchema = Schema.Struct({ count: Schema.Number });
 const decodeCount = (row: unknown): number =>
   Schema.decodeUnknownSync(countRowSchema)(row).count;
+const subtreeCountsRowSchema = Schema.Struct({
+  live: Schema.NullOr(Schema.Number),
+  total: Schema.Number,
+});
+const decodeSubtreeCounts = Schema.decodeUnknownSync(subtreeCountsRowSchema);
 
 /** A Session created before S18, or by `session.spawn`, is a depth-1 worker. */
 export const readSessionLineage = (
@@ -237,25 +243,31 @@ export type SessionSubtree = {
 
 /**
  * Reads what the depth guard would decide for a child of this Session, and
- * the Session's children. A read for display: the create transaction decides.
+ * the Session's direct children across all parent-link tables. A read for
+ * display and tool projection: the create transaction decides.
  */
 export const readSessionSubtree = (
   database: DatabaseSync,
   sessionId: string,
-): SessionSubtree => ({
-  childDepthAdmitted: guardAdmitsChildOf(database, {
-    ...readSessionLineage(database, sessionId),
-    parentSessionId: sessionId,
-  }),
-  children: decodeCount(
+): SessionSubtree => {
+  const counts = decodeSubtreeCounts(
     database
       .prepare(
-        "SELECT COUNT(*) AS count FROM session_lineage WHERE parent_session_id = ?",
+        `SELECT COUNT(*) AS total,
+           SUM(sessions.state NOT IN ${ENDED_STATES}) AS live
+         FROM sessions WHERE ${childOfSql}`,
       )
-      .get(sessionId),
-  ),
-  liveChildren: liveChildren(database, sessionId),
-});
+      .get(sessionId, sessionId, sessionId),
+  );
+  return {
+    childDepthAdmitted: guardAdmitsChildOf(database, {
+      ...readSessionLineage(database, sessionId),
+      parentSessionId: sessionId,
+    }),
+    children: counts.total,
+    liveChildren: counts.live ?? 0,
+  };
+};
 
 /** The leases-per-Session guard, read in the write transaction that grants a lease. */
 export const requireLeaseAdmission = (
