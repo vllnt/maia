@@ -43,7 +43,7 @@ const reasonText = (reason: string) =>
 const PAIRING_DETAILS = [
   "This device reaches a Maia Node by pairing.",
   "On the computer that runs the Node, run: maia node pair --role operator",
-  "Type the Node's address (http://<address>:<port>) and the one-time code it printed.",
+  "Type the Node's address (https://<name> or http://<address>:<port>) and the one-time code it printed.",
 ].join("\n");
 
 /** The pairing form's words and the last failure; the command stays in the details. */

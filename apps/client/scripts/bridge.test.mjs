@@ -107,18 +107,60 @@ void test("the bridge reports the capabilities version the SDK decodes", () => {
   );
 });
 
-void test("a sign-out resets open streams and forgets the pairing in the Keychain", () => {
+const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
+
+void test("a sign-out ends one Node's streams and forgets its pairing in the Keychain", () => {
   assert.match(
     bridge,
-    /case "shell_unpair":\s+resetStreams\(notify: true\)\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
+    /case "shell_unpair":[\s\S]*?guard named == nil \|\| named is String else[\s\S]*?endStreams \{ \$0 == id \}\s+return PairingStore\.forget\(id: id\)\s+\? \.success\(NSNull\(\)\)/u,
   );
-  const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
   assert.match(
     store,
-    /static func forget\(\) -> Bool \{\s+let deleted = SecItemDelete\(query as CFDictionary\)\s+return deleted == errSecSuccess \|\| deleted == errSecItemNotFound/u,
+    /let deleted = SecItemDelete\(query\(account\) as CFDictionary\)\s+return deleted == errSecSuccess \|\| deleted == errSecItemNotFound/u,
   );
   // The capability the page gates its sign-out on stays reported.
   assert.match(bridge, /"pairing": true/u);
+});
+
+void test("each paired Node keeps its own Keychain item, listed without its credential", () => {
+  assert.match(store, /private static let nodePrefix = "node:"/u);
+  assert.match(store, /private static let legacy = "node"/u);
+  const list = /static func list\(\)[\s\S]*?\n {2}\}/u.exec(store)?.[0] ?? "";
+  assert.match(list, /kSecReturnAttributes as String: true/u);
+  assert.doesNotMatch(list, /kSecReturnData/u);
+  // A pick ends every other Node's streams; a request names a paired Node or none.
+  assert.match(
+    bridge,
+    /case "shell_node_select":[\s\S]*?PairingStore\.select\(id\)[\s\S]*?endStreams \{ \$0 != id \}/u,
+  );
+  assert.match(
+    bridge,
+    /guard let named = target else \{ return true \}[\s\S]*?return text == "local" \|\| text\.hasPrefix\("paired:"\)/u,
+  );
+  assert.match(store, /case nil, "local" as String:/u);
+  assert.match(relay, /ShellBridge\.isPairedTarget\(parameters\["target"\]\)/u);
+  assert.match(
+    bridge,
+    /requestsAtOnce = 4\s+private static let requestsInAll = 16/u,
+  );
+});
+
+void test("the active Node follows a pick, a pairing and a removal", () => {
+  // A pick checks the Node by its attributes; a removal of the active Node
+  // moves the pointer to the next one, or deletes it with the last pairing.
+  assert.match(
+    store,
+    /static func select\(_ id: String\) -> Bool \{\s+list\(\)\.contains \{ \$0\.id == id \}/u,
+  );
+  assert.match(
+    swiftFunction(store, "forget"),
+    /guard let next = list\(\)\.first\?\.id else \{ return delete\(active\) \}\s+return write\(active, Data\(next\.utf8\)\)/u,
+  );
+  // A new pairing keeps the canonical origin and ends every other Node's streams.
+  assert.match(
+    swiftFunction(bridge, "pair"),
+    /let kept = origin\.absoluteString[\s\S]*?Pairing\(origin: kept,[\s\S]*?endStreams \{ \$0 != paired \}/u,
+  );
 });
 
 /** @param {string} source @param {string} name */
@@ -310,7 +352,7 @@ void test("ShellBridge send guards header emission before await and origin inser
   const send = swiftFunction(bridge, "send");
   assert.match(
     send,
-    /if let relayAcks, ackGeneration == relayAckGeneration, origin\.host == "127\.0\.0\.1",\s+relayAckOrigins\.contains\(origin\.absoluteString\)\s+\{\s+request\.setValue\(relayAcks, forHTTPHeaderField: "x-maia-relay-ack"\)\s+\}[\s\S]*?try await session\.bytes\(for: request\)[\s\S]*?if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"\s+\{\s+relayAckOrigins\.insert\(origin\.absoluteString\)\s+\}/u,
+    /if let relayAcks, ackGeneration == relayAckGeneration, origin\.scheme == "http", origin\.host == "127\.0\.0\.1",\s+relayAckOrigins\.contains\(origin\.absoluteString\)\s+\{\s+request\.setValue\(relayAcks, forHTTPHeaderField: "x-maia-relay-ack"\)\s+\}[\s\S]*?try await session\.bytes\(for: request\)[\s\S]*?if ackGeneration == relayAckGeneration,\s+origin\.scheme == "http", origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"\s+\{\s+relayAckOrigins\.insert\(origin\.absoluteString\)\s+\}/u,
   );
   assert.doesNotMatch(send, /let ackGeneration = relayAckGeneration/u);
   assert.equal([...bridge.matchAll(/relayAckOrigins\.insert\(/gu)].length, 1);
@@ -440,6 +482,58 @@ void test("the Node's address is dotted decimal without a sign or a leading zero
   assert.match(bridge, /\$0\.isASCII && \$0\.isNumber/u);
 });
 
+void test("an HTTPS origin follows the protocol's grammar, and a refused TLS handshake is unreachable", () => {
+  const schema = readFileSync(
+    join(
+      CLIENT,
+      "..",
+      "..",
+      "packages",
+      "protocol",
+      "src",
+      "local-node",
+      "effect-schema.ts",
+    ),
+    "utf8",
+  );
+  const [, protocol = ""] =
+    /const HTTPS_ORIGIN =\s+\/(.+)\/u;/u.exec(schema) ?? [];
+  const [, swift = ""] =
+    /httpsOrigin = try! NSRegularExpression\(\s+pattern: "(.+)"\)/u.exec(
+      bridge,
+    ) ?? [];
+  assert.ok(protocol && swift);
+  assert.equal(swift.replaceAll("\\\\", "\\"), protocol.replaceAll("\\/", "/"));
+  // ICU's `\d` admits every Unicode decimal digit: both sides spell ASCII.
+  assert.doesNotMatch(protocol, /\\d/u);
+  assert.match(
+    swiftFunction(bridge, "send"),
+    /\.secureConnectionFailed,[\s\S]*?\.serverCertificateUntrusted[\s\S]*?return \.failure\(Refusal\(reason: "node_unreachable"/u,
+  );
+});
+
+void test("an origin check spans the whole text, fails closed on a port it cannot read, and the page pads its own safe areas", () => {
+  const origins = swiftFunction(bridge, "nodeOrigin");
+  // ICU's `$` matches before a final line break, so the match spans the text.
+  assert.match(origins, /match\.range == whole,\s+!text\.hasSuffix\("\\n"\)/u);
+  // A port the pattern captured but `Int` cannot read fails closed.
+  assert.match(
+    origins,
+    /let port = Int\(text\[digits\]\),\s+port <= 65535, port != 443\s+else \{ return nil \}/u,
+  );
+  assert.match(origins, /text\[host\]\.count <= 253/u);
+  // An HTTP origin has no path, not even `/`, as the protocol reads it.
+  assert.match(origins, /parts\.path\.isEmpty, parts\.query == nil/u);
+  // The page pads its own safe areas; the scroll view adds none.
+  assert.match(
+    readFileSync(
+      join(CLIENT, "modules", "maia-shell", "ios", "MaiaShellView.swift"),
+      "utf8",
+    ),
+    /webView\.scrollView\.contentInsetAdjustmentBehavior = \.never/u,
+  );
+});
+
 const NODE = join(CLIENT, "..", "..", "services", "node", "src");
 
 /**
@@ -501,7 +595,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
 void test("only a request the Node refused as a pairing forgets it, and the refusal is read from the error alone", () => {
   assert.match(
     swiftFunction(bridge, "request"),
-    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused, PairingStore\.forget\(pairing\) \{\s+resetStreams\(notify: true\)\s+\}/u,
+    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused, PairingStore\.forget\(pairing\) \{\s+endStreams \{ \$0 == node \}\s+\}/u,
   );
   const refuses = swiftFunction(bridge, "refusesPairing");
   [
@@ -512,8 +606,10 @@ void test("only a request the Node refused as a pairing forgets it, and the refu
   ].forEach((read) => {
     assert.ok(refuses.includes(read), `refusesPairing reads ${read}`);
   });
-  const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
-  assert.match(store, /guard load\(\) == pairing else \{ return false \}/u);
+  assert.match(
+    store,
+    /guard load\(id: id\) == pairing else \{ return false \}/u,
+  );
 });
 
 void test("Maestro YAML flows never mix ${...} interpolation with extra braces", () => {

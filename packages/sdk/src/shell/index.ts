@@ -24,8 +24,13 @@ export {
   type ShellMenus,
 } from "./menu.js";
 export {
+  listShellNodes,
   pairShellNode,
+  selectShellNode,
+  type ShellNodeSelectInvoke,
+  type ShellNodesInvoke,
   type ShellPaired,
+  type ShellPairedNode,
   type ShellPairing,
   type ShellPairInvoke,
   type ShellUnpairInvoke,

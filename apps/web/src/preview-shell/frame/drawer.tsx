@@ -102,7 +102,8 @@ export const FrameDrawer = ({
       <SheetContent
         aria-describedby={undefined}
         className={cn(
-          "gap-0 border-[oklch(var(--shell-frame-border))] p-0 [&>button.absolute]:hidden",
+          // A drawer portals out of the frame, so it pads below a phone's status bar itself; the inset is 0 elsewhere.
+          "gap-0 border-[oklch(var(--shell-frame-border))] p-0 pt-[env(safe-area-inset-top)] [&>button.absolute]:hidden",
           // The right panel is a full-width sheet on a phone, so its Home and Settings tabs both fit; there its edge is the window's, with no line.
           side === "left"
             ? "w-[min(20rem,86vw)] bg-[oklch(var(--shell-rail-bg))]"

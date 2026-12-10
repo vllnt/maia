@@ -1,8 +1,7 @@
-import { useId, useState } from "react";
-
-import { CopyButton, Input } from "@vllnt/ui";
+import { CopyButton } from "@vllnt/ui";
 
 import type { ShellBoot } from "../frame";
+import { PairForm } from "../node-switch";
 
 const PANEL = "m-auto flex w-full max-w-md flex-col gap-y-3 px-6";
 const LINE_TEXT =
@@ -11,82 +10,6 @@ const META =
   "text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))]";
 const ACTION =
   "min-h-11 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] px-3 py-1.5 text-[length:var(--shell-fs-row)] hover:bg-[oklch(var(--shell-row-hover))]";
-
-/** One labelled field of the pairing form, sized for a finger. */
-const PairField = ({
-  label,
-  onChange,
-  secret = false,
-  value,
-}: {
-  readonly label: string;
-  readonly onChange: (value: string) => void;
-  readonly secret?: boolean;
-  readonly value: string;
-}) => {
-  const id = useId();
-  return (
-    <label className="flex flex-col gap-y-1" htmlFor={id}>
-      <span className={META}>{label}</span>
-      <Input
-        autoCapitalize="none"
-        autoComplete={secret ? "one-time-code" : "off"}
-        autoCorrect="off"
-        className="min-h-11"
-        id={id}
-        onChange={(event) => {
-          onChange(event.target.value);
-        }}
-        required
-        spellCheck={false}
-        {...(secret
-          ? { type: "password" }
-          : { inputMode: "url", placeholder: "http://192.0.2.10:4449" })}
-        value={value}
-      />
-    </label>
-  );
-};
-
-/**
- * The pairing form of a shell that reaches its Node by pairing: the Node's
- * address and a one-time code from it. The shell keeps the credential the
- * code redeems; this page never sees it.
- */
-const PairForm = ({
-  pairing: { failure, onPair, pending },
-}: {
-  readonly pairing: NonNullable<ShellBoot["pairing"]>;
-}) => {
-  const [origin, setOrigin] = useState("");
-  const [code, setCode] = useState("");
-  return (
-    <form
-      aria-busy={pending}
-      className="flex flex-col gap-y-3"
-      data-testid="pair-form"
-      onSubmit={(event) => {
-        event.preventDefault();
-        onPair({ code: code.trim(), origin: origin.trim() });
-      }}
-    >
-      <PairField label="Node address" onChange={setOrigin} value={origin} />
-      <PairField label="Pairing code" onChange={setCode} secret value={code} />
-      {failure === undefined ? null : (
-        <p className={META} role="alert">
-          {failure}
-        </p>
-      )}
-      <button
-        className={`${ACTION} self-start px-4 disabled:opacity-60`}
-        disabled={pending}
-        type="submit"
-      >
-        {pending ? "Pairing…" : "Pair"}
-      </button>
-    </form>
-  );
-};
 
 /**
  * A shell's window with no Node: why, in one sentence, Try again (or the
