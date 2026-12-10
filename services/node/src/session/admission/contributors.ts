@@ -1,5 +1,7 @@
 import type { LocalNodeStatusResult } from "@maiaos/protocol";
-import { Ref } from "effect";
+import { Context, Effect, Layer, Ref } from "effect";
+
+import { makeHostCpuWindow, type StatusCpuReading } from "./host.js";
 
 type HostHealth = NonNullable<LocalNodeStatusResult["hostHealth"]>;
 type Contributor = NonNullable<HostHealth["contributors"]>[number];
@@ -110,3 +112,23 @@ export const makeContributorWindow = () => {
       nextReadings(prior, usages, atMs),
     ]);
 };
+
+/** The Node API shares these host and Session CPU windows across status requests. */
+export class HostHealthWindow extends Context.Service<
+  HostHealthWindow,
+  {
+    readonly contributors: ReturnType<typeof makeContributorWindow>;
+    readonly cpu: StatusCpuReading;
+  }
+>()("@maiaos/node/session/HostHealthWindow") {
+  static layer = (ticks?: Parameters<typeof makeHostCpuWindow>[0]) =>
+    Layer.effect(
+      HostHealthWindow,
+      Effect.gen(function* () {
+        return {
+          contributors: makeContributorWindow(),
+          cpu: yield* makeHostCpuWindow(ticks),
+        };
+      }),
+    );
+}

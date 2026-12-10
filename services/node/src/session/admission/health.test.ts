@@ -1,11 +1,12 @@
 import * as NodeFileSystem from "@effect/platform-node-shared/NodeFileSystem";
 import { it } from "@effect/vitest";
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { describe, expect } from "vitest";
 
 import { defaultHeadroomConfig } from "../../configuration/index.js";
 
+import { HostHealthWindow } from "./contributors.js";
 import { hostStatusOf, readHostStatus } from "./health.js";
 
 const GIB = 1024 ** 3;
@@ -153,6 +154,83 @@ describe("Node host health", () => {
         .hostHealth?.pressure,
     ).toEqual({ level: "overloaded", resources: ["cpu"] });
   });
+
+  it.effect("samples one CPU window for all pressure readers", () =>
+    Effect.gen(function* () {
+      const ticks = yield* Ref.make({
+        cpuCores: 2,
+        idle: 100,
+        loadPerCpu: 1,
+        total: 200,
+      });
+      const fs = yield* FileSystem.FileSystem;
+      const directory = yield* fs.makeTempDirectoryScoped();
+      yield* Effect.gen(function* () {
+        const { cpu } = yield* HostHealthWindow;
+        const status = readHostStatus(directory, "pressure", cpu);
+        const read = (
+          ms: number,
+          {
+            cpuCores = 2,
+            idle,
+            total,
+          }: {
+            readonly cpuCores?: number;
+            readonly idle: number;
+            readonly total: number;
+          },
+        ) =>
+          Effect.gen(function* () {
+            yield* TestClock.adjust(ms);
+            yield* Ref.set(ticks, { cpuCores, idle, loadPerCpu: 1, total });
+            return (yield* status).hostHealth;
+          });
+        expect((yield* status).hostHealth).not.toHaveProperty("cpuUsedPercent");
+        expect(yield* read(1000, { idle: 125, total: 300 })).toHaveProperty(
+          "cpuUsedPercent",
+          75,
+        );
+        expect(yield* read(999, { idle: 195, total: 400 })).toHaveProperty(
+          "cpuUsedPercent",
+          75,
+        );
+        expect(yield* read(1, { idle: 225, total: 500 })).toHaveProperty(
+          "cpuUsedPercent",
+          50,
+        );
+        expect(yield* read(60_000, { idle: 226, total: 600 })).toHaveProperty(
+          "cpuUsedPercent",
+          99,
+        );
+        expect(
+          yield* read(60_001, { idle: 250, total: 700 }),
+        ).not.toHaveProperty("cpuUsedPercent");
+        expect(yield* read(1000, { idle: 249, total: 800 })).toHaveProperty(
+          "cpuUsedPercent",
+          100,
+        );
+        expect(yield* read(1000, { idle: 350, total: 900 })).toHaveProperty(
+          "cpuUsedPercent",
+          0,
+        );
+        expect(
+          (yield* readHostStatus(directory, true, cpu)).hostHealth,
+        ).not.toHaveProperty("cpuUsedPercent");
+        expect(yield* read(1000, { idle: 350, total: 900 })).not.toHaveProperty(
+          "cpuUsedPercent",
+        );
+        expect(yield* read(1000, { idle: 1, total: 2 })).not.toHaveProperty(
+          "cpuUsedPercent",
+        );
+        expect(
+          yield* read(1000, { cpuCores: 0, idle: 0, total: 0 }),
+        ).not.toHaveProperty("cpuUsedPercent");
+        expect(
+          yield* read(1000, { idle: 400, total: 1000 }),
+        ).not.toHaveProperty("cpuUsedPercent");
+      }).pipe(Effect.provide(HostHealthWindow.layer(Ref.get(ticks))));
+    }).pipe(Effect.provide(NodeFileSystem.layer)),
+  );
 
   it.effect(
     "samples the other sensors when statfs fails and uses the Effect clock",

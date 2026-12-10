@@ -693,6 +693,7 @@ const localNodeHostHealthEffectSchema = Schema.Struct({
     ),
   ),
   cpuCores: Schema.optional(Schema.Int.check(Schema.isGreaterThan(0))),
+  cpuUsedPercent: Schema.optional(hostPercentEffectSchema),
   diskFreeGib: Schema.optional(hostAmount),
   diskFreePercent: Schema.optional(hostPercentEffectSchema),
   diskPressure: Schema.optional(Schema.Literals(["ok", "warn", "overloaded"])),

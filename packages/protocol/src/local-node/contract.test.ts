@@ -166,6 +166,7 @@ describe("node.status host health", () => {
   it("accepts a warning with absolute host readings", () => {
     const warning = {
       ...hostHealth,
+      cpuUsedPercent: 37.5,
       diskFreeGib: 4.6,
       diskPressure: "warn",
       pressure: { level: "warn", resources: ["disk"] },
@@ -190,6 +191,8 @@ describe("node.status host health", () => {
 
   it.each([
     { cpuCores: 0 },
+    { cpuUsedPercent: -0.01 },
+    { cpuUsedPercent: 100.01 },
     { memoryAvailableGib: Number.POSITIVE_INFINITY },
     { diskFreePercent: 101 },
     { pressure: { level: "ok", resources: ["cpu"] } },

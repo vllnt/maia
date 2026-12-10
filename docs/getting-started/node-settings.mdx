@@ -60,7 +60,12 @@ Agents and coordinators can call `node.status` with
 `hostHealth: "pressure"` before starting heavy work. The response reports
 disk pressure separately so a warning still appears during CPU or RAM
 overload. Older clients can continue to request `hostHealth: true` for
-the original verdict and absolute readings.
+the original verdict and absolute readings. A pressure read includes
+`cpuUsedPercent` when the Node has two host CPU samples 1 to 60 seconds
+apart. It measures the busy share across all cores. Reads within a second
+share the last percentage. The first read and a read after a longer gap
+omit it. Clients that request `"pressure"` need a decoder that accepts
+`cpuUsedPercent` before their Node starts sending the field.
 
 ## The free-disk floor
 
