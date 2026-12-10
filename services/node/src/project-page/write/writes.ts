@@ -22,10 +22,10 @@ import {
 import { requirePage, requireReach } from "../stored/index.js";
 
 import {
-  authorizeMemoryPage,
   authorizeNewBlocks,
   authorizePageArchive,
   authorizePatch,
+  authorizeReservedPage,
   authorizeRestore,
   newBlockKeeper,
   requireOrchestrator,
@@ -191,7 +191,7 @@ export const createPage = (
 ): ProjectPageResult => ({
   ...pageWrite(context, request, (identity) => {
     requireOrchestrator(context, "creates a Page");
-    authorizeMemoryPage(context, request.parameters.slug, "creates");
+    authorizeReservedPage(context, request.parameters.slug, "creates");
     return insertNewPage(context, request.parameters, identity);
   }),
   method: request.method,
@@ -203,7 +203,7 @@ const patchRevision = (
   identity: CommandIdentity,
 ) => {
   const page = requirePage(context, parameters);
-  authorizeMemoryPage(context, page.row.slug, "changes");
+  authorizeReservedPage(context, page.row.slug, "changes");
   if (page.row.state === "archived") throw archived(page.row.pageId);
   authorizePatch(context, page, parameters.ops);
   const conflict = patchConflict(context.database, {
@@ -324,7 +324,7 @@ export const restorePage = (
   ...pageWrite(context, request, (identity) => {
     const { expectedRevision, toRevision } = request.parameters;
     const page = requirePage(context, request.parameters);
-    authorizeMemoryPage(context, page.row.slug, "restores");
+    authorizeReservedPage(context, page.row.slug, "restores");
     const target = earlierRevision(context, page.row, toRevision);
     authorizeRestore(context, page, target.snapshot);
     requireExpected(page, expectedRevision);

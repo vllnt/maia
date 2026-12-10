@@ -37,6 +37,9 @@ export const memoryOwnerAgentOfSlug = (slug: string) =>
     ? `agent_${slug.slice(6, 38)}`
     : undefined;
 
+/** The reserved slug of a Project's Operator Profile Page, which a person alone creates, archives, restores or moves. */
+export const OPERATOR_PROFILE_SLUG = "operator-profile";
+
 /** A Page of the named Project, at its current revision. */
 export const requirePage = (
   context: ProjectPageStoreContext,
