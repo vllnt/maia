@@ -5,7 +5,11 @@ import { inImmediateTransaction } from "../storage/transaction/index.js";
 
 import { SESSION_GOAL_AGGREGATE } from "./contract.js";
 import { isUnderPersonPause } from "./paused.js";
-import { ENDED_GOAL_STATES, readGoalRecord } from "./records.js";
+import {
+  ENDED_GOAL_STATES,
+  readGoalRecord,
+  signalBoardOfGoal,
+} from "./records.js";
 
 /**
  * What one turn did to the Session's goal budget: `none` when no open goal
@@ -43,6 +47,7 @@ const exhaust = (
     }),
     recordedAt,
   });
+  signalBoardOfGoal(database, sessionId, recordedAt);
 };
 
 /**

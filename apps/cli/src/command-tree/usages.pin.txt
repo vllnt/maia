@@ -19,6 +19,7 @@ board tasks claim (<task-id> --expected-revision <revision> | --workspace <works
 board tasks complete <task-id> [--result <text>] --claim-token-stdin --expected-revision <revision> [--as <agent>] [--command-id <id>]
 board tasks create --workspace <workspace-id> --path <path> --text <text> [--label <key=value>...] [--needs <task-id>...] [--priority <urgent|high|normal|low>] [--triage] [--as <agent>] [--command-id <id>]
 board tasks create <thread-id> --workspace <workspace-id> [--needs <task-id>...] [--as <agent>] [--command-id <id>]
+board tasks delegate (<task-id> [--harness <executor-id>] [--model <id>] [--expected-revision <revision>] [--command-id <id>] [--dry-run | --yes] | --confirm-stdin)
 board tasks fail <task-id> --reason <text> --claim-token-stdin --expected-revision <revision> [--as <agent>] [--command-id <id>]
 board tasks list [--workspace <workspace-id>] [--session <session-id>] [--project <project-id>] [--in-project <project-id>] [--path <path>] [--state <state>] [--label <key=value>...] [--limit <1..100>] [--after <cursor>] [--as <agent>]
 board tasks needs <task-id> (<task-id>... | --none) --expected-revision <revision> [--as <agent>] [--command-id <id>]

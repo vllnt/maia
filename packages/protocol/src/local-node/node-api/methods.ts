@@ -21,6 +21,8 @@ export const LOCAL_NODE_REQUEST_METHODS = [
   "board.task.claim",
   "board.task.complete",
   "board.task.create",
+  "board.task.delegate.confirm",
+  "board.task.delegate.preview",
   "board.task.fail",
   "board.task.list",
   "board.task.needs.replace",

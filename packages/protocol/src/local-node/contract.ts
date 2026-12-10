@@ -35,6 +35,10 @@ import type {
   BoardTaskCompleteResult,
   BoardTaskCreateParameters,
   BoardTaskCreateResult,
+  BoardTaskDelegateConfirmParameters,
+  BoardTaskDelegateConfirmResult,
+  BoardTaskDelegatePreviewParameters,
+  BoardTaskDelegatePreviewResult,
   BoardTaskFailParameters,
   BoardTaskFailResult,
   BoardTaskListParameters,
@@ -755,6 +759,14 @@ export type LocalNodeRequestPayload =
   | LocalNodeRequest<"board.task.claim", BoardTaskClaimParameters>
   | LocalNodeRequest<"board.task.complete", BoardTaskCompleteParameters>
   | LocalNodeRequest<"board.task.create", BoardTaskCreateParameters>
+  | LocalNodeRequest<
+      "board.task.delegate.confirm",
+      BoardTaskDelegateConfirmParameters
+    >
+  | LocalNodeRequest<
+      "board.task.delegate.preview",
+      BoardTaskDelegatePreviewParameters
+    >
   | LocalNodeRequest<"board.task.fail", BoardTaskFailParameters>
   | LocalNodeRequest<"board.task.list", BoardTaskListParameters>
   | LocalNodeRequest<
@@ -1553,6 +1565,8 @@ export type LocalNodeSuccessResult =
   | BoardTaskClaimResult
   | BoardTaskCompleteResult
   | BoardTaskCreateResult
+  | BoardTaskDelegateConfirmResult
+  | BoardTaskDelegatePreviewResult
   | BoardTaskFailResult
   | BoardTaskListResult
   | BoardTaskNeedsReplaceResult

@@ -23,6 +23,12 @@ import {
   type BoardTaskCreateParameters,
   boardTaskCreateParametersSchema,
   type BoardTaskCreateResult,
+  type BoardTaskDelegateConfirmParameters,
+  boardTaskDelegateConfirmParametersSchema,
+  type BoardTaskDelegateConfirmResult,
+  type BoardTaskDelegatePreviewParameters,
+  boardTaskDelegatePreviewParametersSchema,
+  type BoardTaskDelegatePreviewResult,
   type BoardTaskFailParameters,
   boardTaskFailParametersSchema,
   type BoardTaskFailResult,
@@ -79,6 +85,9 @@ export type BoardCliDependencies = {
   readonly completeBoardTask: (
     input: BoardTaskCompleteParameters,
   ) => CliNodeEffect<BoardTaskCompleteResult>;
+  readonly confirmDelegateBoardTask: (
+    input: BoardTaskDelegateConfirmParameters,
+  ) => CliNodeEffect<BoardTaskDelegateConfirmResult>;
   readonly createBoardTask: (
     input: BoardTaskCreateParameters,
   ) => CliNodeEffect<BoardTaskCreateResult>;
@@ -94,6 +103,9 @@ export type BoardCliDependencies = {
   readonly postBoardMessage: (
     input: BoardMessagePostParameters,
   ) => CliNodeEffect<BoardMessagePostResult>;
+  readonly previewDelegateBoardTask: (
+    input: BoardTaskDelegatePreviewParameters,
+  ) => CliNodeEffect<BoardTaskDelegatePreviewResult>;
   readonly promoteBoardThread: (
     input: BoardTaskPromoteParameters,
   ) => CliNodeEffect<BoardTaskPromoteResult>;
@@ -251,6 +263,25 @@ const updateClient = (node: CliNodeOperations) => ({
     ),
 });
 
+/** A person's delegation of a task to a new Session: its preview and confirmation. */
+const delegateClient = (node: CliNodeOperations) => ({
+  confirmDelegateBoardTask: (input: BoardTaskDelegateConfirmParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskDelegateConfirmParametersSchema,
+      (client, parameters, options) =>
+        client.confirmDelegateBoardTask(parameters, options),
+      { commandId: input.commandId },
+    ),
+  previewDelegateBoardTask: (input: BoardTaskDelegatePreviewParameters) =>
+    node.runValidatedNodeOperation(
+      input,
+      boardTaskDelegatePreviewParametersSchema,
+      (client, parameters, options) =>
+        client.previewDelegateBoardTask(parameters, options),
+    ),
+});
+
 /** A message posted or replied to. */
 const messageWriteClient = (node: CliNodeOperations) => ({
   postBoardMessage: (input: BoardMessagePostParameters) =>
@@ -298,6 +329,7 @@ export const makeBoardClient = (
   ...lifecycleClient(node),
   ...manageClient(node),
   ...updateClient(node),
+  ...delegateClient(node),
   ...messageReadClient(node),
   ...messageWriteClient(node),
   listBoardTasks: (input: BoardTaskListParameters) =>

@@ -20,6 +20,8 @@ export const SURFACE_BASELINE: Partial<
   ["board.message.reply"]: "SP-W28",
   ["board.path.read"]: "SP-W28",
   ["board.task.complete"]: "SP-W28",
+  ["board.task.delegate.confirm"]: "SP-W28",
+  ["board.task.delegate.preview"]: "SP-W28",
   ["board.task.fail"]: "SP-W28",
   ["board.task.needs.replace"]: "SP-W28",
   ["board.task.plan"]: "SP-W28",

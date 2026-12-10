@@ -16,6 +16,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { applyBoardSignal } from "../board/delegate/index.js";
 import { commandReceiptFromPersisted } from "../command-receipt/storage/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import {
@@ -35,6 +36,7 @@ import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   pollRoomOf,
   type PrStatusChange,
+  pullRequestUrl,
   requireConnection,
   requireLink,
   requireSession,
@@ -399,6 +401,11 @@ const prepareLink = (
     apply: () => {
       insertLink(context.database, link);
       signalPrStatus(context.database, statusChangeOf(context, link));
+      applyBoardSignal(context.database, {
+        at: context.now,
+        sessionId: link.sessionId,
+        signal: { kind: "pull_request.linked", url: pullRequestUrl(link) },
+      });
     },
     eventPayload: {
       connectionId: link.connectionId,

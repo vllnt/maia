@@ -683,7 +683,7 @@ const requireClaimer = (
  * Session-bound one its Session and no lease. An empty `leaseExpiresAt` or
  * `sessionId` stores none.
  */
-const writeClaim = (
+export const writeClaim = (
   context: Context,
   row: TaskRow,
   claim: {

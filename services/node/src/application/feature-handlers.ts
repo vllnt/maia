@@ -16,6 +16,10 @@ import { Effect, Option, Queue } from "effect";
 
 import { executeAgentsRequest } from "../agents/index.js";
 import { executeApprovalRequest } from "../approval/index.js";
+import {
+  type DelegateSessions,
+  executeDelegateRequest,
+} from "../board/delegate/index.js";
 import { executeBoardRequest } from "../board/index.js";
 import { executeBrowserRequest } from "../browser/index.js";
 import {
@@ -109,6 +113,7 @@ import {
 } from "../runtime/node-api/request/index.js";
 import { executeSecretRequest } from "../secret/index.js";
 import {
+  createSessionRequest,
   endStoppedSessionRuntime,
   executeSessionMailboxRequest,
   executeSessionRequest,
@@ -118,6 +123,7 @@ import {
   type SessionMailboxRequest,
   type SessionRequestServices,
   startSessionRequest,
+  stopSessionRequest,
   triageSessionRequest,
   withPersonTriage,
 } from "../session/application/index.js";
@@ -1215,6 +1221,36 @@ const shipConfirmationOf = ({
   validUntil,
 });
 
+/** A delegation's Session create and the stop that undoes it, as the confirming person. */
+const delegateSessions = (
+  sessions: SessionRequestServices,
+): DelegateSessions => ({
+  create: (parameters, actorId) =>
+    Effect.map(
+      createSessionRequest(
+        sessions,
+        { method: "session.create", parameters },
+        { actorId },
+      ),
+      ({ session }) => session,
+    ),
+  stop: ({ commandId, sessionId }, actorId) =>
+    Effect.flatMap(sessions.database.showSession(sessionId), ({ session }) =>
+      stopSessionRequest(
+        sessions,
+        {
+          method: "session.stop",
+          parameters: {
+            commandId,
+            expectedRevision: session.revision,
+            sessionId,
+          },
+        },
+        actorId,
+      ),
+    ).pipe(Effect.asVoid),
+});
+
 /**
  * One context-preserving adapter per registered Node handler. Authentication
  * stays with the transport; each adapter forwards the attached credential to
@@ -1227,11 +1263,24 @@ export const NODE_FEATURE_HANDLERS: NodeFeatureHandlerTable = {
   approval: (services, request, context) =>
     executeApprovalRequest(services, request, context.invocationCredential),
   board: (services, request, context) =>
-    executeBoardRequest(
-      { board: services.database.board, profile: services.profile },
-      request,
-      context.invocationCredential,
-    ),
+    Effect.gen(function* () {
+      const inspector = yield* RepositoryInspector;
+      const delegation = {
+        board: services.database.board,
+        previewProofs: services.database.previewProofs,
+        sessions: delegateSessions(sessionRequestServices(services, inspector)),
+      };
+      return yield* executeBoardRequest(
+        {
+          board: services.database.board,
+          delegate: (caller, delegated) =>
+            executeDelegateRequest(delegation, caller, delegated),
+          profile: services.profile,
+        },
+        request,
+        context.invocationCredential,
+      );
+    }),
   browser: (services, request, context) =>
     executeBrowserRequest(services, request, context.invocationCredential),
   connection: executeConnectionControlRequest,

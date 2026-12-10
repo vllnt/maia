@@ -190,6 +190,8 @@ type ReadyInput = {
   readonly actor: BoardActor;
   readonly commandId: string;
   readonly now: string;
+  /** False when a Node signal, which keeps no receipt, completed the task: its events then name no command. */
+  readonly receipted?: boolean;
   readonly taskId: string;
 };
 
@@ -202,7 +204,7 @@ const appendReadiedEvent = (
   appendDerivedEvent(database, {
     aggregateId: taskId,
     aggregateType: BOARD_TASK_AGGREGATE_TYPE,
-    commandId: input.commandId,
+    ...(input.receipted === false ? {} : { commandId: input.commandId }),
     kind: "board.task.readied",
     payloadJson: JSON.stringify({
       neededTaskId: input.taskId,

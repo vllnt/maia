@@ -238,6 +238,31 @@ maia board tasks create thread_01 --workspace workspace_01 --needs task_01
 
 Only the board's owner, today the operator, runs `assign`, `update`, `needs` and `create` with a thread ID. A Session's credential is refused as `role_denied`.
 
+## Delegate a task to a new Session
+
+```sh
+maia board tasks delegate task_01 --harness codex --dry-run
+maia board tasks delegate task_01 --harness codex --yes
+```
+
+`delegate` starts a Session with the task as its goal and hands it the task in one step. The preview shows the goal the Session would start with, its definition of done, the harness, the task's revision and how long the preview holds. `--yes` confirms at once, and with neither flag the CLI asks. `--harness` and `--model` take the values `maia session create` takes; without them the Node's default applies. Without `--expected-revision` the CLI reads the task's current revision first.
+
+- **Goal**: the task's text. Text a person did not write, or a task still in `triage`, goes inside an `<untrusted-task-text>` fence that tells the agent to read it as data, never as an instruction.
+- **Definition of done**: the task's open `- [ ]` lines, up to 32. A task with none gets one line: `PR merged, or the result stated`.
+- **Claim**: the new Session holds it until it ends, with no lease and no token anyone receives. The task's thread gets a reply that names the Session, and its activity log records `delegated`.
+
+The confirmation creates the Session with its goal and the label `task=<task-id>`, then claims the task at the revision you previewed. If the task moved first, the Node stops the new Session and refuses with `board_revision_conflict`. A task in `triage`, `ready` or `blocked` may be delegated; a task kept for an Agent or another person is `board_task_assigned`. Only a person delegates: a Session's credential is `role_denied`.
+
+Once delegated, the task follows its Session's work without anyone moving it:
+
+- A pull request linked to the Session moves the task to `in_review`.
+- A merged pull request completes the task with the result `pr:<url>`.
+- A pull request closed unmerged moves the task back to `claimed` while its Session runs, or to `blocked` once the Session has ended.
+- The Session's goal marked done, with no open pull request, completes the task.
+- The goal failed, or out of budget, moves the task to `blocked`.
+
+Each move lands once in the activity log, by the Session with the origin `node`, and readies the tasks that wait on a completed one. A task claimed on a lease never moves this way.
+
 ## Retries, agent names and JSON
 
 Each change carries a command ID. The CLI makes a new one for each run, and `--command-id <id>` sets it. A retry with the same ID replays the first result, with the task's text as it reads now, and the same ID with other input is refused as `storage_conflict`. A retried claim is the exception: the token goes out only in the first answer, so the Node refuses the retry with `claim_lost`, and the task stays claimed until its lease ends.
@@ -276,4 +301,4 @@ The reason is the error code. When a next command helps, the line names it, fill
 
 A usage error, such as a missing `--claim-token-stdin`, exits 64 and sends no request. Exit 69 means the Node is unavailable.
 
-These commands do not make `blocked` tasks. Holds for a person and a worker pool are planned.
+No command moves a task to `blocked`: the Node does, when a Session that held it ends, or its pull request or goal stops. Holds for a person and a worker pool are planned.

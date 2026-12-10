@@ -37,6 +37,7 @@ import {
   readGoalRecord,
   requireGoalSession,
   requireSession,
+  signalBoardOfGoal,
 } from "./records.js";
 
 /** What a goal change reads and writes as: the pause's preview proofs aside. */
@@ -766,7 +767,14 @@ export const mutateGoal = (
     commitCommandWithMutation({
       database: context.database,
       input: journalInput(identity, request.parameters.sessionId, prepared),
-      mutate: prepared.apply,
+      mutate: () => {
+        prepared.apply();
+        signalBoardOfGoal(
+          context.database,
+          request.parameters.sessionId,
+          context.now,
+        );
+      },
       recordedAt: context.now,
     }),
   );

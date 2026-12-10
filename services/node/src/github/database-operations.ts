@@ -38,6 +38,7 @@ import {
   listWatchedLinks,
   type RecordedEvent,
   requireReadableLink,
+  signalPrSettled,
   signalPrStatus,
   type WatchedLink,
   withinHostCap,
@@ -237,6 +238,7 @@ const fireOperations = ({
         linkId,
         recordedAt: now,
       });
+      signalPrSettled(database, { events: current, linkId, now, sessionId });
     }),
 });
 

@@ -9,6 +9,7 @@ board show
 board tasks cancel
 board tasks claim
 board tasks create
+board tasks delegate
 board tasks list
 board tasks needs
 board tasks plan

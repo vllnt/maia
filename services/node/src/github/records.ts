@@ -11,6 +11,7 @@ import {
 } from "@maiaos/protocol";
 import { Schema } from "effect";
 
+import { applyBoardSignal } from "../board/delegate/index.js";
 import { archivedProjectForSessionSql } from "../hold/index.js";
 import { makeNodeRuntimeError } from "../runtime/errors/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
@@ -440,6 +441,49 @@ export const signalPrStatus = (
     kind: "pr.status.changed",
     payloadJson: JSON.stringify({ linkId }),
     recordedAt,
+  });
+};
+
+/** A linked pull request's address on github.com, as a board task links it. */
+export const pullRequestUrl = (pull: {
+  readonly number: number;
+  readonly repository: string;
+}): string =>
+  `https://github.com/${pull.repository}/pull/${String(pull.number)}`;
+
+const decodeLinkTarget = Schema.decodeUnknownSync(
+  Schema.Struct({ number: Schema.Number, repository: Schema.String }),
+);
+
+/**
+ * Tells the board that the link's pull request merged or closed, in the
+ * caller's transaction; the board moves a task its Session holds in review
+ * on it, once per event.
+ */
+export const signalPrSettled = (
+  database: DatabaseSync,
+  input: {
+    readonly events: readonly PrEvent[];
+    readonly linkId: string;
+    readonly now: string;
+    readonly sessionId: string;
+  },
+): void => {
+  const { events, linkId, now, sessionId } = input;
+  events.forEach(({ key, kind }) => {
+    if (kind !== "merged" && kind !== "closed") return;
+    const url = pullRequestUrl(
+      decodeLinkTarget(
+        database
+          .prepare("SELECT number, repository FROM pr_links WHERE link_id = ?")
+          .get(linkId),
+      ),
+    );
+    applyBoardSignal(database, {
+      at: now,
+      sessionId,
+      signal: { key: `${linkId}:${key}`, kind: `pull_request.${kind}`, url },
+    });
   });
 };
 

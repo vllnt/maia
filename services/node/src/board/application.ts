@@ -12,8 +12,10 @@ import {
 
 import {
   type BoardCaller,
+  type BoardDelegateRequest,
   type BoardRequest,
   type BoardResult,
+  isBoardDelegateRequest,
   isBoardReadRequest,
   isBoardThreadRequest,
 } from "./contract.js";
@@ -31,15 +33,36 @@ const OPERATOR = {
   kind: "person",
 } as const;
 
+/** A person's delegation of a task to a new Session, which the Node composes: it starts Sessions. */
+export type BoardDelegate = (
+  caller: BoardCaller,
+  request: BoardDelegateRequest,
+) => Effect.Effect<BoardResult, NodeRuntimeError>;
+
+type BoardServices = {
+  readonly board: BoardStore;
+  readonly delegate?: BoardDelegate;
+};
+
+const personOnly = () =>
+  makeNodeRuntimeError(
+    "role_denied",
+    "A Session never delegates a task; a person does.",
+  );
+
 const run = (
-  store: BoardStore,
+  { board, delegate }: BoardServices,
   caller: BoardCaller,
   request: BoardRequest,
 ): Effect.Effect<BoardResult, NodeRuntimeError> => {
-  if (isBoardThreadRequest(request)) return store.thread(caller, request);
+  if (isBoardThreadRequest(request)) return board.thread(caller, request);
+  if (isBoardDelegateRequest(request))
+    return caller.session === undefined && delegate !== undefined
+      ? delegate(caller, request)
+      : Effect.fail(personOnly());
   return isBoardReadRequest(request)
-    ? store.read(caller, request)
-    : store.mutate(caller, request);
+    ? board.read(caller, request)
+    : board.mutate(caller, request);
 };
 
 /** The operator's caller, from the client context the Node resolved; the board refuses any attached or non-client context. */
@@ -56,14 +79,14 @@ export const operatorCaller = (
  * an Invocation attachment, as the Run ledger does.
  */
 export const executeBoardRequest = Effect.fn("Board.executeRequest")(function* (
-  services: { readonly board: BoardStore; readonly profile: string },
+  services: BoardServices & { readonly profile: string },
   request: BoardRequest,
   invocationCredential?: Uint8Array,
 ): Effect.fn.Return<BoardResult, NodeRuntimeError> {
   if (invocationCredential !== undefined)
     return yield* Effect.fail(operatorRequired());
   const client = yield* showAuthenticatedClientContext(services.profile);
-  return yield* run(services.board, yield* operatorCaller(client), request);
+  return yield* run(services, yield* operatorCaller(client), request);
 });
 
 /**
@@ -82,7 +105,7 @@ export const executeSessionBoardRequest = (
   request: BoardRequest,
 ): Effect.Effect<BoardResult, NodeRuntimeError> =>
   run(
-    store,
+    { board: store },
     {
       actorId: session.actorId,
       principal: OPERATOR,

@@ -49,9 +49,11 @@ const recordingStore = () => {
     }).pipe(Effect.andThen(Effect.die("served")));
   const store: BoardStore = {
     heldTasks: () => Effect.die("served"),
+    inspect: answer,
     mutate: answer,
     read: answer,
     thread: answer,
+    transact: answer,
   };
   return { callers, store };
 };

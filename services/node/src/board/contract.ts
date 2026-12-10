@@ -34,9 +34,17 @@ export type BoardManageRequest = Extract<
       | "board.task.update";
   }
 >;
+/** A person's delegation of a task to a new Session (TASK-FLOW-1); no Session makes one. */
+export type BoardDelegateRequest = Extract<
+  BoardTaskRequest,
+  { readonly method: `board.task.delegate.${string}` }
+>;
 export type BoardMutationRequest = Exclude<
   BoardTaskRequest,
-  BoardManageRequest | BoardPlanRequest | BoardReadRequest
+  | BoardDelegateRequest
+  | BoardManageRequest
+  | BoardPlanRequest
+  | BoardReadRequest
 >;
 /** Every change to one task, recorded with the task's receipt. */
 export type BoardTaskChangeRequest = BoardManageRequest | BoardMutationRequest;
@@ -76,6 +84,11 @@ export const isBoardManageRequest = (
   request.method === "board.task.needs.replace" ||
   request.method === "board.task.promote" ||
   request.method === "board.task.update";
+
+export const isBoardDelegateRequest = (
+  request: BoardRequest,
+): request is BoardDelegateRequest =>
+  request.method.startsWith("board.task.delegate.");
 
 export const isBoardReadRequest = (
   request: BoardRequest,
@@ -124,7 +137,10 @@ export const boardActorOf = (
 
 /** Every request that changes the board under a command id. */
 type BoardCommandRequest =
-  BoardPlanRequest | BoardTaskChangeRequest | BoardThreadMutationRequest;
+  | BoardDelegateRequest
+  | BoardPlanRequest
+  | BoardTaskChangeRequest
+  | BoardThreadMutationRequest;
 
 export type BoardCommandIdentity = {
   readonly actorId: string;

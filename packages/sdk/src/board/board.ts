@@ -15,6 +15,10 @@ import type {
   BoardTaskCompleteResult,
   BoardTaskCreateParameters,
   BoardTaskCreateResult,
+  BoardTaskDelegateConfirmParameters,
+  BoardTaskDelegateConfirmResult,
+  BoardTaskDelegatePreviewParameters,
+  BoardTaskDelegatePreviewResult,
   BoardTaskFailParameters,
   BoardTaskFailResult,
   BoardTaskListParameters,
@@ -63,6 +67,11 @@ export type BoardClient = {
     parameters: BoardTaskCompleteParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardTaskCompleteResult>;
+  /** Hands a task to a new Session from the preview a person confirms (TASK-FLOW-1). */
+  readonly confirmDelegateBoardTask: (
+    parameters: BoardTaskDelegateConfirmParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskDelegateConfirmResult>;
   readonly createBoardTask: (
     parameters: BoardTaskCreateParameters,
     options: LocalNodeRequestOptions,
@@ -83,6 +92,11 @@ export type BoardClient = {
     parameters: BoardMessagePostParameters,
     options: LocalNodeRequestOptions,
   ) => Promise<BoardMessagePostResult>;
+  /** Previews a delegation: the Session and goal a confirmation would start, with its proof. */
+  readonly previewDelegateBoardTask: (
+    parameters: BoardTaskDelegatePreviewParameters,
+    options: LocalNodeRequestOptions,
+  ) => Promise<BoardTaskDelegatePreviewResult>;
   readonly promoteBoardThread: (
     parameters: BoardTaskPromoteParameters,
     options: LocalNodeRequestOptions,
