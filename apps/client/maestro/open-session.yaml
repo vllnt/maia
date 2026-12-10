@@ -7,9 +7,11 @@ tags:
   - node
 ---
 - runFlow: subflows/home.yaml
-# A row's link shows the Session's title plus its age/executor in the
-# accessible name (apps/web/src/preview-shell/workspace-home/row.tsx).
-- tapOn: "${MAIA_SESSION_TITLE}.*"
+# A Workspace Home row link pairs the Session's title with its age (`just now`,
+# `12m ago`, `MM/DD/YYYY`, apps/web/src/preview-shell/workspace-home/row.tsx),
+# unlike the iPad sidebar Machine Health card's contributor button
+# (apps/web/src/preview-shell/settings/machines/fleet-health.tsx).
+- tapOn: "${MAIA_SESSION_TITLE}.*(just now|[0-9]+[mhd] ago|[0-9]{2}/[0-9]{2}/[0-9]{4}).*"
 # The composer's field (apps/web/src/preview-shell/conversation/composer/field.tsx).
 - extendedWaitUntil:
     visible: "Message"

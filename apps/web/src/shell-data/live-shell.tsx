@@ -110,6 +110,7 @@ import {
   type LiveTranscript,
   routineEntriesOf,
   shellDataOf,
+  standInPathOf,
   workspacesOf,
 } from "./assemble";
 import {
@@ -1081,14 +1082,25 @@ const opensNewSession = () =>
 /**
  * `/preview` names no page: once the Node answered, a Node with no Project
  * opens onboarding first, unless this browser dismissed it; any other opens
- * its first Workspace, at New Session when the address asks for it.
+ * its first Workspace, at New Session when the address asks for it. When a
+ * route sits on the stand-in Workspace and real Workspaces replace it, the
+ * address moves to the real Workspace in place.
  */
-const useOpenFirstPage = (live: LiveSnapshot | undefined) => {
+const useOpenFirstPage = (
+  live: LiveSnapshot | undefined,
+  route: Route | undefined,
+  atRoot: boolean,
+) => {
   const replace = useReplace();
+  const standIn = live === undefined ? undefined : standInPathOf(live, route);
   const first = live === undefined ? undefined : workspacesOf(live)[0]?.id;
   const projects = live?.projects.length;
   useEffect(() => {
-    if (projects === undefined) return;
+    if (standIn !== undefined) {
+      replace(`${standIn}${globalThis.location.search}`);
+      return;
+    }
+    if (!atRoot || projects === undefined) return;
     if (needsOnboarding(projects, runInBrowser(readDismissed)))
       replace(SCREENS.onboarding.href);
     else if (first !== undefined)
@@ -1098,7 +1110,7 @@ const useOpenFirstPage = (live: LiveSnapshot | undefined) => {
           workspaceId: first,
         }),
       );
-  }, [first, projects, replace]);
+  }, [atRoot, first, projects, replace, standIn]);
 };
 
 /**
@@ -1170,7 +1182,7 @@ const LiveSource = memo(function LiveSource({
     onParts(parts);
   });
   // Pages outside the routes, such as onboarding, stay where they are.
-  useOpenFirstPage(segments.length === 0 ? ready : undefined);
+  useOpenFirstPage(ready, route, segments.length === 0);
   return null;
 });
 

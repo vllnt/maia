@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../connection";
+import { DEFAULT_WORKSPACE_ID } from "../preview-shell";
 import {
   failedWith,
   fakePage,
@@ -12,6 +13,7 @@ import {
   succeeded,
 } from "../testing/fake-page";
 
+import { standInPathOf, workspacesOf } from "./assemble";
 import {
   heldThroughBusy,
   isUnreachableRefresh,
@@ -211,6 +213,62 @@ describe("readSnapshot's Workspaces", () => {
       },
       { id: "container_empty", name: "Empty", projectIds: [] },
     ]);
+  });
+
+  it("reads container.index.list in the first wave and recovers a stand-in route once it answers", async () => {
+    const order: string[] = [];
+    let containerReads = 0;
+    const page = fakePage((sent) => {
+      const { method } = requestOf(sent);
+      order.push(method);
+      if (method === "project.list")
+        return listed(sent, "project.list", [
+          projectRecord("project_mobile", "Mobile"),
+        ]);
+      if (method === "session.list") return listed(sent, "session.list", []);
+      if (method === "container.index.list") {
+        containerReads += 1;
+        if (containerReads === 1) throw new TypeError("Failed to fetch");
+        return succeeded(sent, {
+          items: [
+            {
+              container: container("container_mobile", "Mobile"),
+              projectCount: 1,
+              projects: [
+                { id: "project_mobile", name: "Mobile", revision: "1" },
+              ],
+            },
+          ],
+          method: "container.index.list",
+        });
+      }
+      return failedWith(sent, { code: "not_found", message: "None." }, 404);
+    });
+    const cache = makeReadCache();
+    const [first, second] = await Effect.runPromise(
+      Effect.gen(function* () {
+        const initial = yield* readSnapshot(cache);
+        yield* (yield* Connection).forgetReads;
+        return [initial, yield* readSnapshot(cache)] as const;
+      }).pipe(
+        Effect.provide(
+          Layer.succeed(Connection, makeConnection(page.platform)),
+        ),
+      ),
+    );
+    expect(order.slice(0, 2).toSorted()).toEqual([
+      "container.index.list",
+      "project.list",
+    ]);
+    expect(workspacesOf(first).map(({ id }) => id)).toEqual([
+      DEFAULT_WORKSPACE_ID,
+    ]);
+    expect(
+      standInPathOf(second, {
+        kind: "workspace",
+        workspaceId: DEFAULT_WORKSPACE_ID,
+      }),
+    ).toBe("/preview/w/container_mobile");
   });
 });
 

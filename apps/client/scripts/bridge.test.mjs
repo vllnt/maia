@@ -494,6 +494,25 @@ void test("only a request the Node refused as a pairing forgets it, and the refu
   assert.match(store, /guard load\(\) == pairing else \{ return false \}/u);
 });
 
+void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "open-session.yaml"),
+    "utf8",
+  );
+  const match = /- tapOn: "([^"]+)"/u.exec(flow);
+  assert.ok(match?.[1], "open-session.yaml must have a quoted tapOn selector");
+  const pattern = new RegExp(
+    `^${match[1].replace("${MAIA_SESSION_TITLE}", "Mobile stream check")}$`,
+    "u",
+  );
+  assert.match("Mobile stream check just now", pattern);
+  assert.match("Mobile stream check 9m ago", pattern);
+  assert.match("Mobile stream check 12m ago Codex CLI", pattern);
+  assert.match("Mobile stream check 12/01/2026 Codex CLI", pattern);
+  assert.doesNotMatch("Mobile stream check", pattern);
+  assert.doesNotMatch("Mobile stream check CPU 0% · RAM 0.0 GiB", pattern);
+});
+
 void test("a web content process that dies reloads the page within a bound", () => {
   assert.match(view, /func webViewWebContentProcessDidTerminate\(/u);
   assert.match(view, /reloadsPerMinute = \d+/u);

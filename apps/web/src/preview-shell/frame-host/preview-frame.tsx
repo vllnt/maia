@@ -89,6 +89,8 @@ import {
   usePanelReveal,
 } from "./use-frame";
 
+import { DEFAULT_WORKSPACE_ID } from "..";
+
 /**
  * The centre before the Node's first answer: the page's shape while the
  * shell waits for the Node, the way to sign in when none signed the window in, and
@@ -105,14 +107,20 @@ const CentreGate = ({
   const failure = useShellFailure();
   const boot = useShellBoot();
   const { data, route } = store;
-  if (status === "ready")
-    return route !== undefined &&
+  if (status === "ready") {
+    if (
+      route !== undefined &&
       "workspaceId" in route &&
-      !(data.workspaces ?? []).some(({ id }) => id === route.workspaceId) ? (
-      <NotFoundPanel homeHref="/preview" />
-    ) : (
-      children
-    );
+      !(data.workspaces ?? []).some(({ id }) => id === route.workspaceId)
+    )
+      return route.workspaceId === DEFAULT_WORKSPACE_ID &&
+        (data.workspaces?.length ?? 0) > 0 ? (
+        <CentreSkeleton label="Opening your Workspace" />
+      ) : (
+        <NotFoundPanel homeHref="/preview" />
+      );
+    return children;
+  }
   // A shell's window with no Node says how to start one, never "Waiting" forever.
   if (boot !== undefined) return <BootPanel boot={boot} />;
   if (status === "signed-out") return <SignInPrompt />;
