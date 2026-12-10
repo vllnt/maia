@@ -20,7 +20,7 @@ import type { RepositoryInspector } from "../../project-workspace/repository/ind
 import type { ProviderPoolService } from "../../provider/index.js";
 import {
   makeNodeRuntimeError,
-  NodeRuntimeError,
+  type NodeRuntimeError,
 } from "../../runtime/errors/index.js";
 import { createsWritingSession } from "../../session-guard/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
@@ -96,7 +96,11 @@ import {
 } from "./settings/index.js";
 import { executeSetupRequest } from "./setup/index.js";
 import {
+  confirmInPlaceSwitch,
+  drainRuntimeUnder,
   isSameBinding,
+  previewInPlaceSwitch,
+  selectPiProvider,
   switchDigest,
   switchedExecutor,
   type SwitchTarget,
@@ -918,77 +922,43 @@ const sealedPreview = Effect.fn("Session.sealedPreview")(function* (
   };
 });
 
-/** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
-const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
-  services: SessionRequestServices,
-  request: Extract<
-    SessionRequest,
-    { readonly method: "session.switch.preview" }
-  >,
-) {
-  const { commandId, sessionId, target } = request.parameters;
-  const { session: source } = yield* services.database.showSession(sessionId);
-  const binding = yield* forkBinding(services.executors, source, target);
-  const create = yield* switchCreation(services, source, {
-    binding,
-    commandId,
-  });
-  yield* requireRoomUnlessCreated(services, create, binding);
-  const bound = {
-    commandId,
-    expectedRevision: source.revision,
-    sessionId,
-    target,
-  };
-  return {
-    ...bound,
-    ...(yield* sealedPreview(services, {
-      inputDigest: switchDigest(LOCAL_USER_ACTOR_ID, bound),
-      path: binding.path,
-    })),
-    method: "session.switch.preview" as const,
-  };
+type SwitchPreviewInput = Extract<
+  SessionRequest,
+  { readonly method: "session.switch.preview" }
+>["parameters"];
+type SwitchConfirmInput = Extract<
+  SessionRequest,
+  { readonly method: "session.switch.confirm" }
+>["parameters"];
+
+const inPlaceSwitchServices = (services: SessionRequestServices) => ({
+  ...services,
+  actorId: LOCAL_USER_ACTOR_ID,
+  requireConfirmation: (
+    source: Session,
+    input: { readonly digest: string; readonly parameters: SwitchConfirmInput },
+  ) => requireConfirmation(services, source, { ...input, operation: "switch" }),
+  scheduleActivation: (sessionId: string) =>
+    scheduleNewSessionActivation(activationServices(services), sessionId),
+  stopRuntime: (
+    source: Session,
+    stillWanted: Effect.Effect<boolean, NodeRuntimeError>,
+  ) =>
+    runtimeFor(services, source)?.stopSession?.(source.id, stillWanted) ??
+    Effect.succeed(true),
 });
 
-/** A new switch confirmation is one this Node minted, for a successor it has room to start. */
-const requireSwitchConfirmation = (
+const previewSwitchTarget = Effect.fn("Session.previewSwitchTarget")(function* (
   services: SessionRequestServices,
   source: Session,
-  {
-    binding,
-    parameters,
-  }: {
-    readonly binding: ForkBinding;
-    readonly parameters: Extract<
-      SessionRequest,
-      { readonly method: "session.switch.confirm" }
-    >["parameters"];
-  },
-) =>
-  requireConfirmation(services, source, {
-    digest: switchDigest(LOCAL_USER_ACTOR_ID, parameters),
-    operation: "switch",
-    parameters,
-  }).pipe(Effect.andThen(requireSuccessorStart(services, binding)));
-
-/**
- * A switch moves a Session's work to a successor Session on the target, since a
- * Session's executor binding never changes. It creates under the create
- * receipt, so a retry replays it even after the preview expires. The
- * successor starts idle and takes the source's turns with its first message.
- * The source keeps its binding and history.
- */
-const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
-  services: SessionRequestServices,
-  request: Extract<
-    SessionRequest,
-    { readonly method: "session.switch.confirm" }
-  >,
+  parameters: SwitchPreviewInput,
 ) {
-  const { parameters } = request;
-  const { session: source } = yield* services.database.showSession(
-    parameters.sessionId,
-  );
+  if (parameters.mode === "in-place")
+    return yield* previewInPlaceSwitch(
+      inPlaceSwitchServices(services),
+      source,
+      parameters.target,
+    );
   const binding = yield* forkBinding(
     services.executors,
     source,
@@ -998,15 +968,91 @@ const switchConfirmRequest = Effect.fn("Session.switchConfirm")(function* (
     binding,
     commandId: parameters.commandId,
   });
-  const prior = yield* priorCreation(services, create);
-  if (prior === undefined)
-    yield* requireSwitchConfirmation(services, source, { binding, parameters });
-  const created = prior ?? (yield* createSessionRequest(services, create));
+  yield* requireRoomUnlessCreated(services, create, binding);
+  return { goalCarried: false, path: binding.path };
+});
+
+/** What a switch will do, refused here when the target's executor lacks a capability; nothing persists until the confirmation. */
+const switchPreviewRequest = Effect.fn("Session.switchPreview")(function* (
+  services: SessionRequestServices,
+  request: { readonly parameters: SwitchPreviewInput },
+) {
+  const { commandId, mode, sessionId, target } = request.parameters;
+  const { session: source } = yield* services.database.showSession(sessionId);
+  const { goalCarried, path } = yield* previewSwitchTarget(
+    services,
+    source,
+    request.parameters,
+  );
+  const bound = {
+    commandId,
+    expectedRevision: source.revision,
+    ...(mode ? { mode } : {}),
+    sessionId,
+    target,
+  };
+  const sealed = yield* sealedPreview(services, {
+    inputDigest: switchDigest(LOCAL_USER_ACTOR_ID, bound),
+    path,
+  });
   return {
-    ...(yield* successorOf(services, source, { binding, created })),
-    method: "session.switch.confirm" as const,
+    ...bound,
+    ...(goalCarried ? { goalCarried: true } : {}),
+    ...sealed,
+    method: "session.switch.preview" as const,
   };
 });
+
+/** A new switch confirmation is one this Node minted, for a successor it has room to start. */
+const requireSwitchConfirmation = (
+  services: SessionRequestServices,
+  source: Session,
+  input: {
+    readonly binding: ForkBinding;
+    readonly parameters: SwitchConfirmInput;
+  },
+) =>
+  requireConfirmation(services, source, {
+    digest: switchDigest(LOCAL_USER_ACTOR_ID, input.parameters),
+    operation: "switch",
+    parameters: input.parameters,
+  }).pipe(Effect.andThen(requireSuccessorStart(services, input.binding)));
+
+const confirmSuccessorSwitch = Effect.fn("Session.confirmSuccessorSwitch")(
+  function* (services: SessionRequestServices, parameters: SwitchConfirmInput) {
+    const { session: source } = yield* services.database.showSession(
+      parameters.sessionId,
+    );
+    const binding = yield* forkBinding(
+      services.executors,
+      source,
+      parameters.target,
+    );
+    const create = yield* switchCreation(services, source, {
+      binding,
+      commandId: parameters.commandId,
+    });
+    const prior = yield* priorCreation(services, create);
+    if (prior === undefined)
+      yield* requireSwitchConfirmation(services, source, {
+        binding,
+        parameters,
+      });
+    const created = prior ?? (yield* createSessionRequest(services, create));
+    return {
+      ...(yield* successorOf(services, source, { binding, created })),
+      method: "session.switch.confirm" as const,
+    };
+  },
+);
+
+const switchConfirmRequest = (
+  services: SessionRequestServices,
+  request: { readonly parameters: SwitchConfirmInput },
+) =>
+  request.parameters.mode === "in-place"
+    ? confirmInPlaceSwitch(inPlaceSwitchServices(services), request.parameters)
+    : confirmSuccessorSwitch(services, request.parameters);
 
 /** What a fork will do, refused here when its turn, checkpoint or executor path is missing; nothing persists until the confirmation. */
 const forkPreviewRequest = Effect.fn("Session.forkPreview")(function* (
@@ -1277,54 +1323,6 @@ const previewedSessionRequest = (
   }
 };
 
-const requireAvailableProvider = Effect.fn("Session.requireAvailableProvider")(
-  function* <T extends { readonly availableCredentialCount: number }>(
-    provider: T,
-  ) {
-    if (provider.availableCredentialCount < 1) {
-      return yield* Effect.fail(
-        new NodeRuntimeError({
-          code: "saturated",
-          message:
-            "The default Maia provider pool has no available credential.",
-          retryable: false,
-          saturation: "account",
-        }),
-      );
-    }
-    return provider;
-  },
-);
-
-const selectPiProvider = Effect.fn("Session.selectPiProvider")(function* (
-  providerPools: ProviderPoolService | undefined,
-) {
-  if (providerPools === undefined) {
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "The managed Pi provider selection is unavailable.",
-      ),
-    );
-  }
-  const listed = yield* providerPools.list;
-  const defaults = listed.pools.filter((pool) => pool.default);
-  if (defaults.length !== 1 || defaults[0] === undefined) {
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "configuration_invalid",
-        "Exactly one default Maia provider pool is required.",
-      ),
-    );
-  }
-  const selected = yield* requireAvailableProvider(defaults[0]);
-  return {
-    model: selected.model,
-    poolId: selected.poolId,
-    providerId: selected.providerId,
-  };
-});
-
 const decodePersistedSessionStart = Effect.fn("Session.decodePersistedStart")(
   (
     commandId: string,
@@ -1581,18 +1579,13 @@ const drainStaleRuntime = Effect.fn("Session.drainStaleRuntime")(function* (
   const stillResumable = services.database
     .showSession(sessionId)
     .pipe(Effect.map((shown) => isTarget(shown.session)));
-  yield* services.database.launches.cancel(sessionId, stillResumable);
-  const stop = runtimeFor(services, session)?.stopSession;
-  const ended =
-    stop === undefined ? true : yield* stop(session.id, stillResumable);
-  if (!ended)
-    return yield* Effect.fail(
-      makeNodeRuntimeError(
-        "saturated",
-        "The Session's previous runtime is still stopping; retry the resume.",
-        true,
-      ),
-    );
+  yield* drainRuntimeUnder(
+    services.database,
+    (wanted) =>
+      runtimeFor(services, session)?.stopSession?.(session.id, wanted) ??
+      Effect.succeed(true),
+    { noun: "resume", sessionId: session.id, stillWanted: stillResumable },
+  );
 });
 
 type ResumeCommand = {

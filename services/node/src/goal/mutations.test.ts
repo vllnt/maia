@@ -455,23 +455,17 @@ describe("goal.update and goal.clear", () => {
 });
 
 describe("the Sessions a goal reaches", () => {
-  const refusal = {
-    code: "command_not_implemented",
-    message: "Goals reach Claude Code and Codex Sessions only.",
-  };
-
   it.effect(
-    "refuses to set or update the goal of a Pi Session and writes nothing",
+    "refuses to set or update the goal of a missing Session and writes nothing",
     () =>
       Effect.gen(function* () {
         const { database, run } = yield* makeGoalTestStore;
-        insertSession(database, "session_pi", "pi");
         const refused = yield* Effect.all([
-          Effect.flip(run(setGoal({ sessionId: "session_pi" }))),
-          Effect.flip(run(updateGoal({ sessionId: "session_pi" }))),
+          Effect.flip(run(setGoal({ sessionId: "session_missing" }))),
+          Effect.flip(run(updateGoal({ sessionId: "session_missing" }))),
         ]);
         refused.forEach((error) => {
-          expect(error).toMatchObject(refusal);
+          expect(error).toMatchObject({ code: "resource_not_found" });
         });
         expect(count(database, "session_goals")).toBe(0);
         expect(count(database, "command_receipts")).toBe(0);
@@ -480,32 +474,28 @@ describe("the Sessions a goal reaches", () => {
   );
 
   it.effect(
-    "refuses an update to a goal row a Pi Session holds, and still shows and clears it",
+    "sets, updates, shows and clears the goal of a managed Pi Session",
     () =>
       Effect.gen(function* () {
         const { database, run } = yield* makeGoalTestStore;
         insertSession(database, "session_pi", "pi");
-        database
-          .prepare(
-            `INSERT INTO session_goals(session_id, revision, text, digest, set_at, updated_at)
-             VALUES ('session_pi', 1, ?, ?, ?, ?)`,
-          )
-          .run(
-            FIRST,
-            digestOf(FIRST),
-            "2026-11-22T10:00:00.000Z",
-            "2026-11-22T10:00:00.000Z",
-          );
-        database.exec(
-          `INSERT INTO aggregate_revisions(aggregate_type, aggregate_id, revision)
-           VALUES ('session-goal', 'session_pi', 1)`,
+        const created = yield* run(setGoal({ sessionId: "session_pi" }));
+        expect(goalOf(created)).toMatchObject({
+          revision: "1",
+          sessionId: "session_pi",
+          text: FIRST,
+        });
+        const updated = yield* run(updateGoal({ sessionId: "session_pi" }));
+        expect(goalOf(updated)).toMatchObject({
+          revision: "2",
+          sessionId: "session_pi",
+          text: SECOND,
+        });
+        expect(goalOf(yield* run(showGoal("session_pi"))).text).toBe(SECOND);
+        const cleared = yield* run(
+          clearGoal({ expectedRevision: "2", sessionId: "session_pi" }),
         );
-        expect(
-          yield* Effect.flip(run(updateGoal({ sessionId: "session_pi" }))),
-        ).toMatchObject(refusal);
-        expect(goalOf(yield* run(showGoal("session_pi"))).text).toBe(FIRST);
-        const cleared = yield* run(clearGoal({ sessionId: "session_pi" }));
-        expect(cleared).toMatchObject({ method: "goal.clear", revision: "2" });
+        expect(cleared).toMatchObject({ method: "goal.clear", revision: "3" });
       }),
   );
 

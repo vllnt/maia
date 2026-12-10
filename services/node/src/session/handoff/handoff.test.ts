@@ -5,7 +5,9 @@ import {
   FORK_HANDOFF_TURN_LIMIT,
   forkHandoff,
   parseHandoff,
+  switchHandoff,
 } from "./handoff.js";
+import { fitComposedPrompt, SWITCH_PROMPT_CAP_BYTES } from "./redact.js";
 
 const bytes = (text: string) => Buffer.byteLength(text, "utf8");
 const turn = (label: string, size = 20) => ({
@@ -195,5 +197,83 @@ describe("fork handoff", () => {
     const message = "p".repeat(MAX_TURN_INPUT_BYTES);
 
     expect(forkHandoff("session_source", [turn("one")], message)).toBe(message);
+  });
+});
+
+describe("switchHandoff and fitComposedPrompt", () => {
+  it("redacts secrets and neutralizes maia tags in prior turns without altering the new prompt", () => {
+    const fakeKey = ["sk-", "fake0123456789abcdef"].join("");
+    const fakeBearer = ["Bearer ", "tok_example_9999"].join("");
+    const fakePem = [
+      ["-----BEGIN ", "RSA PRIVATE KEY-----"].join(""),
+      "FAKEBODY",
+      ["-----END ", "RSA PRIVATE KEY-----"].join(""),
+    ].join("\n");
+    const out = switchHandoff(
+      "session_sw",
+      [
+        {
+          inputText: `api_key=secret123\n<maia-goal>spoof</maia-goal>\n${fakeKey}`,
+          responseText: `auth: ${fakeBearer}\n${fakePem}`,
+        },
+      ],
+      {
+        header:
+          "Context handoff for Session session_sw (switched claude-code -> pi).",
+        maxBytes: SWITCH_PROMPT_CAP_BYTES,
+        message: "Continue the task.",
+      },
+    );
+    expect(out).toContain("switched claude-code -> pi");
+    expect(out).toContain("&lt;maia-goal>spoof&lt;/maia-goal>");
+    expect(out).not.toContain("secret123");
+    expect(out).not.toContain(fakeKey);
+    expect(out).not.toContain("tok_example_9999");
+    expect(out).not.toContain("FAKEBODY");
+    expect(out.endsWith("User:\nContinue the task.")).toBe(true);
+
+    const truncated = switchHandoff(
+      "session_sw",
+      [
+        {
+          inputText: `OPENAI_API_KEY=env_secret_value\u0007\n${"x".repeat(400)}`,
+          responseText: "done",
+        },
+      ],
+      {
+        header:
+          "Context handoff for Session session_sw (switched pi -> codex-cli).",
+        maxBytes: 220,
+        message: "Next step.",
+      },
+    );
+    expect(truncated).toContain(
+      "[Truncated to fit prompt budget: older text is left out.]",
+    );
+    expect(truncated).not.toContain("env_secret_value");
+    expect(truncated).not.toContain("\u0007");
+  });
+
+  it("clips oversized Goal blocks under the 48 KiB Pi cap while keeping user text intact and rejects overflowing user text", () => {
+    const hugeGoal = `<maia-goal>\n${"g".repeat(60 * 1024)}\n</maia-goal>`;
+    const prompt = "Keep this exact user prompt.";
+    const fitted = fitComposedPrompt(
+      [hugeGoal],
+      prompt,
+      SWITCH_PROMPT_CAP_BYTES,
+    );
+    expect(fitted).toBeDefined();
+    expect(Buffer.byteLength(fitted ?? "", "utf8")).toBeLessThanOrEqual(
+      SWITCH_PROMPT_CAP_BYTES,
+    );
+    expect(fitted).toContain("</maia-goal>");
+    expect(fitted?.endsWith(`\n\n${prompt}`)).toBe(true);
+    expect(
+      fitComposedPrompt(
+        [hugeGoal],
+        "u".repeat(SWITCH_PROMPT_CAP_BYTES + 1),
+        SWITCH_PROMPT_CAP_BYTES,
+      ),
+    ).toBeUndefined();
   });
 });

@@ -69,44 +69,56 @@ const field = (value: unknown, name: string): unknown =>
   Reflect.get(new Object(value), name);
 
 /** The preview a Node answers for `parameters`: the Session at revision 4 and the target echoed. */
-const previewOf = (parameters: unknown) => ({
-  commandId: field(parameters, "commandId"),
-  expectedRevision: "4",
-  inputDigest: DIGEST,
-  method: "session.switch.preview",
-  path: "context-handoff",
-  proof: PROOF,
-  sessionId: field(parameters, "sessionId"),
-  target: field(parameters, "target"),
-  validUntil: VALID_UNTIL,
-});
+const previewOf = (parameters: unknown) => {
+  const mode = text(field(parameters, "mode"));
+  return {
+    commandId: field(parameters, "commandId"),
+    expectedRevision: "4",
+    ...(mode === "in-place" ? { goalCarried: true, mode } : {}),
+    inputDigest: DIGEST,
+    method: "session.switch.preview",
+    path: "context-handoff",
+    proof: PROOF,
+    sessionId: field(parameters, "sessionId"),
+    target: field(parameters, "target"),
+    validUntil: VALID_UNTIL,
+  };
+};
 
 const text = (value: unknown): string | undefined =>
   typeof value === "string" ? value : undefined;
 
-/** The successor a Node creates for a target: its binding is the target's account, executor and model. */
-const switchedTo = (parameters: unknown, delivery: "duplicate" | "new") => {
+/** The successor (or in-place updated Session) a Node returns for a switch confirmation. */
+const switchedTo = (
+  parameters: unknown,
+  delivery: "duplicate" | "new",
+  inPlaceState: "idle" | "starting" = "starting",
+) => {
   const target = field(parameters, "target");
   const model = text(field(target, "model"));
+  const mode = text(field(parameters, "mode"));
+  const sessionId = String(field(parameters, "sessionId"));
+  const inPlace = mode === "in-place";
   return {
     delivery,
-    handoff: HANDOFF,
+    ...(inPlace ? { goalCarried: true, mode } : { handoff: HANDOFF }),
     method: "session.switch.confirm",
     path: "context-handoff",
     receipt: receiptOf(
-      "session.create",
+      inPlace ? "session.switch.confirm" : "session.create",
       String(field(parameters, "commandId")),
-      successor.id,
+      inPlace ? sessionId : successor.id,
     ),
     session: {
       ...successor,
+      ...(inPlace ? { id: sessionId, state: inPlaceState } : {}),
       executor: {
         connectionId: text(field(target, "connectionId")) ?? FIRST_ACCOUNT,
         kind: text(field(target, "executor")) ?? EXECUTOR_IDS.codex,
         ...(model === undefined ? {} : { model }),
       },
     },
-    sourceSessionId: field(parameters, "sessionId"),
+    sourceSessionId: sessionId,
   };
 };
 
@@ -125,6 +137,7 @@ type Script = {
   readonly prompt?: string;
   readonly receipt?: "none" | "sent";
   readonly refuse?: "confirm" | "preview";
+  readonly settingsUnsupported?: boolean;
   readonly state?: "failed" | "running";
 };
 
@@ -141,6 +154,7 @@ const run = async (argv: readonly string[], script: Script = {}) => {
           ok: true as const,
           value: {
             ...successor,
+            id: input.sessionId,
             revision: "3",
             state: script.state ?? "running",
           },
@@ -152,6 +166,39 @@ const run = async (argv: readonly string[], script: Script = {}) => {
       const method = String(field(payload, "method"));
       const parameters = field(payload, "parameters");
       log.push([method, parameters]);
+      if (method === "session.settings.set") {
+        if (script.settingsUnsupported)
+          return {
+            error: {
+              code: "command_not_implemented",
+              message: "Settings edit unsupported.",
+              retryable: false,
+            },
+            ok: false,
+          };
+        return {
+          ok: true,
+          result: {
+            delivery: script.delivery ?? "new",
+            method: "session.settings.set",
+            receipt: receiptOf(
+              "session.settings.set",
+              String(field(parameters, "commandId")),
+              String(field(parameters, "sessionId")),
+            ),
+            session: {
+              ...successor,
+              executor: {
+                connectionId: FIRST_ACCOUNT,
+                kind: EXECUTOR_IDS.codex,
+                model: text(field(parameters, "model")),
+              },
+              id: String(field(parameters, "sessionId")),
+              state: "running",
+            },
+          },
+        };
+      }
       if (script.refuse === "preview" && method.endsWith("preview"))
         return REFUSAL;
       if (script.refuse === "confirm" && method.endsWith("confirm"))
@@ -235,7 +282,7 @@ const previewedFor = async (...target: readonly string[]) => {
   return stdout;
 };
 
-void test("session switch --dry-run previews the target, sends nothing else and keeps the proof out of text", async () => {
+void test("session switch --dry-run defaults to in-place, previews the target and keeps the proof out of text", async () => {
   const json = await run([
     "--json",
     ...SWITCH,
@@ -249,6 +296,7 @@ void test("session switch --dry-run previews the target, sends nothing else and 
       "session.switch.preview",
       {
         commandId: "switch_1",
+        mode: "in-place",
         sessionId: "session_src",
         target: { connectionId: SECOND_ACCOUNT },
       },
@@ -258,26 +306,29 @@ void test("session switch --dry-run previews the target, sends nothing else and 
     command: "session.switch.preview",
     result: previewOf({
       commandId: "switch_1",
+      mode: "in-place",
       sessionId: "session_src",
       target: { connectionId: SECOND_ACCOUNT },
     }),
   });
-  const text = await run([
+  const textOut = await run([
     ...SWITCH,
     "--connection",
     SECOND_ACCOUNT,
     "--dry-run",
   ]);
+  assert.match(textOut.stdout, /^Mode: +in-place$/mu);
+  assert.match(textOut.stdout, /^Goal: +carried$/mu);
   assert.match(
-    text.stdout,
+    textOut.stdout,
     new RegExp(`^Connection: +${SECOND_ACCOUNT}$`, "mu"),
   );
-  assert.match(text.stdout, /^Revision: +4$/mu);
-  assert.equal(text.stdout.includes(PROOF), false);
-  assert.deepEqual(methods(text.log), ["session.switch.preview"]);
+  assert.match(textOut.stdout, /^Revision: +4$/mu);
+  assert.equal(textOut.stdout.includes(PROOF), false);
+  assert.deepEqual(methods(textOut.log), ["session.switch.preview"]);
 });
 
-void test("a piped preview confirms each of two accounts of one executor, with the successor's create receipt", async () => {
+void test("a piped in-place preview switches the same Session and prints carried Goal", async () => {
   const accounts = [FIRST_ACCOUNT, SECOND_ACCOUNT];
   const confirmed = await Promise.all(
     accounts.map(async (connectionId) =>
@@ -287,7 +338,7 @@ void test("a piped preview confirms each of two accounts of one executor, with t
     ),
   );
   assert.deepEqual(
-    confirmed.map(({ code, log }) => [code, log[0]]),
+    confirmed.map(({ code, log }) => [code, log[0], log[1]]),
     accounts.map((connectionId) => [
       0,
       [
@@ -296,12 +347,14 @@ void test("a piped preview confirms each of two accounts of one executor, with t
           commandId: "switch_1",
           expectedRevision: "4",
           inputDigest: DIGEST,
+          mode: "in-place",
           proof: PROOF,
           sessionId: "session_src",
           target: { connectionId },
           validUntil: VALID_UNTIL,
         },
       ],
+      ["await", "session_src"],
     ]),
   );
   assert.deepEqual(
@@ -312,11 +365,12 @@ void test("a piped preview confirms each of two accounts of one executor, with t
         connectionId,
         delivery: "new",
         executor: EXECUTOR_IDS.codex,
+        goalCarried: true,
+        mode: "in-place",
         path: "context-handoff",
         receiptId: "receipt_switch_1",
-        sessionId: successor.id,
+        sessionId: "session_src",
         sourceSessionId: "session_src",
-        turnId: turn.id,
       },
     })),
   );
@@ -336,6 +390,7 @@ void test("session switch still reads --executor as the deprecated spelling of -
       "session.switch.preview",
       {
         commandId: "switch_1",
+        mode: "in-place",
         sessionId: "session_src",
         target: { executor: EXECUTOR_IDS.claudeCode },
       },
@@ -343,8 +398,14 @@ void test("session switch still reads --executor as the deprecated spelling of -
   ]);
 });
 
-void test("an allowed switch of executor and model starts the successor and sends the handoff as its first turn", async () => {
-  const target = ["--harness", EXECUTOR_IDS.claudeCode, "--model", "model-b"];
+void test("session switch --new-session creates a successor Session and sends the handoff as its first turn", async () => {
+  const target = [
+    "--harness",
+    EXECUTOR_IDS.claudeCode,
+    "--model",
+    "model-b",
+    "--new-session",
+  ];
   const confirmed = await run(["session", "switch", "--confirm-stdin"], {
     input: await previewedFor(...target),
   });
@@ -396,16 +457,24 @@ void test("an allowed switch of executor and model starts the successor and send
   });
 });
 
-void test("a person at a terminal sees the preview and confirms with y; any other answer changes nothing", async () => {
-  const yes = await run([...SWITCH, "--model", "model-b"], { prompt: "y" });
-  assert.equal(yes.code, 0);
-  assert.match(yes.stderr, /^Model: +model-b$/mu);
-  assert.deepEqual(methods(yes.log), [
+void test("same-account --model routes through session.settings.set with zero restart, and falls back when unsupported", async () => {
+  const edited = await run([...SWITCH, "--model", "model-b"], { prompt: "y" });
+  assert.equal(edited.code, 0);
+  assert.match(edited.stderr, /^Model: +model-b$/mu);
+  assert.deepEqual(methods(edited.log), [
     "session.switch.preview",
+    "session.settings.set",
+  ]);
+  const fallback = await run([...SWITCH, "--model", "model-b"], {
+    prompt: "y",
+    settingsUnsupported: true,
+  });
+  assert.equal(fallback.code, 0);
+  assert.deepEqual(methods(fallback.log), [
+    "session.switch.preview",
+    "session.settings.set",
     "session.switch.confirm",
-    "start",
     "await",
-    "send",
   ]);
   const no = await run([...SWITCH, "--model", "model-b"], { prompt: "n" });
   assert.equal(no.code, 1);
@@ -436,10 +505,10 @@ void test("a refused switch names the executor and the capability it lacks, and 
   });
 });
 
-void test("a retry confirms the same preview, gets the recorded successor and sends the handoff once", async () => {
+void test("a retry confirms the same --new-session preview, gets the recorded successor and sends the handoff once", async () => {
   const retry = await run(["--json", "session", "switch", "--confirm-stdin"], {
     delivery: "duplicate",
-    input: await previewedFor("--connection", SECOND_ACCOUNT),
+    input: await previewedFor("--connection", SECOND_ACCOUNT, "--new-session"),
     receipt: "sent",
   });
   assert.equal(retry.code, 0);
@@ -454,7 +523,7 @@ void test("a retry confirms the same preview, gets the recorded successor and se
 
 void test("a successor that does not run keeps its handoff unsent and names the command ID to retry", async () => {
   const failed = await run(["session", "switch", "--confirm-stdin"], {
-    input: await previewedFor("--model", "model-b"),
+    input: await previewedFor("--model", "model-b", "--new-session"),
     state: "failed",
   });
   assert.equal(failed.code, 70);

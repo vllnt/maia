@@ -24,6 +24,9 @@ import {
   sessionSpawnCapsRecordSchema,
   sessionSpawnConfirmParametersSchema,
   sessionSpawnPreviewParametersSchema,
+  sessionSwitchConfirmParametersSchema,
+  sessionSwitchConfirmResultSchema,
+  sessionSwitchPreviewParametersSchema,
 } from "./contract.js";
 import {
   DEFAULT_SESSION_SPAWN_CAPS,
@@ -618,5 +621,75 @@ describe("the tool set a Session record names", () => {
     expect(
       sessionSchema.safeParse({ ...record, mcpServers: ["Echo!"] }).success,
     ).toBe(false);
+  });
+});
+
+describe("session.switch in-place mode schema", () => {
+  const at = "2026-12-06T08:00:00.000Z";
+  const base = {
+    commandId: "command_switch",
+    sessionId: "session_01",
+    target: { executor: EXECUTOR_IDS.codex },
+  } as const;
+  const confirmBase = {
+    ...base,
+    expectedRevision: "1",
+    inputDigest: "a".repeat(64),
+    proof: "p".repeat(43),
+    validUntil: at,
+  } as const;
+
+  it("accepts opt-in in-place/new-session mode and goalCarried, and rejects unknown modes", () => {
+    expect(
+      (["in-place", "new-session"] as const).map(
+        (mode) =>
+          sessionSwitchPreviewParametersSchema.safeParse({ ...base, mode })
+            .success &&
+          sessionSwitchConfirmParametersSchema.safeParse({
+            ...confirmBase,
+            mode,
+          }).success,
+      ),
+    ).toEqual([true, true]);
+    expect(
+      sessionSwitchPreviewParametersSchema.safeParse({
+        ...base,
+        mode: "replace",
+      }).success,
+    ).toBe(false);
+    expect(
+      sessionSwitchConfirmResultSchema.safeParse({
+        delivery: "new",
+        goalCarried: true,
+        method: "session.switch.confirm",
+        mode: "in-place",
+        path: "context-handoff",
+        receipt: {
+          actorId: "actor_local_user",
+          aggregateRevision: "2",
+          commandId: "command_switch",
+          createdAt: at,
+          eventCursor: "8",
+          method: "session.switch.confirm",
+          receiptId: "receipt_switch_in_place",
+          schemaVersion: 1,
+          state: "succeeded",
+          target: { id: "session_01", type: "session" },
+          updatedAt: at,
+        },
+        session: {
+          createdAt: at,
+          id: "session_01",
+          projectId: "project_01",
+          revision: "2",
+          schemaVersion: 4,
+          state: "starting",
+          updatedAt: at,
+          workspaceId: "workspace_01",
+          workspaceRevision: "2",
+        },
+        sourceSessionId: "session_01",
+      }).success,
+    ).toBe(true);
   });
 });

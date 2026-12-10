@@ -40,6 +40,7 @@ import {
   insertInitialActivation,
   requireStartCapacity,
 } from "./activation-command.js";
+export { makeSessionInPlaceSwitch } from "./activation-command.js";
 import {
   readSessionActivation,
   risingUpdatedAtSql,

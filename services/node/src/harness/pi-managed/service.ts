@@ -159,6 +159,8 @@ export type PiManagedSessionActivationInput = {
       }
     | { readonly kind: "start" };
   readonly sessionId: string;
+  /** Skip raw SQLite history seeding when an in-place switch delivers a bounded handoff instead. */
+  readonly skipHistorySeed?: boolean;
   /**
    * Answers whether the Session still wants this launch. The scheduler asks
    * once it has registered the fiber, right before the runtime opens, so a stop
