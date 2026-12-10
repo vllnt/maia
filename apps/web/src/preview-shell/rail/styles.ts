@@ -11,7 +11,7 @@ export const ROW_BASE =
 export const ROW_ACTIVE =
   "border-[oklch(var(--shell-rail-row-active-border))] bg-[oklch(var(--shell-rail-row-active))] hover:bg-[oklch(var(--shell-rail-row-active))]";
 
-/** A 33 px row with an 18 px icon at x 10 and its label at x 34 (Projects, Assistant, Goals, Settings). */
+/** A 33 px row with an 18 px icon at x 10 and its label at x 34 (Projects, Assistant, Tasks, Settings). */
 export const ROW_TALL =
   "h-[var(--shell-rail-project-h)] gap-x-[var(--shell-rail-icon-gap)] pl-[var(--shell-rail-row-pad-l)] pr-[var(--shell-rail-row-pad-r)]";
 

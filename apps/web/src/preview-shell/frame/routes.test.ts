@@ -89,8 +89,8 @@ const ROUTES: readonly (readonly [string, Route])[] = [
   ["/preview/settings", { kind: "settings" }],
   ["/preview/w/home", { ...W, kind: "workspace" }],
   ["/preview/w/home/new", { ...W, kind: "new" }],
-  ["/preview/w/home/goals", { ...W, kind: "goals" }],
-  ["/preview/w/home/goals/g1", { ...W, goalId: "g1", kind: "goal" }],
+  ["/preview/w/home/tasks", { ...W, kind: "goals" }],
+  ["/preview/w/home/tasks/g1", { ...W, goalId: "g1", kind: "goal" }],
   ["/preview/w/home/agents", { ...W, kind: "agents" }],
   ["/preview/w/home/agents/scout", { ...W, agentId: "scout", kind: "agent" }],
   [
@@ -132,6 +132,18 @@ describe("routeOfSegments and pathOf", () => {
 
   it.each(ROUTES)("writes the path of %s", (path, route) => {
     expect(pathOf(route)).toBe(path);
+  });
+
+  it("reads the Tasks page's old /goals address as the Tasks page", () => {
+    expect(routeOfSegments(segmentsOf("/preview/w/home/goals"))).toEqual({
+      ...W,
+      kind: "goals",
+    });
+    expect(routeOfSegments(segmentsOf("/preview/w/home/goals/g1"))).toEqual({
+      ...W,
+      goalId: "g1",
+      kind: "goal",
+    });
   });
 
   it("reads a Project's Routines address as its Home, where its Routines live", () => {
@@ -212,8 +224,9 @@ describe("hasProjectPanel", () => {
     [
       "w/ws",
       "w/ws/inbox",
+      "w/ws/tasks",
+      "w/ws/tasks/g1",
       "w/ws/goals",
-      "w/ws/goals/g1",
       "w/ws/agents",
       "w/ws/routines",
       "w/ws/routines/r1",
@@ -271,7 +284,7 @@ describe("railRouteOf", () => {
       "/preview/w/home/agents",
     );
     expect(pathOf(railRouteOf("home", { kind: "goals" }))).toBe(
-      "/preview/w/home/goals",
+      "/preview/w/home/tasks",
     );
     expect(pathOf(railRouteOf("home", { kind: "routines" }))).toBe(
       "/preview/w/home/routines",

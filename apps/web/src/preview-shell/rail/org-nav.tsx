@@ -1,5 +1,5 @@
 import { cn } from "@vllnt/ui";
-import { Bot, Inbox, Repeat, SquarePen, Target } from "lucide-react";
+import { Bot, Inbox, ListTodo, Repeat, SquarePen } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useRailActions } from "./actions";
@@ -157,9 +157,9 @@ const OrgRow = ({
         <li>
           <RailItem className={ROW_TALL} nav={nav} target={{ kind: "goals" }}>
             <Glyph>
-              <Target aria-hidden="true" className={ICON} strokeWidth={1.5} />
+              <ListTodo aria-hidden="true" className={ICON} strokeWidth={1.5} />
             </Glyph>
-            <span className={NAME}>Goals</span>
+            <span className={NAME}>Tasks</span>
           </RailItem>
         </li>
       );
@@ -192,7 +192,7 @@ const OrgRow = ({
 
 /**
  * The organisation's rows, 33 px each: New Session (opens the launcher's
- * Project step), then Inbox, Goals, Agents and Routines (the total) in the
+ * Project step), then Inbox, Tasks, Agents and Routines (the total) in the
  * order the frame gives. The Workspace's Assistant lists with the other
  * Agents on the Agents page.
  */

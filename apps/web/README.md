@@ -110,8 +110,9 @@ In a Session's chat, a line that starts with `/` opens the command menu:
 Maia's own commands, then the commands the Session's executor declares
 (`session.command.list`) under its name, "Claude Code" or "Codex CLI". An
 executor command named like one of Maia's in reach stays out of the menu,
-so `/goal` is Maia's where Maia can add a goal and the executor's elsewhere,
-as Send runs it. `src/shell-data/session-commands` reads each shown Session's list
+so `/goal` is Maia's where the shown Session's goal is in reach (it opens
+the goal sheet with its text) and the executor's elsewhere, as Send runs
+it; `/task` adds a task to the board. `src/shell-data/session-commands` reads each shown Session's list
 every 30 seconds while the page shows, when it shows again and after a
 confirmed command, and keeps the last good list when a read fails or the
 set of Sessions changes. A Session the Node has no command for

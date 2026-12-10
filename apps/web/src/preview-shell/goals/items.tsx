@@ -244,7 +244,7 @@ export const GoalActions = ({
         }}
         title={
           kind === "start"
-            ? "Claim the goal and start a Session on it"
+            ? "Claim the task and start a Session on it"
             : undefined
         }
         type="button"

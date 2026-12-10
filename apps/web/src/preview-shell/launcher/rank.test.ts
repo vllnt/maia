@@ -322,8 +322,8 @@ describe("rankLauncher", () => {
       // "Ledger" is its subtitle; s-e-t appears in order in "spreadsheet".
       ["session", ["session:export"]],
     ]);
-    expect(ids(rankLauncher(ITEMS, "goal", []))).toEqual([
-      // "Goals" starts with the query, so it leads "New goal".
+    expect(ids(rankLauncher(ITEMS, "task", []))).toEqual([
+      // "Tasks" starts with the query, so it leads "New task".
       ["action", ["action:goals", "action:new-goal"]],
     ]);
   });

@@ -1,7 +1,7 @@
 "use client";
 
 import { cn } from "@vllnt/ui";
-import { ChevronRight, Target } from "lucide-react";
+import { ChevronRight, ListTodo } from "lucide-react";
 
 import { asciiBar } from "../ascii";
 import { ShellLink as Link } from "../navigation";
@@ -13,8 +13,8 @@ import { useGoalBoard } from "./store";
 
 /**
  * One compact line for the Project's right panel: an ASCII meter of the
- * goals done, then the count that run, wait in the backlog and need you,
- * with a link to the Project's full goal list.
+ * tasks done, then the count that run, wait in the backlog and need you,
+ * with a link to the Project's full task list.
  */
 export const ProjectGoalsLine = ({
   projectId,
@@ -35,12 +35,12 @@ export const ProjectGoalsLine = ({
       )}
       href={links.goals(projectId)}
     >
-      <Target
+      <ListTodo
         aria-hidden="true"
         className="h-3.5 w-3.5 shrink-0"
         strokeWidth={1.5}
       />
-      <span className="text-[oklch(var(--shell-text-primary))]">Goals</span>
+      <span className="text-[oklch(var(--shell-text-primary))]">Tasks</span>
       <span
         aria-label={`${String(counts.done)} of ${String(total)} done`}
         className="font-mono leading-none"

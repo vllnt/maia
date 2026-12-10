@@ -169,17 +169,17 @@ test.describe(
       expectQuiet(watched);
     });
 
-    test("Goals counts and lists every goal once", async ({ page }) => {
+    test("Tasks counts and lists every task once", async ({ page }) => {
       const watched = watchPage(page);
       // The board titles a goal with the first 120 characters of its text, so the long one shows cut there.
       const names = loadNames(
         "Goal",
         longName("Goal").slice(0, GOAL_TITLE_LENGTH),
       );
-      await openIn(page, await inProject("load", "/goals"));
+      await openIn(page, await inProject("load", "/tasks"));
       await expect(
         page.getByRole("heading", { level: 1 }),
-      ).toHaveAccessibleName(`Goals, ${String(names.length)}`);
+      ).toHaveAccessibleName(`Tasks, ${String(names.length)}`);
       await expectEachOnce(page.getByRole("main"), names);
       expectQuiet(watched);
     });

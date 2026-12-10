@@ -19,7 +19,7 @@ const LEAD: Readonly<Record<LinkSectionId, string>> = {
   agents:
     "Agents are the people-like workers of the Workspace. Their screen lists them, shows what each one is doing and opens a chat.",
   goals:
-    "The goals board holds the Workspace's goals by state, and each goal's thread.",
+    "The task board holds the Workspace's tasks by state, and each task's thread.",
   inbox:
     "The inbox holds what waits for you outside a Session: approvals, questions and results to read.",
   routines:
@@ -28,7 +28,7 @@ const LEAD: Readonly<Record<LinkSectionId, string>> = {
 
 const ACTION: Readonly<Record<LinkSectionId, string>> = {
   agents: "Open Agents",
-  goals: "Open the goals board",
+  goals: "Open the task board",
   inbox: "Open the inbox",
   routines: "Open Routines",
 };

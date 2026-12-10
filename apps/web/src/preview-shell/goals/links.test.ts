@@ -5,11 +5,11 @@ import { previewGoalLinksOf } from "./links";
 describe("previewGoalLinksOf", () => {
   const links = previewGoalLinksOf("maia-labs");
 
-  it("builds the Workspace's goal, Project and Agent routes", () => {
-    expect(links.goal("g 1")).toBe("/preview/w/maia-labs/goals/g%201");
-    expect(links.goals()).toBe("/preview/w/maia-labs/goals");
+  it("builds the Workspace's task, Project and Agent routes", () => {
+    expect(links.goal("g 1")).toBe("/preview/w/maia-labs/tasks/g%201");
+    expect(links.goals()).toBe("/preview/w/maia-labs/tasks");
     expect(links.goals("pantry")).toBe(
-      "/preview/w/maia-labs/goals?project=pantry",
+      "/preview/w/maia-labs/tasks?project=pantry",
     );
     expect(links.agent("agent-release")).toBe(
       "/preview/w/maia-labs/agents/agent-release",

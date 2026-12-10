@@ -30,7 +30,7 @@ test.describe(
         await urlOf(),
         await inProject("web"),
         await projectUrl("web"),
-        await inProject("web", "/goals"),
+        await inProject("web", "/tasks"),
         await inProject("web", "/agents"),
         await inProject("web", "/routines"),
       ];

@@ -124,7 +124,7 @@ export type ConversationViewProps = {
   readonly onArchive?: () => void;
   readonly onArchiveSession?: (sessionId: string) => void;
   readonly onChoose: (change: PickerChange) => void;
-  /** Runs `/new`, `/goal`, `/agent` and `/routine`; absent leaves them out of the menu. */
+  /** Runs `/new`, `/task`, `/goal`, `/agent` and `/routine`; absent leaves them out of the menu. */
   readonly onCommand?: (name: CommandName, arguments_: string) => void;
   /** The Node took an executor command sent from the draft: the draft empties while it still holds that line. */
   readonly onCommandSent?: (line: string) => void;
@@ -183,6 +183,8 @@ export type ConversationViewProps = {
   readonly sending?: boolean;
   /** What Enter does with a message while a turn runs; queue when absent. */
   readonly sendMode?: SendMode;
+  /** The shown Session's goal sheet is in reach, so `/goal` is Maia's and runs through `onCommand`; absent leaves `/goal` to the executor. */
+  readonly sessionGoal?: boolean;
   readonly stopping?: boolean;
   readonly subject: ConversationSubject;
   /** The Projects a new chat could go to. */
@@ -269,8 +271,13 @@ const holdsFor = (
 const reachOf = ({
   onCommand,
   onOpenPanel,
-}: Pick<ConversationViewProps, "onCommand" | "onOpenPanel">): Reach => ({
+  sessionGoal,
+}: Pick<
+  ConversationViewProps,
+  "onCommand" | "onOpenPanel" | "sessionGoal"
+>): Reach => ({
   command: onCommand !== undefined,
+  goal: sessionGoal === true,
   panel: onOpenPanel !== undefined,
 });
 

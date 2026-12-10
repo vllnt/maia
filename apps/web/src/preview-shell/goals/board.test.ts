@@ -153,7 +153,7 @@ describe("dependencyHintOf", () => {
         first,
         second,
       ]),
-    ).toBe("Waits on 2 goals");
+    ).toBe("Waits on 2 tasks");
   });
 
   it("says the needs are met once every one completed, and nothing without needs", () => {
@@ -180,7 +180,7 @@ describe("actionsOf", () => {
     expect(actionsOf(goal("x", "claimed"))).toEqual(["complete", "cancel"]);
     expect(actionsOf(goal("x", "failed"))).toEqual(["reopen"]);
     expect(actionsOf(goal("x", "waiting"))).toEqual(["cancel"]);
-    expect(startBlockerOf(goal("x", "waiting"))).toBe("Waits on other goals");
+    expect(startBlockerOf(goal("x", "waiting"))).toBe("Waits on other tasks");
   });
 });
 

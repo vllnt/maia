@@ -151,7 +151,7 @@ const widen = async (page: Page, steps: number) => {
 const SWITCHES = [
   ["routines", "Routines", /\/routines$/u],
   ["agents", "Agents", /\/agents$/u],
-  ["goals", "Goals", /\/goals$/u],
+  ["goals", "Tasks", /\/tasks$/u],
   ["inbox", "Inbox", /\/inbox$/u],
 ] as const;
 

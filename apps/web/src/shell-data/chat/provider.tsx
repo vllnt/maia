@@ -33,7 +33,10 @@ import {
   type ForkState,
   type PlacementRefusal,
 } from "../../preview-shell/chat-tools";
-import { SessionChipsProvider } from "../../preview-shell/conversation";
+import {
+  type GoalDraft,
+  SessionChipsProvider,
+} from "../../preview-shell/conversation";
 import { makeReadingSessions } from "../review";
 import { useSessionCommands } from "../session-commands";
 
@@ -55,8 +58,10 @@ import {
 
 type Files = ReadonlyMap<string, readonly string[]>;
 
-/** The chips over a Session's composer that read the Node: its goal. */
-const goalChipOf = (sessionId: string) => <GoalChip sessionId={sessionId} />;
+/** The chips over a Session's composer that read the Node: its goal, opened on a `/goal` draft. */
+const goalChipOf = (sessionId: string, draft?: GoalDraft) => (
+  <GoalChip {...(draft === undefined ? {} : { draft })} sessionId={sessionId} />
+);
 
 /** How often a shown Session's changed files read again. */
 const EVERY = "10 seconds";

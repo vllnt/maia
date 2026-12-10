@@ -46,7 +46,7 @@ const RAIL_ROWS: readonly {
   readonly row: (page: Page) => Locator;
   readonly url: RegExp;
 }[] = [
-  ...(["Inbox", "Goals", "Agents", "Routines"] as const).map((name) => ({
+  ...(["Inbox", "Tasks", "Agents", "Routines"] as const).map((name) => ({
     name,
     row: (page: Page) =>
       sidebar(page)

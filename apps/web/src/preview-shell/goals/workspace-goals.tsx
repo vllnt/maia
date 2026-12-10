@@ -28,7 +28,7 @@ import {
 } from "./toolbar";
 
 export type WorkspaceGoalsProps = {
-  /** Focus the "New goal" line on arrival. */
+  /** Focus the "New task" line on arrival. */
   readonly creating?: boolean;
   /** The shell's buttons for the start of the header (the rail drawer's opener below `md`). */
   readonly headerStart?: ReactNode;
@@ -53,7 +53,7 @@ const Count = ({ value }: { readonly value: number }) => (
   </span>
 );
 
-/** A heading's name with its count apart: "Goals, 7", not "Goals7". */
+/** A heading's name with its count apart: "Tasks, 7", not "Tasks7". */
 const countedOf = (label: string, count: number) =>
   `${label}, ${String(count)}`;
 
@@ -145,11 +145,11 @@ const GoalsHeader = ({
   <header className="flex h-[var(--shell-header-h)] shrink-0 items-center gap-x-2 border-b border-[oklch(var(--shell-divider))] px-3 md:px-[var(--shell-thread-pad-x)]">
     {headerStart}
     <h1
-      aria-label={countedOf("Goals", total)}
+      aria-label={countedOf("Tasks", total)}
       className="flex-1 text-[length:var(--shell-fs-body)] font-[var(--shell-fw-semibold)] leading-[var(--shell-lh-body)] text-[oklch(var(--shell-text-primary))]"
       id="goals-title"
     >
-      Goals
+      Tasks
       <Count value={total} />
     </h1>
     <LayoutToggle layout={layout} onChange={onLayout} />
@@ -164,7 +164,7 @@ const GoalsBody = ({
   if (total === 0)
     return (
       <p className={cn(META, "py-10 text-center")}>
-        No goal matches these filters. Add one above, or clear a filter.
+        No task matches these filters. Add one above, or clear a filter.
       </p>
     );
   return layout === "list" ? <GoalList {...view} /> : <GoalBoard {...view} />;
@@ -273,7 +273,7 @@ export const WorkspaceGoals = ({
           focusOnMount={creating}
           inputRef={addRef}
           onAdd={handleAdd}
-          placeholder="New goal"
+          placeholder="New task"
         />
       </div>
       <div

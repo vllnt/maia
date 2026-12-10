@@ -37,7 +37,7 @@ describe("goalOf", () => {
           actorId: "actor_operator",
           at: FIXTURE_AT,
           id: "task_one-created",
-          text: "Created the goal",
+          text: "Created the task",
         },
       ],
       assigneeId: "agent_triage",
@@ -137,7 +137,7 @@ describe("withThread", () => {
     expect(goal.result).toBe("Published.");
     expect(goal.reason).toBeUndefined();
     expect(goal.activity.map(({ id, text }) => [id, text])).toEqual([
-      ["task_one-created", "Created the goal"],
+      ["task_one-created", "Created the task"],
       ["message_reply", "Draft is up."],
     ]);
   });

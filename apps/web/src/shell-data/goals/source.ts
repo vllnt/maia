@@ -28,20 +28,20 @@ export type GoalContext = {
   readonly start: (start: GoalStart) => GoalProgram;
 };
 
-/** The CLI line that files a goal on a Workspace's board today. */
+/** The CLI line that files a task on a Workspace's board today. */
 const CREATE_LINE =
-  "maia board tasks create --workspace <workspace-id> --path goals --text '<goal>'";
+  "maia board tasks create --workspace <workspace-id> --path goals --text '<task>'";
 
-/** Words for a change the protocol has no field for, or a goal the Node has no board for. */
+/** Words for a change the protocol has no field for, or a task the Node has no board for. */
 export const NOT_ON_NODE = {
   board: (projectId: string) =>
-    `The Node holds no goal board for this Project yet, so the page cannot add the goal. Use the CLI: maia workspace list --project ${projectId}, then ${CREATE_LINE}`,
+    `The Node holds no task board for this Project yet, so the page cannot add the task. Use the CLI: maia workspace list --project ${projectId}, then ${CREATE_LINE}`,
   complete:
-    "Only the Session that claimed a goal completes it: the Node keeps its claim token.",
-  goal: "This goal is not on the Node's boards. Read the board again, or use the CLI: maia board tasks list --workspace <workspace-id>",
-  organisation: `The Node keeps each goal on a Project's board: pick a Project under Scope, or use the CLI: ${CREATE_LINE}`,
+    "Only the Session that claimed a task completes it: the Node keeps its claim token.",
+  goal: "This task is not on the Node's boards. Read the board again, or use the CLI: maia board tasks list --workspace <workspace-id>",
+  organisation: `The Node keeps each task on a Project's board: pick a Project under Scope, or use the CLI: ${CREATE_LINE}`,
   people:
-    "People and Teams as assignees, reviewers and watchers are sample data: the Node assigns a goal to an Agent only.",
+    "People and Teams as assignees, reviewers and watchers are sample data: the Node assigns a task to an Agent only.",
 } as const;
 
 const refuse = (text: string): GoalProgram => Effect.fail({ text });

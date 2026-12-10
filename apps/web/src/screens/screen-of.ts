@@ -71,15 +71,19 @@ const settingsScreenOf = (rest: readonly string[]): SettingsScreen => {
     : { kind: "moved", to: moved };
 };
 
+/** A Workspace page's segment as the route spells it: the Tasks page's old `goals` reads as `tasks`. */
+const spelledAs = (segment: string | undefined, index: number) =>
+  index === 2 && segment === "goals" ? "tasks" : segment;
+
 /**
  * Whether the route's own path spells the same segments: the parser
- * forgives extra segments (`goals/<id>/x`), and Next's file routes did not.
+ * forgives extra segments (`tasks/<id>/x`), and Next's file routes did not.
  */
 const spellsRoute = (route: Route, segments: readonly string[]) => {
   const own = shellSegmentsOf(pathOf(route).split("?")[0] ?? "").map(decode);
   return (
     own.length === segments.length &&
-    own.every((segment, index) => segment === segments[index])
+    own.every((segment, index) => segment === spelledAs(segments[index], index))
   );
 };
 
@@ -125,9 +129,9 @@ const routeTitleOf = (route: ScreenRoute) => {
     case "agents":
       return "Agents";
     case "goal":
-      return "Goal";
+      return "Task";
     case "goals":
-      return "Goals";
+      return "Tasks";
     case "inbox":
       return "Inbox";
     case "project":

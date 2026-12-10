@@ -21,10 +21,11 @@ import {
   usageOf,
 } from "./commands";
 
-const BOTH: Reach = { command: true, panel: true };
-const COMMAND_ONLY: Reach = { command: true, panel: false };
-const PANEL_ONLY: Reach = { command: false, panel: true };
-const NEITHER: Reach = { command: false, panel: false };
+const BOTH: Reach = { command: true, goal: true, panel: true };
+const COMMAND_ONLY: Reach = { command: true, goal: true, panel: false };
+const NO_GOAL: Reach = { command: true, goal: false, panel: true };
+const PANEL_ONLY: Reach = { command: false, goal: false, panel: true };
+const NEITHER: Reach = { command: false, goal: false, panel: false };
 
 const spec = (name: CommandName) => {
   const found = COMMANDS.find((candidate) => candidate.name === name);
@@ -71,11 +72,12 @@ describe("COMMANDS", () => {
 
 describe("menuOf", () => {
   it.each([
-    ["/", ["new", "goal", "agent", "routine", "sessions", "settings"]],
+    ["/", ["new", "task", "goal", "agent", "routine", "sessions", "settings"]],
     ["/s", ["sessions", "settings"]],
     ["/se", ["sessions", "settings"]],
     ["/set", ["settings"]],
     ["/GO", ["goal"]],
+    ["/TA", ["task"]],
     ["/x", []],
     ["hello", []],
     ["/goal fix", []],
@@ -88,9 +90,18 @@ describe("menuOf", () => {
   it("lists only the commands the conversation can reach", () => {
     expect(namesOf("/", COMMAND_ONLY)).toEqual([
       "new",
+      "task",
       "goal",
       "agent",
       "routine",
+    ]);
+    expect(namesOf("/", NO_GOAL)).toEqual([
+      "new",
+      "task",
+      "agent",
+      "routine",
+      "sessions",
+      "settings",
     ]);
     expect(namesOf("/", PANEL_ONLY)).toEqual([
       "agent",
@@ -135,7 +146,9 @@ describe("resolveCommand", () => {
     ["hello", BOTH, text],
     ["/new", BOTH, command("new", "")],
     ["/new fix the login", BOTH, command("new", "fix the login")],
+    ["/task ship v1", BOTH, command("task", "ship v1")],
     ["/goal ship v1", BOTH, command("goal", "ship v1")],
+    ["/goal", BOTH, command("goal", "")],
     ["/agent", BOTH, automation],
     ["/agent Reviewer", BOTH, command("agent", "Reviewer")],
     ["/routine", BOTH, automation],
@@ -147,11 +160,18 @@ describe("resolveCommand", () => {
     expect(resolveCommand(line, reach)).toEqual(expected);
   });
 
-  it.each(["/goal", "/goal   "])("asks %j for the goal text", (line) => {
+  it.each(["/task", "/task   "])("asks %j for the task title", (line) => {
     expect(resolveCommand(line, BOTH)).toEqual({
       kind: "needs-args",
-      spec: spec("goal"),
+      spec: spec("task"),
     });
+  });
+
+  it("leaves /goal to the executor where no Session's goal is in reach", () => {
+    expect(resolveCommand("/goal ship v1", NO_GOAL)).toEqual(text);
+    expect(resolveCommand("/task ship v1", NO_GOAL)).toEqual(
+      command("task", "ship v1"),
+    );
   });
 
   it("falls back when only one way is available", () => {
@@ -184,13 +204,14 @@ describe("pickOf", () => {
 
 describe("usageOf and hintOf", () => {
   it("writes each command as the person types it", () => {
-    expect(usageOf(app("goal"))).toBe("/goal <goal>");
-    expect(usageOf(app("new"))).toBe("/new [task]");
+    expect(usageOf(app("task"))).toBe("/task <title>");
+    expect(usageOf(app("goal"))).toBe("/goal [goal]");
+    expect(usageOf(app("new"))).toBe("/new [prompt]");
     expect(usageOf(app("settings"))).toBe("/settings");
   });
 
   it("tells what a command still needs", () => {
-    expect(hintOf(spec("goal"))).toBe("Add the goal after /goal");
+    expect(hintOf(spec("task"))).toBe("Add the title after /task");
   });
 });
 

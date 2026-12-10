@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import { ArrowLeft, Info, PanelRight, X } from "lucide-react";
 
 import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
@@ -13,6 +15,7 @@ import {
   Conversation,
   type ConversationProps,
   conversationSessionOf,
+  type GoalDraft,
   HEADER_BUTTON,
   HEADER_ICON,
   sessionIn,
@@ -397,6 +400,26 @@ const headerEndOf = (
   </>
 );
 
+/**
+ * The Session a chat holds, its chips over the composer, and `/goal`'s way
+ * to open that Session's goal sheet with a draft. Every chat a Session
+ * holds shows its chips: a Session's page, an Agent's chat and the Project
+ * chat. `/goal` is Maia's where the chips (the goal chip) show.
+ */
+const useChatSession = (data: PreviewData, chat: CentreChat | undefined) => {
+  const sessionId =
+    chat === undefined
+      ? undefined
+      : conversationSessionOf(conversationDataOf(data), chat.show);
+  const [draft, setDraft] = useState<GoalDraft>();
+  const chips = useSessionChips(sessionId, draft);
+  const editGoal = (text: string) => {
+    if (sessionId !== undefined) setDraft({ sessionId, text });
+  };
+  const chipProps = { chips, sessionGoal: chips !== undefined };
+  return { chipProps, editGoal, sessionId };
+};
+
 /** The route's conversation, with its header controls and links to other Sessions. */
 const ChatBody = ({ route }: { readonly route: Route }) => {
   const navigate = useNavigate();
@@ -409,15 +432,14 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
   const sessionHeader = useSessionHeader(chat, route);
   const settings = useSettingsOf(chat, route);
   const usageLimit = useShellSource()?.sessions?.usageLimit;
-  // Every chat a Session holds shows its chips: a Session's page, an Agent's chat and the Project chat.
-  const sessionId =
-    chat === undefined
-      ? undefined
-      : conversationSessionOf(conversationDataOf(data), chat.show);
-  const chips = useSessionChips(sessionId);
-  const commands = useChatCommands(route, (href) => {
-    navigate(href);
-  });
+  const { chipProps, editGoal, sessionId } = useChatSession(data, chat);
+  const commands = useChatCommands(
+    route,
+    (href) => {
+      navigate(href);
+    },
+    editGoal,
+  );
   // The frame renders a page once the Node answered: an id it does not list is not found.
   if (
     chat === undefined ||
@@ -440,7 +462,7 @@ const ChatBody = ({ route }: { readonly route: Route }) => {
         {...sessionHeader}
         {...settings}
         {...commands}
-        chips={chips}
+        {...chipProps}
         data={conversationDataOf(data)}
         drafts={drafts}
         headerEnd={headerEndOf(chat, { panelOpen, togglePanel })}

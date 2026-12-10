@@ -122,7 +122,7 @@ test.describe(
       expectQuiet(watched);
     });
 
-    test("the sidebar runs search, New Session, Inbox, Goals, Agents, Routines, then the Workspace's Projects", async ({
+    test("the sidebar runs search, New Session, Inbox, Tasks, Agents, Routines, then the Workspace's Projects", async ({
       page,
     }) => {
       const watched = watchPage(page);
@@ -139,10 +139,16 @@ test.describe(
       ).toHaveText([
         /New Session/u,
         /Inbox/u,
-        /Goals/u,
+        /Tasks/u,
         /Agents/u,
         /Routines/u,
       ]);
+      // Tasks wear the to-do list icon; the target stays the Session goal's.
+      await expect(
+        rail
+          .getByRole("link", { name: /^Tasks/u })
+          .locator("svg.lucide-list-todo"),
+      ).toHaveCount(1);
       await expect(
         rail
           .getByRole("tree", { name: "Projects" })

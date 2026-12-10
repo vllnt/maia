@@ -75,7 +75,7 @@ test.describe("the Workspace pages on the seeded Node", () => {
   (
     [
       [["g", "i"], "/inbox"],
-      [["g", "g"], "/goals"],
+      [["g", "t"], "/tasks"],
       [["g", "a"], "/agents"],
       [["g", "r"], "/routines"],
     ] as const
@@ -86,7 +86,7 @@ test.describe("the Workspace pages on the seeded Node", () => {
       async ({ page }) => {
         await openIn(
           page,
-          await inProject("web", path === "/goals" ? "/inbox" : "/goals"),
+          await inProject("web", path === "/tasks" ? "/inbox" : "/tasks"),
         );
         await press(page, keys);
         await expect(page).toHaveURL(await inProject("web", path));

@@ -77,9 +77,9 @@ test.describe(
       ).toHaveCount(0);
     });
 
-    test("an unknown goal says it no longer exists", async ({ page }) => {
-      await openIn(page, await inProject("web", "/goals/no-such-goal"));
-      await expect(page.getByText("This goal no longer exists.")).toBeVisible();
+    test("an unknown task says it no longer exists", async ({ page }) => {
+      await openIn(page, await inProject("web", "/tasks/no-such-task"));
+      await expect(page.getByText("This task no longer exists.")).toBeVisible();
       await expectLayoutHolds(page);
     });
   },

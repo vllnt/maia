@@ -36,7 +36,7 @@ export const elsewhereNeedingYouOf = (
     .reduce((sum, { needsYou = 0 }) => sum + needsYou, 0);
 
 /**
- * A place the rail leads to. The organisation pages (Inbox, Goals, Agents,
+ * A place the rail leads to. The organisation pages (Inbox, Tasks, Agents,
  * Routines) and Settings open in the centre; a Project opens its chat; an
  * Agent opens its chat; a Workspace switches the whole frame.
  */

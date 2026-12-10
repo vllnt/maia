@@ -32,7 +32,7 @@ const SECTIONS = [
 
 /**
  * Old section addresses and the section each leads to now (`MOVED` in
- * `settings/catalog.ts`), one per new home; Agents, Goals and Routines lead
+ * `settings/catalog.ts`), one per new home; Agents, Tasks and Routines lead
  * to the Workspace's own screens.
  */
 const MOVED = [
@@ -120,7 +120,7 @@ test.describe(
     }) => {
       const watched = watchPage(page);
       const { containers } = await seededOf();
-      const goals = await urlOf(`/w/${containers.team}/goals`);
+      const goals = await urlOf(`/w/${containers.team}/tasks`);
       await openIn(page, goals);
       await openRail(page);
       await sidebar(page)
@@ -162,7 +162,7 @@ test.describe(
     test("Esc in Settings goes back to the app", async ({ page }) => {
       test.skip(isMobile(page), "A phone has no Esc key to press.");
       const { containers } = await seededOf();
-      const goals = await urlOf(`/w/${containers.team}/goals`);
+      const goals = await urlOf(`/w/${containers.team}/tasks`);
       await openIn(page, goals);
       await sidebar(page)
         .getByRole("link", { exact: true, name: "Settings" })
