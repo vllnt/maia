@@ -78,6 +78,7 @@ import {
 import { TopRow } from "./top-row";
 import { useFrameActions, useLauncher } from "./use-actions";
 import {
+  restoreFocus,
   togglesOf,
   useFrameMode,
   useFrontSheet,
@@ -231,7 +232,12 @@ const Row = ({ allowPanel, centre, mode, row, sidebar, store }: RowProps) => {
           group={row}
           id="rail"
         >
-          <aside aria-label="Sidebar" className="h-full" id={RAIL_ID}>
+          <aside
+            aria-label="Sidebar"
+            className="h-full"
+            id={RAIL_ID}
+            inert={row.collapsed("rail")}
+          >
             <FrameRail {...sidebar} />
           </aside>
         </Pane>
@@ -436,6 +442,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         onBack={() => {
           launcher.openLauncher("all");
         }}
+        onCloseAutoFocus={restoreFocus(launcher.returnFocus)}
         onOpenChange={(open) => {
           launcher.setOpen(open);
         }}
@@ -448,6 +455,7 @@ const Overlays = ({ frame }: { readonly frame: Frame }) => {
         isMac={isMac}
         newSessionKeys={newSessionKeysOf(desktop)}
         onClose={handleClose}
+        onCloseAutoFocus={restoreFocus(overlay.returnFocus)}
         open={overlay.overlay === "shortcuts"}
       />
       <AboutDialog

@@ -11,13 +11,7 @@ import {
   useState,
 } from "react";
 
-import {
-  afterPaint,
-  browserStorage,
-  focusById,
-  onWindowKeyDown,
-} from "./browser";
-import { isFocusTerminalKey } from "./drag";
+import { afterPaint, browserStorage, focusById, tabIdOf } from "./browser";
 import {
   activatePane,
   closePane,
@@ -141,6 +135,8 @@ const useTerminalFocus = () => {
         ? undefined
         : afterPaint(() => {
             focusById(TERMINAL_ID);
+            if (document.activeElement?.id !== TERMINAL_ID)
+              focusById(tabIdOf("terminal"));
           }),
     [request],
   );
@@ -228,8 +224,7 @@ const dockApiOf = (state: DockState, setters: DockSetters): DockApi => {
 /**
  * Owns the dock layout for everything under it: mount it once in the
  * Workspace layout, so the docks keep their tabs while a person moves
- * between Sessions. It listens for Ctrl+` (focus the terminal); the frame's
- * key map owns Mod+J and calls `toggle("bottom")`.
+ * between Sessions. The frame routes terminal and dock shortcuts here.
  */
 export const DockHost = ({
   children,
@@ -277,17 +272,6 @@ export const DockHost = ({
       setLayout,
       target,
     ],
-  );
-
-  const { focusTerminal } = api;
-  useEffect(
-    () =>
-      onWindowKeyDown((event) => {
-        if (!isFocusTerminalKey(event)) return;
-        event.preventDefault();
-        focusTerminal();
-      }),
-    [focusTerminal],
   );
 
   return <DockContext.Provider value={api}>{children}</DockContext.Provider>;

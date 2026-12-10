@@ -1,12 +1,6 @@
 "use client";
 
-import {
-  type KeyboardEvent,
-  type MouseEvent,
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { Button, cn, Textarea } from "@vllnt/ui";
 import { MessageSquare, X } from "lucide-react";
@@ -200,7 +194,7 @@ const Gutter = ({
   review,
   row,
 }: {
-  readonly onPick: (event: MouseEvent) => void;
+  readonly onPick: (range: boolean) => void;
   readonly picked: boolean;
   readonly review?: Review;
   readonly row: Row;
@@ -211,7 +205,7 @@ const Gutter = ({
     </span>
   ) : (
     <button
-      aria-label={`Comment on ${lineLabelOf([row])}; Shift-click another line to pick a range`}
+      aria-label={`Comment on ${lineLabelOf([row])}; Shift-click or Shift+Enter on another line to pick a range`}
       aria-pressed={picked}
       className={cn(
         MUTED,
@@ -219,7 +213,15 @@ const Gutter = ({
         GUTTER,
         "hover:text-[oklch(var(--shell-text-primary))] hover:underline",
       )}
-      onClick={onPick}
+      onClick={(event) => {
+        onPick(event.shiftKey);
+      }}
+      onKeyDown={(event) => {
+        if (!event.shiftKey || (event.key !== "Enter" && event.key !== " "))
+          return;
+        event.preventDefault();
+        if (!event.repeat) onPick(true);
+      }}
       type="button"
     >
       {row.new ?? row.old}
@@ -233,7 +235,7 @@ const Line = ({
   review,
   row,
 }: {
-  readonly onPick: (event: MouseEvent) => void;
+  readonly onPick: (range: boolean) => void;
   readonly picked: boolean;
   readonly review?: Review;
   readonly row: Row;
@@ -309,13 +311,9 @@ export const HunkBlock = ({
       {hunk.rows.map((row, index) => (
         <div key={row.key}>
           <Line
-            onPick={(event) => {
+            onPick={(range) => {
               review?.onPick(
-                pickedRange(
-                  { hunk: hunkIndex, index, path },
-                  event.shiftKey,
-                  picked,
-                ),
+                pickedRange({ hunk: hunkIndex, index, path }, range, picked),
               );
             }}
             picked={

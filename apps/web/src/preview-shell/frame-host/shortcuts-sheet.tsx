@@ -26,12 +26,14 @@ export const ShortcutsSheet = ({
   isMac,
   newSessionKeys,
   onClose,
+  onCloseAutoFocus,
   open,
 }: {
   readonly isMac: boolean;
   /** New Session's keys as they work here (`N` in a browser). */
   readonly newSessionKeys: readonly string[];
   readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
   readonly open: boolean;
 }) => (
   <Dialog
@@ -43,6 +45,7 @@ export const ShortcutsSheet = ({
     <DialogContent
       aria-describedby={undefined}
       className="top-[12vh] max-w-xl translate-y-0 overflow-hidden p-0 font-[family-name:var(--shell-font-sans)]"
+      onCloseAutoFocus={onCloseAutoFocus}
     >
       <DialogTitle className="sr-only">Keyboard shortcuts</DialogTitle>
       <Command loop>

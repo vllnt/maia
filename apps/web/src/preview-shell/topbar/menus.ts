@@ -49,6 +49,17 @@ const ENTRIES = [
   ["go-forward", { keys: ["Mod", "]"], label: "Forward" }],
   ["go-goals", { keys: ["G", "G"], label: "Goals" }],
   ["go-inbox", { keys: ["G", "I"], label: "Inbox" }],
+  [
+    "go-next-region",
+    { keys: ["G", "Right"], label: "Focus next region (also F6)" },
+  ],
+  [
+    "go-previous-region",
+    {
+      keys: ["G", "Left"],
+      label: "Focus previous region (also Shift+F6)",
+    },
+  ],
   ["go-needs-you", { keys: ["G", "N"], label: "Next that needs you" }],
   // G M ("my Workspace"): Firefox keeps Cmd+Shift+P for a private window.
   ["go-personal", { keys: ["G", "M"], label: "Personal" }],
@@ -81,7 +92,7 @@ const ENTRIES = [
   ["row-peek", { keys: ["Space"], label: "Peek at the focused Session" }],
   ["row-pin", { keys: ["P"], label: "Pin or unpin the focused Session" }],
   ["row-rename", { keys: ["R"], label: "Rename the focused Session" }],
-  ["settings", { keys: [], label: "Settings…" }],
+  ["settings", { keys: ["G", ","], label: "Settings…" }],
   [
     "new-session-pick",
     { keys: ["Shift", "N"], label: "New Session in another Project" },
@@ -213,6 +224,7 @@ export const goIds = (): readonly CommandId[] => {
 const nativeRowOf = (id: CommandId): NativeMenuRow => ({
   id,
   ...commandOf(id),
+  ...(id === "settings" ? { keys: ["Mod", ","] } : {}),
 });
 
 /** A shell's native menus, read from the command table. */

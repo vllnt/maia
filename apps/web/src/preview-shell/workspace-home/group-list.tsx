@@ -203,7 +203,6 @@ export const GroupList = ({
     <section aria-label="Sessions">
       {/* The wrapper takes the list's keys: every row's key bubbles up to its one handler. */}
       <div
-        className="outline-none"
         data-home-list=""
         onKeyDown={onKeyDown}
         ref={listRef}

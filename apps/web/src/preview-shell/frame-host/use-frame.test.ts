@@ -5,7 +5,13 @@ import { defaultLayoutOf, type DockLayout } from "../dock";
 const DEFAULT_LAYOUT = defaultLayoutOf("project");
 
 import { newGoalPathOf } from "./top-row";
-import { type Overlay, togglesOf, workspaceIdOf } from "./use-frame";
+import {
+  hasNativeMenuAccelerators,
+  layerAllowsAction,
+  type Overlay,
+  togglesOf,
+  workspaceIdOf,
+} from "./use-frame";
 
 import { DEFAULT_WORKSPACE_ID } from "..";
 
@@ -31,6 +37,9 @@ const parts = ({
   const toggles = togglesOf({
     allowPanel,
     dock: {
+      focusTerminal: () => {
+        calls.push(["focusTerminal"]);
+      },
       isOpen: (dock) =>
         (dock === "right" && rightOpen) || (dock === "bottom" && bottomOpen),
       layout,
@@ -63,6 +72,12 @@ const parts = ({
   });
   return { calls, toggles };
 };
+
+it("delegates terminal focus to the dock's focus owner", () => {
+  const { calls, toggles } = parts({ mode: "desktop", rightOpen: false });
+  toggles.focusTerminal();
+  expect(calls).toEqual([["focusTerminal"]]);
+});
 
 describe("togglesOf", () => {
   it("folds the right dock in place on desktop", () => {
@@ -285,5 +300,46 @@ describe("workspaceIdOf and newGoalPathOf", () => {
 
   it("opens the Workspace goals with the new-goal line", () => {
     expect(newGoalPathOf("studio")).toBe("/preview/w/studio/goals?new=1");
+  });
+});
+
+describe("hasNativeMenuAccelerators", () => {
+  it("defers Mod+K and Mod+, only when macOS Desktop binds a native menu bar", () => {
+    expect(hasNativeMenuAccelerators(true, true)).toBe(true);
+    expect(hasNativeMenuAccelerators(true, false)).toBe(false);
+    expect(hasNativeMenuAccelerators(false, true)).toBe(false);
+    expect(hasNativeMenuAccelerators(false, false)).toBe(false);
+  });
+});
+
+describe("layerAllowsAction", () => {
+  it("lets the Panel sheet toggle itself and Session while blocking unrelated chords", () => {
+    const panel = { id: "preview-panel", isLauncher: false };
+    expect(layerAllowsAction(panel, "toggle-session")).toBe(true);
+    expect(layerAllowsAction(panel, "toggle-panel")).toBe(true);
+    expect(layerAllowsAction(panel, "launcher")).toBe(false);
+    expect(layerAllowsAction(panel, "go-projects")).toBe(false);
+    expect(layerAllowsAction(panel, "toggle-rail")).toBe(false);
+  });
+
+  it("lets the mobile sidebar and bottom dock toggle themselves alone", () => {
+    const rail = { id: "preview-rail", isLauncher: false };
+    expect(layerAllowsAction(rail, "toggle-rail")).toBe(true);
+    expect(layerAllowsAction(rail, "toggle-session")).toBe(false);
+    const bottom = { id: "preview-bottom", isLauncher: false };
+    expect(layerAllowsAction(bottom, "toggle-bottom")).toBe(true);
+    expect(layerAllowsAction(bottom, "focus-terminal")).toBe(true);
+    expect(layerAllowsAction(bottom, "toggle-panel")).toBe(false);
+  });
+
+  it("lets the launcher toggle itself and keeps modal dialogs and menus closed to frame chords", () => {
+    const launcher = { id: "", isLauncher: true };
+    expect(layerAllowsAction(launcher, "launcher")).toBe(true);
+    expect(layerAllowsAction(launcher, "toggle-session")).toBe(false);
+    const modal = { id: "", isLauncher: false };
+    expect(layerAllowsAction(modal, "launcher")).toBe(false);
+    expect(layerAllowsAction(modal, "toggle-session")).toBe(false);
+    expect(layerAllowsAction(modal, "toggle-panel")).toBe(false);
+    expect(layerAllowsAction(modal, "go-inbox")).toBe(false);
   });
 });

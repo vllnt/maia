@@ -1,15 +1,18 @@
 "use client";
 
-import { useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import {
   cn,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@vllnt/ui";
 import { MoreHorizontal, Pencil, Plus, Settings2, Trash2 } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { AsciiSpinner } from "../ascii";
 
 import { type AgentMenuAction, useRailActions } from "./actions";
@@ -64,7 +67,7 @@ export const AgentLiveMark = ({ state }: { readonly state: AgentState }) => {
  */
 const LockedDelete = () => (
   <>
-    <ContextMenuItem
+    <DropdownMenuItem
       aria-description={DEFAULT_AGENT_DELETE_NOTE}
       className={cn(MENU_ITEM, "data-[disabled]:pointer-events-auto")}
       disabled
@@ -72,7 +75,7 @@ const LockedDelete = () => (
     >
       <Trash2 aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.5} />
       Delete
-    </ContextMenuItem>
+    </DropdownMenuItem>
     <p
       aria-hidden="true"
       className="px-2 pb-1 text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--shell-rail-text-dim))]"
@@ -82,87 +85,93 @@ const LockedDelete = () => (
   </>
 );
 
-/** The name field an Agent row shows while a person renames it. */
-const focusRenameField = (agentId: string) => {
-  document
-    .querySelector<HTMLInputElement>(
-      `[data-rail-agent="${CSS.escape(agentId)}"] input`,
-    )
-    ?.focus();
-};
-
-/**
- * Rename, Settings and Delete for the Agent row a person right-clicked; the
- * default Agent keeps Delete locked. The Projects tree holds one context menu
- * for all its Agent rows, so one menu root serves the whole tree.
- */
-export const AgentMenu = ({
-  agent,
-  isDefault,
-  onRename,
-}: {
+type AgentMenuProps = {
   readonly agent: AgentRow;
   readonly isDefault: boolean;
+  readonly onCloseFocus: () => void;
+  readonly onOpenChange: (open: boolean) => void;
   /** Turns the row into a name field. */
   readonly onRename: () => void;
-}) => {
+  readonly open: boolean;
+};
+
+const MENU_ICON = {
+  "aria-hidden": true,
+  className: "h-3.5 w-3.5",
+  strokeWidth: 1.5,
+} as const;
+
+const MENU_TRIGGER = cn(
+  TOUCH_TARGET,
+  "absolute right-1 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded opacity-0 hover:bg-[oklch(var(--shell-row-hover))] group-focus-within/agent:opacity-100 group-hover/agent:opacity-100 [@media(pointer:coarse)]:opacity-100",
+);
+
+const AgentMenu = ({
+  agent,
+  isDefault,
+  onCloseFocus,
+  onOpenChange,
+  onRename,
+  open,
+}: AgentMenuProps) => {
   const { onAgentMenu, onRenameAgent } = useRailActions();
-  const renaming = useRef(false);
+  const chosen = useRef<"action" | "rename" | undefined>(undefined);
   const pick = (action: AgentMenuAction) => () => {
+    chosen.current = "action";
     onAgentMenu?.(action, agent);
   };
   return (
-    <ContextMenuContent
-      className="min-w-44 font-[family-name:var(--shell-font-sans)]"
-      onCloseAutoFocus={(event) => {
-        if (!renaming.current) return;
-        // Rename moves focus into the row's name field, once the menu lets go of it.
-        renaming.current = false;
-        event.preventDefault();
-        focusRenameField(agent.id);
-      }}
-    >
-      {onRenameAgent === undefined ? null : (
-        <ContextMenuItem
-          className={MENU_ITEM}
-          onSelect={() => {
-            renaming.current = true;
-            onRename();
-          }}
-        >
-          <Pencil
-            aria-hidden="true"
-            className="h-3.5 w-3.5"
-            strokeWidth={1.5}
-          />
-          Rename
-        </ContextMenuItem>
-      )}
-      <ContextMenuItem className={MENU_ITEM} onSelect={pick("settings")}>
-        <Settings2
+    <DropdownMenu onOpenChange={onOpenChange} open={open}>
+      <DropdownMenuTrigger asChild>
+        <button
           aria-hidden="true"
-          className="h-3.5 w-3.5"
-          strokeWidth={1.5}
-        />
-        Settings
-      </ContextMenuItem>
-      <ContextMenuSeparator />
-      {isDefault ? (
-        <LockedDelete />
-      ) : (
-        <ContextMenuItem
-          className={cn(MENU_ITEM, "text-[oklch(var(--status-failed))]")}
-          onSelect={pick("delete")}
+          className={MENU_TRIGGER}
+          tabIndex={-1}
+          title={`Actions for ${agent.name}`}
+          type="button"
         >
-          <Trash2
-            aria-hidden="true"
-            className="h-3.5 w-3.5"
-            strokeWidth={1.5}
-          />
-          Delete
-        </ContextMenuItem>
-      )}
-    </ContextMenuContent>
+          <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        className="min-w-44 font-[family-name:var(--shell-font-sans)]"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          const picked = chosen.current;
+          chosen.current = undefined;
+          if (picked === "rename") onRename();
+          else if (picked === undefined) onCloseFocus();
+        }}
+      >
+        {onRenameAgent === undefined ? null : (
+          <DropdownMenuItem
+            className={MENU_ITEM}
+            onSelect={() => {
+              chosen.current = "rename";
+            }}
+          >
+            <Pencil {...MENU_ICON} />
+            Rename
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem className={MENU_ITEM} onSelect={pick("settings")}>
+          <Settings2 {...MENU_ICON} />
+          Settings
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        {isDefault ? (
+          <LockedDelete />
+        ) : (
+          <DropdownMenuItem
+            className={cn(MENU_ITEM, "text-[oklch(var(--status-failed))]")}
+            onSelect={pick("delete")}
+          >
+            <Trash2 {...MENU_ICON} />
+            Delete
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };
 
@@ -179,8 +188,15 @@ const RenameField = ({
 }) => {
   const { onRenameAgent } = useRailActions();
   const face = agentFaceOf(agent);
-  const keep = (name: string) => {
-    if (name.trim() !== "" && name.trim() !== agent.name)
+  const field = useRef<HTMLInputElement>(null);
+  const finished = useRef(false);
+  useLayoutEffect(() => {
+    field.current?.focus();
+  }, []);
+  const finish = (name?: string) => {
+    if (finished.current) return;
+    finished.current = true;
+    if (name !== undefined && name.trim() !== "" && name.trim() !== agent.name)
       onRenameAgent?.(agent, name);
     onDone();
   };
@@ -193,65 +209,115 @@ const RenameField = ({
           className={cn(
             LABEL,
             TEXT_STRONG,
-            "min-w-0 flex-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-transparent px-1 outline-none focus-visible:border-[oklch(var(--shell-text-secondary))]",
+            "min-w-0 flex-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-transparent px-1",
           )}
           defaultValue={agent.name}
           maxLength={128}
           onBlur={(event) => {
-            keep(event.currentTarget.value);
+            finish(event.currentTarget.value);
           }}
           onFocus={(event) => {
             event.currentTarget.select();
           }}
           onKeyDown={(event) => {
             event.stopPropagation();
-            if (event.key === "Enter") keep(event.currentTarget.value);
-            if (event.key === "Escape") onDone();
+            if (event.nativeEvent.isComposing || event.key === "Process")
+              return;
+            if (event.key !== "Enter" && event.key !== "Escape") return;
+            event.preventDefault();
+            finish(
+              event.key === "Enter" ? event.currentTarget.value : undefined,
+            );
           }}
+          ref={field}
         />
       </div>
     </li>
   );
 };
 
-/**
- * One Agent under a Project: avatar, name, the "default" tag or the quiet
- * "Workspace" mark, and its live state. The default Agent opens the Project
- * chat; the others open their own chat. Right-click or the menu key opens
- * the tree's `AgentMenu`.
- */
-export const AgentTreeRow = ({
-  nav,
-  onRenameDone,
-  projectId,
-  renaming,
-  row,
-}: {
+type AgentTreeRowProps = {
   readonly nav: RailNav;
-  readonly onRenameDone: () => void;
   readonly projectId: string;
-  /** Shows the name field in place of the row. */
-  readonly renaming: boolean;
   readonly row: ProjectAgentRow;
-}) => {
-  const { agent, kind } = row;
-  if (renaming) return <RenameField agent={agent} onDone={onRenameDone} />;
+};
+
+const AgentFace = ({
+  agent,
+  kind,
+}: Pick<ProjectAgentRow, "agent" | "kind">) => {
   const face = agentFaceOf(agent);
+  return (
+    <>
+      <InitialAvatar initial={face.initial} tone={face.tone} />
+      <span className={cn(LABEL, TEXT_STRONG, "flex-initial")}>
+        {agent.name}
+      </span>
+      {kind === "default" ? <span className={TAG}>default</span> : null}
+      {kind === "workspace" ? (
+        <span
+          className={cn(
+            "shrink-0 text-[length:var(--shell-fs-meta)]",
+            TEXT_DIM,
+          )}
+          title="A Workspace Agent linked to this Project"
+        >
+          Workspace
+        </span>
+      ) : null}
+      <span className="flex-1" />
+      <AgentLiveMark state={face.state} />
+    </>
+  );
+};
+
+/** One Agent under a Project; right-click, Shift+F10, or its menu button opens actions. */
+export const AgentTreeRow = ({ nav, projectId, row }: AgentTreeRowProps) => {
+  const { agent, kind } = row;
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const item = useRef<HTMLLIElement>(null);
+  const focusRow = () => {
+    item.current?.querySelector<HTMLElement>('[role="treeitem"]')?.focus();
+  };
+  if (renaming)
+    return (
+      <RenameField
+        agent={agent}
+        onDone={() => {
+          setRenaming(false);
+          requestAnimationFrame(focusRow);
+        }}
+      />
+    );
   const isDefault = kind === "default";
   const target = agentRowTargetOf(projectId, row);
   return (
-    <li data-rail-agent={agent.id} role="none">
+    <li
+      className="group/agent relative"
+      data-rail-agent={agent.id}
+      onContextMenu={(event) => {
+        event.preventDefault();
+        setOpen(true);
+      }}
+      ref={item}
+      role="none"
+    >
       <RailItem
+        aria-haspopup="menu"
         aria-level={2}
         aria-selected={!isDefault && isActiveTarget(nav.active, target)}
-        className={ROW_AGENT}
-        nav={
-          isDefault
-            ? // The Project row carries the highlight of the Project chat.
-              { ...nav, active: undefined }
-            : nav
-        }
-        onKeyDown={handleParentKey}
+        className={cn(ROW_AGENT, "pr-8")}
+        nav={isDefault ? { ...nav, active: undefined } : nav}
+        onKeyDown={(event) => {
+          if (
+            event.key === "ContextMenu" ||
+            (event.shiftKey && event.key === "F10")
+          ) {
+            event.preventDefault();
+            setOpen(true);
+          } else handleParentKey(event);
+        }}
         role="treeitem"
         target={target}
         title={
@@ -260,25 +326,18 @@ export const AgentTreeRow = ({
             : `Chat with ${agent.name}`
         }
       >
-        <InitialAvatar initial={face.initial} tone={face.tone} />
-        <span className={cn(LABEL, TEXT_STRONG, "flex-initial")}>
-          {agent.name}
-        </span>
-        {isDefault ? <span className={TAG}>default</span> : null}
-        {kind === "workspace" ? (
-          <span
-            className={cn(
-              "shrink-0 text-[length:var(--shell-fs-meta)]",
-              TEXT_DIM,
-            )}
-            title="A Workspace Agent linked to this Project"
-          >
-            Workspace
-          </span>
-        ) : null}
-        <span className="flex-1" />
-        <AgentLiveMark state={face.state} />
+        <AgentFace agent={agent} kind={kind} />
       </RailItem>
+      <AgentMenu
+        agent={agent}
+        isDefault={isDefault}
+        onCloseFocus={focusRow}
+        onOpenChange={setOpen}
+        onRename={() => {
+          setRenaming(true);
+        }}
+        open={open}
+      />
     </li>
   );
 };

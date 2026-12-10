@@ -51,6 +51,38 @@ export const onSizeSettled = (element: Element, listener: () => void) => {
   };
 };
 
+const TAB_STOP =
+  'a[href], button, input, select, textarea, summary, [tabindex], [contenteditable="true"]';
+const LAYER =
+  ':is([role="dialog"], [role="alertdialog"])[data-state="open"], [data-mobile-dock]';
+
+/** Shell focus excludes closed layers and unreachable controls. */
+export const isVisible = (node: HTMLElement) =>
+  node.getClientRects().length > 0 &&
+  node.checkVisibility({ visibilityProperty: true }) &&
+  node.closest('[inert], [aria-hidden="true"]') === null;
+
+export const tabStops = (region: ParentNode) =>
+  [...region.querySelectorAll<HTMLElement>(TAB_STOP)].filter(
+    (node) =>
+      node.tabIndex >= 0 &&
+      !node.matches(':disabled, [aria-disabled="true"]') &&
+      isVisible(node),
+  );
+
+/** A focused popup takes precedence over its parent dialog or the mobile dock. */
+export const activeLayer = () => {
+  const popup = document.activeElement?.closest<HTMLElement>(
+    ':is([role="menu"], [role="listbox"])[data-state="open"]',
+  );
+  if (popup && isVisible(popup)) return popup;
+  return [...document.querySelectorAll<HTMLElement>(LAYER)].findLast(
+    (layer) =>
+      isVisible(layer) &&
+      (!layer.hasAttribute("data-mobile-dock") || viewportWidth() < 768),
+  );
+};
+
 /**
  * Listens to key presses on the window twice: `first` before any element
  * sees them (the capture phase), `last` after the page had its turn.
