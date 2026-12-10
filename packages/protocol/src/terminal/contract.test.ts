@@ -11,6 +11,8 @@ import {
   terminalEventsListResultSchema,
   terminalReadResultSchema,
   terminalSchema,
+  terminalScreenParametersSchema,
+  terminalScreenResultSchema,
   terminalWaitParametersSchema,
   terminalWaitResultSchema,
 } from "./contract.js";
@@ -400,5 +402,43 @@ describe("terminal contract", () => {
     assert.ok(trailingHyphen !== undefined);
     assert.equal(trailingHyphen("42-7"), true);
     assert.equal(trailingHyphen("a"), false);
+  });
+
+  test("validates terminal.screen parameters and bounded screen results", () => {
+    assert.deepEqual(
+      terminalScreenParametersSchema.parse({ terminalId: "terminal_01" }),
+      { terminalId: "terminal_01" },
+    );
+    const valid = {
+      altScreen: false,
+      cols: 80,
+      cursor: { col: 79, row: 1, visible: true },
+      cursorSeq: "4",
+      method: "terminal.screen",
+      rows: ["prompt$", ""],
+      rowsCount: 2,
+      terminalId: "terminal_01",
+      title: "shell",
+      truncated: false,
+    } as const;
+    assert.deepEqual(terminalScreenResultSchema.parse(valid), valid);
+    assert.equal(
+      terminalScreenResultSchema.safeParse({ ...valid, rowsCount: 3 }).success,
+      false,
+    );
+    assert.equal(
+      terminalScreenResultSchema.safeParse({
+        ...valid,
+        cursor: { col: 80, row: 1, visible: true },
+      }).success,
+      false,
+    );
+    assert.equal(
+      terminalScreenResultSchema.safeParse({
+        ...valid,
+        title: "a".repeat(513),
+      }).success,
+      false,
+    );
   });
 });

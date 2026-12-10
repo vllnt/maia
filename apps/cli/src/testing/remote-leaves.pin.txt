@@ -318,6 +318,7 @@ terminal input write
 terminal list
 terminal read
 terminal resize
+terminal screen
 terminal show
 terminal signal
 terminal wait

@@ -141,6 +141,8 @@ import type {
   TerminalListResult,
   TerminalReadParameters,
   TerminalReadResult,
+  TerminalScreenParameters,
+  TerminalScreenResult,
   TerminalShowParameters,
   TerminalShowResult,
   TerminalWaitParameters,
@@ -495,6 +497,10 @@ export type LocalNodeClient = ExecutionRelocationClient &
       parameters: TerminalReadParameters,
       options: LocalNodeRequestOptions,
     ) => Promise<TerminalReadResult>;
+    readonly readTerminalScreen: (
+      parameters: TerminalScreenParameters,
+      options: LocalNodeRequestOptions,
+    ) => Promise<TerminalScreenResult>;
     /** One file a turn of the Session carried, by the digest of its bytes: its record and its bytes as base64. */
     readonly readTurnAttachment: (
       parameters: TurnAttachmentReadParameters,

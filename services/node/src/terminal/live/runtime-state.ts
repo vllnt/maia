@@ -27,6 +27,7 @@ import type {
 } from "../../runtime/process/resource/contract/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import type { KeptTerminalRecords } from "../kept/index.js";
+import type { TerminalScreenService } from "../screen/index.js";
 import type { LiveTerminalMutationRecord } from "../storage/live/index.js";
 
 import type { LiveTerminalOutputService } from "./output.js";
@@ -56,6 +57,7 @@ export type LiveTerminalRuntimeState = {
   readonly records?: KeptTerminalRecords;
   /** Holds the Terminal processes, so shutdown can keep a tree before it closes them. */
   readonly scope: Scope.Scope;
+  readonly screen?: TerminalScreenService;
 };
 
 export const sha256 = (bytes: Uint8Array): string =>

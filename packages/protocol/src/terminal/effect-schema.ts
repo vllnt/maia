@@ -17,8 +17,12 @@ import {
   liveTerminalSuccessResultEffectSchema,
 } from "./live-effect-schema.js";
 import {
+  MAX_TERMINAL_COLUMNS,
   MAX_TERMINAL_OBSERVER_WAIT_MS,
   MAX_TERMINAL_RESPONSE_BYTES,
+  MAX_TERMINAL_ROWS,
+  MIN_TERMINAL_COLUMNS,
+  MIN_TERMINAL_ROWS,
 } from "./live-policy.js";
 import {
   compileTerminalWaitRegex,
@@ -187,6 +191,10 @@ export const terminalReadParametersEffectSchema = Schema.Struct({
   terminalId: protocolIdentifierEffectSchema,
 });
 
+export const terminalScreenParametersEffectSchema = Schema.Struct({
+  terminalId: protocolIdentifierEffectSchema,
+});
+
 export const terminalWaitParametersEffectSchema = Schema.Struct({
   afterCursor: Schema.optional(aggregateRevisionEffectSchema),
   pattern: Schema.optional(
@@ -296,6 +304,38 @@ export const terminalReadResultEffectSchema = Schema.Struct({
   ),
 );
 
+const MAX_TERMINAL_SCREEN_TITLE_BYTES = 512;
+
+export const terminalScreenResultEffectSchema = Schema.Struct({
+  altScreen: Schema.Boolean,
+  cols: intRange(MIN_TERMINAL_COLUMNS, MAX_TERMINAL_COLUMNS),
+  cursor: Schema.Struct({
+    col: intRange(0, MAX_TERMINAL_COLUMNS - 1),
+    row: intRange(0, MAX_TERMINAL_ROWS - 1),
+    visible: Schema.Boolean,
+  }),
+  cursorSeq: aggregateRevisionEffectSchema,
+  method: Schema.Literal("terminal.screen"),
+  rows: Schema.Array(Schema.String).check(
+    Schema.isMinLength(MIN_TERMINAL_ROWS),
+    Schema.isMaxLength(MAX_TERMINAL_ROWS),
+  ),
+  rowsCount: intRange(MIN_TERMINAL_ROWS, MAX_TERMINAL_ROWS),
+  terminalId: protocolIdentifierEffectSchema,
+  title: Schema.String,
+  truncated: Schema.Boolean,
+}).check(
+  Schema.makeFilter(
+    (v) =>
+      v.rows.length === v.rowsCount &&
+      v.cursor.row < v.rowsCount &&
+      v.cursor.col < v.cols &&
+      utf8Bytes(v.title) <= MAX_TERMINAL_SCREEN_TITLE_BYTES &&
+      encodedJsonBytes(v) <= MAX_TERMINAL_RESPONSE_BYTES,
+    { expected: "a bounded terminal screen snapshot matching its dimensions" },
+  ),
+);
+
 export const terminalWaitResultEffectSchema = Schema.Struct({
   cursor: aggregateRevisionEffectSchema,
   excerpt: Schema.String,
@@ -340,6 +380,10 @@ export const terminalRequestPayloadEffectSchema = Schema.Union([
     parameters: terminalReadParametersEffectSchema,
   }),
   Schema.Struct({
+    method: Schema.Literal("terminal.screen"),
+    parameters: terminalScreenParametersEffectSchema,
+  }),
+  Schema.Struct({
     method: Schema.Literal("terminal.wait"),
     parameters: terminalWaitParametersEffectSchema,
   }),
@@ -352,6 +396,7 @@ export const terminalSuccessResultEffectSchema = Schema.Union([
   terminalShowResultEffectSchema,
   terminalEventsListResultEffectSchema,
   terminalReadResultEffectSchema,
+  terminalScreenResultEffectSchema,
   terminalWaitResultEffectSchema,
   liveTerminalSuccessResultEffectSchema,
 ]).check(terminalResponseWithinByteLimit);

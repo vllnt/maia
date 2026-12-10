@@ -344,6 +344,7 @@ terminal input write <terminal-id> (--input-stdin | [--text <text>] [--keys <nam
 terminal list --workspace <workspace-id> [--limit <1..100>] [--after <cursor>]
 terminal read <terminal-id> [--limit <1..8>] [--after <chunk-cursor>]
 terminal resize <terminal-id> --columns <2..500> --rows <2..300> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
+terminal screen <terminal-id>
 terminal show <terminal-id>
 terminal signal <terminal-id> --signal <hangup|interrupt|terminate> --controller-id <id> --controller-epoch <epoch> --controller-revision <revision> --controller-expires-at <timestamp> --terminal-generation <1..65535> --expected-revision <revision> [--command-id <id>]
 terminal wait <terminal-id> [--until <exit|pattern|quiet>] [--pattern <text>] [--regex] [--quiet-ms <100..30000>] [--timeout-ms <1..30000>] [--after <chunk-cursor>]

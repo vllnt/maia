@@ -70,6 +70,14 @@ const endNotAdopted = (
     ),
   );
 
+const currentViewport = (state: LiveTerminalRuntimeState, terminalId: string) =>
+  state.database.showTerminal(terminalId).pipe(
+    Effect.map((row) =>
+      "viewport" in row.terminal ? { viewport: row.terminal.viewport } : {},
+    ),
+    Effect.catch(() => Effect.succeed({})),
+  );
+
 const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
   state: LiveTerminalRuntimeState,
   records: KeptTerminalRecords,
@@ -85,11 +93,14 @@ const adoptRecorded = Effect.fn("LiveTerminal.adoptRecorded")(function* (
     yield* endNotAdopted(state, terminalId, point);
     return yield* records.remove(terminalId);
   }
+  const viewport = yield* currentViewport(state, terminalId);
   yield* superviseTerminalAtGeneration(state, {
+    ...viewport,
     earlierCursors:
       adopted.value.firstFrameIndex ?? adopted.value.earlierOutputBytes,
     generation: point.generation,
     process: adopted.value,
+    screenTruncated: true,
     terminalId,
   });
 });

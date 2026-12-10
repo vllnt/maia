@@ -396,11 +396,20 @@ const superviseLaunchedCreate = (
   cleanup: ReturnType<typeof acknowledgementLostCompensation>,
 ) =>
   restore(
-    input.dependencies.supervise(
-      input.runtime,
-      input.attempted.terminalId,
-      input.process_,
-    ),
+    input.dependencies
+      .supervise(input.runtime, input.attempted.terminalId, input.process_)
+      .pipe(
+        Effect.andThen(
+          input.runtime.output.recordInitialViewport(
+            input.attempted.terminalId,
+            1,
+            {
+              columns: input.parameters.columns,
+              rows: input.parameters.rows,
+            },
+          ),
+        ),
+      ),
   ).pipe(
     Effect.as(true as const),
     Effect.catch(() => cleanup.pipe(Effect.map((result) => ({ result })))),
