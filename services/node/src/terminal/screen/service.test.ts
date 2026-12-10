@@ -131,8 +131,7 @@ type RecordedOp = {
 const makeFakeSpawner = (
   options: {
     readonly failNextSnapshot?: boolean;
-    readonly finishSpawn?: Deferred.Deferred<boolean>;
-    readonly spawnStarted?: Deferred.Deferred<boolean>;
+    readonly interruptAfterSpawnInScope?: boolean;
     readonly stallEvict?: Deferred.Deferred<boolean>;
   } = {},
 ) => {
@@ -141,143 +140,144 @@ const makeFakeSpawner = (
   let failOnce = options.failNextSnapshot === true;
   let closedCount = 0;
   let spawnReturnedCount = 0;
-  let blockFirstSpawn = options.spawnStarted !== undefined;
+  let interruptOnce = options.interruptAfterSpawnInScope === true;
+  let postSpawnInterruptTriggered = false;
 
   const spawner = ChildProcessSpawner.of({
     exitCode: () => Effect.succeed(0 as never),
     lines: () => Effect.succeed([]),
     spawn: (command) =>
-      Effect.uninterruptible(
-        Effect.gen(function* () {
-          spawns.push(String(command));
-          const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
-          yield* Effect.addFinalizer(() =>
-            Effect.sync(() => {
-              closedCount += 1;
-            }).pipe(Effect.andThen(Queue.end(stdout))),
-          );
-          if (blockFirstSpawn && options.spawnStarted !== undefined) {
-            blockFirstSpawn = false;
-            yield* Deferred.succeed(options.spawnStarted, true);
-            if (options.finishSpawn !== undefined) {
-              yield* Deferred.await(options.finishSpawn);
+      Effect.gen(function* () {
+        spawns.push(String(command));
+        const callerFiber = Fiber.getCurrent();
+        const stdout = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            closedCount += 1;
+          }).pipe(Effect.andThen(Queue.end(stdout))),
+        );
+        const stdinStream =
+          command._tag === "StandardCommand" &&
+          command.options.stdin !== undefined &&
+          typeof command.options.stdin === "object" &&
+          !("_tag" in command.options.stdin)
+            ? (command.options.stdin as Stream.Stream<Uint8Array>)
+            : Stream.empty;
+        const screens = new Map<
+          string,
+          { cols: number; rows: number; text: string }
+        >();
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder();
+        yield* stdinStream.pipe(
+          Stream.runForEach((chunk) =>
+            Effect.gen(function* () {
+              const line = decoder.decode(chunk).trim();
+              if (line.length === 0) return;
+              const request = JSON.parse(line) as FakeRequest;
+              ops.push({
+                ...(request.cols === undefined ? {} : { cols: request.cols }),
+                id: request.id,
+                op: request.op,
+                ...(request.rows === undefined ? {} : { rows: request.rows }),
+              });
+              if (request.op === "snapshot" && failOnce) {
+                failOnce = false;
+                yield* Queue.end(stdout);
+                return;
+              }
+              switch (request.op) {
+                case "open":
+                  screens.set(request.id, {
+                    cols: request.cols ?? 8,
+                    rows: request.rows ?? 3,
+                    text: "",
+                  });
+                  yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
+                  break;
+                case "feed": {
+                  const state = screens.get(request.id);
+                  if (state !== undefined) {
+                    state.text += Buffer.from(
+                      request.dataBase64 ?? "",
+                      "base64",
+                    ).toString("utf8");
+                  }
+                  yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
+                  break;
+                }
+                case "resize": {
+                  const state = screens.get(request.id);
+                  if (state !== undefined) {
+                    state.cols = request.cols ?? state.cols;
+                    state.rows = request.rows ?? state.rows;
+                    state.text += `[R:${String(state.cols)}x${String(state.rows)}]`;
+                  }
+                  yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
+                  break;
+                }
+                case "evict":
+                  if (options.stallEvict !== undefined) {
+                    yield* Deferred.succeed(options.stallEvict, true);
+                    yield* Effect.never;
+                  }
+                  screens.delete(request.id);
+                  yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
+                  break;
+                case "snapshot": {
+                  const state = screens.get(request.id) ?? {
+                    cols: 8,
+                    rows: 3,
+                    text: "",
+                  };
+                  const rows = Array.from({ length: state.rows }, (_, index) =>
+                    index === 0 ? state.text : "",
+                  );
+                  yield* Queue.offer(
+                    stdout,
+                    encoder.encode(
+                      `${JSON.stringify({
+                        altScreen: false,
+                        cols: state.cols,
+                        cursor: { col: 0, row: 0, visible: true },
+                        ok: true,
+                        rows,
+                        rowsCount: state.rows,
+                        title: "",
+                      })}\n`,
+                    ),
+                  );
+                  break;
+                }
+                default:
+                  break;
+              }
+            }),
+          ),
+          Effect.forkScoped,
+        );
+        spawnReturnedCount += 1;
+        return {
+          all: Stream.empty,
+          exitCode: Effect.succeed(0 as never),
+          isRunning: Effect.succeed(true),
+          kill: () => Effect.void,
+          pid: 12_345 as never,
+          stderr: Stream.empty,
+          stdin: undefined as never,
+          // Accessed inside spawnScreenSidecar's uninterruptible mask
+          // after spawnInScope has succeeded and its onExit has run.
+          get stdout() {
+            if (interruptOnce) {
+              interruptOnce = false;
+              postSpawnInterruptTriggered = true;
+              callerFiber?.interruptUnsafe();
             }
-          }
-          const stdinStream =
-            command._tag === "StandardCommand" &&
-            command.options.stdin !== undefined &&
-            typeof command.options.stdin === "object" &&
-            !("_tag" in command.options.stdin)
-              ? (command.options.stdin as Stream.Stream<Uint8Array>)
-              : Stream.empty;
-          const screens = new Map<
-            string,
-            { cols: number; rows: number; text: string }
-          >();
-          const encoder = new TextEncoder();
-          const decoder = new TextDecoder();
-          yield* stdinStream.pipe(
-            Stream.runForEach((chunk) =>
-              Effect.gen(function* () {
-                const line = decoder.decode(chunk).trim();
-                if (line.length === 0) return;
-                const request = JSON.parse(line) as FakeRequest;
-                ops.push({
-                  ...(request.cols === undefined ? {} : { cols: request.cols }),
-                  id: request.id,
-                  op: request.op,
-                  ...(request.rows === undefined ? {} : { rows: request.rows }),
-                });
-                if (request.op === "snapshot" && failOnce) {
-                  failOnce = false;
-                  yield* Queue.end(stdout);
-                  return;
-                }
-                switch (request.op) {
-                  case "open":
-                    screens.set(request.id, {
-                      cols: request.cols ?? 8,
-                      rows: request.rows ?? 3,
-                      text: "",
-                    });
-                    yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
-                    break;
-                  case "feed": {
-                    const state = screens.get(request.id);
-                    if (state !== undefined) {
-                      state.text += Buffer.from(
-                        request.dataBase64 ?? "",
-                        "base64",
-                      ).toString("utf8");
-                    }
-                    yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
-                    break;
-                  }
-                  case "resize": {
-                    const state = screens.get(request.id);
-                    if (state !== undefined) {
-                      state.cols = request.cols ?? state.cols;
-                      state.rows = request.rows ?? state.rows;
-                      state.text += `[R:${String(state.cols)}x${String(state.rows)}]`;
-                    }
-                    yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
-                    break;
-                  }
-                  case "evict":
-                    if (options.stallEvict !== undefined) {
-                      yield* Deferred.succeed(options.stallEvict, true);
-                      yield* Effect.never;
-                    }
-                    screens.delete(request.id);
-                    yield* Queue.offer(stdout, encoder.encode('{"ok":true}\n'));
-                    break;
-                  case "snapshot": {
-                    const state = screens.get(request.id) ?? {
-                      cols: 8,
-                      rows: 3,
-                      text: "",
-                    };
-                    const rows = Array.from(
-                      { length: state.rows },
-                      (_, index) => (index === 0 ? state.text : ""),
-                    );
-                    yield* Queue.offer(
-                      stdout,
-                      encoder.encode(
-                        `${JSON.stringify({
-                          altScreen: false,
-                          cols: state.cols,
-                          cursor: { col: 0, row: 0, visible: true },
-                          ok: true,
-                          rows,
-                          rowsCount: state.rows,
-                          title: "",
-                        })}\n`,
-                      ),
-                    );
-                    break;
-                  }
-                  default:
-                    break;
-                }
-              }),
-            ),
-            Effect.forkScoped,
-          );
-          spawnReturnedCount += 1;
-          return {
-            all: Stream.empty,
-            exitCode: Effect.succeed(0 as never),
-            isRunning: Effect.succeed(true),
-            kill: () => Effect.void,
-            pid: 12_345 as never,
-            stderr: Stream.empty,
-            stdin: undefined as never,
-            stdout: Stream.fromQueue(stdout),
-            unref: Effect.void,
-          } as never;
-        }),
-      ),
+            return Stream.fromQueue(stdout);
+          },
+          unref: Effect.void,
+        } as never;
+      }),
     streamLines: () => Stream.empty,
     streamString: () => Stream.empty,
     string: () => Effect.succeed(""),
@@ -289,6 +289,9 @@ const makeFakeSpawner = (
     },
     layer: Layer.succeed(ChildProcessSpawner, spawner),
     ops,
+    get postSpawnInterruptTriggered() {
+      return postSpawnInterruptTriggered;
+    },
     get spawnReturnedCount() {
       return spawnReturnedCount;
     },
@@ -473,11 +476,9 @@ describe("TerminalScreenService", () => {
     );
   });
 
-  it("closes a newly spawned sidecar when startup is interrupted right after spawn resolves", async () => {
+  it("closes a newly spawned sidecar when startup is interrupted after spawnInScope succeeds and before registration", async () => {
     const stubBin = await makeStubBinary();
-    const spawnStarted = Effect.runSync(Deferred.make<boolean>());
-    const finishSpawn = Effect.runSync(Deferred.make<boolean>());
-    const fake = makeFakeSpawner({ finishSpawn, spawnStarted });
+    const fake = makeFakeSpawner({ interruptAfterSpawnInScope: true });
     const layer = Layer.mergeAll(
       NodeFileSystem.layer,
       NodePath.layer,
@@ -503,19 +504,16 @@ describe("TerminalScreenService", () => {
           });
           const terminal = makeTerminal();
 
-          // Start snapshot, wait until spawn acquires the child, queue an interrupt,
-          // then let spawn complete so the pending interrupt fires before registration.
+          // Interrupt triggers after spawnInScope succeeds (when spawnScreenSidecar reads
+          // handle.stdout), so the interrupt lands at ensureSidecar's restore boundary
+          // right before runtime.active registration.
           const fiber = yield* Effect.forkChild(
             screen.snapshot(terminal, output),
           );
-          yield* Deferred.await(spawnStarted);
-          const interruptFiber = yield* Effect.forkChild(
-            Fiber.interrupt(fiber),
-          );
-          yield* Deferred.succeed(finishSpawn, true);
-          yield* Fiber.await(interruptFiber);
-          yield* Fiber.await(fiber);
+          const exit = yield* Fiber.await(fiber);
 
+          expect(exit._tag).toBe("Failure");
+          expect(fake.postSpawnInterruptTriggered).toBe(true);
           expect(fake.spawns.length).toBe(1);
           expect(fake.spawnReturnedCount).toBe(1);
           expect(fake.closedCount).toBe(1);
