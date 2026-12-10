@@ -748,8 +748,9 @@ static int seatbelt(const char *worktree, const char *git_directory,
   char *const slash = strrchr(path, '/');
   if (slash != NULL && slash != path) {
     *slash = '\0';
-    (void)snprintf(other, sizeof(other), "%s.moved", path);
-    escaped |= rename(path, other) == 0 ? 64U : 0U;
+    char moved[sizeof(path) + sizeof(".moved")];
+    (void)snprintf(moved, sizeof(moved), "%s.moved", path);
+    escaped |= rename(path, moved) == 0 ? 64U : 0U;
   }
   char output[64];
   (void)snprintf(output, sizeof(output), "seatbelt:%u:%u\n", escaped,
