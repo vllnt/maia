@@ -1,30 +1,30 @@
 ---
 title: Antigravity executor
-description: The antigravity executor id, how a Session runs `agy acp` through the generic ACP adapter, its sign-in, approval and capabilities.
+description: The antigravity executor id, how a Session runs the official ACP CLI through the generic ACP adapter, its sign-in, approval and capabilities.
 ---
 
 Executor id: `antigravity`. Status: Source candidate.
 
-Maia runs an `antigravity` Session by launching `agy acp` from the `agy` executable a person approved, in the Session's worktree, out of process. `agy acp` serves the Agent Client Protocol (ACP) on stdio, and the [generic ACP adapter](../contributing/add-a-harness.mdx) drives it: `initialize`, then `session/new`, one `session/prompt` per turn with `session/update` streaming back, and `session/cancel` on an interrupt. A restart loads the Session's own ACP session with `session/load` when the CLI says it can, and fails with the reason when it cannot.
+Maia runs an `antigravity` Session by launching `agy acp --stdio --include-default-customizations=false` from the native `agy` executable a person approved, in the Session's worktree, out of process. `agy acp` serves the Agent Client Protocol (ACP) on stdio, and the [generic ACP adapter](../contributing/add-a-harness.mdx) drives it: `initialize`, then `session/new`, `session/set_config_option` for any requested model and effort (validating effort against the model reply and requiring echoes), `session/set_mode` to confirm the read mode, one `session/prompt` per turn with `session/update` streaming back, and `session/cancel` on an interrupt. A restart loads the Session's own ACP session with `session/load` when the CLI says it can, reapplies requested settings and read mode before prompting, and fails with the reason when it cannot.
 
-- Command: `agy acp`.
+- Command: `agy acp --stdio --include-default-customizations=false`.
 - Declared capabilities: `approvals`, `interrupt`, `queue`, `resume`, `streaming`, `turnStart`.
 - Permission modes: none.
 - Session access: read.
 
-The executor runs reading Sessions only. A coding or host Session is refused with the reason; it runs on `claude-code` or `codex-cli`. `agy`'s own shell, edit and network tools do not pass through ACP, so a reading Session needs a session mode in which the CLI changes nothing or asks before every change. No such mode has been seen on a signed-in host yet, so the entry declares its read mode `unenforced`: every Session is refused with that reason, and `maia executors show antigravity` reports it, until a recorded run names the mode. Each permission request the CLI sends waits for a person in the Session's approvals, and nothing is approved on its own. The executor declares no native `steer`: the registry's interrupt-and-restart path sends the input as the next prompt. It declares no native `fork`: the registry's declared fallback starts the fork idle, and its first message carries a handoff of the source Session's turns.
+The executor runs reading Sessions only. A coding or host Session is refused with the reason; it runs on `claude-code` or `codex-cli`. `agy`'s own shell, edit and network tools do not pass through ACP, so a reading Session requires both OS-level read-only workspace enforcement on the platform and the verified `plan` session mode; vendor mode alone stays refused on every unqualified platform, and unexpected mode changes on either `current_mode_update` or `config_option_update` fail closed. Each permission request the CLI sends waits for a person in the Session's approvals, suppresses "Always in this Session" (`allow_always` is never selected), and approves nothing on its own. The executor declares no native `steer`: the registry's interrupt-and-restart path sends the input as the next prompt. It declares no native `fork`: the registry's declared fallback starts the fork idle, and its first message carries a handoff of the source Session's turns.
 
-The Session is created with `--connection` naming a gateway Connection, as for any executor without a vendor account. The adapter passes that Connection nothing: `agy` runs on its own sign-in, chooses its own model and receives no Maia key. Its environment keeps the variables that find the binary and its sign-in (`PATH`, `HOME`, the user, the desktop session's keyring) and no other.
+The Session is created with `--connection` naming a gateway Connection, as for any executor without a vendor account. The adapter passes that Connection nothing: `agy` runs on its own sign-in, lets the CLI choose defaults when model and effort are omitted, and receives no Maia key. Its environment keeps the variables that find the binary and its sign-in (`PATH`, `HOME`, the user, the desktop session's keyring) and no other, with Landlock read denials covering the Node runtime directory, Maia's auth file and SQLite database, and sensitive credential paths under `HOME` (the desktop keyring bus is intentionally not denied because `agy` needs it to sign in).
 
 ## Sign-in
 
-`agy` keeps its sign-in in the operating system's keyring and has no status command, so Maia learns that it is signed out from the first turn, which fails with the step that signs it in. From then on `maia executors show antigravity` and `maia executors list --json` give that step in `unavailable.reason`, and new Sessions fail with it, until a launch finds the CLI signed in again. To sign in, run `agy` in a terminal on the Node's machine. Maia never reads or holds the credential.
+`agy` keeps its sign-in in the operating system's keyring and has no status command, so Maia learns that it is signed out from the first turn, which fails with the step that signs it in. From then on `maia executors show antigravity` and `maia executors list --json` give that step in `unavailable.reason`, and new Sessions fail with it. To sign in, run `agy acp --login` in a terminal on the Node's machine, then run `maia integration status antigravity` or `maia doctor` (without `--smoke`) to clear the cached signed-out state. Maia never reads or holds the credential.
 
-When the CLI is signed in, `unavailable.reason` names the missing approval instead: no approved executable, or one fenced after a cleanup Maia could not prove.
+When the CLI is signed in, `unavailable.reason` names the platform read-only gate or the missing approval instead: no approved executable, a stale launch policy, or one fenced after a cleanup Maia could not prove.
 
 ## Approval
 
-The launch needs the same short-lived integration permit as a vendor executor. A person approves the `agy` executable found first on the Node's `PATH`:
+The launch needs the same short-lived integration permit as a vendor executor. Planning resolves the canonical real path of the first `agy` on the Node's `PATH`, refuses scripts and forwarding shims, verifies an Apple code signature pinned to team `EQHXZ8M8AV` on macOS (refusing ad-hoc and wrong-team signatures) or checks native ELF executable format on Linux (Linux has no vendor signature provenance check yet and stays un-qualified), and binds the approval to the exact path, digest, owner, signing team and pinned launch arguments:
 
 ```bash
 maia integration plan antigravity

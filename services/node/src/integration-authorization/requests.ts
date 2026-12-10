@@ -305,6 +305,9 @@ const executeStatusRequest = Effect.fn(
     application,
     showVendorIntegration(application, vendor.application),
   );
+  yield* application.onIntegrationStatusRead?.(
+    vendor.application.integration,
+  ) ?? Effect.void;
   return vendor.results.status.parse({
     ...resultIdentity(vendor),
     items: [statusItem(vendor, shown)],

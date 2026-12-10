@@ -4,7 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-import type { ConnectionDetectResult, ConnectionListResult } from "@maiaos/sdk";
+import type {
+  ConnectionDetectResult,
+  ConnectionListResult,
+  IntegrationStatusAntigravityResult,
+} from "@maiaos/sdk";
 import * as Effect from "effect/Effect";
 import { constVoid } from "effect/Function";
 
@@ -540,4 +544,99 @@ void test("doctor takes the smoke's options only with --smoke, and --smoke needs
     "Not An Id",
   ]);
   assert.equal(badExecutor.code, 64);
+});
+
+const antigravityDoctorNode = (
+  item: IntegrationStatusAntigravityResult["items"][number],
+  asked: unknown[] = [],
+): Partial<CliDependencies> => ({
+  detectConnections: () =>
+    Effect.succeed({
+      ok: true,
+      value: detected(
+        codex({
+          connection: {
+            connectionId: "connection_01",
+            name: "codex",
+            state: "enabled",
+          },
+        }),
+      ),
+    }),
+  listConnections: () => Effect.succeed({ ok: true, value: accounts([]) }),
+  readStatus: () => Effect.succeed(NODE_STATUS),
+  statusAntigravityIntegration: (input) => {
+    asked.push(input);
+    return Effect.succeed({
+      ok: true,
+      value: {
+        integration: "antigravity",
+        items: [item],
+        method: "integration.status.antigravity",
+        releaseQualified: false,
+        schemaVersion: 1,
+      },
+    });
+  },
+});
+
+void test("doctor surfaces Antigravity ACP integration status and clears sign-in cache via status read (S5)", async () => {
+  const asked: unknown[] = [];
+  const notAuthorized = await run(
+    antigravityDoctorNode(
+      {
+        authorizationAvailable: false,
+        nextAction: "plan_and_apply",
+        reason: "no_authorization",
+      },
+      asked,
+    ),
+    ["doctor"],
+  );
+  assert.deepEqual(asked, [{ integration: "antigravity" }]);
+  assert.equal(notAuthorized.code, 0);
+  assert.match(
+    notAuthorized.stdout,
+    /antigravity\.integration: ok \(not authorized\)\n/u,
+  );
+
+  const authBase = {
+    adapterVersion: "acp-v1",
+    executableSha256: "a".repeat(64),
+    ownerKinds: ["antigravity-session"] as const,
+    planDigest: "b".repeat(64),
+    planId: "plan_antigravity_1",
+    revision: "1",
+    sandboxPolicyRevision: "h4-antigravity-read-v1",
+    vouchPolicyRevision: "h4-antigravity-vouch-v2:0123456789abcdef",
+  };
+
+  const active = await run(
+    antigravityDoctorNode({
+      activeUnsettledPermits: 0,
+      authorization: { ...authBase, state: "active" },
+      authorizationAvailable: true,
+      nextAction: "none",
+      revokingUnsettledPermits: 0,
+    }),
+    ["doctor"],
+  );
+  assert.equal(active.code, 0);
+  assert.match(active.stdout, /antigravity\.integration: ok \(authorized\)\n/u);
+
+  const fenced = await run(
+    antigravityDoctorNode({
+      activeUnsettledPermits: 0,
+      authorization: { ...authBase, state: "cleanup_unknown" },
+      authorizationAvailable: true,
+      nextAction: "inspect_cleanup_unknown",
+      revokingUnsettledPermits: 1,
+    }),
+    ["doctor"],
+  );
+  assert.equal(fenced.code, 70);
+  assert.match(
+    fenced.stdout,
+    /antigravity\.integration: failed \(fenced \(cleanup_unknown\)\); next: maia integration remove antigravity\n/u,
+  );
 });

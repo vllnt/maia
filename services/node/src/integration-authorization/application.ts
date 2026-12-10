@@ -4,10 +4,7 @@ import type { CommandReceipt } from "@maiaos/protocol";
 import { EXECUTOR_IDS } from "@maiaos/protocol";
 import { Effect, Semaphore } from "effect";
 
-import {
-  type InstalledHarnessScannerService,
-  resolveHarnessExecutable,
-} from "../harness/installed/index.js";
+import type { InstalledHarnessScannerService } from "../harness/installed/index.js";
 import type { AcpEntry } from "../harness/registry/index.js";
 import {
   makeNodeRuntimeError,
@@ -44,6 +41,11 @@ import {
 import { currentNativeHostPlatform } from "../runtime/process/resource/native-host/artifact/index.js";
 import type { NodeDatabaseResource } from "../storage/database/index.js";
 
+import {
+  type AcpExecutableProvenanceOptions,
+  acpVouchPolicyRevision,
+  resolveAcpExecutable,
+} from "./acp-executable.js";
 import {
   type ClaudeCodeExecutableSource,
   snapshotClaudeCodeExecutable,
@@ -90,11 +92,17 @@ export const piIntegrationRuntimePolicy = Object.freeze({
 });
 
 export type IntegrationAuthorizationApplication = {
+  /** Optional provenance check overrides for ACP binary inspection tests. */
+  readonly acpProvenance?: AcpExecutableProvenanceOptions;
   /** Where Claude Code planning finds and snapshots `claude`; absent disables it. */
   readonly claudeCode?: ClaudeCodeExecutableSource;
   readonly database: NodeDatabaseResource;
   readonly installedHarnesses: InstalledHarnessScannerService;
   readonly manager: ProcessResourceManagerService;
+  /** Clears cached availability state when a person explicitly rereads status (S5). */
+  readonly onIntegrationStatusRead?: (
+    integration: VendorIntegration,
+  ) => Effect.Effect<void>;
   /** The PATH maia-agent, pi and ACP planning search for their commands; absent disables them. */
   readonly searchPath?: string;
 };
@@ -338,33 +346,32 @@ const inspectPiRpcExecutable = (integration: PiRpcIntegration) =>
     );
   });
 
-/** The first `command` on the Node's PATH, inspected for its vouch; a blocked first match never falls through. */
+/** Resolves the native ACP binary on PATH, verifies provenance, and vouches its exact identity (B3). */
 const inspectAcpExecutable = (entry: AcpEntry) =>
   Effect.fn("IntegrationAuthorization.inspectAcpExecutable")(function* (
     application: IntegrationAuthorizationApplication,
   ) {
-    const resolution =
-      application.searchPath === undefined
-        ? undefined
-        : yield* resolveHarnessExecutable(
-            { executableNames: [entry.command] },
-            application.searchPath,
-          );
-    if (
-      resolution?.state !== "resolved" ||
-      resolution.executable.sizeBytes === "0"
-    )
+    if (application.searchPath === undefined)
       return yield* Effect.fail(integrationUnavailable(entry.label));
-    return yield* inspectDarwinVouchedTarget(
-      resolution.executable.path,
-      entry.id,
+    const resolved = yield* resolveAcpExecutable(
+      entry,
+      application.searchPath,
+      application.acpProvenance,
     );
+    const identity = yield* inspectDarwinVouchedTarget(resolved.path, entry.id);
+    if (
+      identity.device !== resolved.device ||
+      identity.sizeBytes !== resolved.sizeBytes ||
+      (resolved.inode !== undefined && identity.inode !== resolved.inode)
+    ) {
+      return yield* Effect.fail(integrationUnavailable(entry.label));
+    }
+    return identity;
   });
 
 /**
- * An ACP entry's integration: the approved `command`, which its Sessions
- * launch with the entry's server arguments to read (H4). Every entry shares
- * these flows, so a new ACP agent adds no code here.
+ * An ACP entry's integration: the approved native `command`, bound to exact
+ * real path, digest, owner and pinned argv policy (B3, H4).
  */
 export const acpIntegrationApplication = (
   entry: AcpEntry,
@@ -378,7 +385,7 @@ export const acpIntegrationApplication = (
       adapterVersion: "acp-v1",
       ownerKinds: vendorIntegrationDescriptor(entry.id).ownerKinds,
       sandboxPolicyRevision: `h4-${entry.id}-read-v1`,
-      vouchPolicyRevision: `h4-${entry.id}-vouch-v1`,
+      vouchPolicyRevision: acpVouchPolicyRevision(entry),
     }),
     resolveTarget: inspectAcpExecutable(entry),
     revokeTrees: revokeIntegrationTrees(entry.id),
