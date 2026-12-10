@@ -186,6 +186,19 @@ describe("the bridge over a native message handler", () => {
     expect(liveEvents).toEqual([{ kind: "frame", text: "still-live" }]);
   });
 
+  it("keeps the other Nodes' channels when the shell unpairs one named Node", async () => {
+    const shell = windowAnswering(() => ({ ok: true, value: undefined }));
+    const bridge = messageBridgeOf(shell.window);
+    const relay = createShellStreamRelay(bridge.command, bridge.openChannel);
+    const events: StreamRelayEvent[] = [];
+    await relay(SUBSCRIBE, (event) => {
+      events.push(event);
+    });
+    await bridge.command("shell_unpair", { nodeId: "node_b" });
+    expect(shell.deliver(1, { kind: "frame", text: "still-live" })).toBe(true);
+    expect(events).toEqual([{ kind: "frame", text: "still-live" }]);
+  });
+
   it("settles a channel closed after failed provisional navigation and rejects null or mismatched document tokens", async () => {
     const shell = windowAnswering(() => ({ ok: true, value: undefined }));
     const bridge = messageBridgeOf(shell.window);

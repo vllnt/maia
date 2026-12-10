@@ -59,6 +59,24 @@ void test("a subscription goes to observation_subscribe under its message ID wit
   assert.deepEqual(received, FRAMES);
 });
 
+void test("a subscription names a paired Node's target, and none for the local Node", async () => {
+  const { calls, invoke, openChannel } = scriptedShell(() => []);
+  await createShellStreamRelay(
+    invoke,
+    openChannel,
+    "paired:node_b",
+  )(SUBSCRIBE, listener().listen);
+  await createShellStreamRelay(
+    invoke,
+    openChannel,
+    "local",
+  )(SUBSCRIBE, listener().listen);
+  assert.deepEqual(
+    calls.map(({ parameters }) => parameters.target),
+    ["paired:node_b", undefined],
+  );
+});
+
 void test("cancelling goes to observation_cancel under the same ID", async () => {
   const { calls, invoke, openChannel } = scriptedShell(() => []);
   const cancel = await createShellStreamRelay(invoke, openChannel)(
