@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { messageBridgeOf } from "../src/host/message-bridge";
 
 import {
+  parseSeededMaestroCommand,
   relayFrameDigest,
   startRelayTap,
   verifySeededRelay,
@@ -184,6 +185,7 @@ describe("the loopback relay tap", () => {
         missingTurns: [],
         ok: true,
       });
+      expect(verifySeededRelay(tap.stats, 2).summary).toContain("http=[200:2]");
     } finally {
       await tap.close();
       await upstream.close();
@@ -248,5 +250,30 @@ describe("the loopback relay tap", () => {
       await tap.close();
       await upstream.close();
     }
+  });
+
+  it("parses seeded Maestro device targets and custom commands", () => {
+    expect(parseSeededMaestroCommand(["ipad", "3"], "maestro.sh", {})).toEqual({
+      arguments_: ["maestro.sh", "ipad", "3"],
+      command: "sh",
+      custom: false,
+      expectedTurns: 3,
+      verifyRelay: true,
+    });
+    expect(
+      parseSeededMaestroCommand(["--", "node", "probe.mjs"], "maestro.sh", {
+        ["MAIA_REQUIRE_RELAY"]: "1",
+        ["MAIA_REQUIRE_RELAY_TURNS"]: "2",
+      }),
+    ).toEqual({
+      arguments_: ["probe.mjs"],
+      command: "node",
+      custom: true,
+      expectedTurns: 2,
+      verifyRelay: true,
+    });
+    expect(() =>
+      parseSeededMaestroCommand(["android"], "maestro.sh", {}),
+    ).toThrow(/usage: maestro-node\.mjs/u);
   });
 });

@@ -4,6 +4,7 @@
  * renderer-acknowledged live-lane `session.attach` delivery for each seeded
  * turn, while stripping `x-maia-relay-ack` before forwarding to the Node.
  */
+import { type ChildProcess, spawn } from "node:child_process";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -39,6 +40,7 @@ export type RelayTapStats = {
   readonly ackedDigests: Set<string>;
   readonly ackedTurns: Set<number>;
   attach: number;
+  readonly httpStatuses: Map<number, number>;
   observe: number;
   readonly turnDigests: Map<number, Set<string>>;
   upgrades: number;
@@ -247,11 +249,14 @@ const forwardHttp = (
     port: target.port,
   };
   const upstream = httpRequest(options, (reply) => {
+    const status = reply.statusCode ?? 502;
+    stats.httpStatuses.set(status, (stats.httpStatuses.get(status) ?? 0) + 1);
     const headers = { ...reply.headers, ["x-maia-relay-tap"]: "1" };
-    response.writeHead(reply.statusCode ?? 502, headers);
+    response.writeHead(status, headers);
     reply.pipe(response);
   });
   upstream.on("error", () => {
+    stats.httpStatuses.set(502, (stats.httpStatuses.get(502) ?? 0) + 1);
     if (!response.headersSent) response.writeHead(502);
     response.end();
   });
@@ -304,7 +309,11 @@ export const verifySeededRelay = (
     stats.observe > 0 &&
     stats.attach > 0 &&
     missingTurns.length === 0;
-  const summary = `upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
+  const http = [...stats.httpStatuses.entries()]
+    .toSorted(([left], [right]) => left - right)
+    .map(([status, count]) => `${String(status)}:${String(count)}`)
+    .join(",");
+  const summary = `http=[${http}] upgrades=${String(stats.upgrades)} observe=${String(stats.observe)} attach=${String(stats.attach)} ackedTurns=[${acked.join(",")}] missingTurns=[${missingTurns.join(",")}]`;
   return { missingTurns, ok, summary };
 };
 
@@ -312,6 +321,7 @@ const emptyStats = (): RelayTapStats => ({
   ackedDigests: new Set(),
   ackedTurns: new Set(),
   attach: 0,
+  httpStatuses: new Map(),
   observe: 0,
   turnDigests: new Map(),
   upgrades: 0,
@@ -417,3 +427,72 @@ export const startSeededMobileNode = async (title: string) => {
     throw new Error("Seeded Node minted no pairing code.");
   return { code, node, tap };
 };
+
+export const SEEDED_MAESTRO_ENV = {
+  ["MAIA_EXPECT_REPLY"]: "Heard: Live turn check",
+  ["MAIA_SEND_TEXT"]: "Live turn check",
+  ["MAIA_SESSION_TITLE"]: "Mobile stream check",
+} as const;
+
+export const BOOT_MAESTRO_ENV = {
+  ["MAIA_NODE_URL"]: "",
+  ["MAIA_PAIR_CODE"]: "",
+  ["MAIA_SKIP_BOOT"]: "0",
+} as const;
+
+export type SeededMaestroTarget = {
+  readonly arguments_: readonly string[];
+  readonly command: string;
+  readonly custom: boolean;
+  readonly expectedTurns: number;
+  readonly verifyRelay: boolean;
+};
+
+/** Parses CLI arguments for `maestro-node.mjs` into either a custom `-- <cmd>` or `maestro.sh` run. */
+export const parseSeededMaestroCommand = (
+  argv: readonly string[],
+  maestroScript: string,
+  environment: NodeJS.ProcessEnv = process.env,
+): SeededMaestroTarget => {
+  const cut = argv.indexOf("--");
+  if (cut !== -1 && argv[cut + 1])
+    return {
+      arguments_: argv.slice(cut + 2),
+      command: argv[cut + 1] ?? "",
+      custom: true,
+      expectedTurns: Number(environment.MAIA_REQUIRE_RELAY_TURNS ?? 0),
+      verifyRelay: environment.MAIA_REQUIRE_RELAY === "1",
+    };
+  const [device, repeats = "3", ...extra] = argv;
+  if (
+    cut !== -1 ||
+    (device !== "iphone" && device !== "ipad") ||
+    extra.length > 0
+  )
+    throw new Error("usage: maestro-node.mjs iphone|ipad [repeats]");
+  return {
+    arguments_: [maestroScript, device, repeats],
+    command: "sh",
+    custom: false,
+    expectedTurns: Number(repeats),
+    verifyRelay: true,
+  };
+};
+
+/** Spawns a seeded Maestro command and resolves with its exit code. */
+export const spawnSeededCommand = (
+  target: Pick<SeededMaestroTarget, "arguments_" | "command">,
+  environment: NodeJS.ProcessEnv,
+  onChild: (child: ChildProcess) => void,
+): Promise<number> =>
+  new Promise((resolve, reject) => {
+    const child = spawn(target.command, target.arguments_, {
+      env: environment,
+      stdio: "inherit",
+    });
+    onChild(child);
+    child.once("error", reject);
+    child.once("exit", (exitStatus) => {
+      resolve(exitStatus ?? 1);
+    });
+  });

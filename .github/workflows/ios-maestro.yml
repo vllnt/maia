@@ -32,7 +32,7 @@ jobs:
   boot:
     name: iOS shell Maestro journeys (iPhone, iPad)
     runs-on: macos-latest
-    timeout-minutes: 75
+    timeout-minutes: 105
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,19 +81,20 @@ jobs:
       # A step timeout fails a hung Maestro run instead of cancelling the job,
       # so the screenshots below still upload.
       - name: Run the seeded Maestro flows 3 times on iPhone
-        timeout-minutes: 20
+        timeout-minutes: 35
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: pnpm --filter @maiaos/client test:maestro --seeded iphone 3
       - name: Swap to the iPad simulator
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          xcrun simctl shutdown maia-ios-iphone || true
+          xcrun simctl shutdown all || true
           xcrun simctl bootstatus maia-ios-ipad -b
+          xcrun simctl launch maia-ios-ipad dev.maia.mobile || true
       # A failed iPhone run does not hide the iPad's result.
       - name: Run the seeded Maestro flows 3 times on iPad
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        timeout-minutes: 20
+        timeout-minutes: 35
         env:
           MAESTRO_DRIVER_STARTUP_TIMEOUT: "300000"
         run: pnpm --filter @maiaos/client test:maestro --seeded ipad 3

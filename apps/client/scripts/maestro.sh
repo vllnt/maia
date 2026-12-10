@@ -55,8 +55,9 @@ fi
 
 # boot-not-paired clears the Keychain, so it runs before the flows that pair.
 selected=boot-not-paired
+[ "${MAIA_SKIP_BOOT:-0}" = 1 ] && selected=""
 if [ -n "${MAIA_NODE_URL:-}" ] && [ -n "${MAIA_PAIR_CODE:-}" ]; then
-  selected="$selected pair-and-list"
+  selected="${selected:+$selected }pair-and-list"
   [ -n "${MAIA_SESSION_TITLE:-}" ] && selected="$selected open-session"
   [ -n "${MAIA_SEND_TEXT:-}" ] && selected="$selected send-message"
 else

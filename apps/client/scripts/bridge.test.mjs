@@ -256,6 +256,28 @@ void test("seeded Maestro confines relay acks to a generation-bound loopback tap
   assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
 });
 
+void test("seeded Maestro runs boot-not-paired before minting the pairing code and settles pair inputs", () => {
+  const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
+  const harness = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  const pairFlow = readFileSync(
+    join(CLIENT, "maestro", "subflows", "pair.yaml"),
+    "utf8",
+  );
+  assert.match(runner, /\[ "\$\{MAIA_SKIP_BOOT:-0\}" = 1 \] && selected=""/u);
+  assert.ok(
+    harness.indexOf("BOOT_MAESTRO_ENV") <
+      harness.indexOf("startSeededMobileNode("),
+    "boot-not-paired must run before startSeededMobileNode mints the 10-minute pairing code",
+  );
+  assert.match(harness, /\["MAIA_SKIP_BOOT"\]: "1"/u);
+  assert.match(pairFlow, /- inputText: "\$\{MAIA_NODE_URL\}"/u);
+  assert.match(pairFlow, /- inputText: "\$\{MAIA_PAIR_CODE\}"/u);
+  assert.match(pairFlow, /- waitForAnimationToEnd:/u);
+});
+
 void test("ShellBridge forwards captured originAckGeneration through answer, pair, and request", () => {
   const answer = swiftFunction(bridge, "answer");
   assert.match(

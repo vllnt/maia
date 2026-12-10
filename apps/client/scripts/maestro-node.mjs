@@ -1,5 +1,4 @@
 /** Starts a loopback seeded Maia Node, runs Maestro (or `-- <cmd>`), and tears down. */
-import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
@@ -7,51 +6,45 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = join(import.meta.dirname, "../../..");
 const NODE_BIN = join(ROOT, "services/node/dist/bin/maia-node.mjs");
-const TITLE = "Mobile stream check";
+if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
 /**
  * @typedef {import("node:child_process").ChildProcess} ChildProcess
  * @typedef {{ close: () => Promise<void>; origin: string; stats: unknown }} RelayTap
- * @typedef {{ startSeededMobileNode: (title: string) => Promise<{ code: string; node: { stop: () => Promise<void> }; tap: RelayTap }>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
+ * @typedef {{ code: string; node: { stop: () => Promise<void> }; tap: RelayTap }} SeededNode
+ * @typedef {{ arguments_: readonly string[]; command: string; custom: boolean; expectedTurns: number; verifyRelay: boolean }} Target
+ * @typedef {{ BOOT_MAESTRO_ENV: NodeJS.ProcessEnv; SEEDED_MAESTRO_ENV: { readonly MAIA_EXPECT_REPLY: string; readonly MAIA_SEND_TEXT: string; readonly MAIA_SESSION_TITLE: string }; parseSeededMaestroCommand: (argv: readonly string[], script: string) => Target; spawnSeededCommand: (target: Target, environment: NodeJS.ProcessEnv, onChild: (child: ChildProcess) => void) => Promise<number>; startSeededMobileNode: (title: string) => Promise<SeededNode>; verifySeededRelay: (stats: unknown, expectedTurns: number) => { ok: boolean; summary: string } }} RelayHarness
  */
-/** @param {readonly string[]} argv */
-const parseCommand = (argv) => {
-  const cut = argv.indexOf("--");
-  if (cut !== -1 && argv[cut + 1])
-    return {
-      arguments_: argv.slice(cut + 2),
-      command: argv[cut + 1] ?? "",
-      expectedTurns: Number(process.env.MAIA_REQUIRE_RELAY_TURNS ?? 0),
-      verifyRelay: process.env.MAIA_REQUIRE_RELAY === "1",
-    };
-  const [device, repeats = "3", ...extra] = argv;
-  if (
-    cut !== -1 ||
-    (device !== "iphone" && device !== "ipad") ||
-    extra.length > 0
-  )
-    throw new Error("usage: maestro-node.mjs iphone|ipad [repeats]");
-  return {
-    arguments_: [join(import.meta.dirname, "maestro.sh"), device, repeats],
-    command: "sh",
-    expectedTurns: Number(repeats),
-    verifyRelay: true,
-  };
-};
-const target = parseCommand(process.argv.slice(2));
-if (!existsSync(NODE_BIN)) throw new Error("Build @maiaos/node first.");
 const harness = /** @type {RelayHarness} */ (
   await import(pathToFileURL(join(ROOT, "apps/web/e2e/relay-tap.ts")).href)
 );
-const { code, node, tap } = await harness.startSeededMobileNode(TITLE);
-/** @type {Promise<unknown> | undefined} */
-let stopped;
-/** @type {ChildProcess | undefined} */
-let child;
+const target = harness.parseSeededMaestroCommand(
+  process.argv.slice(2),
+  join(import.meta.dirname, "maestro.sh"),
+);
+/** @type {{ child?: ChildProcess; seeded?: SeededNode; signaled: boolean; stopped?: Promise<unknown> }} */
+const state = { signaled: false };
 const stopAll = () =>
-  (stopped ??= Promise.all([tap.close(), node.stop()]).catch(Boolean));
+  (state.stopped ??= state.seeded
+    ? Promise.all([state.seeded.tap.close(), state.seeded.node.stop()]).catch(
+        Boolean,
+      )
+    : Promise.resolve());
+/** @param {NodeJS.ProcessEnv} environment */
+const runChild = (environment) =>
+  harness.spawnSeededCommand(target, environment, (child) => {
+    state.child = child;
+  });
 /** @param {"SIGINT" | "SIGTERM"} signal */
 const onSignal = (signal) => {
-  child?.kill(signal);
+  state.signaled = true;
+  state.child?.kill(signal);
+  if (state.seeded) {
+    const relay = harness.verifySeededRelay(
+      state.seeded.tap.stats,
+      target.expectedTurns,
+    );
+    process.stderr.write(`maestro-node.mjs: ${signal} (${relay.summary})\n`);
+  }
   void stopAll().finally(() => {
     process.exitCode = signal === "SIGINT" ? 130 : 143;
   });
@@ -59,31 +52,34 @@ const onSignal = (signal) => {
 process.once("SIGINT", onSignal);
 process.once("SIGTERM", onSignal);
 try {
-  if (process.env.CI) process.stdout.write(`::add-mask::${code}\n`);
-  const status = await new Promise((resolve, reject) => {
-    const environment = {
+  // Run boot-not-paired before minting the 10-minute pairing code so cold boots never expire it.
+  const bootStatus = target.custom
+    ? 0
+    : await runChild({ ...process.env, ...harness.BOOT_MAESTRO_ENV });
+  if (!state.signaled) {
+    const seeded = await harness.startSeededMobileNode(
+      harness.SEEDED_MAESTRO_ENV.MAIA_SESSION_TITLE,
+    );
+    state.seeded = seeded;
+    if (process.env.CI) process.stdout.write(`::add-mask::${seeded.code}\n`);
+    const pairedStatus = await runChild({
       ...process.env,
-      ["MAIA_EXPECT_REPLY"]: "Heard: Live turn check",
-      ["MAIA_NODE_URL"]: tap.origin,
-      ["MAIA_PAIR_CODE"]: code,
-      ["MAIA_SEND_TEXT"]: "Live turn check",
-      ["MAIA_SESSION_TITLE"]: TITLE,
-    };
-    child = spawn(target.command, target.arguments_, {
-      env: environment,
-      stdio: "inherit",
+      ...harness.SEEDED_MAESTRO_ENV,
+      ["MAIA_NODE_URL"]: seeded.tap.origin,
+      ["MAIA_PAIR_CODE"]: seeded.code,
+      ...(target.custom ? {} : { ["MAIA_SKIP_BOOT"]: "1" }),
     });
-    child.once("error", reject);
-    child.once("exit", (exitStatus) => {
-      resolve(exitStatus ?? 1);
-    });
-  });
-  const relay = harness.verifySeededRelay(tap.stats, target.expectedTurns);
-  const failed = status === 0 && target.verifyRelay && !relay.ok;
-  (failed ? process.stderr : process.stdout).write(
-    `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
-  );
-  process.exitCode = failed ? 1 : status;
+    const status = bootStatus === 0 ? pairedStatus : bootStatus;
+    const relay = harness.verifySeededRelay(
+      seeded.tap.stats,
+      target.expectedTurns,
+    );
+    const failed = status === 0 && target.verifyRelay && !relay.ok;
+    (failed ? process.stderr : process.stdout).write(
+      `maestro-node.mjs: ${failed ? "missing renderer relay ack " : "relay "}(${relay.summary})\n`,
+    );
+    process.exitCode = failed ? 1 : status;
+  }
 } finally {
   process.off("SIGINT", onSignal);
   process.off("SIGTERM", onSignal);
