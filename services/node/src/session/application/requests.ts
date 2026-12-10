@@ -352,7 +352,7 @@ const requireFreeManagerSlot = (
         workspaceId: input.parameters.workspaceId,
       });
 
-/** Discard an unowned checkout after refusal. */
+/** Discard an unowned checkout after any failed create transaction. */
 const discardRefusedWorktree =
   (
     services: SessionRequestServices,
@@ -362,12 +362,8 @@ const discardRefusedWorktree =
     create: Effect.Effect<TResult, NodeRuntimeError>,
   ): Effect.Effect<TResult, NodeRuntimeError> =>
     create.pipe(
-      Effect.tapError((error) =>
-        (error.code === MANAGER_EXISTS_ERROR_CODE ||
-          error.code === "configuration_invalid" ||
-          error.code === "storage_conflict") &&
-        worktree !== undefined &&
-        services.worktrees !== undefined
+      Effect.tapError(() =>
+        worktree !== undefined && services.worktrees !== undefined
           ? services.worktrees.discard(worktree.workspaceId)
           : Effect.void,
       ),
