@@ -57,25 +57,27 @@ A spawn request cannot ask for a role or a budget. Its preview and its confirmat
 
 ## Caps on children
 
-Each Node caps the children a parent Session spawns. There are three caps:
+Each Node caps the children a parent Session spawns. There are three per-parent caps, plus two Node-scoped root-tree descendant caps:
 
-| Cap         | Default | Bounds | What it counts                                                         |
-| ----------- | ------- | ------ | ---------------------------------------------------------------------- |
-| Depth       | 3       | 1-8    | Spawns between the root Session of the tree and the new child.         |
-| Fan-out     | 8       | 1-64   | Children of one parent, in any state, on every Node.                   |
-| Concurrency | 4       | 1-64   | Children of one parent that have not stopped or failed, on every Node. |
+| Cap                          | Default | Bounds | What it counts                                                                |
+| ---------------------------- | ------- | ------ | ----------------------------------------------------------------------------- |
+| Depth                        | 3       | 1-8    | Spawns between the root Session of the tree and the new child.                |
+| Fan-out                      | 8       | 1-64   | Direct children of one parent, in any state, on every Node.                   |
+| Concurrency                  | 4       | 1-64   | Direct children of one parent that have not stopped or failed, on every Node. |
+| Tree descendants (Node)      | 64      | fixed  | All descendants below one root Session on this Node, excluding the root.      |
+| Live tree descendants (Node) | 32      | fixed  | Live descendants below one root Session on this Node, excluding the root.     |
 
-A Session you start yourself is the root, at depth 0, so with the default depth cap its children, grandchildren and great-grandchildren can run, and the next generation is refused. The concurrency default of 4 is Maia's own choice ([D-320](https://maia-os.vllnt.com/en/docs/decisions#d-320)).
+A Session you start yourself is the root, at depth 0, so with the default depth cap its children, grandchildren and great-grandchildren can run, and the next generation is refused. The concurrency default of 4 is Maia's own choice ([D-320](https://maia-os.vllnt.com/en/docs/decisions#d-320)). The Node-scoped tree caps prevent geometric fan-out across generations on one Node while still admitting realistic multi-lead trees (for example, 4 leads with 7 reports each, or 8 stopped leads with 4 live reports each); both caps exclude the root itself and are enforced atomically in the child-creation transaction, and the live tree cap is also enforced when resuming a stopped or failed child.
 
 Before a spawn, `maia` reads the parent's depth from the Node that holds the parent and counts the parent's children on this machine's Node and on every registered Node except the destination, and carries both in the request. The destination Node adds the children it holds now to each carried count, at the preview and again in the transaction that creates the child, so two spawns confirmed one after the other on the same Node cannot both take the last slot, and a claim never lowers a count the Node can see. At the confirmation `maia` counts the children on the other Nodes again instead of reusing the preview's count ([D-332](https://maia-os.vllnt.com/en/docs/decisions#d-332)). If a child was created or ended on another Node since the preview, the confirmation is refused with `storage_conflict` and you preview again, so the new preview counts that child. A Node that does not answer, at the preview or at the confirmation, refuses the spawn and names that Node: a child it holds could pass a cap.
 
-The next child past a cap is refused with an error that names the cap:
+The next child past a cap is refused with an error that names the cap (tree descendant caps reuse the fan-out and concurrency codes and name the root-tree limit in the message):
 
-| Error                        | Exit code | Next step                                                        |
-| ---------------------------- | --------- | ---------------------------------------------------------------- |
-| `spawn_depth_exceeded`       | 70        | Spawn from a Session nearer the root, or raise the depth cap.    |
-| `spawn_fan_out_exceeded`     | 70        | Raise the fan-out cap; ended children still count.               |
-| `spawn_concurrency_exceeded` | 75        | Retry when a child stops or fails, or raise the concurrency cap. |
+| Error                        | Exit code | Next step                                                                                       |
+| ---------------------------- | --------- | ----------------------------------------------------------------------------------------------- |
+| `spawn_depth_exceeded`       | 70        | Spawn from a Session nearer the root, or raise the depth cap.                                   |
+| `spawn_fan_out_exceeded`     | 70        | Raise the fan-out cap (per-parent), or start a new root tree (Node tree cap); ended ones count. |
+| `spawn_concurrency_exceeded` | 75        | Retry when a child or descendant stops or fails, or raise the per-parent concurrency cap.       |
 
 ### Children a Session creates
 
@@ -99,6 +101,7 @@ maia session resume <child-session-id> --expected-revision <revision>
 
 ### Known limits
 
+- The root-tree descendant caps (64 total / 32 live) are **Node-scoped**: each Node counts only the descendants held in its own database, not fleet-wide across other Nodes.
 - A forged low claim from a client can still pass a cap: a Node cannot count children on other Nodes itself.
 - Two confirmations or resumes that run at the same moment on different Nodes can each miss the other's child: the count inside the transaction closes that race on one Node only.
 - `maia` counts only the Nodes it has registered. A machine that has not registered every Node where the parent has children sends a count that is too low, the same as a forged claim.
@@ -230,7 +233,7 @@ A Node refuses a child whose grant is wider than its parent's with `session_spaw
 
 - **Host authority and permission mode**, as described above.
 - **Children a Session creates.** A Session creates children with its own credential, through its `maia_worker` tools, and those children always run in the Maia sandbox, even under a host-authority parent ([D-479](https://maia-os.vllnt.com/en/docs/decisions#d-479)): only a person starts a host-authority Session. A `session.create` from a Session's credential that names `hostAuthority` or a `permission` mode is refused with `session_spawn_wider`. To give a host-authority parent a host-authority child, a person runs `maia session spawn <parent-session-id> --host-authority`. A host-authority Session creates children only when a person started it as an orchestrator (`--role orchestrator` with an `owner` label); as a worker it holds no `session.create`.
-- **Tools.** A child's role may reach no operation its parent's role lacks. An orchestrator Session can create an orchestrator or a worker child; a child under a worker parent cannot be an orchestrator. A role the Node does not know is refused. `session spawn` always creates a worker.
+- **Tools.** A child's role may reach no operation its parent's role lacks. An orchestrator Session can create an orchestrator or a worker child; a child under a worker parent cannot be an orchestrator. A role the Node does not know is refused. `session spawn` always creates a worker. For a Session-credential child whose parent has a startup `tools` selection (its effective in-flight selection, or saved `tools_json`), omitting `tools` inherits the parent's set and requesting any group outside it (other than automatic `core`) is refused with `session_spawn_wider`. This narrows startup selection at child creation; executors that relist tools on demand and operator edits remain separate boundaries.
 - **Goal budget.** A parent that sets its child's goal gives it no more turns than it has left itself, checked for each child: with 50 turns and 45 spent, a child budget of 6 is refused and 5 is admitted. Under a parent with a budget, a child goal without one is refused, and a parent with 0 turns left can give no budget at all. A goal given with the child carries no budget, so under a parent with a budget the create is refused and makes no Session; create the child, then set its goal with a budget. A parent without a budget, and a person, are not capped.
 - **Nodes.** A Session's credential works only on the Node that issued it, and every child of an orchestrator lives on its own Node, so only you, the person or bot principal, place a child on another Node with `--to-node`.
 

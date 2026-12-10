@@ -244,6 +244,15 @@ export const DEFAULT_SESSION_SPAWN_CAPS = {
   fanOut: 8,
 } as const;
 
+/**
+ * Node-scoped descendant caps for one root Session's tree on this Node,
+ * excluding the root itself. They bound geometric fan-out across generations
+ * while preserving multi-lead coordinator trees on one Node; they do not count
+ * descendants held on other Nodes.
+ */
+export const DEFAULT_MAX_SESSION_TREE_DESCENDANTS = 64;
+export const DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS = 32;
+
 /** Inclusive bounds of each cap; a Node never accepts a cap outside them. */
 export const SESSION_SPAWN_CAP_BOUNDS = {
   concurrency: { maximum: 64, minimum: 1 },

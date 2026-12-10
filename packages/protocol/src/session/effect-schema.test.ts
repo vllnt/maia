@@ -26,6 +26,8 @@ import {
   sessionSpawnPreviewParametersSchema,
 } from "./contract.js";
 import {
+  DEFAULT_MAX_SESSION_TREE_DESCENDANTS,
+  DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS,
   DEFAULT_SESSION_SPAWN_CAPS,
   SESSION_SPAWN_CAP_BOUNDS,
   SESSION_SPAWN_CAP_ERROR_CODES,
@@ -73,6 +75,11 @@ describe("session spawn caps (CAP)", () => {
     });
     expect(Object.keys(SESSION_SPAWN_CAP_BOUNDS).sort()).toEqual(
       Object.keys(DEFAULT_SESSION_SPAWN_CAPS).sort(),
+    );
+    expect(DEFAULT_MAX_SESSION_TREE_DESCENDANTS).toBe(64);
+    expect(DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS).toBe(32);
+    expect(DEFAULT_MAX_SESSION_TREE_LIVE_DESCENDANTS).toBeLessThanOrEqual(
+      DEFAULT_MAX_SESSION_TREE_DESCENDANTS,
     );
   });
 
