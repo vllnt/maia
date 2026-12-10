@@ -482,6 +482,49 @@ const messageOf = (
 const knowledgeOpen = (projectId: string, revision: string) =>
   `<maia-project-knowledge project="${projectId}" revision="${revision}">`;
 
+const PERSON_CALLER = {
+  actor: { principal: { id: OPERATOR, kind: "person" as const } },
+  actorId: OPERATOR,
+};
+
+/** A person's Operator Profile Page with one rule in the SQLite store; answers its Page id. */
+const createOperatorProfile = (
+  database: KnowledgeFixture["database"],
+  projectId: string,
+) =>
+  Effect.gen(function* () {
+    const created = yield* database.executeProjectPageRequest(PERSON_CALLER, {
+      method: "project.page.create",
+      parameters: {
+        blocks: [
+          {
+            body: {
+              columns: ["id", "slot", "value", "rule"].map((key) => ({
+                key,
+                label: key,
+                type: "text" as const,
+              })),
+              rows: [
+                ["r-merge", "workflow.git.merge", "squash", "Squash merge."],
+              ],
+            },
+            id: "blk_profile_rules",
+            purpose: "Rules the person keeps.",
+            type: "table",
+          },
+        ],
+        commandId: unique("cmd_profile_create"),
+        projectId,
+        purpose: "How the operator works in this Project.",
+        slug: "operator-profile",
+        title: "Operator Profile",
+      },
+    });
+    if (created.method !== "project.page.create")
+      return yield* Effect.die(created.method);
+    return created.receipt.target.id;
+  });
+
 it.effect(
   "a resumed Session's first turn leads with the Project instructions, then its knowledge as data, then the text",
   () =>
@@ -523,47 +566,10 @@ it.effect(
     Effect.gen(function* () {
       const fixture = yield* knowledgeFixture;
       yield* fixture.addFiles("0", [[LAUNCH_FILE, LAUNCH_FACT]]);
-      const person = {
-        actor: { principal: { id: OPERATOR, kind: "person" as const } },
-        actorId: OPERATOR,
-      };
-      const created = yield* fixture.database.executeProjectPageRequest(
-        person,
-        {
-          method: "project.page.create",
-          parameters: {
-            blocks: [
-              {
-                body: {
-                  columns: ["id", "slot", "value", "rule"].map((key) => ({
-                    key,
-                    label: key,
-                    type: "text" as const,
-                  })),
-                  rows: [
-                    [
-                      "r-merge",
-                      "workflow.git.merge",
-                      "squash",
-                      "Squash merge.",
-                    ],
-                  ],
-                },
-                id: "blk_profile_rules",
-                purpose: "Rules the person keeps.",
-                type: "table",
-              },
-            ],
-            commandId: unique("cmd_profile_create"),
-            projectId: fixture.projectId,
-            purpose: "How the operator works in this Project.",
-            slug: "operator-profile",
-            title: "Operator Profile",
-          },
-        },
+      const pageId = yield* createOperatorProfile(
+        fixture.database,
+        fixture.projectId,
       );
-      if (created.method !== "project.page.create")
-        throw new Error(created.method);
       const launch = yield* resumedLaunch(fixture);
       const received = openTurnContext(launch.turnContext);
       const turn1 = yield* messageOf(launch, received, "hello");
@@ -576,12 +582,12 @@ it.effect(
         "- [r-merge] workflow.git.merge=squash: Squash merge.",
       );
       expect(yield* messageOf(launch, received, "second")).toBe("second");
-      yield* fixture.database.executeProjectPageRequest(person, {
+      yield* fixture.database.executeProjectPageRequest(PERSON_CALLER, {
         method: "project.page.archive",
         parameters: {
           commandId: unique("cmd_profile_archive"),
           expectedRevision: "1",
-          pageId: created.receipt.target.id,
+          pageId,
           projectId: fixture.projectId,
         },
       });
@@ -782,6 +788,7 @@ it.effect(
       });
       yield* fixture.write("0", "Follow Project rules.");
       yield* fixture.addFiles("0", [[LAUNCH_FILE, LAUNCH_FACT]]);
+      yield* createOperatorProfile(fixture.database, fixture.projectId);
       yield* fixture.start(bound.session.id);
       yield* fixture.ready(bound.session.id);
       const shown = yield* fixture.database.showSession(bound.session.id);
@@ -811,8 +818,12 @@ it.effect(
         turn1.indexOf("<maia-agent-memory"),
       );
       expect(turn1.indexOf("<maia-agent-memory")).toBeLessThan(
+        turn1.indexOf("<maia-operator-profile"),
+      );
+      expect(turn1.indexOf("<maia-operator-profile")).toBeLessThan(
         turn1.lastIndexOf("hello"),
       );
+      expect(turn1).toContain("- [r-merge] workflow.git.merge=squash");
 
       // Unchanged Turn 2 skips memory
       expect(yield* messageOf(launch, received, "second")).toBe("second");

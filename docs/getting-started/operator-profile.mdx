@@ -86,7 +86,7 @@ The Node reads `blk_profile_rules`, then `blk_profile_rules_2` up to `blk_profil
 
 ## One rule per slot
 
-Two active rules on the same slot contradict each other, so neither reaches a Session: the slot fails closed and the block lists it under `conflicts`. Pause or revoke one of them to settle it.
+Two active rules on the same slot contradict each other, so neither reaches a Session: the slot fails closed and the block counts it in `conflicts`. Pause or revoke one of them to settle it.
 
 An optional `kv` block `blk_profile_settings` may set `inherit` to `full`, `scoped-exclude` or `none`. Any other value, or a settings block a person didn't write, counts as `none`. Scopes broader than the Project are planned, so `inherit` changes nothing yet.
 

@@ -33,7 +33,7 @@ const ID = /^r-[a-z0-9-]{1,30}$/u;
 const SLOT =
   /^(?:workflow|style|review|autonomy|knowledge|policy)\.[a-z0-9-]{1,32}(?:\.[a-z0-9-]{1,32})?$/u;
 const VALUE = /^(?:[a-z0-9][a-z0-9.+-]{0,63})?$/u;
-const RULE = /^[^\r\n]{1,512}$/u;
+const RULE = /^(?=.*[^\p{Cc}\s])[^\r\n]{1,512}$/u;
 
 /**
  * A block counts when a person keeps it and a person, acting without a

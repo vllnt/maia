@@ -998,7 +998,9 @@ describe("only a person authors the Operator Profile Page", () => {
           },
           op: "block.add",
         };
-        yield* Effect.forEach([setRules, addSettings, addRules], (op, at) =>
+        const retitle: ProjectPagePatchOp = { op: "page.set", title: "Mine" };
+        const refused = [setRules, addSettings, addRules, retitle];
+        yield* Effect.forEach(refused, (op, at) =>
           Effect.flip(
             store.run(
               patch(`cmd_s_${String(at)}`, [op], {

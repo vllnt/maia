@@ -111,7 +111,7 @@ describe("an Operator Profile rule counts only when a person wrote it", () => {
     });
   });
 
-  it("skips and counts a bad id, slot, value, multi-line rule or unknown state", () => {
+  it("skips and counts a bad id, slot, value, multi-line or control-only rule, or unknown state", () => {
     const layer = profileLayerOf(
       pageOf([
         rulesBlock([
@@ -120,13 +120,14 @@ describe("an Operator Profile rule counts only when a person wrote it", () => {
           ["r-value", "style.tone", "Not Canonical", "Bad value."],
           ["r-lines", "style.tone", "", "One\nTwo"],
           ["r-state", "style.tone", "", "Bad state.", "", "", "maybe"],
+          ["r-bell", "style.tone", "", "\u0007\u0007"],
           ["r-ok", "style.tone", "terse", "Be terse."],
         ]),
       ]),
       "project",
     );
     expect(layer.rules.map(({ id }) => id)).toEqual(["r-ok"]);
-    expect(layer.skipped).toBe(5);
+    expect(layer.skipped).toBe(6);
   });
 
   it("drops every row of a duplicated id instead of letting one overwrite the other", () => {

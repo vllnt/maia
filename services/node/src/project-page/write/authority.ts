@@ -170,7 +170,10 @@ const RESERVED_SLUG =
 
 /** Whether a person, never a Session or a bot, makes the request. */
 const isPerson = ({ actor, session }: ProjectPageCaller): boolean =>
-  session === undefined && actor.principal.kind === "person";
+  session === undefined &&
+  actor.principal.kind === "person" &&
+  actor.sessionId === undefined &&
+  actor.agent === undefined;
 
 /**
  * Reserves memory slugs on create across all callers and restricts their
@@ -248,7 +251,7 @@ const keeperOf = (
   };
 };
 
-/** Refuses a Session's or bot's change to the Operator Profile's settings or rules blocks. */
+/** Refuses a Session's or bot's change to the Operator Profile's title, purpose, settings or rules. */
 const refuseProfileBlocks = (
   context: ProjectPageStoreContext,
   page: CurrentPage,
@@ -257,7 +260,10 @@ const refuseProfileBlocks = (
   if (page.row.slug !== OPERATOR_PROFILE_SLUG || isPerson(context.caller))
     return;
   ops.forEach((op) => {
-    if (op.op === "page.set") return;
+    if (op.op === "page.set")
+      throw denied(
+        "A person alone sets the Operator Profile's title or purpose.",
+      );
     const blockId = op.op === "block.add" ? op.block.id : op.blockId;
     if (/^blk_profile_(?:settings|rules)/u.test(blockId))
       throw denied(`A person alone writes the Operator Profile ${blockId}.`);

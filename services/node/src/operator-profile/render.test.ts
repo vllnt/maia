@@ -42,6 +42,10 @@ const profilePage = (
 
 const MERGE = ["r-merge", "workflow.git.merge", "squash", "Squash merge PRs."];
 
+/** A distinct slot of the longest valid shape for each index. */
+const longSlot = (at: number) =>
+  `knowledge.${"x".repeat(29)}${String(at).padStart(3, "a")}.${"y".repeat(32)}`;
+
 const delivered = (
   page: Parameters<typeof operatorProfileDeliveryFor>[0],
   previous?: string,
@@ -156,5 +160,37 @@ describe("the Operator Profile turn-context block", () => {
     expect(delivered(archived, undefined, true)?.block).toContain(
       'withdrawn="true"',
     );
+  });
+
+  it("stays within 4 KiB with 60 conflicting slots, active or withdrawn", () => {
+    const rows = Array.from({ length: 120 }, (_, at) => [
+      `r-c-${String(at)}`,
+      longSlot(Math.floor(at / 2)),
+      "",
+      "Conflicting rule.",
+    ]);
+    const blocks = [0, 1, 2].map((at) =>
+      rulesBlock(rows.slice(at * 40, at * 40 + 40), {
+        id:
+          at === 0
+            ? "blk_profile_rules"
+            : `blk_profile_rules_${String(at + 1)}`,
+      }),
+    );
+    const active = delivered(
+      profilePage([
+        ...blocks,
+        rulesBlock([MERGE], { id: "blk_profile_rules_4" }),
+      ]),
+    );
+    expect(active?.block).toContain('conflicts="60"');
+    expect(active?.block).toContain("- [r-merge]");
+    const withdrawn = delivered(profilePage(blocks), active?.revision);
+    expect(withdrawn?.block).toContain('conflicts="60" withdrawn="true"');
+    [active, withdrawn].forEach((delivery) => {
+      expect(
+        Buffer.byteLength(delivery?.block ?? "x".repeat(5000)),
+      ).toBeLessThanOrEqual(PROFILE_CONTEXT_BYTES);
+    });
   });
 });

@@ -29,13 +29,13 @@ const clean = (text = "") =>
 const overflowOf = (left: number) =>
   `… ${String(left)} more rules did not fit; read the ${OPERATOR_PROFILE_SLUG} Page for the rest.`;
 
-/** The opening tag without its closing `>`, so a withdrawn notice can add its flag. */
+/** The opening tag without its closing `>`; counts alone, so its size stays bounded for any Page. */
 const openTag = (
   projectId: string,
   revision: string,
   { conflicts, skipped, winners }: CompiledProfile,
 ) =>
-  `<maia-operator-profile${kv("project", projectId)}${kv("revision", revision)}${kv("rules", String(winners.length))}${kv("skipped", String(skipped))}${kv("conflicts", conflicts.join(" ") || undefined)}`;
+  `<maia-operator-profile${kv("project", projectId)}${kv("revision", revision)}${kv("rules", String(winners.length))}${kv("skipped", String(skipped))}${kv("conflicts", String(conflicts.length))}`;
 
 /** The winners as whole lines within the budget; the overflow notice and the closing tag always fit. */
 const render = (
