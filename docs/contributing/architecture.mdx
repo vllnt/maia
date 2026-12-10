@@ -10,16 +10,16 @@ boundary updates this page in the same pull request.
 ## Status
 
 Almost all of this page is **Planned**: it describes the target, not the
-code on `main`. A part that exists today says so. The rules marked
-**Implemented** apply to every change now: the operation contract, the
-existing guardrails listed under [guardrails](#guardrails), `pnpm
-check:architecture` and the [removal checklist](#removal-checklist).
+code on `main`. Each section ends with a status that says what exists today,
+using the labels of the root `AGENTS.md`. Every change already follows the
+existing [guardrails](#guardrails) and the
+[removal checklist](#removal-checklist).
 
 ## At a glance
 
 - **One language.** Everything Maia ships is TypeScript on Effect, compiled
-  to native binaries by scriptc. Node 24 stays the reference runtime and the
-  fallback for every process.
+  to native binaries by scriptc (the Node only after a go/no-go experiment).
+  Node 24 stays the reference runtime and the fallback for every process.
 - **One catalog is the only door.** Every capability is an operation declared
   once. The SDK, CLI, UI actions, agent tools and authorization come from it.
 - **One owner per resource.** Only the owning machine accepts a write. There
@@ -31,8 +31,8 @@ check:architecture` and the [removal checklist](#removal-checklist).
   `model-proxy` holds the secrets.
 - **Updates stop nothing.** A new `node` starts beside the old one, and
   clients resume from their event cursor.
-- **Minimal by default.** No Session sandbox; only the confirmation tiers are
-  on. Every other control is a module a person, Project, Workspace or
+- **Minimal by default.** Target: no Session sandbox; only the confirmation
+  tiers are on. Every other control is a module a person, Project, Workspace or
   organization adds.
 - **Open by design.** Everything outside the kernel is a port anyone can
   implement, and Maia's own integrations use the same ports with no private
@@ -92,13 +92,14 @@ fallback.
 | `maia-node`          | The kernel, the domains, the updater; no live work       |
 | `maia-host`          | PTYs, child processes, Session sandboxes, the tool pipes |
 | `maia-model-proxy`   | Provider keys by reference, egress allow-lists           |
-| `maia-plugin-runner` | Third-party plugin code, one OS-sandboxed process each   |
+| `maia-plugin-runner` | Plugin code, one OS-sandboxed process each               |
 | `maia-server`        | An organization's shared place; runs no Sessions         |
 
 Dependencies flow one way: protocol, then SDK, then Node and Server, then CLI,
-then agent, then clients. Clients never import Node. Status: the package
-direction is **Implemented** (package-ownership check); the split processes
-are **Planned**.
+then agent, then clients. Clients never import Node. Status: **Planned**. The
+package-ownership check enforces each package's declared layers, imports and
+exports today, but the Node still declares the CLI as a runtime dependency;
+the split processes are **Planned** too.
 
 ## The operation contract
 
@@ -153,8 +154,9 @@ user's access, and the only control on by default is the confirmation tiers.
   or agent, adds one.
 - **Budgets, untrusted-content gating, quorum approvals:** off by default;
   each is a policy or a plugin.
-- **Third-party plugin code is always sandboxed**, with grants. That is not a
-  control: it protects you from someone else's code.
+- **All plugin code runs sandboxed**, first-party included, with grants.
+  That is not a control: it protects you from code you did not write.
+  Privileged native helpers are first-party only, launched by the `host`.
 - **Layered** user ⊂ Project ⊂ Workspace ⊂ Server. In your own Workspace you
   decide everything; in an organization's Workspace its policy sets floors a
   member cannot go below.
@@ -167,17 +169,23 @@ Status: **Planned** as a model; the preview and confirmation flow is
 
 ## Networking
 
-Maia is not locked into any overlay network. Multi-Node use, mobile shells
-and federation use standard HTTPS and WebSocket connections, or loopback,
-with Maia's own pairing, bearer and identity authentication.
+Maia is not locked into any overlay network. Private connectivity between
+your machines is your choice to configure: a tailnet, WireGuard, a VPN, a
+private LAN or a reverse proxy. Network reachability never replaces Maia
+authentication or authorization.
 
-- The Node binds to loopback by default and never to a public or wildcard
-  address.
-- Private connectivity between your machines is your choice to configure: a
-  tailnet, WireGuard, a VPN, a private LAN or a reverse proxy.
-- Network reachability never replaces Maia authentication or authorization.
+- **Today:** the Node API binds to loopback, and never to a public or
+  wildcard address. The one exception is a private-network listener a person
+  confirms: one private IPv4 address and port, accepting the operator's
+  bearer or a pairing secret over HTTP without TLS
+  ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230),
+  [D-238](https://maia-os.vllnt.com/en/docs/decisions#d-238)).
+- **Target:** multi-Node use, mobile shells and federation use standard
+  HTTPS and WebSocket connections, or loopback, with Maia's own pairing,
+  bearer and identity authentication.
 
-Status: loopback by default is **Implemented**.
+Status: the loopback default and the private listener are what the Node
+does today; the HTTPS and WebSocket transport is **Planned**.
 
 ## Plugins and ports
 
@@ -190,6 +198,8 @@ Status: loopback by default is **Implemented**.
   caller.
 - Plugin UI is a static spec over Maia's component catalog, so every client
   renders it and no plugin code runs in a client.
+- All plugin code runs in the OS-sandboxed plugin runner; only privileged
+  first-party plugins add native helpers, which the `host` launches.
 - Every first-party plugin can be disabled or replaced, and the kernel suite
   still passes without it.
 
@@ -201,8 +211,9 @@ Status: **Planned**. Today's extensions are data only.
 ([D-381](https://maia-os.vllnt.com/en/docs/decisions#d-381)); Desktop and
 the phone and tablet shells host it. The target builds every screen as a
 spec over one component catalog, with a fixed frame and a short list of
-customization points. Status: the one UI is **Implemented**; specs and the
-catalog are **Planned**.
+customization points. Status: `apps/web` as the one UI is a **Source
+candidate**, and so are the Desktop and the phone and tablet shells; specs and
+the catalog are **Planned**.
 
 ## Terminals
 
@@ -228,14 +239,23 @@ The architecture survives only as far as it is checked. Each rule is a type,
 a lint whose error names the fix, or a CI check, in that order. Every ratchet
 has a baseline that only shrinks.
 
-`pnpm check:architecture` runs every existing guardrail that needs no private
-input, once each, and exits 1 when one fails or a listed check is missing.
-`pnpm check:architecture --list` prints each guardrail with its rule, its
-check, its owner and when it can be removed. `--base <ref>` sets the base of
-the change checks (default `origin/main`). The list lives in
+`pnpm check:architecture` runs each local check once and exits 1 when one
+fails or a file the list names is missing. Its exit 0 covers the local checks
+only: the genericity scan and `pnpm public:check` need private input (the
+term list, the owner's confirmations), so it skips them, and a skipped check
+is not a pass. `pnpm check:architecture --list` prints each check with the
+rules it guards, where else it runs, its owner and when it can be removed.
+`--base <ref>` sets the base of the change checks (default `origin/main`). The
+list lives in
 [`scripts/quality/architecture-manifest.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/architecture-manifest.mjs);
 a check that is added, merged or deleted updates it in the same pull request.
-CI already runs each of these checks in its own job, so
+
+Where CI runs them: the static checks job runs lint policy, registry parity,
+headless surface, environment variables, test quarantine, documentation
+contract and documentation policy; the growth job runs the growth budget and
+the change guard; the test job runs the protocol export snapshot test; the
+genericity workflow runs the genericity scan. `pnpm public:check` runs in no
+CI job: a person runs it on a mirror clone before a visibility change. So
 `check:architecture` adds no CI job.
 
 Planned guardrails: a native readiness gate, a Node-versus-native

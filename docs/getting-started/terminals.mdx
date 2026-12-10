@@ -41,6 +41,8 @@ If `--until` is omitted, it defaults to `pattern` when `--pattern` is set, `quie
 
 ## Read the rendered screen
 
+The `maia-screen` sidecar is a Rust **source candidate**. It stays in use until the planned web terminal engine replaces it ([target architecture](../contributing/architecture.mdx#terminals)).
+
 `maia terminal screen` replays a live terminal's in-memory output and resize history through the `maia-screen` virtual terminal sidecar and returns the current visible grid:
 
 ```sh

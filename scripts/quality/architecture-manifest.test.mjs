@@ -10,115 +10,116 @@ import { runCommand } from "../lib/process.mjs";
 
 import {
   checkArchitecture,
-  guardrails,
-  listGuardrails,
+  checks,
+  listChecks,
+  reportLines,
 } from "./architecture-manifest.mjs";
 
-/** @param {Partial<import("./architecture-manifest.mjs").Guardrail>} fields */
-const guardrail = (fields) => ({
-  command: ["scripts/quality/a.mjs"],
-  id: "a",
-  local: true,
+/** @param {string} id @param {string} source */
+const rule = (id, source) => ({
+  id,
   owner: "tooling maintainers",
   removal: "never",
-  rule: "a rule",
+  rule: `${id} holds`,
+  source,
+});
+
+/**
+ * @param {string} id
+ * @param {Partial<import("./architecture-manifest.mjs").Check>} [fields]
+ * @returns {import("./architecture-manifest.mjs").Check}
+ */
+const check = (id, fields = {}) => ({
+  command: [`${id}.mjs`],
+  id,
+  local: true,
+  rules: [rule(id, `${id}.mjs`)],
   runs: "CI",
-  source: "scripts/quality/a.mjs",
+  script: `${id}.mjs`,
   ...fields,
 });
 
-const shared = [
-  guardrail({ id: "first" }),
-  guardrail({ id: "second", source: "scripts/quality/b.mjs" }),
-  guardrail({
-    command: ["scripts/quality/c.mjs", "--base", "{base}"],
-    id: "third",
-    source: "scripts/quality/c.mjs",
-  }),
+/** @param {ReadonlyArray<{ check: { id: string }; outcome: string }>} results */
+const outcomes = (results) =>
+  Object.fromEntries(
+    results.map(({ check: { id }, outcome }) => [id, outcome]),
+  );
+
+void test("a check that guards several rules runs once, and the base reaches its command", () => {
+  /** @type {Array<string>} */
+  const ran = [];
+  const list = [
+    check("policy", {
+      rules: [rule("first", "policy.mjs"), rule("second", "second.mjs")],
+    }),
+    check("growth", { command: ["growth.mjs", "--base", "{base}"] }),
+  ];
+  const { ok, results } = checkArchitecture({
+    base: "origin/main",
+    exists: () => true,
+    list,
+    run: (arguments_) => {
+      ran.push(arguments_.join(" "));
+      return 0;
+    },
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(ran, ["policy.mjs", "growth.mjs --base origin/main"]);
+  assert.deepEqual(outcomes(results), { growth: "passed", policy: "passed" });
+});
+
+const mixed = [
+  check("fails"),
+  check("gone", { rules: [rule("gone", "gone-source.mjs")] }),
+  check("private", { local: false, runs: "CI only" }),
+  check("passes"),
 ];
 
-void test("passes when every source exists and every command exits 0, running a shared command once", () => {
-  /** @type {Array<string>} */
-  const ran = [];
-  const result = checkArchitecture({
-    base: "origin/main",
-    exists: () => true,
-    list: shared,
-    run: (arguments_) => {
-      ran.push(arguments_.join(" "));
-      return 0;
-    },
+/** Runs `mixed`: fails.mjs exits 1 and gone-source.mjs is missing. */
+const runMixed = () =>
+  checkArchitecture({
+    base: "b",
+    exists: (path) => path !== "gone-source.mjs",
+    list: mixed,
+    run: (arguments_) => (arguments_[0] === "fails.mjs" ? 1 : 0),
   });
-  assert.equal(result.ok, true);
-  assert.deepEqual(ran, [
-    "scripts/quality/a.mjs",
-    "scripts/quality/c.mjs --base origin/main",
-  ]);
-  assert.deepEqual(result.lines, ["pass first", "pass second", "pass third"]);
+
+void test("a failed command or a missing file fails the run", () => {
+  const { ok, results } = runMixed();
+  assert.equal(ok, false);
+  assert.deepEqual(outcomes(results), {
+    fails: "failed",
+    gone: "missing",
+    passes: "passed",
+    private: "skipped",
+  });
 });
 
-void test("fails every guardrail of a command that exits non-zero", () => {
-  const result = checkArchitecture({
-    base: "origin/main",
-    exists: () => true,
-    list: shared,
-    run: (arguments_) => (arguments_[0] === "scripts/quality/a.mjs" ? 1 : 0),
-  });
-  assert.equal(result.ok, false);
-  assert.match(result.lines[0] ?? "", /^FAIL first: .* exited 1/u);
-  assert.match(result.lines[1] ?? "", /^FAIL second: /u);
-  assert.equal(result.lines[2], "pass third");
-});
-
-void test("fails a guardrail whose source or script is missing, without running it", () => {
-  /** @type {Array<string>} */
-  const ran = [];
-  const result = checkArchitecture({
-    base: "origin/main",
-    exists: (path) => path !== "scripts/quality/b.mjs",
-    list: shared,
-    run: (arguments_) => {
-      ran.push(arguments_.join(" "));
-      return 0;
-    },
-  });
-  assert.equal(result.ok, false);
-  assert.match(
-    result.lines[1] ?? "",
-    /^FAIL second: scripts\/quality\/b\.mjs is missing; .*architecture-manifest\.mjs/u,
-  );
-  assert.equal(ran.length, 2);
-});
-
-void test("skips a guardrail that needs private input but still requires its source", () => {
-  const remote = guardrail({ id: "remote", local: false, runs: "CI only" });
-  const run = () => assert.fail("a non-local guardrail never runs");
-  assert.deepEqual(
-    checkArchitecture({ base: "b", exists: () => true, list: [remote], run }),
-    { lines: ["SKIP remote: runs in CI only"], ok: true },
+void test("the report names each failure and says a skipped check is not a pass", () => {
+  const lines = reportLines(runMixed().results);
+  assert.match(lines.join("\n"), /^FAIL fails: node fails\.mjs exited 1/mu);
+  assert.match(lines.join("\n"), /^FAIL gone: gone-source\.mjs is missing/mu);
+  assert.equal(
+    lines.at(-2),
+    "check:architecture: 1 of 3 local checks passed; failed: fails, gone.",
   );
   assert.equal(
-    checkArchitecture({ base: "b", exists: () => false, list: [remote], run })
-      .ok,
-    false,
+    lines.at(-1),
+    "Not run, and not passes: private. Exit 0 covers the local checks only.",
   );
 });
 
-void test("the manifest names real checks, each with a rule, an owner and a removal condition", () => {
-  const ids = guardrails.map(({ id }) => id);
-  assert.equal(new Set(ids).size, ids.length, "ids are unique");
-  guardrails.forEach((entry) => {
-    [entry.source, entry.command[0] ?? ""].forEach((path) => {
-      assert.ok(existsSync(join(repositoryRoot, path)), `${entry.id}: ${path}`);
-    });
-    [entry.rule, entry.owner, entry.removal, entry.runs].forEach((text) => {
-      assert.ok(text.trim() !== "", `${entry.id} names every field`);
-    });
-  });
-  const listed = listGuardrails(guardrails);
-  ids.forEach((id) => {
-    assert.match(listed, new RegExp(`^${id}: `, "mu"));
-  });
+void test("skipped checks keep exit 0 when every local check passes, but still need their files", () => {
+  const list = [check("private", { local: false })];
+  const run = () => assert.fail("a skipped check never runs");
+  assert.equal(
+    checkArchitecture({ base: "b", exists: () => true, list, run }).ok,
+    true,
+  );
+  assert.equal(
+    checkArchitecture({ base: "b", exists: () => false, list, run }).ok,
+    false,
+  );
 });
 
 void test("real checks in a scratch folder: an exiting-1 script and a deleted script both fail", () => {
@@ -126,15 +127,10 @@ void test("real checks in a scratch folder: an exiting-1 script and a deleted sc
   try {
     writeFileSync(join(root, "pass.mjs"), "");
     writeFileSync(join(root, "fail.mjs"), "process.exitCode = 1;");
-    const list = [
-      guardrail({ command: ["pass.mjs"], id: "pass", source: "pass.mjs" }),
-      guardrail({ command: ["fail.mjs"], id: "fail", source: "fail.mjs" }),
-      guardrail({ command: ["gone.mjs"], id: "gone", source: "gone.mjs" }),
-    ];
-    const result = checkArchitecture({
+    const { ok, results } = checkArchitecture({
       base: "origin/main",
       exists: (path) => existsSync(join(root, path)),
-      list,
+      list: [check("pass"), check("fail"), check("gone")],
       run: (arguments_) =>
         runCommand({
           arguments: arguments_,
@@ -142,13 +138,39 @@ void test("real checks in a scratch folder: an exiting-1 script and a deleted sc
           cwd: root,
         }).status,
     });
-    assert.equal(result.ok, false);
-    assert.equal(result.lines[0], "pass pass");
-    assert.match(result.lines[1] ?? "", /^FAIL fail: node fail\.mjs exited 1/u);
-    assert.match(result.lines[2] ?? "", /^FAIL gone: gone\.mjs is missing/u);
+    assert.equal(ok, false);
+    assert.deepEqual(outcomes(results), {
+      fail: "failed",
+      gone: "missing",
+      pass: "passed",
+    });
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
+});
+
+void test("the manifest names real files, and every rule has an owner and a removal condition", () => {
+  const ids = checks.flatMap(({ id, rules }) => [
+    id,
+    ...rules.map((entry) => `${id}/${entry.id}`),
+  ]);
+  assert.equal(new Set(ids).size, ids.length, "ids are unique");
+  checks.forEach((entry) => {
+    assert.ok(entry.runs.trim() !== "", `${entry.id} says where it runs`);
+    [entry.script, ...entry.rules.map(({ source }) => source)].forEach(
+      (path) => {
+        assert.ok(
+          existsSync(join(repositoryRoot, path)),
+          `${entry.id}: ${path}`,
+        );
+      },
+    );
+    entry.rules.forEach(({ id, owner, removal, rule: text }) => {
+      [owner, removal, text].forEach((field) => {
+        assert.ok(field.trim() !== "", `${id} names every field`);
+      });
+    });
+  });
 });
 
 void test("pnpm check:architecture --list prints the manifest and runs nothing", () => {
@@ -158,5 +180,9 @@ void test("pnpm check:architecture --list prints the manifest and runs nothing",
     cwd: repositoryRoot,
   });
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(result.stdout.trim(), listGuardrails(guardrails));
+  assert.equal(result.stdout.trim(), listChecks(checks));
+  assert.match(
+    result.stdout,
+    /^public-check: .*skipped by check:architecture/mu,
+  );
 });

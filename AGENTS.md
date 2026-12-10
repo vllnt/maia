@@ -16,7 +16,6 @@ Read the smallest document that owns your change.
 
 - [Decision log](https://maia-os.vllnt.com/en/docs/decisions): why something was chosen.
 - [Documentation index](https://maia-os.vllnt.com/en/docs): every document.
-- [Target architecture](./docs/contributing/architecture.mdx): where every change moves.
 - [Architecture](https://maia-os.vllnt.com/en/docs/architecture): ownership, layers, `.maia` scopes.
 - [Contracts](https://maia-os.vllnt.com/en/docs/reference/contracts): operation IDs, schemas, events,
   receipts. [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli): CLI grammar, model
@@ -102,7 +101,8 @@ an agent asks follows the same protocol:
   -> Maia Node -> CLI -> agent/voice -> Desktop/mobile projections.
 - CLI, the Expo renderer, native mobile and Desktop reach Maia Node only
   through public `@maiaos/sdk` operations and explicit platform transports.
-  No product client creates a parallel backend or authority path.
+  The SDK transports typed operations and never owns business authority; no
+  product client creates a parallel backend or authority path.
 - One product UI (D-381): `apps/web` is the UI of every client. Desktop and
   mobile are native shells that host it over `@maiaos/sdk/shell`; host chrome
   and native capabilities may differ, pages, layout and interaction do not
@@ -142,36 +142,28 @@ an agent asks follows the same protocol:
 
 ## Effect everywhere, no exception
 
-- Effect is mandatory for all TypeScript application and runtime behavior: CLI,
-  Node, Pi worker, SDK, configuration, connection supervision, voice
-  orchestration, app business logic and tests. Pure data transformations and
-  framework rendering may stay plain TypeScript.
-- Where an official Effect capability applies, do not write application-owned
-  `Promise`/`async` orchestration, event emitters, retry loops, config loaders,
-  HTTP/RPC layers, schema validators, SQL wrappers, loggers, metrics, test
-  clocks or lifecycle state machines.
-- Model every side-effecting capability as an Effect service with an explicit
-  `Layer`, `Scope`, typed errors, interruption and resource ownership. Provide
-  dependencies through layers, never imported ambient singletons.
-- Wrap native and framework APIs (React, Tauri, Expo, WebRTC, OpenAI, A2A,
-  Tailscale, Pi) at the smallest boundary and lift them into Effect at once.
-  Raw `Promise` values stay inside those adapters.
-- React components only render. Hooks and event handlers delegate side effects
-  and business decisions to Effect programs and services.
-- Tests of Effect-owned behavior use deterministic Effect services, layers,
-  clocks and scoped resources, never ad hoc Promise mocks or global state.
-- Use one official Effect implementation per capability. Do not add an Effect
-  package before a real vertical slice needs it.
-- The [`maia-effect` rules](./docs/contributing/effect.mdx) enforce this in every workspace
-  `src/` and name each replacement; adapters are allow-listed, and legacy gaps
-  only shrink in the baseline.
-- One language ([architecture](./docs/contributing/architecture.mdx#one-language)):
-  everything Maia ships is TypeScript on Effect, compiled to native by
-  scriptc; Node 24 stays the reference runtime and the fallback. Only a thin
-  C shim (PTYs, passing connections between processes, OS sandbox calls) is
-  native code; Desktop's Tauri crate is the named exception. No process is
-  exempt from Effect, the host and model-proxy included. This replaces
-  D-182's plan for new Rust work.
+- Effect is mandatory for all TypeScript application and runtime behavior in
+  every process, package and test; pure data transformations and framework
+  rendering may stay plain TypeScript. Use the official Effect capability
+  instead of application-owned `Promise`/`async` orchestration, event
+  emitters, retry loops, config loaders, HTTP/RPC layers, schema validators,
+  SQL wrappers, loggers, metrics, test clocks or lifecycle state machines.
+- Model each side-effecting capability as an Effect service with an explicit
+  `Layer`, `Scope`, typed errors, interruption and resource ownership,
+  provided through layers, never ambient singletons. Wrap native and
+  framework APIs (React, Tauri, Expo, WebRTC, OpenAI, A2A, Tailscale, Pi) at
+  the smallest adapter; raw `Promise` values stay inside it. React components
+  only render; hooks and handlers delegate to Effect programs. Tests use
+  deterministic Effect services, layers, clocks and scoped resources.
+- The [`maia-effect` rules](./docs/contributing/effect.mdx) enforce this and
+  name each replacement; legacy gaps only shrink in the baseline. Add an
+  Effect package only when a real vertical slice needs it.
+- One language ([target](./docs/contributing/architecture.mdx#one-language)):
+  TypeScript on Effect, with no process exempt; new native work is not Rust
+  (replaces D-182). scriptc compiles the CLI, host and model-proxy to native;
+  the Node only after its go/no-go experiment passes. Node 24 stays the
+  reference runtime and fallback; only a thin C shim and Desktop's Tauri
+  crate are other native code. Today every TypeScript process runs on Node.
 
 ## One operation contract
 
@@ -181,10 +173,6 @@ an agent asks follows the same protocol:
 - SDK methods, CLI commands, Node handlers, HTTP routes, Realtime voice tools,
   agent tools and app actions are generated from that registry or mechanically
   checked against it.
-- `@maiaos/sdk` is the only product-client request boundary. It transports
-  typed operations and never owns business authority. There is no Maia
-  terminal multiplexer (D-175 and D-177 are replaced); the CLI attaches to
-  one terminal.
 - Never implement a business operation directly in a voice prompt, React
   component, Tauri command, Expo module, mobile adapter or A2A handler.
 - An operation is incomplete until its protocol entry with risk and exposure
@@ -203,17 +191,18 @@ an agent asks follows the same protocol:
 - Use exact identifiers (Workspace, Project, task, run, Session, worker,
   revision). Never introduce an unbounded mutation target such as `all`.
 
-## Architecture rules
+## Target architecture
 
-- A Node runs one machine's Sessions; a Server is an organization's shared
-  place, runs no Sessions and never reaches into a Node.
-- Six nouns: Operation, Resource, Principal, Grant, Journal entry, Ask.
+- These rules are targets; [the page](./docs/contributing/architecture.mdx)
+  labels what exists today. A Node runs one machine's Sessions; a Server is
+  an organization's shared place, runs no Sessions and never reaches into a
+  Node. Six nouns: Operation, Resource, Principal, Grant, Journal entry, Ask.
 - Minimal core: no Session sandbox by default, only confirmation tiers on;
   other controls are opt-in, layered user ⊂ Project ⊂ Workspace ⊂ Server
-  with organization floors. Third-party plugin code always runs sandboxed.
-- Every change follows the
-  [removal checklist](./docs/contributing/architecture.mdx#removal-checklist)
-  and passes `pnpm check:architecture`.
+  with organization floors. All plugin code runs sandboxed; privileged native
+  helpers are first-party only.
+- No Maia terminal multiplexer (replaces D-175 and D-177); the CLI attaches
+  to one terminal. Follow the [removal checklist](./docs/contributing/architecture.mdx#removal-checklist).
 
 ## Mutations
 
@@ -244,16 +233,14 @@ an agent asks follows the same protocol:
 
 ## Security and networking
 
-- Bind the Node to loopback by default. A person can confirm one explicit,
-  authenticated private-network listener
-  ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230)):
-  a private IPv4 address and an explicit port, off until confirmed, serving the
-  operator's bearer alone. Never bind a wildcard or public address, or expose
-  the Node through a public tunnel by default.
-- Maia needs no overlay network: Nodes, mobile and federation use HTTPS/WSS
-  or loopback with Maia's own pairing, bearer and identity authentication; a
-  tailnet, VPN, LAN or reverse proxy is the user's choice. Reachability never
-  replaces Maia authentication or authorization.
+- Bind the Node to loopback by default; never bind a wildcard or public
+  address or expose it through a public tunnel. Today's one exception is the
+  confirmed private-network listener
+  ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230)) that the
+  [Node rules](./services/node/AGENTS.md) define. No overlay network is
+  required: a tailnet, VPN, LAN or reverse proxy is the user's choice, and
+  reachability never replaces Maia authentication or authorization. Target:
+  HTTPS/WSS or loopback with Maia's pairing, bearer and identity checks.
 - Never commit secrets, tokens, raw voice recordings, personal transcripts,
   runtime databases or generated credentials.
 - Voice keeps no raw audio by default; transcript persistence is opt-in.
@@ -305,14 +292,12 @@ it.
   operation, following the [testing policy](./docs/contributing/testing.mdx).
 - Use deterministic clocks, IDs, transports and worker layers in tests.
 - Before handoff, run the lint, typecheck and tests of the packages you
-  changed and `pnpm check:changed --quick`, the checks the pre-push hook runs.
-  CI runs every check the change can affect (format, types, tests, generated
-  contracts, documentation) and is the gate a change must pass to merge; never
-  skip a hook to reach it.
-  `pnpm check:changed` runs the affected checks locally and `pnpm check`
-  everything (see [development](./docs/contributing/development.mdx)).
-  A change's net source growth stays within the
-  [growth budget](./docs/contributing/development.mdx#growth-budget) or its commit says why.
+  changed, `pnpm check:changed --quick` (the pre-push checks) and
+  `pnpm check:architecture`. CI runs every check the change can affect and is
+  the merge gate; never skip a hook. `pnpm check` runs everything
+  ([development](./docs/contributing/development.mdx)). Net source growth stays
+  within the [growth budget](./docs/contributing/development.mdx#growth-budget)
+  or the commit says why.
 - Run the web app's dev server with `pnpm --silent dev:web start --json` and end it with
   `pnpm dev:web stop`, never a bare `next dev`.
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree

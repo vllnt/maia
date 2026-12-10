@@ -9,141 +9,162 @@ import { runCommand } from "../lib/process.mjs";
 
 /**
  * Architecture guardrails (docs/contributing/architecture.mdx#guardrails):
- * one static list of the checks that keep the architecture from drifting,
- * each with the rule it guards, its owner and the condition that retires it.
+ * one static list of the checks that keep the architecture from drifting.
+ * Each check is one command and names the rules it guards, each rule with
+ * its source file, owner and the condition that retires it.
  *
- * `pnpm check:architecture` runs every local guardrail's command once (one
- * command can guard more than one rule) and exits 1 when a command fails or
- * a source file the list names is missing. `--list` prints the list and runs
- * nothing. `--base <ref>` sets the base of the change checks (default
- * origin/main). A guardrail that needs private input (a term list, the
- * owner's confirmations) names where it runs; this command skips it.
+ * `pnpm check:architecture` runs every local check once and exits 1 when a
+ * check fails or a file the list names is missing. Its exit 0 covers no
+ * more than the local checks: this command skips a check that needs private
+ * input (a term list, the owner's confirmations), and a skip is not a pass.
+ * `--list` prints the list and runs nothing. `--base <ref>` sets the base of
+ * the change checks (default origin/main).
  */
 
 /**
  * @typedef {Readonly<{
- *   command: ReadonlyArray<string>;
  *   id: string;
- *   local: boolean;
  *   owner: string;
  *   removal: string;
  *   rule: string;
- *   runs: string;
  *   source: string;
- * }>} Guardrail
+ * }>} Rule
+ * @typedef {Readonly<{
+ *   command: ReadonlyArray<string>;
+ *   id: string;
+ *   local: boolean;
+ *   rules: ReadonlyArray<Rule>;
+ *   runs: string;
+ *   script: string;
+ * }>} Check
  * `command` is the arguments of `node`, with `{base}` for the base ref;
- * `source` is the file that implements the check; `runs` says where else it
- * runs.
+ * `script` is the file it executes; `runs` says where else it runs.
+ * @typedef {"failed" | "missing" | "passed" | "skipped"} Outcome
  */
 
-const lintPolicy = ["scripts/quality/lint-policy.mjs"];
-const documentationPolicy = ["scripts/quality/documentation-policy.mjs"];
-const lintPolicyRuns = "pnpm lint:policy; CI static checks";
+const tooling = "tooling maintainers";
+const documentation = "documentation maintainers";
+const release = "release maintainers";
+const atZero =
+  "its baseline is deleted at zero entries; the check stays strict";
 
-/** @type {ReadonlyArray<Guardrail>} */
-export const guardrails = [
+/**
+ * A check that guards one rule, named like it; its command runs its source.
+ * @param {Rule & Partial<Pick<Check, "command" | "local" | "script">> & Pick<Check, "runs">} fields
+ * @returns {Check}
+ */
+const solo = ({ command, local = true, runs, script, ...rule }) => ({
+  command: command ?? [rule.source],
+  id: rule.id,
+  local,
+  rules: [rule],
+  runs,
+  script: script ?? rule.source,
+});
+
+/** @type {ReadonlyArray<Check>} */
+export const checks = [
   {
-    command: lintPolicy,
-    id: "package-ownership",
+    command: ["scripts/quality/lint-policy.mjs"],
+    id: "lint-policy",
     local: true,
-    owner: "tooling maintainers",
-    removal: "never: extend it to each new package or binary",
-    rule: "dependencies flow one way; clients never import Node",
-    runs: lintPolicyRuns,
-    source: "scripts/quality/package-ownership.mjs",
+    rules: [
+      {
+        id: "package-ownership",
+        owner: tooling,
+        removal: "never: extend it to each new package or binary",
+        rule: "packages keep their declared layers, imports and exports",
+        source: "scripts/quality/package-ownership.mjs",
+      },
+      {
+        id: "dependency-graph",
+        owner: tooling,
+        removal: atZero,
+        rule: "no new import cycles",
+        source: "scripts/quality/dependency-graph.mjs",
+      },
+      {
+        id: "maia-effect-baseline",
+        owner: tooling,
+        removal: atZero,
+        rule: "Effect everywhere, no exception",
+        source: "scripts/eslint/effect-boundaries/audit/audit.mjs",
+      },
+      {
+        id: "maia-source-baseline",
+        owner: tooling,
+        removal: atZero,
+        rule: "folders, file size and names follow source organization",
+        source: "scripts/eslint/source-organization/baseline/baseline.mjs",
+      },
+      {
+        id: "reachable-files",
+        owner: tooling,
+        removal: atZero,
+        rule: "no unreachable source files",
+        source: "scripts/quality/reachable-files.mjs",
+      },
+    ],
+    runs: "pnpm lint:policy; CI static checks",
+    script: "scripts/quality/lint-policy.mjs",
   },
-  {
-    command: lintPolicy,
-    id: "dependency-graph",
-    local: true,
-    owner: "tooling maintainers",
-    removal: "its baseline is deleted at zero cycles; the check stays strict",
-    rule: "no new import cycles",
-    runs: lintPolicyRuns,
-    source: "scripts/quality/dependency-graph.mjs",
-  },
-  {
-    command: lintPolicy,
-    id: "maia-effect-baseline",
-    local: true,
-    owner: "tooling maintainers",
-    removal: "its ledger is deleted at zero entries; the ESLint rules stay",
-    rule: "Effect everywhere, no exception",
-    runs: `${lintPolicyRuns}; ESLint in every package`,
-    source: "scripts/eslint/effect-boundaries/audit/audit.mjs",
-  },
-  {
-    command: lintPolicy,
-    id: "maia-source-baseline",
-    local: true,
-    owner: "tooling maintainers",
-    removal: "its baseline is deleted at zero entries; the ESLint rules stay",
-    rule: "folders, file size and names follow source organization",
-    runs: `${lintPolicyRuns}; ESLint in every package`,
-    source: "scripts/eslint/source-organization/baseline/baseline.mjs",
-  },
-  {
-    command: lintPolicy,
-    id: "reachable-files",
-    local: true,
-    owner: "tooling maintainers",
-    removal: "its baseline is deleted at zero files; the check stays strict",
-    rule: "no unreachable source files",
-    runs: lintPolicyRuns,
-    source: "scripts/quality/reachable-files.mjs",
-  },
-  {
-    command: ["scripts/quality/registry-parity.mjs"],
+  solo({
     id: "registry-parity",
-    local: true,
     owner: "protocol maintainers",
-    removal:
-      "when every surface is generated from a catalog lock and a lock diff checks it",
+    removal: "when a catalog lock generates every surface and a diff checks it",
     rule: "one operation contract: every surface matches the registry",
     runs: "CI static checks",
     source: "scripts/quality/registry-parity.mjs",
-  },
-  {
-    command: ["scripts/quality/headless-surface.mjs"],
+  }),
+  solo({
+    command: [
+      "--import",
+      "./scripts/lib/test-environment.mjs",
+      "--test",
+      "scripts/quality/protocol-public-exports.test.mjs",
+    ],
+    id: "protocol-public-exports",
+    owner: "protocol maintainers",
+    removal: "when the catalog lock covers the public exports",
+    rule: "@maiaos/protocol publishes exactly its snapshot of names",
+    runs: "pnpm test:tooling; CI test",
+    script: "scripts/quality/protocol-public-exports.test.mjs",
+    source: "scripts/quality/protocol-public-exports.mjs",
+  }),
+  solo({
     id: "headless-surface",
-    local: true,
     owner: "CLI maintainers",
     removal: "its gap list is deleted at zero gaps; the check stays strict",
     rule: "setup and migration run headless, from the CLI",
     runs: "CI static checks",
     source: "scripts/quality/headless-surface.mjs",
-  },
-  {
-    command: ["scripts/quality/environment-variables.mjs"],
+  }),
+  solo({
     id: "environment-variables",
-    local: true,
-    owner: "tooling maintainers",
+    owner: tooling,
     removal: "never: settings move to config files, and the list only shrinks",
     rule: "every environment variable is declared and read",
     runs: "CI static checks",
     source: "scripts/quality/environment-variables.mjs",
-  },
-  {
-    command: ["scripts/quality/test-quarantine.mjs"],
+  }),
+  solo({
     id: "test-quarantine",
-    local: true,
-    owner: "tooling maintainers",
+    owner: tooling,
     removal: "when one expiry list covers every kind of temporary code",
     rule: "a quarantined test has an owner and expires",
     runs: "CI static checks",
     source: "scripts/quality/test-quarantine.mjs",
-  },
-  {
+  }),
+  solo({
     command: ["scripts/quality/growth.mjs", "--base", "{base}"],
     id: "growth",
-    local: true,
-    owner: "tooling maintainers",
+    owner: tooling,
     removal: "never: the budget only tightens",
     rule: "changes stay small",
     runs: "pre-push; CI growth",
     source: "scripts/quality/growth.mjs",
-  },
-  {
+  }),
+  solo({
     command: [
       "scripts/quality/change-guard.mjs",
       "content",
@@ -151,105 +172,148 @@ export const guardrails = [
       "{base}",
     ],
     id: "change-guard",
-    local: true,
-    owner: "tooling maintainers",
+    owner: tooling,
     removal: "never: extend it so boundary files need a decision",
     rule: "no token-shaped strings or oversized files in a change",
     runs: "pre-commit; CI growth",
     source: "scripts/quality/change-guard.mjs",
-  },
-  {
-    command: ["scripts/quality/documentation-contract.mjs"],
+  }),
+  solo({
     id: "documentation-contract",
-    local: true,
-    owner: "documentation maintainers",
+    owner: documentation,
     removal: "when the docs site no longer imports docs/ from this repository",
     rule: "docs/ follows the layout the docs site imports",
     runs: "pre-push; CI static checks",
     source: "scripts/quality/documentation-contract.mjs",
-  },
+  }),
   {
-    command: documentationPolicy,
-    id: "documentation-drift",
+    command: ["scripts/quality/documentation-policy.mjs"],
+    id: "documentation-policy",
     local: true,
-    owner: "documentation maintainers",
-    removal: "never: extend it to AGENTS.md",
-    rule: "counts and lists in docs match the code",
+    rules: [
+      {
+        id: "documentation-drift",
+        owner: documentation,
+        removal: "never: extend it to AGENTS.md",
+        rule: "counts and lists in docs match the code",
+        source: "scripts/quality/documentation-drift.mjs",
+      },
+    ],
     runs: "pnpm lint:documentation; CI static checks",
-    source: "scripts/quality/documentation-drift.mjs",
+    script: "scripts/quality/documentation-policy.mjs",
   },
-  {
-    command: ["scripts/quality/genericity.mjs"],
+  solo({
     id: "genericity",
     local: false,
-    owner: "release maintainers",
+    owner: release,
     removal: "never",
     rule: "no deployment-specific identifiers in tracked files or commits",
     runs: "pre-push with the private term list; the CI genericity workflow",
     source: "scripts/quality/genericity.mjs",
-  },
-  {
-    command: ["scripts/quality/public-check/public-check.mjs"],
+  }),
+  solo({
     id: "public-check",
     local: false,
-    owner: "release maintainers",
+    owner: release,
     removal: "when the per-change scans cover every check it runs",
     rule: "nothing private is published, over the whole history",
-    runs: "pnpm public:check on a mirror clone, with the term list and confirmations",
+    runs: "no CI job: a person runs pnpm public:check on a mirror clone",
     source: "scripts/quality/public-check/public-check.mjs",
-  },
+  }),
 ];
 
-/** @param {Guardrail} guardrail @returns {string} */
-const describe = ({ id, local, owner, removal, rule, runs, source }) =>
+/** @param {Check} check @returns {string} */
+const describe = ({ command, id, local, rules, runs }) =>
   [
-    `${id}: ${rule}`,
-    `  check: ${source}${local ? "" : " (not run by check:architecture)"}`,
+    `${id}: node ${command.join(" ")}${local ? "" : " (skipped by check:architecture: needs private input)"}`,
     `  runs: ${runs}`,
-    `  owner: ${owner}`,
-    `  removal: ${removal}`,
+    ...rules.flatMap(({ id: rule, owner, removal, rule: text, source }) => [
+      `  - ${rule}: ${text}`,
+      `    source: ${source}`,
+      `    owner: ${owner}`,
+      `    removal: ${removal}`,
+    ]),
   ].join("\n");
 
-/** @param {ReadonlyArray<Guardrail>} list @returns {string} */
-export const listGuardrails = (list) => list.map(describe).join("\n");
+/** @param {ReadonlyArray<Check>} list @returns {string} */
+export const listChecks = (list) => list.map(describe).join("\n");
 
 /**
  * @typedef {Readonly<{
  *   base: string;
  *   exists: (path: string) => boolean;
- *   list: ReadonlyArray<Guardrail>;
+ *   list: ReadonlyArray<Check>;
  *   run: (arguments_: ReadonlyArray<string>) => number;
  * }>} Context
+ * @typedef {Readonly<{ check: Check; detail: string; outcome: Outcome }>} Result
  */
 
 /**
- * Runs each local command once and returns one line per guardrail; any
- * missing source or failed command makes `ok` false.
- * @param {Context} context
- * @returns {Readonly<{ lines: ReadonlyArray<string>; ok: boolean }>}
+ * The result of one check: missing files fail before anything runs.
+ * @param {Check} check @param {Context} context
+ * @returns {Result}
  */
-export const checkArchitecture = ({ base, exists, list, run }) => {
-  /** @type {Map<string, number>} */
-  const statuses = new Map();
-  const lines = list.map((guardrail) => {
-    const missing = [
-      ...new Set([guardrail.source, guardrail.command[0] ?? ""]),
-    ].filter((path) => !exists(path));
-    if (missing.length > 0)
-      return `FAIL ${guardrail.id}: ${missing.join(", ")} is missing; restore the check or remove its entry from scripts/quality/architecture-manifest.mjs`;
-    if (!guardrail.local)
-      return `SKIP ${guardrail.id}: runs in ${guardrail.runs}`;
-    const arguments_ = guardrail.command.map((part) =>
-      part === "{base}" ? base : part,
-    );
-    const key = arguments_.join(" ");
-    const status = statuses.get(key) ?? run(arguments_);
-    statuses.set(key, status);
-    return status === 0
-      ? `pass ${guardrail.id}`
-      : `FAIL ${guardrail.id}: node ${key} exited ${String(status)}; run it alone for its findings`;
-  });
-  return { lines, ok: !lines.some((line) => line.startsWith("FAIL")) };
+const resultFor = (check, { base, exists, run }) => {
+  const missing = [
+    ...new Set([check.script, ...check.rules.map(({ source }) => source)]),
+  ].filter((path) => !exists(path));
+  if (missing.length > 0)
+    return {
+      check,
+      detail: `${missing.join(", ")} is missing; restore the check or remove its entry from scripts/quality/architecture-manifest.mjs`,
+      outcome: "missing",
+    };
+  if (!check.local) return { check, detail: check.runs, outcome: "skipped" };
+  const arguments_ = check.command.map((part) =>
+    part === "{base}" ? base : part,
+  );
+  const status = run(arguments_);
+  return status === 0
+    ? { check, detail: "", outcome: "passed" }
+    : {
+        check,
+        detail: `node ${arguments_.join(" ")} exited ${String(status)}; run it alone for its findings`,
+        outcome: "failed",
+      };
+};
+
+/**
+ * Runs each local check once. `ok` holds when no check failed and no named
+ * file is missing; skipped checks do not count as passed.
+ * @param {Context} context
+ * @returns {Readonly<{ ok: boolean; results: ReadonlyArray<Result> }>}
+ */
+export const checkArchitecture = (context) => {
+  const results = context.list.map((check) => resultFor(check, context));
+  return {
+    ok: results.every(
+      ({ outcome }) => outcome === "passed" || outcome === "skipped",
+    ),
+    results,
+  };
+};
+
+/** @param {ReadonlyArray<Result>} results @returns {ReadonlyArray<string>} */
+export const reportLines = (results) => {
+  /** @param {Outcome} outcome */
+  const ids = (outcome) =>
+    results
+      .filter((result) => result.outcome === outcome)
+      .map(({ check }) => check.id);
+  const passed = ids("passed");
+  const skipped = ids("skipped");
+  const failed = [...ids("failed"), ...ids("missing")];
+  return [
+    ...results.map(({ check, detail, outcome }) =>
+      outcome === "passed"
+        ? `pass ${check.id}`
+        : `${outcome === "skipped" ? "SKIP" : "FAIL"} ${check.id}: ${detail}`,
+    ),
+    `check:architecture: ${String(passed.length)} of ${String(results.length - skipped.length)} local checks passed${failed.length > 0 ? `; failed: ${failed.join(", ")}` : ""}.`,
+    skipped.length > 0
+      ? `Not run, and not passes: ${skipped.join(", ")}. Exit 0 covers the local checks only.`
+      : "Every listed check ran.",
+  ];
 };
 
 /** @param {ReadonlyArray<string>} arguments_ @returns {number} */
@@ -271,15 +335,15 @@ if (isDirectRun(import.meta.url)) {
     },
   });
   if (values.list) {
-    console.info(listGuardrails(guardrails));
+    console.info(listChecks(checks));
   } else {
-    const { lines, ok } = checkArchitecture({
+    const { ok, results } = checkArchitecture({
       base: values.base,
       exists: (path) => existsSync(join(repositoryRoot, path)),
-      list: guardrails,
+      list: checks,
       run: runNode,
     });
-    lines.forEach((line) => {
+    reportLines(results).forEach((line) => {
       console.info(line);
     });
     if (!ok) process.exitCode = 1;

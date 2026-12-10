@@ -69,8 +69,8 @@ a change when it is worse by both amounts. Wall time warns only when the
 change is also significant (p \< 0.01) on one machine, and its change never
 fails. `terminal.node.base.bytes`, the Node's idle memory, fails instead when
 a run measures more than 10% above the accepted value of
-`node.idle.memory.bytes`, whatever the base measured
-([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)).
+`node.idle.memory.bytes`, whatever the base measured (a ceiling kept from
+the replaced D-177).
 
 ### Suite `size`
 
@@ -463,27 +463,24 @@ Caveats, as of 4 Dec 2026:
 
 ### Suite `terminal`
 
-Replaced: Maia no longer builds a terminal multiplexer, so D-175 and D-177
-no longer set this suite's target ([terminals](./architecture.mdx#terminals)).
-The suite will compare the Desktop terminal with a reference terminal app;
-until then it runs as described below.
-
-Source candidate (TM0, [D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). It compares Maia's
-terminal multiplexer with other terminal multiplexers on one machine. The
-owner's target ([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)): in every scenario, each
-terminal and each pane costs less CPU, memory and disk than in the reference
-terminal multiplexer, the tool Maia is measured against. Maia has no row yet:
-its rows and their failures against that reference come with its
-multiplexer (TM2b). Until then only the Node's base can fail.
+Source candidate tooling (TM0). It measures other terminal tools and the
+Node's base on one machine. Its original target, a Maia terminal multiplexer
+cheaper per terminal and pane than a reference multiplexer (D-175, D-177),
+is replaced: Maia builds no multiplexer and adds no multiplexer rows
+([terminals](./architecture.mdx#terminals)). The planned target is the
+Desktop terminal on each tier-1 OS: at least 50 MB/s of terminal output, p99
+keystroke echo under 16 ms, and less CPU and memory per pane than a
+reference terminal app. Until those rows exist, only the Node's base can
+fail.
 
 | Metric                       | Measures                                                                              | Owner           | Unit  | Better | Noise  | Warn            | Fail                         |
 | ---------------------------- | ------------------------------------------------------------------------------------- | --------------- | ----- | ------ | ------ | --------------- | ---------------------------- |
-| `terminal.cpu.ms`            | A terminal's CPU time: every process of the tool during a scenario's window           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above the reference (TM2b)   |
-| `terminal.memory.bytes`      | A terminal's peak PSS on Linux, summed across the tool's processes                    | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above the reference (TM2b)   |
-| `terminal.disk.bytes`        | Bytes the tool's processes write to storage during a window                           | quality tooling | bytes | lower  | timing | any growth      | above the reference (TM2b)   |
-| `terminal.pane.cpu.ms`       | `terminal.cpu.ms` over the scenario's panes                                           | quality tooling | ms    | lower  | timing | +10 ms and +20% | above the reference (TM2b)   |
-| `terminal.pane.memory.bytes` | `terminal.memory.bytes` over the scenario's panes                                     | quality tooling | bytes | lower  | timing | +1 MiB and +10% | above the reference (TM2b)   |
-| `terminal.pane.disk.bytes`   | `terminal.disk.bytes` over the scenario's panes                                       | quality tooling | bytes | lower  | timing | any growth      | above the reference (TM2b)   |
+| `terminal.cpu.ms`            | A terminal's CPU time: every process of the tool during a scenario's window           | quality tooling | ms    | lower  | timing | +10 ms and +20% | none                         |
+| `terminal.memory.bytes`      | A terminal's peak PSS on Linux, summed across the tool's processes                    | quality tooling | bytes | lower  | timing | +1 MiB and +10% | none                         |
+| `terminal.disk.bytes`        | Bytes the tool's processes write to storage during a window                           | quality tooling | bytes | lower  | timing | any growth      | none                         |
+| `terminal.pane.cpu.ms`       | `terminal.cpu.ms` over the scenario's panes                                           | quality tooling | ms    | lower  | timing | +10 ms and +20% | none                         |
+| `terminal.pane.memory.bytes` | `terminal.memory.bytes` over the scenario's panes                                     | quality tooling | bytes | lower  | timing | +1 MiB and +10% | none                         |
+| `terminal.pane.disk.bytes`   | `terminal.disk.bytes` over the scenario's panes                                       | quality tooling | bytes | lower  | timing | any growth      | none                         |
 | `terminal.echo.ms`           | Keystroke to echo through an attached client, p95, local (over SSH: planned)          | quality tooling | ms    | lower  | timing | +1 ms and +20%  |                              |
 | `terminal.attach.ms`         | Client start until all 10 panes have drawn their first frame, median                  | quality tooling | ms    | lower  | timing | +10 ms and +20% |                              |
 | `terminal.node.base.bytes`   | The idle Node's memory with no terminal open, as `node.idle.memory.bytes` measures it | quality tooling | bytes | lower  | timing |                 | +10% over the accepted value |
@@ -492,8 +489,7 @@ The comparison rules:
 
 - **A terminal's cost:** the scenario's total across every process of the
   tool. The reference terminal multiplexer, GNU screen and other tools run no
-  Node, so their cost is their total. Maia's rows (TM2b) will subtract the same Node idle with no terminal
-  open for as long as the scenario runs, measured for each scenario.
+  Node, so their cost is their total.
 - **A pane's cost:** that cost divided by the scenario's panes, the
   `terminal.pane.*` rows. They count every pane the scenario opens:
   `print-hidden` counts its visible pane too.
@@ -503,10 +499,9 @@ The comparison rules:
   what N panes cost at rest; the others show a loaded tool. It works the same
   for a tool loaded from outside the repository, adds no snapshot row and
   fails nothing.
-- **Against the reference terminal multiplexer:** both costs must be below
-  the reference's in the same run, and the reference counts all its processes. The check comes with Maia's rows (TM2b), and so
-  does the rule that a run fails, whatever its numbers, if any terminal
-  output reaches the disk (TM2a).
+- **Against a reference:** replaced. The multiplexer comparison (TM2b) will
+  not be built; the Desktop terminal's rows will compare with a reference
+  terminal app instead.
 - **The Node's base:** its own line. A full run starts the checkout's built
   Node with a throwaway home and profile, leaves it idle with no Session or
   terminal for 3 minutes after it is ready and reads its PSS, as
@@ -553,7 +548,7 @@ How it runs:
   summed PSS (`smaps_rollup`, sampled every 250 ms) and disk is `write_bytes`
   (`io`). A process that exits inside a window leaves its usage out. A
   thread that exits inside a window can still read up to one tick low
-  (10 ms), which TM2b's Rust rows must account for.
+  (10 ms), which the planned Desktop terminal rows must account for.
 - **Workloads:** `scripts/metrics/terminal/workload.mjs` writes the same
   bytes for every tool and needs no network. Each waits on a FIFO, so the
   window starts when the runner opens it, not when a slower tool gets to it.
@@ -598,7 +593,8 @@ How it runs:
   measurement and each round of a comparison adds. The Node gets the tools'
   minimal environment. A Node that exits early, or is not ready within 60 s,
   makes the row unavailable with the reason.
-- **Planned:** Maia's rows (TM2b); echo over SSH.
+- **Planned:** the Desktop terminal's rows against a reference terminal
+  app; echo over SSH.
 - **Platforms:** Linux. macOS and Windows report the suite unavailable until
   they get their closest memory measure (physical footprint, private working
   set), named in the snapshot.
@@ -608,13 +604,13 @@ How it runs:
 
 ### Screen engines (TM0)
 
-Measured once, for the owner's pick before TM2b
-([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)), on the development host (12 vCPU, Linux
+Historical: measured once for a multiplexer screen engine that is now
+replaced ([terminals](./architecture.mdx#terminals)), on the development host (12 vCPU, Linux
 x64, rustc 1.99.1, reference terminal multiplexer 3.6), 28–29 October 2026. A harness outside the
 repository links each candidate crate into a binary of its own, beside a
 baseline binary with no engine, and feeds each the same bytes: the suite's
-workloads with the terminal's newline translation applied. No crate joins a
-`Cargo.toml` until TM2b adds the one the owner picks. Each throughput run waited
+workloads with the terminal's newline translation applied. No crate is
+picked from it. Each throughput run waited
 for a 1-minute load below 4.
 
 | Crate                       | License    | Crates in its tree | `mixed`, MiB/s | `redraw`, MiB/s | `lines`, MiB/s | Memory per terminal | Cell copy, median (p95) | Binary growth | DEC line drawing |
@@ -870,7 +866,7 @@ A new field or meaning needs `maia.metrics/v2`.
   either mode, when the head measures past its margin over the accepted
   value, whatever the base measured. The row keeps the base beside it.
   `terminal.node.base.bytes` fails more than 10% above the accepted value of
-  `node.idle.memory.bytes` ([D-177](https://maia-os.vllnt.com/en/docs/decisions#d-177)). A
+  `node.idle.memory.bytes`, a ceiling kept from the replaced D-177. A
   `Metrics-Accepted` trailer accepts it for its own commits only: later runs
   compare with the same accepted value and fail again, so a lasting raise is
   a reviewed change of that value in the catalog.
