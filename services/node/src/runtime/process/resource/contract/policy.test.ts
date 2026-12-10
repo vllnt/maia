@@ -670,6 +670,60 @@ describe("worker read denials", () => {
   });
 });
 
+const acp = (
+  darwinSeatbelt: ProcessResourceLaunchRequest["darwinSeatbelt"],
+  kind: ProcessResourceLaunchRequest["owner"]["kind"] = "antigravity-session",
+): ProcessResourceLaunchRequest => ({
+  ...worker(),
+  darwinSeatbelt,
+  owner: { ...worker().owner, kind },
+});
+
+describe("an ACP tree's Seatbelt profile", () => {
+  const valid = {
+    parameters: {
+      ["ANCESTOR_0"]: "/work",
+      ["DENY_0"]: "/home/u/.ssh",
+      ["ROOT_0"]: "/work/tree",
+    },
+    profile:
+      '(version 1)\n(allow default)\n(deny file-write* (subpath (param "ROOT_0")))',
+  };
+
+  it("keeps an ACP tree's profile and path parameters in a frozen copy", () => {
+    const normalized = normalizeProcessLaunch(acp(valid));
+    expect(normalized).toMatchObject({
+      request: { darwinSeatbelt: valid },
+      state: "valid",
+    });
+    expect(
+      normalized.state === "valid" &&
+        Object.isFrozen(normalized.request.darwinSeatbelt),
+    ).toBe(true);
+  });
+
+  it("refuses it for other owners, without a worktree root, with unknown keys, or with a path a parameter cannot hold", () => {
+    const withParameters = (parameters: Record<string, string>) =>
+      acp({ ...valid, parameters: { ...valid.parameters, ...parameters } });
+    [
+      acp(valid, "claude-code-session"),
+      acp({ ...valid, parameters: { ["DENY_0"]: "/home/u/.ssh" } }),
+      acp({ ...valid, profile: "" }),
+      acp({ ...valid, profile: "x".repeat(16 * 1024 + 1) }),
+      withParameters({ ["HOME"]: "/home/u" }),
+      withParameters({ ["ROOT_1"]: "relative/tree" }),
+      withParameters({ ["ROOT_1"]: "/" }),
+      withParameters({ ["ROOT_1"]: "/work/tree/" }),
+      withParameters({ ["ROOT_1"]: "/work/../tree" }),
+      withParameters({ ["ROOT_1"]: "/work/a\nb" }),
+    ].forEach((candidate) => {
+      expect(validateProcessLaunch(candidate)).toMatchObject({
+        code: "transport_failed",
+      });
+    });
+  });
+});
+
 const terminalRequest = (
   override: Partial<ProcessResourceLaunchRequest> = {},
 ): ProcessResourceLaunchRequest => ({

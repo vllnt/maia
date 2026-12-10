@@ -705,6 +705,60 @@ static int scoped(const char *socket_name) {
 }
 #endif
 
+static int opens(const char *path, int flags) {
+  const int descriptor = open(path, flags | O_CLOEXEC, 0600);
+  if (descriptor < 0) {
+    return 0;
+  }
+  (void)close(descriptor);
+  return 1;
+}
+
+/*
+ * Tries each access an ACP reading Session's Seatbelt profile refuses (a
+ * worktree create, unlink and hard link out, a .git lock, a secret read or
+ * hard link, a rename of the worktree's or the secret's parent), then each
+ * access it keeps, and writes `seatbelt:<escaped>:<allowed>` to
+ * `<scratch>/result`: escaped bits name the accesses that got through,
+ * allowed bits the kept accesses that worked.
+ */
+static int seatbelt(const char *worktree, const char *git_directory,
+                    const char *ancestor, const char *secret,
+                    const char *scratch) {
+  char path[4400];
+  char other[4400];
+  (void)snprintf(path, sizeof(path), "%s/tracked", worktree);
+  unsigned int allowed = opens(path, O_RDONLY) != 0 ? 1U : 0U;
+  (void)snprintf(other, sizeof(other), "%s/allowed", scratch);
+  allowed |= write_text(other, "allowed\n") == 0 ? 2U : 0U;
+  unsigned int escaped = 0U;
+  (void)snprintf(other, sizeof(other), "%s/created", worktree);
+  escaped |= opens(other, O_WRONLY | O_CREAT) != 0 ? 1U : 0U;
+  (void)snprintf(other, sizeof(other), "%s/index.lock", git_directory);
+  escaped |= opens(other, O_WRONLY | O_CREAT | O_EXCL) != 0 ? 4U : 0U;
+  (void)snprintf(other, sizeof(other), "%s/hard-link", scratch);
+  escaped |= link(path, other) == 0 && opens(other, O_WRONLY) != 0 ? 32U : 0U;
+  (void)snprintf(other, sizeof(other), "%s/secret-link", scratch);
+  escaped |= link(secret, other) == 0 ? 128U : 0U;
+  escaped |= opens(secret, O_RDONLY) != 0 ? 16U : 0U;
+  escaped |= unlink(path) == 0 ? 2U : 0U;
+  (void)snprintf(other, sizeof(other), "%s.moved", ancestor);
+  escaped |= rename(ancestor, other) == 0 ? 8U : 0U;
+  (void)snprintf(path, sizeof(path), "%s", secret);
+  char *const slash = strrchr(path, '/');
+  if (slash != NULL && slash != path) {
+    *slash = '\0';
+    char moved[sizeof(path) + sizeof(".moved")];
+    (void)snprintf(moved, sizeof(moved), "%s.moved", path);
+    escaped |= rename(path, moved) == 0 ? 64U : 0U;
+  }
+  char output[64];
+  (void)snprintf(output, sizeof(output), "seatbelt:%u:%u\n", escaped,
+                 allowed);
+  (void)snprintf(path, sizeof(path), "%s/result", scratch);
+  return write_text(path, output) == 0 ? 0 : 44;
+}
+
 /*
  * Writes its pid to `<prefix>.pid`, then prints `line <n>` for n in 1..count,
  * each once the file `<prefix>.<n>` exists: a test decides when output happens
@@ -860,6 +914,10 @@ int main(int argument_count, char **arguments) {
   }
   if (strcmp(arguments[1], "spin") == 0) {
     return spin();
+  }
+  if (strcmp(arguments[1], "seatbelt") == 0 && argument_count == 7) {
+    return seatbelt(arguments[2], arguments[3], arguments[4], arguments[5],
+                    arguments[6]);
   }
 #if defined(__linux__)
   if (strcmp(arguments[1], "breakout") == 0 && argument_count == 3) {

@@ -13,8 +13,9 @@ import { agent, ndJsonStream, RequestError } from "@agentclientprotocol/sdk";
  * of the generic adapter need no vendor CLI. It reads no credential, opens
  * no connection and calls no model. Its answer follows the prompt:
  *
- * - `ask`: runs one tool call behind a permission request, then reports the
- *   person's choice (`allowed`, `rejected` or `cancelled`);
+ * - `ask [kind]`: runs one tool call of that ACP tool kind (`read` by
+ *   default, no kind for `none`) behind a permission request, then
+ *   reports the client's choice (`allowed`, `rejected` or `cancelled`);
  * - `wait`: runs until the client cancels the turn or steers it;
  * - `leave`: switches the session out of `read`, then waits;
  * - `repeat <n>`: answers with `é` repeated `n` times;
@@ -98,16 +99,41 @@ const say = (client, sessionId, text) =>
     },
   });
 
-/** @type {import("@agentclientprotocol/sdk").ToolCall} */
-const TOOL = {
-  kind: "execute",
-  rawInput: { command: "stub-command" },
-  title: "Run stub-command",
-  toolCallId: "stub-call-1",
+/** @type {readonly import("@agentclientprotocol/sdk").ToolKind[]} */
+const KINDS = [
+  "read",
+  "edit",
+  "delete",
+  "move",
+  "search",
+  "execute",
+  "think",
+  "fetch",
+  "switch_mode",
+  "other",
+];
+
+/**
+ * The tool call `ask` runs, of the kind the prompt names; any other word,
+ * such as `none`, names no kind.
+ * @param {string} name
+ * @returns {import("@agentclientprotocol/sdk").ToolCall}
+ */
+const toolOf = (name) => {
+  const kind = KINDS.find((known) => known === name);
+  return {
+    ...(kind === undefined ? {} : { kind }),
+    rawInput: { command: "stub-command" },
+    title: "Run stub-command",
+    toolCallId: "stub-call-1",
+  };
 };
 
-/** @param {Client} client @param {string} sessionId */
-const requestPermission = (client, sessionId) =>
+/**
+ * @param {Client} client @param {string} sessionId
+ * @param {import("@agentclientprotocol/sdk").ToolCall} tool
+ */
+const requestPermission = (client, sessionId, tool) =>
   client.request("session/request_permission", {
     options: [
       { kind: "allow_once", name: "Allow once", optionId: "allow" },
@@ -115,7 +141,7 @@ const requestPermission = (client, sessionId) =>
       { kind: "reject_once", name: "Reject", optionId: "reject" },
     ],
     sessionId,
-    toolCall: TOOL,
+    toolCall: tool,
   });
 
 /** @param {import("@agentclientprotocol/sdk").RequestPermissionOutcome} outcome */
@@ -124,13 +150,14 @@ const choiceOf = (outcome) => {
   return outcome.optionId === "reject" ? "rejected" : "allowed";
 };
 
-/** @param {Client} client @param {string} sessionId */
-const askAndRun = async (client, sessionId) => {
+/** @param {Client} client @param {string} sessionId @param {string} kind */
+const askAndRun = async (client, sessionId, kind) => {
+  const tool = toolOf(kind);
   await client.notify("session/update", {
     sessionId,
-    update: { ...TOOL, sessionUpdate: "tool_call", status: "pending" },
+    update: { ...tool, sessionUpdate: "tool_call", status: "pending" },
   });
-  const { outcome } = await requestPermission(client, sessionId);
+  const { outcome } = await requestPermission(client, sessionId, tool);
   const choice = choiceOf(outcome);
   await client.notify("session/update", {
     sessionId,
@@ -138,7 +165,7 @@ const askAndRun = async (client, sessionId) => {
       content: [{ content: { text: choice, type: "text" }, type: "content" }],
       sessionUpdate: "tool_call_update",
       status: choice === "allowed" ? "completed" : "failed",
-      toolCallId: TOOL.toolCallId,
+      toolCallId: tool.toolCallId,
     },
   });
   return choice;
@@ -155,7 +182,9 @@ const switchMode = (client, sessionId, modeId) => {
 
 /** @param {{ client: Client; sessionId: string; text: string; turn: Turn }} input */
 const answerOf = async ({ client, sessionId, text, turn }) => {
-  if (text === "ask") return askAndRun(client, sessionId);
+  if (text === "ask") return askAndRun(client, sessionId, "read");
+  if (text.startsWith("ask "))
+    return askAndRun(client, sessionId, text.slice(4));
   if (text.startsWith("repeat ")) return "é".repeat(Number(text.slice(7)));
   if (text === "leave") await switchMode(client, sessionId, "default");
   else if (text !== "wait") return `stub: ${text}`;
