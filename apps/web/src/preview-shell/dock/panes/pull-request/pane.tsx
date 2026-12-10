@@ -69,8 +69,6 @@ export type PrMenuAction = {
   readonly onSelect: () => void;
 };
 export type PrHeaderData = {
-  readonly base?: string;
-  readonly branch?: string;
   readonly number: number;
   readonly repository: string;
   readonly state?: PrDisplayState;
@@ -105,7 +103,7 @@ const C_CHIP =
   "inline-flex items-center gap-x-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-bubble-bg))] px-1.5 py-0.5 text-[11px] leading-4";
 const C_COPY = `${C_CHIP} ${FOCUS_RING} ${TOUCH_TARGET} font-mono ${SEC} hover:bg-[oklch(var(--shell-row-hover))] hover:text-[oklch(var(--shell-text-primary))]`;
 const C_ICON = `${FOCUS_RING} ${TOUCH_TARGET} inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[var(--radius-control)] ${SEC} hover:bg-[oklch(var(--shell-row-hover))]`;
-const C_LINK = `${FOCUS_RING} ${META_TEXT} inline-flex min-w-0 items-center gap-x-1 rounded-[var(--radius-control)] font-mono hover:text-[oklch(var(--shell-text-primary))] hover:underline`;
+const C_LINK = `${FOCUS_RING} ${TOUCH_TARGET} ${META_TEXT} inline-flex min-w-0 items-center gap-x-1 rounded-[var(--radius-control)] font-mono hover:text-[oklch(var(--shell-text-primary))] hover:underline`;
 const C_BTN = `${FOCUS_RING} ${TOUCH_TARGET} inline-flex h-8 items-center gap-x-1.5 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] px-2.5 text-[length:var(--shell-fs-meta)] font-[var(--shell-fw-medium)] ${PRIMARY} hover:bg-[oklch(var(--shell-row-hover))]`;
 const C_TAB = `${FOCUS_RING} ${TOUCH_TARGET} inline-flex h-9 items-center justify-center border-b-2 px-2.5 text-[length:var(--shell-fs-row)]`;
 const C_PILL = `${FOCUS_RING} ${TOUCH_TARGET} inline-flex h-6 items-center rounded-[var(--radius-control)] border px-1.5 font-mono text-[11px] tabular-nums`;
@@ -158,16 +156,19 @@ const HeaderMenu = (props: {
           <Ellipsis aria-hidden="true" className="h-4 w-4" />
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className={C_MENU}>
+      <DropdownMenuContent align="end" className={C_MENU} material="solid">
         {props.href ? (
-          <DropdownMenuItem onSelect={handleUrl}>Copy PR URL</DropdownMenuItem>
+          <DropdownMenuItem className={TOUCH_TARGET} onSelect={handleUrl}>
+            Copy PR URL
+          </DropdownMenuItem>
         ) : null}
-        <DropdownMenuItem onSelect={handleCheckout}>
+        <DropdownMenuItem className={TOUCH_TARGET} onSelect={handleCheckout}>
           Copy {props.checkout}
         </DropdownMenuItem>
         {props.actions.length > 0 ? <DropdownMenuSeparator /> : null}
         {props.actions.map((item) => (
           <DropdownMenuItem
+            className={TOUCH_TARGET}
             disabled={item.disabled}
             key={item.label}
             onSelect={() => {
@@ -195,8 +196,6 @@ const HeaderMeta = ({
 }) => {
   const copied = status.startsWith("Copied");
   const Glyph = copied ? Check : Copy;
-  const branch =
-    data.branch && data.base ? `${data.base} ← ${data.branch}` : data.branch;
   return (
     <>
       <div
@@ -217,7 +216,6 @@ const HeaderMeta = ({
           />
           <span>{checkout}</span>
         </button>
-        {branch ? <span className="truncate font-mono">{branch}</span> : null}
       </div>
       <p
         aria-live="polite"
@@ -422,6 +420,9 @@ export const PullRequestPane = ({
     <div className="flex h-full min-h-0 flex-col overflow-y-auto">
       <PrHeader data={view} />
       <div className={`${PAD_X} space-y-2 py-3`}>
+        <p className={`${META_TEXT} truncate font-mono`}>
+          {view.base} ← {view.branch}
+        </p>
         <p className={`${META_TEXT} ${MERGE[view.mergeable].tone}`}>
           {MERGE[view.mergeable].label}
         </p>

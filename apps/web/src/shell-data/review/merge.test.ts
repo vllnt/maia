@@ -9,9 +9,11 @@ import { fakePage, type Sent, succeeded } from "../../testing/fake-page";
 import {
   confirmMergeIfFresh,
   confirmPullRequestMerge,
+  createPendingMergeStore,
   mergeReceipt,
   mergeReview,
   previewPullRequestMerge,
+  trackPendingMerge,
 } from "./merge";
 
 const PREVIEW: LocalNodeCallResult<"pr.merge.preview"> = {
@@ -69,7 +71,9 @@ describe("pull request merge flow", () => {
     expect(review.description).toContain("Ship PR panel");
     expect(review.description).toContain("main ← fix/panel at 1234567");
     expect(review.description).toContain("Merge state: clean");
-    expect(review.description).toContain("Offer expires");
+    expect(review.description).toContain(
+      "Offer expires 7 Dec 2026, 10:00:30 UTC.",
+    );
   });
 
   it("formats receipts for new, duplicate and externally observed merges", () => {
@@ -134,22 +138,47 @@ describe("pull request merge flow", () => {
     expect(page.sent).toHaveLength(0);
   });
 
-  it("reuses the exact sealed preview commandId when confirming and reconciling", async () => {
-    const page = fakePage((sent) => succeeded(sent, CONFIRMED));
-    const layer = Layer.merge(
-      TestClock.layer(),
-      Layer.succeed(Connection, makeConnection(page.platform)),
+  it("retains pending merge on lost confirm reply and reconciles reusing exact commandId", async () => {
+    const store = createPendingMergeStore();
+    const key = "session_1:example/app#12";
+    const notifications: number[] = [];
+    const unsubscribe = store.subscribe(() => {
+      notifications.push(store.snapshot().size);
+    });
+    const lost = await Effect.runPromiseExit(
+      trackPendingMerge(
+        Effect.fail({
+          text: "The Node did not answer.",
+          unanswered: true,
+        }),
+        { key, preview: PREVIEW, store },
+      ),
     );
-    await Effect.runPromise(
-      Effect.gen(function* () {
-        yield* TestClock.setTime(Date.parse(PREVIEW.validUntil) - 5000);
-        yield* confirmMergeIfFresh(PREVIEW);
-        yield* confirmPullRequestMerge(PREVIEW);
+    expect(Exit.isFailure(lost)).toBe(true);
+    expect(store.snapshot().has(key)).toBe(true);
+    const saved = store.get(key);
+    expect(saved?.commandId).toBe(PREVIEW.commandId);
+
+    const page = fakePage((sent) =>
+      succeeded(sent, { ...CONFIRMED, delivery: "duplicate" }),
+    );
+    const layer = Layer.succeed(Connection, makeConnection(page.platform));
+    const reconciled = await Effect.runPromise(
+      trackPendingMerge(confirmPullRequestMerge(saved ?? PREVIEW), {
+        key,
+        preview: saved ?? PREVIEW,
+        store,
       }).pipe(Effect.provide(layer)),
     );
-    expect(page.sent).toHaveLength(2);
-    const calls = page.sent.map((sent) => payloadOf(sent));
-    expect(calls).toEqual([
+    unsubscribe();
+    expect(mergeReceipt(reconciled)).toMatch(
+      /^Already merged: pull request #12/u,
+    );
+    expect(store.snapshot().has(key)).toBe(false);
+    expect(notifications).toEqual([1, 0]);
+    expect(page.sent).toHaveLength(1);
+    const [sent] = page.sent;
+    expect(sent && payloadOf(sent)).toEqual(
       expect.objectContaining({
         method: "pr.merge.confirm",
         parameters: expect.objectContaining({
@@ -160,16 +189,16 @@ describe("pull request merge flow", () => {
           validUntil: PREVIEW.validUntil,
         }),
       }),
-      expect.objectContaining({
-        method: "pr.merge.confirm",
-        parameters: expect.objectContaining({
-          commandId: PREVIEW.commandId,
-          headRevision: PREVIEW.headRevision,
-          inputDigest: PREVIEW.inputDigest,
-          proof: PREVIEW.proof,
-          validUntil: PREVIEW.validUntil,
-        }),
-      }),
-    ]);
+    );
+
+    // An answered refusal clears any pending entry instead of trapping recovery.
+    store.set(key, PREVIEW);
+    await Effect.runPromiseExit(
+      trackPendingMerge(
+        Effect.fail({ code: "storage_conflict", text: "Head moved." }),
+        { key, preview: PREVIEW, store },
+      ),
+    );
+    expect(store.snapshot().has(key)).toBe(false);
   });
 });

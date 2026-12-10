@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { Clipboard, CopyFailed } from "../../../../clipboard";
+import { TOUCH_TARGET } from "../../../../rows";
 import type { PullRequestView } from "../..";
 
 import {
@@ -36,6 +37,7 @@ describe("PullRequestPane and PrHeader", () => {
     expect(safe).toContain("Open");
     expect(safe).toContain("gh pr checkout 42");
     expect(safe).toContain("main ← fix/panel");
+    expect(safe).toContain(TOUCH_TARGET);
 
     const unsafeMarkup = [
       "javascript:alert(1)",

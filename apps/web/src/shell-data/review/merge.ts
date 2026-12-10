@@ -1,26 +1,76 @@
 "use client";
 
-import { useRef } from "react";
+import {
+  createContext,
+  use,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from "react";
 
 import type { LocalNodeCallResult } from "@maiaos/sdk";
 import { Clock, Effect } from "effect";
 
+import { type WriteFailure, writeNode } from "../../connection";
 import {
-  type Connection,
-  type WriteFailure,
-  writeNode,
-} from "../../connection";
-import { hasExpired, useCommand, useFlow } from "../../host";
-import type { ChangeFlow } from "../../preview-shell/node-flow";
-import type { MergeRequest } from "../../preview-shell/review";
-import { formatInstant } from "../../preview-shell/settings";
-import type { FlowState, Review } from "../../preview-shell/skills";
+  flowControls,
+  flowStep,
+  hasExpired,
+  makeConfirmLatch,
+  useCommand,
+} from "../../host";
+import {
+  type MergeFlow,
+  type MergeRequest,
+  type MergeTarget,
+  mergeTargetId,
+} from "../../preview-shell/review";
+import { formatExactInstant } from "../../preview-shell/settings";
+import type { Review } from "../../preview-shell/skills";
 
 export type MergePreview = LocalNodeCallResult<"pr.merge.preview">;
 export type MergeResult = LocalNodeCallResult<"pr.merge.confirm">;
 
-const targetId = (target: Pick<MergeRequest, "number" | "repository">) =>
-  `${target.repository}#${String(target.number)}`;
+export type PendingMergeStore = {
+  readonly delete: (key: string) => void;
+  readonly get: (key: string) => MergePreview | undefined;
+  readonly set: (key: string, preview: MergePreview) => void;
+  readonly snapshot: () => ReadonlySet<string>;
+  readonly subscribe: (listener: () => void) => () => void;
+};
+
+export const createPendingMergeStore = (): PendingMergeStore => {
+  const entries = new Map<string, MergePreview>();
+  const listeners = new Set<() => void>();
+  let keys: ReadonlySet<string> = new Set();
+  const emit = () => {
+    keys = new Set(entries.keys());
+    listeners.forEach((listener) => {
+      listener();
+    });
+  };
+  return {
+    delete: (key) => {
+      if (entries.delete(key)) emit();
+    },
+    get: (key) => entries.get(key),
+    set: (key, preview) => {
+      entries.set(key, preview);
+      emit();
+    },
+    snapshot: () => keys,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+};
+
+export const PENDING_MERGE_CONTEXT = createContext<
+  PendingMergeStore | undefined
+>(undefined);
 
 export const previewPullRequestMerge = (request: MergeRequest) =>
   writeNode((client, { commandId, options }) =>
@@ -71,7 +121,7 @@ export const confirmMergeIfFresh = (preview: MergePreview) =>
 
 export const mergeReview = (preview: MergePreview): Review => ({
   confirm: `Merge (${preview.mergeMethod})`,
-  description: `Merge “${preview.title}” (${preview.base} ← ${preview.head} at ${preview.headRevision.slice(0, 7)}) using ${preview.mergeMethod}. Merge state: ${preview.mergeState}. Offer expires ${formatInstant(preview.validUntil)}. Nothing changes until you confirm.`,
+  description: `Merge “${preview.title}” (${preview.base} ← ${preview.head} at ${preview.headRevision.slice(0, 7)}) using ${preview.mergeMethod}. Merge state: ${preview.mergeState}. Offer expires ${formatExactInstant(preview.validUntil)}. Nothing changes until you confirm.`,
   title: `Merge ${preview.repository}#${String(preview.number)}?`,
 });
 
@@ -87,92 +137,136 @@ export const mergeReceipt = (
   return `${lead}: pull request #${String(result.number)} (${result.mergeMethod}, ${result.mergeRevision.slice(0, 7)}). Receipt ${result.receipt.receiptId}.`;
 };
 
-const stepOf = (
-  state: ReturnType<typeof useCommand<MergeResult>>["state"],
-): FlowState | undefined => {
-  if (state.status === "running") return { step: "confirming" };
-  if (state.status === "done")
-    return { step: "done", text: mergeReceipt(state.value) };
-  if (state.status === "failed")
-    return {
-      ...(state.detail ? { detail: state.detail } : {}),
-      step: "failed",
-      text: state.text,
-    };
-  return undefined;
-};
-
-const trackPending = (
-  effect: Effect.Effect<MergeResult, WriteFailure, Connection>,
-  preview: MergePreview,
-  pending: Map<string, MergePreview>,
+export const trackPendingMerge = <TServices>(
+  effect: Effect.Effect<MergeResult, WriteFailure, TServices>,
+  entry: {
+    readonly key: string;
+    readonly preview: MergePreview;
+    readonly store: PendingMergeStore;
+  },
 ) =>
   effect.pipe(
-    Effect.tap(() => Effect.sync(() => pending.delete(targetId(preview)))),
+    Effect.tap(() =>
+      Effect.sync(() => {
+        entry.store.delete(entry.key);
+      }),
+    ),
     Effect.tapError((failure) =>
       Effect.sync(() => {
         if (failure.unanswered === true)
-          pending.set(targetId(preview), preview);
-        else pending.delete(targetId(preview));
+          entry.store.set(entry.key, entry.preview);
+        else entry.store.delete(entry.key);
       }),
     ),
   );
-
-type AskState = {
-  readonly onAsk: () => void;
-  readonly pending: { readonly current: Map<string, MergePreview> };
-  readonly reconcile: ReturnType<typeof useCommand<MergeResult>>;
-  readonly request: { current?: MergeRequest };
-};
-
-const askMerge = (next: MergeRequest, state: AskState) => {
-  state.request.current = next;
-  const saved = state.pending.current.get(targetId(next));
-  if (saved) {
-    state.reconcile.run(
-      trackPending(
-        confirmPullRequestMerge(saved),
-        saved,
-        state.pending.current,
-      ),
-    );
-    return;
-  }
-  state.reconcile.reset();
-  state.onAsk();
-};
 
 const ignoreDone = () => {
   // Refreshed by the pane when the flow reaches done.
 };
 
-const previewFor = (request: { current?: MergeRequest }) =>
-  request.current
-    ? previewPullRequestMerge(request.current)
-    : Effect.fail({ text: "Choose a pull request to merge." });
+const WORDS = { receipt: mergeReceipt, review: mergeReview };
 
-export const useLivePullRequestMerge = (): ChangeFlow<MergeRequest> => {
+const flowInputOf = (
+  store: PendingMergeStore,
+  request: MergeRequest | undefined,
+) => ({
+  ...WORDS,
+  confirm: (preview: MergePreview) =>
+    trackPendingMerge(confirmMergeIfFresh(preview), {
+      key: mergeTargetId({
+        number: preview.number,
+        repository: preview.repository,
+        ...(request?.sessionId ? { sessionId: request.sessionId } : {}),
+      }),
+      preview,
+      store,
+    }),
+  onDone: ignoreDone,
+  preview: () =>
+    request
+      ? previewPullRequestMerge(request)
+      : Effect.fail({ text: "Choose a pull request to merge." }),
+});
+
+const runReconcile = (
+  target: MergeTarget,
+  parts: {
+    readonly confirm: ReturnType<typeof useCommand<MergeResult>>;
+    readonly preview: ReturnType<typeof useCommand<MergePreview>>;
+    readonly store: PendingMergeStore;
+  },
+) => {
+  const key = mergeTargetId(target);
+  const saved = parts.store.get(key);
+  if (!saved) return;
+  parts.preview.reset();
+  parts.confirm.run(
+    trackPendingMerge(confirmPullRequestMerge(saved), {
+      key,
+      preview: saved,
+      store: parts.store,
+    }),
+    ignoreDone,
+  );
+};
+
+const usePendingMergeStore = () => {
+  const shared = use(PENDING_MERGE_CONTEXT);
+  const local = useMemo(() => createPendingMergeStore(), []);
+  const store = shared ?? local;
+  const pending = useSyncExternalStore(
+    store.subscribe,
+    store.snapshot,
+    store.snapshot,
+  );
+  return { pending, store };
+};
+
+const useMergeCommands = () => ({
+  confirm: useCommand<MergeResult>(),
+  preview: useCommand<MergePreview>(),
+});
+
+const useMergeCore = (
+  store: PendingMergeStore,
+  reconcile: (target: MergeTarget) => void,
+  commands: ReturnType<typeof useMergeCommands>,
+) => {
   const request = useRef<MergeRequest | undefined>(undefined);
-  const pending = useRef(new Map<string, MergePreview>());
-  const reconcile = useCommand<MergeResult>();
-  const flow = useFlow({
-    confirm: (preview) =>
-      trackPending(confirmMergeIfFresh(preview), preview, pending.current),
-    onDone: ignoreDone,
-    preview: () => previewFor(request),
-    receipt: mergeReceipt,
-    review: mergeReview,
-  });
-  const state = { onAsk: flow.onAsk, pending, reconcile, request };
+  const latch = useRef(makeConfirmLatch());
+  const controls = () =>
+    flowControls(
+      { ...commands, latch: latch.current },
+      flowInputOf(store, request.current),
+    );
   return {
-    ...flow,
-    ask: (next) => {
-      askMerge(next, state);
+    ask: (next: MergeRequest) => {
+      if (store.get(mergeTargetId(next))) reconcile(next);
+      else {
+        request.current = next;
+        controls().onAsk();
+      }
     },
-    onCancel: () => {
-      reconcile.reset();
-      flow.onCancel();
+    onAsk: () => {
+      controls().onAsk();
     },
-    state: stepOf(reconcile.state) ?? flow.state,
+    onCancel: commands.preview.reset,
+    onConfirm: () => {
+      controls().onConfirm();
+    },
+    state: flowStep(commands.preview.state, commands.confirm.state, WORDS),
+  };
+};
+
+export const useLivePullRequestMerge = (): MergeFlow => {
+  const { pending, store } = usePendingMergeStore();
+  const commands = useMergeCommands();
+  const reconcile = (target: MergeTarget) => {
+    runReconcile(target, { ...commands, store });
+  };
+  return {
+    ...useMergeCore(store, reconcile, commands),
+    hasPending: (target) => pending.has(mergeTargetId(target)),
+    reconcile,
   };
 };

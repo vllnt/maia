@@ -44,7 +44,7 @@ const failedStep = <TReview>(
 });
 
 /** The step the two commands stand at: the confirmation first, then the preview. */
-const stepOf = <TPreview, TReceipt, TReview>(
+export const flowStep = <TPreview, TReceipt, TReview>(
   preview: CommandState<TPreview>,
   confirm: CommandState<TReceipt>,
   words: {
@@ -145,7 +145,7 @@ export const flowControls = <TPreview, TReceipt, TReview>(
       confirm.run(input.confirm(preview.state.value), input.onDone);
       preview.reset();
     },
-    state: stepOf(preview.state, confirm.state, input),
+    state: flowStep(preview.state, confirm.state, input),
   };
 };
 
@@ -174,6 +174,6 @@ export const useFlow = <TPreview, TReceipt, TReview>(
     onConfirm: () => {
       controls().onConfirm();
     },
-    state: stepOf(preview.state, confirm.state, input),
+    state: flowStep(preview.state, confirm.state, input),
   };
 };

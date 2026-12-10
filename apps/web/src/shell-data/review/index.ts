@@ -1,4 +1,8 @@
-export { useLivePullRequestMerge } from "./merge";
+export {
+  createPendingMergeStore,
+  PENDING_MERGE_CONTEXT,
+  useLivePullRequestMerge,
+} from "./merge";
 export {
   codingOf,
   makeReadingSessions,

@@ -24,13 +24,21 @@ const DAY = 24 * HOUR;
 
 const pad = (value: number): string => String(value).padStart(2, "0");
 
-/** `25 Nov 2026, 21:34 UTC`; text for an instant the page cannot read. */
-export const formatInstant = (instant: string): string => {
+const utcText = (instant: string, withSeconds: boolean): string => {
   const at = new Date(instant);
   if (Number.isNaN(at.getTime())) return "Unknown time";
   const month = MONTHS[at.getUTCMonth()] ?? "";
-  return `${String(at.getUTCDate())} ${month} ${String(at.getUTCFullYear())}, ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())} UTC`;
+  const seconds = withSeconds ? `:${pad(at.getUTCSeconds())}` : "";
+  return `${String(at.getUTCDate())} ${month} ${String(at.getUTCFullYear())}, ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}${seconds} UTC`;
 };
+
+/** `25 Nov 2026, 21:34 UTC`; text for an instant the page cannot read. */
+export const formatInstant = (instant: string): string =>
+  utcText(instant, false);
+
+/** `25 Nov 2026, 21:34:05 UTC`; exact UTC instant with seconds for confirmation expiry. */
+export const formatExactInstant = (instant: string): string =>
+  utcText(instant, true);
 
 /** A span in its largest whole unit: `45m`, `3h`, `2d`; `now` under a minute. */
 export const spanText = (milliseconds: number): string => {

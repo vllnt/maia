@@ -116,10 +116,11 @@ const mergePreviewOf = (state: Links, commandId: string, parameters: Json) => {
 
 const mergeConfirmOf = (state: Links, commandId: string, parameters: Json) => {
   const number = Number(parameters.number);
+  const already = state.merged.has(number);
   state.merged.add(number);
   return {
     commandId,
-    delivery: "new",
+    delivery: already ? "duplicate" : "new",
     headRevision: HEAD_SHA,
     mergeMethod: String(parameters.mergeMethod ?? "squash"),
     mergeRevision: MERGE_SHA,
@@ -385,22 +386,36 @@ test.describe(
       expect(watched.errors).toEqual([]);
     });
 
-    test("previews, cancels, blocks expired offers, discards stale previews, and confirms merge reusing commandId", async ({
+    test("previews, cancels, blocks expired offers, discards vanished targets, and reconciles lost replies across pane remount", async ({
       page,
     }) => {
       const watched = watchPage(page);
       const { fake, sessionId, state } = await faked(page, "Merge a PR");
       state.links.push(linkOf(sessionId, 12), linkOf(sessionId, 13));
+      const droppedConfirms: string[] = [];
+      let dropFirstConfirm = true;
+      await page.route("**/panel/api/operations", async (route) => {
+        const operation = operationOf(route);
+        if (operation?.method === "pr.merge.confirm" && dropFirstConfirm) {
+          dropFirstConfirm = false;
+          const parameters = (operation.parameters ?? {}) as Json;
+          droppedConfirms.push(String(parameters.commandId));
+          state.merged.add(Number(parameters.number));
+          await route.abort("failed");
+          return;
+        }
+        await route.fallback();
+      });
       const pane = await openPane(page, sessionId);
       const card = pane.getByRole("article", { name: "Pull request #12" });
       await expect(card.getByText("Fix the build")).toBeVisible();
 
-      // Cancel leaves zero confirm calls.
+      // Cancel leaves zero confirm calls; expiry includes exact seconds.
       await card.getByRole("button", { name: /^Merge$/u }).click();
       const dialog = page.getByRole("alertdialog");
       await expect(dialog).toContainText("Merge example/app#12?");
       await expect(dialog).toContainText("main ← fix/panel at 1234567");
-      await expect(dialog).toContainText("Offer expires");
+      await expect(dialog).toContainText(/Offer expires .+:\d{2}:\d{2} UTC\./u);
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toHaveCount(0);
 
@@ -413,31 +428,80 @@ test.describe(
         fake.calls().filter(({ method }) => method === "pr.merge.confirm"),
       ).toHaveLength(0);
 
-      // Switching PR discards open preview; confirming #13 reuses exact commandId.
+      // Removing the last link while the confirmation dialog is open invalidates it.
       await card.getByRole("button", { name: /^Merge$/u }).click();
       await expect(dialog).toContainText("Merge example/app#12?");
-      await dialog.getByRole("button", { name: "Cancel" }).click();
-      await card.getByRole("button", { name: "#13" }).click();
+      state.links = [];
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await expect(dialog).toHaveCount(0);
+      await expect(pane.getByText(/No pull request links/u)).toBeVisible();
+      state.links = [linkOf(sessionId, 13)];
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
       const card13 = pane.getByRole("article", { name: "Pull request #13" });
       await expect(card13.getByText("Tighten checks")).toBeVisible();
+
+      // A lost confirm reply preserves pending reconciliation across pane close/reopen even when status reports Merged.
       await card13.getByRole("button", { name: /^Merge$/u }).click();
       await expect(dialog).toContainText("Merge example/app#13?");
       await dialog.getByRole("button", { name: "Merge (squash)" }).click();
       await expect(
-        card13.getByText(/Merged: pull request #13 \(squash, abcdef1\)/u),
+        card13.getByRole("button", { name: "Check merge outcome" }),
       ).toBeVisible();
+      expect(droppedConfirms).toHaveLength(1);
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event("focus"));
+      });
+      await expect(card13.getByText("Merged", { exact: true })).toBeVisible();
+      await expect(
+        card13.getByRole("button", { name: /^Merge$/u }),
+      ).toBeDisabled();
+
+      // Close and reopen the Pull request pane: recovery persists and reconciles reusing exact commandId.
+      await rightPanel(page)
+        .getByRole("button", { name: /^Close Pull request/u })
+        .click();
+      await rightPanel(page)
+        .getByRole("button", { name: "Open a pane" })
+        .click();
+      await page.getByRole("menuitem", { name: /^Pull request/u }).click();
+      const reopened = pane.getByRole("article", { name: "Pull request #13" });
+      await expect(reopened.getByText("Merged", { exact: true })).toBeVisible();
+      const previewCountBefore = fake
+        .calls()
+        .filter(({ method }) => method === "pr.merge.preview").length;
+      await reopened
+        .getByRole("button", { name: "Check merge outcome" })
+        .click();
+      await expect(
+        reopened.getByText(
+          /Already merged: pull request #13 \(squash, abcdef1\)/u,
+        ),
+      ).toBeVisible();
+      await expect(
+        reopened.getByRole("button", { name: "Check merge outcome" }),
+      ).toHaveCount(0);
+
       const previews = fake
         .calls()
         .filter(({ method }) => method === "pr.merge.preview");
       const confirms = fake
         .calls()
         .filter(({ method }) => method === "pr.merge.confirm");
+      expect(previews).toHaveLength(previewCountBefore);
       expect(confirms).toHaveLength(1);
+      expect(confirms[0]?.parameters.commandId).toBe(droppedConfirms[0]);
       expect(confirms[0]?.parameters.commandId).toBe(
         previews.at(-1)?.parameters.commandId,
       );
-      expect(watched.failed).toEqual([]);
-      expect(watched.errors).toEqual([]);
+      expect(
+        watched.errors.filter(
+          (error) => !error.includes("Failed to load resource"),
+        ),
+      ).toEqual([]);
     });
 
     test("ships an unlinked Session from the Pull request pane and refreshes its links", async ({
@@ -456,6 +520,7 @@ test.describe(
         shipCalls.push({ method: operation.method, parameters });
         const commandId = String(parameters.commandId);
         if (operation.method === "session.git.ship.preview") {
+          const validUntil = new Date(Date.now() + 60_000).toISOString();
           await answer(route, operation.messageId, {
             body: "",
             branch: "maia/ship-pane",
@@ -468,6 +533,12 @@ test.describe(
             insertions: 1,
             method: "session.git.ship.preview",
             proof: "p".repeat(43),
+            proposal: {
+              by: "person",
+              expiresAt: validUntil,
+              itemId: "item_ship_15",
+              requestDigest: "d".repeat(64),
+            },
             pullRequest: { action: "create", base: "main" },
             push: {
               branch: "maia/ship-pane",
@@ -478,7 +549,7 @@ test.describe(
             title: "Ship from PR pane",
             totalFiles: 1,
             tree: "c".repeat(40),
-            validUntil: new Date(Date.now() + 60_000).toISOString(),
+            validUntil,
           });
           return;
         }
@@ -486,8 +557,9 @@ test.describe(
         await answer(route, operation.messageId, {
           branch: "maia/ship-pane",
           commandId,
+          committed: true,
           delivery: "new",
-          headRevision: HEAD_SHA,
+          linkId: "prlink_e2e15",
           method: "session.git.ship.confirm",
           pullRequest: {
             action: "created",
@@ -507,6 +579,8 @@ test.describe(
             target: { id: sessionId, type: "session" },
             updatedAt: AT,
           },
+          repository: REPOSITORY,
+          revision: HEAD_SHA,
           sessionId,
         });
       });
@@ -517,6 +591,9 @@ test.describe(
       await dialog.getByRole("button", { name: "Ship" }).click();
       await expect(
         pane.getByRole("article", { name: "Pull request #15" }),
+      ).toBeVisible();
+      await expect(
+        pane.getByText(/Shipped: pull request #15 created/u),
       ).toBeVisible();
       expect(shipCalls.map(({ method }) => method)).toEqual([
         "session.git.ship.preview",

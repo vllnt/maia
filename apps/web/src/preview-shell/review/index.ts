@@ -7,8 +7,12 @@ export {
 export {
   type CodeHostConnection,
   MERGE_METHODS,
+  type MergeFlow,
+  type MergeGuard,
   type MergeMethod,
   type MergeRequest,
+  type MergeTarget,
+  mergeTargetId,
   mergeTargetKey,
   pullRequestMerge,
   type ReviewBook,

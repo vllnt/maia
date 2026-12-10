@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { mergeTargetKey } from "./book";
+import { mergeTargetId, mergeTargetKey } from "./book";
 import {
   badgeLabelOf,
   checksLineOf,
@@ -156,21 +156,31 @@ describe("selectedLinkOf and mergeTargetKey", () => {
     expect(selectedLinkOf([], "link_b")).toBeUndefined();
   });
 
-  it("changes the preview key when target PR, head revision or merge method changes", () => {
+  it("changes the preview key when session, link, head revision or merge method changes", () => {
     const base = {
-      expectedHeadRevision: "a".repeat(40),
-      mergeMethod: "squash" as const,
-      number: 12,
-      repository: "acme/shop",
+      headSha: "a".repeat(40),
+      linkId: "link_12",
+      method: "squash" as const,
+      sessionId: "session_1",
     };
     expect(mergeTargetKey(base)).not.toBe(
-      mergeTargetKey({ ...base, number: 13 }),
+      mergeTargetKey({ ...base, sessionId: "session_2" }),
     );
     expect(mergeTargetKey(base)).not.toBe(
-      mergeTargetKey({ ...base, expectedHeadRevision: "b".repeat(40) }),
+      mergeTargetKey({ ...base, linkId: "link_13" }),
     );
     expect(mergeTargetKey(base)).not.toBe(
-      mergeTargetKey({ ...base, mergeMethod: "rebase" }),
+      mergeTargetKey({ ...base, headSha: "b".repeat(40) }),
     );
+    expect(mergeTargetKey(base)).not.toBe(
+      mergeTargetKey({ ...base, method: "rebase" }),
+    );
+    expect(
+      mergeTargetId({
+        number: 12,
+        repository: "acme/shop",
+        sessionId: "session_1",
+      }),
+    ).toBe("session_1:acme/shop#12");
   });
 });

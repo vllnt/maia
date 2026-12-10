@@ -29,10 +29,11 @@ import {
 } from "../dock";
 import { type ChangeFlow, FlowDialog, FlowOutcome } from "../node-flow";
 import { formatInstant, relativeText, SELECT, TONE_TEXT } from "../settings";
-import type { FlowState } from "../skills";
+import type { FlowControls, FlowState } from "../skills";
 
 import {
   MERGE_METHODS,
+  type MergeFlow,
   type MergeMethod,
   type MergeRequest,
   mergeTargetKey,
@@ -57,7 +58,7 @@ const PRIMARY_CLASS = `${FOCUS_RING} ${TOUCH_TARGET} inline-flex h-8 items-cente
 const INPUT_CLASS = `${FOCUS_RING} h-8 min-w-0 flex-1 rounded-[var(--radius-control)] border border-[oklch(var(--shell-composer-border))] bg-[oklch(var(--shell-canvas))] px-2.5 font-mono text-[length:var(--shell-fs-row)] ${PRIMARY} placeholder:text-[oklch(var(--shell-text-muted))]`;
 const BOX_CLASS =
   "rounded-[var(--radius-surface)] border border-[oklch(var(--shell-divider))]";
-const SELECT_CLASS = `${SELECT} h-8 min-w-0 flex-1 text-[length:var(--shell-fs-meta)]`;
+const SELECT_CLASS = `${SELECT} ${TOUCH_TARGET} h-8 min-w-0 flex-1 text-[length:var(--shell-fs-meta)]`;
 const ROW_CLASS = `${META_TEXT} flex flex-wrap items-center gap-x-3 gap-y-1`;
 const NOTE_CLASS = `${META_TEXT} ${PAD_X} py-3`;
 const ERROR_CLASS = `${META_TEXT} ${ERROR_TONE} mt-1`;
@@ -79,7 +80,6 @@ const METHODS: Readonly<Record<MergeMethod, string>> = {
 };
 
 type ShipFlow = ChangeFlow<{ readonly sessionId: string }>;
-type MergeFlow = ChangeFlow<MergeRequest>;
 type CardContext = {
   readonly book: ReviewBook;
   readonly merge: MergeFlow;
@@ -149,18 +149,16 @@ const Alert = ({ text = "" }: { readonly text?: string }) =>
     </p>
   ) : null;
 const ShipButton = ({
-  sessionId,
+  onShip,
   ship,
 }: {
-  readonly sessionId: string;
+  readonly onShip: () => void;
   readonly ship: ShipFlow;
 }) => (
   <button
     className={ACTION_CLASS}
     disabled={isBusy(ship.state.step)}
-    onClick={() => {
-      ship.ask({ sessionId });
-    }}
+    onClick={onShip}
     type="button"
   >
     <Send aria-hidden="true" className="h-3.5 w-3.5" />
@@ -366,60 +364,115 @@ const TimelineView = ({ pr }: { readonly pr: PrBadge }) => {
   );
 };
 
+const PendingMergeBanner = ({
+  busy,
+  onReconcile,
+}: {
+  readonly busy: boolean;
+  readonly onReconcile: () => void;
+}) => (
+  <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+    <p className={META_TEXT}>
+      A previous merge confirmation did not answer. Reconcile its receipt
+      without starting a new merge.
+    </p>
+    <button
+      className={PRIMARY_CLASS}
+      disabled={busy}
+      onClick={onReconcile}
+      type="button"
+    >
+      <GitMerge aria-hidden="true" className="h-3.5 w-3.5" />
+      {busy ? "Checking…" : "Check merge outcome"}
+    </button>
+  </div>
+);
+
+const MergeSection = ({
+  canMerge,
+  merge,
+  method,
+  onAskMerge,
+  onMethod,
+  onReconcile,
+  pending,
+}: {
+  readonly canMerge: boolean;
+  readonly merge: MergeFlow;
+  readonly method: MergeMethod;
+  readonly onAskMerge: () => void;
+  readonly onMethod: (value: MergeMethod) => void;
+  readonly onReconcile: () => void;
+  readonly pending: boolean;
+}) => {
+  const busy = isBusy(merge.state.step);
+  const blocked = !canMerge || busy;
+  return (
+    <section
+      aria-label="Merge pull request"
+      className={`${BOX_CLASS} mt-3 p-3`}
+    >
+      {pending ? (
+        <PendingMergeBanner busy={busy} onReconcile={onReconcile} />
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <select
+          aria-label="Merge method"
+          className={SELECT_CLASS}
+          disabled={blocked}
+          onChange={(event) => {
+            onMethod(event.target.value as MergeMethod);
+          }}
+          value={method}
+        >
+          {MERGE_METHODS.map((value) => (
+            <option key={value} value={value}>
+              {METHODS[value]}
+            </option>
+          ))}
+        </select>
+        <button
+          className={PRIMARY_CLASS}
+          disabled={blocked}
+          onClick={onAskMerge}
+          type="button"
+        >
+          <GitMerge aria-hidden="true" className="h-3.5 w-3.5" />
+          {busyOf(merge.state.step, "Merge", "Merging…")}
+        </button>
+      </div>
+      <FlowOutcome className="mt-2" state={merge.state} />
+    </section>
+  );
+};
+
 type SummaryProps = {
   readonly canMerge: boolean;
   readonly context: CardContext;
   readonly method: MergeMethod;
   readonly onAskMerge: () => void;
   readonly onMethod: (value: MergeMethod) => void;
+  readonly onReconcile: () => void;
+  readonly onShip: () => void;
+  readonly pending: boolean;
 };
-const SummaryTab = ({
-  canMerge,
-  context,
-  method,
-  onAskMerge,
-  onMethod,
-}: SummaryProps) => {
-  const { book, merge, pr, sessionId, ship } = context;
+const SummaryTab = (props: SummaryProps) => {
+  const { book, merge, pr, ship } = props.context;
   const unlinked = book.writes.get(`unlink:${pr.linkId}`);
-  const blocked = !canMerge || isBusy(merge.state.step);
   return (
     <div className={`${PAD_X} py-3`}>
       <StatusBlock book={book} pr={pr} />
-      <section
-        aria-label="Merge pull request"
-        className={`${BOX_CLASS} mt-3 p-3`}
-      >
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Merge method"
-            className={SELECT_CLASS}
-            disabled={blocked}
-            onChange={(event) => {
-              onMethod(event.target.value as MergeMethod);
-            }}
-            value={method}
-          >
-            {MERGE_METHODS.map((value) => (
-              <option key={value} value={value}>
-                {METHODS[value]}
-              </option>
-            ))}
-          </select>
-          <button
-            className={PRIMARY_CLASS}
-            disabled={blocked}
-            onClick={onAskMerge}
-            type="button"
-          >
-            <GitMerge aria-hidden="true" className="h-3.5 w-3.5" />
-            {busyOf(merge.state.step, "Merge", "Merging…")}
-          </button>
-        </div>
-        <FlowOutcome className="mt-2" state={merge.state} />
-      </section>
+      <MergeSection
+        canMerge={props.canMerge}
+        merge={merge}
+        method={props.method}
+        onAskMerge={props.onAskMerge}
+        onMethod={props.onMethod}
+        onReconcile={props.onReconcile}
+        pending={props.pending}
+      />
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        {ship ? <ShipButton sessionId={sessionId} ship={ship} /> : null}
+        {ship ? <ShipButton onShip={props.onShip} ship={ship} /> : null}
         <OpenOnGithubLink url={pr.url} />
         <button
           aria-label={`Unlink pull request #${String(pr.number)}`}
@@ -439,39 +492,30 @@ const SummaryTab = ({
   );
 };
 
-const useMergeDiscard = (key: string, merge: MergeFlow) => {
-  const saved = useRef<string | undefined>(undefined);
-  const live =
-    merge.state.step === "previewing" || merge.state.step === "review";
-  useEffect(() => {
-    if (!live) saved.current = undefined;
-    else if (saved.current && saved.current !== key) {
-      saved.current = undefined;
-      merge.onCancel();
-    }
-  }, [key, live, merge]);
-  return (request: MergeRequest) => {
-    saved.current = key;
-    merge.ask(request);
-  };
-};
-
 const menuActionsOf = (input: {
   readonly canMerge: boolean;
   readonly context: CardContext;
   readonly onMerge: () => void;
+  readonly onReconcile: () => void;
   readonly onShip: () => void;
+  readonly pending: boolean;
 }): readonly PrMenuAction[] => {
   const { book, merge, pr, ship } = input.context;
   const unlinking =
     book.writes.get(`unlink:${pr.linkId}`)?.status === "sending";
   return [
     { label: "Refresh", onSelect: book.refresh },
-    {
-      disabled: !input.canMerge || isBusy(merge.state.step),
-      label: "Merge",
-      onSelect: input.onMerge,
-    },
+    input.pending
+      ? {
+          disabled: isBusy(merge.state.step),
+          label: "Check merge outcome",
+          onSelect: input.onReconcile,
+        }
+      : {
+          disabled: !input.canMerge || isBusy(merge.state.step),
+          label: "Merge",
+          onSelect: input.onMerge,
+        },
     ...(ship
       ? [
           {
@@ -520,37 +564,40 @@ const CodeTab = ({
   );
 };
 
-const ActivePullRequest = ({
-  context,
-  dock,
-  now,
-  onSelectLink,
-  prs,
-}: {
+type ActiveProps = {
   readonly context: CardContext;
   readonly dock: DockId;
+  readonly method: MergeMethod;
   readonly now?: number;
+  readonly onAskMerge: (request: MergeRequest) => void;
+  readonly onMethod: (value: MergeMethod) => void;
   readonly onSelectLink: (linkId: string) => void;
+  readonly onShip: () => void;
   readonly prs: readonly PrBadge[];
-}) => {
-  const { book, merge, pr, sessionId, ship } = context;
+};
+const ActivePullRequest = (props: ActiveProps) => {
+  const { book, merge, pr, sessionId } = props.context;
   const [tab, setTab] = useState<PrTabId>("summary");
-  const [method, setMethod] = useState<MergeMethod>("squash");
   const canMerge = shownOf(pr)?.state === "open";
-  const request: MergeRequest = {
-    expectedHeadRevision: pr.observation?.headSha,
-    mergeMethod: method,
-    number: pr.number,
-    repository: pr.repository,
-  };
-  const askMerge = useMergeDiscard(mergeTargetKey(request), merge);
+  const target = { number: pr.number, repository: pr.repository, sessionId };
+  const pending = merge.hasPending(target);
   const handleAskMerge = () => {
     setTab("summary");
-    askMerge(request);
+    props.onAskMerge({
+      ...(pr.observation?.headSha
+        ? { expectedHeadRevision: pr.observation.headSha }
+        : {}),
+      mergeMethod: props.method,
+      ...target,
+    });
+  };
+  const handleReconcile = () => {
+    setTab("summary");
+    merge.reconcile(target);
   };
   const handleShip = () => {
     setTab("summary");
-    ship?.ask({ sessionId });
+    props.onShip();
   };
   return (
     <article
@@ -560,29 +607,39 @@ const ActivePullRequest = ({
       <PrHeader
         actions={menuActionsOf({
           canMerge,
-          context,
+          context: props.context,
           onMerge: handleAskMerge,
+          onReconcile: handleReconcile,
           onShip: handleShip,
+          pending,
         })}
         activeLinkId={pr.linkId}
-        data={headerOf(pr, now)}
-        links={prs.map((item) => ({ id: item.linkId, number: item.number }))}
-        onSelectLink={onSelectLink}
+        data={headerOf(pr, props.now)}
+        links={props.prs.map((item) => ({
+          id: item.linkId,
+          number: item.number,
+        }))}
+        onSelectLink={props.onSelectLink}
       />
       <PrTabs active={tab} onSelect={setTab}>
         {tab === "summary" ? (
           <SummaryTab
             canMerge={canMerge}
-            context={context}
-            method={method}
+            context={props.context}
+            method={props.method}
             onAskMerge={handleAskMerge}
-            onMethod={setMethod}
+            onMethod={props.onMethod}
+            onReconcile={handleReconcile}
+            onShip={handleShip}
+            pending={pending}
           />
         ) : null}
         {tab === "timeline" ? <TimelineView pr={pr} /> : null}
-        {tab === "code" ? <CodeTab dock={dock} sessionId={sessionId} /> : null}
+        {tab === "code" ? (
+          <CodeTab dock={props.dock} sessionId={sessionId} />
+        ) : null}
       </PrTabs>
-      {prs.length < MAX_LINKS ? (
+      {props.prs.length < MAX_LINKS ? (
         <LinkForm book={book} sessionId={sessionId} />
       ) : null}
     </article>
@@ -599,24 +656,100 @@ const useRefreshOnDone = (state: FlowState, refresh?: () => void) => {
   }, [refresh, state]);
 };
 
+const IDLE_STATE: FlowState = { step: "idle" };
+const NOOP = () => {
+  // Stale confirmation targets cannot confirm.
+};
+
+const useGuardedDialog = (
+  flow: FlowControls | undefined,
+  activeKey: string | undefined,
+  askedKey: string | undefined,
+): FlowControls | undefined => {
+  const live =
+    flow?.state.step === "previewing" || flow?.state.step === "review";
+  const valid = activeKey !== undefined && askedKey === activeKey;
+  useEffect(() => {
+    if (flow && live && !valid) flow.onCancel();
+  }, [flow, live, valid]);
+  if (!flow) return;
+  return live && !valid
+    ? { ...flow, onConfirm: NOOP, state: IDLE_STATE }
+    : flow;
+};
+
+const EmptyPullRequests = ({
+  book,
+  onShip,
+  sessionId,
+  ship,
+}: {
+  readonly book: ReviewBook;
+  readonly onShip: () => void;
+  readonly sessionId: string;
+  readonly ship?: ShipFlow;
+}) => (
+  <>
+    <div className={`${PAD_X} py-3`}>
+      <p className={META_TEXT}>
+        No pull request links to this Session yet. Ship this Session to open a
+        pull request, or link an existing one below.
+      </p>
+      {ship ? (
+        <div className="mt-3">
+          <ShipButton onShip={onShip} ship={ship} />
+          <FlowOutcome className="mt-1.5" state={ship.state} />
+        </div>
+      ) : null}
+    </div>
+    <LinkForm book={book} sessionId={sessionId} />
+  </>
+);
+
+const activeKeyOf = (
+  activePr: PrBadge | undefined,
+  sessionId: string | undefined,
+  method: MergeMethod,
+) =>
+  activePr && sessionId
+    ? mergeTargetKey({
+        ...(activePr.observation?.headSha
+          ? { headSha: activePr.observation.headSha }
+          : {}),
+        linkId: activePr.linkId,
+        method,
+        sessionId,
+      })
+    : undefined;
+
+type LivePullRequestProps = {
+  readonly dock?: DockId;
+  readonly now?: number;
+  readonly sessionId?: string;
+  readonly ship?: ShipFlow;
+};
+
 export const LivePullRequestPane = ({
   dock = "right",
   now,
   sessionId,
   ship,
-}: {
-  readonly dock?: DockId;
-  readonly now?: number;
-  readonly sessionId?: string;
-  readonly ship?: ShipFlow;
-}) => {
+}: LivePullRequestProps) => {
   const { book, review } = useSessionReview(sessionId);
   const merge = pullRequestMerge.useChange();
   const [selectedId, setSelectedId] = useState<string>();
-  useRefreshOnDone(merge.state, book?.refresh);
-  useRefreshOnDone(ship?.state ?? { step: "idle" }, book?.refresh);
+  const [method, setMethod] = useState<MergeMethod>("squash");
+  const [mergeKey, setMergeKey] = useState<string>();
+  const [shipKey, setShipKey] = useState<string>();
   const read = review?.pullRequests;
-  if (!book || !sessionId || read?.status !== "ready")
+  const ready = book && sessionId && read?.status === "ready";
+  const activePr = ready ? selectedLinkOf(read.value, selectedId) : undefined;
+  const activeKey = activeKeyOf(activePr, sessionId, method);
+  const mergeDialog = useGuardedDialog(merge, activeKey, mergeKey);
+  const shipDialog = useGuardedDialog(ship, sessionId, shipKey);
+  useRefreshOnDone(merge.state, book?.refresh);
+  useRefreshOnDone(ship?.state ?? IDLE_STATE, book?.refresh);
+  if (!ready)
     return (
       <ReadFallback
         label="pull request"
@@ -624,42 +757,41 @@ export const LivePullRequestPane = ({
         sessionId={sessionId ?? ""}
       />
     );
-  const activePr = selectedLinkOf(read.value, selectedId);
+  const handleAskMerge = (request: MergeRequest) => {
+    setMergeKey(activeKey);
+    merge.ask(request);
+  };
+  const handleShip = () => {
+    setShipKey(sessionId);
+    ship?.ask({ sessionId });
+  };
+  const context = activePr
+    ? { book, merge, pr: activePr, sessionId, ...(ship ? { ship } : {}) }
+    : undefined;
   return (
     <div className="flex h-full min-h-0 flex-col overflow-y-auto pb-3">
-      {activePr ? (
+      {context ? (
         <ActivePullRequest
-          context={{
-            book,
-            merge,
-            pr: activePr,
-            sessionId,
-            ...(ship ? { ship } : {}),
-          }}
+          context={context}
           dock={dock}
+          method={method}
           {...(now === undefined ? {} : { now })}
+          onAskMerge={handleAskMerge}
+          onMethod={setMethod}
           onSelectLink={setSelectedId}
+          onShip={handleShip}
           prs={read.value}
         />
       ) : (
-        <>
-          <div className={`${PAD_X} py-3`}>
-            <p className={META_TEXT}>
-              No pull request links to this Session yet. Ship this Session to
-              open a pull request, or link an existing one below.
-            </p>
-            {ship ? (
-              <div className="mt-3">
-                <ShipButton sessionId={sessionId} ship={ship} />
-                <FlowOutcome className="mt-1.5" state={ship.state} />
-              </div>
-            ) : null}
-          </div>
-          <LinkForm book={book} sessionId={sessionId} />
-        </>
+        <EmptyPullRequests
+          book={book}
+          onShip={handleShip}
+          sessionId={sessionId}
+          {...(ship ? { ship } : {})}
+        />
       )}
-      <FlowDialog controls={merge} label="Merge" />
-      {ship ? <FlowDialog controls={ship} label="Ship" /> : null}
+      {mergeDialog ? <FlowDialog controls={mergeDialog} label="Merge" /> : null}
+      {shipDialog ? <FlowDialog controls={shipDialog} label="Ship" /> : null}
     </div>
   );
 };
