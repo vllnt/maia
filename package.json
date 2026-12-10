@@ -30,6 +30,7 @@
     "build": "turbo run build",
     "build:desktop": "pnpm --filter @maiaos/desktop build:native",
     "check": "pnpm check:quality && pnpm test",
+    "check:architecture": "node scripts/quality/architecture-manifest.mjs",
     "check:changed": "node scripts/quality/check-changed.mjs",
     "check:growth": "node scripts/quality/growth.mjs",
     "check:quality": "pnpm check:static && node scripts/quality/change-scope.mjs turbo run lint typecheck build",

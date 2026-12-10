@@ -73,6 +73,7 @@
   {
     "id": "contributing",
     "pages": [
+      "contributing/architecture",
       "contributing/development",
       "contributing/add-a-harness",
       "contributing/testing",
