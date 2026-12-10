@@ -258,10 +258,13 @@ genericity workflow runs the genericity scan. `pnpm public:check` runs in no
 CI job: a person runs it on a mirror clone before a visibility change. So
 `check:architecture` adds no CI job.
 
-Planned guardrails: a native readiness gate, a Node-versus-native
-differential suite, a resource-kind check for the six nouns, a lint that
-keeps provider names out of core, a store import ratchet, and a line budget
-for each `AGENTS.md`.
+The [native gate](./development.mdx#native-gate) is a source candidate:
+`check:architecture` runs it for every package with a baseline, and no CI
+job runs it yet.
+
+Planned guardrails: a Node-versus-native differential suite, a resource-kind
+check for the six nouns, a lint that keeps provider names out of core, a
+store import ratchet, and a line budget for each `AGENTS.md`.
 
 ## Removal checklist
 

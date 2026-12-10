@@ -249,6 +249,36 @@ counts stay in the baseline until the adapter part moves into its own thin
 module. Adding an entry needs review. `pnpm lint:policy` fails when a listed
 file no longer uses an allowance, so the list only shrinks too.
 
+## Native compilation
+
+Effect applies everywhere, with no exception, and that includes code that
+scriptc compiles to native executables
+([one language](./architecture.mdx#one-language)). When native code is slow
+or does not compile, fix it inside Effect; leaving Effect is not a fix. The
+[native gate](./development.mdx#native-gate) measures each package. What
+native compilation adds to the rules above:
+
+- **Type every value.** An `any`, an untyped result or a shape known only at
+  run time moves a function into scriptc's dynamic tier, which runs slower and
+  counts against the package's baseline. Decode input with `Schema` into
+  typed values.
+- **Keep record shapes exact.** scriptc compiles a record type to one fixed
+  layout. A value with extra fields, a spread of an unknown shape, or a
+  `Map` of one type passed where another is expected does not compile.
+- **Reach the platform through Effect services.** A Node global that native
+  code lacks makes the program need a Node island. Effect itself loads
+  `FormData` today (4.1.7 and 4.2.1, scriptc 0.5.0), so no program that
+  imports `effect` passes the gate yet.
+- **Fix the key order of hashed values.** scriptc warns (SC6014) when objects
+  of one type create their keys in different orders. Their JSON, and any hash
+  of it, can then differ between Node and native, so code whose bytes are
+  hashed or stored builds each object in one order.
+- **Reach every fence from a test.** A fence compiles but throws when it runs.
+  A test reaches it and names its id; the baseline only shrinks.
+- **Tests stay on Node.** Vitest cannot run under scriptc. A Node-versus-native
+  differential suite, planned, will check the native executables through
+  their public surfaces.
+
 ## Baseline
 
 The `effectBoundaries` section of `scripts/quality/lint-policy-baseline.json`

@@ -317,6 +317,64 @@ Markdown table with the count of gaps and of candidates. The check reads what th
 the CLI's own tests prove that a leaf prints JSON under `--json` and never
 prompts.
 
+### Native gate
+
+Status: **Source candidate**. scriptc compiles TypeScript to native
+executables ([one language](./architecture.mdx#one-language)).
+`pnpm native:gate <package>` measures how far a package is from that, and
+keeps it from drifting further:
+
+```sh
+pnpm native:gate @maiaos/protocol          # check one package; @maiaos/ is optional
+pnpm native:gate @maiaos/protocol --write  # seed or lower its baseline
+pnpm native:gate --all                     # every package with a baseline
+```
+
+The gate runs `scriptc coverage` on the package's entry, in the package
+folder, with `--strict --node-islands=off --fail-on=blockers` and
+`--print diagnostics`, and reads the JSON report. The entry is `src/index.ts`
+unless the baseline or `--entry` names another. It counts only diagnostics in the package's own files, so a
+dependency upgrade cannot move a count. It fails when:
+
+- The program needs a Node island: an npm package it loads falls outside
+  scriptc's native subset.
+- A statement of the package cannot compile (a blocker).
+- Dynamic sites grow past the baseline. A dynamic site is an SC61xx finding:
+  code that runs in scriptc's slower dynamic tier, usually because a value is
+  untyped.
+- A fence appears that the baseline lacks. A fence is a deferred operation: it
+  compiles, but throws when it runs. Each fence's id (such as
+  `SC2020-a732e190`) must also appear in a test file of the package, next to
+  the test that reaches it.
+- A source file has a `scriptc-allow` comment, which would hide a finding from
+  the report. The baseline is the only allowance.
+- scriptc crashes, exits with a code other than 0 or 1, or prints no readable
+  report. `--strict` exits 1 whenever it finds anything, so the exit code alone
+  is not the verdict.
+
+Baselines live in `scripts/quality/native-gate-baselines.json`, with the
+scriptc version that measured them. A package without one fails, and the
+message says how to add one. `--write` seeds a package that has none, records
+a shrink, and re-seeds every count in the pull request that upgrades scriptc;
+it refuses growth, a Node island and a blocker, so any other growth is a hand
+edit that review sees.
+
+`pnpm check:architecture` runs `--all`. No CI job runs the gate yet; the
+native go/no-go experiment decides when one does. A run analyzes every
+dependency the entry reaches: `@maiaos/protocol` takes about 7 minutes and
+1.7 GiB of memory on Linux x64.
+
+No package has a baseline yet. Effect loads the `FormData` global, which
+native code does not provide, so every program that imports `effect` needs a
+Node island, and every runtime package does. `@maiaos/protocol` also has 56
+blocker sites and 8 dynamic sites in its own files (scriptc 0.5.0).
+
+`scriptc` is an exact root devDependency. Its install script copies the
+compiler from the matching `@scriptc/cli-<platform>` optional package into its
+own `bin` folder and downloads nothing; `allowBuilds` in `pnpm-workspace.yaml`
+lets it run. The compiler packages take about 0.6 GB on Linux x64. An upgrade
+is a pull request that re-seeds the baselines, so its diff shows what moved.
+
 ### Confirmation flags
 
 Every two-phase command, in `maia` and in `maia-node`, takes the same three
