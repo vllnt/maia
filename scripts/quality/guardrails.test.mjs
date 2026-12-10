@@ -209,12 +209,14 @@ void test("the secret scan job prints no finding of its own: the hook's reader r
 
 /**
  * The lines an allowlist entry may hold: a description, the rules it allows
- * and paths that each name one whole file, `^` to `$`. An entry with any
- * other line (no rules, a path that matches inside a name, a value pattern)
- * fails here.
+ * and paths that each name one whole file, `^` to `$`. An entry may also
+ * name full commit IDs (40 lowercase hex digits) and say `condition = "AND"`,
+ * so a path counts in those commits and in no others. An entry with any other line (no
+ * rules, a path that matches inside a name, a value pattern, a short commit
+ * ID, another condition) fails here.
  */
 const allowlistLine =
-  /^(?:description = "[^"]+"|targetRules = \["[\w-]+"(?:, "[\w-]+")*\]|paths = \[(?:'''\^[^$^']+\$'''\])?|'''\^[^$^']+\$''',|\])$/u;
+  /^(?:description = "[^"]+"|condition = "AND"|targetRules = \["[\w-]+"(?:, "[\w-]+")*\]|paths = \[(?:'''\^[^$^']+\$'''\])?|'''\^[^$^']+\$''',|commits = \[(?:"[\da-f]{40}"\])?|"[\da-f]{40}",|\])$/u;
 
 void test("every allowlist entry of the secret scan names its rules and whole paths", () => {
   const [head = "", ...entries] =
@@ -237,6 +239,12 @@ void test("every allowlist entry of the secret scan names its rules and whole pa
       lines.some((line) => line.includes("'''^")),
       entry,
     );
+    // Without AND, a commit list allows every file of those commits.
+    assert.ok(
+      !lines.some((line) => line.startsWith("commits = ")) ||
+        lines.includes('condition = "AND"'),
+      "an entry with commits says condition = AND",
+    );
   });
 });
 
@@ -247,6 +255,13 @@ void test("the allowlist's shape rejects an entry without rules, a loose path an
     String.raw`'''scripts/dev/lab/ssh\.test\.mjs$''',`,
     `regexes = ['''made-up''']`,
     `commits = ["0123456"]`,
+    `commits = ["${"0123456789abcdef".repeat(2)}0123456"]`,
+    `commits = ["${"0123456789abcdef".repeat(2)}012345678"]`,
+    `"${"0123456789ABCDEF".repeat(2)}01234567",`,
+    '"0123456",',
+    'condition = "OR"',
+    'condition = "and"',
+    "condition = AND",
     "targetRules = []",
   ].forEach((line) => {
     assert.doesNotMatch(line, allowlistLine, line);
