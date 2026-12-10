@@ -324,6 +324,7 @@ const recheckOf = (references: BootReferences): Effect.Effect<never> =>
  * deadline passes, then rechecks every 2 s for the page's life. `retry`
  * asks for a start again, at most once per 5 s. `pair` pairs a shell that
  * reaches its Node by pairing, and `forget` makes it forget that pairing.
+ * `refresh` reads the status once, after the shell's Nodes changed.
  * `profile` is the last profile the shell named, none before it named one.
  */
 export const makeBoot = (lifecycle: BootLifecycle) =>
@@ -340,6 +341,7 @@ export const makeBoot = (lifecycle: BootLifecycle) =>
       profile: Ref.get(references.profile).pipe(
         Effect.map(Option.getOrUndefined),
       ),
+      refresh: Effect.asVoid(settle(references, references.lifecycle.read)),
       retry: retryOf(references),
       run: bootOnce(references).pipe(Effect.andThen(recheckOf(references))),
       state: references.state,

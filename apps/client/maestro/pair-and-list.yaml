@@ -11,4 +11,7 @@ tags:
 - assertVisible: "Sessions"
 # The pairing form is gone (apps/web/src/preview-shell/frame-pages/boot.tsx).
 - assertNotVisible: "Pairing code"
+# The page opened on the paired Node, which may pair another
+# (apps/web/src/preview-shell/node-switch/node-switch.tsx).
+- assertVisible: "Pair another Node"
 - takeScreenshot: pair-and-list

@@ -504,7 +504,7 @@ const FrameBody = ({ children }: { readonly children: ReactNode }) => {
   return (
     <PreviewStoreProvider store={store}>
       <div
-        className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]"
+        className="flex h-dvh flex-col overflow-hidden bg-[oklch(var(--shell-rail-bg))] pt-[env(safe-area-inset-top)] font-[family-name:var(--shell-font-sans)] text-[oklch(var(--shell-text-primary))]"
         ref={fit}
       >
         <TopRow

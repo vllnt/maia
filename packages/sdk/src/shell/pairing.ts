@@ -4,7 +4,7 @@ import {
   nodeApiEndpointSchema,
   type PairingRedeemResult,
 } from "@maiaos/protocol";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 
 import { createLocalNodeClient } from "../client/index.js";
 import { MaiaClientError, type MaiaTransport } from "../request/index.js";
@@ -35,7 +35,7 @@ export type ShellPairing = {
   readonly code: string;
   readonly commandId: string;
   readonly messageId: string;
-  /** The Node's exact origin: loopback, or a private-network reach origin. */
+  /** The Node's exact origin: loopback, a private-network reach origin or an HTTPS front. */
   readonly origin: string;
 };
 
@@ -54,7 +54,7 @@ const admit = (pairing: ShellPairing) =>
     yield* Effect.try({
       catch: () =>
         invalidRequest(
-          "The Node address must be an HTTP origin on loopback or a private IPv4 address.",
+          "The Node address must be an HTTP origin on loopback or a private IPv4 address, or an HTTPS origin on a DNS name.",
         ),
       try: () =>
         nodeApiEndpointSchema.parse({
@@ -143,55 +143,147 @@ export const pairShellNode = (
 ): Promise<ShellPaired> =>
   Effect.runPromise(pairShellNodeEffect(invoke, pairing));
 
-/** The shell's command that forgets its pairing, as the host's `invoke` offers it; it takes no parameter. */
-export type ShellUnpairInvoke = (command: "shell_unpair") => Promise<unknown>;
-
-/** Forgetting the pairing as an Effect: asked once, bounded like a boot command, and answered `null`. */
-export const unpairShellNodeEffect = (
-  invoke: ShellUnpairInvoke,
-): Effect.Effect<void, MaiaClientError> =>
-  Effect.tryPromise({
-    catch: bridgeClientError,
-    try: () => invoke("shell_unpair"),
-  }).pipe(
+/** One shell command, asked once and bounded like a boot command; no answer in time leaves the outcome unknown. */
+const asked = (ask: () => Promise<unknown>, what: string) =>
+  Effect.tryPromise({ catch: bridgeClientError, try: ask }).pipe(
     Effect.timeoutOrElse({
       duration: ANSWER_DEADLINE,
       orElse: () =>
         Effect.fail(
           new MaiaClientError(
             "outcome_unknown",
-            "The shell did not answer whether it forgot the pairing.",
+            `The shell did not answer ${what}.`,
           ),
         ),
     }),
-    Effect.flatMap((answer) =>
-      answer === null
-        ? Effect.void
-        : Effect.fail(
+  );
+
+/** A command the shell answers `null` once it finishes. */
+const answeredNull = (answer: unknown, what: string) =>
+  answer === null
+    ? Effect.void
+    : Effect.fail(
+        new MaiaClientError(
+          "invalid_response",
+          `The shell answered ${what} with a value.`,
+          { cause: answer },
+        ),
+      );
+
+/** The shell's command that forgets a pairing, as the host's `invoke` offers it: the active one without `nodeId`. */
+export type ShellUnpairInvoke = (
+  command: "shell_unpair",
+  parameters?: { readonly nodeId: string },
+) => Promise<unknown>;
+
+/** Forgetting a pairing as an Effect: asked once, bounded like a boot command, and answered `null`. */
+export const unpairShellNodeEffect = (
+  invoke: ShellUnpairInvoke,
+  nodeId?: string,
+): Effect.Effect<void, MaiaClientError> =>
+  asked(
+    () =>
+      nodeId === undefined
+        ? invoke("shell_unpair")
+        : invoke("shell_unpair", { nodeId }),
+    "whether it forgot the pairing",
+  ).pipe(Effect.flatMap((answer) => answeredNull(answer, "the unpairing")));
+
+/**
+ * Asks a shell that reaches its Nodes by pairing to forget one pairing,
+ * through `shell_unpair`: the shell deletes the credential it keeps for
+ * `nodeId`, or for the active Node without it, and the next Node it keeps
+ * becomes active; with none left, its next lifecycle read is `not_paired`.
+ * The Node keeps the pairing until a person revokes it (`maia node pair
+ * revoke`), but no one holds its credential any more. Call it where the
+ * shell reports `pairing`. It resolves on the shell's `null` answer; any
+ * other answer rejects with `invalid_response`, a shell without the command
+ * or one that denied the page with `invalid_request`, and no answer within
+ * 6 seconds with `outcome_unknown`, since the shell may have forgotten it.
+ *
+ * @param invoke - The host's command call.
+ * @param nodeId - The paired Node's ID from `listShellNodes`; the active Node when absent.
+ * @returns Nothing, once the shell forgot the pairing.
+ * @example
+ * await unpairShellNode(invoke, nodeId);
+ */
+export const unpairShellNode = (
+  invoke: ShellUnpairInvoke,
+  nodeId?: string,
+): Promise<void> => Effect.runPromise(unpairShellNodeEffect(invoke, nodeId));
+
+const pairedNodeSchema = Schema.Struct({
+  active: Schema.Boolean,
+  id: Schema.String.check(Schema.isPattern(/^[A-Za-z0-9_-]{1,64}$/u)),
+  label: Schema.String.check(Schema.isBetweenLength(1, 256)),
+});
+
+/** A Node the shell paired with, as it lists it: an ID, a name to show and whether the shell opens on it. */
+export type ShellPairedNode = typeof pairedNodeSchema.Type;
+
+const decodePairedNodes = Schema.decodeUnknownSync(
+  Schema.Array(pairedNodeSchema),
+);
+
+/** The shell's command that lists the Nodes it paired with; it takes no parameter. */
+export type ShellNodesInvoke = (
+  command: "shell_nodes_list",
+) => Promise<unknown>;
+
+/**
+ * The Nodes a shell paired with, through `shell_nodes_list`: never an
+ * origin or a credential, which the shell alone keeps. An answer of another
+ * shape rejects with `invalid_response`, a shell without the command with
+ * `invalid_request`, and no answer within 6 seconds with `outcome_unknown`.
+ *
+ * @param invoke - The host's command call.
+ * @returns The paired Nodes, the active one marked.
+ * @example
+ * const nodes = await listShellNodes(invoke);
+ */
+export const listShellNodes = (
+  invoke: ShellNodesInvoke,
+): Promise<readonly ShellPairedNode[]> =>
+  Effect.runPromise(
+    asked(() => invoke("shell_nodes_list"), "the Node list").pipe(
+      Effect.flatMap((answer) =>
+        Effect.try({
+          catch: (cause) =>
             new MaiaClientError(
               "invalid_response",
-              "The shell answered the unpairing with a value.",
-              { cause: answer },
+              "The shell's Node list could not be read.",
+              { cause },
             ),
-          ),
+          try: () => decodePairedNodes(answer),
+        }),
+      ),
     ),
   );
 
+/** The shell's command that makes a paired Node the active one. */
+export type ShellNodeSelectInvoke = (
+  command: "shell_node_select",
+  parameters: { readonly nodeId: string },
+) => Promise<unknown>;
+
 /**
- * Asks a shell that reaches its Node by pairing to forget that pairing,
- * through `shell_unpair`: the shell deletes the credential it keeps, so its
- * next lifecycle read is `not_paired`. The Node keeps the pairing until a
- * person revokes it (`maia node pair revoke`), but no one holds its
- * credential any more. Call it where the shell reports `pairing`. It
- * resolves on the shell's `null` answer; any other answer rejects with
- * `invalid_response`, a shell without the command or one that denied the
- * page with `invalid_request`, and no answer within 6 seconds with
- * `outcome_unknown`, since the shell may have forgotten it.
+ * Makes a paired Node the shell's active one, through `shell_node_select`:
+ * the shell opens on it next time and ends the streams of every other Node.
+ * It resolves on the shell's `null` answer and rejects as `unpairShellNode`
+ * does.
  *
  * @param invoke - The host's command call.
- * @returns Nothing, once the shell forgot its pairing.
+ * @param nodeId - The paired Node's ID from `listShellNodes`.
+ * @returns Nothing, once that Node is active.
  * @example
- * await unpairShellNode(invoke);
+ * await selectShellNode(invoke, nodeId);
  */
-export const unpairShellNode = (invoke: ShellUnpairInvoke): Promise<void> =>
-  Effect.runPromise(unpairShellNodeEffect(invoke));
+export const selectShellNode = (
+  invoke: ShellNodeSelectInvoke,
+  nodeId: string,
+): Promise<void> =>
+  Effect.runPromise(
+    asked(() => invoke("shell_node_select", { nodeId }), "the Node pick").pipe(
+      Effect.flatMap((answer) => answeredNull(answer, "the Node pick")),
+    ),
+  );
