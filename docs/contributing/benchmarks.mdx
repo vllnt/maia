@@ -151,7 +151,7 @@ a run measures more than 10% above the accepted value of
 | `node.request.throughput.rps`           | Status reads per second from 8 concurrent SDK clients (planned, RN0)                                                                                            | services/node  | rps   | higher | timing | -10%                                       |      |
 | `node.install.bytes`                    | A server install: runtime, Node and helpers (planned, RN0)                                                                                                      | services/node  | bytes | lower  | exact  | +5%                                        |      |
 
-Node and native-host changes ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)) are judged on
+Node and native-host changes ([one language](./architecture.mdx#one-language)) are judged on
 this suite:
 
 - **What counts:** the TypeScript Node and its complete process-host/helper
@@ -462,6 +462,11 @@ Caveats, as of 4 Dec 2026:
   average. Compare runs on one machine only.
 
 ### Suite `terminal`
+
+Replaced: Maia no longer builds a terminal multiplexer, so D-175 and D-177
+no longer set this suite's target ([terminals](./architecture.mdx#terminals)).
+The suite will compare the Desktop terminal with a reference terminal app;
+until then it runs as described below.
 
 Source candidate (TM0, [D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). It compares Maia's
 terminal multiplexer with other terminal multiplexers on one machine. The
@@ -991,6 +996,5 @@ These need the owner's approval (a new service, permission or dependency):
 - **A dedicated benchmark runner** (self-hosted, tuned like rustc-perf's) to
   gate wall time.
 - **A weekly triage owner** who reads the trends, as rustc does.
-- **The screen engine (TM2b):** one crate of
-  [the measured three](#screen-engines-tm0), approved when TM2b adds it
-  ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)).
+- **The screen engine (TM2b):** replaced; there is no Maia multiplexer
+  ([terminals](./architecture.mdx#terminals)).

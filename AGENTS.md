@@ -16,6 +16,7 @@ Read the smallest document that owns your change.
 
 - [Decision log](https://maia-os.vllnt.com/en/docs/decisions): why something was chosen.
 - [Documentation index](https://maia-os.vllnt.com/en/docs): every document.
+- [Target architecture](./docs/contributing/architecture.mdx): where every change moves.
 - [Architecture](https://maia-os.vllnt.com/en/docs/architecture): ownership, layers, `.maia` scopes.
 - [Contracts](https://maia-os.vllnt.com/en/docs/reference/contracts): operation IDs, schemas, events,
   receipts. [CLI reference](https://maia-os.vllnt.com/en/docs/reference/cli): CLI grammar, model
@@ -101,9 +102,7 @@ an agent asks follows the same protocol:
   -> Maia Node -> CLI -> agent/voice -> Desktop/mobile projections.
 - CLI, the Expo renderer, native mobile and Desktop reach Maia Node only
   through public `@maiaos/sdk` operations and explicit platform transports.
-  The terminal multiplexer's Rust client uses a binding generated from the
-  same registry ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). No product client creates
-  a parallel backend or authority path.
+  No product client creates a parallel backend or authority path.
 - One product UI (D-381): `apps/web` is the UI of every client. Desktop and
   mobile are native shells that host it over `@maiaos/sdk/shell`; host chrome
   and native capabilities may differ, pages, layout and interaction do not
@@ -141,7 +140,7 @@ an agent asks follows the same protocol:
   contribute bounded capabilities but never become another authority. Never
   grant ambient shell, filesystem, process, network or credential authority.
 
-## Effect everywhere in TypeScript
+## Effect everywhere, no exception
 
 - Effect is mandatory for all TypeScript application and runtime behavior: CLI,
   Node, Pi worker, SDK, configuration, connection supervision, voice
@@ -166,12 +165,13 @@ an agent asks follows the same protocol:
 - The [`maia-effect` rules](./docs/contributing/effect.mdx) enforce this in every workspace
   `src/` and name each replacement; adapters are allow-listed, and legacy gaps
   only shrink in the baseline.
-- Maia Node stays TypeScript/Effect. New Rust work is limited to the terminal
-  screen engine/client and native process/PTY host, with a registry-generated
-  protocol binding ([D-182](https://maia-os.vllnt.com/en/docs/decisions#d-182)). New crates live under
-  `crates/` in the root Cargo workspace; Desktop's existing Tauri crate stays
-  in `apps/desktop`. They follow the conventions RN0 freezes in
-  [source organization](./docs/contributing/source-organization.mdx#framework-and-native-code).
+- One language ([architecture](./docs/contributing/architecture.mdx#one-language)):
+  everything Maia ships is TypeScript on Effect, compiled to native by
+  scriptc; Node 24 stays the reference runtime and the fallback. Only a thin
+  C shim (PTYs, passing connections between processes, OS sandbox calls) is
+  native code; Desktop's Tauri crate is the named exception. No process is
+  exempt from Effect, the host and model-proxy included. This replaces
+  D-182's plan for new Rust work.
 
 ## One operation contract
 
@@ -181,10 +181,10 @@ an agent asks follows the same protocol:
 - SDK methods, CLI commands, Node handlers, HTTP routes, Realtime voice tools,
   agent tools and app actions are generated from that registry or mechanically
   checked against it.
-- `@maiaos/sdk` is the only TypeScript product-client request boundary; the
-  multiplexer's Rust client uses the binding generated from the same registry
-  ([D-175](https://maia-os.vllnt.com/en/docs/decisions#d-175)). Both transport typed operations and
-  never own business authority.
+- `@maiaos/sdk` is the only product-client request boundary. It transports
+  typed operations and never owns business authority. There is no Maia
+  terminal multiplexer (D-175 and D-177 are replaced); the CLI attaches to
+  one terminal.
 - Never implement a business operation directly in a voice prompt, React
   component, Tauri command, Expo module, mobile adapter or A2A handler.
 - An operation is incomplete until its protocol entry with risk and exposure
@@ -202,6 +202,18 @@ an agent asks follows the same protocol:
 - Versioned intent belongs in `.maia`; runtime state and secrets do not.
 - Use exact identifiers (Workspace, Project, task, run, Session, worker,
   revision). Never introduce an unbounded mutation target such as `all`.
+
+## Architecture rules
+
+- A Node runs one machine's Sessions; a Server is an organization's shared
+  place, runs no Sessions and never reaches into a Node.
+- Six nouns: Operation, Resource, Principal, Grant, Journal entry, Ask.
+- Minimal core: no Session sandbox by default, only confirmation tiers on;
+  other controls are opt-in, layered user ⊂ Project ⊂ Workspace ⊂ Server
+  with organization floors. Third-party plugin code always runs sandboxed.
+- Every change follows the
+  [removal checklist](./docs/contributing/architecture.mdx#removal-checklist)
+  and passes `pnpm check:architecture`.
 
 ## Mutations
 
@@ -224,7 +236,7 @@ an agent asks follows the same protocol:
   and both identities are preserved.
 - MCP supplies tools and context. It never owns Workspace, Project or task
   truth.
-- Pi runs out of process behind a narrow Effect adapter. Use only official
+- Pi runs out of process behind an Effect adapter. Use only official
   `@earendil-works/pi-*` packages, never a fork. Never depend on ambient `~/.pi`
   state or treat Pi as a sandbox.
 - Agent definitions, prompts, rules, Skills and routines are versioned inputs.
@@ -236,9 +248,12 @@ an agent asks follows the same protocol:
   authenticated private-network listener
   ([D-230](https://maia-os.vllnt.com/en/docs/decisions#d-230)):
   a private IPv4 address and an explicit port, off until confirmed, serving the
-  operator's bearer alone. Tailnet reachability never replaces Maia
-  authentication or authorization. Never bind a wildcard or public address, and
-  never expose the Node through Tailscale Funnel by default.
+  operator's bearer alone. Never bind a wildcard or public address, or expose
+  the Node through a public tunnel by default.
+- Maia needs no overlay network: Nodes, mobile and federation use HTTPS/WSS
+  or loopback with Maia's own pairing, bearer and identity authentication; a
+  tailnet, VPN, LAN or reverse proxy is the user's choice. Reachability never
+  replaces Maia authentication or authorization.
 - Never commit secrets, tokens, raw voice recordings, personal transcripts,
   runtime databases or generated credentials.
 - Voice keeps no raw audio by default; transcript persistence is opt-in.
