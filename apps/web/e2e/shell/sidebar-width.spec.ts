@@ -2,7 +2,6 @@ import { expect, type Locator, type Page, test } from "@playwright/test";
 
 import { PROJECTS } from "../fixture.ts";
 
-import { settleAnimations } from "./layout.ts";
 import {
   expectQuiet,
   inProject,
@@ -11,6 +10,7 @@ import {
   openRail,
   projectRow,
   projectUrl,
+  settleAnimations,
   sidebar,
   watchPage,
 } from "./shell.ts";

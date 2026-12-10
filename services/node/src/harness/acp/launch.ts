@@ -1,4 +1,4 @@
-import { join } from "node:path";
+import { isAbsolute, join, posix } from "node:path";
 
 import { Effect, type FileSystem } from "effect";
 
@@ -85,6 +85,35 @@ const launchEnvironment = (
   ["TMPDIR"]: temporary,
 });
 
+const HOME_DENIALS = [".ssh", ".gnupg", ".aws", ".netrc"] as const;
+
+const cleanDenial = (path: string) => {
+  const c =
+    isAbsolute(path) && !/[\0\n]/u.test(path)
+      ? posix.normalize(path).replace(/\/+$/u, "")
+      : "";
+  return c === "" || c === "/" ? [] : [c];
+};
+
+/** Deduplicated Landlock read denials for an ACP read Session (F5). */
+export const acpReadDenials = (
+  activation: Pick<
+    ExecutorSessionActivationInput,
+    "nodePrivateRoot" | "runtimeDirectory"
+  >,
+  base: Readonly<NodeJS.ProcessEnv>,
+  extra: readonly string[] = [],
+): readonly string[] => {
+  const [home] = base.HOME === undefined ? [] : cleanDenial(base.HOME);
+  const paths = [
+    ...extra,
+    activation.runtimeDirectory,
+    join(activation.nodePrivateRoot, "maia.sqlite"),
+    ...(home === undefined ? [] : HOME_DENIALS.map((d) => join(home, d))),
+  ];
+  return [...new Set(paths.flatMap(cleanDenial))];
+};
+
 /** The approved executable started as the entry's ACP server, under the entry's owner kind. */
 export const acpLaunchRequest = (input: {
   readonly activation: ExecutorSessionActivationInput;
@@ -107,9 +136,7 @@ export const acpLaunchRequest = (input: {
     sessionId: input.activation.sessionId,
     workspaceId: input.activation.workspaceId,
   },
-  ...(input.readDenials === undefined || input.readDenials.length === 0
-    ? {}
-    : { readDenials: input.readDenials }),
+  readDenials: acpReadDenials(input.activation, input.base, input.readDenials),
   standardInput: "pipe",
   streamLimits,
   workingDirectory: input.activation.workingDirectory,

@@ -78,8 +78,11 @@ expose a Node outside `127.0.0.1` except through that reach.
   it marks `operatorOnly` (`project.discover`, which lists folders on the
   Node's disk), since a reader credential may be a bot's; the operator
   role holds every operation so marked, never pairing and reach changes, which
-  come from loopback or over SSH. A paired credential does not open the
-  observation stream, and an operation the registry does not mark `paired`
+  come from loopback or over SSH. A paired credential opens the observation
+  socket with `Authorization: Maia-Pairing` under the same role rule as a panel
+  session (`observe.events` and `events.watch` as `events.read`;
+  `session.attach` for the operator role alone, closed when the pairing expires
+  or is revoked), and an operation the registry does not mark `paired`
   (such as `node.shutdown`, holds or execution commands) is refused to it until
   a decision marks it. A
   credential file is not yet in a keychain: the keychain-backed client store is

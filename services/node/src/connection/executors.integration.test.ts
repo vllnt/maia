@@ -310,11 +310,12 @@ it.live.skipIf(
         ["session", "switch", "--confirm-stdin"],
         preview,
       )) as Switched;
+      expect(switched.sessionId).toBe(onFirst.sessionId);
       expect(switched.sourceSessionId).toBe(onFirst.sessionId);
       expect(switched.connectionId).toBe(second.connection.connectionId);
       expect(switched.executor).toBe(EXECUTOR_IDS.codex);
       expect(switched.receiptId).not.toBe("");
-      expect(yield* sessionCount(nodeA.root)).toBe(3);
+      expect(yield* sessionCount(nodeA.root)).toBe(2);
 
       // A refused switch names the missing capability and changes nothing.
       const firstB = accountNamed(listB, EXECUTOR_IDS.codex, "codex-1");

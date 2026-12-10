@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 import {
   EXECUTOR_IDS,
   type FailureDetail,
@@ -22,9 +24,10 @@ import type {
   PiManagedTurnOperations,
 } from "../../harness/pi-managed/index.js";
 import { isDeclaredCommandLine } from "../../harness/registry/index.js";
-import type {
-  TurnContextBlock,
-  TurnContextSource,
+import {
+  dueTurnContext,
+  type TurnContextBlock,
+  type TurnContextSource,
 } from "../../harness/turn-context/index.js";
 import {
   projectInstructionsDeliveryFor,
@@ -51,7 +54,12 @@ import {
 } from "../../skills-sync/index.js";
 import type { NodeDatabaseResource } from "../../storage/database/index.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
-import { FORK_HANDOFF_TURN_LIMIT, forkHandoff } from "../handoff/index.js";
+import {
+  FORK_HANDOFF_TURN_LIMIT,
+  forkHandoff,
+  SWITCH_PROMPT_CAP_BYTES,
+  switchHandoff,
+} from "../handoff/index.js";
 import {
   type HostAuthoritySetting,
   requireHostAuthorityEnabled,
@@ -167,8 +175,15 @@ const failRuntimeRecovery = Effect.fn("Session.failRuntimeRecovery")(function* (
     sessionId: activation.sessionId,
     ...stopRevisionOf(activation),
   });
-  if (applied)
-    yield* services.database.failPendingSessionTurns(activation.sessionId);
+  if (!applied) return;
+  if (reason === "activation_failed") {
+    const handoff = yield* services.database.readSessionRestartHandoff({
+      isDeclaredCommand: activationCommand(services, activation),
+      sessionId: activation.sessionId,
+    });
+    if (handoff?.switched !== undefined) return;
+  }
+  yield* services.database.failPendingSessionTurns(activation.sessionId);
 });
 
 const makeActivationFailureCallback =
@@ -311,7 +326,77 @@ const activationCommand =
   (text: string) =>
     isDeclaredCommandLine(services.executors, activation.executor?.kind, text);
 
-/** Until an ordinary turn starts, a fresh runtime receives bounded history; storage keeps the user's text. */
+const endTag = (e: { readonly executor: string; readonly model?: string }) =>
+  e.model ? `${e.executor}/${e.model}` : e.executor;
+
+type SwitchPair = {
+  readonly from: { readonly executor: string; readonly model?: string };
+  readonly to: { readonly executor: string; readonly model?: string };
+};
+
+const switchHeader = (
+  s: Session,
+  g: NonNullable<Parameters<typeof goalDeliveryFor>[0]>["goal"] | undefined,
+  sw: SwitchPair,
+) => {
+  const done = g ? g.dod.filter((d) => d.done !== null).length : 0;
+  return [
+    `Context handoff for Session ${s.id} (switched ${endTag(sw.from)} -> ${endTag(sw.to)}).`,
+    s.worktree &&
+      `Worktree: ${s.worktree.branch} (base ${s.worktree.baseRef}).`,
+    g &&
+      `Goal: ${g.state}, DoD ${String(done)}/${String(g.dod.length)}${g.budget ? `, budget ${String(g.budget.used)}/${String(g.budget.limit)}` : ""}${g.pausedBy ? ", paused" : ""}.`,
+    s.tools?.length && `Tools: ${s.tools.join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+};
+
+const reservedSwitchContextBytes = Effect.fn("Session.reservedSwitchBytes")(
+  function* (
+    services: SessionActivationServices,
+    activation: SessionRuntimeActivation,
+    goalBlock: string | undefined,
+  ) {
+    if (activation.runtime !== EXECUTOR_IDS.pi)
+      return goalBlock ? Buffer.byteLength(goalBlock, "utf8") + 2 : 0;
+    const due = yield* dueTurnContext(
+      new Map(),
+      makePiTurnContext(services, activation.sessionId),
+    );
+    return due.reduce(
+      (total, { block }) => total + Buffer.byteLength(block, "utf8") + 2,
+      0,
+    );
+  },
+);
+
+const buildSwitchHandoff = Effect.fn("Session.buildSwitchHandoff")(function* (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  input: {
+    readonly history: Parameters<typeof switchHandoff>[1];
+    readonly message: string;
+    readonly switched: SwitchPair;
+  },
+) {
+  const [{ session }, goalRecord] = yield* Effect.all([
+    services.database.showSession(activation.sessionId),
+    services.database.readSessionGoal(activation.sessionId),
+  ]);
+  const reserved = yield* reservedSwitchContextBytes(
+    services,
+    activation,
+    goalDeliveryFor(goalRecord)?.block,
+  );
+  return switchHandoff(activation.sessionId, input.history, {
+    header: switchHeader(session, goalRecord?.goal, input.switched),
+    maxBytes: Math.max(0, SWITCH_PROMPT_CAP_BYTES - reserved),
+    message: input.message,
+  });
+});
+
+/** Until an ordinary turn starts, a fresh or switched runtime receives bounded history; storage keeps the user's text. */
 const restartTurn = Effect.fn("Session.restartTurn")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
@@ -326,18 +411,21 @@ const restartTurn = Effect.fn("Session.restartTurn")(function* (
   });
   if (handoff === undefined) return turn;
   const history = yield* services.database.listCompletedTurns({
-    ...handoff,
+    asOf: handoff.asOf,
+    beforeSessionRevision: handoff.beforeSessionRevision,
     end: { beforeTurnId: turn.id },
     limit: FORK_HANDOFF_TURN_LIMIT + 1,
     sessionId: activation.sessionId,
   });
-  return {
-    ...turn,
-    input: {
-      ...turn.input,
-      text: forkHandoff(activation.sessionId, history, turn.input.text),
-    },
-  };
+  const text =
+    handoff.switched === undefined
+      ? forkHandoff(activation.sessionId, history, turn.input.text)
+      : yield* buildSwitchHandoff(services, activation, {
+          history,
+          message: turn.input.text,
+          switched: handoff.switched,
+        });
+  return { ...turn, input: { ...turn.input, text } };
 });
 
 const refuseStaleTools = (
@@ -531,6 +619,23 @@ const cancellableLaunch = (
     ),
   );
 
+const piActivationTurns = (
+  services: SessionActivationServices,
+  activation: SessionRuntimeActivation,
+  useSeed: boolean,
+) =>
+  useSeed
+    ? makePiTurnOperations(services, activation)
+    : makeActivationTurnOperations(services, activation);
+
+const piPendingSwitch = (
+  services: SessionActivationServices,
+  sessionId: string,
+) =>
+  services.database
+    .readSessionRestartHandoff({ isDeclaredCommand: () => false, sessionId })
+    .pipe(Effect.map((handoff) => handoff?.switched !== undefined));
+
 const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
   services: SessionActivationServices,
   activation: SessionRuntimeActivation,
@@ -538,21 +643,23 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
 ) {
   yield* requireUnboundSession(services, activation);
   const { pi, provider } = yield* requirePiActivation(services, activation);
+  const sid = activation.sessionId;
+  const pending = yield* piPendingSwitch(services, sid);
+  const useSeed = !pending && pi.restoresHistory === true;
+  const root =
+    services.runtime.stateDirectory ?? services.runtime.runtimeDirectory;
   return yield* pi.activateSession({
     activationAttemptId: `${activation.status}:${activation.updatedAt}`,
     commandId: activation.commandId,
-    nodePrivateRoot:
-      services.runtime.stateDirectory ?? services.runtime.runtimeDirectory,
+    nodePrivateRoot: root,
     ...activationCallbacks(services, activation),
     provider,
     request,
-    sessionId: activation.sessionId,
+    sessionId: sid,
+    ...(pending ? { skipHistorySeed: true } : {}),
     stillWanted: launchStillWanted(services, activation),
-    turnContext: makeProjectTurnContext(services, activation.sessionId),
-    turns:
-      pi.restoresHistory === true
-        ? makePiTurnOperations(services, activation)
-        : makeActivationTurnOperations(services, activation),
+    turnContext: makePiTurnContext(services, sid),
+    turns: piActivationTurns(services, activation, useSeed),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
   });
@@ -801,6 +908,19 @@ const makeProjectTurnContext = (
 ): readonly TurnContextSource[] => [
   projectInstructionsSource(services, sessionId, launched),
   projectKnowledgeSource(services, sessionId),
+];
+
+/** Managed Pi Sessions receive Project context plus Goal delivery (Agent memory stays scoped to bound Agents). */
+const makePiTurnContext = (
+  services: SessionActivationServices,
+  sessionId: string,
+): readonly TurnContextSource[] => [
+  ...makeProjectTurnContext(services, sessionId),
+  turnContextSource(
+    "goal",
+    services.database.readSessionGoal(sessionId),
+    goalDeliveryFor,
+  ),
 ];
 
 /** What each turn of an executor Session may lead with: instructions, knowledge, bound Agent memory, then goal. */

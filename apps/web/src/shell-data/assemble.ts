@@ -19,6 +19,7 @@ import {
   pathOf,
   type Picker,
   type PreviewData,
+  type Route,
   type SessionRow,
   type TurnState,
   waitingOf,
@@ -134,6 +135,35 @@ export const workspacesOf = (live: LiveSnapshot): readonly LiveContainer[] => {
           projectIds: loose,
         },
       ];
+};
+
+/**
+ * When `route` sits on the stand-in Workspace (`DEFAULT_WORKSPACE_ID`) and
+ * the Node's real Workspaces no longer leave room for it (once
+ * `container.index.list` answers after a first read or every Project joins a
+ * Workspace), the path on the real Workspace to replace it with.
+ */
+export const standInPathOf = (
+  live: LiveSnapshot,
+  route: Route | undefined,
+): string | undefined => {
+  if (
+    route === undefined ||
+    !("workspaceId" in route) ||
+    route.workspaceId !== DEFAULT_WORKSPACE_ID
+  )
+    return;
+  const workspaces = workspacesOf(live);
+  if (workspaces.some(({ id }) => id === DEFAULT_WORKSPACE_ID)) return;
+  const target =
+    ("projectId" in route
+      ? workspaces.find(({ projectIds }) =>
+          projectIds.includes(route.projectId),
+        )?.id
+      : undefined) ?? workspaces[0]?.id;
+  return target === undefined
+    ? undefined
+    : pathOf({ ...route, workspaceId: target });
 };
 
 /** The Projects of one Workspace; none for a Workspace the Node does not have. */

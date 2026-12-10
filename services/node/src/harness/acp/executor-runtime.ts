@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { Effect, Option, Ref, type Scope } from "effect";
 
+import { acpVouchPolicyRevision } from "../../integration-authorization/index.js";
 import {
   makeNodeRuntimeError,
   type NodeRuntimeError,
@@ -30,13 +31,15 @@ type ShownAuthorization =
   | {
       readonly authorization: {
         readonly executablePath: string;
+        readonly ownerKinds?: readonly string[];
         readonly state: string;
+        readonly vouchPolicyRevision?: string;
       };
     };
 
-/** Launches the executable a person approved through integration apply, and no other. */
+/** Launches the executable a person approved for the entry's owner and pinned argv policy (B3). */
 export const authorizedAcpExecutable = (
-  entry: Pick<AcpEntry, "id">,
+  entry: Pick<AcpEntry, "id" | "ownerKind" | "serverArguments">,
   show: () => Effect.Effect<ShownAuthorization, NodeRuntimeError>,
 ): (() => Effect.Effect<string, NodeRuntimeError>) =>
   Effect.fn("Acp.resolveExecutable")(function* () {
@@ -48,11 +51,16 @@ export const authorizedAcpExecutable = (
           `The ${entry.id} approval on this node is fenced after a cleanup Maia could not prove. End any leftover agent process, then run 'maia integration remove ${entry.id}'. If it settles cleanup_unknown again, restart the Node and run it once more; then run 'maia integration plan ${entry.id}' and 'apply'.`,
         ),
       );
-    if (shown?.authorization.state !== "active")
+    if (
+      shown?.authorization.state !== "active" ||
+      shown.authorization.vouchPolicyRevision !==
+        acpVouchPolicyRevision(entry) ||
+      shown.authorization.ownerKinds?.includes(entry.ownerKind) !== true
+    )
       return yield* Effect.fail(
         makeNodeRuntimeError(
           "command_not_implemented",
-          `${entry.id} is not authorized on this node. Run 'maia integration plan ${entry.id}' and 'apply'.`,
+          `${entry.id} is not authorized for the current launch policy on this node. Run 'maia integration plan ${entry.id}' and 'apply'.`,
         ),
       );
     return shown.authorization.executablePath;
@@ -68,6 +76,7 @@ export const requireUsableAcpSession =
   (
     entry: AcpEntry,
     input: {
+      readonly platform?: NodeJS.Platform;
       readonly resolveExecutable: AcpExecutorDependencies["resolveExecutable"];
       readonly signedOut: Effect.Effect<boolean>;
     },
@@ -81,7 +90,7 @@ export const requireUsableAcpSession =
             `The ${entry.id} executor runs reading Sessions only; start a coding or host Session on claude-code or codex-cli.`,
           ),
         );
-      yield* requireAcpReadMode(entry);
+      yield* requireAcpReadMode(entry, input.platform);
       if (yield* input.signedOut)
         return yield* Effect.fail(
           makeNodeRuntimeError(
@@ -126,9 +135,7 @@ export const makeAcpExecutorRuntime = (
   {
     signedOut,
     ...options
-  }: RuntimeOptions & {
-    readonly signedOut: Ref.Ref<boolean>;
-  },
+  }: RuntimeOptions & { readonly signedOut: Ref.Ref<boolean> },
 ): Effect.Effect<ExecutorRuntimeService, never, Scope.Scope> =>
   makeConversationRuntimeService<ExecutorSessionActivationInput>(
     {
@@ -142,6 +149,9 @@ export const makeAcpExecutorRuntime = (
           signedIn: (signedIn) => Ref.set(signedOut, !signedIn),
         }),
       requireUsable: requireUsableAcpSession(entry, {
+        ...(dependencies.platform === undefined
+          ? {}
+          : { platform: dependencies.platform }),
         resolveExecutable: dependencies.resolveExecutable,
         signedOut: Ref.get(signedOut),
       }),
@@ -180,11 +190,15 @@ export const makeAcpExecutorRegistration = (
     return {
       capabilities: acpCapabilities(entry),
       id: entry.id,
+      refreshAvailability: () => Ref.set(signedOut, false),
       runtime: yield* makeAcpExecutorRuntime(entry, dependencies, {
         ...options,
         signedOut,
       }),
       unavailable: acpExecutorUnavailable(entry, {
+        ...(dependencies.platform === undefined
+          ? {}
+          : { platform: dependencies.platform }),
         resolveExecutable: dependencies.resolveExecutable,
         signedOut: Ref.get(signedOut),
       }),

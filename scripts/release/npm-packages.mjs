@@ -60,13 +60,22 @@ const nodeProcessHostFile = (target) => `dist/bin/maia-process-host-${target}`;
 export const NODE_PROCESS_HOST_FILES = Object.freeze(
   nodeProcessHostTargets.map(nodeProcessHostFile),
 );
-const requiredNodeProcessHostFiles = Object.freeze([
-  nodeProcessHostFile("linux-x64"),
-]);
+/**
+ * The terminal screen sidecar `maia terminal screen` starts: the Node looks
+ * for it beside its bundle. Each target whose process host the tarball
+ * packs ships its sidecar too, executable.
+ * @param {string} target
+ */
+const nodeScreenFile = (target) => `dist/bin/maia-screen-${target}`;
+export const NODE_SCREEN_FILES = Object.freeze(
+  nodeProcessHostTargets.map(nodeScreenFile),
+);
 /** The release manifest the Node build writes beside its bundle. */
 const nodeReleaseManifestFile = "dist/bin/maia-node.release.json";
 const processHostArchivePath =
   /^package\/dist\/bin\/maia-process-host-(?<target>[a-z0-9]+-[a-z0-9]+)(?:\.exe)?$/u;
+const screenArchivePath =
+  /^package\/dist\/bin\/maia-screen-(?<target>[a-z0-9]+-[a-z0-9]+)(?:\.exe)?$/u;
 /**
  * The launcher is the `bin` entry; the package must carry the bundle it loads
  * and the panel page its build copies beside it, which a release cannot do
@@ -958,15 +967,19 @@ const assertPackedArchive = ({
 };
 
 /**
- * The targets of the process hosts an archive carries, sorted.
- * @param {readonly TarEntry[]} entries
+ * The targets of the native files an archive carries under one name, sorted.
+ * @param {readonly TarEntry[]} entries @param {RegExp} archivePath
  * @returns {string[]}
  */
-const packedProcessHostTargets = (entries) =>
+const packedTargets = (entries, archivePath) =>
   entries
-    .map(({ path }) => processHostArchivePath.exec(path)?.groups?.target)
+    .map(({ path }) => archivePath.exec(path)?.groups?.target)
     .filter((target) => target !== undefined)
     .toSorted();
+
+/** @param {readonly TarEntry[]} entries */
+const packedProcessHostTargets = (entries) =>
+  packedTargets(entries, processHostArchivePath);
 
 /**
  * The targets the Node's release manifest lists, sorted. The manifest records
@@ -999,7 +1012,8 @@ const releasedProcessHostTargets = (byPath, tarballName) => {
 
 /**
  * The process hosts in the archive must be the ones its release manifest
- * lists: no host ships unlisted and no listed host is missing.
+ * lists: no host ships unlisted and no listed host is missing. The screen
+ * sidecars match the hosts the same way, so none ships alone.
  * @param {{ byPath: ReadonlyMap<string, TarEntry>; entries: readonly TarEntry[]; tarballName: string }} input
  */
 const assertPackedProcessHosts = ({ byPath, entries, tarballName }) => {
@@ -1008,6 +1022,12 @@ const assertPackedProcessHosts = ({ byPath, entries, tarballName }) => {
   if (!isDeepStrictEqual(packed, released)) {
     throw new TypeError(
       `${tarballName} carries process hosts ${packed.join(", ")} but its release manifest lists ${released.join(", ")}.`,
+    );
+  }
+  const screens = packedTargets(entries, screenArchivePath);
+  if (!isDeepStrictEqual(screens, packed)) {
+    throw new TypeError(
+      `${tarballName} carries screen sidecars ${screens.join(", ")} but process hosts ${packed.join(", ")}.`,
     );
   }
 };
@@ -1094,29 +1114,34 @@ const assertPackedDocumentation = (entries, tarballName) => {
 const commonPackedTargets = ["./package.json", "./LICENSE", "./README.md"];
 
 /**
- * The Node tarball must carry the required hosts, and the checks cover any
- * other host it packs.
- * @param {JsonObject} manifest @param {string} expectedId @param {ReadonlyMap<string, TarEntry>} byPath
+ * The Node tarball must hold the linux-x64 host, and the checks cover any
+ * other host it packs; each host's target ships its screen sidecar too.
+ * @param {ReadonlyMap<string, TarEntry>} byPath
  */
+const requiredNodeTargets = (byPath) => [
+  ...nodeProcessHostTargets
+    .filter(
+      (target) =>
+        target === "linux-x64" ||
+        byPath.has(`package/${nodeProcessHostFile(target)}`),
+    )
+    .flatMap((target) => [
+      `./${nodeProcessHostFile(target)}`,
+      `./${nodeScreenFile(target)}`,
+    ]),
+  `./${nodeReleaseManifestFile}`,
+  ...nodeBundleTargets,
+];
+
+/** @param {JsonObject} manifest @param {string} expectedId @param {ReadonlyMap<string, TarEntry>} byPath */
 const requiredPackedTargets = (manifest, expectedId, byPath) => {
   const targets = [
     ...commonPackedTargets,
     ...declaredPackageTargets(manifest.exports),
     ...declaredPackageTargets(manifest.bin),
   ];
-  if (expectedId === "@maiaos/node") {
-    const hostFiles = new Set([
-      ...requiredNodeProcessHostFiles,
-      ...NODE_PROCESS_HOST_FILES.filter((file) =>
-        byPath.has(`package/${file}`),
-      ),
-    ]);
-    targets.push(
-      ...[...hostFiles].map((file) => `./${file}`),
-      `./${nodeReleaseManifestFile}`,
-      ...nodeBundleTargets,
-    );
-  }
+  if (expectedId === "@maiaos/node")
+    targets.push(...requiredNodeTargets(byPath));
   if (expectedId === "@maiaos/cli") {
     targets.push(
       "./guidance/maia-cli/SKILL.md",
@@ -1132,7 +1157,9 @@ const requiredPackedTargets = (manifest, expectedId, byPath) => {
 const executablePackedTargets = (manifest, expectedId) => {
   const binTargets = new Set(declaredPackageTargets(manifest.bin));
   if (expectedId === "@maiaos/node") {
-    NODE_PROCESS_HOST_FILES.forEach((file) => binTargets.add(`./${file}`));
+    [...NODE_PROCESS_HOST_FILES, ...NODE_SCREEN_FILES].forEach((file) =>
+      binTargets.add(`./${file}`),
+    );
   }
   return binTargets;
 };

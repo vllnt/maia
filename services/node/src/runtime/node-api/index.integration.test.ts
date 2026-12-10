@@ -1,11 +1,17 @@
+import * as NodeWS from "@effect/platform-node-shared/NodeWS";
 import {
   coordinatorToolName,
+  MAIA_PROTOCOL_VERSION,
   NODE_API_COORDINATOR_PRINCIPAL,
   NODE_API_MCP_PATH,
+  NODE_API_OBSERVATION_PATH,
   NODE_API_OPERATION_PATH,
   NODE_API_PAIRING_SCHEME,
   NODE_API_PRINCIPAL_HEADER,
+  NODE_API_SCHEMA_VERSION,
   NODE_API_SESSION_CREDENTIAL_SCHEME,
+  NODE_API_WEBSOCKET_CLOSE_CODES,
+  NODE_API_WEBSOCKET_PROTOCOL,
   SESSION_ROLE_DENIED_ERROR_CODE,
   SESSION_ROLE_OPERATIONS,
   type SessionRole,
@@ -19,9 +25,20 @@ import { Effect, Logger, type Scope, Semaphore } from "effect";
 import { describe, expect, it } from "vitest";
 
 import { resolvePairedPersonContext } from "../../invocation-context/index.js";
-import { makePairingDatabaseOperations } from "../../pairing/index.js";
+import {
+  makePairingDatabaseOperations,
+  resolvePairedCredential,
+} from "../../pairing/index.js";
 import { makePrincipalDatabaseOperations } from "../../principal/index.js";
-import { makeSessionTestDatabase } from "../../testing/database.js";
+import {
+  makeSessionStreamDatabaseOperations,
+  makeSessionStreamHub,
+} from "../../session/stream/index.js";
+import { makeObservationCommitSignal } from "../../storage/journal/index.js";
+import {
+  makeSessionTestDatabase,
+  sessionTestRecordedAt,
+} from "../../testing/database.js";
 import { freePort } from "../../testing/listeners.js";
 import { makeNodeRuntimeError } from "../errors/index.js";
 
@@ -32,13 +49,19 @@ import {
   makePairingCredentialRequestExecutor,
   makeSessionCredentialRequestExecutor,
 } from "./request/index.js";
-import { token } from "./testing/observation-socket.js";
+import {
+  nextClose,
+  openWebSocket,
+  subscribe,
+  token,
+} from "./testing/observation-socket.js";
 import {
   operationInputs,
   type OperationRequest,
   requestEnvelope,
 } from "./testing/operation-input.js";
 import { input, response } from "./testing/server-fixture.js";
+import { ATTACHED_SESSION, nextEvent } from "./testing/session-attach.js";
 
 // AUTH (P1-32): the authorization matrix of every door a principal other than
 // the person at the Node's terminal comes through, against every operation the
@@ -580,3 +603,203 @@ describe.skipIf(process.platform !== "linux")(
     );
   },
 );
+
+const openPairedSocket = (origin: string, secret: string) =>
+  Effect.callback<NodeWS.WebSocket, { readonly status: number }>((resume) => {
+    const socket = new NodeWS.WebSocket(
+      `${origin.replace(/^http:/u, "ws:")}${NODE_API_OBSERVATION_PATH}`,
+      NODE_API_WEBSOCKET_PROTOCOL,
+      { headers: { authorization: `${NODE_API_PAIRING_SCHEME} ${secret}` } },
+    );
+    socket.once("open", () => {
+      resume(Effect.succeed(socket));
+    });
+    socket.once("unexpected-response", (_request, reply) => {
+      resume(Effect.fail({ status: reply.statusCode ?? 0 }));
+      socket.terminate();
+    });
+    socket.once("error", () => {
+      resume(Effect.fail({ status: 0 }));
+    });
+  });
+
+const openPairedStream = (
+  origin: string,
+  credential: string,
+  mode: "attach" | { readonly observeToken?: string },
+) =>
+  Effect.gen(function* () {
+    const socket = yield* openPairedSocket(origin, credential);
+    const event = nextEvent(socket);
+    if (mode === "attach") {
+      socket.send(
+        JSON.stringify({
+          authentication: { scheme: "maia.node.bearer/v1", token: credential },
+          kind: "subscribe",
+          messageId: "attach_paired_upgrade",
+          operationId: "session.attach",
+          parameters: { sessionId: ATTACHED_SESSION },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+          schemaVersion: NODE_API_SCHEMA_VERSION,
+        }),
+      );
+    } else {
+      subscribe(socket, { credential: mode.observeToken ?? credential });
+    }
+    return { event: yield* Effect.promise(() => event), socket };
+  });
+
+const makeAttachStore = (
+  database: ReturnType<typeof makeSessionTestDatabase>,
+) =>
+  Effect.gen(function* () {
+    database
+      .prepare(
+        `INSERT INTO sessions(
+          session_id, workspace_id, workspace_revision, runtime, profile,
+          state, revision, created_at, updated_at
+        ) VALUES (?, 'workspace_01', 1, 'pi', 'pi-rpc', 'idle', 1, ?, ?)`,
+      )
+      .run(ATTACHED_SESSION, sessionTestRecordedAt, sessionTestRecordedAt);
+    const store = makeSessionStreamDatabaseOperations(
+      database,
+      yield* Semaphore.make(1),
+    );
+    const hub = yield* makeSessionStreamHub({
+      epoch: "instance_paired_upgrade",
+      store,
+    });
+    return { hub, sessionExists: store.sessionStreamSessionExists };
+  });
+
+const startPairedUpgradeFixture = Effect.gen(function* () {
+  const database = makeSessionTestDatabase();
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      database.close();
+    }),
+  );
+  const pairings = makePairingDatabaseOperations(
+    database,
+    yield* Semaphore.make(1),
+    mint(),
+  );
+  const base = input();
+  const serverInput = {
+    ...base,
+    attach: yield* makeAttachStore(database),
+    database: {
+      ...base.database,
+      observationCommits: yield* makeObservationCommitSignal(database),
+    },
+    resolvePairedCredential: resolvePairedCredential(pairings),
+  };
+  const service = yield* NodeApiServer;
+  const reach = yield* service.acquireReach(serverInput, {
+    address: REACH_ADDRESS,
+    port: yield* Effect.promise(() => freePort(REACH_ADDRESS)),
+  });
+  return { pairings, reach: reach.origin };
+});
+
+const redeemPairedRole = (
+  pairings: ReturnType<typeof makePairingDatabaseOperations>,
+  commandId: string,
+  role: "operator" | "reader",
+) =>
+  Effect.gen(function* () {
+    const shown = yield* pairings.previewPairing(OPERATOR, {
+      change: { kind: "create", role },
+      commandId,
+    });
+    const { pairingId } = yield* pairings.confirmPairing(OPERATOR, shown);
+    const redeemed = yield* pairings.redeemPairing({
+      clientId: `client_${commandId}`,
+      commandId: `${commandId}_redeem`,
+      pairingId,
+    });
+    return { credential: redeemed.credential ?? "", pairingId };
+  });
+
+const revokePairing = (
+  pairings: ReturnType<typeof makePairingDatabaseOperations>,
+  pairingId: string,
+) =>
+  Effect.gen(function* () {
+    const shown = yield* pairings.previewPairing(OPERATOR, {
+      change: { kind: "revoke", pairingId },
+      commandId: `revoke_${pairingId}`,
+    });
+    yield* pairings.confirmPairing(OPERATOR, shown);
+  });
+
+describe("paired Maia-Pairing observation upgrades", () => {
+  it("authenticates HTTP upgrades, binds subscribe tokens, enforces roles and shares reach handshake permits", () =>
+    run(
+      Effect.gen(function* () {
+        const { pairings, reach } = yield* startPairedUpgradeFixture;
+        const shownCode = yield* pairings.previewPairing(OPERATOR, {
+          change: { kind: "create", role: "operator" },
+          commandId: "cmd_ws_code",
+        });
+        const unredeemed = yield* pairings.confirmPairing(OPERATOR, shownCode);
+        expect(
+          (yield* Effect.flip(openPairedSocket(reach, unredeemed.code ?? "")))
+            .status,
+        ).toBe(401);
+
+        const reader = yield* redeemPairedRole(pairings, "cmd_read", "reader");
+        const op = yield* redeemPairedRole(pairings, "cmd_op", "operator");
+        const mismatch = yield* openPairedStream(reach, reader.credential, {
+          observeToken: op.credential,
+        });
+        expect(mismatch.event).toEqual({
+          close: NODE_API_WEBSOCKET_CLOSE_CODES.authenticationFailed,
+        });
+        const readerObs = yield* openPairedStream(reach, reader.credential, {});
+        expect(readerObs.event).toEqual({ frame: "snapshot" });
+        readerObs.socket.close(1000, "done");
+        expect(
+          (yield* openPairedStream(reach, reader.credential, "attach")).event,
+        ).toEqual({ close: NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked });
+
+        const held = yield* Effect.forEach([1, 2, 3, 4], () =>
+          Effect.promise(() => openWebSocket(reach)),
+        );
+        expect(
+          (yield* Effect.flip(openPairedSocket(reach, op.credential))).status,
+        ).toBe(400);
+        held.forEach((pending) => {
+          pending.close(1000, "done");
+        });
+      }),
+    ));
+
+  it("closes paired operator observation and attach streams with 4403 on revocation", () =>
+    run(
+      Effect.gen(function* () {
+        const { pairings, reach } = yield* startPairedUpgradeFixture;
+        const op = yield* redeemPairedRole(pairings, "cmd_live_op", "operator");
+        const attached = yield* openPairedStream(
+          reach,
+          op.credential,
+          "attach",
+        );
+        expect(attached.event).toEqual({ frame: "attached" });
+        const stream = yield* openPairedStream(reach, op.credential, {});
+        expect(stream.event).toEqual({ frame: "snapshot" });
+        const closedAttach = nextClose(attached.socket);
+        const closedStream = nextClose(stream.socket);
+        yield* revokePairing(pairings, op.pairingId);
+        const closed = yield* Effect.all([
+          Effect.promise(() => closedAttach),
+          Effect.promise(() => closedStream),
+        ]);
+        const revoked = NODE_API_WEBSOCKET_CLOSE_CODES.policyRevoked;
+        expect(closed.map((c) => c.code)).toEqual([revoked, revoked]);
+        expect(
+          (yield* Effect.flip(openPairedSocket(reach, op.credential))).status,
+        ).toBe(401);
+      }),
+    ));
+});

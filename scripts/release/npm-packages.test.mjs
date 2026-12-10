@@ -28,6 +28,7 @@ import {
   expectedPackedEntryPoints,
   inspectNpmTarball,
   NODE_PROCESS_HOST_FILES,
+  NODE_SCREEN_FILES,
   prepareNpmPackages,
   RELEASE_PACKAGES,
   verifyNpmTarballs,
@@ -283,9 +284,11 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
   chmodSync(nodeBinary, 0o755);
   writeFileSync(join(binaryDirectory, nodeBundleFiles.main), "export {};\n");
   processHostTargets.forEach((target) => {
-    const helper = join(binaryDirectory, `maia-process-host-${target}`);
-    writeFileSync(helper, "helper\n", "utf8");
-    chmodSync(helper, 0o755);
+    [`maia-process-host-${target}`, `maia-screen-${target}`].forEach((name) => {
+      const helper = join(binaryDirectory, name);
+      writeFileSync(helper, "helper\n", "utf8");
+      chmodSync(helper, 0o755);
+    });
   });
   writeNodeReleaseManifest(binaryDirectory, processHostTargets);
 };
@@ -899,15 +902,13 @@ void test("rejects common public Markdown credential forms", () => {
   });
 });
 
-/** @param {string} target @param {(helper: string) => void} change @param {RegExp} message */
-const assertNodeArchiveRejected = (target, change, message) => {
+/** @param {string} file @param {(helper: string) => void} change @param {RegExp} message */
+const assertNodeArchiveRejected = (file, change, message) => {
   withTemporary((directory) => {
     makeCanaryTarballs(directory, (id) =>
       id === nodePackage
         ? (packageDirectory) => {
-            change(
-              join(packageDirectory, `dist/bin/maia-process-host-${target}`),
-            );
+            change(join(packageDirectory, "dist/bin", file));
           }
         : undefined,
     );
@@ -918,25 +919,39 @@ const assertNodeArchiveRejected = (target, change, message) => {
   });
 };
 
-processHostTargets.forEach((target) => {
-  void test(`rejects a non-executable ${target} process host`, () => {
+processHostTargets
+  .flatMap((target) => [`maia-process-host-${target}`, `maia-screen-${target}`])
+  .forEach((file) => {
+    void test(`rejects a non-executable ${file}`, () => {
+      assertNodeArchiveRejected(
+        file,
+        (helper) => {
+          chmodSync(helper, 0o644);
+        },
+        new RegExp(`${file} is not mode 755`, "u"),
+      );
+    });
+  });
+
+["maia-process-host-linux-x64", "maia-screen-linux-x64"].forEach((file) => {
+  void test(`rejects a Node archive without ${file}`, () => {
     assertNodeArchiveRejected(
-      target,
+      file,
       (helper) => {
-        chmodSync(helper, 0o644);
+        rmSync(helper);
       },
-      new RegExp(`maia-process-host-${target} is not mode 755`, "u"),
+      new RegExp(`missing required file package/dist/bin/${file}\\.$`, "u"),
     );
   });
 });
 
-void test("rejects a Node archive without the linux-x64 process host", () => {
+void test("rejects a Node archive with the darwin-arm64 process host but without its screen sidecar", () => {
   assertNodeArchiveRejected(
-    "linux-x64",
+    "maia-screen-darwin-arm64",
     (helper) => {
       rmSync(helper);
     },
-    /missing required file package\/dist\/bin\/maia-process-host-linux-x64/u,
+    /missing required file package\/dist\/bin\/maia-screen-darwin-arm64/u,
   );
 });
 
@@ -947,6 +962,7 @@ const carryingOnly = (targets) => (/** @type {string} */ packageDirectory) => {
     .filter((target) => !targets.includes(target))
     .forEach((target) => {
       rmSync(join(binaryDirectory, `maia-process-host-${target}`));
+      rmSync(join(binaryDirectory, `maia-screen-${target}`));
     });
   writeNodeReleaseManifest(binaryDirectory, targets);
 };
@@ -1068,6 +1084,15 @@ void test("rejects a Node archive that carries a process host its release manife
   }, /carries process hosts darwin-arm64, linux-x64 but its release manifest lists linux-x64/u);
 });
 
+void test("rejects a Node archive that carries a screen sidecar without its target's process host", () => {
+  assertNodeConfigurationRejected((packageDirectory) => {
+    carryingOnly(["linux-x64"])(packageDirectory);
+    const sidecar = join(packageDirectory, "dist/bin/maia-screen-darwin-arm64");
+    writeFileSync(sidecar, "helper\n", "utf8");
+    chmodSync(sidecar, 0o755);
+  }, /carries screen sidecars darwin-arm64, linux-x64 but process hosts linux-x64/u);
+});
+
 void test("rejects a Node archive without its release manifest", () => {
   assertNodeConfigurationRejected((packageDirectory) => {
     rmSync(join(packageDirectory, "dist/bin/maia-node.release.json"));
@@ -1118,8 +1143,8 @@ const environmentWithoutNpmConfig = () =>
   );
 
 /**
- * Packs a Node package whose build placed the linux-x64 host alone and the
- * panel build, under the real `files` and `publishConfig`, and returns the
+ * Packs a Node package whose build placed the linux-x64 host and screen
+ * sidecar alone and the panel build, under the real `files` and `publishConfig`, and returns the
  * mode of every packed file by path.
  * @param {string} root
  */
@@ -1127,9 +1152,11 @@ const packNodeWithLinuxHost = (root) => {
   const source = join(root, "node");
   const output = join(root, "packed");
   mkdirSync(join(source, "dist/bin"), { recursive: true });
-  const helper = join(source, "dist/bin/maia-process-host-linux-x64");
-  writeFileSync(helper, "helper\n");
-  chmodSync(helper, 0o700);
+  ["maia-process-host-linux-x64", "maia-screen-linux-x64"].forEach((name) => {
+    const helper = join(source, "dist/bin", name);
+    writeFileSync(helper, "helper\n");
+    chmodSync(helper, 0o700);
+  });
   writePanelFixtureFiles(join(source, "dist/bin"));
   const { files, publishConfig } = readJson(
     join(repositoryRoot, "services/node/package.json"),
@@ -1155,10 +1182,12 @@ void test("packs the Node package with the hosts the build placed, though it lis
   withTemporary((root) => {
     const modes = packNodeWithLinuxHost(root);
     assert.equal(modes["package/dist/bin/maia-process-host-linux-x64"], 0o755);
+    assert.equal(modes["package/dist/bin/maia-screen-linux-x64"], 0o755);
     assert.equal(
       "package/dist/bin/maia-process-host-darwin-arm64" in modes,
       false,
     );
+    assert.equal("package/dist/bin/maia-screen-darwin-arm64" in modes, false);
     assert.equal(modes["package/dist/bin/panel/index.html"], 0o644);
     assert.equal(modes["package/dist/bin/panel/assets/index-abc123.js"], 0o644);
   });
@@ -1180,11 +1209,14 @@ void test("rejects a Node archive without the bundle the launcher loads", () => 
   });
 });
 
-void test("lists every packed process host as an executable file of the Node package", () => {
+void test("lists every packed process host and screen sidecar as an executable file of the Node package", () => {
   const manifest = readJson(join(repositoryRoot, "services/node/package.json"));
   assert.deepEqual(
     manifest.publishConfig,
-    { access: "public", executableFiles: [...NODE_PROCESS_HOST_FILES] },
+    {
+      access: "public",
+      executableFiles: [...NODE_PROCESS_HOST_FILES, ...NODE_SCREEN_FILES],
+    },
     "services/node/package.json publishConfig",
   );
   assert.deepEqual(
@@ -1192,8 +1224,12 @@ void test("lists every packed process host as an executable file of the Node pac
     processHostTargets.map((target) => `dist/bin/maia-process-host-${target}`),
   );
   assert.deepEqual(
+    NODE_SCREEN_FILES,
+    processHostTargets.map((target) => `dist/bin/maia-screen-${target}`),
+  );
+  assert.deepEqual(
     [...NODE_PACKAGE_EXECUTABLE_FILES],
-    [...NODE_PROCESS_HOST_FILES],
+    [...NODE_PROCESS_HOST_FILES, ...NODE_SCREEN_FILES],
   );
 });
 

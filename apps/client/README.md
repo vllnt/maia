@@ -6,14 +6,16 @@ view and reaches one paired Maia Node over the shell bridge, the same way
 [Desktop](../desktop/README.md) hosts the same export (D-381). It draws no
 screen of its own.
 
-> **Status:** source candidate, not release-qualified. The first slice
-> builds for the iOS simulator, loads the export and boots to the shared
-> pairing form on iPhone and iPad, on iOS 26.5 and on an iOS 27 iPhone
-> simulator. On an iOS 26.5 iPhone simulator, pairing
-> by code and listing Sessions ran, a revoked pairing returned to the
-> pairing form, and signing out returned to the pairing form, also after a
-> cold relaunch; reading a Session is written but not yet run on a
-> simulator. Live change streams and a device build are not in it yet.
+> **Status:** source candidate, not release-qualified. The shell builds for
+> the iOS simulator, loads the export and boots to the shared pairing form on
+> iPhone and iPad, on iOS 26.5 and on an iOS 27 iPhone simulator. On an iOS
+> 26.5 iPhone simulator, pairing by code and listing Sessions ran, a revoked
+> pairing returned to the pairing form, and signing out returned to the
+> pairing form, also after a cold relaunch. Live WebSocket relays
+> (`observation_subscribe`/`observation_cancel` and
+> `session_attach`/`session_detach`), the app icon badge (`shell_badge_set`)
+> and seeded Maestro CI flows are source-implemented; a physical device build
+> is not in it yet.
 
 ## How it works
 
@@ -22,11 +24,11 @@ apps/web export ── copied into the app bundle at build time
       │
       ▼
 WKWebView at maia://app/  (ExportSchemeHandler serves the files)
-      │  window.__MAIA_SHELL__ marks the shell
-      │  webkit.messageHandlers.maiaShell ⇄ ShellBridge
+      │  window.__MAIA_SHELL__ marks the shell and delivers stream frames
+      │  webkit.messageHandlers.maiaShell ⇄ ShellBridge / StreamRelay
       ▼
-ShellBridge ── POST /api/v1/operations, Authorization: Maia-Pairing <credential>
-      │                                     (credential kept in the Keychain)
+ShellBridge ── POST /api/v1/operations & WS /api/v1/observations
+      │        Authorization: Maia-Pairing <credential> (kept in Keychain)
       ▼
 Maia Node (loopback or its private-network listener)
 ```
@@ -108,7 +110,8 @@ selector names its source file). Install the
 [Maestro CLI](https://github.com/mobile-dev-inc/maestro) 2.13.0 first, then:
 
 ```sh
-pnpm --filter @maiaos/client test:maestro iphone      # each flow 3 times; or: ipad, and a count
+pnpm --filter @maiaos/client test:maestro iphone            # each flow 3 times; or: ipad, and a count
+pnpm --filter @maiaos/client test:maestro --seeded iphone   # starts a seeded loopback Node first
 ```
 
 | Flow              | Needs                                               | Checks                                      |
@@ -121,10 +124,13 @@ pnpm --filter @maiaos/client test:maestro iphone      # each flow 3 times; or: i
 `MAIA_PAIR_CODE` comes from `maia node pair --role operator`; each call of
 `test:maestro` clears the Keychain first, so it needs a fresh code, which its
 first pairing run redeems and its later runs reuse. The Node needs one Project, or
-the page opens onboarding instead of Workspace Home. Screenshots and logs
-land in `.artifacts/maestro/<class>/` at the repository root. The
-[iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs
-`boot-not-paired` 3 times on iPhone and iPad for a pull request that touches
+the page opens onboarding instead of Workspace Home. `--seeded` starts a
+loopback Node with one Project, one running Session on the stand-in Codex
+driver and a fresh operator pairing code (`scripts/maestro-node.mjs`), and
+removes its temporary root on exit. Screenshots and logs land in
+`.artifacts/maestro/<class>/` at the repository root. The
+[iOS Maestro workflow](../../.github/workflows/ios-maestro.yml) runs the
+seeded suite 3 times on iPhone and iPad for a pull request that touches
 the shell, the web UI or the SDK's shell bridge.
 
 ## Development

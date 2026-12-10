@@ -75,7 +75,9 @@ export const markSessionStopped = (
   session: StoredSession,
 ): void => {
   database
-    .prepare("UPDATE sessions SET stop_revision = ? WHERE session_id = ?")
+    .prepare(
+      "UPDATE sessions SET stop_revision = MAX(COALESCE(stop_revision, 0) + 1, ?) WHERE session_id = ?",
+    )
     .run(BigInt(session.revision), session.id);
 };
 

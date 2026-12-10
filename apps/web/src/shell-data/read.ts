@@ -319,7 +319,6 @@ const readParts = (ids: readonly string[]) =>
     {
       agents: optional(listAgents(ids)),
       boards: optional(listBoards(ids)),
-      containers: optional(listContainers),
       inbox: optional(listInbox),
       mcpServers: optional(listMcpServers),
       routines: optional(listRoutines(ids)),
@@ -369,7 +368,9 @@ const listedParts = (ids: readonly string[]) =>
 type Lists = Omit<
   Effect.Success<ReturnType<typeof listedParts>>,
   "byProject" | "more"
->;
+> & {
+  readonly containers?: readonly LiveContainer[] | typeof HELD;
+};
 
 /** The lists as the snapshot shows them: each its last answer, or absent. */
 type HeldParts = {
@@ -383,15 +384,23 @@ const kept = <TValue>(
 ) => (fresh === HELD ? last : fresh);
 
 /** Each list's new answer; its last one while its read fails for a moment; absent once the Node refuses it. */
-const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
+const keptOf = (
+  lists: Omit<Lists, "containers">,
+  containers: Lists["containers"],
+  last: HeldParts,
+): HeldParts => ({
   agents: kept(lists.agents, last.agents),
   boards: kept(lists.boards, last.boards),
-  containers: kept(lists.containers, last.containers),
+  containers: kept(containers, last.containers),
   inbox: kept(lists.inbox, last.inbox),
   mcpServers: kept(lists.mcpServers, last.mcpServers),
   routines: kept(lists.routines, last.routines),
   runs: kept(lists.runs, last.runs),
   usage: kept(lists.usage, last.usage),
+});
+
+const readFirstWave = Effect.all([listProjects, optional(listContainers)], {
+  concurrency: 2,
 });
 
 /**
@@ -406,12 +415,12 @@ const keptOf = (lists: Lists, last: HeldParts): HeldParts => ({
  */
 export const readSnapshot = (cache: ReadCache) =>
   Effect.gen(function* () {
-    const projects = yield* listProjects;
+    const [projects, containers] = yield* readFirstWave;
     const { byProject, more, ...lists } = yield* listedParts(
       projects.map(({ id }) => id),
     );
     const held = yield* Ref.updateAndGet(cache.parts, (last) =>
-      keptOf(lists, last),
+      keptOf(lists, containers, last),
     );
     const results = yield* readResults(
       cache.results,

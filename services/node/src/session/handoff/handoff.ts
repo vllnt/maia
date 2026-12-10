@@ -2,6 +2,8 @@ import { MAX_TURN_INPUT_BYTES } from "@maiaos/protocol";
 
 import { utf8Suffix } from "../stream/index.js";
 
+import { sanitizeSwitchText } from "./redact.js";
+
 export type HandoffTurn = {
   /** The Session whose handoff this turn may carry (`HANDOFF_FROM_SQL`); none on any other turn. */
   readonly handoffFrom?: null | string;
@@ -24,6 +26,8 @@ export const HANDOFF_FROM_SQL = `CASE WHEN t.sequence = (SELECT MIN(f.sequence)
 
 const SEPARATOR = "\n\n";
 const TRUNCATION = "[Truncated to fit 16 KiB: older text is left out.]";
+const SWITCH_TRUNCATION =
+  "[Truncated to fit prompt budget: older text is left out.]";
 const MESSAGE = `${SEPARATOR}User:\n`;
 const SIZE = /^(\d+) bytes, then the message to answer\.\n\n/u;
 const bytes = (text: string): number => Buffer.byteLength(text, "utf8");
@@ -95,48 +99,76 @@ type Carried = Pick<ParsedHandoff, "truncated" | "turns">;
  * gives the turns it carried and then its message, so a handoff of a
  * handoff carries each turn once; any other turn goes whole.
  */
-const turnBlock = (turn: Carried | HandoffTurn) => {
-  if ("turns" in turn) return { text: turn.turns, truncated: turn.truncated };
+const turnBlock = (turn: Carried | HandoffTurn, sanitize = false) => {
+  const clean = (s: string) => (sanitize ? sanitizeSwitchText(s) : s);
+  if ("turns" in turn)
+    return { text: clean(turn.turns), truncated: turn.truncated };
   const carried = carriedBy(turn);
-  const own = `User:\n${carried?.message ?? turn.inputText}${SEPARATOR}Assistant:\n${turn.responseText ?? ""}`;
+  const own = `User:\n${clean(carried?.message ?? turn.inputText)}${SEPARATOR}Assistant:\n${clean(turn.responseText ?? "")}`;
   return carried === undefined
     ? { text: own, truncated: false }
-    : { text: carried.turns + SEPARATOR + own, truncated: carried.truncated };
+    : {
+        text: clean(carried.turns) + SEPARATOR + own,
+        truncated: carried.truncated,
+      };
 };
 
-/**
- * The first turn of a forked or switched Session: a header that names the
- * source and the byte length of its turns, the source's turns, oldest
- * first, led by those a rerun turn carried (`Carried`), clipped to one turn
- * input with a marker, then the message to answer, kept whole: the prompt
- * a fork reruns, or the person's first message to a Session that started
- * idle. With no earlier turn, or no room for one, the message alone. It
- * holds prompts, response texts and the source's ID, never an environment
- * value or credential.
- */
-export const forkHandoff = (
+export type HandoffOptions = {
+  readonly header?: string;
+  readonly maxBytes?: number;
+  readonly sanitize?: boolean;
+};
+
+const handoffHead = (
+  sourceSessionId: string,
+  customHeader: string | undefined,
+  size: number,
+) =>
+  customHeader ??
+  `${leadOf(sourceSessionId)}${String(size)} bytes, then the message to answer.`;
+
+const renderHandoff = (
   sourceSessionId: string,
   turns: readonly (Carried | HandoffTurn)[],
-  message: string,
+  input: HandoffOptions & { readonly message: string },
 ): string => {
-  const tail = `User:\n${message}`;
-  const header = (size: number) =>
-    `${leadOf(sourceSessionId)}${String(size)} bytes, then the message to answer.`;
-  const room =
-    MAX_TURN_INPUT_BYTES -
-    bytes([header(MAX_TURN_INPUT_BYTES), TRUNCATION, "", tail].join(SEPARATOR));
-  const blocks = turns.slice(-FORK_HANDOFF_TURN_LIMIT).map(turnBlock);
+  const cap = input.maxBytes ?? MAX_TURN_INPUT_BYTES;
+  const notice = input.sanitize ? SWITCH_TRUNCATION : TRUNCATION;
+  const tail = `User:\n${input.message}`;
+  const blocks = turns
+    .slice(-FORK_HANDOFF_TURN_LIMIT)
+    .map((t) => turnBlock(t, input.sanitize));
   const body = blocks.map(({ text }) => text).join(SEPARATOR);
+  const headCap = handoffHead(sourceSessionId, input.header, cap);
+  const room = cap - bytes([headCap, notice, "", tail].join(SEPARATOR));
   const kept = room <= 0 ? "" : utf8Suffix(body, room);
-  if (kept === "") return message;
+  if (kept === "")
+    return input.header && bytes(`${headCap}${SEPARATOR}${tail}`) <= cap
+      ? `${headCap}${SEPARATOR}${tail}`
+      : input.message;
   const truncated =
     turns.length > FORK_HANDOFF_TURN_LIMIT ||
     blocks.some((block) => block.truncated) ||
     kept.length < body.length;
   return [
-    header(bytes(kept)),
-    ...(truncated ? [TRUNCATION] : []),
+    handoffHead(sourceSessionId, input.header, bytes(kept)),
+    ...(truncated ? [notice] : []),
     kept,
     tail,
   ].join(SEPARATOR);
 };
+
+/** The first turn of a forked or switched Session, keeping `message` whole. */
+export const forkHandoff = (
+  sourceSessionId: string,
+  turns: readonly (Carried | HandoffTurn)[],
+  message: string,
+): string => renderHandoff(sourceSessionId, turns, { message });
+
+/** Secret-safe, bounded switch handoff with allowlisted header; keeps `message` whole. */
+export const switchHandoff = (
+  sourceSessionId: string,
+  turns: readonly (Carried | HandoffTurn)[],
+  input: HandoffOptions & { readonly message: string },
+): string =>
+  renderHandoff(sourceSessionId, turns, { ...input, sanitize: true });

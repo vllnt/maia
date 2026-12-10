@@ -1,5 +1,15 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
@@ -9,6 +19,17 @@ import test from "node:test";
  * any device build.
  */
 const CLIENT = join(import.meta.dirname, "..");
+const PROTOCOL_POLICY = join(
+  CLIENT,
+  "..",
+  "..",
+  "packages",
+  "protocol",
+  "src",
+  "local-node",
+  "node-api",
+  "policy.ts",
+);
 const SDK_SHELL = join(CLIENT, "..", "..", "packages", "sdk", "src", "shell");
 const SWIFT = join(CLIENT, "modules", "maia-shell", "ios");
 
@@ -34,6 +55,10 @@ const sdkCommands = [
 ].toSorted();
 
 const bridge = readFileSync(join(SWIFT, "ShellBridge.swift"), "utf8");
+const relay = readFileSync(join(SWIFT, "StreamRelay.swift"), "utf8");
+const view = readFileSync(join(SWIFT, "MaiaShellView.swift"), "utf8");
+const podspec = readFileSync(join(SWIFT, "MaiaShell.podspec"), "utf8");
+const config = readFileSync(join(CLIENT, "app.config.ts"), "utf8");
 
 /** The commands the Swift bridge answers: the string cases of its `answer` switch. */
 const swiftCommands = [
@@ -48,25 +73,19 @@ const swiftCommands = [
 
 /**
  * The SDK's commands this shell refuses for now: the folder chooser (a
- * phone reports `folderPicker` false), live streams, the updater's
- * three, the native menu bar, which a phone has none of, and the app icon
- * badge. The shell refuses them as `request_denied`, which the SDK reads
- * as `invalid_request`, so the page stops asking for updates.
+ * phone reports `folderPicker` false), the Desktop updater's three, and the
+ * native menu bar, which a phone has none of. The shell refuses them as
+ * `request_denied`, which the SDK reads as `invalid_request`.
  */
 const NOT_YET = [
   "folder_pick",
-  "observation_cancel",
-  "observation_subscribe",
   "page_busy_set",
-  "session_attach",
-  "session_detach",
-  "shell_badge_set",
   "shell_menu_bind",
   "shell_update_apply",
   "shell_update_status",
 ];
 
-void test("the bridge answers every command the SDK names but the streams and the updater, and no other", () => {
+void test("the bridge answers every command the SDK names including streams and badge, except Desktop-only chrome and updater", () => {
   assert.deepEqual(
     swiftCommands,
     sdkCommands.filter((command) => !NOT_YET.includes(command)),
@@ -88,10 +107,10 @@ void test("the bridge reports the capabilities version the SDK decodes", () => {
   );
 });
 
-void test("a sign-out forgets the pairing: the bridge's unpairing deletes the Keychain item and answers null", () => {
+void test("a sign-out resets open streams and forgets the pairing in the Keychain", () => {
   assert.match(
     bridge,
-    /case "shell_unpair":\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
+    /case "shell_unpair":\s+resetStreams\(notify: true\)\s+return PairingStore\.forget\(\)\s+\? \.success\(NSNull\(\)\)/u,
   );
   const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
   assert.match(
@@ -102,8 +121,279 @@ void test("a sign-out forgets the pairing: the bridge's unpairing deletes the Ke
   assert.match(bridge, /"pairing": true/u);
 });
 
+/** @param {string} source @param {string} name */
+const protocolConstant = (source, name) => {
+  const [, value] =
+    new RegExp(`${name} = (?:"([^"]+)"|([0-9_]+))`, "u").exec(source) ?? [];
+  const found =
+    value ??
+    /([0-9_]+)/u.exec(
+      new RegExp(`${name} = ([0-9_]+)`, "u").exec(source)?.[1] ?? "",
+    )?.[1];
+  assert.ok(found, `missing ${name}`);
+  return found;
+};
+
+void test("StreamRelay matches the Node's WebSocket path, subprotocol, pairing auth and frame bound", () => {
+  const policy = readFileSync(PROTOCOL_POLICY, "utf8");
+  assert.ok(
+    relay.includes(
+      `observationPath = "${protocolConstant(policy, "NODE_API_OBSERVATION_PATH")}"`,
+    ),
+  );
+  assert.ok(
+    relay.includes(
+      `observationProtocol = "${protocolConstant(policy, "NODE_API_WEBSOCKET_PROTOCOL")}"`,
+    ),
+  );
+  assert.ok(
+    bridge.includes(
+      `pairingScheme = "${protocolConstant(policy, "NODE_API_PAIRING_SCHEME")}"`,
+    ),
+  );
+  assert.ok(
+    relay.includes(
+      `maximumFrameBytes = ${protocolConstant(policy, "MAX_NODE_API_OBSERVATION_FRAME_BYTES")}`,
+    ),
+  );
+  assert.match(relay, /case \.observation: return "observe\.events"/u);
+  assert.match(relay, /case \.sessionAttach: return "session\.attach"/u);
+});
+
+void test("StreamRelay uses Void reader tasks, EMSGSIZE frame error mapping, and no-redirect session delegate", () => {
+  assert.match(
+    relay,
+    /Task<Void, Never> \{ @MainActor \[weak self\] in\s+guard let self else \{ return \}/u,
+  );
+  assert.match(relay, /POSIXErrorCode\.EMSGSIZE\.rawValue/u);
+  assert.doesNotMatch(relay, /URLError[\s\S]*?\.messageTooLong/u);
+  assert.match(
+    bridge,
+    /willPerformHTTPRedirection[\s\S]*?completionHandler\(nil\)/u,
+  );
+});
+
+void test("MaiaShellView delivers stream frames bound to the document generation and handles provisional navigation lifecycle", () => {
+  assert.match(
+    view,
+    /return window\.__MAIA_SHELL__\?\._deliver\?\.\(id, event, documentId\) === true;/u,
+  );
+  assert.match(
+    view,
+    /func webView\(_ webView: WKWebView, didStartProvisionalNavigation[\s\S]*?bridge\.beginProvisionalNavigation\(navigation\)/u,
+  );
+  assert.match(
+    view,
+    /func webView\(_ webView: WKWebView, didCommit[\s\S]*?bridge\.commitNavigation\(navigation\)/u,
+  );
+  assert.match(
+    view,
+    /func webView\(\s*_ webView: WKWebView,\s*didFailProvisionalNavigation[\s\S]*?bridge\.failProvisionalNavigation\(navigation\)/u,
+  );
+  assert.match(
+    view,
+    /func webViewWebContentProcessDidTerminate\(_ webView: WKWebView\) \{\s+bridge\.advanceDocument\(\)/u,
+  );
+});
+
+void test("ShellBridge binds queued subscriptions to the originating document and settles failed provisional navigations", () => {
+  assert.match(
+    bridge,
+    /let originDocument = document\s+let originEpoch = navigationEpoch\s+let originAckGeneration = relayAckGeneration\s+Task \{ @MainActor in/u,
+  );
+  assert.match(
+    bridge,
+    /guard originDocument == document else \{\s+return \.failure\(Refusal\(\s+reason: "cancelled_before_dispatch"/u,
+  );
+  assert.match(
+    bridge,
+    /func failProvisionalNavigation\(_ navigation: WKNavigation\?\)[\s\S]*?settleTargets\(targets\.filter \{ \$0\.document == document \}\)/u,
+  );
+  assert.match(
+    relay,
+    /guard slots\[id\]\?\.opening == opening, isCurrent\(\) else \{/u,
+  );
+  assert.match(
+    relay,
+    /if let slot = slots\[id\], slot\.target\.document == document \{/u,
+  );
+});
+
+const workflow = readFileSync(
+  join(CLIENT, "..", "..", ".github", "workflows", "ios-maestro.yml"),
+  "utf8",
+);
+
+const stageScriptOf = () => {
+  const match =
+    /id: stage_artifacts[\s\S]*?run: \|\n([\s\S]*?)\n {6}- name: Keep the sanitized Maestro screenshots/u.exec(
+      workflow,
+    );
+  assert.ok(match?.[1], "missing stage_artifacts run script");
+  return match[1].replaceAll(/^ {10}/gmu, "");
+};
+
+void test("seeded Maestro confines relay acks to a generation-bound loopback tap and gates uploads", () => {
+  const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
+  const harness = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  assert.match(
+    runner,
+    /MAIA_EXPECT_REPLY=\$\{MAIA_EXPECT_REPLY:-\$MAIA_SEND_TEXT\} #\$n\$\{MAIA_EXPECT_REPLY:\+\.\*\}/u,
+  );
+  assert.match(harness, /startSeededMobileNode/u);
+  assert.match(harness, /verifySeededRelay/u);
+  assert.match(
+    workflow,
+    /if: \$\{\{ !cancelled\(\) && steps\.stage_artifacts\.outcome == 'success' \}\}/u,
+  );
+  assert.match(
+    workflow,
+    /path: \.artifacts\/maestro-upload\/\*\*\/takeScreenshot\/\*\.png/u,
+  );
+  assert.doesNotMatch(workflow, /path:\s*\|\s*\n\s*\.artifacts\/maestro\s*\n/u);
+});
+
+void test("seeded Maestro runs boot-not-paired before minting the pairing code and settles pair inputs", () => {
+  const runner = readFileSync(join(CLIENT, "scripts", "maestro.sh"), "utf8");
+  const harness = readFileSync(
+    join(CLIENT, "scripts", "maestro-node.mjs"),
+    "utf8",
+  );
+  const pairFlow = readFileSync(
+    join(CLIENT, "maestro", "subflows", "pair.yaml"),
+    "utf8",
+  );
+  assert.match(runner, /\[ "\$\{MAIA_SKIP_BOOT:-0\}" = 1 \] && selected=""/u);
+  assert.ok(
+    harness.indexOf("BOOT_MAESTRO_ENV") <
+      harness.indexOf("startSeededMobileNode("),
+    "boot-not-paired must run before startSeededMobileNode mints the 10-minute pairing code",
+  );
+  assert.match(harness, /\["MAIA_SKIP_BOOT"\]: "1"/u);
+  assert.match(pairFlow, /- inputText: "\$\{MAIA_NODE_URL\}"/u);
+  assert.match(pairFlow, /- inputText: "\$\{MAIA_PAIR_CODE\}"/u);
+  assert.match(pairFlow, /- waitForAnimationToEnd:/u);
+});
+
+void test("ShellBridge forwards captured originAckGeneration through answer, pair, and request", () => {
+  const answer = swiftFunction(bridge, "answer");
+  assert.match(
+    answer,
+    /case "shell_pair": return await pair\(parameters, ackGeneration: originAckGeneration\)/u,
+  );
+  assert.match(
+    answer,
+    /case "node_request":\s+return await request\(parameters, ackGeneration: originAckGeneration, relayAcks: relayAcks\)/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "pair"),
+    /ackGeneration: UInt64[\s\S]*?await send\([\s\S]*?ackGeneration: ackGeneration\)/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "request"),
+    /ackGeneration: UInt64[\s\S]*?let task = Task \{[\s\S]*?ackGeneration: ackGeneration,/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "advanceDocument"),
+    /relayAckGeneration &\+= 1\s+relayAckOrigins\.removeAll\(\)/u,
+  );
+  assert.match(
+    swiftFunction(bridge, "resetStreams"),
+    /if notify \{\s+relayAckGeneration &\+= 1\s+relayAckOrigins\.removeAll\(\)/u,
+  );
+});
+
+void test("ShellBridge send guards header emission before await and origin insertion after await", () => {
+  const send = swiftFunction(bridge, "send");
+  assert.match(
+    send,
+    /if let relayAcks, ackGeneration == relayAckGeneration, origin\.host == "127\.0\.0\.1",\s+relayAckOrigins\.contains\(origin\.absoluteString\)\s+\{\s+request\.setValue\(relayAcks, forHTTPHeaderField: "x-maia-relay-ack"\)\s+\}[\s\S]*?try await session\.bytes\(for: request\)[\s\S]*?if ackGeneration == relayAckGeneration,\s+origin\.host == "127\.0\.0\.1",\s+http\.value\(forHTTPHeaderField: "x-maia-relay-tap"\) == "1"\s+\{\s+relayAckOrigins\.insert\(origin\.absoluteString\)\s+\}/u,
+  );
+  assert.doesNotMatch(send, /let ackGeneration = relayAckGeneration/u);
+  assert.equal([...bridge.matchAll(/relayAckOrigins\.insert\(/gu)].length, 1);
+});
+
+/** @param {string} root */
+const writeStageFixture = (root) => {
+  const flowDirectory = join(
+    root,
+    ".artifacts/maestro/iphone/pair-and-list-1/f",
+  );
+  ["takeScreenshot", "screenshots", "logs"].forEach((folder) => {
+    mkdirSync(join(flowDirectory, folder), { recursive: true });
+  });
+  writeFileSync(join(flowDirectory, "takeScreenshot/pair-and-list.png"), "PNG");
+  writeFileSync(
+    join(flowDirectory, "screenshots/step-001-pair.png"),
+    "FAILPNG",
+  );
+  writeFileSync(join(flowDirectory, "logs/maestro.log"), "MAIA_PAIR_CODE=fake");
+  return flowDirectory;
+};
+
+void test("stage_artifacts copies only named takeScreenshot PNGs", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-stage-"));
+  try {
+    writeStageFixture(root);
+    execFileSync("bash", ["-e", "-c", stageScriptOf()], { cwd: root });
+    const staged = join(
+      root,
+      ".artifacts/maestro-upload/iphone/pair-and-list-1/f",
+    );
+    assert.equal(
+      existsSync(join(staged, "takeScreenshot/pair-and-list.png")),
+      true,
+    );
+    assert.equal(
+      existsSync(join(staged, "screenshots/step-001-pair.png")),
+      false,
+    );
+    assert.equal(existsSync(join(staged, "logs/maestro.log")), false);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("stage_artifacts fails closed on MAIA_PAIR_CODE without printing matched secret bytes", () => {
+  const root = mkdtempSync(join(tmpdir(), "maia-stage-"));
+  try {
+    const flowDirectory = writeStageFixture(root);
+    writeFileSync(
+      join(flowDirectory, "takeScreenshot/pair-and-list.png"),
+      "MAIA_PAIR_CODE=poison_secret_value",
+    );
+    const failed = spawnSync("bash", ["-e", "-c", stageScriptOf()], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.notEqual(failed.status, 0);
+    assert.doesNotMatch(
+      `${failed.stdout}${failed.stderr}`,
+      /poison_secret_value/u,
+    );
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+});
+
+void test("shell_badge_set clamps to the SDK's badge bound, propagates OS failures, and app.config.ts declares camera guard and scheme", () => {
+  const badgeSource = readFileSync(join(SDK_SHELL, "badge.ts"), "utf8");
+  const [, maxBadge] = /MAX_SHELL_BADGE_COUNT = (\d+)/u.exec(badgeSource) ?? [];
+  assert.ok(maxBadge);
+  assert.ok(bridge.includes(`maximumBadgeCount = ${maxBadge}`));
+  assert.match(
+    bridge,
+    /try await UNUserNotificationCenter\.current\(\)\.setBadgeCount\(clamped\)[\s\S]*?catch \{\s+return \.failure\(\s+Refusal\(reason: "platform_unsupported"/u,
+  );
+  assert.match(podspec, /'UserNotifications'/u);
+  assert.match(config, /\["NSCameraUsageDescription"\]:\s+"[^"]+"/u);
+  assert.match(config, /scheme: "maia"/u);
+});
+
 void test("the one transport exception is local networking, never arbitrary loads", () => {
-  const config = readFileSync(join(CLIENT, "app.config.ts"), "utf8");
   assert.match(
     config,
     /\["NSAppTransportSecurity"\]: \{ \["NSAllowsLocalNetworking"\]: true \}/u,
@@ -211,7 +501,7 @@ void test("the shell forgets its pairing on exactly the refusals the Node gives 
 void test("only a request the Node refused as a pairing forgets it, and the refusal is read from the error alone", () => {
   assert.match(
     swiftFunction(bridge, "request"),
-    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused \{ PairingStore\.forget\(pairing\) \}/u,
+    /if case \.failure\(let refusal\) = outcome, refusal\.pairingRefused, PairingStore\.forget\(pairing\) \{\s+resetStreams\(notify: true\)\s+\}/u,
   );
   const refuses = swiftFunction(bridge, "refusesPairing");
   [
@@ -223,11 +513,54 @@ void test("only a request the Node refused as a pairing forgets it, and the refu
     assert.ok(refuses.includes(read), `refusesPairing reads ${read}`);
   });
   const store = readFileSync(join(SWIFT, "PairingStore.swift"), "utf8");
-  assert.match(store, /guard load\(\) == pairing else \{ return \}/u);
+  assert.match(store, /guard load\(\) == pairing else \{ return false \}/u);
+});
+
+void test("Maestro YAML flows never mix ${...} interpolation with extra braces", () => {
+  const maestroDirectory = join(CLIENT, "maestro");
+  const yamlFiles = readdirSync(maestroDirectory, {
+    recursive: true,
+    withFileTypes: true,
+  })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".yaml"))
+    .map((entry) => join(entry.parentPath, entry.name));
+  assert.ok(yamlFiles.length > 0, "expected Maestro YAML flows");
+  yamlFiles.forEach((file) => {
+    readFileSync(file, "utf8")
+      .split("\n")
+      .forEach((line, index) => {
+        const trimmed = line.trim();
+        if (trimmed.startsWith("#") || !trimmed.includes("${")) return;
+        const stripped = trimmed.replaceAll(/\$\{[A-Z0-9_]+\}/gu, "");
+        assert.doesNotMatch(
+          stripped,
+          /[{}]/u,
+          `${file}:${String(index + 1)} mixes Maestro \${...} interpolation with extra braces`,
+        );
+      });
+  });
+});
+
+void test("open-session Maestro flow targets the Workspace Home row and excludes the sidebar Machine Health card", () => {
+  const flow = readFileSync(
+    join(CLIENT, "maestro", "open-session.yaml"),
+    "utf8",
+  );
+  const match = /- tapOn: "([^"]+)"/u.exec(flow);
+  assert.ok(match?.[1], "open-session.yaml must have a quoted tapOn selector");
+  const pattern = new RegExp(
+    `^${match[1].replace("${MAIA_SESSION_TITLE}", "Mobile stream check")}$`,
+    "u",
+  );
+  assert.match("Mobile stream check just now", pattern);
+  assert.match("Mobile stream check 5m ago", pattern);
+  assert.match("Mobile stream check 12m ago Codex CLI", pattern);
+  assert.match("Mobile stream check 12/09/2026 Codex CLI", pattern);
+  assert.doesNotMatch("Mobile stream check", pattern);
+  assert.doesNotMatch("Mobile stream check CPU 0% · RAM 0.0 GiB", pattern);
 });
 
 void test("a web content process that dies reloads the page within a bound", () => {
-  const view = readFileSync(join(SWIFT, "MaiaShellView.swift"), "utf8");
   assert.match(view, /func webViewWebContentProcessDidTerminate\(/u);
   assert.match(view, /reloadsPerMinute = \d+/u);
   assert.match(view, /ProcessInfo\.processInfo\.systemUptime/u);

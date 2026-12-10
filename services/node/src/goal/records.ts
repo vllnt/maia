@@ -252,24 +252,27 @@ export const requireSession = (
 };
 
 /**
- * Requires a Session whose executor can receive a goal. A Claude Code or Codex
- * Session has an executor binding. A Pi Session has none and never delivers a
- * goal, so this check fails for it.
+ * Requires a Session whose runtime can receive a goal: a bound vendor executor
+ * Session (Claude Code, Codex, etc.) or a managed Pi Session.
  */
 export const requireGoalSession = (
   database: DatabaseSync,
   sessionId: string,
 ): void => {
   requireSession(database, sessionId);
-  const bound = database
+  const eligible = database
     .prepare(
-      "SELECT 1 AS bound FROM session_current_binding WHERE session_id = ?",
+      `SELECT 1 AS eligible FROM sessions
+       WHERE session_id = ?
+         AND ((runtime = 'pi' AND profile = 'pi-rpc')
+           OR EXISTS (SELECT 1 FROM session_current_binding
+             WHERE session_id = sessions.session_id))`,
     )
     .get(sessionId);
-  if (bound === undefined)
+  if (eligible === undefined)
     throw makeNodeRuntimeError(
       "command_not_implemented",
-      "Goals reach Claude Code and Codex Sessions only.",
+      "Goals reach Claude Code, Codex and Pi Sessions only.",
     );
 };
 

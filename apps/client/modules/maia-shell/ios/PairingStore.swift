@@ -56,8 +56,9 @@ enum PairingStore {
 
   /// Forgets `pairing` when it is still the one kept, so a refusal of an
   /// older credential never removes a pairing made since.
-  static func forget(_ pairing: Pairing) {
-    guard load() == pairing else { return }
-    _ = forget()
+  @discardableResult
+  static func forget(_ pairing: Pairing) -> Bool {
+    guard load() == pairing else { return false }
+    return forget()
   }
 }

@@ -21,17 +21,23 @@ changing its scope.
 
 - The shell answers the commands `@maiaos/sdk/shell` names and nothing
   else: the lifecycle reads, `shell_capabilities`, `shell_ready`,
-  `shell_pair`, `shell_unpair`, `node_request` and `node_cancel`.
+  `shell_pair`, `shell_unpair`, `node_request`, `node_cancel`,
+  `observation_subscribe`, `observation_cancel`, `session_attach`,
+  `session_detach` and `shell_badge_set`.
   `scripts/bridge.test.mjs`
   checks the Swift bridge against the SDK's names.
 - It sends each envelope the SDK built to the paired Node and returns the
-  answer. It never builds, inspects or rewrites an operation, with two
+  answer. It never builds, inspects or rewrites an operation, with three
   exceptions:
   - it removes the credential from a redemption's answer before the page
     sees it;
   - on an HTTP 401 it reads only the error's code and message, to forget a
     pairing the Node refused (`pairingRefusals` in `ShellBridge.swift`). That
-    changes nothing the page receives and logs nothing.
+    changes nothing the page receives and logs nothing;
+  - for `observation_subscribe` and `session_attach`, `StreamRelay.swift`
+    checks the unauthenticated subscribe message's shape, adds the paired
+    credential on `/api/v1/observations` and delivers bounded frames to
+    `window.__MAIA_SHELL__._deliver`.
 - The credential lives in the iOS Keychain alone (this device, after first
   unlock). Never log it, the pairing code, the Node's address or a payload.
 - The only App Transport Security exception is `NSAllowsLocalNetworking`.

@@ -717,6 +717,12 @@ const integrationAuthorizationApplication = (
         database: services.database,
         installedHarnesses: services.installedHarnesses,
         manager: services.manager,
+        onIntegrationStatusRead: (integration) => {
+          const registration = services.executors?.registrations.find(
+            (entry) => entry.id === integration,
+          );
+          return registration?.refreshAvailability?.() ?? Effect.void;
+        },
         searchPath: pathValue,
       });
 
@@ -1148,7 +1154,13 @@ const confirmationOfSuccessor = (
     return { method: "session.fork.confirm", parameters };
   }
   if (result.method !== "session.switch.preview") return undefined;
-  const { method, path, proposal, ...parameters } = result;
+  const {
+    goalCarried: _goalCarried,
+    method,
+    path,
+    proposal,
+    ...parameters
+  } = result;
   return { method: "session.switch.confirm", parameters };
 };
 

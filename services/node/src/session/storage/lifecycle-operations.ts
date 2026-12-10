@@ -22,6 +22,7 @@ import {
 
 import {
   expireUsageLimitSnoozes,
+  makeSessionInPlaceSwitch,
   resumeSession,
   type SessionLifecycleInput,
   setSessionUsageLimit,
@@ -44,6 +45,7 @@ export type SessionLifecycleDatabaseOperations = {
     input: Omit<Parameters<typeof confirmSessionTools>[1], "proofs">,
   ) => Effect.Effect<ReturnType<typeof confirmSessionTools>, NodeRuntimeError>;
   readonly expireUsageLimitSnoozes: Effect.Effect<void, NodeRuntimeError>;
+  readonly inPlaceSwitch: ReturnType<typeof makeSessionInPlaceSwitch>;
   /** The launch work in flight before a runtime registers a Session; a stop or archive cancels it. */
   readonly launches: SessionLaunchGate;
   readonly pinSession: (
@@ -133,26 +135,24 @@ type SessionLifecyclePolicy = {
 export const makeSessionLifecycleDatabaseOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  {
-    maximumActiveSessions = sessionRuntimePolicy.maximumActiveSessions,
-    proofs,
-  }: SessionLifecyclePolicy,
+  policy: SessionLifecyclePolicy,
 ): SessionLifecycleDatabaseOperations => {
+  const max =
+    policy.maximumActiveSessions ?? sessionRuntimePolicy.maximumActiveSessions;
   const write = persisted(database, semaphore);
+  const run = <T>(m: string, f: (at: string) => T) =>
+    withWrite(semaphore, m, f);
   return {
-    ...makeToolChangeOperations(database, semaphore, proofs),
-    expireUsageLimitSnoozes: withWrite(
-      semaphore,
-      "Session snoozes could not expire.",
-      (at) => {
-        expireUsageLimitSnoozes(database, at);
-      },
-    ),
+    ...makeToolChangeOperations(database, semaphore, policy.proofs),
+    expireUsageLimitSnoozes: run("Session snoozes could not expire.", (at) => {
+      expireUsageLimitSnoozes(database, at);
+    }),
+    inPlaceSwitch: makeSessionInPlaceSwitch(database, run, max),
     launches: makeSessionLaunchGate(),
     pinSession: write("pin", pinSession),
     renameSession: write("rename", renameSession),
     resumeSession: write("resume", (into, input, at) =>
-      resumeSession(into, { ...input, maximumActiveSessions }, at),
+      resumeSession(into, { ...input, maximumActiveSessions: max }, at),
     ),
     setSessionSettings: write("settings change", setSessionSettings),
     setSessionUsageLimit: write("usage limit change", setSessionUsageLimit),

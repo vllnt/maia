@@ -4,10 +4,20 @@ appId: dev.maia.mobile
 ---
 # apps/web/src/preview-shell/frame-pages/boot.tsx: the label focuses its field.
 - tapOn: "Node address"
-- inputText: ${MAIA_NODE_URL}
+- waitForAnimationToEnd:
+    timeout: 2000
+- inputText: "${MAIA_NODE_URL}"
 # apps/web/src/preview-shell/frame-pages/boot.tsx
 - tapOn: "Pairing code"
-- inputText: ${MAIA_PAIR_CODE}
-- hideKeyboard
+- waitForAnimationToEnd:
+    timeout: 2000
+- inputText: "${MAIA_PAIR_CODE}"
+- runFlow:
+    when:
+      notVisible: "Pair"
+    commands:
+      - hideKeyboard
 # apps/web/src/preview-shell/frame-pages/boot.tsx
+- waitForAnimationToEnd:
+    timeout: 2000
 - tapOn: "Pair"

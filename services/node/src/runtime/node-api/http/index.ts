@@ -1,5 +1,6 @@
 export {
   makeNodeApiSlots,
+  type PendingPermit,
   racePeerDisconnect,
   takePendingPermit,
   withAdmission,

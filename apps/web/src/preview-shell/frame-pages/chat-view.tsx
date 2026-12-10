@@ -4,6 +4,7 @@ import { useState } from "react";
 
 import { ArrowLeft, Info, PanelRight, X } from "lucide-react";
 
+import { TOUCH_TARGET } from "../../rows";
 import { AwayRecap, useArchiveSession, useSessionEdits } from "../attention";
 import {
   ForkDialog,
@@ -103,7 +104,7 @@ const ShowPanel = ({
     ) : null}
     <button
       aria-label="Show the panel"
-      className={`${ICON_LINK}${session ? " max-md:hidden" : ""}`}
+      className={`${ICON_LINK} ${TOUCH_TARGET}${session ? " max-md:hidden" : ""}`}
       onClick={onShow}
       title="Panel ]"
       type="button"
@@ -195,7 +196,7 @@ const BackLink = ({
   <Link
     aria-label={`Back to ${back.label}`}
     back
-    className={ICON_LINK}
+    className={`${ICON_LINK} ${TOUCH_TARGET}`}
     href={pathOf(back.route)}
   >
     <ArrowLeft aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
