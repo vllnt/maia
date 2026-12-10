@@ -1,7 +1,13 @@
 import { createContext, type ReactNode, use } from "react";
 
-/** The chips the live side shows for a Session, such as its goal. */
-type SessionChipsOf = (sessionId: string) => ReactNode;
+/**
+ * The text `/goal` typed for a Session's goal sheet; each `/goal` is a new
+ * object, so the sheet opens once per command. Empty opens the current goal.
+ */
+export type GoalDraft = { readonly sessionId: string; readonly text: string };
+
+/** The chips the live side shows for a Session, such as its goal, opened on a `/goal` draft. */
+type SessionChipsOf = (sessionId: string, draft?: GoalDraft) => ReactNode;
 
 const SessionChipsContext = createContext<SessionChipsOf | undefined>(
   undefined,
@@ -20,9 +26,13 @@ export const SessionChipsProvider = ({
 }) => <SessionChipsContext value={chipsOf}>{children}</SessionChipsContext>;
 
 /** The live chips of the Session a chat shows; none without a Session or outside a Node's page. */
-export const useSessionChips = (sessionId: string | undefined): ReactNode => {
+export const useSessionChips = (
+  sessionId: string | undefined,
+  draft?: GoalDraft,
+): ReactNode => {
   const chipsOf = use(SessionChipsContext);
-  return sessionId === undefined || chipsOf === undefined
-    ? undefined
+  if (sessionId === undefined || chipsOf === undefined) return undefined;
+  return draft?.sessionId === sessionId
+    ? chipsOf(sessionId, draft)
     : chipsOf(sessionId);
 };

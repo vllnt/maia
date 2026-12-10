@@ -13,7 +13,7 @@ export type GoalLinks = {
   readonly agent: (agentId: string) => string;
   /** A goal's detail: the drawer over the list, or its full page on reload. */
   readonly goal: (goalId: string) => string;
-  /** The Workspace goals page, scoped to one Project (`?project=`) when given. */
+  /** The Workspace Tasks page, scoped to one Project (`?project=`) when given. */
   readonly goals: (projectId?: string) => string;
   readonly session: SessionHref;
 };
@@ -23,11 +23,11 @@ export const previewGoalLinksOf = (workspaceId: string): GoalLinks => {
   const base = `/preview/w/${encodeURIComponent(workspaceId)}`;
   return {
     agent: (agentId) => `${base}/agents/${encodeURIComponent(agentId)}`,
-    goal: (goalId) => `${base}/goals/${encodeURIComponent(goalId)}`,
+    goal: (goalId) => `${base}/tasks/${encodeURIComponent(goalId)}`,
     goals: (projectId) =>
       projectId === undefined
-        ? `${base}/goals`
-        : `${base}/goals?project=${encodeURIComponent(projectId)}`,
+        ? `${base}/tasks`
+        : `${base}/tasks?project=${encodeURIComponent(projectId)}`,
     session: (session) =>
       session.projectId === undefined
         ? undefined

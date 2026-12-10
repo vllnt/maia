@@ -12,8 +12,8 @@ const ignore = () => {
   // The markup alone is under test: nothing happens on a press.
 };
 
-const NO_REACH = { command: false, panel: false };
-const BOTH = { command: true, panel: true };
+const NO_REACH = { command: false, goal: false, panel: false };
+const BOTH = { command: true, goal: true, panel: true };
 
 const markup = (
   draft: string,
@@ -79,10 +79,10 @@ describe("Composer commands", () => {
   });
 
   it("holds the send button while a command still needs its text", () => {
-    const html = markup("/goal");
-    expect(html).toContain("Add the goal after /goal");
+    const html = markup("/task");
+    expect(html).toContain("Add the title after /task");
     expect(html).toMatch(/aria-label="Send message"[^>]*disabled=""/u);
-    expect(markup("/goal ship v1")).not.toContain("Add the goal after");
+    expect(markup("/task ship v1")).not.toContain("Add the title after");
   });
 
   it("offers only Send with a draft while a turn runs and keeps the queue or steer switch", () => {

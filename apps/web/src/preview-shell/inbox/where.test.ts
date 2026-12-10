@@ -19,9 +19,9 @@ describe("crumbsOf", () => {
     ).toEqual(["Maia Labs", "Sample app", "Audit the subscription config"]);
   });
 
-  it("opens the deepest crumb, a goal for an assignment", () => {
+  it("opens the deepest crumb, a task for an assignment", () => {
     expect(targetOf({ goalId: "g-launch", workspaceId: "maia-labs" })).toBe(
-      "/preview/w/maia-labs/goals/g-launch",
+      "/preview/w/maia-labs/tasks/g-launch",
     );
   });
 

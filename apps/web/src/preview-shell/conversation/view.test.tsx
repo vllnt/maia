@@ -577,7 +577,7 @@ describe("ConversationView slash commands", () => {
     expect(html).toContain('role="combobox"');
   });
 
-  it.each(["/new", "/goal", "/agent", "/routine", "/sessions", "/settings"])(
+  it.each(["/new", "/task", "/agent", "/routine", "/sessions", "/settings"])(
     "lists %s in the menu",
     (name) => {
       expect(
@@ -586,13 +586,21 @@ describe("ConversationView slash commands", () => {
     },
   );
 
+  it("lists /goal only where the Session's goal is in reach", () => {
+    const commands = { onCommand: ignore, onOpenPanel: ignore };
+    expect(markup(PANTRY, commands, "/")).not.toContain("/goal");
+    expect(markup(PANTRY, { ...commands, sessionGoal: true }, "/")).toContain(
+      "/goal",
+    );
+  });
+
   it("narrows the menu to what the draft starts", () => {
     const html = markup(
       PANTRY,
       { onCommand: ignore, onOpenPanel: ignore },
-      "/go",
+      "/ta",
     );
-    expect(html).toContain("/goal");
+    expect(html).toContain("/task");
     expect(html).not.toContain("/routine");
   });
 
@@ -773,7 +781,11 @@ const sendLine = (line: string, harness = harnessWith(), draft = line) => {
     },
     subject: sendSubject(),
   };
-  sendOf(props as ConversationViewProps, { command: true, panel: true })(line);
+  sendOf(props as ConversationViewProps, {
+    command: true,
+    goal: true,
+    panel: true,
+  })(line);
   return { drafts, sent, started };
 };
 
@@ -791,7 +803,7 @@ describe("A typed or picked executor command", () => {
       },
       subject: sendSubject(),
     } as ConversationViewProps;
-    const send = sendOf(props, { command: true, panel: true });
+    const send = sendOf(props, { command: true, goal: true, panel: true });
 
     send("hello");
     send("/compact");
@@ -907,7 +919,7 @@ describe("Send while a command waits to settle", () => {
     };
     const start = inBackgroundOf(
       props as ConversationViewProps,
-      { command: true, panel: true },
+      { command: true, goal: true, panel: true },
       (text) => {
         sent.push(text);
       },

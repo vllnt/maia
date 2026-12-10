@@ -91,7 +91,7 @@ export type ComposerProps = {
 
 const NO_QUEUE: readonly QueuedRow[] = [];
 
-const NO_REACH: Reach = { command: false, panel: false };
+const NO_REACH: Reach = { command: false, goal: false, panel: false };
 
 const POPOVER = "absolute inset-x-0 bottom-full z-10 mb-2 [&>*]:max-w-full";
 

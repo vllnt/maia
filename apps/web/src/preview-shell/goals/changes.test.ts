@@ -66,7 +66,7 @@ describe("changeBoard", () => {
       title: "g",
     });
     expect(find(after, "g")?.activity.at(-1)?.text).toBe(
-      "Started a Session and claimed the goal",
+      "Started a Session and claimed the task",
     );
   });
 

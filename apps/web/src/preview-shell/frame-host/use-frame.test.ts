@@ -298,8 +298,8 @@ describe("workspaceIdOf and newGoalPathOf", () => {
     );
   });
 
-  it("opens the Workspace goals with the new-goal line", () => {
-    expect(newGoalPathOf("studio")).toBe("/preview/w/studio/goals?new=1");
+  it("opens the Workspace Tasks page with the new-task line", () => {
+    expect(newGoalPathOf("studio")).toBe("/preview/w/studio/tasks?new=1");
   });
 });
 

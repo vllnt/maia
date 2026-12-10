@@ -306,13 +306,13 @@ export const LayoutToggle = ({
   </div>
 );
 
-/** The "New goal" line: Enter adds the goal, Escape leaves it. */
+/** The "New task" line: Enter adds the task, Escape leaves it. */
 export const QuickAdd = ({
   focusOnMount = false,
   inputRef,
   onAdd,
   onCancel,
-  placeholder = "New goal",
+  placeholder = "New task",
 }: {
   /** Focus the line once it shows: the person asked for a new goal. */
   readonly focusOnMount?: boolean;

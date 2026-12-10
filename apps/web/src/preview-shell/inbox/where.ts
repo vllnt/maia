@@ -47,7 +47,7 @@ export const crumbsOf = (
         },
     goalId === undefined
       ? undefined
-      : { href: goalPath(workspaceId, goalId), label: "Goal" },
+      : { href: goalPath(workspaceId, goalId), label: "Task" },
   ].filter((crumb) => crumb !== undefined);
 };
 

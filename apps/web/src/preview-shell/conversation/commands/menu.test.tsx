@@ -10,7 +10,7 @@ const ignore = () => {
   // The markup alone is under test: nothing happens on a press.
 };
 
-const BOTH = { command: true, panel: true };
+const BOTH = { command: true, goal: true, panel: true };
 
 const HARNESS: HarnessCommands = {
   entries: [
@@ -45,8 +45,9 @@ describe("CommandMenu", () => {
   it("lists each command with how to type it and what it does", () => {
     const html = markup("/");
     expect(html).toContain('role="listbox"');
-    expect(html).toContain("/goal &lt;goal&gt;");
-    expect(html).toContain("/new [task]");
+    expect(html).toContain("/task &lt;title&gt;");
+    expect(html).toContain("/goal [goal]");
+    expect(html).toContain("/new [prompt]");
     expect(html).toContain("Open the settings");
     expect(html.match(/role="option"/gu)?.length).toBe(COMMANDS.length);
   });
@@ -54,7 +55,7 @@ describe("CommandMenu", () => {
   it("marks the highlighted row selected", () => {
     const html = markup("/", 1);
     expect(html.match(/aria-selected="true"/gu)?.length).toBe(1);
-    expect(html).toMatch(/aria-selected="true"[^>]*id="menu-goal"/u);
+    expect(html).toMatch(/aria-selected="true"[^>]*id="menu-task"/u);
   });
 
   it("names a row by the menu id and the command", () => {

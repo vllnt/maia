@@ -52,7 +52,7 @@ const RailFoot = ({ nav }: { readonly nav: RailNav }) => (
 );
 
 /**
- * The left rail, organisation level: the search field; Assistant, Goals,
+ * The left rail, organisation level: the search field; Assistant, Tasks,
  * Agents and Routines; PROJECTS, one row per Project; Settings. Usage
  * shows in the top bar's ring. The Workspace switcher lives in the top bar. It renders and holds
  * no state: the frame says which page is active (from the URL) and where each

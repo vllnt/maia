@@ -176,7 +176,7 @@ export const dependencyHintOf = (
   const [first] = open;
   return open.length === 1 && first !== undefined
     ? `Waits on “${first.title}”`
-    : `Waits on ${String(open.length)} goals`;
+    : `Waits on ${String(open.length)} tasks`;
 };
 
 /** The goals that wait on this one. */
@@ -231,7 +231,7 @@ export const ACTION_LABELS: Readonly<Record<GoalActionKind, string>> = {
 
 /** Why Start is missing on a backlog goal, for the card's hint; undefined when it can start. */
 export const startBlockerOf = (goal: Goal): string | undefined => {
-  if (goal.state === "waiting") return "Waits on other goals";
+  if (goal.state === "waiting") return "Waits on other tasks";
   if (goal.state === "blocked") return "On hold";
   return undefined;
 };

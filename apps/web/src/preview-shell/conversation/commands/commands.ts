@@ -6,23 +6,29 @@ import type { HarnessCommands, HarnessEntry } from "../../chat-tools";
 export type PanelTab = "automation" | "home" | "settings";
 
 export type CommandName =
-  "agent" | "goal" | "new" | "routine" | "sessions" | "settings";
+  "agent" | "goal" | "new" | "routine" | "sessions" | "settings" | "task";
 
 export type CommandSpec = {
   /** Runs through `onCommand` when the line carries text, or when it needs none. */
   readonly acts: boolean;
   /** The text after the name: none, optional or required. */
   readonly args: "none" | "optional" | "required";
-  /** The word that stands for that text in the menu: `/goal <goal>`. */
+  /** The word that stands for that text in the menu: `/task <title>`. */
   readonly argsHint: string;
   readonly name: CommandName;
   /** The tab it opens: always when it does not act, else when no text follows the name. */
   readonly opens?: PanelTab;
+  /** It acts on the shown Session's goal, so it needs that goal in reach (`Reach.goal`). */
+  readonly sessionGoal?: true;
   readonly summary: string;
 };
 
-/** What the conversation can do for a command: act on it, open a tab, or both. */
-export type Reach = { readonly command: boolean; readonly panel: boolean };
+/** What the conversation can do for a command: act on it, edit the shown Session's goal, open a tab. */
+export type Reach = {
+  readonly command: boolean;
+  readonly goal: boolean;
+  readonly panel: boolean;
+};
 
 /**
  * What a line of the composer means once the person sends it. A declared
@@ -72,16 +78,24 @@ export const COMMANDS: readonly CommandSpec[] = [
   {
     acts: true,
     args: "optional",
-    argsHint: "task",
+    argsHint: "prompt",
     name: "new",
     summary: "Start a new Session",
   },
   {
     acts: true,
     args: "required",
+    argsHint: "title",
+    name: "task",
+    summary: "Add a task",
+  },
+  {
+    acts: true,
+    args: "optional",
     argsHint: "goal",
     name: "goal",
-    summary: "Add a goal",
+    sessionGoal: true,
+    summary: "Set this Session's goal",
   },
   {
     acts: true,
@@ -123,7 +137,10 @@ const NAMING = /^\/((?:[a-z][a-z0-9-]*)?)$/iu;
 const LINE = /^\/([a-z][a-z0-9-]*)(?:\s+([\s\S]*))?$/iu;
 
 const isAvailable = (spec: CommandSpec, reach: Reach): boolean =>
-  (spec.acts && reach.command) || (spec.opens !== undefined && reach.panel);
+  (spec.acts &&
+    reach.command &&
+    (spec.sessionGoal === undefined || reach.goal)) ||
+  (spec.opens !== undefined && reach.panel);
 
 /** The command a line names, with the text after the name; none for plain text or an unknown name. */
 export const parseCommand = (
@@ -141,7 +158,7 @@ export const parseCommand = (
  * The rows the menu lists while the line is `/` and the start of a name:
  * Maia's own commands, then the executor's. An executor command named like
  * one of Maia's in reach stays out, as Send would run Maia's, so `/goal` is
- * Maia's alone where Maia can add a goal, and the executor's elsewhere.
+ * Maia's alone where a Session's goal is in reach, and the executor's elsewhere.
  */
 export const menuOf = (
   line: string,
@@ -223,7 +240,7 @@ export const pickOf = (item: MenuItem): MenuPick | undefined => {
     : { draft: `/${spec.name} `, kind: "complete" };
 };
 
-/** The line as the menu writes it: `/goal <goal>`, `/new [task]`, `/settings`, `/compact [text]`. */
+/** The line as the menu writes it: `/task <title>`, `/new [prompt]`, `/settings`, `/compact [text]`. */
 export const usageOf = (item: MenuItem): string => {
   if (item.kind === "harness") {
     const { entry } = item;

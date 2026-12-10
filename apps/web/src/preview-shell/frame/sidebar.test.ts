@@ -71,8 +71,8 @@ describe("Back to app", () => {
   });
 
   it("remembers Workspace pages by their path", () => {
-    expect(appPathOf(["w", "ws1", "goals"])).toBe("/preview/w/ws1/goals");
-    expect(isAppPath(appPathOf(["w", "ws1", "goals"]))).toBe(true);
+    expect(appPathOf(["w", "ws1", "tasks"])).toBe("/preview/w/ws1/tasks");
+    expect(isAppPath(appPathOf(["w", "ws1", "tasks"]))).toBe(true);
     expect(isAppPath(appPathOf(["settings", "node"]))).toBe(false);
     expect(isAppPath(appPathOf([]))).toBe(false);
   });

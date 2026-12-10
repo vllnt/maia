@@ -46,7 +46,7 @@ describe("linkView", () => {
     const agents = linkView("agents", COUNTS, "w1");
     expect(agents.href).toBe("/preview/w/w1/agents");
     expect(agents.action).toBe("Open Agents");
-    expect(linkView("goals", COUNTS, "w1").href).toBe("/preview/w/w1/goals");
+    expect(linkView("goals", COUNTS, "w1").href).toBe("/preview/w/w1/tasks");
     expect(linkView("inbox", COUNTS, "w1").href).toBe("/preview/w/w1/inbox");
     expect(linkView("routines", COUNTS, "w1").href).toBe(
       "/preview/w/w1/routines",

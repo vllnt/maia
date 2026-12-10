@@ -61,7 +61,7 @@ const NAMES = {
   compact: "Compact",
   done: STATE_WORDS.finished,
   failed: STATE_WORDS.failed,
-  goals: "Goals",
+  goals: "Tasks",
   green: "Green",
   grey: "Grey",
   idle: STATE_WORDS.ready,

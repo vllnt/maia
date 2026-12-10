@@ -13,8 +13,9 @@ import {
 } from "./shell.ts";
 
 /**
- * The goals on the Web Project's board, as the seed left them: two ready
- * (one assigned to the Reviewer), one claimed and one completed.
+ * The tasks on the Web Project's board, as the seed left them: two ready
+ * (one assigned to the Reviewer), one claimed and one completed. The page
+ * is Tasks at `/tasks`; its old `/goals` address still opens it.
  */
 const goalLink = (page: Page, title: string) =>
   page
@@ -24,18 +25,20 @@ const goalLink = (page: Page, title: string) =>
 const TITLES = Object.values(GOALS);
 
 test.describe(
-  "Workspace goals on the seeded Node",
+  "Workspace tasks on the seeded Node",
   { tag: "@flow:goals" },
   () => {
-    test("lists every seeded goal once and switches to the board and back", async ({
+    test("lists every seeded task once and switches to the board and back", async ({
       page,
     }) => {
       const watched = watchPage(page);
-      await openIn(page, await inProject("web", "/goals"));
-      // The count reads apart from the word: "Goals, 4", not "Goals4".
-      await expect(
-        page.getByRole("heading", { level: 1 }),
-      ).toHaveAccessibleName(`Goals, ${String(TITLES.length)}`);
+      await openIn(page, await inProject("web", "/tasks"));
+      // The count reads apart from the word: "Tasks, 4", not "Tasks4".
+      const heading = page.getByRole("heading", { level: 1 });
+      await expect(heading).toHaveAccessibleName(
+        `Tasks, ${String(TITLES.length)}`,
+      );
+      await expect(heading).toHaveText(/^Tasks/u);
       await Promise.all(
         TITLES.map(async (title) => {
           await expect(goalLink(page, title), title).toHaveCount(1);
@@ -54,12 +57,26 @@ test.describe(
       expectQuiet(watched);
     });
 
-    test("each state's heading counts its goals", async ({ page }) => {
+    test("the old /goals address opens the Tasks page", async ({ page }) => {
+      const watched = watchPage(page);
+      const { goals } = await seededOf();
       await openIn(page, await inProject("web", "/goals"));
-      // The list draws the board's goals first; then the headings hold their counts.
       await expect(
         page.getByRole("heading", { level: 1 }),
-      ).toHaveAccessibleName(`Goals, ${String(TITLES.length)}`);
+      ).toHaveAccessibleName(`Tasks, ${String(TITLES.length)}`);
+      await openIn(page, await inProject("web", `/goals/${goals.assigned}`));
+      await expect(
+        page.getByRole("heading", { name: GOALS.assigned }),
+      ).toBeVisible();
+      expectQuiet(watched);
+    });
+
+    test("each state's heading counts its tasks", async ({ page }) => {
+      await openIn(page, await inProject("web", "/tasks"));
+      // The list draws the board's tasks first; then the headings hold their counts.
+      await expect(
+        page.getByRole("heading", { level: 1 }),
+      ).toHaveAccessibleName(`Tasks, ${String(TITLES.length)}`);
       const counts = await page
         .getByRole("heading", { level: 2 })
         .evaluateAll((headings) =>
@@ -71,66 +88,66 @@ test.describe(
           ),
         );
       const total = counts.reduce((sum, count) => sum + Number(count), 0);
-      expect(total, "goals counted under the state headings").toBe(
+      expect(total, "tasks counted under the state headings").toBe(
         TITLES.length,
       );
     });
 
-    test("a goal opens in a drawer over the list, and Esc returns to the list", async ({
+    test("a task opens in a drawer over the list, and Esc returns to the list", async ({
       page,
     }) => {
       const { goals } = await seededOf();
-      await openIn(page, await inProject("web", "/goals"));
+      await openIn(page, await inProject("web", "/tasks"));
       await goalLink(page, GOALS.started).click();
       await expect(page).toHaveURL(
-        await inProject("web", `/goals/${goals.started}`),
+        await inProject("web", `/tasks/${goals.started}`),
       );
-      const drawer = page.getByRole("dialog", { name: "Goal" });
+      const drawer = page.getByRole("dialog", { name: "Task" });
       await expect(
         drawer.getByRole("heading", { name: GOALS.started }),
       ).toBeVisible();
       await expectLayoutHolds(page);
       await page.keyboard.press("Escape");
       await expect(drawer).toBeHidden();
-      await expect(page).toHaveURL(await inProject("web", "/goals"));
+      await expect(page).toHaveURL(await inProject("web", "/tasks"));
       await expect(
         page.getByRole("radiogroup", { name: "Layout" }),
       ).toBeVisible();
     });
 
-    test("a goal's own address opens its full page with a link back to its Project's goals", async ({
+    test("a task's own address opens its full page with a link back to its Project's tasks", async ({
       page,
     }) => {
       const watched = watchPage(page);
       const { goals, projects } = await seededOf();
-      await openIn(page, await inProject("web", `/goals/${goals.assigned}`));
-      await expect(page.getByRole("dialog", { name: "Goal" })).toHaveCount(0);
+      await openIn(page, await inProject("web", `/tasks/${goals.assigned}`));
+      await expect(page.getByRole("dialog", { name: "Task" })).toHaveCount(0);
       await expect(
         page.getByRole("heading", { name: GOALS.assigned }),
       ).toBeVisible();
-      // The goal sits on the Web Project's board: the link opens that Project's goals.
+      // The task sits on the Web Project's board: the link opens that Project's tasks.
       await page
         .getByRole("main")
-        .getByRole("link", { exact: true, name: "Project goals" })
+        .getByRole("link", { exact: true, name: "Project tasks" })
         .click();
       await expect(page).toHaveURL(
-        await inProject("web", `/goals?project=${projects.web}`),
+        await inProject("web", `/tasks?project=${projects.web}`),
       );
       expectQuiet(watched);
     });
 
-    test("goals?new=1 focuses the New goal line", async ({ page }) => {
-      await openIn(page, await inProject("web", "/goals?new=1"));
+    test("tasks?new=1 focuses the New task line", async ({ page }) => {
+      await openIn(page, await inProject("web", "/tasks?new=1"));
       await expect(
-        page.getByRole("textbox", { name: "New goal" }),
+        page.getByRole("textbox", { name: "New task" }),
       ).toBeFocused();
     });
 
-    test("a Workspace with no goal says no goal matches", async ({ page }) => {
+    test("a Workspace with no task says no task matches", async ({ page }) => {
       const { containers } = await seededOf();
-      await openIn(page, await urlOf(`/w/${containers.team}/goals`));
+      await openIn(page, await urlOf(`/w/${containers.team}/tasks`));
       await expect(
-        page.getByText(/^No goal matches these filters/u),
+        page.getByText(/^No task matches these filters/u),
       ).toBeVisible();
     });
   },

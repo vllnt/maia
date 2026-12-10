@@ -69,13 +69,13 @@ const ROUTES: readonly Route[] = [
   },
   { name: "session-new", url: async () => projectUrl("web", "/s/new") },
   { name: "workspace-new", url: async () => inProject("web", "/new") },
-  { name: "goals", url: async () => inProject("web", "/goals") },
+  { name: "goals", url: async () => inProject("web", "/tasks") },
   {
     name: "goal",
     url: async () =>
       inProject(
         "web",
-        `/goals/${await seededId(({ goals }) => goals.started)}`,
+        `/tasks/${await seededId(({ goals }) => goals.started)}`,
       ),
   },
   { name: "agents", url: async () => inProject("web", "/agents") },
@@ -108,7 +108,7 @@ const ROUTES: readonly Route[] = [
   { name: "settings", url: async () => urlOf("/settings") },
   { name: "onboarding", url: async () => urlOf("/onboarding") },
   { name: "load-project", url: async () => projectUrl("load") },
-  { name: "load-goals", url: async () => inProject("load", "/goals") },
+  { name: "load-goals", url: async () => inProject("load", "/tasks") },
   { name: "load-agents", url: async () => inProject("load", "/agents") },
   { name: "load-routines", url: async () => inProject("load", "/routines") },
   {

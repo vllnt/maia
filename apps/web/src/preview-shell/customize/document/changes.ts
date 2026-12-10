@@ -293,7 +293,7 @@ const STATUS_NAMES = {
 
 const SECTION_NAMES = {
   agents: "Agents",
-  goals: "Goals",
+  goals: "Tasks",
   inbox: "Inbox",
   routines: "Routines",
 } as const;
