@@ -490,6 +490,7 @@ const validateNormalizedLaunch = (
     validateLaunchArguments(request) ??
     validateLaunchEnvironment(request) ??
     validateReadDenials(request) ??
+    validateDarwinSeatbelt(request) ??
     validateFilesystemMode(request) ??
     validateResourceLimits(request) ??
     validateStreamLimits(request);
@@ -759,6 +760,7 @@ export type ProcessLaunchNormalization =
 type NormalizedLaunchFields = ProcessResourceLaunchRequest;
 
 type LaunchSnapshotContext = {
+  readonly darwinSeatbeltValue: unknown;
   readonly filesystemValue: unknown;
   readonly interactiveTerminalValue: unknown;
   readonly readDenialsValue: unknown;
@@ -811,6 +813,57 @@ const validateReadDenials = (
     ? undefined
     : invalidLaunch("The managed process read denials are invalid.");
 
+/** The ACP trees, which run under a macOS Seatbelt profile (ACP-2). */
+export const DARWIN_SEATBELT_OWNERS: ReadonlySet<string> = new Set([
+  "antigravity-session",
+  "grok-cli-session",
+]);
+
+/** A rendered profile stays far below this. */
+const MAXIMUM_SEATBELT_PROFILE_BYTES = 16 * 1024;
+
+/** The parameters a profile names: its roots, their ancestors, its denials. */
+const SEATBELT_PARAMETER = /^(?:ANCESTOR|DENY|ROOT)_\d{1,2}$/u;
+
+const snapshotDarwinSeatbelt = (
+  value: unknown,
+): ProcessResourceLaunchRequest["darwinSeatbelt"] => {
+  if (!Predicate.isObjectOrArray(value)) return;
+  if (inspectArrayShape(value) !== "non_array") return;
+  const profile = dataProperty(value, "profile");
+  const parameters = snapshotEnvironment(dataProperty(value, "parameters"));
+  return typeof profile === "string" && parameters !== undefined
+    ? Object.freeze({
+        parameters: parameters as Readonly<Record<string, string>>,
+        profile,
+      })
+    : undefined;
+};
+
+const seatbeltPath = (path: string): boolean =>
+  isAbsolute(path) &&
+  !path.endsWith("/") &&
+  posix.normalize(path) === path &&
+  boundedText(path, processResourcePolicy.maximumPathBytes) &&
+  !path.includes("\n");
+
+/** An ACP tree's profile: a worktree root, and every parameter a path. */
+const validateDarwinSeatbelt = (
+  request: ProcessResourceLaunchRequest,
+): NodeRuntimeError | undefined => {
+  const seatbelt = request.darwinSeatbelt;
+  if (seatbelt === undefined) return;
+  const entries = Object.entries(seatbelt.parameters);
+  return DARWIN_SEATBELT_OWNERS.has(request.owner.kind) &&
+    boundedText(seatbelt.profile, MAXIMUM_SEATBELT_PROFILE_BYTES) &&
+    "ROOT_0" in seatbelt.parameters &&
+    entries.every(
+      ([key, path]) => SEATBELT_PARAMETER.test(key) && seatbeltPath(path),
+    )
+    ? undefined
+    : invalidLaunch("The managed process Seatbelt profile is invalid.");
+};
+
 /**
  * Who may run its own filesystem sandbox: a coding Claude Code tree, and a
  * Project command that is bubblewrap at its one path with the argument vector
@@ -844,6 +897,9 @@ const snapshotLaunchFieldValues = (
   context: LaunchSnapshotContext,
 ) => ({
   arguments_: snapshotArguments(dataProperty(input, "arguments_")),
+  ...(context.darwinSeatbeltValue === undefined
+    ? {}
+    : { darwinSeatbelt: snapshotDarwinSeatbelt(context.darwinSeatbeltValue) }),
   environment: snapshotEnvironment(dataProperty(input, "environment")),
   executable: dataProperty(input, "executable"),
   ...(context.filesystemValue === undefined
@@ -881,12 +937,16 @@ const validSnapshotLaunchFields = (
     fields.interactiveTerminal !== undefined) &&
   (context.repositoryAuthorityValue === undefined ||
     fields.repositoryAuthority !== undefined) &&
-  (context.readDenialsValue === undefined || fields.readDenials !== undefined);
+  (context.readDenialsValue === undefined ||
+    fields.readDenials !== undefined) &&
+  (context.darwinSeatbeltValue === undefined ||
+    fields.darwinSeatbelt !== undefined);
 
 const snapshotLaunchFields = (
   input: object,
 ): NormalizedLaunchFields | undefined => {
   const context: LaunchSnapshotContext = {
+    darwinSeatbeltValue: optionalDataProperty(input, "darwinSeatbelt"),
     filesystemValue: optionalDataProperty(input, "filesystem"),
     interactiveTerminalValue: optionalDataProperty(
       input,

@@ -819,7 +819,81 @@ failed:
   return -1;
 }
 
+/*
+ * The libSystem entry point sandbox-exec(1) uses; the SDK header declares
+ * only the deprecated sandbox_init. Flags 0 takes profile text; parameters
+ * alternate key and value and end with NULL.
+ */
+extern int sandbox_init_with_parameters(const char *profile, uint64_t flags,
+                                        const char *const parameters[],
+                                        char **errorbuf);
+extern void sandbox_free_error(char *errorbuf);
+
+#define MAIA_SEATBELT_PROFILE_VARIABLE "MAIA_PROCESS_HOST_SEATBELT_PROFILE"
+#define MAIA_SEATBELT_PARAMETERS_VARIABLE                                      \
+  "MAIA_PROCESS_HOST_SEATBELT_PARAMETERS"
+#define MAIA_MAX_SEATBELT_PARAMETERS 64U
+
+/* Splits `KEY=/path` lines into the NULL-ended key/value list, in place. */
+static bool maia_seatbelt_parameters(char *lines, const char **parameters) {
+  size_t count = 0U;
+  for (char *line = lines; line != NULL;) {
+    char *end = strchr(line, '\n');
+    if (end != NULL) {
+      *end = '\0';
+    }
+    char *separator = strchr(line, '=');
+    if (count == MAIA_MAX_SEATBELT_PARAMETERS || separator == NULL ||
+        separator == line || separator[1] != '/') {
+      return false;
+    }
+    *separator = '\0';
+    parameters[count * 2U] = line;
+    parameters[count * 2U + 1U] = separator + 1;
+    count += 1U;
+    line = end == NULL ? NULL : end + 1;
+  }
+  parameters[count * 2U] = NULL;
+  return true;
+}
+
+/*
+ * An ACP tree's Seatbelt profile (ACP-2). The helper applies it to itself
+ * just before it spawns the tree, which inherits it; the helper only reads
+ * and signals from then on. Without a profile nothing applies. Malformed
+ * parameters or a profile the kernel refuses fail the launch.
+ */
+static int maia_apply_seatbelt(void) {
+  const char *profile = getenv(MAIA_SEATBELT_PROFILE_VARIABLE);
+  const char *value = getenv(MAIA_SEATBELT_PARAMETERS_VARIABLE);
+  if (profile == NULL && value == NULL) {
+    return 0;
+  }
+  if (profile == NULL || value == NULL || profile[0] == '\0') {
+    return -1;
+  }
+  char *lines = strdup(value);
+  if (lines == NULL) {
+    return -1;
+  }
+  const char *parameters[MAIA_MAX_SEATBELT_PARAMETERS * 2U + 1U];
+  int result = -1;
+  if (maia_seatbelt_parameters(lines, parameters)) {
+    char *error = NULL;
+    result = sandbox_init_with_parameters(profile, 0U, parameters, &error);
+    if (error != NULL) {
+      sandbox_free_error(error);
+    }
+  }
+  free(lines);
+  return result == 0 ? 0 : -1;
+}
+
 static int maia_spawn_target(maia_host *host) {
+  if (maia_apply_seatbelt() != 0) {
+    host->prepare_diagnostic = "seatbelt_failed";
+    return -1;
+  }
   if (host->launch.interactive_terminal) {
     return maia_spawn_terminal_target(host);
   }

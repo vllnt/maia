@@ -9,13 +9,16 @@ import { EXECUTOR_IDS, MAX_TURN_RESPONSE_BYTES } from "@maiaos/protocol";
 import { Deferred, Duration, Effect, FileSystem } from "effect";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
+import {
+  makeTestProcessResourceManager,
+  type ProcessResourceLaunchRequest,
+} from "../../runtime/process/resource/index.js";
 import type {
   ExecutorSessionActivationInput,
   WorkerApprovalAsk,
   WorkerApprovalOutcome,
 } from "../conversation/index.js";
-import type { AcpEntry } from "../registry/index.js";
+import { type AcpEntry, ANTIGRAVITY_ACP_ENTRY } from "../registry/index.js";
 
 import { openAcpConversation } from "./conversation.js";
 import { makeAcpExecutorRegistration } from "./executor-runtime.js";
@@ -96,6 +99,9 @@ const withConversation = <TValue>(
       ask: WorkerApprovalAsk,
     ) => Effect.Effect<WorkerApprovalOutcome>;
     readonly entry: AcpEntry;
+    readonly platform?: NodeJS.Platform;
+    /** Where the run records each launch request it spawns. */
+    readonly requests?: ProcessResourceLaunchRequest[];
     /** Where the run records what it saw, kept when the open fails. */
     readonly seen?: Seen;
     readonly stopWindow?: Duration.Duration;
@@ -109,7 +115,14 @@ const withConversation = <TValue>(
   const seen: Seen = input.seen ?? { asked: [], completed: [], signedIn: [] };
   return Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const manager = makeTestProcessResourceManager().manager;
+    const tested = makeTestProcessResourceManager().manager;
+    const manager = {
+      ...tested,
+      spawn: (request: ProcessResourceLaunchRequest) => {
+        input.requests?.push(request);
+        return tested.spawn(request);
+      },
+    };
     const conversation = yield* openAcpConversation({
       activation: input.activation,
       dependencies: {
@@ -152,6 +165,7 @@ const withConversation = <TValue>(
                   ),
               }
             : manager,
+        ...(input.platform === undefined ? {} : { platform: input.platform }),
         resolveExecutable: () => Effect.succeed(executable),
         ...(input.stopWindow === undefined
           ? {}
@@ -250,7 +264,7 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
       expect.objectContaining({
         executor: EXECUTOR_IDS.antigravity,
         forSessionOffered: false,
-        kind: "command",
+        kind: "tool",
         sessionId: "session_permission_0",
         summary: 'Run stub-command\n{\n  "command": "stub-command"\n}',
         turnId: "turn_1",
@@ -261,6 +275,74 @@ describe("the generic ACP adapter on Maia's stub agent", () => {
       name: "Run stub-command",
       output: "rejected",
     });
+  });
+
+  it("refuses a request to edit, run or change anything without asking a person, even one they would approve", async () => {
+    const kinds = [
+      "edit",
+      "delete",
+      "move",
+      "execute",
+      "switch_mode",
+      "other",
+      "none",
+    ];
+    const answers = await Promise.all(
+      kinds.map((kind) =>
+        withConversation(
+          {
+            activation: activation(`session_refused_${kind}`),
+            decide: () =>
+              Effect.succeed({ decision: "approve", forSession: false }),
+            entry: entry(),
+          },
+          (conversation, seen) =>
+            Effect.gen(function* () {
+              const run = yield* conversation.prompt(turn(`ask ${kind}`));
+              const { responseText } = yield* run.settled;
+              return { asked: seen.asked.length, responseText };
+            }),
+        ),
+      ),
+    );
+    expect(answers).toEqual(
+      kinds.map(() => ({ asked: 0, responseText: "rejected" })),
+    );
+  });
+
+  it("launches a macOS Session under a Seatbelt profile of its worktree, and Antigravity on Linux not at all", async () => {
+    const requests: ProcessResourceLaunchRequest[] = [];
+    await withConversation(
+      {
+        activation: activation("session_seatbelt"),
+        entry: entry({
+          readMode: { enforcedPlatforms: ["darwin"], modeId: "read" },
+        }),
+        platform: "darwin",
+        requests,
+      },
+      () => Effect.void,
+    );
+    const seatbelt = requests[0]?.darwinSeatbelt;
+    expect(seatbelt?.parameters).toMatchObject({
+      ["DENY_0"]: join(directory, "runtime"),
+      ["ROOT_0"]: directory,
+    });
+    expect(seatbelt?.profile).not.toContain(directory);
+    const linux = await withConversation(
+      {
+        activation: activation("session_seatbelt_linux"),
+        entry: ANTIGRAVITY_ACP_ENTRY,
+        platform: "linux",
+        requests,
+      },
+      () => Effect.void,
+    ).catch((error: unknown) => error);
+    expect(linux).toMatchObject({
+      code: "command_not_implemented",
+      message: `The ${EXECUTOR_IDS.antigravity} executor cannot enforce an OS-level read-only workspace on linux, so it runs no Session.`,
+    });
+    expect(requests).toHaveLength(1);
   });
 
   it("cancels the turn on interrupt, keeping stopReason cancelled distinct from success", async () => {

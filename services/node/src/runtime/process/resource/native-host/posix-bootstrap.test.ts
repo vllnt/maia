@@ -9,6 +9,9 @@ import {
   linuxHelperContainment,
   PROCESS_HOST_FILESYSTEM_VARIABLE,
   PROCESS_HOST_READ_DENIALS_VARIABLE,
+  PROCESS_HOST_SEATBELT_PARAMETERS_VARIABLE,
+  PROCESS_HOST_SEATBELT_PROFILE_VARIABLE,
+  requireDarwinSeatbelt,
 } from "./posix-bootstrap.js";
 
 const NODE_UNIT = "/user.slice/user-1000.slice/maia-node-dev.service";
@@ -206,5 +209,49 @@ describe("helper environment", () => {
     expect(helperEnvironment({ targetTriple: "darwin-arm64" }, codex)).toEqual(
       {},
     );
+  });
+
+  it("hands a macOS helper an ACP tree's Seatbelt profile and its parameters, one per line, and a Linux helper neither", () => {
+    const acp = {
+      darwinSeatbelt: {
+        parameters: { ["DENY_0"]: "/home/u/.ssh", ["ROOT_0"]: "/work/tree" },
+        profile:
+          '(version 1)\n(allow default)\n(deny file-write* (subpath (param "ROOT_0")))',
+      },
+      owner: { kind: "antigravity-session" as const },
+    };
+    expect(helperEnvironment({ targetTriple: "darwin-arm64" }, acp)).toEqual({
+      [PROCESS_HOST_SEATBELT_PARAMETERS_VARIABLE]:
+        "DENY_0=/home/u/.ssh\nROOT_0=/work/tree",
+      [PROCESS_HOST_SEATBELT_PROFILE_VARIABLE]: acp.darwinSeatbelt.profile,
+    });
+    expect(helperEnvironment({ targetTriple: "linux-x64" }, acp)).toEqual({});
+  });
+});
+
+const seatbeltOutcome = (
+  targetTriple: Parameters<typeof requireDarwinSeatbelt>[0]["targetTriple"],
+  request: Parameters<typeof requireDarwinSeatbelt>[1],
+) =>
+  Effect.runSync(
+    Effect.result(requireDarwinSeatbelt({ targetTriple }, request)),
+  );
+
+describe("an ACP launch on macOS without its Seatbelt profile", () => {
+  const acp = { owner: { kind: "antigravity-session" as const } };
+  const outcome = seatbeltOutcome;
+
+  it("is refused before the helper starts, while a Linux ACP launch or another owner on macOS passes", () => {
+    expect(outcome("darwin-arm64", acp)).toMatchObject({
+      failure: { code: "configuration_invalid" },
+    });
+    expect(outcome("linux-x64", acp)._tag).toBe("Success");
+    expect(outcome("darwin-arm64", claude)._tag).toBe("Success");
+    expect(
+      outcome("darwin-arm64", {
+        ...acp,
+        darwinSeatbelt: { parameters: {}, profile: "(version 1)" },
+      })._tag,
+    ).toBe("Success");
   });
 });

@@ -65,6 +65,7 @@ export {
   type ProcessResourceManagerWithPiRpcRevocation,
 } from "./internal-spawn.js";
 export {
+  DARWIN_SEATBELT_OWNERS,
   normalizeProcessLaunch,
   processResourcePolicy,
   validateProcessLaunch,
