@@ -160,7 +160,8 @@ export const readSessionAgentMemory = (db: Db, sid: string) => {
   };
 };
 type MemoryRecord = NonNullable<ReturnType<typeof readSessionAgentMemory>>;
-const kv = (k: string, v?: string) =>
+/** One escaped XML attribute, or nothing for an absent value. */
+export const kv = (k: string, v?: string) =>
   v === undefined
     ? ""
     : ` ${k}="${v.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}"`;
