@@ -29,6 +29,7 @@ import {
   type TurnContextBlock,
   type TurnContextSource,
 } from "../../harness/turn-context/index.js";
+import { operatorProfileDeliveryFor } from "../../operator-profile/index.js";
 import {
   projectInstructionsDeliveryFor,
   type ProjectInstructionsLaunch,
@@ -362,7 +363,7 @@ const reservedSwitchContextBytes = Effect.fn("Session.reservedSwitchBytes")(
       return goalBlock ? Buffer.byteLength(goalBlock, "utf8") + 2 : 0;
     const due = yield* dueTurnContext(
       new Map(),
-      makePiTurnContext(services, activation.sessionId),
+      makeTurnContext(services, activation.sessionId),
     );
     return due.reduce(
       (total, { block }) => total + Buffer.byteLength(block, "utf8") + 2,
@@ -658,7 +659,9 @@ const activatePiSession = Effect.fn("Session.activatePiSession")(function* (
     sessionId: sid,
     ...(pending ? { skipHistorySeed: true } : {}),
     stillWanted: launchStillWanted(services, activation),
-    turnContext: makePiTurnContext(services, sid),
+    turnContext: makeTurnContext(services, sid, {
+      resumed: request.kind === "resume" && request.empty !== true,
+    }),
     turns: piActivationTurns(services, activation, useSeed),
     workingDirectory: activation.workingDirectory,
     workspaceId: activation.workspaceId,
@@ -900,41 +903,21 @@ const projectKnowledgeSource = (
     projectKnowledgeDeliveryFor,
   );
 
-/** What every Session's turns lead with from its Project, in order: the instructions, then the knowledge. */
+type ProjectTurnOptions = {
+  readonly boundAgent?: boolean;
+  readonly launched?: string;
+  readonly resumed?: boolean;
+};
+
+/** What every Session's turns lead with from its Project, in order: instructions, knowledge, bound Agent memory, then the Operator Profile. */
 const makeProjectTurnContext = (
   services: SessionActivationServices,
   sessionId: string,
-  launched?: string,
+  options: ProjectTurnOptions = {},
 ): readonly TurnContextSource[] => [
-  projectInstructionsSource(services, sessionId, launched),
+  projectInstructionsSource(services, sessionId, options.launched),
   projectKnowledgeSource(services, sessionId),
-];
-
-/** Managed Pi Sessions receive Project context plus Goal delivery (Agent memory stays scoped to bound Agents). */
-const makePiTurnContext = (
-  services: SessionActivationServices,
-  sessionId: string,
-): readonly TurnContextSource[] => [
-  ...makeProjectTurnContext(services, sessionId),
-  turnContextSource(
-    "goal",
-    services.database.readSessionGoal(sessionId),
-    goalDeliveryFor,
-  ),
-];
-
-/** What each turn of an executor Session may lead with: instructions, knowledge, bound Agent memory, then goal. */
-const makeExecutorTurnContext = (
-  services: SessionActivationServices,
-  sessionId: string,
-  options: {
-    readonly boundAgent: boolean;
-    readonly launched?: string;
-    readonly resumed: boolean;
-  },
-): readonly TurnContextSource[] => [
-  ...makeProjectTurnContext(services, sessionId, options.launched),
-  ...(options.boundAgent
+  ...(options.boundAgent === true
     ? [
         turnContextSource(
           "agent-memory",
@@ -944,6 +927,21 @@ const makeExecutorTurnContext = (
         ),
       ]
     : []),
+  turnContextSource(
+    "operator-profile",
+    services.database.readSessionOperatorProfile(sessionId),
+    (page, delivered) =>
+      operatorProfileDeliveryFor(page, delivered, options.resumed),
+  ),
+];
+
+/** What each turn of a Pi or executor Session may lead with: its Project's sources, then goal. */
+const makeTurnContext = (
+  services: SessionActivationServices,
+  sessionId: string,
+  options: ProjectTurnOptions = {},
+): readonly TurnContextSource[] => [
+  ...makeProjectTurnContext(services, sessionId, options),
   turnContextSource(
     "goal",
     services.database.readSessionGoal(sessionId),
@@ -990,7 +988,7 @@ const executorInstructionsInput = Effect.fn(
       : { projectInstructions: launch.block }),
     isCommandLine: (text: string) =>
       isDeclaredCommandLine(services.executors, executor?.kind, text),
-    turnContext: makeExecutorTurnContext(services, sessionId, {
+    turnContext: makeTurnContext(services, sessionId, {
       boundAgent,
       ...(launched === undefined ? {} : { launched }),
       resumed: request.kind === "resume" && request.empty !== true,
