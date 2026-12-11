@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -158,3 +158,116 @@ const checkCountClaim = (
 export const checkDocumentationDrift = ({ root = repositoryRoot } = {}) => [
   ...countClaims.flatMap((claim) => checkCountClaim(root, claim)),
 ];
+
+const architecturePage = "docs/contributing/architecture.mdx";
+const workspaceContainers = ["apps", "packages", "services"];
+
+/**
+ * The names of the workspace packages npm publishes (not `private`).
+ * @param {string} root @returns {ReadonlyArray<string>}
+ */
+const publishedPackages = (root) =>
+  workspaceContainers.flatMap((container) => {
+    const entries = (() => {
+      try {
+        return readdirSync(resolve(root, container), { withFileTypes: true });
+      } catch {
+        return [];
+      }
+    })();
+    return entries.flatMap((entry) => {
+      const manifest = entry.isDirectory()
+        ? readText(root, `${container}/${entry.name}/package.json`)
+        : false;
+      if (manifest === false) return [];
+      /** @type {{ name?: unknown; private?: unknown }} */
+      const parsed = JSON.parse(manifest);
+      return parsed.private === true || typeof parsed.name !== "string"
+        ? []
+        : [parsed.name];
+    });
+  });
+
+/**
+ * Findings for one list the page names against the list that exists.
+ * @param {Readonly<{ actual: ReadonlyArray<string>; named: ReadonlyArray<string>; owner: string; subject: string }>} lists
+ * @returns {ReadonlyArray<string>}
+ */
+const compareLists = ({ actual, named, owner, subject }) => [
+  ...named
+    .filter((name) => !actual.includes(name))
+    .map(
+      (name) =>
+        `${architecturePage}: names ${name} among the ${subject}, but it is not in ${owner}; remove it from the page`,
+    ),
+  ...actual
+    .filter((name) => !named.includes(name))
+    .map(
+      (name) =>
+        `${architecturePage}: does not name ${name}, which is in ${owner}; add it to the page`,
+    ),
+];
+
+/** @param {string} text @param {RegExp} pattern @returns {ReadonlyArray<string>} */
+const codeSpans = (text, pattern) =>
+  [...text.matchAll(pattern)].map(([, name = ""]) => name);
+
+const driftFix = "restore it or update scripts/quality/documentation-drift.mjs";
+
+/**
+ * The stated count and the names of the published package sentence.
+ * @param {string} root @param {RegExpExecArray} sentence
+ * @returns {ReadonlyArray<string>}
+ */
+const packageFindings = (root, [, count = "", list = ""]) => {
+  const named = codeSpans(list, /`(@[a-z-]+\/[a-z-]+)`/gu);
+  return [
+    ...(statedNumber(count) === named.length
+      ? []
+      : [
+          `${architecturePage}: says "${count}" published packages but names ${String(named.length)}; update the page`,
+        ]),
+    ...compareLists({
+      actual: publishedPackages(root),
+      named,
+      owner: "the public workspace packages",
+      subject: "published packages",
+    }),
+  ];
+};
+
+/**
+ * Findings for the target architecture page's lists that drift from the
+ * repository: the published package names against the public workspace
+ * packages, and the checks per CI stage against the guardrail manifest.
+ * @param {Readonly<{ checkIds: ReadonlyArray<string>; root?: string }>} options
+ * @returns {ReadonlyArray<string>}
+ */
+export const checkArchitecturePageDrift = ({
+  checkIds,
+  root = repositoryRoot,
+}) => {
+  const page = readText(root, architecturePage);
+  if (page === false) return [`${architecturePage}: cannot be read`];
+  const packages =
+    /The\s+(\w+)\s+published\s+package\s+names\s+stay:([^.]+)\./u.exec(page);
+  const stages =
+    /^Where each check runs in CI:\n\n((?:(?:- | {2}).*\n)+)/mu.exec(page);
+  if (packages === null)
+    return [
+      `${architecturePage}: no "The <count> published package names stay: ..." sentence; ${driftFix}`,
+    ];
+  if (stages === null)
+    return [
+      `${architecturePage}: no "Where each check runs in CI:" list; ${driftFix}`,
+    ];
+  return [
+    ...packageFindings(root, packages),
+    ...compareLists({
+      actual: checkIds,
+      named: codeSpans(stages[1] ?? "", /`([a-z]+(?:-[a-z]+)*)`/gu),
+      owner: "scripts/quality/architecture-manifest.mjs",
+      subject: "guardrail checks",
+    }),
+  ];
+};

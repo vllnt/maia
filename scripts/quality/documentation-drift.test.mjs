@@ -6,7 +6,11 @@ import test from "node:test";
 
 import { initializeFixtureRepository } from "../lib/process.mjs";
 
-import { checkDocumentationDrift } from "./documentation-drift.mjs";
+import { checks } from "./architecture-manifest.mjs";
+import {
+  checkArchitecturePageDrift,
+  checkDocumentationDrift,
+} from "./documentation-drift.mjs";
 
 const desktopReadmePath = "apps/desktop/README.md";
 const desktopMethodsPath = "apps/desktop/src-tauri/src/node_methods.rs";
@@ -211,4 +215,124 @@ void test("fails when a source of truth cannot be read", () => {
 
 void test("the repository states the counts its code holds", () => {
   assert.deepEqual(checkDocumentationDrift(), []);
+});
+
+const architecturePath = "docs/contributing/architecture.mdx";
+
+/** @param {string} packages @param {ReadonlyArray<string>} stages */
+const architecturePage = (packages, stages) =>
+  text([
+    "## Processes and packages",
+    "",
+    `The two published package names stay: ${packages}. Per-platform`,
+    "binaries ship as `@maiaos/bin-` packages.",
+    "",
+    "Where each check runs in CI:",
+    "",
+    ...stages,
+    "",
+    "So `check:architecture` adds no CI job.",
+  ]);
+
+/** @type {FixtureFiles} */
+const architectureFiles = [
+  ["apps/cli/package.json", '{"name":"@maiaos/cli"}\n'],
+  ["apps/web/package.json", '{"name":"@maiaos/web","private":true}\n'],
+  ["services/node/package.json", '{"name":"@maiaos/node"}\n'],
+  [
+    architecturePath,
+    architecturePage("`@maiaos/cli` and `@maiaos/node`", [
+      "- static checks job: `lint-policy`,",
+      "  `documentation-policy`",
+      "- no CI job: `public-check`, which a person runs with `pnpm public:check`",
+    ]),
+  ],
+];
+const checkIds = ["lint-policy", "documentation-policy", "public-check"];
+
+/** @param {FixtureFiles} overrides @param {(root: string) => void} run */
+const withArchitecturePage = (overrides, run) => {
+  const root = mkdtempSync(join(tmpdir(), "maia-architecture-drift-"));
+  try {
+    writeFiles(root, [...architectureFiles, ...overrides]);
+    run(root);
+  } finally {
+    rmSync(root, { force: true, recursive: true });
+  }
+};
+
+void test("the architecture page passes when its lists match the packages and the manifest", () => {
+  withArchitecturePage([], (root) => {
+    assert.deepEqual(checkArchitecturePageDrift({ checkIds, root }), []);
+  });
+});
+
+void test("a manifest check the page omits, or a check it names that is gone, fails", () => {
+  withArchitecturePage([], (root) => {
+    assert.deepEqual(
+      checkArchitecturePageDrift({
+        checkIds: ["lint-policy", "public-check", "growth"],
+        root,
+      }),
+      [
+        `${architecturePath}: names documentation-policy among the guardrail checks, but it is not in scripts/quality/architecture-manifest.mjs; remove it from the page`,
+        `${architecturePath}: does not name growth, which is in scripts/quality/architecture-manifest.mjs; add it to the page`,
+      ],
+    );
+  });
+});
+
+void test("a published package the page omits, or one it names that does not exist, fails", () => {
+  withArchitecturePage(
+    [
+      ["packages/sdk/package.json", '{"name":"@maiaos/sdk"}\n'],
+      [
+        "services/node/package.json",
+        '{"name":"@maiaos/node","private":true}\n',
+      ],
+    ],
+    (root) => {
+      assert.deepEqual(checkArchitecturePageDrift({ checkIds, root }), [
+        `${architecturePath}: names @maiaos/node among the published packages, but it is not in the public workspace packages; remove it from the page`,
+        `${architecturePath}: does not name @maiaos/sdk, which is in the public workspace packages; add it to the page`,
+      ]);
+    },
+  );
+});
+
+void test("a page without its list of checks per CI stage fails", () => {
+  withArchitecturePage(
+    [[architecturePath, architecturePage("`@maiaos/cli`", [])]],
+    (root) => {
+      assert.deepEqual(checkArchitecturePageDrift({ checkIds, root }), [
+        `${architecturePath}: no "Where each check runs in CI:" list; restore it or update scripts/quality/documentation-drift.mjs`,
+      ]);
+    },
+  );
+});
+
+void test("a stated package count that differs from the names it lists fails", () => {
+  withArchitecturePage(
+    [
+      [
+        architecturePath,
+        architecturePage("`@maiaos/cli`", [
+          "- static checks job: `lint-policy`",
+        ]),
+      ],
+    ],
+    (root) => {
+      assert.match(
+        checkArchitecturePageDrift({ checkIds, root }).join("\n"),
+        /says "two" published packages but names 1; update the page/u,
+      );
+    },
+  );
+});
+
+void test("the repository's architecture page names the published packages and the manifest's checks", () => {
+  assert.deepEqual(
+    checkArchitecturePageDrift({ checkIds: checks.map(({ id }) => id) }),
+    [],
+  );
 });

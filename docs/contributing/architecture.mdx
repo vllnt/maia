@@ -240,7 +240,8 @@ a lint whose error names the fix, or a CI check, in that order. Every ratchet
 has a baseline that only shrinks.
 
 `pnpm check:architecture` runs each local check once and exits 1 when one
-fails or a file the list names is missing. Its exit 0 covers the local checks
+fails, a file the list names is missing or an entry does not name its owner
+and removal condition. Its exit 0 covers the local checks
 only: the genericity scan and `pnpm public:check` need private input (the
 term list, the owner's confirmations), so it skips them, and a skipped check
 is not a pass. `pnpm check:architecture --list` prints each check with the
@@ -250,21 +251,29 @@ list lives in
 [`scripts/quality/architecture-manifest.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/architecture-manifest.mjs);
 a check that is added, merged or deleted updates it in the same pull request.
 
-Where CI runs them: the static checks job runs lint policy, registry parity,
-headless surface, environment variables, test quarantine, documentation
-contract and documentation policy; the growth job runs the growth budget and
-the change guard; the test job runs the protocol export snapshot test; the
-genericity workflow runs the genericity scan. `pnpm public:check` runs in no
-CI job: a person runs it on a mirror clone before a visibility change. So
-`check:architecture` adds no CI job.
+Where each check runs in CI:
 
-The [native gate](./development.mdx#native-gate) is a source candidate:
-`check:architecture` lists it as not run until a package has a baseline, and
-no CI job runs it yet.
+- static checks job: `lint-policy`, `registry-parity`, `headless-surface`,
+  `environment-variables`, `test-quarantine`, `documentation-contract`,
+  `documentation-policy`
+- growth job: `growth`, `change-guard`
+- test job: `protocol-public-exports`
+- genericity workflow: `genericity`
+- no CI job: `public-check`, which a person runs on a mirror clone before a
+  visibility change, and `native-gate`, a source candidate
+  ([native gate](./development.mdx#native-gate)) that `check:architecture`
+  lists as not run until a package has a baseline
+
+So `check:architecture` adds no CI job. The documentation policy keeps this
+page true: the list above names exactly the manifest's checks, and the
+published package names in [processes and packages](#processes-and-packages)
+exactly the workspace packages that are not private. It also holds each
+`AGENTS.md` to a line budget that only goes down
+([instruction budgets](./development.mdx#instruction-budgets)).
 
 Planned guardrails: a Node-versus-native differential suite, a resource-kind
-check for the six nouns, a lint that keeps provider names out of core, a
-store import ratchet, and a line budget for each `AGENTS.md`.
+check for the six nouns, a lint that keeps provider names out of core and a
+store import ratchet.
 
 ## Removal checklist
 

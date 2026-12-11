@@ -15,7 +15,12 @@ import { TextDecoder } from "node:util";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { checkDocumentationDrift } from "./documentation-drift.mjs";
+import { checks } from "./architecture-manifest.mjs";
+import {
+  checkArchitecturePageDrift,
+  checkDocumentationDrift,
+} from "./documentation-drift.mjs";
+import { checkInstructionBudgets } from "./instruction-budget.mjs";
 import { checkPlanningMaterial } from "./planning-material.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
@@ -708,6 +713,8 @@ const run = () => {
   const findings = [
     ...checkDocumentationPolicy(),
     ...checkDocumentationDrift(),
+    ...checkArchitecturePageDrift({ checkIds: checks.map(({ id }) => id) }),
+    ...checkInstructionBudgets(),
     ...checkPlanningMaterial(),
   ];
   findings.forEach((message) => {

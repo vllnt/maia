@@ -16,7 +16,8 @@ import { hasBaselinedPackage } from "./native-gate.mjs";
  * its source file, owner and the condition that retires it.
  *
  * `pnpm check:architecture` runs every local check once and exits 1 when a
- * check fails or a file the list names is missing. Its exit 0 covers no
+ * check fails, a file the list names is missing or an entry leaves a field
+ * (its owner or removal condition, say) empty. Its exit 0 covers no
  * more than the local checks: this command skips a check that needs private
  * input (a term list, the owner's confirmations), and a skip is not a pass.
  * `--list` prints the list and runs nothing. `--base <ref>` sets the base of
@@ -213,8 +214,15 @@ export const checks = [
         id: "documentation-drift",
         owner: documentation,
         removal: "never: extend it to AGENTS.md",
-        rule: "counts and lists in docs match the code",
+        rule: "counts and lists in docs match the code; the architecture page names the published packages and the checks below",
         source: "scripts/quality/documentation-drift.mjs",
+      },
+      {
+        id: "instruction-budget",
+        owner: documentation,
+        removal: "never: budgets only go down",
+        rule: "each AGENTS.md stays within its line budget",
+        source: "scripts/quality/instruction-budget.mjs",
       },
     ],
     runs: "pnpm lint:documentation; CI static checks",
@@ -239,6 +247,50 @@ export const checks = [
     source: "scripts/quality/public-check/public-check.mjs",
   }),
 ];
+
+const checkFields = /** @type {const} */ (["id", "runs", "script"]);
+const ruleFields = /** @type {const} */ ([
+  "id",
+  "owner",
+  "removal",
+  "rule",
+  "source",
+]);
+
+/**
+ * Findings for manifest entries that leave a field empty, guard no rule or
+ * reuse an id. Every rule names its owner and the condition that removes it.
+ * @param {ReadonlyArray<Check>} list
+ * @returns {ReadonlyArray<string>}
+ */
+export const manifestFindings = (list) => {
+  const fix = "fill it in scripts/quality/architecture-manifest.mjs";
+  const ids = list.flatMap(({ id, rules }) => [
+    id,
+    ...rules.map((entry) => `${id}/${entry.id}`),
+  ]);
+  return [
+    ...list.flatMap((check) => [
+      ...checkFields
+        .filter((field) => check[field].trim() === "")
+        .map((field) => `${check.id || "a check"}: names no ${field}; ${fix}`),
+      ...(check.rules.length === 0
+        ? [`${check.id}: guards no rule; ${fix}`]
+        : []),
+      ...check.rules.flatMap((entry) =>
+        ruleFields
+          .filter((field) => entry[field].trim() === "")
+          .map(
+            (field) =>
+              `${check.id}/${entry.id || "a rule"}: names no ${field}; ${fix}`,
+          ),
+      ),
+    ]),
+    ...ids
+      .filter((id, index) => ids.indexOf(id) !== index)
+      .map((id) => `${id}: the id is used twice; rename one`),
+  ];
+};
 
 /** @param {Check} check @returns {string} */
 const describe = ({ command, id, local, rules, runs, skip }) =>
@@ -301,23 +353,32 @@ const resultFor = (check, { base, exists, run }) => {
 };
 
 /**
- * Runs each local check once. `ok` holds when no check failed and no named
- * file is missing; skipped checks do not count as passed.
+ * Runs each local check once. `ok` holds when every entry names its fields,
+ * no check failed and no named file is missing; skipped checks do not count
+ * as passed.
  * @param {Context} context
- * @returns {Readonly<{ ok: boolean; results: ReadonlyArray<Result> }>}
+ * @returns {Readonly<{ findings: ReadonlyArray<string>; ok: boolean; results: ReadonlyArray<Result> }>}
  */
 export const checkArchitecture = (context) => {
+  const findings = manifestFindings(context.list);
   const results = context.list.map((check) => resultFor(check, context));
   return {
-    ok: results.every(
-      ({ outcome }) => outcome === "passed" || outcome === "skipped",
-    ),
+    findings,
+    ok:
+      findings.length === 0 &&
+      results.every(
+        ({ outcome }) => outcome === "passed" || outcome === "skipped",
+      ),
     results,
   };
 };
 
-/** @param {ReadonlyArray<Result>} results @returns {ReadonlyArray<string>} */
-export const reportLines = (results) => {
+/**
+ * @param {ReadonlyArray<Result>} results
+ * @param {ReadonlyArray<string>} [findings] manifest findings
+ * @returns {ReadonlyArray<string>}
+ */
+export const reportLines = (results, findings = []) => {
   /** @param {Outcome} outcome */
   const ids = (outcome) =>
     results
@@ -327,12 +388,13 @@ export const reportLines = (results) => {
   const skipped = ids("skipped");
   const failed = [...ids("failed"), ...ids("missing")];
   return [
+    ...findings.map((finding) => `FAIL manifest: ${finding}`),
     ...results.map(({ check, detail, outcome }) =>
       outcome === "passed"
         ? `pass ${check.id}`
         : `${outcome === "skipped" ? "SKIP" : "FAIL"} ${check.id}: ${detail}`,
     ),
-    `check:architecture: ${String(passed.length)} of ${String(results.length - skipped.length)} local checks passed${failed.length > 0 ? `; failed: ${failed.join(", ")}` : ""}.`,
+    `check:architecture: ${String(passed.length)} of ${String(results.length - skipped.length)} local checks passed${failed.length > 0 ? `; failed: ${failed.join(", ")}` : ""}${findings.length > 0 ? `; the manifest has ${String(findings.length)} incomplete entries` : ""}.`,
     skipped.length > 0
       ? `Not run, and not passes: ${skipped.join(", ")}. Exit 0 covers the local checks only.`
       : "Every listed check ran.",
@@ -360,13 +422,13 @@ if (isDirectRun(import.meta.url)) {
   if (values.list) {
     console.info(listChecks(checks));
   } else {
-    const { ok, results } = checkArchitecture({
+    const { findings, ok, results } = checkArchitecture({
       base: values.base,
       exists: (path) => existsSync(join(repositoryRoot, path)),
       list: checks,
       run: runNode,
     });
-    reportLines(results).forEach((line) => {
+    reportLines(results, findings).forEach((line) => {
       console.info(line);
     });
     if (!ok) process.exitCode = 1;
