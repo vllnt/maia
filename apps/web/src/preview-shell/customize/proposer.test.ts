@@ -74,6 +74,16 @@ describe("the phrase-book proposer", () => {
     ).toStrictEqual(["routines"]);
   });
 
+  it('reads "tasks" as the Tasks row the rail keeps as goals', () => {
+    expect(after("hide tasks").layout.rail.hidden).toStrictEqual(["goals"]);
+    expect(after("move tasks below inbox").layout.rail.sections).toStrictEqual([
+      "inbox",
+      "goals",
+      "agents",
+      "routines",
+    ]);
+  });
+
   it("moves a rail row first, last, or next to another", () => {
     expect(after("put agents first").layout.rail.sections).toStrictEqual([
       "agents",

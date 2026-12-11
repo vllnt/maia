@@ -452,7 +452,11 @@ export const snapshotOf = (cache: ReadCache, signedIn: boolean) =>
 /** One goal's task with its whole text, outcome and first page of its thread (`board.task.show`). */
 export const readGoalThread = (taskId: string) =>
   readNode((client, options) => client.showBoardTask({ taskId }, options)).pipe(
-    Effect.map(({ messages, task }): GoalThread => ({ messages, task })),
+    Effect.map(({ activity, messages, task }): GoalThread => ({
+      activity,
+      messages,
+      task,
+    })),
   );
 
 /**

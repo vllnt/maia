@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EMPTY_DATA, type PreviewData } from "../../preview-shell";
+import { goalTextOf } from "../../preview-shell/goals";
 import { entryOf } from "../../testing/session-fixtures";
 
 import {
@@ -17,7 +18,30 @@ const sessionFor = (id: string, createdAt: string, taskId = "task_one") =>
   entryOf({ createdAt, id, labels: { [GOAL_LABEL]: taskId } });
 
 describe("goalOf", () => {
-  it("maps a ready task to a goal of its Project, with the protocol's fields and empty prototype ones", () => {
+  it("maps a task to its Project's view, with the protocol's priority, revision and claim binding", () => {
+    const goal = goalOf(
+      boardTaskOf({
+        claim: {
+          ...claimOf({ id: "actor_operator", kind: "person" }),
+          binding: "session",
+        },
+        personAssignee: "actor_local_user",
+        priority: "urgent",
+        revision: "7",
+        state: "in_review",
+      }),
+      "project_one",
+    );
+    expect(goal).toMatchObject({
+      assigneeId: "actor_local_user",
+      claimBinding: "session",
+      priority: "urgent",
+      revision: "7",
+      state: "in_review",
+    });
+  });
+
+  it("maps a waiting task to a task of its Project, with the protocol's fields", () => {
     expect(
       goalOf(
         boardTaskOf({
@@ -49,12 +73,12 @@ describe("goalOf", () => {
       path: "goals",
       priority: "normal",
       projectId: "project_one",
-      reviewerIds: [],
+      revision: "1",
       sessionIds: [],
       state: "waiting",
+      textLoaded: false,
       title: "Ship the release notes",
       updatedAt: FIXTURE_AT,
-      watcherIds: [],
     });
   });
 
@@ -112,6 +136,9 @@ describe("actorIdOf", () => {
       "actor_operator",
     );
     expect(actorIdOf()).toBe("");
+    expect(
+      actorIdOf({ kind: "external", login: "octo-dev", provider: "github" }),
+    ).toBe("@octo-dev");
   });
 });
 
@@ -123,6 +150,7 @@ describe("withThread", () => {
       text: "Ship the release notes\n\nCover the 1.8 changes.",
     };
     const goal = withThread(goalOf(boardTaskOf(), "project_one"), {
+      activity: [],
       messages: [
         boardMessageOf(),
         boardMessageOf({
@@ -134,12 +162,75 @@ describe("withThread", () => {
       task,
     });
     expect(goal.description).toBe("Cover the 1.8 changes.");
+    expect(goal.textLoaded).toBe(true);
     expect(goal.result).toBe("Published.");
     expect(goal.reason).toBeUndefined();
     expect(goal.activity.map(({ id, text }) => [id, text])).toEqual([
       ["task_one-created", "Created the task"],
       ["message_reply", "Draft is up."],
     ]);
+  });
+
+  it("shows the Node's activity log, with the fields an update changed, in time order among the replies", () => {
+    const operator = { id: "actor_operator", kind: "person" } as const;
+    const goal = withThread(goalOf(boardTaskOf(), "project_one"), {
+      activity: [
+        {
+          actor: operator,
+          at: FIXTURE_AT,
+          kind: "created",
+          origin: "maia",
+          revision: "1",
+        },
+        {
+          actor: operator,
+          at: "2026-11-23T10:00:00.000Z",
+          fields: ["priority", "text"],
+          kind: "updated",
+          origin: "maia",
+          revision: "2",
+        },
+      ],
+      messages: [
+        boardMessageOf({
+          createdAt: "2026-11-23T09:00:00.000Z",
+          id: "message_reply",
+          text: "Draft is up.",
+        }),
+      ],
+      task: { ...boardTaskOf(), text: "Ship the release notes" },
+    });
+    expect(goal.activity.map(({ actorId, text }) => [actorId, text])).toEqual([
+      ["actor_operator", "Created the task"],
+      ["actor_operator", "Draft is up."],
+      ["actor_operator", "Updated the task: priority, text"],
+    ]);
+  });
+
+  it("leaves a newer task's text unloaded when the read is of an older revision", () => {
+    const summary = goalOf(boardTaskOf({ revision: "3" }), "project_one");
+    const goal = withThread(summary, {
+      activity: [],
+      messages: [],
+      task: { ...boardTaskOf({ revision: "2" }), text: "Old\n\nOld body." },
+    });
+    // Old text under the newer revision would pass the compare-and-set.
+    expect(goal).toBe(summary);
+    expect(goal.textLoaded).toBe(false);
+  });
+
+  it("keeps the exact text when its first line runs past the 120-character title", () => {
+    const first = `Reconcile the ledger export ${"with every regional total ".repeat(5).trim()}`;
+    const text = `${first}\n\nKeep the whole first line.`;
+    expect(first.length).toBeGreaterThan(120);
+    const goal = withThread(
+      goalOf(boardTaskOf({ title: first.slice(0, 120) }), "project_one"),
+      { activity: [], messages: [], task: { ...boardTaskOf(), text } },
+    );
+    // The editor and Reload open from this text: an edit of the body must
+    // not save the title's cut first line.
+    expect(goalTextOf(goal)).toBe(text);
+    expect(goal.description).toBe("Keep the whole first line.");
   });
 });
 
@@ -177,6 +268,7 @@ describe("goalBoardOf", () => {
       entries: [],
       readAt: Date.parse(FIXTURE_AT),
       thread: {
+        activity: [],
         messages: [],
         task: { ...boardTaskOf(), text: "Ship the release notes\nIn full." },
       },

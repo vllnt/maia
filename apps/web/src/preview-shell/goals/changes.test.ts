@@ -24,12 +24,10 @@ const goal = (
   needs: [],
   path: "goals",
   priority: "normal",
-  reviewerIds: [],
   sessionIds: [],
   state,
   title: id,
   updatedAt: "2026-11-25T21:00:00.000Z",
-  watcherIds: [],
   ...extra,
 });
 
@@ -158,6 +156,19 @@ describe("newGoalOf", () => {
     });
   });
 
+  it("files a new task in triage at its priority when asked", () => {
+    expect(
+      newGoalOf({
+        actorId: "person-alex",
+        id: "n",
+        now: NOW,
+        priority: "high",
+        text: "Triage me",
+        triage: true,
+      }),
+    ).toMatchObject({ priority: "high", state: "triage" });
+  });
+
   it("cuts the title to the protocol bound and refuses blank text", () => {
     expect(
       newGoalOf({
@@ -187,43 +198,66 @@ describe("newGoalOf", () => {
   });
 });
 
-describe("set-people", () => {
-  it("replaces one role's principals and logs who changed it", () => {
-    const before = board(goal("g", "ready"));
-    const assigned = changeBoard(before, {
+describe("assign, update and accept", () => {
+  it("assigns a person or an Agent, returns the task to the pool, and logs who changed it", () => {
+    const assigned = changeBoard(board(goal("g", "ready")), {
+      actor: "person-noor",
+      assigneeId: "person-sam",
+      goalId: "g",
+      kind: "assign",
+    });
+    expect(assigned.goals[0]?.assigneeId).toBe("person-sam");
+    const pooled = changeBoard(assigned, {
       actor: "person-noor",
       goalId: "g",
-      ids: ["team-mobile"],
-      kind: "set-people",
-      role: "assignee",
+      kind: "assign",
     });
-    const watched = changeBoard(assigned, {
-      actor: "person-noor",
-      goalId: "g",
-      ids: ["person-sam", "agent-triage"],
-      kind: "set-people",
-      role: "watchers",
-    });
-    expect(watched.goals[0]).toMatchObject({
-      assigneeId: "team-mobile",
-      reviewerIds: [],
-      watcherIds: ["person-sam", "agent-triage"],
-    });
+    expect(pooled.goals[0]?.assigneeId).toBeUndefined();
     expect(
-      watched.goals[0]?.activity.map(
+      pooled.goals[0]?.activity.map(
         ({ actorId, text }) => `${actorId}: ${text}`,
       ),
     ).toEqual([
       "person-noor: Changed the assignee",
-      "person-noor: Changed the watchers",
+      "person-noor: Changed the assignee",
     ]);
-    const cleared = changeBoard(watched, {
+  });
+
+  it("updates the text (first line the title) and the priority", () => {
+    const after = changeBoard(board(goal("g", "ready")), {
       actor: "person-noor",
       goalId: "g",
-      ids: [],
-      kind: "set-people",
-      role: "assignee",
+      kind: "update",
+      priority: "urgent",
+      text: "Ship it\n\nWith the notes",
     });
-    expect(cleared.goals[0]?.assigneeId).toBeUndefined();
+    expect(after.goals[0]).toMatchObject({
+      description: "With the notes",
+      priority: "urgent",
+      title: "Ship it",
+      updatedAt: NOW,
+    });
+  });
+
+  it("accepts a triage task into the backlog, ready or waiting by its needs", () => {
+    const after = changeBoard(
+      board(
+        goal("a", "triage"),
+        goal("b", "blocked", { needs: ["c"] }),
+        goal("c", "ready"),
+      ),
+      { actor: "person-noor", goalId: "a", kind: "accept" },
+    );
+    expect(find(after, "a")?.state).toBe("ready");
+    expect(
+      find(
+        changeBoard(after, {
+          actor: "person-noor",
+          goalId: "b",
+          kind: "accept",
+        }),
+        "b",
+      )?.state,
+    ).toBe("waiting");
   });
 });

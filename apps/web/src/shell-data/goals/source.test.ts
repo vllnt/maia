@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../../connection";
 import type { Goal, GoalBoardState } from "../../preview-shell/goals";
-import { fakePage, refused } from "../../testing/fake-page";
+import {
+  failedWith,
+  fakePage,
+  refused,
+  type Sent,
+  succeeded,
+} from "../../testing/fake-page";
 
 import { goalOf, type ProjectBoard } from "./board";
 import type { GoalStart } from "./commands";
-import { boardTaskOf } from "./fixtures";
+import { boardTaskOf, FIXTURE_AT } from "./fixtures";
 import {
   type GoalContext,
   type GoalProgram,
@@ -40,6 +46,7 @@ const CONTEXT: GoalContext = {
     STARTS.push(start);
     return Effect.fail({ text: "stub start" });
   },
+  submissions: new WeakMap(),
 };
 
 const ACTOR = "person-operator";
@@ -49,9 +56,9 @@ const newGoal = (fields: Partial<Goal>): Goal => ({
   ...fields,
 });
 
-/** Runs a program on a page whose Node refuses every request, and gives the failure and the requests sent. */
-const run = async (program: GoalProgram) => {
-  const page = fakePage(refused);
+/** Runs a program on a page whose Node refuses every request (`answer`), and gives the failure and the requests sent. */
+const run = async (program: GoalProgram, answer = refused) => {
+  const page = fakePage(answer);
   const layer = Layer.succeed(Connection, makeConnection(page.platform));
   const failure = await Effect.runPromise(
     program.pipe(Effect.flip, Effect.provide(layer)),
@@ -59,15 +66,90 @@ const run = async (program: GoalProgram) => {
   return { bodies: page.sent.map(({ body }) => body), failure };
 };
 
-/** The change that sets a Node goal's assignee to the last of `ids`. */
-const assign = (ids: readonly string[]) =>
+const AGENT = "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+type Operation = {
+  readonly method: string;
+  readonly parameters: Record<string, unknown>;
+};
+
+/** The operation a request to the Node names, and its parameters. */
+const operationIn = ({ body }: Pick<Sent, "body">) => {
+  const { payload }: { readonly payload: Operation } = JSON.parse(body);
+  return payload;
+};
+
+/** The Node's answer to `board.task.create` under `commandId`: a new ready task. */
+const createdOf = (commandId: string) => ({
+  commandId,
+  delivery: "new",
+  method: "board.task.create",
+  receipt: {
+    actorId: "actor_operator",
+    aggregateRevision: "1",
+    commandId,
+    createdAt: FIXTURE_AT,
+    eventCursor: "2",
+    method: "board.task.create",
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "task_new", type: "board_task" },
+    updatedAt: FIXTURE_AT,
+  },
+  task: {
+    ...boardTaskOf({ id: "task_new", title: "Write the docs" }),
+    text: "Write the docs",
+  },
+});
+
+/** A Node that files each task, then refuses its assignment. */
+const assignRefused = (sent: Sent) => {
+  const { method, parameters } = operationIn(sent);
+  return method === "board.task.create"
+    ? succeeded(sent, createdOf(String(parameters.commandId)))
+    : failedWith(sent, { code: "board_unavailable", message: "Busy." });
+};
+
+/** A Node that files each task, then never answers its assignment, which it may have made. */
+const assignLost = (sent: Sent) => {
+  const { method, parameters } = operationIn(sent);
+  return method === "board.task.create"
+    ? succeeded(sent, createdOf(String(parameters.commandId)))
+    : failedWith(sent, { code: "outcome_unknown", message: "No answer." }, 503);
+};
+
+/** A Node that never answers, so it may have made each command. */
+const lost = (sent: Sent) =>
+  failedWith(sent, { code: "outcome_unknown", message: "No answer." }, 503);
+
+/** A new task from the create line's draft `submission`, for `assigneeId`. */
+const addFor = (submission: object, assigneeId: string) =>
+  goalProgramOf(
+    {
+      goal: newGoal({ assigneeId, projectId: "project_one" }),
+      kind: "add",
+      submission,
+    },
+    CONTEXT,
+  );
+
+/** The command id the Node's create got, the assignment after it refused. */
+const createIdOf = async (program: GoalProgram) => {
+  const { bodies } = await run(program, assignRefused);
+  return bodies
+    .map((body) => operationIn({ body }))
+    .find(({ method }) => method === "board.task.create")?.parameters.commandId;
+};
+
+/** The change that sets a Node task's assignee, or returns it to the pool. */
+const assign = (assigneeId?: string) =>
   goalProgramOf(
     {
       actor: ACTOR,
       goalId: "task_one",
-      ids,
-      kind: "set-people",
-      role: "assignee",
+      kind: "assign",
+      ...(assigneeId === undefined ? {} : { assigneeId }),
     },
     CONTEXT,
   );
@@ -111,6 +193,85 @@ describe("goalProgramOf", () => {
     expect(bodies[0]).toContain(
       String.raw`"text":"Write the docs\n\nFor 1.8."`,
     );
+    expect(bodies[0]).toContain('"priority":"normal"');
+    expect(bodies[0]).not.toContain('"triage"');
+  });
+
+  it("files a new task in Triage at its priority", async () => {
+    const { bodies } = await run(
+      goalProgramOf(
+        {
+          goal: newGoal({
+            priority: "urgent",
+            projectId: "project_one",
+            state: "triage",
+          }),
+          kind: "add",
+        },
+        CONTEXT,
+      ),
+    );
+    expect(bodies[0]).toContain('"priority":"urgent"');
+    expect(bodies[0]).toContain('"triage":true');
+  });
+
+  it("updates the text at the revision the editor opened on, and the priority and accept at the board's", async () => {
+    const edit = await run(
+      goalProgramOf(
+        {
+          actor: ACTOR,
+          goalId: "task_one",
+          kind: "update",
+          revision: "3",
+          text: "Ship the notes\n\nAll of them",
+        },
+        CONTEXT,
+      ),
+    );
+    expect(edit.bodies[0]).toContain('"method":"board.task.update"');
+    expect(edit.bodies[0]).toContain('"expectedRevision":"3"');
+    expect(edit.bodies[0]).toContain(
+      String.raw`"text":"Ship the notes\n\nAll of them"`,
+    );
+    const priority = await run(
+      goalProgramOf(
+        { actor: ACTOR, goalId: "task_one", kind: "update", priority: "high" },
+        CONTEXT,
+      ),
+    );
+    expect(priority.bodies[0]).toContain('"priority":"high"');
+    expect(priority.bodies[0]).toContain('"expectedRevision":"4"');
+    const accept = await run(
+      goalProgramOf(
+        { actor: ACTOR, goalId: "task_one", kind: "accept" },
+        CONTEXT,
+      ),
+    );
+    expect(accept.bodies[0]).toContain('"state":"accepted"');
+  });
+
+  it("says a stale revision in plain words with the reload hint", async () => {
+    const { failure } = await run(
+      goalProgramOf(
+        {
+          actor: ACTOR,
+          goalId: "task_one",
+          kind: "update",
+          revision: "3",
+          text: "Late edit",
+        },
+        CONTEXT,
+      ),
+      (sent) =>
+        failedWith(sent, {
+          code: "board_revision_conflict",
+          message: "The task is at revision 4.",
+        }),
+    );
+    expect(failure).toMatchObject({
+      code: "board_revision_conflict",
+      text: NOT_ON_NODE.stale,
+    });
   });
 
   it("cancels and reopens at the revision the page read", async () => {
@@ -149,21 +310,69 @@ describe("goalProgramOf", () => {
     });
   });
 
-  it("assigns a Node Agent, returns to the pool on none, and refuses people", async () => {
-    const agent = await run(assign(["agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]));
+  it("assigns a Node Agent or a person, and returns to the pool on none", async () => {
+    const agent = await run(assign("agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"));
     expect(agent.bodies[0]).toContain(
       '"assignee":"agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"',
     );
-    const pool = await run(assign([]));
+    const person = await run(assign("actor_local_user"));
+    expect(person.bodies[0]).toContain('"personAssignee":"actor_local_user"');
+    const pool = await run(assign());
     expect(pool.bodies[0]).toContain('"pool":true');
-    const person = await run(assign(["person-noor"]));
-    expect(person).toEqual({
-      bodies: [],
-      failure: { text: NOT_ON_NODE.people },
-    });
   });
 
-  it("refuses what the protocol has no field for without asking the Node", async () => {
+  it("creates under the draft's own command id whoever the filter assigns it to, and a new draft of the same words under another", async () => {
+    const draft = {};
+    const first = await createIdOf(addFor(draft, AGENT));
+    const retried = await createIdOf(addFor(draft, "actor_local_user"));
+    const next = await createIdOf(addFor({}, AGENT));
+    expect(first).toMatch(/^command_/u);
+    expect(retried).toBe(first);
+    expect(next).not.toBe(first);
+  });
+
+  it("names the filed task when its assignment goes unanswered, and sends that assignment again under its first command id", async () => {
+    const { bodies, failure } = await run(addFor({}, AGENT), assignLost);
+    expect(failure).toMatchObject({ filed: "task_new", unanswered: true });
+    if (failure.again === undefined) throw new Error("No retry came back.");
+    const retried = await run(failure.again, assignLost);
+    const assigns = [...bodies, ...retried.bodies]
+      .map((body) => operationIn({ body }))
+      .filter(({ method }) => method === "board.task.assign")
+      .map(({ parameters }) => parameters);
+    expect(assigns).toHaveLength(2);
+    expect(assigns[1]).toEqual(assigns[0]);
+    expect(retried.bodies.join("\n")).not.toContain("board.task.create");
+  });
+
+  it("keeps a filed task's Retry under its command id and inputs while the Node never answers it", async () => {
+    const { bodies, failure } = await run(
+      goalProgramOf(
+        {
+          actor: ACTOR,
+          assigneeId: AGENT,
+          filed: true,
+          goalId: "task_one",
+          kind: "assign",
+        },
+        CONTEXT,
+      ),
+      lost,
+    );
+    expect(failure).toMatchObject({ filed: "task_one", unanswered: true });
+    if (failure.again === undefined) throw new Error("No retry came back.");
+    const retried = await run(failure.again, lost);
+    expect(retried.bodies.map((body) => operationIn({ body }))).toEqual(
+      bodies.map((body) => operationIn({ body })),
+    );
+  });
+
+  it("tells a person whose create went unanswered to look for the task after a reload", async () => {
+    const { failure } = await run(addFor({}, AGENT), lost);
+    expect(failure.text).toContain(NOT_ON_NODE.reload);
+  });
+
+  it("refuses Complete without asking the Node: the claimant holds the token", async () => {
     expect(
       await run(
         goalProgramOf(
@@ -172,19 +381,5 @@ describe("goalProgramOf", () => {
         ),
       ),
     ).toEqual({ bodies: [], failure: { text: NOT_ON_NODE.complete } });
-    expect(
-      await run(
-        goalProgramOf(
-          {
-            actor: ACTOR,
-            goalId: "task_one",
-            ids: ["person-noor"],
-            kind: "set-people",
-            role: "reviewers",
-          },
-          CONTEXT,
-        ),
-      ),
-    ).toEqual({ bodies: [], failure: { text: NOT_ON_NODE.people } });
   });
 });

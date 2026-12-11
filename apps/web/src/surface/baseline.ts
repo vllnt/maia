@@ -24,7 +24,6 @@ export const SURFACE_BASELINE: Partial<
   ["board.task.needs.replace"]: "SP-W28",
   ["board.task.plan"]: "SP-W28",
   ["board.task.promote"]: "SP-W28",
-  ["board.task.update"]: "SP-W28",
   ["board.thread.show"]: "SP-W28",
   ["browser.act"]: "SP-W44",
   ["browser.close"]: "SP-W44",

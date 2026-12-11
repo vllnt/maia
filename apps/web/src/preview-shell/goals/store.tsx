@@ -8,6 +8,7 @@ import {
   useReducer,
 } from "react";
 
+import type { WriteOutcome } from "../frame";
 import { rosterOf } from "../people";
 
 import {
@@ -17,11 +18,106 @@ import {
   newGoalOf,
 } from "./changes";
 import type { GoalItemContext } from "./items";
+import type { GoalPriority } from "./model";
 
 import { DEFAULT_WORKSPACE_ID } from "..";
 
+/**
+ * How the board took a change: done, refused in words, or `filed`, a new
+ * task the Node filed whose assignment failed. `again`, when present, sends
+ * that assignment once more under its first command id, since the Node
+ * never answered it; absent, a retry assigns the task again at its current
+ * revision.
+ */
+export type GoalOutcome =
+  | WriteOutcome
+  | {
+      readonly again?: (onOutcome: (outcome: GoalOutcome) => void) => void;
+      readonly goalId: string;
+      readonly status: "filed";
+      readonly text: string;
+    };
+
+/**
+ * A new task the Node filed whose assignment failed: its title, the
+ * assignee the page asked for, the same assignment again when the Node
+ * never answered it (`again`) and the Retry that owns the entry while it
+ * waits (`attempt`).
+ */
+export type Filed = Extract<GoalOutcome, { readonly status: "filed" }> & {
+  readonly assigneeId?: string;
+  readonly attempt?: number;
+  readonly title: string;
+};
+
+/** Each filed task waiting on its assignment, by task id. */
+export type FiledTasks = Readonly<Record<string, Filed>>;
+
+/** One Retry of a filed task's assignment. */
+type FiledRetry = { readonly attempt: number; readonly goalId: string };
+
+/** The tasks with `filed` added, or in place of its earlier entry. */
+export const filedWith = (tasks: FiledTasks, filed: Filed): FiledTasks => ({
+  ...tasks,
+  [filed.goalId]: filed,
+});
+
+/**
+ * The tasks with a Retry of `goalId` started under `attempt`, or the same
+ * tasks when the task has no entry or a Retry of it still waits.
+ */
+export const retriedWith = (
+  tasks: FiledTasks,
+  { attempt, goalId }: FiledRetry,
+): FiledTasks => {
+  const filed = tasks[goalId];
+  if (filed === undefined || filed.attempt !== undefined) return tasks;
+  return { ...tasks, [goalId]: { ...filed, attempt } };
+};
+
+/**
+ * The tasks once the Node answers a Retry, which settles its task's entry
+ * while it still owns it. Done drops the entry; a refusal keeps it with
+ * its reason; an unanswered assignment keeps that same command to send
+ * again.
+ */
+export const settledWith = (
+  tasks: FiledTasks,
+  { attempt, goalId }: FiledRetry,
+  outcome: GoalOutcome,
+): FiledTasks => {
+  const filed = tasks[goalId];
+  if (filed?.attempt !== attempt) return tasks;
+  if (outcome.status === "done")
+    return Object.fromEntries(
+      Object.entries(tasks).filter(([id]) => id !== goalId),
+    );
+  const { assigneeId, title } = filed;
+  const kept = {
+    ...(assigneeId === undefined ? {} : { assigneeId }),
+    goalId,
+    status: "filed" as const,
+    title,
+  };
+  return {
+    ...tasks,
+    [goalId]:
+      outcome.status === "failed"
+        ? { ...kept, text: outcome.text }
+        : { ...kept, ...outcome },
+  };
+};
+
+/** Runs a change; `onOutcome` hears how the board took it (`GoalOutcome`). */
+type ChangeGoals = (
+  change: GoalChange,
+  onOutcome?: (outcome: GoalOutcome) => void,
+) => void;
+
 type GoalBoard = {
-  readonly change: (change: GoalChange) => void;
+  /** Whether this host may update a task's text, priority or triage (`board.task.update`); absent is yes. */
+  readonly canUpdate?: boolean;
+  readonly change: ChangeGoals;
   readonly state: GoalBoardState;
 };
 
@@ -47,12 +143,21 @@ export const GoalBoardProvider = ({
   /** The board to start from; an empty one when absent. */
   readonly initial?: GoalBoardState;
 }) => {
-  const [state, change] = useReducer(
+  const [state, dispatch] = useReducer(
     changeBoard,
     initial,
     (given) => given ?? EMPTY_GOALS,
   );
-  const board = useMemo(() => ({ change, state }), [state]);
+  const board = useMemo<GoalBoard>(
+    () => ({
+      change: (next, onOutcome) => {
+        dispatch(next);
+        onOutcome?.({ status: "done" });
+      },
+      state,
+    }),
+    [state],
+  );
   return (
     <GoalBoardContext.Provider value={board}>
       {children}
@@ -71,8 +176,14 @@ export type GoalSource = {
     workspaceId: string,
     local: GoalBoardState,
   ) => GoalBoardState;
-  /** Runs a change on the Node, which takes it or refuses it with its reason: never a change kept in the browser alone. */
-  readonly change: (workspaceId: string, change: GoalChange) => void;
+  /** Whether the host offers `board.task.update`: a shell's bridge may not (`useHost().shell`); absent is yes. */
+  readonly canUpdate?: boolean;
+  /** Runs a change on the Node, which takes it or refuses it with its reason: never a change kept in the browser alone. `onOutcome` hears which. */
+  readonly change: (
+    workspaceId: string,
+    change: GoalChange,
+    onOutcome?: (outcome: GoalOutcome) => void,
+  ) => void;
   /** A Workspace's Projects for the scope filter: the Node's where it has them, else `given`. */
   readonly projectsOf: (
     workspaceId: string,
@@ -112,6 +223,7 @@ export const mergeGoalBoards = (
   local: GoalBoardState,
   live: GoalBoardState,
 ): GoalBoardState => ({
+  ...(live.agents === undefined ? {} : { agents: live.agents }),
   goals: [
     ...local.goals.filter(({ projectId }) => projectId === undefined),
     ...live.goals,
@@ -122,8 +234,8 @@ export const mergeGoalBoards = (
 
 /** A board that takes no change: the goals before a source answers, which a change never writes to. */
 const READ_ONLY: GoalBoard = {
-  change: () => {
-    // No source holds these goals, so the change has nowhere to go.
+  change: (_change, onOutcome) => {
+    onOutcome?.({ status: "failed", text: "No board holds these tasks yet." });
   },
   state: EMPTY_GOALS,
 };
@@ -141,8 +253,9 @@ export const useGoalBoard = (
   const source = useContext(GoalSourceContext);
   if (source === undefined) return local;
   return {
-    change: (next) => {
-      source.change(workspaceId, next);
+    canUpdate: source.canUpdate,
+    change: (next, onOutcome) => {
+      source.change(workspaceId, next, onOutcome);
     },
     state: source.boardOf(workspaceId, local.state),
   };
@@ -150,9 +263,10 @@ export const useGoalBoard = (
 
 /** The board plus what every goal item reads, with actions taken as the Workspace's viewer. */
 export const useGoalItems = (workspaceId: string) => {
-  const { change, state } = useGoalBoard(workspaceId);
-  const roster = rosterOf(workspaceId);
+  const { canUpdate = true, change, state } = useGoalBoard(workspaceId);
+  const roster = rosterOf(workspaceId, state.agents);
   const context: GoalItemContext = {
+    canUpdate,
     goals: state.goals,
     now: state.now,
     onAction: (goalId, kind) => {
@@ -164,7 +278,19 @@ export const useGoalItems = (workspaceId: string) => {
   return { change, context, roster, state };
 };
 
-/** Adds a goal from quick-add text, to a Project or the organisation, with its next free id. */
+/**
+ * What the create line gives: the text, its priority, whether it goes to
+ * Triage, and the draft's own submission, the same object on each retry
+ * of it (`GoalChange` "add").
+ */
+export type GoalDraft = {
+  readonly priority: GoalPriority;
+  readonly submission: object;
+  readonly text: string;
+  readonly triage: boolean;
+};
+
+/** Adds a task from the create line, to a Project or the organisation, with its next free id. */
 export const addGoalTo =
   (
     { change, state }: GoalBoard,
@@ -174,12 +300,19 @@ export const addGoalTo =
       readonly projectId?: string;
     },
   ) =>
-  (text: string) => {
+  (
+    { submission, ...draft }: GoalDraft,
+    onOutcome?: (outcome: GoalOutcome) => void,
+  ) => {
     const goal = newGoalOf({
       ...where,
+      ...draft,
       id: `${where.projectId ?? "goal"}-${String(state.goals.length + 1)}`,
       now: state.now,
-      text,
     });
-    if (goal !== undefined) change({ goal, kind: "add" });
+    if (goal === undefined) {
+      onOutcome?.({ status: "failed", text: "Write what the task is first." });
+      return;
+    }
+    change({ goal, kind: "add", submission }, onOutcome);
   };

@@ -1,18 +1,23 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  acceptOf,
   actionsOf,
   ageOf,
   assignedToMeOf,
   columnOf,
   columnsOf,
+  declineOf,
   dependencyHintOf,
   filterGoals,
   goalCountsOf,
   labelOptionsOf,
   runningOf,
   startBlockerOf,
+  taskOrderOf,
+  triageQueueOf,
 } from "./board";
+import { movedFocusOf } from "./keys";
 import { type Goal, type GoalState, WORKSPACE_SCOPE } from "./model";
 
 const NOW = "2026-11-25T22:00:00.000Z";
@@ -30,36 +35,40 @@ const goal = (
   needs: [],
   path: "goals",
   priority: "normal",
-  reviewerIds: [],
   sessionIds: [],
   state,
   title: id,
   updatedAt: "2026-11-25T21:00:00.000Z",
-  watcherIds: [],
   ...extra,
 });
 
+const idsOf = (goals: readonly Goal[]) => goals.map(({ id }) => id);
+
 describe("columnOf", () => {
-  it("puts waiting, ready and held goals in the backlog and claimed ones in progress", () => {
+  it("files every state in one of the six lanes", () => {
     expect(
       (
         [
+          "triage",
           "waiting",
           "ready",
           "blocked",
           "claimed",
+          "in_review",
           "completed",
           "failed",
           "cancelled",
         ] as const
       ).map(columnOf),
     ).toEqual([
+      "triage",
       "backlog",
       "backlog",
       "backlog",
       "in-progress",
+      "in-review",
       "done",
-      "failed",
+      "done",
       "cancelled",
     ]);
   });
@@ -67,32 +76,92 @@ describe("columnOf", () => {
 
 describe("columnsOf", () => {
   const goals = [
-    goal("old", "ready", { createdAt: "2026-11-20T00:00:00.000Z" }),
-    goal("urgent", "ready", { priority: "high" }),
+    goal("old", "ready", { updatedAt: "2026-11-20T00:00:00.000Z" }),
+    goal("new", "ready", { updatedAt: "2026-11-25T00:00:00.000Z" }),
+    goal("low", "ready", { priority: "low" }),
+    goal("urgent", "ready", { priority: "urgent" }),
+    goal("high", "ready", { priority: "high" }),
+    goal("asked", "triage"),
     goal("run", "claimed"),
-    goal("done-old", "completed", { updatedAt: "2026-11-21T00:00:00.000Z" }),
-    goal("done-new", "completed", { updatedAt: "2026-11-25T00:00:00.000Z" }),
+    goal("review", "in_review"),
+    goal("done", "completed"),
+    goal("broke", "failed"),
     goal("gone", "cancelled"),
   ];
 
-  it("shows the four board columns, empty ones included, without cancelled goals", () => {
-    const columns = columnsOf(goals);
+  it("shows all six lanes in order, each by priority then the latest change", () => {
     expect(
-      columns.map((column) => [column.id, column.goals.map(({ id }) => id)]),
+      columnsOf(goals).map((column) => [column.id, idsOf(column.goals)]),
     ).toEqual([
-      ["backlog", ["urgent", "old"]],
+      ["triage", ["asked"]],
+      ["backlog", ["urgent", "high", "new", "old", "low"]],
       ["in-progress", ["run"]],
-      ["done", ["done-new", "done-old"]],
-      ["failed", []],
+      ["in-review", ["review"]],
+      ["done", ["done", "broke"]],
+      ["cancelled", ["gone"]],
     ]);
   });
 
-  it("shows only the cancelled column when the state filter asks for it", () => {
+  it("keeps a lane's place, empty, when the state filter asks for another", () => {
     expect(
       columnsOf(goals, { column: "cancelled" }).map(({ goals: kept }) =>
-        kept.map(({ id }) => id),
+        idsOf(kept),
       ),
-    ).toEqual([["gone"]]);
+    ).toEqual([[], [], [], [], [], ["gone"]]);
+  });
+});
+
+describe("triageQueueOf", () => {
+  it("queues the triage, held and failed tasks, most pressing first", () => {
+    expect(
+      idsOf(
+        triageQueueOf([
+          goal("held", "blocked"),
+          goal("asked", "triage", { priority: "urgent" }),
+          goal("broke", "failed", { priority: "low" }),
+          goal("ready", "ready", { priority: "urgent" }),
+          goal("review", "in_review"),
+        ]),
+      ),
+    ).toEqual(["asked", "held", "broke"]);
+  });
+});
+
+describe("taskOrderOf", () => {
+  it("walks every task of the view in order, past what a window renders", () => {
+    const backlog = Array.from({ length: 60 }, (_, index) =>
+      goal(`ready-${String(index)}`, "ready"),
+    );
+    const goals = [
+      goal("new", "triage"),
+      ...backlog,
+      goal("done", "completed"),
+    ];
+    const order = taskOrderOf("list", columnsOf(goals), triageQueueOf(goals));
+    expect(order).toHaveLength(62);
+    expect(order.slice(0, 2)).toEqual(["new", "ready-0"]);
+    expect(order.at(-1)).toBe("done");
+    expect(movedFocusOf(order, "ready-58", "next")).toBe("ready-59");
+    expect(movedFocusOf(order, "ready-59", "next")).toBe("done");
+    expect(
+      taskOrderOf("triage", columnsOf(goals), triageQueueOf(goals)),
+    ).toEqual(["new"]);
+  });
+});
+
+describe("acceptOf and declineOf", () => {
+  it("accepts or declines a triage or held task, and only reopens a failed one", () => {
+    expect(
+      (["triage", "blocked", "failed", "ready"] as const).map((state) => [
+        acceptOf(goal("x", state)),
+        declineOf(goal("x", state)),
+      ]),
+    ).toEqual([
+      ["accept", "cancel"],
+      ["accept", "cancel"],
+      ["reopen", undefined],
+      [undefined, "cancel"],
+    ]);
   });
 });
 
@@ -130,6 +199,19 @@ describe("filterGoals", () => {
     expect(
       filterGoals(goals, { project: "pantry" }).map(({ id }) => id),
     ).toEqual(["b"]);
+  });
+
+  it("narrows to one priority, and to titles holding the search words in any case", () => {
+    const more = [
+      ...goals,
+      goal("Fix the Login", "ready", { priority: "urgent" }),
+    ];
+    expect(idsOf(filterGoals(more, { priority: "urgent" }))).toEqual([
+      "Fix the Login",
+    ]);
+    expect(idsOf(filterGoals(more, { query: " login " }))).toEqual([
+      "Fix the Login",
+    ]);
   });
 
   it("lists each label once, sorted", () => {
@@ -180,6 +262,7 @@ describe("actionsOf", () => {
     expect(actionsOf(goal("x", "claimed"))).toEqual(["complete", "cancel"]);
     expect(actionsOf(goal("x", "failed"))).toEqual(["reopen"]);
     expect(actionsOf(goal("x", "waiting"))).toEqual(["cancel"]);
+    expect(actionsOf(goal("x", "triage"))).toEqual(["accept", "cancel"]);
     expect(startBlockerOf(goal("x", "waiting"))).toBe("Waits on other tasks");
   });
 });
@@ -242,11 +325,13 @@ describe("goalCountsOf", () => {
           goal("c", "blocked", { projectId: "p" }),
           goal("d", "ready", { projectId: "q" }),
           goal("e", "completed", { projectId: "p" }),
+          goal("f", "triage", { projectId: "p" }),
+          goal("g", "in_review", { projectId: "p" }),
         ],
         "p",
         { s: { status: "needs-you" } },
       ),
-    ).toEqual({ backlog: 2, done: 1, inProgress: 1, needsYou: 2 });
+    ).toEqual({ backlog: 3, done: 1, inProgress: 2, needsYou: 2 });
   });
 });
 
