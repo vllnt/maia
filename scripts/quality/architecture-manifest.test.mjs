@@ -31,6 +31,7 @@ const rule = (id, source) => ({
  * @returns {import("./architecture-manifest.mjs").Check}
  */
 const check = (id, fields = {}) => ({
+  ci: "static checks job",
   command: [`${id}.mjs`],
   id,
   local: true,
@@ -169,18 +170,28 @@ void test("an entry without an owner or a removal condition fails the run and na
   const list = [
     check("owned", { rules: [{ ...rule("owned", "owned.mjs"), owner: " " }] }),
     check("kept", { rules: [{ ...rule("kept", "kept.mjs"), removal: "" }] }),
-    check("empty", { rules: [], runs: "" }),
-    check("owned"),
+    check("empty", { ci: "", command: [], rules: [], runs: "" }),
+    check(" owned "),
   ];
   const findings = manifestFindings(list);
   assert.deepEqual(findings, [
     `owned/owned: names no owner; ${fix}`,
     `kept/kept: names no removal; ${fix}`,
+    `empty: names no ci; ${fix}`,
     `empty: names no runs; ${fix}`,
     `empty: guards no rule; ${fix}`,
+    `empty: has an empty command; ${fix}`,
     "owned: the id is used twice; rename one",
     "owned/owned: the id is used twice; rename one",
   ]);
+});
+
+void test("an incomplete entry fails a run whose commands all pass, and the report names it", () => {
+  const fix = "fill it in scripts/quality/architecture-manifest.mjs";
+  const list = [
+    check("owned", { rules: [{ ...rule("owned", "owned.mjs"), owner: " " }] }),
+    check("empty", { command: [] }),
+  ];
   const result = checkArchitecture({
     base: "b",
     exists: () => true,
@@ -188,10 +199,10 @@ void test("an entry without an owner or a removal condition fails the run and na
     run: () => 0,
   });
   assert.equal(result.ok, false);
-  assert.deepEqual(result.findings, findings);
+  assert.deepEqual(result.findings, manifestFindings(list));
   const lines = reportLines(result.results, result.findings);
   assert.equal(lines[0], `FAIL manifest: owned/owned: names no owner; ${fix}`);
-  assert.match(lines.at(-2) ?? "", /the manifest has 6 incomplete entries\.$/u);
+  assert.match(lines.at(-2) ?? "", /the manifest has 2 incomplete entries\.$/u);
 });
 
 void test("pnpm check:architecture --list prints the manifest and runs nothing", () => {

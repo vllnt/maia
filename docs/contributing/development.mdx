@@ -198,18 +198,25 @@ deployment-specific and third-party names.
 
 ### Instruction budgets
 
-Each `AGENTS.md`, the root one and each component's, has a line budget in
-`scripts/quality/instruction-budget.mjs` equal to its length, counted like
+Every tracked `AGENTS.md` has a line budget in
+`scripts/quality/instruction-budget.json` equal to its length, counted like
 `wc -l`. `pnpm lint:documentation` (so `pnpm check:changed`,
 `pnpm check:architecture` and the CI static checks) fails when a file grows
 past its budget, when it is shorter than its budget (lower the budget to the
-new length: budgets only go down), when an `AGENTS.md` has no budget or a
-budget has no file. A rule that needs more words belongs in the docs page the
-instruction points at. The same command fails when the
-[architecture page](./architecture.mdx#guardrails) drifts: its list of checks
-per CI stage must name exactly the checks in
-`scripts/quality/architecture-manifest.mjs`, and its published package names
-exactly the workspace packages that are not private.
+new length), when an `AGENTS.md` has no budget or a budget has no file. Budgets
+only go down: a budget above the base's fails, the base being the one
+`KNOWN_FAILURES_BASE` names in CI and `origin/main` locally, unless a commit
+since the base carries an `Instruction-Budget-Accepted: <path>: <reason>`
+trailer. Keep that trailer in the last paragraph of the pull request
+description too, so the squashed commit on `main` still carries it. A rule
+that needs more words belongs in the docs page the instruction points at.
+
+The same command fails when the
+[architecture page](./architecture.mdx#guardrails) drifts: each CI job in its
+list must name exactly the checks whose `ci` field in
+`scripts/quality/architecture-manifest.mjs` names that job, once each, and its
+published package names must be exactly the workspace packages that are not
+private, matching the count it states.
 
 ### CLI grammar
 

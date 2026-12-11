@@ -174,9 +174,10 @@ jobs:
           else
             echo "::notice::The base commit $MAIA_CHANGE_BASE is not in the fetched history; the growth job read the pushed commit."
           fi
-      # The known test failures list only shrinks against this base: the pull
-      # request's base (its merge commit's first parent), the merge group's,
-      # or the commit before the push.
+      # The known test failures list and the AGENTS.md line budgets only
+      # shrink against this base: the pull request's base (its merge
+      # commit's first parent), the merge group's, or the commit before the
+      # push.
       - name: Run the static checks
         env:
           KNOWN_FAILURES_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}

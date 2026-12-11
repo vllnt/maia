@@ -20,7 +20,10 @@ import {
   checkArchitecturePageDrift,
   checkDocumentationDrift,
 } from "./documentation-drift.mjs";
-import { checkInstructionBudgets } from "./instruction-budget.mjs";
+import {
+  checkInstructionBudgets,
+  repositoryBudgets,
+} from "./instruction-budget.mjs";
 import { checkPlanningMaterial } from "./planning-material.mjs";
 
 const componentContainers = ["apps", "packages", "services"];
@@ -710,11 +713,13 @@ const run = () => {
     process.exitCode = 1;
     return;
   }
+  const budgets = repositoryBudgets();
   const findings = [
     ...checkDocumentationPolicy(),
     ...checkDocumentationDrift(),
-    ...checkArchitecturePageDrift({ checkIds: checks.map(({ id }) => id) }),
-    ...checkInstructionBudgets(),
+    ...checkArchitecturePageDrift({ checks }),
+    ...budgets.findings,
+    ...checkInstructionBudgets(budgets.input),
     ...checkPlanningMaterial(),
   ];
   findings.forEach((message) => {

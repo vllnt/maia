@@ -259,13 +259,14 @@ Where each check runs in CI:
 - growth job: `growth`, `change-guard`
 - test job: `protocol-public-exports`
 - genericity workflow: `genericity`
-- no CI job: `public-check`, which a person runs on a mirror clone before a
-  visibility change, and `native-gate`, a source candidate
-  ([native gate](./development.mdx#native-gate)) that `check:architecture`
-  lists as not run until a package has a baseline
+- no CI job: `public-check` and `native-gate`
 
-So `check:architecture` adds no CI job. The documentation policy keeps this
-page true: the list above names exactly the manifest's checks, and the
+So `check:architecture` adds no CI job. A person runs `pnpm public:check` on
+a mirror clone before a visibility change; the
+[native gate](./development.mdx#native-gate) is a source candidate that
+`check:architecture` lists as not run until a package has a baseline. The
+documentation policy keeps this page true: each job above names exactly the
+checks whose `ci` field in the manifest names that job, and the
 published package names in [processes and packages](#processes-and-packages)
 exactly the workspace packages that are not private. It also holds each
 `AGENTS.md` to a line budget that only goes down

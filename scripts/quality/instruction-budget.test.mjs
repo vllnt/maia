@@ -4,22 +4,39 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
-import { budgetsPath, checkInstructionBudgets } from "./instruction-budget.mjs";
+import {
+  initializeFixtureRepository,
+  runIsolatedGit,
+} from "../lib/process.mjs";
+
+import {
+  budgetsPath,
+  checkInstructionBudgets,
+  repositoryBudgets,
+} from "./instruction-budget.mjs";
 
 /** @param {number} count */
 const lines = (count) => "rule\n".repeat(count);
 
+/** @param {string} root @param {Readonly<Record<string, string>>} files */
+const write = (root, files) => {
+  Object.entries(files).forEach(([path, content]) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  });
+};
+
 /**
+ * A scratch Git repository holding `files`, untracked: the check reads
+ * tracked and untracked files alike.
  * @param {Readonly<Record<string, string>>} files
  * @param {(root: string) => void} run
  */
 const withFiles = (files, run) => {
   const root = mkdtempSync(join(tmpdir(), "maia-instruction-budget-"));
   try {
-    Object.entries(files).forEach(([path, content]) => {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      writeFileSync(join(root, path), content);
-    });
+    initializeFixtureRepository(root);
+    write(root, files);
     run(root);
   } finally {
     rmSync(root, { force: true, recursive: true });
@@ -55,21 +72,95 @@ void test("a file that shrinks fails until its budget is lowered", () => {
   });
 });
 
-void test("a new instruction file needs a budget, and a budget needs its file", () => {
-  withFiles({ ...files, "services/node/AGENTS.md": lines(3) }, (root) => {
+void test("every AGENTS.md at any depth needs a budget, and a budget needs its file", () => {
+  withFiles(
+    {
+      ...files,
+      "apps/cli/src/AGENTS.md": lines(2),
+      "scripts/AGENTS.md": lines(3),
+    },
+    (root) => {
+      assert.deepEqual(
+        checkInstructionBudgets({
+          root,
+          table: {
+            ...table,
+            "packages/sdk/AGENTS.md": 2,
+            "scripts/AGENTS.md": 3,
+          },
+        }),
+        [
+          `apps/cli/src/AGENTS.md: has no line budget; add "apps/cli/src/AGENTS.md": 2 to ${budgetsPath}`,
+          `packages/sdk/AGENTS.md: has a line budget but no file; remove its entry from ${budgetsPath}`,
+        ],
+      );
+    },
+  );
+});
+
+void test("a budget above the base's fails unless a trailer accepts the raise", () => {
+  withFiles({ ...files, "AGENTS.md": lines(12) }, (root) => {
+    const raised = { ...table, "AGENTS.md": 12 };
+    const base = table;
+    assert.deepEqual(checkInstructionBudgets({ base, root, table: raised }), [
+      'AGENTS.md: its budget rose from 10 to 12; budgets only go down, so shorten it, or accept the raise with an "Instruction-Budget-Accepted: AGENTS.md: <reason>" trailer',
+    ]);
     assert.deepEqual(
       checkInstructionBudgets({
+        accepted: ["AGENTS.md"],
+        base,
         root,
-        table: { ...table, "packages/sdk/AGENTS.md": 2 },
+        table: raised,
       }),
-      [
-        `services/node/AGENTS.md: has no line budget; add "services/node/AGENTS.md": 3 to the budgets in ${budgetsPath}`,
-        `packages/sdk/AGENTS.md: has a line budget but no file; remove its entry from ${budgetsPath}`,
-      ],
+      [],
     );
   });
 });
 
+/** @param {string} root @param {string} message */
+const commitAll = (root, message) => {
+  runIsolatedGit({ arguments: ["add", "--all"], cwd: root });
+  runIsolatedGit({
+    arguments: ["commit", "--quiet", "--allow-empty", "-m", message],
+    cwd: root,
+  });
+};
+
+void test("the repository input reads the base's budgets and the accepting trailers since it", () => {
+  withFiles(
+    { ...files, [budgetsPath]: `${JSON.stringify(table)}\n` },
+    (root) => {
+      commitAll(root, "chore: add budgets");
+      runIsolatedGit({ arguments: ["branch", "base"], cwd: root });
+      write(root, {
+        "AGENTS.md": lines(12),
+        [budgetsPath]: `${JSON.stringify({ ...table, "AGENTS.md": 12 })}\n`,
+      });
+      commitAll(root, "docs: grow AGENTS.md");
+      const comparison = { base: "base", required: true };
+      const raised = repositoryBudgets(root, comparison);
+      assert.deepEqual(raised.findings, []);
+      assert.equal(checkInstructionBudgets(raised.input).length, 1);
+      commitAll(
+        root,
+        "docs: accept it\n\nInstruction-Budget-Accepted: AGENTS.md: one rule needs it",
+      );
+      assert.deepEqual(
+        checkInstructionBudgets(repositoryBudgets(root, comparison).input),
+        [],
+      );
+      assert.deepEqual(
+        repositoryBudgets(root, { base: "missing", required: true }).findings,
+        [`${budgetsPath}: the base missing is not in this clone; fetch it`],
+      );
+    },
+  );
+});
+
 void test("every AGENTS.md in the repository is at its budget", () => {
-  assert.deepEqual(checkInstructionBudgets(), []);
+  const { findings, input } = repositoryBudgets(undefined, {
+    base: "HEAD",
+    required: true,
+  });
+  assert.deepEqual([...findings, ...checkInstructionBudgets(input)], []);
 });

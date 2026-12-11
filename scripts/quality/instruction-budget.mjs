@@ -1,58 +1,57 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import process from "node:process";
 
 import { repositoryRoot } from "../dev/environment.mjs";
+import { trailerValues } from "../lib/commit-message.mjs";
+
+import { runGit } from "./change-scope.mjs";
+import { comparisonBase } from "./known-test-failures.mjs";
 
 /**
  * Line budgets for the agent instruction files
- * (docs/contributing/development.mdx#instruction-budgets): the root
- * `AGENTS.md` and each component's. A budget is the file's exact length, so a
- * file that grows fails, and a file that shrinks fails until someone lowers
- * its budget to match: budgets never rise. Detail belongs in the docs page an
- * instruction points at, not in the instruction file.
+ * (docs/contributing/development.mdx#instruction-budgets): every tracked
+ * `AGENTS.md`. A budget is the file's exact length, so a file that grows
+ * fails, and a file that shrinks fails until someone lowers its budget to
+ * match. A budget above the base's fails too, unless a commit since the base
+ * carries an `Instruction-Budget-Accepted: <path>: <reason>` trailer.
  */
-export const budgetsPath = "scripts/quality/instruction-budget.mjs";
+export const budgetsPath = "scripts/quality/instruction-budget.json";
+const acceptedTrailer = "Instruction-Budget-Accepted";
 
-/** Lines per file, as `wc -l` counts them. @type {Readonly<Record<string, number>>} */
-export const budgets = {
-  "AGENTS.md": 308,
-  "apps/cli/AGENTS.md": 94,
-  "apps/client/AGENTS.md": 63,
-  "apps/desktop/AGENTS.md": 98,
-  "apps/web/AGENTS.md": 55,
-  "packages/protocol/AGENTS.md": 62,
-  "packages/sdk/AGENTS.md": 61,
-  "services/node/AGENTS.md": 150,
-};
+/** @typedef {Readonly<Record<string, number>>} Budgets */
 
-const containers = ["apps", "packages", "services"];
-
-/** @param {string} text @returns {number} */
-export const lineCount = (text) => text.split("\n").length - 1;
+/**
+ * The inputs of the check: the budgets, and the base's budgets with the
+ * paths whose raise a trailer accepts, when the base has the file.
+ * @typedef {Readonly<{ accepted?: ReadonlyArray<string>; base?: Budgets; root: string; table: Budgets }>} BudgetInput
+ */
 
 /** @param {string} root @returns {ReadonlyArray<string>} */
-const instructionFiles = (root) => [
-  "AGENTS.md",
-  ...containers.flatMap((container) =>
-    existsSync(join(root, container))
-      ? readdirSync(join(root, container), { withFileTypes: true })
-          .filter((entry) => entry.isDirectory())
-          .map((entry) => `${container}/${entry.name}/AGENTS.md`)
-      : [],
-  ),
-];
+const instructionFiles = (root) =>
+  runGit(root, [
+    "ls-files",
+    "-z",
+    "--cached",
+    "--others",
+    "--exclude-standard",
+    "--",
+    ":(glob)**/AGENTS.md",
+  ])
+    .stdout.split("\0")
+    .filter((path) => path !== "" && existsSync(join(root, path)));
 
 /**
  * The finding for one instruction file, if it has no budget or misses it.
- * @param {string} root @param {Readonly<Record<string, number>>} table @param {string} path
+ * @param {BudgetInput} input @param {string} path
  * @returns {ReadonlyArray<string>}
  */
-const fileFindings = (root, table, path) => {
-  const lines = lineCount(readFileSync(join(root, path), "utf8"));
+const fileFindings = ({ root, table }, path) => {
+  const lines = readFileSync(join(root, path), "utf8").split("\n").length - 1;
   const budget = table[path];
   if (budget === undefined)
     return [
-      `${path}: has no line budget; add "${path}": ${String(lines)} to the budgets in ${budgetsPath}`,
+      `${path}: has no line budget; add "${path}": ${String(lines)} to ${budgetsPath}`,
     ];
   if (lines > budget)
     return [
@@ -67,24 +66,74 @@ const fileFindings = (root, table, path) => {
 
 /**
  * One finding per instruction file over or under its budget or without one,
- * and per budget that names no file; each names the fix.
- * @param {Readonly<{ root?: string; table?: Readonly<Record<string, number>> }>} [options]
+ * per budget that names no file, and per budget raised above the base's
+ * without an accepting trailer; each names the fix.
+ * @param {BudgetInput} input
  * @returns {ReadonlyArray<string>}
  */
-export const checkInstructionBudgets = ({
-  root = repositoryRoot,
-  table = budgets,
-} = {}) => {
-  const files = instructionFiles(root).filter((path) =>
-    existsSync(join(root, path)),
-  );
+export const checkInstructionBudgets = (input) => {
+  const { accepted = [], base = {}, root, table } = input;
+  const files = instructionFiles(root);
   return [
-    ...files.flatMap((path) => fileFindings(root, table, path)),
-    ...Object.keys(table)
-      .filter((path) => !files.includes(path))
-      .map(
-        (path) =>
+    ...files.flatMap((path) => fileFindings(input, path)),
+    ...Object.entries(table).flatMap(([path, budget]) => {
+      const before = base[path];
+      if (!files.includes(path))
+        return [
           `${path}: has a line budget but no file; remove its entry from ${budgetsPath}`,
-      ),
+        ];
+      return before !== undefined && budget > before && !accepted.includes(path)
+        ? [
+            `${path}: its budget rose from ${String(before)} to ${String(budget)}; budgets only go down, so shorten it, or accept the raise with an "${acceptedTrailer}: ${path}: <reason>" trailer`,
+          ]
+        : [];
+    }),
   ];
+};
+
+/**
+ * The paths whose budget raise a commit since `since` accepts.
+ * @param {string} root @param {string} since
+ * @returns {ReadonlyArray<string>}
+ */
+const acceptedRaises = (root, since) =>
+  trailerValues(
+    runGit(root, ["log", "-z", "--format=%B", `${since}..HEAD`]).stdout,
+    acceptedTrailer,
+  ).map((value) => value.split(":")[0]?.trim() ?? "");
+
+/**
+ * The repository's input: its budgets, compared with the base CI names in
+ * KNOWN_FAILURES_BASE (a local run uses the default base). A base that has
+ * no budgets file accepts every budget; a base CI names that is not in the
+ * clone is a finding.
+ * @param {string} [root]
+ * @param {Readonly<{ base: string; required: boolean }>} [comparison]
+ * @returns {Readonly<{ findings: ReadonlyArray<string>; input: BudgetInput }>}
+ */
+export const repositoryBudgets = (
+  root = repositoryRoot,
+  { base, required } = comparisonBase(process.env),
+) => {
+  /** @type {Budgets} */
+  const table = JSON.parse(readFileSync(join(root, budgetsPath), "utf8"));
+  const mergeBase = runGit(root, ["merge-base", base, "HEAD"]);
+  if (mergeBase.status !== 0)
+    return {
+      findings: required
+        ? [`${budgetsPath}: the base ${base} is not in this clone; fetch it`]
+        : [],
+      input: { root, table },
+    };
+  const shown = runGit(root, ["show", `${base}:${budgetsPath}`]);
+  if (shown.status !== 0) return { findings: [], input: { root, table } };
+  return {
+    findings: [],
+    input: {
+      accepted: acceptedRaises(root, mergeBase.stdout.trim()),
+      base: JSON.parse(shown.stdout),
+      root,
+      table,
+    },
+  };
 };
