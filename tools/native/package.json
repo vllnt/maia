@@ -1,0 +1,10 @@
+{
+  "name": "maia-native-tools",
+  "private": true,
+  "description": "The scriptc compiler for pnpm native:gate, installed apart from the workspace on first use.",
+  "license": "MIT",
+  "packageManager": "pnpm@11.20.0",
+  "devDependencies": {
+    "scriptc": "0.5.2"
+  }
+}

@@ -1,0 +1,21 @@
+# Its own install root, outside the repository's workspace: the compiler
+# packages take about 0.8 GB, so only pnpm native:gate installs them, on
+# first use, with this folder's frozen lockfile.
+engineStrict: true
+saveExact: true
+strictPeerDependencies: true
+
+allowBuilds:
+  # scriptc copies its native compiler from the matching @scriptc/cli-*
+  # optional package into its bin folder; it fetches nothing.
+  scriptc: true
+
+# Approved by the operator (2 Oct 2026): a dependency version installs only
+# after it has been published for 7 days (in minutes).
+minimumReleaseAge: 10080
+
+minimumReleaseAgeExclude:
+  # Approved by the operator (11 Dec 2026): scriptc releases are taken without
+  # the wait.
+  - scriptc
+  - "@scriptc/*"

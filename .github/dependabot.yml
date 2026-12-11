@@ -18,6 +18,18 @@ updates:
         update-types:
           - minor
           - patch
+  # The native compiler's own install root, outside the workspace. The
+  # operator takes scriptc releases without the wait (11 Dec 2026).
+  - package-ecosystem: npm
+    directory: /tools/native
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    cooldown:
+      default-days: 7
+      exclude:
+        - scriptc
+        - "@scriptc/*"
   - package-ecosystem: github-actions
     directories:
       - /
