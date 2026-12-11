@@ -71,12 +71,17 @@ type NewTask = {
 };
 
 /**
- * A new task's assignment, under one command id its retries keep; its
- * failure names the filed task.
+ * A new task's assignment, or its Retry, under one command id its retries
+ * keep with its inputs; its failure names the filed task. No keeper
+ * returns the task to the pool.
  */
-const assignFiled = (filed: TaskAt, keeper: Keeper) =>
+export const assignFiled = (filed: TaskAt, keeper?: Keeper) =>
   keepingCommand((commandId) =>
-    assignGoal({ ...filed, commandId, keeper }),
+    assignGoal({
+      ...filed,
+      commandId,
+      ...(keeper === undefined ? {} : { keeper }),
+    }),
   ).pipe(
     Effect.mapError((failure): GoalFailure => ({
       ...failure,

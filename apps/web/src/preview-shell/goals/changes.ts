@@ -52,6 +52,12 @@ export type GoalChange =
       readonly actor: string;
       /** An Agent or a person; absent returns the task to the pool. */
       readonly assigneeId?: string;
+      /**
+       * The create line's Retry of a task it filed: a failure names the
+       * task, and one the Node never answered carries the same assignment
+       * again, under its command id and inputs.
+       */
+      readonly filed?: true;
       readonly goalId: string;
       readonly kind: "assign";
     }

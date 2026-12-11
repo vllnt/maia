@@ -38,6 +38,76 @@ export type GoalOutcome =
       readonly text: string;
     };
 
+/**
+ * A new task the Node filed whose assignment failed: its title, the
+ * assignee the page asked for, the same assignment again when the Node
+ * never answered it (`again`) and the Retry that owns the entry while it
+ * waits (`attempt`).
+ */
+export type Filed = Extract<GoalOutcome, { readonly status: "filed" }> & {
+  readonly assigneeId?: string;
+  readonly attempt?: number;
+  readonly title: string;
+};
+
+/** Each filed task waiting on its assignment, by task id. */
+export type FiledTasks = Readonly<Record<string, Filed>>;
+
+/** One Retry of a filed task's assignment. */
+type FiledRetry = { readonly attempt: number; readonly goalId: string };
+
+/** The tasks with `filed` added, or in place of its earlier entry. */
+export const filedWith = (tasks: FiledTasks, filed: Filed): FiledTasks => ({
+  ...tasks,
+  [filed.goalId]: filed,
+});
+
+/**
+ * The tasks with a Retry of `goalId` started under `attempt`, or the same
+ * tasks when the task has no entry or a Retry of it still waits.
+ */
+export const retriedWith = (
+  tasks: FiledTasks,
+  { attempt, goalId }: FiledRetry,
+): FiledTasks => {
+  const filed = tasks[goalId];
+  if (filed === undefined || filed.attempt !== undefined) return tasks;
+  return { ...tasks, [goalId]: { ...filed, attempt } };
+};
+
+/**
+ * The tasks once the Node answers a Retry, which settles its task's entry
+ * while it still owns it. Done drops the entry; a refusal keeps it with
+ * its reason; an unanswered assignment keeps that same command to send
+ * again.
+ */
+export const settledWith = (
+  tasks: FiledTasks,
+  { attempt, goalId }: FiledRetry,
+  outcome: GoalOutcome,
+): FiledTasks => {
+  const filed = tasks[goalId];
+  if (filed?.attempt !== attempt) return tasks;
+  if (outcome.status === "done")
+    return Object.fromEntries(
+      Object.entries(tasks).filter(([id]) => id !== goalId),
+    );
+  const { assigneeId, title } = filed;
+  const kept = {
+    ...(assigneeId === undefined ? {} : { assigneeId }),
+    goalId,
+    status: "filed" as const,
+    title,
+  };
+  return {
+    ...tasks,
+    [goalId]:
+      outcome.status === "failed"
+        ? { ...kept, text: outcome.text }
+        : { ...kept, ...outcome },
+  };
+};
+
 /** Runs a change; `onOutcome` hears how the board took it (`GoalOutcome`). */
 type ChangeGoals = (
   change: GoalChange,

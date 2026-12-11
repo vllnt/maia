@@ -50,8 +50,13 @@ import {
 } from "./model";
 import {
   addGoalTo,
+  type Filed,
+  type FiledTasks,
+  filedWith,
   type GoalDraft,
   type GoalOutcome,
+  retriedWith,
+  settledWith,
   useGoalItems,
   useGoalProjects,
 } from "./store";
@@ -347,16 +352,11 @@ const useTaskChanges = (workspaceId: string) => {
   return { change, context, onTask, problem, report, roster, state };
 };
 
-/** A new task the Node filed whose assignment failed, with its title and the assignee the page asked for. */
-type Filed = Extract<GoalOutcome, { readonly status: "filed" }> & {
-  readonly assigneeId?: string;
-  readonly title: string;
-};
-
 /**
- * The filed task whose assignment failed, and its Retry: the same
- * assignment under its first command id when the Node never answered it,
- * else the assignment again at the task's current revision.
+ * Each filed task whose assignment failed, and its Retry: the same
+ * assignment under its command id and inputs while the Node has not
+ * answered it, else the assignment again at the task's current revision.
+ * An answer settles its task's entry while its Retry still owns it.
  */
 const useFiled = (
   change: (
@@ -365,79 +365,92 @@ const useFiled = (
   ) => void,
   actor: string,
 ) => {
-  const [filed, setFiled] = useState<Filed>();
-  const retry = () => {
-    if (filed === undefined) return;
-    const { again, ...kept } = filed;
+  const [filed, setFiled] = useState<FiledTasks>({});
+  const attempts = useRef(0);
+  const retry = (goalId: string) => {
+    const entry = filed[goalId];
+    if (entry === undefined || entry.attempt !== undefined) return;
+    attempts.current += 1;
+    const owner = { attempt: attempts.current, goalId };
+    setFiled((tasks) => retriedWith(tasks, owner));
     const settle = (outcome: GoalOutcome) => {
-      if (outcome.status === "done") setFiled(undefined);
-      else if (outcome.status === "failed")
-        setFiled({ ...kept, text: outcome.text });
-      else setFiled({ ...kept, ...outcome });
+      setFiled((tasks) => settledWith(tasks, owner, outcome));
     };
-    if (again === undefined)
+    if (entry.again === undefined)
       change(
         {
           actor,
-          goalId: filed.goalId,
+          filed: true,
+          goalId,
           kind: "assign",
-          ...(filed.assigneeId === undefined
+          ...(entry.assigneeId === undefined
             ? {}
-            : { assigneeId: filed.assigneeId }),
+            : { assigneeId: entry.assigneeId }),
         },
         settle,
       );
-    else again(settle);
+    else entry.again(settle);
   };
-  return { filed, retry, setFiled };
+  return {
+    filed,
+    retry,
+    setFiled: (next: Filed) => {
+      setFiled((tasks) => filedWith(tasks, next));
+    },
+  };
 };
 
 /**
  * Says the Node filed a new task but its assignment failed: the task's
- * link, whose detail changes the assignee, the reason, and Retry.
+ * link, whose detail changes the assignee, the reason, and Retry, which
+ * waits while a Retry of it does.
  */
 const FiledNotice = ({
   filed,
   links,
   onRetry,
 }: {
-  readonly filed?: Filed;
+  readonly filed: Filed;
   readonly links: GoalLinks;
-  readonly onRetry: () => void;
-}) =>
-  filed === undefined ? null : (
-    <div
-      className={cn(
-        META,
-        TONE_TEXT.broken,
-        "flex flex-wrap items-center gap-x-2",
-      )}
-      role="alert"
-    >
-      <span>
-        Filed{" "}
-        <Link
-          className={cn("underline underline-offset-2", FOCUS)}
-          href={links.goal(filed.goalId)}
-          scroll={false}
-        >
-          {filed.title}
-        </Link>
-        , but its assignment failed: {filed.text}
-      </span>
-      <button
-        className={cn(
-          "rounded-[0.3125rem] underline underline-offset-2",
-          TOUCH_TARGET,
-          FOCUS,
-        )}
-        onClick={onRetry}
-        type="button"
+  readonly onRetry: (goalId: string) => void;
+}) => (
+  <div
+    className={cn(
+      META,
+      TONE_TEXT.broken,
+      "flex flex-wrap items-center gap-x-2",
+    )}
+    role="alert"
+  >
+    <span>
+      Filed{" "}
+      <Link
+        className={cn("underline underline-offset-2", FOCUS)}
+        href={links.goal(filed.goalId)}
+        scroll={false}
       >
-        Retry the assignment
-      </button>
-    </div>
-  );
+        {filed.title}
+      </Link>
+      , but its assignment failed: {filed.text}
+    </span>
+    <button
+      className={cn(
+        "rounded-[0.3125rem] underline underline-offset-2",
+        TOUCH_TARGET,
+        FOCUS,
+      )}
+      disabled={filed.attempt !== undefined}
+      onClick={() => {
+        onRetry(filed.goalId);
+      }}
+      type="button"
+    >
+      {filed.attempt === undefined
+        ? "Retry the assignment"
+        : "Retrying the assignment…"}
+    </button>
+  </div>
+);
 
 /**
  * J and K over the view's order: the task moved to stays in the DOM
@@ -592,11 +605,14 @@ const CreateLine = ({
       onAdd={adding.handleAdd}
     />
     <Refusal text={adding.problem} />
-    <FiledNotice
-      filed={adding.filed}
-      links={links}
-      onRetry={adding.handleRetry}
-    />
+    {Object.values(adding.filed).map((filed) => (
+      <FiledNotice
+        filed={filed}
+        key={filed.goalId}
+        links={links}
+        onRetry={adding.handleRetry}
+      />
+    ))}
   </>
 );
 

@@ -119,6 +119,10 @@ const assignLost = (sent: Sent) => {
     : failedWith(sent, { code: "outcome_unknown", message: "No answer." }, 503);
 };
 
+/** A Node that never answers, so it may have made each command. */
+const lost = (sent: Sent) =>
+  failedWith(sent, { code: "outcome_unknown", message: "No answer." }, 503);
+
 /** A new task from the create line's draft `submission`, for `assigneeId`. */
 const addFor = (submission: object, assigneeId: string) =>
   goalProgramOf(
@@ -339,6 +343,33 @@ describe("goalProgramOf", () => {
     expect(assigns).toHaveLength(2);
     expect(assigns[1]).toEqual(assigns[0]);
     expect(retried.bodies.join("\n")).not.toContain("board.task.create");
+  });
+
+  it("keeps a filed task's Retry under its command id and inputs while the Node never answers it", async () => {
+    const { bodies, failure } = await run(
+      goalProgramOf(
+        {
+          actor: ACTOR,
+          assigneeId: AGENT,
+          filed: true,
+          goalId: "task_one",
+          kind: "assign",
+        },
+        CONTEXT,
+      ),
+      lost,
+    );
+    expect(failure).toMatchObject({ filed: "task_one", unanswered: true });
+    if (failure.again === undefined) throw new Error("No retry came back.");
+    const retried = await run(failure.again, lost);
+    expect(retried.bodies.map((body) => operationIn({ body }))).toEqual(
+      bodies.map((body) => operationIn({ body })),
+    );
+  });
+
+  it("tells a person whose create went unanswered to look for the task after a reload", async () => {
+    const { failure } = await run(addFor({}, AGENT), lost);
+    expect(failure.text).toContain(NOT_ON_NODE.reload);
   });
 
   it("refuses Complete without asking the Node: the claimant holds the token", async () => {

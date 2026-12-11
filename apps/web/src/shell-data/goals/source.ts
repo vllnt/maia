@@ -10,6 +10,7 @@ import {
 
 import { type ProjectBoard, taskOf } from "./board";
 import {
+  assignFiled,
   assignGoal,
   cancelGoal,
   createGoal,
@@ -54,6 +55,8 @@ export const NOT_ON_NODE = {
     "Only the Session that claimed a task completes it: the Node keeps its claim token.",
   goal: "This task is not on the Node's boards. Read the board again, or use the CLI: maia board tasks list --workspace <workspace-id>",
   organisation: `The Node keeps each task on a Project's board: pick a Project under Scope, or use the CLI: ${CREATE_LINE}`,
+  reload:
+    "If you reload the page, look for the task in the list before you add it again.",
   stale:
     "Someone changed this task since you opened it. Reload it, then make your change again.",
 } as const;
@@ -103,6 +106,11 @@ const addProgram = (
   };
   return commandOf(submissions, submission).pipe(
     Effect.flatMap((commandId) => createGoal({ ...task, commandId })),
+    Effect.mapError((failure) =>
+      failure.unanswered === true && failure.filed === undefined
+        ? { ...failure, text: `${failure.text} ${NOT_ON_NODE.reload}` }
+        : failure,
+    ),
   );
 };
 
@@ -140,6 +148,24 @@ const updateProgram = (
     }),
   );
 
+/**
+ * A new keeper, or the pool. The create line's Retry of a task it filed
+ * keeps its command id and inputs while the Node never answers it
+ * (`assignFiled`).
+ */
+const assignProgram = (
+  { assigneeId, filed }: Extract<GoalChange, { readonly kind: "assign" }>,
+  at: TaskAt,
+  agentIds: ReadonlySet<string>,
+): GoalProgram => {
+  const keeper = keeperOf(assigneeId, agentIds);
+  return plainStale(
+    filed === true
+      ? assignFiled(at, keeper)
+      : assignGoal({ ...at, ...(keeper === undefined ? {} : { keeper }) }),
+  );
+};
+
 /** Start: the New Session flow, given the task's full text and its Project. */
 const startProgram = (
   goalId: string,
@@ -171,12 +197,8 @@ export const goalProgramOf = (
   switch (change.kind) {
     case "accept":
       return plainStale(updateGoal({ ...at, state: "accepted" }));
-    case "assign": {
-      const keeper = keeperOf(change.assigneeId, context.agentIds);
-      return plainStale(
-        assignGoal({ ...at, ...(keeper === undefined ? {} : { keeper }) }),
-      );
-    }
+    case "assign":
+      return assignProgram(change, at, context.agentIds);
     case "update":
       return updateProgram(change, at);
     case "cancel":
