@@ -446,34 +446,33 @@ const createFixtureRepository = (repository) => {
 
 /**
  * The run's folders, a fixture repository, and the environment that points
- * every executable at them alone.
+ * every executable at them alone. Its Maia home turns host headroom off: the
+ * host's load must not decide a case, and a busy host or CI runner would
+ * see Sessions refused as saturated.
  */
 const prepareRoot = () => {
   const folder = makeTemporaryDirectory(
     join(nodeRootFolder(), "maia-test-diff-"),
   );
   const root = realpathSync(folder.path);
-  const folders = {
-    home: "home",
-    tmp: "tmp",
-    xdg: "xdg",
-    xdgConfig: "config",
-    xdgState: "state",
-  };
-  Object.values(folders).forEach((name) => {
+  ["config", "home", "state", "tmp", "xdg"].forEach((name) => {
     mkdirSync(join(root, name), { mode: 0o700 });
   });
   /** @type {NodeJS.ProcessEnv} */
   const environment = {
-    ["HOME"]: join(root, folders.home),
+    ["HOME"]: join(root, "home"),
     ["LANG"]: "C.UTF-8",
-    ["MAIA_HOME"]: join(root, folders.home),
+    ["MAIA_HOME"]: join(root, "home"),
     ["PATH"]: process.env.PATH ?? "",
-    ["TMPDIR"]: join(root, folders.tmp),
-    ["XDG_CONFIG_HOME"]: join(root, folders.xdgConfig),
-    ["XDG_RUNTIME_DIR"]: join(root, folders.xdg),
-    ["XDG_STATE_HOME"]: join(root, folders.xdgState),
+    ["TMPDIR"]: join(root, "tmp"),
+    ["XDG_CONFIG_HOME"]: join(root, "config"),
+    ["XDG_RUNTIME_DIR"]: join(root, "xdg"),
+    ["XDG_STATE_HOME"]: join(root, "state"),
   };
+  writeFileSync(
+    join(root, "home", "config.toml"),
+    "[node]\nheadroom_enabled = false\n",
+  );
   createFixtureRepository(join(root, "repository"));
   return { environment, folder, root };
 };

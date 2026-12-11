@@ -198,7 +198,9 @@ golden:
   `0x800B`, plus malformed frames. A test reads the opcodes from the Node
   source and fails when one has no vector.
 - **Operation cases.** The suite starts the build's Node on loopback with
-  every folder in a throwaway directory, and runs the cases of
+  every folder in a throwaway directory and host headroom off
+  (`headroom_enabled = false`, so a busy host refuses no Session), and runs
+  the cases of
   `scripts/quality/fixtures/operation-cases.json` in order over the Node API
   (HTTP), the CLI and the SDK. A recording proxy in front of the Node proves
   that each case sent the operation it names; one passes only when its
