@@ -65,6 +65,19 @@ paths = [
   '''^packages/platform-services/src/desktop-voice\.test\.ts$''',
 ]
 
+# A removed end-to-end spec whose mocked bridge held a made-up token, in two
+# commits of the history. It needs the path AND one of those commits, so the
+# same file or value in a later commit or a staged change is still scanned.
+[[allowlists]]
+description = "A made-up token in a removed spec, in two historical commits"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^apps/client/e2e/desktop-webkit\.spec\.ts$''']
+commits = [
+  "378cfee31264c77c4c041f83e6d8e7ff449bbb46",
+  "4c43cf1b11b2d29154497c65dde334f89e4973a3",
+]
+
 [[allowlists]]
 description = "A made-up payment key in a removed release test"
 targetRules = ["stripe-access-token"]
