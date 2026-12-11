@@ -1,6 +1,9 @@
+import type { DatabaseSync } from "node:sqlite";
+import { Worker } from "node:worker_threads";
+
 import { it } from "@effect/vitest";
 import { Effect, Semaphore } from "effect";
-import { afterEach, describe, expect } from "vitest";
+import { afterEach, describe, expect, vi } from "vitest";
 
 import {
   makeGithubDatabaseOperations,
@@ -8,6 +11,8 @@ import {
 } from "../../github/index.js";
 import { makeGoalDatabaseOperations } from "../../goal/index.js";
 import { makePreviewProofs } from "../../session/preview-proof/index.js";
+import { sqlitePolicy } from "../../storage/schema/index.js";
+import { inImmediateTransaction } from "../../storage/transaction/index.js";
 import {
   delegateServices,
   delegateSessions,
@@ -76,22 +81,22 @@ const delegated = Effect.gen(function* () {
         state,
       },
     });
-  const goal = (state: "done" | "failed") =>
+  const goal = (state: "done" | "failed", sessionId = "session_d1") =>
     Effect.andThen(
       goals.executeGoalRequest(OPERATOR_ID, {
         method: "goal.set",
         parameters: {
-          commandId: "command_set",
-          sessionId: "session_d1",
+          commandId: `command_set_${sessionId}`,
+          sessionId,
           text: "Ship the slice.",
         },
       }),
       goals.executeGoalRequest(OPERATOR_ID, {
         method: "goal.transition",
         parameters: {
-          commandId: `command_${state}`,
+          commandId: `command_${state}_${sessionId}`,
           expectedRevision: "1",
-          sessionId: "session_d1",
+          sessionId,
           state,
         },
       }),
@@ -388,5 +393,244 @@ describe("a delegated task follows its Session's pull requests and goal", () => 
         reconcileBoardOf(database, { at: AT });
         expect((yield* showTask(store, task.id)).state).toBe("claimed");
       }),
+  );
+});
+
+/**
+ * Two delegated Sessions share the host's four poll slots: `merging` links
+ * #11, which a person watches, and #20; `reviewing` links #21. A person's
+ * Session watches #12. Each case runs with the two Session IDs both ways
+ * round, since the outcome must not depend on which one sorts first.
+ */
+const sharing = ([merging, reviewing]: readonly [string, string]) =>
+  Effect.gen(function* () {
+    const fixture = yield* delegated;
+    const { database, link, services, store, task, watch } = fixture;
+    const other = yield* createTask(store);
+    yield* delegateTask(services, other);
+    const taskOf = (sessionId: string) =>
+      sessionId === "session_d1" ? task.id : other.id;
+    insertSession(database, "session_01");
+    const merged = yield* link(11, merging);
+    yield* watch(merged.linkId);
+    yield* link(20, merging);
+    yield* link(21, reviewing);
+    yield* watch((yield* link(12, "session_01")).linkId);
+    /** In one transaction: the links a poll reads and each task's state as the board settled it against them. */
+    const settled = () =>
+      inImmediateTransaction(database, () => ({
+        polled: reconcileBoardOf(database, { at: AT }).map(
+          ({ link: polledLink }) => polledLink.number,
+        ),
+        states: [taskOf(merging), taskOf(reviewing)].map((id) =>
+          database
+            .prepare("SELECT state FROM board_tasks WHERE thread_id = ?")
+            .get(id),
+        ),
+      }));
+    return {
+      ...fixture,
+      merged,
+      merging: () => showTask(store, taskOf(merging)),
+      reviewing: () => showTask(store, taskOf(reviewing)),
+      settled,
+    };
+  });
+
+const ORDERS = [
+  ["session_d1", "session_d2"],
+  ["session_d2", "session_d1"],
+] as const;
+
+describe("one pass settles every delegated task against one poll, whatever the Session order", () => {
+  ORDERS.forEach((order) => {
+    it.effect(
+      `a merge releases its Session's slot before a done goal settles, so an open pull request keeps its task in review (${order[0]} merges)`,
+      () =>
+        Effect.gen(function* () {
+          const {
+            activity,
+            database,
+            goal,
+            link,
+            merged,
+            merging,
+            observe,
+            polled,
+            reviewing,
+            settled,
+          } = yield* sharing(order);
+          yield* goal("done", order[1]);
+          expect((yield* reviewing()).state).toBe("in_review");
+          yield* link(13, "session_01");
+          database
+            .prepare("UPDATE pr_links SET watching = 1 WHERE number = 13")
+            .run();
+          yield* observe(merged.linkId, "merged");
+          expect(yield* merging()).toMatchObject({
+            result: `pr:${url(11)}`,
+            state: "completed",
+          });
+          expect((yield* reviewing()).state).toBe("in_review");
+          const before = activity();
+          expect(settled()).toEqual({
+            polled: [11, 12, 13, 21],
+            states: [{ state: "completed" }, { state: "in_review" }],
+          });
+          expect(yield* polled).toEqual([11, 12, 13, 21]);
+          expect(activity()).toBe(before);
+        }),
+    );
+
+    it.effect(
+      `a merge that promotes another Session's pull request into the poll puts its task in review in the same transaction (${order[0]} merges)`,
+      () =>
+        Effect.gen(function* () {
+          const { link, merged, observe, reviewing, settled, watch } =
+            yield* sharing(order);
+          yield* watch((yield* link(13, "session_01")).linkId);
+          expect((yield* reviewing()).state).toBe("claimed");
+          yield* observe(merged.linkId, "merged");
+          expect((yield* reviewing()).state).toBe("in_review");
+          expect(settled()).toEqual({
+            polled: [11, 12, 13, 21],
+            states: [{ state: "completed" }, { state: "in_review" }],
+          });
+        }),
+    );
+  });
+});
+
+/** Copies the row `where` picks once for each n from 1 to `count`, with `swap` giving each changed column's SQL over n; a `sequence` column counts on from the table's last. */
+const cloneRow = (
+  database: DatabaseSync,
+  table: string,
+  copy: {
+    readonly count: number;
+    readonly swap: readonly (readonly [string, string])[];
+    readonly where: string;
+  },
+): void => {
+  const columns = database
+    .prepare("SELECT name FROM pragma_table_info(?)")
+    .all(table)
+    .map(({ name }) => String(name));
+  const swap = new Map([
+    ["sequence", `(SELECT max(sequence) FROM ${table}) + n`],
+    ...copy.swap,
+  ]);
+  const values = columns.map((column) => swap.get(column) ?? column);
+  database
+    .prepare(
+      `WITH RECURSIVE seq(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM seq WHERE n < ?)
+       INSERT INTO ${table}(${columns.join(", ")})
+       SELECT ${values.join(", ")} FROM ${table}, seq WHERE ${copy.where}`,
+    )
+    .run(copy.count);
+};
+
+/**
+ * A second connection to the same file, on its own thread, that takes the
+ * writer once `flag` reads 2, waiting at most the Node's busy timeout, and
+ * reports `ok` or SQLite's error.
+ */
+const CONTENDER = `
+const { parentPort, workerData } = require("node:worker_threads");
+const { DatabaseSync } = require("node:sqlite");
+const flag = new Int32Array(workerData.flag);
+const database = new DatabaseSync(workerData.path);
+database.exec("PRAGMA busy_timeout = " + String(workerData.busyTimeoutMs));
+Atomics.store(flag, 0, 1);
+Atomics.notify(flag, 0);
+Atomics.wait(flag, 0, 1);
+try {
+  database.exec("BEGIN IMMEDIATE");
+  database.exec("COMMIT");
+  parentPort.postMessage("ok");
+} catch (error) {
+  parentPort.postMessage(String(error.message));
+}
+database.close();
+`;
+
+const HOLDERS = 1024;
+
+describe("a steady poll stays bounded as delegated Sessions grow", () => {
+  it.effect(
+    `ranks the poll once with ${String(HOLDERS)} delegated Sessions, and another writer gets in within the busy timeout`,
+    () =>
+      Effect.gen(function* () {
+        const { activity, database, link, polled, task } = yield* delegated;
+        yield* link(7);
+        const sessions = "printf('session_s%04d', n)";
+        cloneRow(database, "sessions", {
+          count: HOLDERS - 1,
+          swap: [["session_id", sessions]],
+          where: "session_id = 'session_d1'",
+        });
+        cloneRow(database, "board_threads", {
+          count: HOLDERS - 1,
+          swap: [["thread_id", "printf('%s_%04d', thread_id, n)"]],
+          where: `thread_id = '${task.id}'`,
+        });
+        cloneRow(database, "board_tasks", {
+          count: HOLDERS - 1,
+          swap: [
+            ["claim_token_digest", "printf('%064x', n)"],
+            ["claimant_session_id", sessions],
+            ["state", "'claimed'"],
+            ["thread_id", "printf('%s_%04d', thread_id, n)"],
+          ],
+          where: `thread_id = '${task.id}'`,
+        });
+        cloneRow(database, "pr_links", {
+          count: HOLDERS - 1,
+          swap: [
+            ["link_id", "printf('%s_%04d', link_id, n)"],
+            ["number", "1000 + n"],
+            ["session_id", sessions],
+          ],
+          where: "number = 7",
+        });
+        expect(yield* polled).toEqual([7, 1001, 1002, 1003]);
+        const settledActivity = activity();
+        const [path] = database
+          .prepare("SELECT file FROM pragma_database_list WHERE name = 'main'")
+          .all()
+          .map(({ file }) => String(file));
+        const flag = new Int32Array(new SharedArrayBuffer(4));
+        const contender = new Worker(CONTENDER, {
+          eval: true,
+          workerData: {
+            busyTimeoutMs: sqlitePolicy.busyTimeoutMs,
+            flag: flag.buffer,
+            path,
+          },
+        });
+        const answer = Effect.callback<string>((resume) => {
+          contender.once("message", (message) => {
+            resume(Effect.succeed(String(message)));
+          });
+        });
+        Atomics.wait(flag, 0, 0, 10_000);
+        const prepare = vi.spyOn(database, "prepare");
+        const links = inImmediateTransaction(database, () => {
+          Atomics.store(flag, 0, 2);
+          Atomics.notify(flag, 0);
+          return reconcileBoardOf(database, { at: AT });
+        });
+        const rankings = prepare.mock.calls.filter(([sql]) =>
+          sql.includes("row_number()"),
+        ).length;
+        prepare.mockRestore();
+        expect(yield* answer).toBe("ok");
+        yield* Effect.promise(() => contender.terminate());
+        expect(links.map(({ link: polledLink }) => polledLink.number)).toEqual([
+          7, 1001, 1002, 1003,
+        ]);
+        expect(rankings).toBe(1);
+        expect(activity()).toBe(settledActivity);
+      }),
+    30_000,
   );
 });

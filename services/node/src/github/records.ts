@@ -13,7 +13,6 @@ import { Schema } from "effect";
 
 import {
   delegatedSessionSql,
-  type FollowedPull,
   reconcileDelegatedTasks,
 } from "../board/delegate/index.js";
 import { archivedProjectForSessionSql } from "../hold/index.js";
@@ -394,7 +393,7 @@ export const isPrLinkProjectArchived = (
  * cap never takes an App link's place; a link watched before a cap existed
  * waits.
  */
-export const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
+const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
   database
     .prepare(
       `WITH ranked AS (
@@ -415,40 +414,12 @@ export const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
     .all(MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS)
     .map(watchedLinkOf);
 
-const decodePulls = Schema.decodeUnknownSync(
-  Schema.Array(
-    Schema.Struct({
-      linkId: Schema.String,
-      number: Schema.Number,
-      repository: Schema.String,
-      state: Schema.String,
-    }),
-  ),
-);
-
-/** The Session's live pull requests a reading settled as merged, or that a poll reads now, each open until a reading says otherwise. */
-const followedPullsOf = (
-  database: DatabaseSync,
-  sessionId: string,
-): readonly FollowedPull[] => {
-  const polled = new Set(polledLinks(database).map(({ link }) => link.linkId));
-  return decodePulls(
-    database
-      .prepare(
-        `SELECT link_id AS linkId, repository, number,
-           coalesce(json_extract(observation_json, '$.state'), 'open') AS state
-         FROM pr_links WHERE session_id = ? AND unlinked_at IS NULL
-         ORDER BY created_at, link_id`,
-      )
-      .all(sessionId),
-  ).filter(({ linkId, state }) => state === "merged" || polled.has(linkId));
-};
-
 /**
- * Settles the board tasks every Session holds by delegation against the
- * pull requests the Node polls for it and its goal, in the caller's
- * transaction: one Session's link, watch or trigger can push another's out
- * of the poll. `linked` names a Session's new pull request.
+ * Settles the board tasks every Session holds by delegation, in the
+ * caller's transaction, and returns the links one poll reads, the set the
+ * board settled against: one Session's link, watch, trigger or merge can
+ * move another's pull request into or out of the poll. `linked` names a
+ * Session's new pull request.
  */
 export const reconcileBoardOf = (
   database: DatabaseSync,
@@ -460,12 +431,12 @@ export const reconcileBoardOf = (
       readonly sessionId: string;
     };
   },
-): void => {
+): readonly WatchedLink[] =>
   reconcileDelegatedTasks(database, {
     ...input,
-    followed: (sessionId) => followedPullsOf(database, sessionId),
+    idOf: ({ link }) => link.linkId,
+    poll: () => polledLinks(database),
   });
-};
 
 export const listEventKeys = (
   database: DatabaseSync,

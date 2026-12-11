@@ -58,42 +58,49 @@ export const appendLinkReply = (
   );
 };
 
-const heldSchema = Schema.Struct({
-  claimant: Schema.String,
-  ended: Schema.Number,
-  revision: Schema.Number,
-  state: Schema.Literals(["claimed", "in_review"]),
-  taskId: Schema.String,
-});
-type Held = typeof heldSchema.Type;
-
 /** A task a Session holds by a claim with no lease: one a delegation made. */
 const DELEGATED = `claimant IS NOT NULL AND lease_expires_at IS NULL
   AND state IN ('claimed', 'in_review')`;
 
-const HELD = `SELECT thread_id AS taskId, state, revision, claimant,
-    claimant_session_ended AS ended
-  FROM board_tasks WHERE claimant_session_id = ? AND ${DELEGATED}`;
+/**
+ * Every task a Session holds by delegation, with what settles it, in one
+ * read: the address of its Session's oldest merged live pull request, its
+ * goal's state, and whether one of `:polled`, the links a poll reads, is
+ * its Session's and open.
+ */
+const HELD = `SELECT t.thread_id AS taskId, t.state, t.revision, t.claimant,
+    t.claimant_session_id AS sessionId, t.claimant_session_ended AS ended,
+    (SELECT 'https://github.com/' || l.repository || '/pull/' || l.number
+      FROM pr_links l WHERE l.session_id = t.claimant_session_id
+        AND l.unlinked_at IS NULL
+        AND json_extract(l.observation_json, '$.state') = 'merged'
+      ORDER BY l.created_at, l.link_id LIMIT 1) AS merged,
+    (SELECT g.state FROM session_goals g
+      WHERE g.session_id = t.claimant_session_id AND g.text IS NOT NULL) AS goal,
+    EXISTS (SELECT 1 FROM pr_links l
+      WHERE l.session_id = t.claimant_session_id
+        AND l.link_id IN (SELECT value FROM json_each(:polled))
+        AND coalesce(json_extract(l.observation_json, '$.state'), 'open') = 'open'
+    ) AS reviewing
+  FROM board_tasks t
+  WHERE t.claimant_session_id IS NOT NULL AND ${DELEGATED}
+  ORDER BY t.thread_id`;
 
-const HOLDERS = `SELECT DISTINCT claimant_session_id AS sessionId
-  FROM board_tasks WHERE claimant_session_id IS NOT NULL AND ${DELEGATED}
-  ORDER BY claimant_session_id`;
-
-const GOAL =
-  "SELECT state FROM session_goals WHERE session_id = ? AND text IS NOT NULL";
-
+const heldSchema = Schema.Struct({
+  claimant: Schema.String,
+  ended: Schema.Number,
+  goal: Schema.NullOr(Schema.String),
+  merged: Schema.NullOr(Schema.String),
+  reviewing: Schema.Number,
+  revision: Schema.Number,
+  sessionId: Schema.String,
+  state: Schema.Literals(["claimed", "in_review"]),
+  taskId: Schema.String,
+});
+type Held = typeof heldSchema.Type;
 const decodeHeld = Schema.decodeUnknownSync(Schema.Array(heldSchema));
-const decodeHolders = Schema.decodeUnknownSync(
-  Schema.Array(Schema.Struct({ sessionId: Schema.String })),
-);
-const decodeGoal = Schema.decodeUnknownSync(
-  Schema.UndefinedOr(Schema.Struct({ state: Schema.String })),
-);
 
 type Pull = { readonly number: number; readonly repository: string };
-
-/** A pull request of the Session's that the Node polls, open until a reading says it merged or closed. */
-export type FollowedPull = Pull & { readonly state: string };
 
 /** A pull request's address on github.com, as a board task links it. */
 const urlOf = ({ number, repository }: Pull): string =>
@@ -129,23 +136,18 @@ const completed = (outcome: string): Target => ({
   state: "completed",
 });
 
-/**
- * The state the Session's work puts its delegated tasks in, from what holds
- * now, whatever order it arrived in: a merged pull request completes them; a
- * failed or spent goal blocks them; an open pull request holds them in
- * review; a done goal completes them; otherwise its Session works on them.
- */
-const targetOf = (
-  database: DatabaseSync,
-  sessionId: string,
-  pulls: readonly FollowedPull[],
-): Target => {
-  const merged = pulls.find(({ state }) => state === "merged");
-  if (merged !== undefined) return completed(`pr:${urlOf(merged)}`);
-  const goal = decodeGoal(database.prepare(GOAL).get(sessionId))?.state;
-  if (goal === "failed" || goal === "budget") return BLOCKED;
-  if (pulls.some(({ state }) => state === "open")) return REVIEW;
-  return goal === "done" ? completed("goal done") : CLAIMED;
+/** What settles a task whatever the poll reads: a merged pull request completes it; failing that, a failed or spent goal blocks it. */
+const settledTarget = ({ goal, merged }: Held): Target | undefined => {
+  if (merged !== null) return completed(`pr:${merged}`);
+  return goal === "failed" || goal === "budget" ? BLOCKED : undefined;
+};
+
+/** Past that, an open pull request the poll reads holds the task in review; a done goal completes it; otherwise its Session works on it. */
+const targetOf = (held: Held): Target => {
+  const settled = settledTarget(held);
+  if (settled !== undefined) return settled;
+  if (held.reviewing === 1) return REVIEW;
+  return held.goal === "done" ? completed("goal done") : CLAIMED;
 };
 
 /** The move's event. A Node move keeps no receipt, so its event names no command. */
@@ -216,22 +218,28 @@ const applyMove = (
     });
 };
 
-type Settling = {
-  readonly at: string;
-  readonly followed: (sessionId: string) => readonly FollowedPull[];
-  readonly linked?: Pull & { readonly sessionId: string };
-};
+type Linked = Pull & { readonly sessionId: string };
 
-/** Settles the tasks one Session holds by delegation; `linked`, when it names the Session, adds the reply that links its new pull request. */
-const settleSession = (
+/**
+ * Reads every delegated task once and moves each to the target `pick`
+ * names, if any and if it differs. A task whose Session ended moves to
+ * `completed` or `blocked` and to no other state. `linked` adds the reply that links its
+ * Session's new pull request to each task its Session holds.
+ */
+const settleHeld = (
   database: DatabaseSync,
-  sessionId: string,
-  { at, followed, linked }: Settling,
+  step: {
+    readonly at: string;
+    readonly linked?: Linked;
+    readonly pick: (held: Held) => Target | undefined;
+    readonly polled: readonly string[];
+  },
 ): void => {
-  const held = decodeHeld(database.prepare(HELD).all(sessionId));
-  const target = targetOf(database, sessionId, followed(sessionId));
-  held.forEach((task) => {
-    if (linked?.sessionId === sessionId)
+  const { at, linked, pick, polled } = step;
+  decodeHeld(
+    database.prepare(HELD).all({ polled: JSON.stringify(polled) }),
+  ).forEach((task) => {
+    if (linked?.sessionId === task.sessionId)
       appendLinkReply(database, {
         at,
         author: parseActor(task.claimant),
@@ -240,29 +248,45 @@ const settleSession = (
         taskId: task.taskId,
         text: `Opened ${urlOf(linked)} for review.`,
       });
-    const settles = target.state === "completed" || target.state === "blocked";
-    if (target.state !== task.state && (task.ended === 0 || settles))
+    const target = pick(task);
+    if (target === undefined || target.state === task.state) return;
+    if (task.ended === 0 || target.kind === "completed" || target === BLOCKED)
       applyMove(database, task, { ...target, at });
   });
 };
 
 /**
- * Settles every task each Session holds by delegation against its work now,
- * in the caller's open transaction: the `github` scope calls it on each
- * link, unlink, watch, reading, poll and goal change, since one Session's
- * change can push another's pull request out of the poll, with `followed`
- * reading a Session's pull requests among the ones the poll reads; the board
- * alone writes `board_tasks`. A task moves when its state changes, never
- * otherwise; an ended Session's task reads `blocked` until a merge or a
- * failed goal settles it.
+ * Settles every task a Session holds by delegation, in the caller's open
+ * transaction, and returns the links one poll reads, in three fixed phases
+ * so no Session's turn decides another's: first every merge and failed or
+ * spent goal, which never depend on the poll, releases its claim; then
+ * `poll` picks the polled links once, from the claims left; then every task
+ * left settles against that one set. That last phase releases a claim when
+ * no open pull request of its Session is in the set, and a claim decides no
+ * other link's place, so the set stays the one the poll reads. The `github` scope calls it on
+ * each link, unlink, watch, reading, poll and goal change; the board alone
+ * writes `board_tasks`. A task moves when its state changes, never
+ * otherwise.
  */
-export const reconcileDelegatedTasks = (
+export const reconcileDelegatedTasks = <TLink>(
   database: DatabaseSync,
-  input: Settling,
-): void => {
-  decodeHolders(database.prepare(HOLDERS).all()).forEach(({ sessionId }) => {
-    settleSession(database, sessionId, input);
+  input: {
+    readonly at: string;
+    readonly idOf: (link: TLink) => string;
+    readonly linked?: Linked;
+    readonly poll: () => readonly TLink[];
+  },
+): readonly TLink[] => {
+  const { at, idOf, linked, poll } = input;
+  settleHeld(database, {
+    at,
+    ...(linked === undefined ? {} : { linked }),
+    pick: settledTarget,
+    polled: [],
   });
+  const polled = poll();
+  settleHeld(database, { at, pick: targetOf, polled: polled.map(idOf) });
+  return polled;
 };
 
 /**

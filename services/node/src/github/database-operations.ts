@@ -34,7 +34,6 @@ import {
   linkedSessionsOf,
   type LinkedSessionsQuery,
   listEventKeys,
-  polledLinks,
   reconcileBoardOf,
   type RecordedEvent,
   requireReadableLink,
@@ -285,10 +284,9 @@ const watcherOperations = ({
           ...listFiredKeys(database, linkId),
         ]),
     ),
-  listWatchedPrLinks: watcherWrite({ database, semaphore }, (at) => {
-    reconcileBoardOf(database, { at });
-    return polledLinks(database);
-  }),
+  listWatchedPrLinks: watcherWrite({ database, semaphore }, (at) =>
+    reconcileBoardOf(database, { at }),
+  ),
   recordPrEvents: (linkId, events) =>
     writePollResult({ database, semaphore }, linkId, (now) => {
       insertEvents(database, { events, linkId, now });

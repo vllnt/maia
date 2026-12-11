@@ -3,8 +3,4 @@ export {
   type DelegateSessions,
   executeDelegateRequest,
 } from "./delegate.js";
-export {
-  delegatedSessionSql,
-  type FollowedPull,
-  reconcileDelegatedTasks,
-} from "./signals.js";
+export { delegatedSessionSql, reconcileDelegatedTasks } from "./signals.js";
