@@ -5,7 +5,7 @@ import test from "node:test";
 
 import { repositoryRoot } from "../dev/environment.mjs";
 
-import { workspaceDirectories } from "./package-ownership.mjs";
+import { packageDirectories } from "./package-ownership.mjs";
 import {
   checkTestQuarantine,
   MAXIMUM_DAYS,
@@ -172,7 +172,7 @@ void test("an absolute path ends the search for a configuration", () => {
 
 /** The workspace packages that run Vitest, by directory. */
 const vitestDirectories = () =>
-  workspaceDirectories(repositoryRoot).filter((directory) => {
+  packageDirectories(repositoryRoot).filter((directory) => {
     const manifest = /** @type {{ devDependencies?: { vitest?: string } }} */ (
       JSON.parse(
         readFileSync(join(repositoryRoot, directory, "package.json"), "utf8"),
