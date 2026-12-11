@@ -461,9 +461,8 @@ test.describe(
       ).toBeDisabled();
 
       // Close and reopen the Pull request pane: recovery persists and reconciles reusing exact commandId.
-      await rightPanel(page)
-        .getByRole("button", { name: /^Close Pull request/u })
-        .click();
+      // The tab's x is out of the accessibility tree and the tab order (Delete or Backspace on the tab does the same), so a pointer finds it by its title.
+      await rightPanel(page).getByTitle("Close Pull request").click();
       await rightPanel(page)
         .getByRole("button", { name: "Open a pane" })
         .click();
