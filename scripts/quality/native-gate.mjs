@@ -166,13 +166,18 @@ const isDependency = ({ file }, directory) =>
 /**
  * The id that acceptedBlockers names a dependency's blocker by: scriptc's
  * group id, which stays the same across folders and line moves, else the
- * code, the file from its package folder on and the line.
- * @param {Site} found @returns {string}
+ * code, the file from its package folder on and the line. For a file outside
+ * node_modules, in another workspace folder, the id takes the path from the
+ * package's folder, so no machine's path reaches the baselines or the output.
+ * @param {Site} found @param {string} directory @returns {string}
  */
-const blockerId = ({ code, file, group, line }) =>
-  group === ""
-    ? `${code} ${file.split(`${sep}node_modules${sep}`).at(-1) ?? file}:${String(line)}`
-    : group;
+const blockerId = ({ code, file, group, line }, directory) => {
+  if (group !== "") return group;
+  const parts = file.split(`${sep}node_modules${sep}`);
+  const path =
+    parts.length > 1 ? (parts.at(-1) ?? file) : relative(directory, file);
+  return `${code} ${path.split(sep).join("/")}:${String(line)}`;
+};
 
 /**
  * @param {ReadonlyArray<Site>} sites every diagnostic
@@ -192,14 +197,18 @@ const measureSites = (sites, { directory, failed }) => {
   const deferred = own.filter(({ scope }) => scope === "deferred");
   if (deferred.some(({ group }) => group === ""))
     throw new Error("a deferred site without a group id");
+  // An accepted dependency blocker never explains the failed statements away.
   return {
     blockers:
-      all.length === 0 && failed > 0
+      blockers.length === 0 && failed > 0
         ? [`${String(failed)} statements failed to compile`]
         : blockers,
     dependencyBlockers: all
       .filter((found) => isDependency(found, directory))
-      .map((found) => ({ id: blockerId(found), text: describe(found) })),
+      .map((found) => ({
+        id: blockerId(found, directory),
+        text: describe(found),
+      })),
     fences: [...new Set(deferred.map(({ group }) => group))].sort(),
   };
 };

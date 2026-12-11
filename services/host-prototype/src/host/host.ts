@@ -1,7 +1,9 @@
 import {
+  type Cause,
   Clock,
   Context,
   Effect,
+  Fiber,
   Layer,
   Option,
   Queue,
@@ -42,7 +44,10 @@ type Channel = {
   readonly send: (frame: Frame) => Effect.Effect<void>;
 };
 
-/** Whole frames from a byte stream; a bad header fails the stream. */
+/**
+ * Whole frames from a byte stream; a bad header, or a partial frame left when
+ * the stream ends, fails the stream.
+ */
 export const frameStream = (
   input: Stream.Stream<Uint8Array, unknown>,
 ): Stream.Stream<Frame, FrameError> =>
@@ -56,6 +61,12 @@ export const frameStream = (
           ? [split.rest, split.frames]
           : [new Uint8Array(0), [split.error]];
       },
+      {
+        onHalt: (rest) =>
+          rest.byteLength > 0
+            ? [new FrameError({ reason: "frameInvalid" })]
+            : [],
+      },
     ),
     Stream.mapEffect((item) =>
       item instanceof FrameError ? Effect.fail(item) : Effect.succeed(item),
@@ -66,16 +77,23 @@ export const frameStream = (
 export class ControlChannel extends Context.Service<ControlChannel, Channel>()(
   "@maiaos/host-prototype/host/ControlChannel",
 ) {
-  /** Frames over standard input and output, written by one fiber in order. */
+  /**
+   * Frames over standard input and output, written by one fiber in order.
+   * Closing the layer ends the queue and waits for the writer, so a last
+   * FAILED frame reaches the Node before the host exits.
+   */
   static readonly layerStdio = Layer.effect(
     ControlChannel,
     Effect.gen(function* () {
       const stdio = yield* Stdio.Stdio;
-      const outbound = yield* Queue.unbounded<Uint8Array>();
-      yield* Stream.fromQueue(outbound).pipe(
+      const outbound = yield* Queue.unbounded<Uint8Array, Cause.Done>();
+      const writer = yield* Stream.fromQueue(outbound).pipe(
         Stream.run(stdio.stdout()),
         Effect.ignore,
         Effect.forkScoped,
+      );
+      yield* Effect.addFinalizer(() =>
+        Queue.end(outbound).pipe(Effect.andThen(Fiber.await(writer))),
       );
       return ControlChannel.of({
         frames: frameStream(stdio.stdin),
@@ -230,16 +248,21 @@ const handleFrame = (
     return yield* new FrameError({ reason: "messageInvalid" });
   });
 
-/** Serves the connection until the Node closes it or breaks the protocol. */
-const serve = (context: HostContext): Effect.Effect<void> =>
+/**
+ * Serves the connection until the Node closes it, or until it breaks the
+ * protocol: then the host sends FAILED and fails with the error.
+ */
+const serve = (context: HostContext): Effect.Effect<void, FrameError> =>
   context.channel.frames.pipe(
     Stream.runForEach((frame) => handleFrame(context, frame)),
     Effect.catch((error: FrameError) =>
-      context.channel.send({
-        nonce: new Uint8Array(nonceBytes),
-        payload: encodeFailed("protocol", error.reason, error.reason),
-        type: messageType.failed,
-      }),
+      context.channel
+        .send({
+          nonce: new Uint8Array(nonceBytes),
+          payload: encodeFailed("protocol", error.reason, error.reason),
+          type: messageType.failed,
+        })
+        .pipe(Effect.andThen(Effect.fail(error))),
     ),
     Effect.scoped,
   );
@@ -257,7 +280,7 @@ const makeHost = Effect.gen(function* () {
 /** The host: one launched program over the process-host ABI. */
 export class Host extends Context.Service<
   Host,
-  { readonly serve: Effect.Effect<void> }
+  { readonly serve: Effect.Effect<void, FrameError> }
 >()("@maiaos/host-prototype/host/Host") {
   static readonly layer = Layer.effect(
     Host,

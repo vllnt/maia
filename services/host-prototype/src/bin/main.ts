@@ -17,9 +17,12 @@ const layer = Host.layer.pipe(
   Layer.provide([NodeStdio.layer, NodeFileSystem.layer, NodePath.layer]),
 );
 
+// Standard output carries frames: the FAILED frame reports a protocol error,
+// and the exit status says the host failed, so no log line may follow it.
 NodeRuntime.runMain(
   Effect.gen(function* () {
     const host = yield* Host;
     yield* host.serve;
   }).pipe(Effect.provide(layer)),
+  { disableErrorReporting: true },
 );

@@ -428,6 +428,31 @@ void test("a dependency's blocker passes only when acceptedBlockers names it, an
   );
 });
 
+void test("an accepted dependency blocker never hides statements that failed to compile", () => {
+  const fields = { dependencyBlocker: true, statementsFailed: 35 };
+  assert.deepEqual(measure(fields).blockers, [
+    "35 statements failed to compile",
+  ]);
+  assert.match(
+    findings({
+      accepted: new Set([dependencyBlocker]),
+      baseline,
+      measure: measure(fields),
+      name: "@maiaos/demo",
+      sources: new Map([["src/index.test.ts", `// ${fence}`]]),
+    }).join("\n"),
+    /blocker: 35 statements failed to compile/u,
+  );
+  assert.match(
+    gateScratch(printing(fields), {
+      accepted: { [dependencyBlocker]: "reviewed: Effect's own site" },
+      packages: {},
+      write: true,
+    }).found.join("\n"),
+    /35 statements failed to compile/u,
+  );
+});
+
 void test("a dependency's blocker without a group id is named by its package path and line", () => {
   const value = /** @type {{ diagnostics: Array<Record<string, unknown>> }} */ (
     JSON.parse(report("/p"))
@@ -447,6 +472,29 @@ void test("a dependency's blocker without a group id is named by its package pat
       ({ id }) => id,
     ),
     ["SC6014 effect/dist/Utils.js:58"],
+  );
+});
+
+void test("a workspace dependency's blocker without a group id is named from the package folder", () => {
+  const value = /** @type {{ diagnostics: Array<Record<string, unknown>> }} */ (
+    JSON.parse(report("/repo/services/demo"))
+  );
+  value.diagnostics.push({
+    category: "divergence",
+    code: "SC6014",
+    file: "/repo/packages/shared/src/keys.ts",
+    group: "",
+    line: 7,
+    message: "key order",
+    scope: "reached",
+    severity: "error",
+  });
+  assert.deepEqual(
+    parseReport(
+      JSON.stringify(value),
+      "/repo/services/demo",
+    ).dependencyBlockers.map(({ id }) => id),
+    ["SC6014 ../../packages/shared/src/keys.ts:7"],
   );
 });
 

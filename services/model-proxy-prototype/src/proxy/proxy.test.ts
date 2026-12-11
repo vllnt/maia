@@ -117,7 +117,7 @@ it.effect("reads the key from the file the first argument names", () =>
     const path = yield* fileSystem.makeTempFileScoped();
     yield* fileSystem.writeFileString(
       path,
-      JSON.stringify({ apiKey: fakeKey, baseUrl }),
+      JSON.stringify({ apiKey: fakeKey, baseUrl: `${baseUrl}/` }),
     );
     const settings = yield* ProviderKey.pipe(
       Effect.provide(
@@ -127,6 +127,7 @@ it.effect("reads the key from the file the first argument names", () =>
       ),
     );
     expect(Redacted.value(settings.apiKey)).toBe(fakeKey);
+    expect(settings.baseUrl).toBe(baseUrl);
     expect(String(settings.apiKey)).not.toContain(fakeKey);
     const missing = yield* ProviderKey.pipe(
       Effect.provide(
@@ -139,5 +140,25 @@ it.effect("reads the key from the file the first argument names", () =>
       Effect.flip,
     );
     expect(missing).toStrictEqual(new ProxyError({ reason: "config_invalid" }));
+  }).pipe(Effect.provide(NodeFileSystem.layer), Effect.scoped),
+);
+
+it.effect("refuses a configuration file with an empty key", () =>
+  Effect.gen(function* () {
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* fileSystem.makeTempFileScoped();
+    yield* fileSystem.writeFileString(
+      path,
+      JSON.stringify({ apiKey: "", baseUrl }),
+    );
+    const refused = yield* ProviderKey.pipe(
+      Effect.provide(
+        ProviderKey.layerFile.pipe(
+          Layer.provide(Stdio.layerTest({ args: Effect.succeed([path]) })),
+        ),
+      ),
+      Effect.flip,
+    );
+    expect(refused).toStrictEqual(new ProxyError({ reason: "config_invalid" }));
   }).pipe(Effect.provide(NodeFileSystem.layer), Effect.scoped),
 );
