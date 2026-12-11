@@ -281,6 +281,10 @@ const handleFor = (host: FakeHost, { count, recorded, replies }: Pipes) =>
   Spawner.makeHandle({
     all: Stream.empty,
     exitCode: exitOf(host),
+    exitStatus: Effect.map(exitOf(host), (code): Spawner.ExitStatus => ({
+      _tag: "Exited",
+      code,
+    })),
     getInputFd: () => Sink.drain,
     getOutputFd: () => Stream.empty,
     isRunning: Effect.succeed(host.kind !== "refuse"),
