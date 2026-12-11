@@ -267,9 +267,13 @@ native compilation adds to the rules above:
   `Map` of one type passed where another is expected does not compile.
 - **Reach the platform through Effect services.** A Node global that native
   code lacks makes the program need a Node island. Effect itself needs one
-  today (Effect 4.2.1, scriptc 0.5.2): it builds `FormData` objects and
-  calls `Object.setPrototypeOf`, so no program that imports `effect` passes
-  the gate yet.
+  today (Effect 4.2.1, scriptc 0.5.2): it builds `FormData` objects, calls
+  `Object.setPrototypeOf` and uses constructs scriptc does not lower yet
+  (46 to 50 reasons in the [prototypes](./development.mdx#native-gate)),
+  and `@effect/platform-node-shared` needs one too, so no program that
+  imports `effect` passes the gate yet. Fix such a finding in your own code;
+  Effect's own divergences pass only as
+  [accepted blockers](./development.mdx#accepted-blockers).
 - **Fix the key order of hashed values.** scriptc warns (SC6014) when objects
   of one type create their keys in different orders. Their JSON, and any hash
   of it, can then differ between Node and native, so code whose bytes are

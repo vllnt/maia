@@ -48,7 +48,7 @@ changing its scope:
 
 - [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md), [panel](./apps/panel/README.md) and [web](./apps/web/README.md)
 - [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [web UI](./packages/web-ui/README.md)
-- [node service](./services/node/README.md)
+- [node service](./services/node/README.md), and the [host](./services/host-prototype/README.md) and [model proxy](./services/model-proxy-prototype/README.md) prototypes
 
 ## Scope and evidence
 

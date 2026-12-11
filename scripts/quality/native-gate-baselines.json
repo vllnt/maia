@@ -1,3 +1,15 @@
 {
+  "acceptedBlockers": {
+    "SC6001-3a19d315": "effect 4.2.1 dist/ByteSize.js:95, SC6001 divergence: a conversion copies an array that Node shares; reached by the host and model-proxy prototypes (scriptc 0.5.2)",
+    "SC6001-3af72348": "effect 4.2.1 dist/SchemaAST.js:1757, SC6001 divergence: a conversion copies an array that Node shares; reached by the model-proxy prototype (scriptc 0.5.2)",
+    "SC6001-5418b16e": "effect 4.2.1 dist/SchemaAST.js:1757, SC6001 divergence: a conversion copies an array that Node shares; reached by the host prototype (scriptc 0.5.2)",
+    "SC6012-074b6941": "effect 4.2.1 dist/Result.js:200, SC6012 divergence: { try, catch } records have no lowering yet; reached by the model-proxy prototype (scriptc 0.5.2)",
+    "SC6012-0a7a8197": "effect 4.2.1 dist/internal/equal.js:60, SC6012 divergence: new Uint8Array over string or bigint values has no lowering yet; reached by the host and model-proxy prototypes (scriptc 0.5.2)",
+    "SC6012-2058b223": "effect 4.2.1 dist/internal/equal.js:60, SC6012 divergence: new Uint8Array over string or bigint values has no lowering yet; reached by the host and model-proxy prototypes (scriptc 0.5.2)",
+    "SC6012-3514ceaf": "effect 4.2.1 dist/internal/dateTime.js:355, SC6012 divergence: Intl.DateTimeFormat resolvedOptions has no lowering yet; reached by the host and model-proxy prototypes (scriptc 0.5.2)",
+    "SC6012-d74f620d": "effect 4.2.1 dist/Result.js:200, SC6012 divergence: { try, catch } records have no lowering yet; reached by the model-proxy prototype (scriptc 0.5.2)",
+    "SC6014-c3540a2c": "effect 4.2.1 dist/Utils.js:58, SC6014 divergence: objects of one type created with keys in more than one order; reached by the host and model-proxy prototypes (scriptc 0.5.2)",
+    "SC6014-ff750b86": "effect 4.2.1 dist/crypto/Signature.js:313, SC6014 divergence: objects of one type created with keys in more than one order; reached by the host and model-proxy prototypes (scriptc 0.5.2)"
+  },
   "packages": {}
 }
