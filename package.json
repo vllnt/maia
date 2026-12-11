@@ -70,6 +70,7 @@
     "test:desktop": "pnpm --filter @maiaos/desktop test:headless",
     "test:desktop:headed": "pnpm --filter @maiaos/desktop test:headed",
     "test:resource-diagnostic": "pnpm --filter @maiaos/node test:resource-diagnostic",
+    "test:diff": "node scripts/quality/test-diff.mjs",
     "test:tooling": "node --import ./scripts/lib/test-environment.mjs --test --test-concurrency=2 \"scripts/**/*.test.mjs\"",
     "typecheck": "pnpm typecheck:tooling && turbo run typecheck",
     "typecheck:tooling": "tsc --project scripts/tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/tooling.tsbuildinfo",

@@ -174,6 +174,93 @@ hold the list, and each fails naming the leaf or the rule:
 log: the commit, and for each leaf what uses it and the tests that run it. Its
 pass at the recorded commit is the CLI qualification of the B7 slice.
 
+## Differential suite
+
+Status: Source candidate. `pnpm test:diff --target node|native` checks that a
+build behaves like the Node build, from the outside: it runs the build's
+executables and never imports them, so a native build of the same code
+(the re-architecture's native experiment) passes or fails on the same
+cases. [`scripts/quality/test-diff.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/test-diff.mjs)
+runs two parts and compares each canonical output (keys sorted) with its
+golden:
+
+- **Codec vectors.** The build's codec probe
+  (`services/node/scripts/test-diff-probe.mjs` for the Node build) reads
+  vectors on stdin and prints what its own encoders make of them.
+  `scripts/quality/fixtures/journal-vectors.json` holds the bytes the
+  journal depends on: event IDs (encode, decode, the next ID after a clock
+  step), event cursors (mint and every verify outcome), filter digests,
+  `JSON.stringify` of hard inputs (unicode, lone surrogates, large numbers,
+  key order) and the canonical orchestration JSON.
+  `scripts/quality/fixtures/host-abi-vectors.json` encodes and decodes every
+  message of the process-host ABI `MAIAPH03`, the 12 Node-to-helper opcodes
+  `0x0001` to `0x000C` and the 11 helper-to-Node opcodes `0x8001` to
+  `0x800B`, plus malformed frames. An opcode counts only when an encode
+  vector's frame decodes back to the same message type, both without an
+  error; a test reads the opcodes from the Node source and fails when one
+  has no such round trip.
+- **Operation cases.** The suite starts the build's Node on loopback with
+  every folder in a throwaway directory, host headroom off
+  (`headroom_enabled = false`, so a busy host refuses no Session) and a
+  PATH of the Node's folder, `/usr/bin` and `/bin`. The Node runs as in
+  production, with no test hook: on Linux it runs Git through its native
+  process host, which needs a delegated cgroup v2, so CI starts the suite in
+  the same `systemd-run -p Delegate=yes` unit as the Linux process host
+  job. It runs the cases of
+  `scripts/quality/fixtures/operation-cases.json` in order over the Node API
+  (HTTP), the CLI and the SDK. A recording proxy in front of the Node,
+  which passes the Node's own Content-Type through, lists each exchange of
+  a case (operation, status, error code) in its output, so the golden pins
+  what the case sent and what came back. The HTTP output holds the whole
+  envelope and its Content-Type, the CLI output holds stderr whenever the
+  CLI writes any; a failed case reports its error, stdout and stderr. The
+  proxy records an answer before it passes it on. An operation counts
+  toward the minimum of 50 only in a passing case, answered with a status
+  from 200 to 499 and a success or a domain error; an unanswered exchange,
+  a server error, `internal_error` and an envelope, credential,
+  protocol-version or missing-handler refusal never count.
+  The envelope errors (unknown method, wrong credential, unsupported
+  protocol version) have cases of their own.
+
+Every value must match its golden, but for what differs between runs. A
+generated ID (a prefix and 32 hex digits, or an event ID) becomes its
+prefix and a number by first appearance, so a Session ID stays the same
+Session across cases, and the run's folder becomes `<root>`. Any other value
+that differs between runs is named by its path in the case's `vary`:
+
+- `time` becomes the case it falls in and its precision, as
+  `<time:ms@session-create>`; a case starts after the millisecond the one
+  before it ended, so no two cases share one. A time outside every case, in
+  two, or of another precision, stays and fails.
+- `time-after <path>` (or `$name`, a value an earlier case saved) becomes
+  its exact distance from that time, so a lease's expiry is checked to the
+  millisecond.
+- `digest`, `token` and `cursor` become numbered placeholders that keep
+  their format (`sha256:<digest:1>` differs from `<hex64:1>`).
+
+Every `vary` path must exist in the golden. A case may also name `checks`
+its raw output must pass first: `event-ids` wants the events of an
+`events.read` page in ascending event ID order, each ID's ULID time equal
+to the event's `ts`, which both `events.read` cases name.
+
+A digest of fixed input, such as the presentation catalog's or a goal's,
+stays exact. A case names any host-specific field it ignores. The fixture
+repository's commit has a fixed date, so its SHA is part of the golden, and
+`events.read` resumes from the cursor the live Node handed out. The built
+Node has no fixed clock, and a native build should not need one, so the
+suite records when each case ran instead.
+
+`pnpm test:diff --target node --write` records the goldens from the Node
+build; review the diff like code. The Node build needs a build first
+(`pnpm turbo run build --filter=@maiaos/node --filter=@maiaos/cli`); a run
+takes 15 to 19 s on a loaded 12-core host. `--target native` fails with
+"native target not built yet; see P0-5/P0-6" until a native build exists,
+and `pnpm check:architecture` lists the suite as not run until then. CI
+runs `--target node` in the primitives part of the web E2E job, after the
+Node and CLI build it already makes, when the Node, the CLI, the web app or
+the suite's runner, goldens or probe change. A pull request from a fork
+gets no sudo for that unit, so the merge group runs the suite for it.
+
 ## Fixtures, snapshots and flakes
 
 Third-party fixtures are recorded from the real API, redacted, committed with

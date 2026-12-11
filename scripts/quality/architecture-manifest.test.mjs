@@ -238,3 +238,14 @@ void test("a skipped check with its own reason says it was not run, and why", ()
     /skipped by check:architecture: no baselined package yet/u,
   );
 });
+
+void test("the differential suite is listed, and skipped until a native build exists", () => {
+  const entry = checks.find(({ id }) => id === "test-diff");
+  assert.equal(entry?.local, false);
+  assert.equal(entry.skip, "native target not built yet; see P0-5/P0-6");
+  assert.deepEqual(entry.command, [
+    "scripts/quality/test-diff.mjs",
+    "--target",
+    "native",
+  ]);
+});
