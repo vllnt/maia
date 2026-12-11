@@ -17,7 +17,7 @@ import { fetchVerifiedRelease, resolveChannelVersion } from "./fetch.js";
 import { type TarEntry, tarOf } from "./testing/tar.js";
 
 const VERSION = "1.0.0-canary.7";
-const NAMES = ["node", "cli", "agent"] as const;
+const NAMES = ["node", "agent"] as const;
 
 const { privateKey, publicKey } = generateKeyPairSync("ec", {
   namedCurve: "prime256v1",
@@ -51,7 +51,7 @@ type Registry = {
 type Faults = {
   readonly badSignature?: boolean;
   readonly expiredKey?: boolean;
-  /** Entries a signed `cli` tarball carries besides its marker file. */
+  /** Entries a signed `agent` tarball carries besides its marker file. */
   readonly extra?: readonly TarEntry[];
   readonly foreignTarball?: boolean;
   /** The expiry instant of the registry key; it never expires by default. */
@@ -82,7 +82,7 @@ const registry = (faults: Faults = {}): Registry => {
       (name) =>
         [
           name,
-          packTarball(name, name === "cli" ? (faults.extra ?? []) : []),
+          packTarball(name, name === "agent" ? (faults.extra ?? []) : []),
         ] as const,
     ),
   );
@@ -119,7 +119,7 @@ const registry = (faults: Faults = {}): Registry => {
         ? redirected()
         : new Response(keysWith(expiryOf(faults)));
     }
-    const tarball = /\/-\/(node|cli|agent)-/u.exec(url)?.[1];
+    const tarball = /\/-\/(node|agent)-/u.exec(url)?.[1];
     if (tarball !== undefined) {
       if (faults.redirect === "tarball") return redirected();
       const bytes = Buffer.from(
@@ -129,7 +129,7 @@ const registry = (faults: Faults = {}): Registry => {
         bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 1;
       return new Response(bytes);
     }
-    const name = /%2F(node|cli|agent)\//u.exec(url)?.[1];
+    const name = /%2F(node|agent)\//u.exec(url)?.[1];
     if (faults.redirect === "packument") return redirected();
     return name === undefined
       ? new Response("not found", { status: 404 })
@@ -170,7 +170,7 @@ const run = (faults: Faults, directory: string) =>
   });
 
 describe("fetchVerifiedRelease", () => {
-  it("unpacks the three packages in the layout the installer reads", async () => {
+  it("unpacks the two packages in the layout the installer reads, and no CLI package", async () => {
     const directory = join(root, "stage");
     const result = await Effect.runPromise(run({}, directory));
     expect(result.manifest).toBe(
@@ -188,13 +188,21 @@ describe("fetchVerifiedRelease", () => {
       ),
     );
     expect(markers).toEqual([...NAMES]);
+    expect(existsSync(join(directory, "node_modules/@maiaos/cli"))).toBe(false);
+    expect(
+      result.requested.some((url) => /%2Fcli\/|\/-\/cli-/u.test(url)),
+    ).toBe(false);
   });
 
   it("refuses a tarball that differs from its registry integrity and unpacks nothing for it", async () => {
     const directory = join(root, "stage");
-    const result = await Effect.runPromise(run({ tamper: "cli" }, directory));
-    expect(result.error).toContain("@maiaos/cli@1.0.0-canary.7 does not match");
-    expect(existsSync(join(directory, "node_modules/@maiaos/cli"))).toBe(false);
+    const result = await Effect.runPromise(run({ tamper: "agent" }, directory));
+    expect(result.error).toContain(
+      "@maiaos/agent@1.0.0-canary.7 does not match",
+    );
+    expect(existsSync(join(directory, "node_modules/@maiaos/agent"))).toBe(
+      false,
+    );
   });
 
   it("refuses a bad signature before downloading any tarball", async () => {
@@ -226,12 +234,12 @@ describe("fetchVerifiedRelease", () => {
           },
           join(root, "stage"),
         );
-        expect(result.error).toContain("@maiaos/cli");
+        expect(result.error).toContain("@maiaos/agent");
         expect(result.error).toContain("no valid npm registry signature");
         expect(existsSync(join(root, "stage/node_modules/@maiaos/node"))).toBe(
           true,
         );
-        expect(existsSync(join(root, "stage/node_modules/@maiaos/cli"))).toBe(
+        expect(existsSync(join(root, "stage/node_modules/@maiaos/agent"))).toBe(
           false,
         );
       }),
@@ -258,7 +266,7 @@ describe("fetchVerifiedRelease", () => {
         run({ extra: [entry] }, directory),
       );
       expect(result.error).toContain("archive");
-      expect(existsSync(join(directory, "node_modules/@maiaos/cli"))).toBe(
+      expect(existsSync(join(directory, "node_modules/@maiaos/agent"))).toBe(
         false,
       );
       expect(existsSync(join(root, "escape"))).toBe(false);
@@ -282,7 +290,9 @@ describe("fetchVerifiedRelease", () => {
       ),
     );
     expect(result.error).toContain("archive");
-    expect(existsSync(join(directory, "node_modules/@maiaos/cli"))).toBe(false);
+    expect(existsSync(join(directory, "node_modules/@maiaos/agent"))).toBe(
+      false,
+    );
   });
 
   it.each(["keys", "packument", "tarball"] as const)(

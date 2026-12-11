@@ -13,10 +13,7 @@ import { expect } from "vitest";
 
 import type { MakeExecutorRuntimes } from "../application/index.js";
 import { makeCodexExecutorRuntime } from "../harness/codex/index.js";
-import {
-  ownWorkerCli,
-  WORKER_MCP_SERVER,
-} from "../harness/worker-mcp/index.js";
+import { WORKER_MCP_SERVER } from "../harness/worker-mcp/index.js";
 import { makeTestProcessResourceManager } from "../runtime/process/resource/index.js";
 
 import {
@@ -31,6 +28,7 @@ import {
   fakeExecutorAnswer,
   makeFakeExecutorRuntimes,
 } from "./fake-executors.js";
+import { workspaceWorkerCli } from "./worker-cli.js";
 
 type TaskItem = {
   readonly line: number;
@@ -278,7 +276,7 @@ const codexOnPath =
               credentialFile: "/state/session-credentials/session/credential",
               origin: "http://127.0.0.1:41999",
             }),
-          workerCli: ownWorkerCli(process.execPath),
+          workerCli: workspaceWorkerCli(),
         },
         { admission },
       );
@@ -372,7 +370,7 @@ it.live.skipIf(!nativeHost)(
         "/usr/bin",
         "/bin",
       ].join(":");
-      const own = ownWorkerCli(process.execPath);
+      const own = workspaceWorkerCli();
       const entry = yield* fs.realPath(own.entries.at(-1) ?? "");
       expect(yield* workerMcpConfig(root, path)).toContain(
         `${JSON.stringify(yield* fs.realPath(process.execPath))},${JSON.stringify(entry)},"mcp","--worker","--credential-file",`,

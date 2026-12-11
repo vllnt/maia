@@ -8,8 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
+import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { openCodexConversation } from "./session.js";
 
@@ -92,7 +92,7 @@ const open = (
                 credentialFile: "/state/session-credentials/session/credential",
                 origin: "http://127.0.0.1:41999",
               }),
-            workerCli: ownWorkerCli(process.execPath),
+            workerCli: workspaceWorkerCli(),
           },
         }),
       ),

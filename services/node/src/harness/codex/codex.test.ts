@@ -49,12 +49,13 @@ import {
 import type { SessionSkill } from "../../skills-sync/index.js";
 import { makeMigratedTestDatabaseFile } from "../../testing/database.js";
 import { FAKE_CODEX_APP_SERVER_SOURCE } from "../../testing/fake-codex-app-server.js";
+import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ConversationPromptRun,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
-import { ownWorkerCli, WORKER_MCP_SERVER } from "../worker-mcp/index.js";
+import { WORKER_MCP_SERVER } from "../worker-mcp/index.js";
 
 import {
   type CodexExecutorDependencies,
@@ -165,7 +166,7 @@ const open = (
               ],
             }),
           sessionCredential: (sessionId) => launchCredential(sessionId),
-          workerCli: ownWorkerCli(process.execPath),
+          workerCli: workspaceWorkerCli(),
         },
         preparation: {
           skills: [{ digest: MAIA_WORKER_SKILL.digest, name: "maia-worker" }],
@@ -387,7 +388,7 @@ const launchHost = async (input: HostRun = {}): Promise<HostLaunch> => {
                 Effect.sync(() => hostCredentialCalls.push(sessionId)),
                 launchCredential(sessionId),
               ),
-            workerCli: ownWorkerCli(process.execPath),
+            workerCli: workspaceWorkerCli(),
             ...input.dependencies,
           },
         }),

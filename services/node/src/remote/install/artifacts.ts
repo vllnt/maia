@@ -295,55 +295,25 @@ const readPanel = (directory: string, manifest: ReleaseManifest) =>
   );
 
 /**
- * The CLI worker MCP launches on the host. The host proves the runtime runs
- * it at the release version before the release goes into place.
+ * The CLI worker MCP launches on the host: `maia.mjs` beside the bundle,
+ * where the Node's build places it and a remote install stages it. The host
+ * proves the runtime runs it at the release version before the release goes
+ * into place.
  */
-const readCli = (directory: string, releaseVersion: string) =>
+const readCli = (directory: string) =>
   Effect.gen(function* () {
     const fileSystem = yield* FileSystem.FileSystem;
-    const exists = (path: string) =>
-      fileSystem.exists(path).pipe(Effect.orElseSucceed(() => false));
     const staged = join(directory, CLI_FILE);
-    if (yield* exists(staged)) return yield* hashFile(staged);
-    // The path as given, never its real path: under pnpm the real path of
-    // @maiaos/node sits in .pnpm/, and the linked path alone has the sibling.
-    const inNpmPackage =
-      basename(resolve(directory, "../..")) === "node" &&
-      basename(resolve(directory, "../../..")) === "@maiaos";
-    const cliPackage = resolve(directory, "../../../cli");
-    const sibling = join(cliPackage, "dist", "bin", CLI_FILE);
-    if (inNpmPackage && (yield* exists(sibling))) {
-      yield* requireCliVersion(cliPackage, releaseVersion);
-      return yield* hashFile(sibling);
-    }
+    if (
+      yield* fileSystem.exists(staged).pipe(Effect.orElseSucceed(() => false))
+    )
+      return yield* hashFile(staged);
     return yield* Effect.fail(
       invalid(
-        `The release has no ${CLI_FILE}; stage apps/cli/dist/bin/${CLI_FILE} beside ${BUNDLE_BASENAME}, or install @maiaos/cli beside @maiaos/node.`,
+        `The release has no ${CLI_FILE}; stage apps/cli/dist/bin/${CLI_FILE} beside ${BUNDLE_BASENAME}, or rebuild the Node.`,
       ),
     );
   });
-
-const decodePackageVersion = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(Schema.Struct({ version: Schema.String })),
-);
-
-/** A global CLI left at an older version must never ship with a newer Node. */
-const requireCliVersion = (cliPackage: string, releaseVersion: string) =>
-  FileSystem.FileSystem.use((fileSystem) =>
-    fileSystem.readFileString(join(cliPackage, "package.json")),
-  ).pipe(
-    Effect.flatMap(decodePackageVersion),
-    Effect.mapError(() =>
-      invalid("Could not read the version of the installed @maiaos/cli."),
-    ),
-    Effect.filterOrFail(
-      ({ version }) => version === releaseVersion,
-      ({ version }) =>
-        invalid(
-          `The installed @maiaos/cli is ${version} but the release is ${releaseVersion}; install both packages at the same version.`,
-        ),
-    ),
-  );
 
 /** The bundle, main, helper, runtime, worker package and CLI, each checked as the release needs. */
 const readBuild = (
@@ -360,7 +330,7 @@ const readBuild = (
       hashExpected(join(directory, HELPER_FILE), digests.helper),
       hashFile(runtimePath),
       readAgentPackage(bundlePath),
-      readCli(directory, manifest.application.version),
+      readCli(directory),
     ]);
     const maiaVersion = manifest.application.version;
     return { agent, bundle, cli, helper, maiaVersion, main, runtime };

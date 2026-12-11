@@ -12,6 +12,9 @@ Read before changing: the [Node README](./README.md), the
 
 ## Boundaries
 
+- The Node never depends on `@maiaos/cli` at run time; the edge points one
+  way. The worker MCP runs the CLI bundle the Node's build copies beside its
+  own, and release verify refuses a packed Node that lists the CLI.
 - Clients use `@maiaos/sdk`. They never read Node storage or supervise agent
   runtimes. Whoever starts the process (the operator runs `maia-node`, or a
   background service does), product authority stays in this process.

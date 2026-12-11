@@ -291,6 +291,7 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
     });
   });
   writeNodeReleaseManifest(binaryDirectory, processHostTargets);
+  writeCliBundleFiles(binaryDirectory);
 };
 
 /** @param {string} distributionDirectory */
@@ -322,13 +323,23 @@ const writeAgentFixtureFiles = (distributionDirectory) => {
   );
 };
 
+/**
+ * The CLI bundle, notices and SBOM, the same bytes in the CLI package and
+ * beside the Node's bundle. @param {string} binaryDirectory
+ */
+const writeCliBundleFiles = (binaryDirectory) => {
+  const cliBinary = join(binaryDirectory, "maia.mjs");
+  writeFileSync(cliBinary, "#!/usr/bin/env node\n", "utf8");
+  chmodSync(cliBinary, 0o755);
+  writeFileSync(join(binaryDirectory, "maia.NOTICES.txt"), "notices\n");
+  writeFileSync(join(binaryDirectory, "maia.cdx.json"), "{}\n");
+};
+
 /** @param {string} packageDirectory @param {string} distributionDirectory */
 const writeCliFixtureFiles = (packageDirectory, distributionDirectory) => {
   const binaryDirectory = join(distributionDirectory, "bin");
   mkdirSync(binaryDirectory);
-  const cliBinary = join(binaryDirectory, "maia.mjs");
-  writeFileSync(cliBinary, "#!/usr/bin/env node\n", "utf8");
-  chmodSync(cliBinary, 0o755);
+  writeCliBundleFiles(binaryDirectory);
   ["maia-cli", "maia-node", "maia-orchestration", "maia-sessions"].forEach(
     (name) => {
       const skillDirectory = join(packageDirectory, "guidance", name);
@@ -1428,4 +1439,61 @@ void test("finds every npm credential in an environment", () => {
       "NPM_TOKEN",
     ],
   );
+});
+
+/**
+ * Adds `@maiaos/cli` at the release version to one dependency field of the
+ * packed Node manifest. @param {string} field
+ */
+const nodeDependingOnCli =
+  (field) => (/** @type {string} */ packageDirectory) => {
+    const path = join(packageDirectory, "package.json");
+    const manifest = readJson(path);
+    writeJson(path, {
+      ...manifest,
+      [field]: { ["@maiaos/cli"]: canaryVersion },
+    });
+  };
+
+void test("rejects a Node that depends on the CLI at run time, and allows it as a development dependency", () => {
+  ["dependencies", "optionalDependencies", "peerDependencies"].forEach(
+    (field) => {
+      assertNodeConfigurationRejected(
+        nodeDependingOnCli(field),
+        new RegExp(`lists @maiaos/cli in ${field}`, "u"),
+      );
+    },
+  );
+  withTemporary((directory) => {
+    makeCanaryTarballs(directory, (id) =>
+      id === nodePackage ? nodeDependingOnCli("devDependencies") : undefined,
+    );
+    assert.equal(
+      verifyNpmTarballs({ directory, version: canaryVersion }).length,
+      RELEASE_PACKAGES.length,
+    );
+  });
+});
+
+void test("rejects a Node without the CLI bundle of the same release beside its own", () => {
+  ["maia.mjs", "maia.NOTICES.txt", "maia.cdx.json"].forEach((name) => {
+    assertNodeConfigurationRejected(
+      (packageDirectory) => {
+        rmSync(join(packageDirectory, "dist/bin", name));
+      },
+      new RegExp(
+        `missing required file package/dist/bin/${name.replaceAll(".", "\\.")}`,
+        "u",
+      ),
+    );
+    assertNodeConfigurationRejected(
+      (packageDirectory) => {
+        writeFileSync(join(packageDirectory, "dist/bin", name), "older\n");
+      },
+      new RegExp(
+        `@maiaos/node dist/bin/${name.replaceAll(".", "\\.")} differs from the @maiaos/cli one`,
+        "u",
+      ),
+    );
+  });
 });

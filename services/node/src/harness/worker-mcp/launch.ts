@@ -1,4 +1,3 @@
-import { createRequire } from "node:module";
 import { dirname, isAbsolute, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -89,43 +88,25 @@ const credentialPresent = (
   /^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/u.test(credential.origin);
 
 /**
- * The bundle of the `@maiaos/cli` package `@maiaos/node` depends on,
- * resolved from the Node's own module, so every install layout that keeps a
- * package's dependencies reachable from it finds the CLI of the Node's own
- * release version.
- */
-const packagedCli = (from: string): readonly string[] => {
-  try {
-    const main = createRequire(from).resolve("@maiaos/cli");
-    return [join(dirname(main), "bin", "maia.mjs")];
-  } catch {
-    return [];
-  }
-};
-
-/**
  * Where this Node's own CLI bundle is: `maia.mjs` beside the Node's bundle,
- * as a remote install stages it, then the `@maiaos/cli` package the Node
- * depends on, as a release, a package install (per-package global trees
- * included) and a source checkout carry it. Never a PATH lookup.
+ * which the Node's build copies there from the CLI build of the same
+ * release, so every install layout carries it and the Node needs no
+ * `@maiaos/cli` at run time. Never a PATH lookup.
  *
  * @param node - The Node's own runtime, `process.execPath`.
  * @param from - The Node's own module URL; tests point it at an install fixture.
- * @returns The runtime and the CLI bundle locations, in order.
+ * @returns The runtime and the CLI bundle location.
  */
 export const ownWorkerCli = (
   node: string,
   from: string = import.meta.url,
 ): WorkerCli => ({
-  entries: [
-    join(dirname(fileURLToPath(from)), "maia.mjs"),
-    ...packagedCli(from),
-  ],
+  entries: [join(dirname(fileURLToPath(from)), "maia.mjs")],
   node,
 });
 
 const NO_CLI =
-  "Worker MCP cannot find this Node's own Maia CLI (maia.mjs beside its bundle, or the @maiaos/cli package it depends on); reinstall Maia and restart the Node.";
+  "Worker MCP cannot find this Node's own Maia CLI (maia.mjs beside its bundle); reinstall Maia and restart the Node.";
 
 /** The first of the Node's CLI locations that holds a file. */
 const firstEntry = (entries: readonly string[]) =>

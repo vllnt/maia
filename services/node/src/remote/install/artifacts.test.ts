@@ -121,10 +121,10 @@ const makeRelease = async (
 
 /**
  * `<prefix>/node_modules/@maiaos/node/dist/bin` holding the release, with
- * `@maiaos/cli` beside the Node package. `linked` is the pnpm global layout:
- * both are links into `.pnpm/@maiaos+<name>@1/node_modules/@maiaos/`, whose
- * real paths have no sibling CLI, and `@maiaos/agent` sits beside the real
- * Node package, not in the release directory.
+ * `@maiaos/cli` beside the Node package when `cliVersion` names one.
+ * `linked` is the pnpm global layout: both are links into
+ * `.pnpm/@maiaos+<name>@1/node_modules/@maiaos/`, and `@maiaos/agent` sits
+ * beside the real Node package, not in the release directory.
  */
 const moveToNpmLayout = async (
   root: string,
@@ -169,7 +169,6 @@ const moveToNpmLayout = async (
   return {
     agent: join(store("node"), "agent"),
     bin: join(scope, "node", "dist", "bin"),
-    cli: join(scope, "cli", "dist", "bin", "maia.mjs"),
   };
 };
 
@@ -258,7 +257,7 @@ describe("release artifacts", () => {
     expect(await readError(root)).toMatchObject({
       code: "artifacts_invalid",
       message:
-        "The release has no maia.mjs; stage apps/cli/dist/bin/maia.mjs beside maia-node.mjs, or install @maiaos/cli beside @maiaos/node.",
+        "The release has no maia.mjs; stage apps/cli/dist/bin/maia.mjs beside maia-node.mjs, or rebuild the Node.",
     });
   });
 
@@ -267,16 +266,15 @@ describe("release artifacts", () => {
       ["npm", false],
       ["pnpm (linked into .pnpm/)", true],
     ].forEach(([name, linked]) => {
-      it(`takes the CLI from the @maiaos/cli package beside @maiaos/node under ${String(name)}`, async () => {
-        const root = await makeRelease({ cli: false });
+      it(`takes the CLI the Node package carries beside its bundle under ${String(name)}`, async () => {
+        const root = await makeRelease();
         const layout = await moveToNpmLayout(root, {
-          cliVersion: "0.1.0-canary.2",
           linked: linked === true,
         });
         const artifacts = await read(layout.bin);
         expect(artifacts.cli).toEqual({
           bytes: 3,
-          path: layout.cli,
+          path: join(layout.bin, "maia.mjs"),
           sha256: sha256("cli"),
         });
         // The worker package is the one beside the real Node package, not a
@@ -287,39 +285,16 @@ describe("release artifacts", () => {
       });
     });
 
-    it("refuses a CLI at another version than the release, naming both", async () => {
+    it("never takes the CLI from a @maiaos/cli package beside @maiaos/node", async () => {
       const root = await makeRelease({ cli: false });
       const layout = await moveToNpmLayout(root, {
-        cliVersion: "0.1.0-canary.1",
+        cliVersion: "0.1.0-canary.2",
       });
       expect(await readError(layout.bin)).toMatchObject({
         code: "artifacts_invalid",
-        message:
-          "The installed @maiaos/cli is 0.1.0-canary.1 but the release is 0.1.0-canary.2; install both packages at the same version.",
+        message: expect.stringContaining("The release has no maia.mjs"),
       });
     });
-
-    it("refuses when @maiaos/cli is not installed beside it", async () => {
-      const root = await makeRelease({ cli: false });
-      const layout = await moveToNpmLayout(root);
-      expect(await readError(layout.bin)).toMatchObject({
-        code: "artifacts_invalid",
-        message: expect.stringContaining("install @maiaos/cli beside"),
-      });
-    });
-  });
-
-  it("looks for no sibling CLI outside an npm package layout", async () => {
-    const root = await makeRelease({ cli: false });
-    const prefix = await mkdtemp(join(tmpdir(), "maia-other-"));
-    roots.push(prefix);
-    const bin = join(prefix, "other", "node", "dist", "bin");
-    await mkdir(bin, { recursive: true });
-    await cp(root, bin, { recursive: true });
-    const cliBin = join(prefix, "other", "cli", "dist", "bin");
-    await mkdir(cliBin, { recursive: true });
-    await writeFile(join(cliBin, "maia.mjs"), "stray");
-    expect(await readError(bin)).toMatchObject({ code: "artifacts_invalid" });
   });
 
   it("refuses a build without the linux-x64 helper", async () => {

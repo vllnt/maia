@@ -20,8 +20,12 @@ import {
 export const NPM_REGISTRY = "https://registry.npmjs.org";
 const MAX_JSON_BYTES = 1024 * 1024;
 const MAX_TARBALL_BYTES = 64 * 1024 * 1024;
-/** The packages a Node install needs, in the layout `readReleaseArtifacts` reads. */
-const PACKAGES = ["node", "cli", "agent"] as const;
+/**
+ * The packages a Node install needs, in the layout `readReleaseArtifacts`
+ * reads. The CLI bundle travels inside `@maiaos/node`; a release from before
+ * that change has no `maia.mjs`, so `readReleaseArtifacts` refuses it.
+ */
+const PACKAGES = ["node", "agent"] as const;
 /** An `https://` base without credentials, query or trailing slash. */
 export const REGISTRY_PATTERN =
   /^https:\/\/[A-Za-z0-9.-]{1,253}(:[0-9]{1,5})?(\/[A-Za-z0-9._~-]{1,64}){0,4}$/u;
@@ -192,7 +196,7 @@ const requestRefusal = (request: ReleaseRequest): string | undefined => {
 };
 
 /**
- * Downloads `@maiaos/node`, `@maiaos/cli` and `@maiaos/agent` at one exact
+ * Downloads `@maiaos/node` and `@maiaos/agent` at one exact
  * version into `directory/node_modules/@maiaos`, each checked against the
  * npm registry signature and sha512 integrity. Returns the path of the
  * release manifest `readReleaseArtifacts` takes. The caller owns `directory`,

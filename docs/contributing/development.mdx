@@ -443,6 +443,33 @@ of one commit give different disk images, so a rerun keeps the one already
 attached. A dry run or a dispatch from a branch builds and smoke-tests the
 app with the newest canary's Node and attaches nothing.
 
+### npm dist-tags
+
+Maia publishes canary builds only
+([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)), so `canary` and
+`latest` name the same version of every public package: `pnpm add -g
+@maiaos/cli` installs the newest canary. Publish puts each release on
+`canary`; once the release installed from npm and has its tag, the `latest`
+job runs `scripts/release/publish-npm.mjs latest --version <version>`, which
+moves `latest` forward and never back, then `publish-npm.mjs aligned`. That
+check reads the dist-tags of every public package, once per package and
+attempt, and retries for up to 60 seconds, so one slow or failed registry
+answer does not fail the run. Then it fails, naming each package, while
+`latest` is not the newest canary. It needs no credential, so anyone can run
+it.
+
+`@maiaos/node` carries the CLI bundle (`maia.mjs`, its notices and SBOM)
+beside its own, copied by its build from the CLI build of the same release:
+its worker MCP runs that file, so the Node never depends on `@maiaos/cli` at
+run time. `npm-packages.mjs verify` refuses a Node tarball that lists the CLI
+in `dependencies`, `optionalDependencies` or `peerDependencies`, or whose
+bundled CLI files differ from the CLI tarball's. `installed-lifecycle.mjs`
+then installs `@maiaos/node` alone, as pnpm 11 installs each global package
+in a tree of its own, checks that no `@maiaos/cli` came with it, and runs the
+bundled CLI there: `--version`, an MCP handshake, and `mcp --worker` up to its
+first Node request. A static import of a package only the CLI installs fails
+that check.
+
 ## Git hooks
 
 `pnpm install` (its `prepare` script), `pnpm dev:setup` and
