@@ -77,7 +77,10 @@ const packageBinary = (id) => {
     ]);
   }
   if (id === "@maiaos/node") {
-    return Object.fromEntries([["maia-node", "./dist/bin/maia-node.mjs"]]);
+    return Object.fromEntries([
+      ["maia-model-proxy", "./dist/bin/maia-model-proxy.mjs"],
+      ["maia-node", "./dist/bin/maia-node.mjs"],
+    ]);
   }
   return id === "@maiaos/cli"
     ? Object.fromEntries([["maia", "./dist/bin/maia.mjs"]])
@@ -279,9 +282,11 @@ const writeNodeFixtureFiles = (distributionDirectory) => {
   const binaryDirectory = join(distributionDirectory, "bin");
   mkdirSync(binaryDirectory);
   writePanelFixtureFiles(binaryDirectory);
-  const nodeBinary = join(binaryDirectory, "maia-node.mjs");
-  writeFileSync(nodeBinary, "#!/usr/bin/env node\n", "utf8");
-  chmodSync(nodeBinary, 0o755);
+  ["maia-node.mjs", "maia-model-proxy.mjs"].forEach((name) => {
+    const binary = join(binaryDirectory, name);
+    writeFileSync(binary, "#!/usr/bin/env node\n", "utf8");
+    chmodSync(binary, 0o755);
+  });
   writeFileSync(join(binaryDirectory, nodeBundleFiles.main), "export {};\n");
   processHostTargets.forEach((target) => {
     [`maia-process-host-${target}`, `maia-screen-${target}`].forEach((name) => {
@@ -898,7 +903,7 @@ void test("accepts the six current canary package READMEs", () => {
 
 void test("rejects common public Markdown credential forms", () => {
   [
-    "xoxb-1234567890-secretvalue",
+    ["xoxb", "1234567890", "secretvalue"].join("-"),
     `AIza${"a".repeat(35)}`,
     `sk_live_${"a".repeat(24)}`,
     "/Users/alice",

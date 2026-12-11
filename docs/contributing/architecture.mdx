@@ -166,7 +166,9 @@ Dependencies flow one way: protocol, then SDK, then Node and Server, then CLI,
 then agent, then clients. Clients never import Node. Status: **Planned**. The
 package-ownership check enforces each package's declared layers, imports and
 exports today, but the Node still declares the CLI as a runtime dependency;
-the split processes are **Planned** too.
+the split processes are **Planned** too, except `maia-model-proxy`, a
+**Source candidate**: an Effect library in `services/node/src/model-proxy`
+with a loopback executable that the Node does not start yet.
 
 ## The operation contract
 

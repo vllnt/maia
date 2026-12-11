@@ -1,0 +1,498 @@
+import { describe, expect, it } from "@effect/vitest";
+import {
+  type Cause,
+  Effect,
+  Fiber,
+  Layer,
+  Logger,
+  Queue,
+  Redacted,
+  Ref,
+  Stream,
+} from "effect";
+import * as Dns from "effect/net/Dns";
+import * as NetAddress from "effect/net/NetAddress";
+
+import { makeNodeRuntimeError } from "../runtime/errors/index.js";
+import {
+  gatewayKeyRef,
+  type SecretStoreService,
+} from "../secret-store/index.js";
+
+import {
+  isBlockedAddress,
+  LoopbackListener,
+  makeHandler,
+  type ModelProxyConfig,
+  type ProxyResponse,
+  serveModelProxy,
+  type UpstreamRequest,
+  UpstreamTransport,
+} from "./proxy.js";
+
+/** Credential-shaped values built from plainly fake parts. */
+const KEY = ["fake", "upstream", "key", "0123456789"].join("-");
+const TOKEN = ["fake", "session", "token"].join("-");
+const CONNECTION = "conn_fake";
+
+const secrets: SecretStoreService = {
+  get: (ref) =>
+    ref.id === CONNECTION && ref.name === "gateway-key"
+      ? Effect.succeed(Redacted.make(KEY))
+      : Effect.fail(makeNodeRuntimeError("storage_failed", "No such key.")),
+  holdsNamedSecrets: false,
+  maximumBytes: 4096,
+  put: () => Effect.succeed("kept"),
+};
+
+const config = (upstream = "https://api.example.com/v1"): ModelProxyConfig => ({
+  keyRef: gatewayKeyRef(CONNECTION),
+  listenHost: "127.0.0.1",
+  listenPort: 0,
+  secrets,
+  sessionToken: Redacted.make(TOKEN),
+  upstream: new URL(upstream),
+});
+
+const staticDns = Dns.layerStatic({
+  hosts: {
+    ["api.example.com"]: ["93.184.216.34"],
+    ["internal.example.com"]: ["10.0.0.5"],
+    ["mixed.example.com"]: ["93.184.216.35", "192.168.1.9"],
+  },
+}).pipe(Layer.orDie);
+
+const text = (value: string) => new TextEncoder().encode(value);
+const answer = (
+  status: number,
+  headers: Readonly<Record<string, string>> = {},
+  body: Stream.Stream<Uint8Array> = Stream.make(text("{}")),
+): ProxyResponse => ({ body, headers, status });
+
+type Upstream = (request: UpstreamRequest) => ProxyResponse;
+
+/** A deterministic upstream that records every request it receives. */
+const fakeUpstream = (respond: Upstream = () => answer(200)) => {
+  const sent: UpstreamRequest[] = [];
+  const layer = Layer.succeed(UpstreamTransport, {
+    send: (request) =>
+      Effect.sync(() => {
+        sent.push(request);
+        return respond(request);
+      }),
+  });
+  return { layer, sent };
+};
+
+/** A fake upstream whose every response holds a connection its scope releases. */
+const releasingUpstream = (respond: Upstream) => {
+  const events: string[] = [];
+  const layer = Layer.succeed(UpstreamTransport, {
+    send: (sent) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          events.push(`open ${sent.url.pathname}`);
+          return respond(sent);
+        }),
+        () => Effect.sync(() => events.push(`release ${sent.url.pathname}`)),
+      ),
+  });
+  return { events, layer };
+};
+
+/** Every log line the proxy writes, in JSON. */
+const captureLogs = () => {
+  const lines: string[] = [];
+  const layer = Logger.layer([
+    Logger.make((options) => {
+      lines.push(Logger.formatJson.log(options));
+    }),
+  ]);
+  return { layer, lines };
+};
+
+const request = (
+  overrides: Partial<{
+    headers: Readonly<Record<string, string>>;
+    method: string;
+    target: string;
+  }> = {},
+) => ({
+  body: text('{"model":"m"}'),
+  headers: { authorization: `Bearer ${TOKEN}` },
+  method: "POST",
+  target: "/chat/completions",
+  ...overrides,
+});
+
+const bodyText = (response: ProxyResponse) =>
+  response.body.pipe(
+    Stream.decodeText(),
+    Stream.mkString,
+    Effect.orElseSucceed(() => ""),
+  );
+
+const handleWith = (
+  upstream: Layer.Layer<UpstreamTransport>,
+  input: ReturnType<typeof request>,
+  options: { config?: ModelProxyConfig; dns?: Layer.Layer<Dns.Dns> } = {},
+) =>
+  Effect.gen(function* () {
+    const handle = yield* makeHandler(options.config ?? config());
+    const response = yield* handle(input);
+    return { body: yield* bodyText(response), response };
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(Layer.mergeAll(upstream, options.dns ?? staticDns)),
+  );
+
+const isBlocked = (value: string) =>
+  isBlockedAddress(NetAddress.ipFromStringUnsafe(value));
+
+describe("model proxy", () => {
+  it.effect(
+    "injects the key by reference and keeps it out of logs and errors",
+    () =>
+      Effect.gen(function* () {
+        const logs = captureLogs();
+        const upstream = fakeUpstream();
+        const forwarded = yield* handleWith(
+          upstream.layer,
+          request({
+            headers: {
+              authorization: `Bearer ${TOKEN}`,
+              ["content-type"]: "application/json",
+              ["x-api-key"]: "client-supplied",
+            },
+          }),
+        ).pipe(Effect.provide(logs.layer));
+        const refused = yield* handleWith(
+          upstream.layer,
+          request({ target: "https://elsewhere.example.net/x" }),
+        ).pipe(Effect.provide(logs.layer));
+
+        expect(forwarded.response.status).toBe(200);
+        const [sent] = upstream.sent;
+        expect(Redacted.value(sent?.key ?? Redacted.make(""))).toBe(KEY);
+        expect(sent?.url.href).toBe(
+          "https://api.example.com/v1/chat/completions",
+        );
+        expect(sent?.headers).toEqual({ ["content-type"]: "application/json" });
+        expect(
+          NetAddress.formatIp(sent?.address ?? NetAddress.ipv4Loopback),
+        ).toBe("93.184.216.34");
+        expect(String(sent?.key)).not.toContain(KEY);
+        expect(refused.response.status).toBe(403);
+        expect(logs.lines.length).toBeGreaterThan(0);
+        expect(
+          [...logs.lines, refused.body, forwarded.body].filter((output) =>
+            output.includes(KEY),
+          ),
+        ).toEqual([]);
+      }),
+  );
+
+  it.effect("answers 401 to a missing or wrong Session token", () =>
+    Effect.gen(function* () {
+      const upstream = fakeUpstream();
+      const missing = yield* handleWith(
+        upstream.layer,
+        request({ headers: {} }),
+      );
+      const wrong = yield* handleWith(
+        upstream.layer,
+        request({ headers: { authorization: `Bearer ${TOKEN}x` } }),
+      );
+      const prefix = yield* handleWith(
+        upstream.layer,
+        request({ headers: { authorization: `Bearer ${TOKEN.slice(0, 4)}` } }),
+      );
+
+      expect(
+        [missing, wrong, prefix].map(({ response }) => response.status),
+      ).toEqual([401, 401, 401]);
+      expect(missing.body).toBe('{"error":"unauthorized"}');
+      expect(upstream.sent).toHaveLength(0);
+    }),
+  );
+
+  it.effect("refuses any host but the Connection's", () =>
+    Effect.gen(function* () {
+      const upstream = fakeUpstream();
+      const targets = [
+        "https://elsewhere.example.net/v1/chat/completions",
+        "http://api.example.com/v1/chat/completions",
+        "https://user@api.example.com/v1",
+        "api.example.com.elsewhere.example.net/x",
+      ];
+      const refused = yield* Effect.forEach(targets, (target) =>
+        handleWith(upstream.layer, request({ target })),
+      );
+      const redirected = yield* handleWith(
+        fakeUpstream(() =>
+          answer(307, { location: "https://elsewhere.example.net/x" }),
+        ).layer,
+        request(),
+      );
+
+      expect(refused.map(({ body }) => body)).toEqual(
+        targets.map(() => '{"error":"foreign_host"}'),
+      );
+      expect(redirected.body).toBe('{"error":"foreign_host"}');
+      expect(upstream.sent).toHaveLength(0);
+    }),
+  );
+
+  it.effect("refuses an upstream that resolves to a private range", () =>
+    Effect.gen(function* () {
+      const upstream = fakeUpstream();
+      const internal = yield* handleWith(upstream.layer, request(), {
+        config: config("https://internal.example.com/v1"),
+      });
+      const mixed = yield* handleWith(upstream.layer, request(), {
+        config: config("https://mixed.example.com/v1"),
+      });
+      const literal = yield* handleWith(upstream.layer, request(), {
+        config: config("https://169.254.169.254/v1"),
+      });
+
+      expect([internal, mixed, literal].map(({ body }) => body)).toEqual([
+        '{"error":"blocked_address"}',
+        '{"error":"blocked_address"}',
+        '{"error":"blocked_address"}',
+      ]);
+      expect(upstream.sent).toHaveLength(0);
+    }),
+  );
+
+  it("blocks every address the webhook policy does not class public", () => {
+    const blocked = [
+      "127.0.0.1",
+      "10.1.2.3",
+      "172.16.0.1",
+      "192.168.0.1",
+      "0.0.0.0",
+      "169.254.169.254",
+      "100.64.0.1",
+      "100.100.100.200",
+      "192.0.0.1",
+      "192.0.2.1",
+      "192.88.99.1",
+      "198.18.0.1",
+      "198.51.100.1",
+      "203.0.113.10",
+      "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
+      "::1",
+      "::",
+      "fe80::1",
+      "fd00::1",
+      "fd00:ec2::254",
+      "fec0::1",
+      "::ffff:127.0.0.1",
+      "::ffff:10.0.0.1",
+      "::ffff:0:a00:1",
+      "::7f00:1",
+      "64:ff9b::a9fe:a9fe",
+      "64:ff9b:1::a00:1",
+      "100::1",
+      "ff02::1",
+      "2001::1",
+      "2001:2::1",
+      "2001:db8::1",
+      "2002:7f00:1::1",
+      "3fff::1",
+    ];
+    const open = [
+      "93.184.216.34",
+      "8.8.8.8",
+      "172.32.0.1",
+      "::ffff:8.8.8.8",
+      "2001:4860:4860::8888",
+      "2606:4700:4700::1111",
+    ];
+
+    expect(blocked.filter((value) => !isBlocked(value))).toEqual([]);
+    expect(open.filter(isBlocked)).toEqual([]);
+  });
+
+  it.effect(
+    "re-checks a redirect target and refuses one that resolves privately",
+    () =>
+      Effect.gen(function* () {
+        const lookups = yield* Ref.make(0);
+        const rebinding = Layer.succeed(
+          Dns.Dns,
+          Dns.make({
+            lookup: () =>
+              Ref.getAndUpdate(lookups, (count) => count + 1).pipe(
+                Effect.map((count) => [
+                  NetAddress.ipFromStringUnsafe(
+                    count === 0 ? "93.184.216.34" : "10.0.0.5",
+                  ),
+                ]),
+              ),
+          }),
+        );
+        const upstream = fakeUpstream(() =>
+          answer(302, { location: "/v1/moved" }),
+        );
+        const result = yield* handleWith(upstream.layer, request(), {
+          dns: rebinding,
+        });
+
+        expect(result.body).toBe('{"error":"blocked_address"}');
+        expect(upstream.sent).toHaveLength(1);
+        expect(yield* Ref.get(lookups)).toBe(2);
+      }),
+  );
+
+  it.effect("follows an allowed redirect with fetch's method rule", () =>
+    Effect.gen(function* () {
+      const upstream = fakeUpstream((sent) =>
+        sent.url.pathname === "/v1/chat/completions"
+          ? answer(303, { location: "https://api.example.com/v1/result" })
+          : answer(200),
+      );
+      const result = yield* handleWith(upstream.layer, request());
+
+      expect(result.response.status).toBe(200);
+      expect(
+        upstream.sent.map(({ method, url }) => `${method} ${url.pathname}`),
+      ).toEqual(["POST /v1/chat/completions", "GET /v1/result"]);
+      expect(upstream.sent[1]?.body).toHaveLength(0);
+    }),
+  );
+
+  it.effect(
+    "releases each redirect's connection before the next hop, the last one with the request",
+    () =>
+      Effect.gen(function* () {
+        const hops: Readonly<Record<string, string>> = {
+          ["/v1/a"]: "/v1/b",
+          ["/v1/chat/completions"]: "/v1/a",
+          ["/v1/loop"]: "/v1/loop",
+          ["/v1/refused"]: "https://elsewhere.example.net/x",
+        };
+        const served = (target: string) => {
+          const upstream = releasingUpstream((sent) => {
+            const location = hops[sent.url.pathname];
+            return location === undefined
+              ? answer(200)
+              : answer(307, { location });
+          });
+          return makeHandler(config()).pipe(
+            Effect.flatMap((handle) => handle(request({ target }))),
+            Effect.flatMap(bodyText),
+            Effect.map((body) => ({ body, during: [...upstream.events] })),
+            Effect.scoped,
+            Effect.provide(Layer.mergeAll(upstream.layer, staticDns)),
+            Effect.map((seen) => ({ ...seen, after: upstream.events })),
+          );
+        };
+
+        const final = yield* served("/chat/completions");
+        expect(final.body).toBe("{}");
+        expect(final.during).toEqual([
+          "open /v1/chat/completions",
+          "release /v1/chat/completions",
+          "open /v1/a",
+          "release /v1/a",
+          "open /v1/b",
+        ]);
+        expect(final.after.at(-1)).toBe("release /v1/b");
+
+        const refused = yield* served("/refused");
+        expect(refused.body).toBe('{"error":"foreign_host"}');
+        expect(refused.during).toEqual([
+          "open /v1/refused",
+          "release /v1/refused",
+        ]);
+
+        const looping = yield* served("/loop");
+        expect(looping.body).toBe('{"error":"too_many_redirects"}');
+        expect(looping.during).toEqual(
+          Array.from({ length: 6 }, () => [
+            "open /v1/loop",
+            "release /v1/loop",
+          ]).flat(),
+        );
+      }),
+  );
+
+  it.effect("streams SSE chunks in order, each before the next exists", () =>
+    Effect.gen(function* () {
+      const chunks = yield* Queue.make<Uint8Array, Cause.Done>();
+      const received = yield* Queue.unbounded<string>();
+      const upstream = fakeUpstream(() =>
+        answer(
+          200,
+          {
+            ["content-type"]: "text/event-stream",
+            ["transfer-encoding"]: "chunked",
+          },
+          Stream.fromQueue(chunks),
+        ),
+      );
+      const response = yield* makeHandler(config()).pipe(
+        Effect.flatMap((handle) => handle(request())),
+        Effect.provide(Layer.mergeAll(upstream.layer, staticDns)),
+      );
+      const reader = yield* response.body.pipe(
+        Stream.decodeText(),
+        Stream.runForEach((chunk) => Queue.offer(received, chunk)),
+        Effect.forkChild,
+      );
+
+      yield* Queue.offer(chunks, text("data: 1\n\n"));
+      expect(yield* Queue.take(received)).toBe("data: 1\n\n");
+      yield* Queue.offer(chunks, text("data: 2\n\n"));
+      expect(yield* Queue.take(received)).toBe("data: 2\n\n");
+      yield* Queue.end(chunks);
+      yield* Fiber.join(reader);
+      expect(response.headers).toEqual({
+        ["content-type"]: "text/event-stream",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("refuses to listen anywhere but a loopback IP literal", () =>
+    Effect.gen(function* () {
+      const binds: string[] = [];
+      const listener = Layer.succeed(LoopbackListener, {
+        serve: (address) =>
+          Effect.sync(() => {
+            binds.push(NetAddress.formatIp(address));
+            return 4242;
+          }),
+      });
+      const serveOn = (listenHost: string) =>
+        serveModelProxy({ ...config(), listenHost }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            Layer.mergeAll(listener, fakeUpstream().layer, staticDns),
+          ),
+        );
+      const hosts = [
+        "0.0.0.0",
+        "192.168.1.2",
+        "::",
+        "localhost",
+        "203.0.113.10",
+      ];
+      const refused = yield* Effect.forEach(hosts, (host) =>
+        serveOn(host).pipe(
+          Effect.flip,
+          Effect.map(({ reason }) => reason),
+        ),
+      );
+      const loopback = yield* serveOn("127.0.0.1");
+      const ipv6 = yield* serveOn("[::1]");
+
+      expect(refused).toEqual(hosts.map(() => "non_loopback_bind"));
+      expect([loopback, ipv6]).toEqual([4242, 4242]);
+      expect(binds).toEqual(["127.0.0.1", "::1"]);
+    }),
+  );
+});
