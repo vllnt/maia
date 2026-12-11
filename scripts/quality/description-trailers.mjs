@@ -15,7 +15,8 @@ import { runRepositoryGit } from "../lib/process.mjs";
 /**
  * The merge queue writes a squash commit's message from the pull request
  * title and description, not from the commit messages. A trailer that
- * accepts an exception (`Growth-Accepted`, `Metrics-Accepted`) and sits in a
+ * accepts an exception (`Growth-Accepted`, `Instruction-Budget-Accepted`,
+ * `Metrics-Accepted`) and sits in a
  * commit message alone vanishes there, and the merge group's run fails after
  * the wait. This check fails the pull request first: each such trailer of its
  * commits must repeat in the last paragraph of its description, where a
@@ -27,7 +28,11 @@ import { runRepositoryGit } from "../lib/process.mjs";
 
 /** @typedef {Readonly<{ failed: boolean; message: string }>} Verdict */
 
-const acceptanceKeys = ["Growth-Accepted", "Metrics-Accepted"];
+const acceptanceKeys = [
+  "Growth-Accepted",
+  "Instruction-Budget-Accepted",
+  "Metrics-Accepted",
+];
 
 /** @param {string} value */
 const collapse = (value) => value.trim().replaceAll(/\s+/gu, " ");

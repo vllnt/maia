@@ -243,7 +243,8 @@ const composerListOf = (
  * Why Send waits on a line before the Session's list answered, in words:
  * it starts with a `/word` the list may declare, which never goes as text.
  * The page is checking, or could not check and reads again soon. None
- * while it may go.
+ * while it may go, nor in a chat that reads no list, such as a Session's
+ * without an executor.
  */
 const waitHintOf = (
   harness: HarnessTools | undefined,
@@ -251,12 +252,13 @@ const waitHintOf = (
   text: string,
 ): string | undefined => {
   if (
-    harness?.list !== undefined ||
+    harness === undefined ||
+    harness.list !== undefined ||
     outcome.kind !== "text" ||
     parseSessionCommandLine(text) === undefined
   )
     return undefined;
-  return harness?.listFailed === true ? UNCHECKED_WORDS : CHECKING_WORDS;
+  return harness.listFailed === true ? UNCHECKED_WORDS : CHECKING_WORDS;
 };
 
 /** Whether Send holds the line: this Session's command is on its way (its bar says so), or the line waits (`waitHintOf`). */

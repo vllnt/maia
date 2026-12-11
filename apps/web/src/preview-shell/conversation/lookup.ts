@@ -98,6 +98,20 @@ export const sessionIn = (
     ...Object.values(data.agentSessions ?? {}).flat(),
   ].find((session) => session.id === sessionId);
 
+/**
+ * The Session whose executor commands a chat reads (`session.command.list`):
+ * the one it shows when the data names its executor; none for a Session
+ * without one, which lists no command, so the page never asks for its list.
+ */
+export const commandSessionOf = (
+  data: PreviewData,
+  sessionId?: string,
+): string | undefined =>
+  sessionId !== undefined &&
+  sessionIn(data, sessionId)?.executorId !== undefined
+    ? sessionId
+    : undefined;
+
 const agentIn = (data: PreviewData, agentId: string): AgentRow | undefined =>
   [data.assistant, ...(data.agents ?? [])].find(
     (agent) => agent?.id === agentId,

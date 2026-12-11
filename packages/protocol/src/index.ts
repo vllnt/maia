@@ -2867,6 +2867,12 @@ export {
   turnWaitResultSchema,
 } from "./turn/index.js";
 export {
+  UI_SPEC_CATALOG,
+  UI_SPEC_CATALOG_DIGEST,
+  type UiSpec,
+  uiSpecSchema,
+} from "./ui-spec/index.js";
+export {
   MAX_VOICE_PI_RELAY_BODY_BYTES,
   VOICE_PI_RELAY_PROOF_TTL_MS,
   VOICE_SCHEMA_VERSION,

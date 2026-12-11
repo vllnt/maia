@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { repositoryRoot } from "../dev/environment.mjs";
@@ -158,3 +158,177 @@ const checkCountClaim = (
 export const checkDocumentationDrift = ({ root = repositoryRoot } = {}) => [
   ...countClaims.flatMap((claim) => checkCountClaim(root, claim)),
 ];
+
+const architecturePage = "docs/contributing/architecture.mdx";
+const workspaceContainers = ["apps", "packages", "services"];
+
+/**
+ * Each workspace package manifest and its parsed content, undefined when it
+ * does not parse.
+ * @param {string} root
+ * @returns {ReadonlyArray<readonly [string, { name?: unknown; private?: unknown } | undefined]>}
+ */
+const packageManifests = (root) =>
+  workspaceContainers
+    .flatMap((container) =>
+      existsSync(resolve(root, container))
+        ? readdirSync(resolve(root, container)).map(
+            (name) => `${container}/${name}/package.json`,
+          )
+        : [],
+    )
+    .filter((path) => existsSync(resolve(root, path)))
+    .map((path) => {
+      try {
+        return [path, JSON.parse(readFileSync(resolve(root, path), "utf8"))];
+      } catch {
+        return [path, undefined];
+      }
+    });
+
+/**
+ * Findings for one list the page names against the list that exists: a
+ * name named twice, named but absent, or present but not named.
+ * @param {Readonly<{ actual: ReadonlyArray<string>; named: ReadonlyArray<string>; owner: string; subject: string }>} lists
+ * @returns {ReadonlyArray<string>}
+ */
+const compareLists = ({ actual, named, owner, subject }) => [
+  ...named
+    .filter((name, index) => named.indexOf(name) !== index)
+    .map(
+      (name) =>
+        `${architecturePage}: names ${name} twice among the ${subject}; keep one`,
+    ),
+  ...named
+    .filter((name) => !actual.includes(name))
+    .map(
+      (name) =>
+        `${architecturePage}: names ${name} among the ${subject}, but it is not in ${owner}; fix the page`,
+    ),
+  ...actual
+    .filter((name) => !named.includes(name))
+    .map(
+      (name) =>
+        `${architecturePage}: does not name ${name} among the ${subject}, which ${owner} has; add it to the page`,
+    ),
+];
+
+/** The contents of a text's code spans. @param {string} [text] */
+const codeSpans = (text = "") =>
+  [...text.matchAll(/`([^`\n]+)`/gu)].map(([, name = ""]) => name);
+
+/**
+ * Each bullet of the list after `marker`, as its label and its leading code
+ * spans: `- <label>: <code span>, <code span>`. Blank lines may separate
+ * bullets; the first paragraph line ends the list.
+ * @param {string} page @param {string} marker
+ * @returns {ReadonlyArray<readonly [string, ReadonlyArray<string>]> | false}
+ */
+const labelledList = (page, marker) => {
+  const start = page.indexOf(`\n${marker}\n`);
+  if (start < 0) return false;
+  const lines = page.slice(start + marker.length + 2).split("\n");
+  const end = lines.findIndex((line) => /^[^\s-]/u.test(line));
+  return lines
+    .slice(0, end < 0 ? lines.length : end)
+    .join("\n")
+    .split(/^- /mu)
+    .slice(1)
+    .map((bullet) => {
+      const [label = "", rest = ""] = bullet
+        .replaceAll(/\s+/gu, " ")
+        .split(/:(.*)/su);
+      const ids = /^`[^`]+`(?:(?:,\s*and\s+|,\s*|\s+and\s+)`[^`]+`)*/u.exec(
+        rest.trim(),
+      );
+      return [label.trim(), codeSpans(ids?.[0])];
+    });
+};
+
+/**
+ * The stated count and the names of the published package sentence.
+ * @param {string} root @param {RegExpExecArray} sentence
+ * @returns {ReadonlyArray<string>}
+ */
+const packageFindings = (root, [, count = "", list = ""]) => {
+  const named = codeSpans(list);
+  const manifests = packageManifests(root);
+  const broken = manifests.flatMap(([path, manifest]) =>
+    manifest === undefined
+      ? [
+          `${path}: cannot be parsed to check the published packages; fix its JSON`,
+        ]
+      : [],
+  );
+  if (broken.length > 0) return broken;
+  return [
+    ...(statedNumber(count) === named.length
+      ? []
+      : [
+          `${architecturePage}: says "${count}" published packages but names ${String(named.length)}; update the page`,
+        ]),
+    ...compareLists({
+      actual: manifests.flatMap(([, manifest]) =>
+        manifest?.private !== true && typeof manifest?.name === "string"
+          ? [manifest.name]
+          : [],
+      ),
+      named,
+      owner: "the public workspace packages",
+      subject: "published packages",
+    }),
+  ];
+};
+
+/** @typedef {ReadonlyArray<Readonly<{ ci: string; id: string }>>} PageChecks */
+
+/**
+ * Each CI job's checks on the page against the checks whose `ci` names it.
+ * @param {ReadonlyArray<readonly [string, ReadonlyArray<string>]>} stages
+ * @param {PageChecks} checks
+ * @returns {ReadonlyArray<string>}
+ */
+const stageFindings = (stages, checks) => {
+  const jobs = new Set(checks.map(({ ci }) => ci));
+  return [
+    ...stages
+      .filter(([label]) => !jobs.has(label))
+      .map(
+        ([label]) =>
+          `${architecturePage}: lists a CI job "${label}" that no check's ci field in scripts/quality/architecture-manifest.mjs names; fix the page`,
+      ),
+    ...[...jobs].flatMap((label) =>
+      compareLists({
+        actual: checks.filter(({ ci }) => ci === label).map(({ id }) => id),
+        named: stages
+          .filter(([name]) => name === label)
+          .flatMap(([, ids]) => ids),
+        owner: "scripts/quality/architecture-manifest.mjs",
+        subject: `"${label}" checks`,
+      }),
+    ),
+  ];
+};
+
+/**
+ * Findings for the target architecture page's lists that drift from the
+ * repository: the published package names against the public workspace
+ * packages, and each CI job's checks against the manifest's `ci` fields.
+ * @param {Readonly<{ checks: PageChecks; root?: string }>} options
+ * @returns {ReadonlyArray<string>}
+ */
+export const checkArchitecturePageDrift = ({
+  checks,
+  root = repositoryRoot,
+}) => {
+  const page = readText(root, architecturePage);
+  if (page === false) return [`${architecturePage}: cannot be read`];
+  const packages =
+    /The\s+(\w+)\s+published\s+package\s+names\s+stay:([^.]+)\./u.exec(page);
+  const stages = labelledList(page, "Where each check runs in CI:");
+  if (packages === null || stages === false)
+    return [
+      `${architecturePage}: no ${packages === null ? '"The <count> published package names stay: ..." sentence' : '"Where each check runs in CI:" list'}; restore it or update scripts/quality/documentation-drift.mjs`,
+    ];
+  return [...packageFindings(root, packages), ...stageFindings(stages, checks)];
+};

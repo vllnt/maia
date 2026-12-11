@@ -13,13 +13,13 @@ import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 /**
- * The proxy's configuration file: the provider's base URL and its key. The
- * proxy keeps the key as a Redacted value, which reaches the provider's
- * Authorization header and nothing else.
+ * The proxy's configuration file: the provider's base URL and its key, which
+ * may not be empty. The proxy keeps the key as a Redacted value, which
+ * reaches the provider's Authorization header and nothing else.
  */
 const configSchema = Schema.Struct({
-  apiKey: Schema.String,
-  baseUrl: Schema.String,
+  apiKey: Schema.NonEmptyString,
+  baseUrl: Schema.NonEmptyString,
 });
 const decodeConfig = Schema.decodeUnknownEffect(
   Schema.fromJsonString(configSchema),
@@ -67,7 +67,7 @@ export class ProviderKey extends Context.Service<
       const config = yield* decodeConfig(text);
       return ProviderKey.of({
         apiKey: Redacted.make(config.apiKey),
-        baseUrl: config.baseUrl,
+        baseUrl: config.baseUrl.replace(/\/+$/u, ""),
       });
     }).pipe(
       Effect.mapError(() => new ProxyError({ reason: "config_invalid" })),

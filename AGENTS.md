@@ -48,14 +48,7 @@ changing its scope:
 
 - [CLI](./apps/cli/README.md), [client](./apps/client/README.md), [desktop](./apps/desktop/README.md), [panel](./apps/panel/README.md) and [web](./apps/web/README.md)
 - [agent](./packages/agent/README.md), [client core](./packages/client-core/README.md), [protocol](./packages/protocol/README.md), [SDK](./packages/sdk/README.md), and [web UI](./packages/web-ui/README.md)
-- [node service](./services/node/README.md), and the native-compilation
-  prototypes of the [host](./services/host-prototype/README.md) and
-  [model proxy](./services/model-proxy-prototype/README.md)
-
-Component rules: [CLI](./apps/cli/AGENTS.md), [client](./apps/client/AGENTS.md),
-[desktop](./apps/desktop/AGENTS.md), [web](./apps/web/AGENTS.md),
-[protocol](./packages/protocol/AGENTS.md), [SDK](./packages/sdk/AGENTS.md) and
-[Node](./services/node/AGENTS.md).
+- [node service](./services/node/README.md), and the [host](./services/host-prototype/README.md) and [model proxy](./services/model-proxy-prototype/README.md) prototypes
 
 ## Scope and evidence
 
@@ -299,7 +292,8 @@ it.
   the merge gate; never skip a hook. `pnpm check` runs everything
   ([development](./docs/contributing/development.mdx)). Net source growth stays
   within the [growth budget](./docs/contributing/development.mdx#growth-budget)
-  or the commit says why.
+  or the commit says why. Each `AGENTS.md` has a line budget that only goes
+  down ([instruction budgets](./docs/contributing/development.mdx#instruction-budgets)).
 - Run the web app's dev server with `pnpm --silent dev:web start --json` and end it with
   `pnpm dev:web stop`, never a bare `next dev`.
 - Work in parallel through `pnpm dev:worktree create <name>`: each worktree
