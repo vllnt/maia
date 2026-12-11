@@ -2,9 +2,9 @@
 
 Maia OS is an AI operating system for organizations: the software core that
 runs a company's agents, workflows, configuration and policy on infrastructure
-it controls. One Maia Node is the single source of truth. The CLI, SDK, MCP
-server and apps are replaceable clients, and Claude Code, Codex and Maia's own
-agent do the work as workers.
+it controls. Each Maia Node is the source of truth for the work on its
+machine. The CLI, SDK, MCP server and apps are replaceable clients. Claude
+Code, Codex and Maia's own agent do the work.
 
 **Primary goal:** give people and agents every primitive they need to work
 together at full speed. Maia runs the work, routes every message, traces
@@ -22,10 +22,9 @@ rules and agents carry them out.
 These are the design rules every change follows. The
 [status](#status) section says how much of each ships today.
 
-- **One authority.** Maia Node owns validation, authorization, durable
-  state, Sessions, receipts and event order. Clients and workers are
-  replaceable: a client never overwrites newer Node state, and a worker
-  owns no truth.
+- **One authority per machine.** Each Node validates and authorizes
+  operations, stores Session state, issues receipts and orders events.
+  Clients and workers can be replaced without losing that state.
 - **A small set of primitives.** Sessions and their turns, receipts,
   Routines, Skills, the agent work board, the person inbox and secrets an
   agent asks for by name. Features compose these primitives instead of
@@ -44,9 +43,9 @@ These are the design rules every change follows. The
   loopback by default. A private-network listener stays off until a person
   confirms one private address and port. The Node never binds a wildcard
   or public address.
-- **Many machines, no central server.** Each machine's Node stays the
-  authority for its own Projects and Sessions. Your `maia` command reaches
-  other Nodes over SSH or by pairing, and asks each one directly.
+- **Nodes work independently.** Each Node can run on its own. Today,
+  your `maia` command can reach other Nodes over SSH or by pairing and
+  ask each one directly about its Projects and Sessions.
 - **Reuse, don't reinvent.** Each Session works in its own Git worktree.
   Workers are the official coding-agent CLIs, run with your own login and
   configuration, and `maia agent` is built on the official Pi packages.
@@ -57,7 +56,7 @@ These are the design rules every change follows. The
      \             |              /
       +------- @maiaos/sdk ------+       typed operations only
                    |
-               Maia Node                 owns all state, loopback by default
+               Maia Node                 local state, loopback by default
             (services/node)
                    |
             process host                 starts and contains workers
@@ -80,7 +79,7 @@ together and who owns state.
 | Remote Nodes over SSH and paired Nodes; macOS and Linux process hosts                                   | Source candidate |
 | `maia node update`: check, install, pause, resume and roll back a Node's release                        | Source candidate |
 | Web app (`apps/web`) and the Desktop shell (Tauri) that hosts it; the Node's local web panel            | Source candidate |
-| Mobile shell hosting `apps/web`                                                                         | Planned          |
+| iOS shell (`apps/client`) hosting `apps/web` in the simulator only                                      | Source candidate |
 | Workspace Agents, multi-step Routines, organizations, enterprise controls, installer, `maia update`     | Planned          |
 | Windows                                                                                                 | Unsupported      |
 
@@ -148,8 +147,12 @@ the Maia site per release tag:
 
 Report vulnerabilities as described in [`SECURITY.md`](./SECURITY.md), which
 also lists the security guarantees and known limits. Workers run as your
-operating-system user: a worktree is not a sandbox. Remote Node access is
-outside the security policy's supported scope today.
+operating-system user: a worktree is not a sandbox.
+
+Remote Node access and enrollment, including pairing, fall outside the
+security policy's supported scope today. The private-network listener
+uses cleartext HTTP. Use it only over an encrypted overlay or on a trusted
+network segment.
 
 ## Contributing
 
