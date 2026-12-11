@@ -61,10 +61,12 @@ const linkTexts = (scope: Locator) =>
     );
 
 /**
- * In the page: the text of every link of a windowed list, which renders the
- * rows near its viewport. It scrolls the list's scroller from the top to the
- * end, half a screen at a time, and keeps each link once by its address; a
- * link twice on one screen counts twice.
+ * In the page: the text of every link of the windowed lists under `root`,
+ * which render the rows near their viewport. It scrolls their scroller from
+ * the top to the end, half a screen at a time, and keeps each link once by
+ * its address; a link twice on one screen counts twice. The scroller is the
+ * one inside `root` when the rows scroll there (the Tasks page holds every
+ * lane in one), else the one around `root`.
  */
 const readWindowed = async (root: Element) => {
   const scrollerOf = (element: Element | null): Element | undefined => {
@@ -73,7 +75,12 @@ const readWindowed = async (root: Element) => {
       ? element
       : scrollerOf(element.parentElement);
   };
-  const scroller = scrollerOf(root.parentElement) ?? root;
+  const row = root.querySelector("[data-index]");
+  const rowsScroller = row === null ? undefined : scrollerOf(row.parentElement);
+  const scroller =
+    rowsScroller !== undefined && root.contains(rowsScroller)
+      ? rowsScroller
+      : (scrollerOf(root.parentElement) ?? root);
   const seen = new Map<string, string>();
   const twice: string[] = [];
   const read = () => {
@@ -99,6 +106,19 @@ const readWindowed = async (root: Element) => {
   scroller.scrollTop = 0;
   await step();
   return [...seen.values(), ...twice];
+};
+
+/** The sum of the counts the lane headings in `scope` name, such as "Todo, 12". */
+const laneTotal = async (scope: Locator) => {
+  const labels = await scope
+    .getByRole("heading", { level: 2 })
+    .evaluateAll((headings) =>
+      headings.map((heading) => heading.getAttribute("aria-label") ?? ""),
+    );
+  return labels.reduce(
+    (sum, label) => sum + Number(label.split(", ").at(-1)),
+    0,
+  );
 };
 
 const expectEachOnce = async (
@@ -180,7 +200,13 @@ test.describe(
       await expect(
         page.getByRole("heading", { level: 1 }),
       ).toHaveAccessibleName(`Tasks, ${String(names.length)}`);
-      await expectEachOnce(page.getByRole("main"), names);
+      const main = page.getByRole("main");
+      // Each lane windows its rows: the lane counts add up to the page's, and walking the page shows each task once.
+      expect(
+        await laneTotal(main),
+        "the lane counts add up to the page's",
+      ).toBe(names.length);
+      await expectEachOnce(main, names, true);
       expectQuiet(watched);
     });
 
