@@ -10,7 +10,7 @@ import { buildGraph } from "./dependency-graph.mjs";
 import {
   checkPackageOwnership,
   inspectOwnership,
-  workspaceDirectories,
+  packageDirectories,
 } from "./package-ownership.mjs";
 
 /** @param {string} manifest JSON @param {string} [paths] JSON @returns {import("./package-ownership.mjs").Member} */
@@ -202,20 +202,51 @@ void test("an export with a null target is not an export", () => {
   );
 });
 
-void test("workspaces are discovered from pnpm-workspace.yaml", () => {
-  assert.ok(workspaceDirectories(repositoryRoot).includes("apps/desktop"));
+void test("packages are discovered from pnpm-workspace.yaml", () => {
+  const directories = packageDirectories(repositoryRoot);
+  assert.ok(directories.includes("apps/desktop"));
+  assert.ok(directories.includes("services/host-prototype"));
+});
+
+void test("a directory a `!dir` pattern leaves out of the workspace is still a package, listed once", () => {
+  const root = mkdtempSync(join(tmpdir(), "workspace-patterns-"));
+  ["apps/kept", "apps/left-out"].forEach((directory) => {
+    mkdirSync(join(root, directory), { recursive: true });
+    writeFileSync(join(root, directory, "package.json"), "{}\n");
+  });
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    'packages:\n  - apps/*\n  - "!apps/left-out"\n',
+  );
+  assert.deepEqual(packageDirectories(root), ["apps/kept", "apps/left-out"]);
 });
 
 void test("an unsupported workspace pattern is an error that names it", () => {
   const root = mkdtempSync(join(tmpdir(), "workspace-patterns-"));
   mkdirSync(join(root, "apps"), { recursive: true });
-  ["!apps/desktop", "apps/{a,b}", "apps/?", "apps/**"].forEach((pattern) => {
+  [
+    "!apps/*",
+    "!!apps/a",
+    "apps/{a,b}",
+    "apps/?",
+    "apps/**",
+    // Each directory has one spelling, so an exclusion always matches it.
+    "!apps/b/",
+    "apps/b/",
+    "/apps/b",
+    "!/apps/b",
+    "apps//b",
+    "./apps/b",
+    "!apps/./b",
+    "apps/../b",
+    "!..",
+  ].forEach((pattern) => {
     writeFileSync(
       join(root, "pnpm-workspace.yaml"),
       `packages:\n  - apps/*\n  - "${pattern}"\n`,
     );
     assert.throws(
-      () => workspaceDirectories(root),
+      () => packageDirectories(root),
       (error) => error instanceof Error && error.message.includes(pattern),
     );
   });

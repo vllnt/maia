@@ -1,9 +1,9 @@
 # The owner reviews a change to what gates or ships every other change: the
 # workflows and their local actions, the release scripts, the Git hooks, the
 # quality guards, the secret scanner's rules, the dependency policy (with
-# the native compiler's own install root), the security policy and the
-# protocol registry. A ruleset that requires a code owner's review enforces
-# it; without one this file only requests the review.
+# the native compiler's and the native programs' own install roots), the
+# security policy and the protocol registry. A ruleset that requires a code
+# owner's review enforces it; without one this file only requests the review.
 /.githooks/ @bntvllnt
 /.github/ @bntvllnt
 /.gitleaks.toml @bntvllnt
@@ -12,5 +12,7 @@
 /scripts/quality/ @bntvllnt
 /pnpm-workspace.yaml @bntvllnt
 /tools/native/ @bntvllnt
+/services/host-prototype/pnpm-workspace.yaml @bntvllnt
+/services/model-proxy-prototype/pnpm-workspace.yaml @bntvllnt
 /SECURITY.md @bntvllnt
 /packages/protocol/ @bntvllnt

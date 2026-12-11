@@ -115,14 +115,15 @@ Status: **Planned**. Today no check measures this: `pnpm native:gate`
 still runs `scriptc coverage` with Node islands off, and no CI job runs
 it.
 
-Planned alongside it: the native `host` and `model-proxy` builds pin
-Effect 4.0.0 in their own install root, while the rest of the repository
-stays on 4.2.1. With scriptc 0.5.2, Effect 4.0.0 is the only 4.x release
-measured whose default build compiles natively: in
+The native `host` and `model-proxy` programs pin Effect 4.0.0, each in
+its own install root, while the rest of the repository stays on 4.2.1
+([native programs](./development.mdx#native-programs)). With scriptc
+0.5.2, Effect 4.0.0 is the only 4.x release measured whose default
+build compiles natively: in
 [pull request #438](https://github.com/vllnt/maia/pull/438) both
 prototypes built with no libnode pack, linked only libc and libm, and
 matched Node's output, with the start timestamp masked and frame order
-not compared. The native gate moves to outcome
+not compared. Planned: the native gate moves to outcome
 checks: the default build succeeds with no libnode pack and no Node or V8
 linked, fences only shrink, and the Node-versus-native differential suite
 matches Node.

@@ -12,7 +12,7 @@ const layer = Host.layer.pipe(
   Layer.provide([
     ControlChannel.layerStdio,
     NodeChildProcessSpawner.layer,
-    NodeCrypto.layerDigest,
+    NodeCrypto.layer,
   ]),
   Layer.provide([NodeStdio.layer, NodeFileSystem.layer, NodePath.layer]),
 );

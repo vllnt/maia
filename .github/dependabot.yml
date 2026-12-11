@@ -30,6 +30,34 @@ updates:
       exclude:
         - scriptc
         - "@scriptc/*"
+  # The native programs, each its own install root, outside the workspace the
+  # first entry reads. They stay on Effect 4.0.0, the only release whose
+  # default build scriptc 0.5.2 compiles natively (owner decision, 11 Dec
+  # 2026; the native programs in docs/contributing/development.mdx). An ignore
+  # applies to its own entry alone, so the first entry still updates the
+  # rest of the repository's Effect. Lift it once scriptc compiles a newer
+  # release natively.
+  - package-ecosystem: npm
+    directories:
+      - /services/host-prototype
+      - /services/model-proxy-prototype
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    cooldown:
+      default-days: 7
+      exclude:
+        - "@vllnt/*"
+    ignore:
+      - dependency-name: effect
+        versions: [">4.0.0"]
+      - dependency-name: "@effect/*"
+        versions: [">4.0.0"]
+    groups:
+      minor-and-patch:
+        update-types:
+          - minor
+          - patch
   - package-ecosystem: github-actions
     directories:
       - /

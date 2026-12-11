@@ -1,0 +1,41 @@
+# A native program's own install root, outside the repository's workspace:
+# it runs on Effect 4.0.0, the only release whose default build scriptc 0.5.2
+# compiles to a standalone executable (owner decision, 11 Dec 2026). The rest
+# of the repository stays on the root catalog's Effect. Effect fixes released
+# after 4.0.0 are backported with pnpm patch, never by upgrading here; see the
+# native programs in docs/contributing/development.mdx.
+autoInstallPeers: false
+engineStrict: true
+saveExact: true
+strictPeerDependencies: true
+
+catalog:
+  # Exactly 4.0.0, and the @effect/* releases built for it. Dependabot ignores
+  # newer ones for this folder (.github/dependabot.yml).
+  "@effect/platform-node-shared": 4.0.0
+  "@effect/vitest": 4.0.0
+  effect: 4.0.0
+  # The tooling follows the root catalog's versions.
+  "@types/node": 24.13.3
+  "@typescript/native": npm:typescript@7.0.2
+  "@vllnt/typescript": 3.0.1
+  eslint: 9.39.5
+  typescript: npm:@typescript/typescript6@6.0.2
+  vite: 8.2.4
+  vitest: 5.0.3
+
+allowBuilds:
+  esbuild: false
+
+# The repository's dependency policy (approved by the operator, 2 Oct 2026): a
+# dependency version installs only after it has been published for 7 days (in
+# minutes).
+minimumReleaseAge: 10080
+
+minimumReleaseAgeExclude:
+  # Approved by the operator (2 Oct 2026): Effect releases are taken without
+  # the wait.
+  - effect
+  - "@effect/*"
+  # Approved by the operator (2 Oct 2026): the operator's own packages.
+  - "@vllnt/*"

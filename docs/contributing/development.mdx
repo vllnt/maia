@@ -480,6 +480,68 @@ prototypes" is not met. It needs scriptc to compile Effect and
 `@effect/platform-node-shared` without a Node island; the code of the
 prototypes adds no blocker of its own.
 
+#### Native programs
+
+The host and model-proxy prototypes run on Effect 4.0.0; the rest of the
+repository stays on the root catalog's Effect and keeps receiving its
+updates (owner decision, 11 Dec 2026). Under scriptc 0.5.2, 4.0.0 is the one
+Effect release that a default `scriptc build`, which allows Node islands,
+compiles without one; from 4.0.1 on, the build routes `effect` to a Node
+island and asks for scriptc's libnode package (SC8005). The workspace
+cannot follow: `effect/crypto/*`, which many workspace files import, arrived
+in 4.1.0, and `@maiaos/protocol` does not compile natively on 4.0.0 either.
+So the pin is scoped:
+
+- Each native program is its own install root, outside the workspace, like
+  `tools/native`: a `pnpm-workspace.yaml` whose catalog pins `effect` and
+  `@effect/*` exactly at 4.0.0, and its own lockfile. The root
+  `pnpm-workspace.yaml` excludes each folder.
+- A native program imports no `@maiaos/*` package, whose Effect is newer,
+  and no `effect/crypto/*` module; it reads the wire format where it needs
+  a workspace type.
+- `pnpm native:programs` installs each from its frozen lockfile and runs its
+  lint, typecheck and tests; the static checks job runs it on every change.
+  `pnpm check:changed` does not run it yet.
+- Dependabot reads the native programs in an update entry of their own,
+  which ignores `effect` and `@effect/*` above 4.0.0. An ignore applies only
+  to the entry that declares it, and the root entry reads the root
+  workspace, which excludes them, so the rest of the repository still gets
+  Effect updates. `scripts/quality/native-programs.test.mjs` checks the pin,
+  the exclusion, the imports and both Dependabot entries.
+- The native programs receive no Effect fix released after 4.0.0. Effect's
+  security advisories are watched; a fix that applies to them is backported
+  onto their 4.0.0 with `pnpm patch` in their install root, never by
+  upgrading. They upgrade once scriptc compiles a newer Effect natively, in
+  a pull request that lifts the pin, the Dependabot ignore and any patch
+  together.
+
+Measured on Effect 4.0.0 (scriptc 0.5.2, Linux x64, 11 Dec 2026), with the
+gate unchanged:
+
+- `pnpm native:gate` fails for both, on Node islands (SC8002, islands
+  off): `effect` (first reason the `FormData` global) and
+  `@effect/platform-node-shared` (an `execFile` callback for the host, a
+  `readdir` with options for the proxy). Neither has a blocker in its own
+  files. 27 statements fail to compile in the host and 31 in the proxy.
+  The accepted blockers were recorded on 4.2.1, and their ids move with
+  Effect's files: 1 still matches, and 3 Effect blockers in the host and 4
+  in the proxy are not on the list. About 150 s and 1 GiB a run.
+- Before the host drained its output on shutdown, a default
+  `scriptc build src/bin/main.ts` linked a standalone executable
+  for each that loads only libc and libm (linked by gcc through a `clang`
+  wrapper; the build host had no clang). The host is 32.2 MB, starts and
+  exits on empty input in 17 ms (median of 20) and peaks at 25 MB of
+  memory; the proxy is 40.2 MB, 27 ms and 35 MB. The same entries bundled
+  for Node 24 take 124 ms and 62 MB, and 209 ms and 75 MB. A smoke run
+  prints what Node prints: the host runs one `/bin/sh` command through
+  LAUNCH, START and EXIT, and the proxy forwards one request to a local fake
+  provider and refuses a line that is not JSON. scriptc warns of 3 sites in
+  the host and 4 in the proxy, all in Effect, that can behave unlike Node.
+  A build takes 3 to 4 minutes and 1.3 to 1.6 GiB.
+
+The gate keeps islands off, so a default build is not a gate pass; whether
+the gate should accept it is a separate decision.
+
 scriptc stays out of the repository's install: the compiler packages take
 about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
 pnpm workspace, with `scriptc` pinned exactly in its `package.json` and its own
