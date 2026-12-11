@@ -1,0 +1,3 @@
+not json
+{"messages":[{"content":"hello","role":"user"}],"model":"fixture-model"}
+{"messages":[{"content":1,"role":"user"}],"model":"x"}

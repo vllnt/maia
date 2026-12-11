@@ -1986,6 +1986,69 @@ void test("the scope job says what a pull request from a fork does not run", () 
   assert.ok(run.includes("GITHUB_STEP_SUMMARY"), run);
 });
 
+/** The native canary workflow. */
+const nativeCanary = requireRecord(
+  parse(
+    readFileSync(
+      `${repositoryRoot}/.github/workflows/native-canary.yml`,
+      "utf8",
+    ),
+  ),
+);
+
+void test("the native canary runs weekly, holds no secret, and is no required check", () => {
+  // `on` parses as the key "on"; no pull request, push or merge group event.
+  const events = requireRecord(nativeCanary.on);
+  assert.deepEqual(Object.keys(events).sort(), [
+    "schedule",
+    "workflow_dispatch",
+  ]);
+  const [schedule] = /** @type {ReadonlyArray<{ cron: string }>} */ (
+    events.schedule
+  );
+  assert.match(schedule?.cron ?? "", /^\d+ \d+ \* \* [0-6]$/u, "weekly");
+  assert.deepEqual(nativeCanary.permissions, { contents: "read" });
+  assert.doesNotMatch(JSON.stringify(nativeCanary), /secrets\./u);
+  assert.ok(!jobNames.includes("native-canary"));
+  assert.ok(
+    !(
+      /** @type {ReadonlyArray<string>} */ (
+        workflowJob("result").needs
+      ).includes("native-canary")
+    ),
+    "the required aggregate does not wait for it",
+  );
+});
+
+void test("the native canary reports only, on a hosted runner, with ci.yml's pinned actions", () => {
+  assert.deepEqual(Object.keys(requireRecord(nativeCanary.jobs)), [
+    "native-canary",
+  ]);
+  const job = requireRecord(requireRecord(nativeCanary.jobs)["native-canary"]);
+  assert.equal(job["runs-on"], hosted);
+  const steps = workflowSteps(job);
+  assert.deepEqual(
+    steps.flatMap((step) =>
+      step.run === undefined ? [] : [[step.run, step["continue-on-error"]]],
+    ),
+    [["node scripts/quality/native-canary.mjs", true]],
+    "the one command reports and never fails the job",
+  );
+  const pinned = new Set(
+    jobNames.flatMap((name) =>
+      workflowJob(name).steps === undefined
+        ? []
+        : workflowSteps(workflowJob(name)).map((step) => step.uses),
+    ),
+  );
+  steps.forEach(({ uses }) => {
+    assert.ok(
+      uses === undefined || pinned.has(uses),
+      `${String(uses)} as in ci.yml`,
+    );
+  });
+});
+
 void test("checks both native process hosts on their own operating systems", () => {
   const linux = workflowJob("native-host-linux");
   const macos = workflowJob("native-host-macos");

@@ -35,8 +35,9 @@ It imports no `@maiaos/*` package, whose Effect is newer.
 
 ```sh
 pnpm native:programs  # install from its own lockfile, then lint, typecheck and test
-pnpm native:gate @maiaos/model-proxy-prototype --entry src/bin/main.ts
+pnpm native:gate @maiaos/model-proxy-prototype  # build it natively and check the outcomes
 ```
 
-The gate fails today: the measured numbers are in
-[development](../../docs/contributing/development.mdx#native-gate).
+The gate passes on outcomes: the default build links no Node or V8 and
+prints what Node prints for the fixed input in `fixtures/outcome/`
+([outcome gate](../../docs/contributing/development.mdx#outcome-gate)).
