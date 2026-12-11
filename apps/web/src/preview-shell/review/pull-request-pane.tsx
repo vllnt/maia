@@ -575,6 +575,15 @@ type ActiveProps = {
   readonly onShip: () => void;
   readonly prs: readonly PrBadge[];
 };
+const FILL_SHEET = "flex min-h-0 flex-1 flex-col";
+const FOLLOW_ROWS = "flex flex-col";
+
+/**
+ * One linked pull request: header, tabs and the link form. Code fills the
+ * sheet and scrolls its own list; Summary and Timeline keep their height,
+ * so the form follows their rows and the sheet scrolls, never laying the
+ * form over them in a short window.
+ */
 const ActivePullRequest = (props: ActiveProps) => {
   const { book, merge, pr, sessionId } = props.context;
   const [tab, setTab] = useState<PrTabId>("summary");
@@ -602,7 +611,7 @@ const ActivePullRequest = (props: ActiveProps) => {
   return (
     <article
       aria-label={`Pull request #${String(pr.number)}`}
-      className="flex min-h-0 flex-1 flex-col"
+      className={tab === "code" ? FILL_SHEET : FOLLOW_ROWS}
     >
       <PrHeader
         actions={menuActionsOf({

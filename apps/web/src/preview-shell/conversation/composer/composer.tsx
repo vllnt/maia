@@ -253,7 +253,8 @@ const controlsOf = (
  * the page allows it, and Shift+Enter breaks the line. On a phone a short
  * one-line draft keeps the box one row high, the field between "+" and
  * the controls; the same field takes its own row once the draft outgrows
- * it (`fitsOneLine`) or the queue or steer switch shows. A line that starts
+ * it (`fitsOneLine`), the queue or steer switch shows, or it invites a
+ * decline, whose prompt a phone shows whole. A line that starts
  * with "/" opens the command menu when commands are in reach, and an
  * `@`, `#` or `~` opens the mention menu when mentions are; the mentions a
  * draft names show as chips above the field.
@@ -298,7 +299,11 @@ export const Composer = (props: ComposerProps) => {
       )}
       <FileBox
         {...(attach === undefined ? {} : { attach })}
-        compact={fitsOneLine(draft) && !(running && onToggleMode !== undefined)}
+        compact={
+          fitsOneLine(draft) &&
+          !declining &&
+          !(running && onToggleMode !== undefined)
+        }
         controls={
           <>
             {picker}

@@ -27,7 +27,9 @@ export type PrincipalPickerProps = Omit<PrincipalListProps, "onClose"> & {
 /**
  * One picker for People, Agents and Teams (owner, 25 Nov): assign, mention,
  * reviewer and share all use it. A popover on a wide window, a bottom drawer
- * on a phone. Fixture data until the Node has person principals (R-MP1).
+ * on a phone. The drawer drops the library's top margin: its panel sits at
+ * the window's bottom by its own offset, and the margin pushed its last rows
+ * below the window. Fixture data until the Node has person principals (R-MP1).
  */
 export const PrincipalPicker = ({
   children,
@@ -49,7 +51,7 @@ export const PrincipalPicker = ({
     return (
       <Drawer onOpenChange={setOpen} open={isOpen}>
         <DrawerTrigger asChild>{children}</DrawerTrigger>
-        <DrawerContent className="flex max-h-[85vh] flex-col bg-[oklch(var(--shell-canvas))]">
+        <DrawerContent className="mt-0 flex max-h-[85vh] flex-col bg-[oklch(var(--shell-canvas))]">
           <DrawerTitle className="px-4 pb-2 pt-1 text-[length:var(--shell-fs-body)] font-[var(--shell-fw-semibold)]">
             {list.label}
           </DrawerTitle>

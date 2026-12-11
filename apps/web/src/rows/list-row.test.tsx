@@ -13,6 +13,9 @@ describe("the list row", () => {
       "bg-[oklch(var(--shell-rail-row-active))]",
     );
     expect(listRowClass()).toContain("focus-visible:ring-2");
+    expect(listRowClass({ pressable: false })).not.toMatch(
+      /hover:|focus-visible:/u,
+    );
   });
 
   it("renders its slots in order, inline elements alone, so it sits in a link or a button", () => {

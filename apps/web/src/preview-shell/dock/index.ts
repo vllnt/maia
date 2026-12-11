@@ -73,4 +73,4 @@ export {
   useTerminalRead,
   webLinkOf,
 } from "./panes";
-export { HomeSection, SESSION_LIST_INLINE } from "./project";
+export { FoldToggle, HomeSection, SESSION_LIST_INLINE } from "./project";
