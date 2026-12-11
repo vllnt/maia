@@ -352,12 +352,15 @@ It fails when:
 - Dynamic statements grow past the baseline. The unit is a statement that
   runs in scriptc's slower dynamic tier, usually because a value is untyped,
   not a diagnostic: scriptc can roll a function's dynamic statements into one
-  SC61xx finding, or report none. The gate sums the statements of the
-  package's own functions in the report's `tiers.dynamicFunctions`, once
-  per source function: scriptc lists a copy per specialization, and a
-  caller elsewhere could otherwise move the count. It fails when the listed
-  functions, the package's and its dependencies', account for fewer
-  statements than scriptc's total.
+  SC61xx finding, or report none. The gate sums the statements of every
+  function the report's `tiers.dynamicFunctions` lists in the package's own
+  files: each specialized copy of a function and each module's top-level
+  code (`%init.*`) counts, and the helpers scriptc generates itself
+  (`%dyn.*`, `%spread.*`) do not. A new specialization of a package
+  function therefore raises the count, and the gate fails until the
+  baseline records it. The gate also fails when all the listed functions,
+  the package's and its dependencies', account for fewer statements than
+  scriptc's total, or when one has statements and no file.
 - A fence appears that the baseline lacks. A fence is a deferred operation: it
   compiles, but throws when it runs. Each fence's id (such as
   `SC2020-a732e190`) must also appear in a test file of the package
