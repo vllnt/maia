@@ -137,7 +137,7 @@ jobs:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 100
+          fetch-depth: 0
           persist-credentials: false
           set-safe-directory: false
       - name: Say whether the scope is known
@@ -174,9 +174,11 @@ jobs:
           else
             echo "::notice::The base commit $MAIA_CHANGE_BASE is not in the fetched history; the growth job read the pushed commit."
           fi
-      # The known test failures list only shrinks against this base: the pull
-      # request's base (its merge commit's first parent), the merge group's,
-      # or the commit before the push.
+      # The known test failures list and the AGENTS.md line budgets only
+      # shrink against this base: the pull request's base (its merge
+      # commit's first parent), the merge group's, or the commit before the
+      # push. The full history keeps a raise's accepting trailers to the
+      # change's own commits.
       - name: Run the static checks
         env:
           KNOWN_FAILURES_BASE: ${{ github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event_name == 'push' && github.event.before || 'HEAD^1' }}
@@ -657,7 +659,9 @@ jobs:
   # The owner's top journey, a person starting a Session and getting
   # replies, and the reasons a start that cannot run shows, at desktop and
   # phone widths in a real browser against the built Node with a stand-in
-  # executor (apps/web/e2e/shell/start-session.spec.ts), and the agent
+  # executor (apps/web/e2e/shell/start-session.spec.ts), the lists past one
+  # page and the pull request pane (lists.spec.ts, pull-request.spec.ts),
+  # and the agent
   # collaboration primitives through the CLI, the stand-in calling worker
   # tools (apps/web/e2e/primitives), with a JSON row per primitive. It runs
   # when the web app, the Node or the CLI changes, or the differential
@@ -738,6 +742,8 @@ jobs:
           e2e/shell/pause.spec.ts
           e2e/shell/resume-on-send.spec.ts
           e2e/shell/session-usage-limit.spec.ts
+          e2e/shell/lists.spec.ts
+          e2e/shell/pull-request.spec.ts
           --project=desktop --project=mobile
           --shard=${{ matrix.shard }}
       # The specs that take them land in whichever shard Playwright picks,

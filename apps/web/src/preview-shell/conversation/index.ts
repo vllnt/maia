@@ -18,6 +18,7 @@ export {
 export { GoalBar, type GoalColumn, type SessionGoal } from "./goal-bar";
 export { HEADER_BUTTON, HEADER_ICON } from "./header";
 export {
+  commandSessionOf,
   type ConversationRef,
   conversationSessionOf,
   type ConversationSubject,

@@ -13,7 +13,10 @@ import type { ReactNode } from "react";
  */
 
 const ROW =
-  "flex w-full min-w-0 shrink-0 items-center gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] text-left outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
+  "flex w-full min-w-0 shrink-0 items-center gap-x-[var(--shell-thread-col-gap)] rounded-[var(--shell-rail-row-radius)] px-[var(--shell-thread-row-pad-x)] text-left";
+/** A row a person can press fills on hover and rings on focus. */
+const PRESSABLE =
+  "outline-none hover:bg-[oklch(var(--shell-row-hover))] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 /** A finger needs 44 px: one line grows to it on a touch screen, so a 44 px control in it never reaches the next row. */
 const ONE_LINE = "h-[var(--shell-row-h)] [@media(pointer:coarse)]:min-h-11";
 const TWO_LINES = "h-[var(--shell-thread-row-h)]";
@@ -26,13 +29,22 @@ const SELECTED =
  * selection itself (`aria-current` or `aria-selected`).
  */
 export const listRowClass = ({
+  pressable = true,
   selected = false,
   twoLines = false,
 }: {
+  /** False for a row a person reads but cannot press, such as a Page's live rows: no hover fill and no focus ring. */
+  readonly pressable?: boolean;
   readonly selected?: boolean;
   /** The row shows a subtitle under its title. */
   readonly twoLines?: boolean;
-} = {}) => cn(ROW, twoLines ? TWO_LINES : ONE_LINE, selected && SELECTED);
+} = {}) =>
+  cn(
+    ROW,
+    pressable && PRESSABLE,
+    twoLines ? TWO_LINES : ONE_LINE,
+    selected && SELECTED,
+  );
 
 /**
  * A control inside a row, such as Chat or Remove: 44 px on a touch screen,

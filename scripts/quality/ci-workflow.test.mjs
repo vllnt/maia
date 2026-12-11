@@ -1090,11 +1090,12 @@ void test("every job that runs change-scope fetches history back to the base", (
       workflowStep(workflowJob(name), "Check out source").with,
     );
     assert.equal(checkout["persist-credentials"], false, name);
-    // The test job reads the whole history, to tell a pull request's own
-    // commits from those it shares with the base. The depth is a plain
-    // number: an expression like `cond && 0 || 100` yields 100, since 0 is
-    // falsy in a workflow expression.
-    const depth = name === "test" ? 0 : 100;
+    // The test and static jobs read the whole history, to tell a pull
+    // request's own commits (and their trailers) from those it shares with
+    // the base. The depth is a plain number: an expression like
+    // `cond && 0 || 100` yields 100, since 0 is falsy in a workflow
+    // expression.
+    const depth = name === "test" || name === "static" ? 0 : 100;
     if (runsScope) assert.equal(checkout["fetch-depth"], depth, name);
   });
   assert.match(

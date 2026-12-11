@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Request, test } from "@playwright/test";
 
 import {
   GOAL_TITLE_LENGTH,
@@ -49,6 +49,16 @@ const tally = (texts: readonly string[], names: readonly string[]) => {
   };
 };
 
+/** Whether `request` asks the Node for `method` on the Session `sessionId`. */
+const asksAbout = (request: Request, method: string, sessionId: string) => {
+  const body = request.postData() ?? "";
+  return (
+    request.url().endsWith("/panel/api/operations") &&
+    body.includes(`"${method}"`) &&
+    body.includes(`"${sessionId}"`)
+  );
+};
+
 /** The text of every link `scope` holds, as a person reads it. */
 const linkTexts = (scope: Locator) =>
   scope
@@ -61,10 +71,12 @@ const linkTexts = (scope: Locator) =>
     );
 
 /**
- * In the page: the text of every link of a windowed list, which renders the
- * rows near its viewport. It scrolls the list's scroller from the top to the
- * end, half a screen at a time, and keeps each link once by its address; a
- * link twice on one screen counts twice.
+ * In the page: the text of every link of the windowed lists under `root`,
+ * which render the rows near their viewport. It scrolls their scroller from
+ * the top to the end, half a screen at a time, and keeps each link once by
+ * its address; a link twice on one screen counts twice. The scroller is the
+ * one inside `root` when the rows scroll there (the Tasks page holds every
+ * lane in one), else the one around `root`.
  */
 const readWindowed = async (root: Element) => {
   const scrollerOf = (element: Element | null): Element | undefined => {
@@ -73,7 +85,12 @@ const readWindowed = async (root: Element) => {
       ? element
       : scrollerOf(element.parentElement);
   };
-  const scroller = scrollerOf(root.parentElement) ?? root;
+  const row = root.querySelector("[data-index]");
+  const rowsScroller = row === null ? undefined : scrollerOf(row.parentElement);
+  const scroller =
+    rowsScroller !== undefined && root.contains(rowsScroller)
+      ? rowsScroller
+      : (scrollerOf(root.parentElement) ?? root);
   const seen = new Map<string, string>();
   const twice: string[] = [];
   const read = () => {
@@ -99,6 +116,19 @@ const readWindowed = async (root: Element) => {
   scroller.scrollTop = 0;
   await step();
   return [...seen.values(), ...twice];
+};
+
+/** The sum of the counts the lane headings in `scope` name, such as "Todo, 12". */
+const laneTotal = async (scope: Locator) => {
+  const labels = await scope
+    .getByRole("heading", { level: 2 })
+    .evaluateAll((headings) =>
+      headings.map((heading) => heading.getAttribute("aria-label") ?? ""),
+    );
+  return labels.reduce(
+    (sum, label) => sum + Number(label.split(", ").at(-1)),
+    0,
+  );
 };
 
 const expectEachOnce = async (
@@ -129,9 +159,10 @@ test.describe(
       const watched = watchPage(page);
       await openIn(page, await projectUrl("load"));
       await showPanel(page);
-      const sessions = rightPanel(page).getByRole("region", {
-        name: "Sessions",
-      });
+      // The Home lists the Sessions alone while it reads its page, then mounts them anew in the page's block; the walk reads that one.
+      const sessions = rightPanel(page)
+        .getByRole("article")
+        .getByRole("region", { name: "Sessions" });
       await expect(sessions.getByRole("link").first()).toBeVisible();
       await expectEachOnce(sessions, loadNames("Session", LONG_TITLE), true);
       expectQuiet(watched);
@@ -180,7 +211,13 @@ test.describe(
       await expect(
         page.getByRole("heading", { level: 1 }),
       ).toHaveAccessibleName(`Tasks, ${String(names.length)}`);
-      await expectEachOnce(page.getByRole("main"), names);
+      const main = page.getByRole("main");
+      // Each lane windows its rows: the lane counts add up to the page's, and walking the page shows each task once.
+      expect(
+        await laneTotal(main),
+        "the lane counts add up to the page's",
+      ).toBe(names.length);
+      await expectEachOnce(main, names, true);
       expectQuiet(watched);
     });
 
@@ -198,11 +235,38 @@ test.describe(
       const href = await link.getAttribute("href");
       expect(href, "the Session's row links to it").not.toBeNull();
       // The row links by path; the address resolves against the page's.
-      await page.goto(new URL(href ?? "", page.url()).toString());
+      const address = new URL(href ?? "", page.url());
+      const sessionId = address.pathname.split("/").at(-1) ?? "";
+      // An id that names no Session would let the check below pass by matching nothing.
+      expect(sessionId, "the row's link ends with its Session id").toMatch(
+        /^session_[\da-f]{32}$/u,
+      );
+      // The Load Project's Sessions are records with no executor, so the chat reads no command list for one.
+      const listed: string[] = [];
+      page.on("request", (request) => {
+        if (asksAbout(request, "session.command.list", sessionId))
+          listed.push(sessionId);
+      });
+      // The chat reads the Session as it opens; a command list read would leave within a moment of it.
+      const opened = page.waitForResponse((response) =>
+        asksAbout(response.request(), "session.show", sessionId),
+      );
+      await page.goto(address.toString());
       await expect(page.getByText(/^Nothing here/u)).toHaveCount(0);
       await expect(
         page.getByRole("main").getByText(LONG_TITLE.slice(0, 40)).first(),
       ).toBeVisible();
+      await opened;
+      await page
+        .waitForRequest(
+          (request) => asksAbout(request, "session.command.list", sessionId),
+          { timeout: 1000 },
+        )
+        .catch(() => false);
+      expect(
+        listed,
+        "command lists read for a Session without an executor",
+      ).toEqual([]);
       expectQuiet(watched);
     });
 

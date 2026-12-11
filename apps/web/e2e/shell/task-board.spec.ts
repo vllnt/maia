@@ -18,11 +18,12 @@ import {
   workspaceUrl,
 } from "../stack.ts";
 
-import { expectNoElementOverflow } from "./layout.ts";
+import { expectNoElementOverflow, expectOverlaysInView } from "./layout.ts";
 import {
   expectNoHorizontalOverflow,
   expectQuiet,
   expectTouchTargets,
+  settleAnimations,
   type Theme,
   THEMES,
   watchPage,
@@ -444,6 +445,8 @@ test.describe(
         await page.keyboard.press("a");
         const picker = page.getByRole("listbox", { name: "Assignee" });
         await expect(picker).toBeVisible();
+        await settleAnimations(page);
+        await expectOverlaysInView(page);
         await page.keyboard.press("Escape");
         await expect(picker).toBeHidden();
         await expect(drawer).toBeVisible();
@@ -712,6 +715,8 @@ test.describe(
           .getByRole("option")
           .first(),
       ).toHaveAttribute("aria-selected", "true");
+      await settleAnimations(page);
+      await expectOverlaysInView(page);
       await page.keyboard.press("Enter");
       await expect(
         page.getByRole("button", { name: /^Assignee: (?!any)/u }),

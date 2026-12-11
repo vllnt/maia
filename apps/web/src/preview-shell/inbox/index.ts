@@ -7,7 +7,7 @@ export type {
   InboxPlace,
   InboxState,
 } from "./model";
-export { inboxItemsOf, inboxPath } from "./queue";
+export { inboxItemsOf, inboxPath, nodeActorOf, nodeAskOf } from "./queue";
 export {
   clampActive,
   INBOX_FILTERS,

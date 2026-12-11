@@ -49,6 +49,23 @@ describe("Composer field", () => {
     expect(compact("漢".repeat(12))).toBe(true);
     expect(compact("漢".repeat(13))).toBe(false);
   });
+
+  it("gives a decline's prompt its own row on a phone, so it reads whole", () => {
+    const html = renderToStaticMarkup(
+      <Composer
+        declining
+        draft=""
+        onDraftChange={ignore}
+        onSend={ignore}
+        reach={BOTH}
+        turn={{ kind: "idle" }}
+      />,
+    );
+    expect(html).not.toContain("data-compact");
+    expect(html).toMatch(
+      /aria-hidden="true"[^>]*>Send feedback to decline this request </u,
+    );
+  });
 });
 
 describe("Composer commands", () => {

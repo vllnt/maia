@@ -213,13 +213,15 @@ const maximumGraphBytes = 2_488_475 + 8 * 1024;
  * measured (280 and 244).
  * The ship and merge sub-scopes (`session/ship`, `github/merge`: entry and
  * contract each) add four more to both, measured (284 and 248).
+ * The UI spec scope (entry, catalog and contract) adds three more to the
+ * package entry, measured (287).
  * Raise a ceiling together with its measured value
  * and reason; a new export key needs its own ceiling.
  */
 export const maximumGraphFilesByExport =
   /** @type {Readonly<Record<string, number>>} */ (
     Object.freeze({
-      ["."]: 284,
+      ["."]: 287,
       ["./agent-definition"]: 8,
       ["./execution-candidate"]: 18,
       ["./executor"]: 2,

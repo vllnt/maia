@@ -197,8 +197,8 @@ const NewRoutineLink = ({ href }: { readonly href: string }) => (
   </ShellLink>
 );
 
-/** "Show all N" past the fold, and "Show fewer" once open. */
-const FoldToggle = ({
+/** "Show all N" past the fold, and "Show fewer" once open; a Page's live block folds the same way. */
+export const FoldToggle = ({
   onToggle,
   open,
   total,

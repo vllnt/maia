@@ -1,4 +1,8 @@
-import type { ProjectPage as Page, ProjectPageSummary } from "@maiaos/protocol";
+import {
+  INBOX_SCHEMA_VERSION,
+  type ProjectPage as Page,
+  type ProjectPageSummary,
+} from "@maiaos/protocol";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
@@ -583,7 +587,8 @@ describe("an open page's live and metric blocks", () => {
     });
     expect(html).toContain("Goal 4.");
     expect(html).not.toContain("Goal 5.");
-    expect(html).toContain("and 2 more");
+    expect(html).toMatch(/<button[^>]*>Show all 7<\/button>/u);
+    expect(html).not.toContain("more</p>");
   });
 
   it("says why the Node refused a live block, and marks a metric past its freshness stale", () => {
@@ -594,6 +599,85 @@ describe("an open page's live and metric blocks", () => {
     expect(html).not.toContain("Stale");
     expect(markupOf(STALE)).toMatch(
       /data-block="blk_coverage"[^]*92 %[^]*Stale[^]*data-block="blk_goals"/u,
+    );
+  });
+});
+
+/** One Inbox item of each shape a Page's Inbox block names. */
+const INBOX_ITEM = {
+  createdAt: AT,
+  principalId: "person_owner",
+  revision: "1",
+  schemaVersion: INBOX_SCHEMA_VERSION,
+  state: "open",
+  updatedAt: AT,
+} as const;
+
+const INBOX_ITEMS = [
+  {
+    ...INBOX_ITEM,
+    itemId: "inbox_1",
+    kind: "finished_session",
+    sessionId: "session_listed",
+  },
+  {
+    ...INBOX_ITEM,
+    itemId: "inbox_2",
+    kind: "finished_session",
+    sessionId: "session_gone",
+    snoozedUntil: AT,
+    state: "snoozed",
+  },
+  {
+    ...INBOX_ITEM,
+    itemId: "inbox_3",
+    kind: "must_read",
+    sessionId: "session_listed",
+    title: "Release notes",
+  },
+  {
+    ...INBOX_ITEM,
+    itemId: "inbox_4",
+    kind: "secret_request",
+    secretName: "DEPLOY_KEY",
+    sessionId: "session_gone",
+  },
+  {
+    ...INBOX_ITEM,
+    botName: "Triage bot",
+    itemId: "inbox_5",
+    kind: "confirmation",
+  },
+] as const;
+
+describe("a Page's Inbox block", () => {
+  it("names each Inbox item by who it comes from and what it asks, never by its raw kind", () => {
+    const titles = new Map([["session_listed", "Fix the sync retry"]]);
+    const rows = liveRowsOf(
+      { items: INBOX_ITEMS, method: "inbox.list" },
+      (id) => titles.get(id),
+    );
+    expect(rows).toEqual([
+      { key: "inbox_1", label: "Fix the sync retry finished", state: "Open" },
+      { key: "inbox_2", label: "A Session finished", state: "Snoozed" },
+      {
+        key: "inbox_3",
+        label: "Fix the sync retry wants you to read: Release notes",
+        state: "Open",
+      },
+      {
+        key: "inbox_4",
+        label: "A Session asks for the secret DEPLOY_KEY",
+        state: "Open",
+      },
+      {
+        key: "inbox_5",
+        label: "Triage bot wants you to confirm a change",
+        state: "Open",
+      },
+    ]);
+    expect(rows.map(({ label }) => label).join(" ")).not.toMatch(
+      /finished_session|must_read|secret_request|confirmation/u,
     );
   });
 });
