@@ -55,6 +55,28 @@ From a source checkout, `pnpm dev:node` runs a Node inside an isolated dev
 worktree and never touches your real `~/.maia`. See the
 [quick start](https://github.com/vllnt/maia#quick-start).
 
+## Model proxy
+
+`maia-model-proxy` (source candidate) forwards one Session's model requests
+to one gateway Connection's upstream. The Node does not start it yet; run it
+by hand:
+
+```sh
+printf '%s\n' "$SESSION_TOKEN" | maia-model-proxy --host 127.0.0.1 --port 0 \
+  --upstream https://api.example.com/v1 --connection <connection id> \
+  --accounts-directory <profile accounts directory>
+```
+
+It prints `{"port":N}` once it listens. It binds a loopback IP literal and
+nothing else, answers 401 without the Session's bearer token, reaches the
+upstream's host over HTTPS and no other, resolves that host itself and
+refuses loopback, private, link-local and reserved addresses, checks every
+redirect target the same way, streams responses chunk by chunk and keeps no
+state between requests. It reads the Connection's key from the profile's
+owner-private key files on each request and sends it as the bearer token;
+the key never reaches its output, logs or errors. Profiles on the managed
+secret store are not supported yet.
+
 ## Status
 
 **Source candidate.** The Node validates and authorizes each operation, stores
