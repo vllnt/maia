@@ -6,4 +6,9 @@ export {
   onBeforeCommit,
   runBeforeCommit,
 } from "./before-commit.js";
-export { inImmediateTransaction } from "./transaction.js";
+export {
+  inImmediateTransaction,
+  type StoreConnection,
+  storeConnection,
+  type StoreStatement,
+} from "./transaction.js";

@@ -1,4 +1,4 @@
-import type { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync, StatementSync } from "node:sqlite";
 
 import { discardBeforeCommit, runBeforeCommit } from "./before-commit.js";
 
@@ -59,3 +59,33 @@ export const inImmediateTransaction = <TValue>(
     throw error;
   }
 };
+
+/** A prepared statement as a store on the Node's connection uses it. */
+export type StoreStatement = Pick<StatementSync, "all" | "get" | "run">;
+
+/**
+ * The operations of the Node's one connection that a store adapter needs: it
+ * borrows them and never opens a connection of its own. Every write goes
+ * through `inImmediateTransaction`.
+ */
+export type StoreConnection = {
+  /** Runs SQL that takes no parameters and returns no rows, such as a schema step. */
+  readonly exec: (sql: string) => void;
+  /** Runs `body` as one immediate write transaction on this connection. */
+  readonly inImmediateTransaction: <TValue>(body: () => TValue) => TValue;
+  /** Prepares a statement that reads integers back as `bigint`. */
+  readonly prepare: (sql: string) => StoreStatement;
+};
+
+/** The store operations of `database`. */
+export const storeConnection = (database: DatabaseSync): StoreConnection => ({
+  exec: (sql) => {
+    database.exec(sql);
+  },
+  inImmediateTransaction: (body) => inImmediateTransaction(database, body),
+  prepare: (sql) => {
+    const statement = database.prepare(sql);
+    statement.setReadBigInts(true);
+    return statement;
+  },
+});

@@ -1394,7 +1394,6 @@
           "type services/node/src/interaction/database-operations.ts"
         ],
         "services/node/src/interaction/create.ts": [
-          "static services/node/src/interaction/cursor.ts",
           "static services/node/src/interaction/records.ts"
         ],
         "services/node/src/interaction/cursor.ts": [

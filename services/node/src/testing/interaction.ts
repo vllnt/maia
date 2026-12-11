@@ -50,7 +50,10 @@ export const interactionFixture = Effect.gen(function* () {
   const operations = makeInteractionDatabaseOperations(
     database,
     yield* Semaphore.make(1),
-    () => `interaction_${String(++id)}`,
+    {
+      cursorSecret: "a".repeat(64),
+      makeId: () => `interaction_${String(++id)}`,
+    },
   );
   const run = (request: InteractionRequest, actorId = "actor_local_user") =>
     operations.executeInteractionRequest(actorId, request);

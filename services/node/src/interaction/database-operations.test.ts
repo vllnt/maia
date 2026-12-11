@@ -56,7 +56,7 @@ it.effect(
           const operations = makeInteractionDatabaseOperations(
             database,
             yield* Semaphore.make(1),
-            () => "interaction_1",
+            { cursorSecret: "a".repeat(64), makeId: () => "interaction_1" },
           );
           const created = yield* operations.executeInteractionRequest(
             "actor_local_user",
@@ -78,8 +78,11 @@ it.effect(
           const operations = makeInteractionDatabaseOperations(
             database,
             yield* Semaphore.make(1),
-            () => {
-              throw new Error("Replay minted an identifier.");
+            {
+              cursorSecret: "a".repeat(64),
+              makeId: () => {
+                throw new Error("Replay minted an identifier.");
+              },
             },
           );
           const before = yield* databaseSnapshot(database);

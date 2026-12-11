@@ -167,6 +167,7 @@ import {
   makeInboxService,
 } from "../../inbox/index.js";
 import {
+  ensureInteractionCursorSecret,
   type InteractionDatabaseOperations,
   makeInteractionDatabaseOperations,
 } from "../../interaction/index.js";
@@ -421,6 +422,7 @@ import {
   makeSkillsSyncDatabaseOperations,
   type SkillsSyncDatabaseOperations,
 } from "../../skills-sync/index.js";
+import { sqliteCoordinationStoreLayer } from "../../store/index.js";
 import {
   makeTeamWorkspaceDatabaseOperations,
   type TeamWorkspaceDatabaseOperations,
@@ -499,6 +501,7 @@ import {
   schemaTagForVersion,
   verifyIntegrity,
 } from "../schema/index.js";
+import { storeConnection } from "../transaction/index.js";
 
 import {
   type EventJournalHealth,
@@ -3027,6 +3030,8 @@ const makeProjectPolicyOperations = (
 });
 
 type ContextConfiguration = SessionSettings & {
+  /** Signs interaction list cursors; the coordination store keeps it. */
+  readonly cursorSecret: string;
   readonly paths: ResolvedProfilePaths;
 };
 
@@ -3034,7 +3039,7 @@ type ContextConfiguration = SessionSettings & {
 const makeContextOperations = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
-  { paths, ...settings }: ContextConfiguration,
+  { cursorSecret, paths, ...settings }: ContextConfiguration,
 ) => ({
   ...makeIntegrationAuthorizationOperations(database, semaphore),
   ...makePiRpcAuthorizationDatabaseOperations(database, semaphore),
@@ -3044,7 +3049,7 @@ const makeContextOperations = (
   ...makeProjectPolicyOperations(database, semaphore),
   ...makeSessionCredentialDatabaseOperations(database, semaphore),
   ...makeDiscoveryDatabaseOperations(database, semaphore),
-  ...makeInteractionDatabaseOperations(database, semaphore),
+  ...makeInteractionDatabaseOperations(database, semaphore, { cursorSecret }),
   ...makeConnectionDatabaseOperations({
     accountsDirectory: connectionAccountsDirectory(paths.stateDirectory),
     database,
@@ -3101,6 +3106,27 @@ const loadCursorKey = (paths: ResolvedProfilePaths) =>
     Effect.map(Effect.provide(NodeFileSystem.layer)),
   );
 
+/** The coordination store, on this connection and its write lock, keeps the secret. */
+const keepInteractionCursorSecret = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  ensureInteractionCursorSecret(database).pipe(
+    Effect.provide(
+      sqliteCoordinationStoreLayer({
+        database: storeConnection(database),
+        writeLock: semaphore,
+      }),
+    ),
+    Effect.mapError((error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_failed",
+        "The coordination store could not keep the interaction cursor secret.",
+      ),
+    ),
+  );
+
 const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   database: DatabaseSync,
   paths: ResolvedProfilePaths,
@@ -3112,6 +3138,8 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   yield* recoverNodeRuntimeStorage(database, schemaVersion, paths);
   guardJournal(database);
   const cursorKey = yield* loadCursorKey(paths);
+  const cursorSecret = yield* keepInteractionCursorSecret(database, semaphore);
+  const configuration = { ...settings, cursorSecret, paths };
   const observation = yield* acquireObservationCommits(database);
   const eventStatus = makeEventJournalStatus(database);
   return {
@@ -3125,7 +3153,7 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
     turnAttachmentLimits: settings.attachmentLimits,
     webhookEngineStore: makeEngineStore(database, cursorKey, semaphore),
     ...makeEventJournalDatabaseOperations(database, semaphore, eventStatus),
-    ...makeContextOperations(database, semaphore, { ...settings, paths }),
+    ...makeContextOperations(database, semaphore, configuration),
   } satisfies NodeDatabaseResource;
 });
 

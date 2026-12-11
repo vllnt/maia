@@ -272,6 +272,36 @@ does today; the HTTPS and WebSocket transport is **Planned**.
 
 Status: **Planned**. Today's extensions are data only.
 
+## Coordination store
+
+The Node's coordination store (`services/node/src/store`) is a port for
+state that several writers share: records with compare-and-set on a revision,
+a monotonic sequence per owner, and write leases whose epoch fences a writer
+that lost its lease. Its schema grows by expand-only migrations: a step that
+removes or changes an existing table, column, index, trigger or view rolls
+back, and a history this executable does not know fails closed.
+
+- **One connection, one writer.** The SQLite adapter borrows the Node's one
+  connection through the narrow `StoreConnection` operations of
+  `storage/transaction`, and takes the Node's write lock, the semaphore every
+  other write takes. It never opens a second handle: two handles on one WAL
+  file in one process can stall the event loop for a whole `busy_timeout`.
+- **No transaction across a yield.** A transaction body is an Effect and may
+  yield or sleep. Its writes stay staged and reach SQLite in one synchronous
+  `BEGIN IMMEDIATE` … `COMMIT` after the body ends. The commit checks every
+  revision and fence again, so a lease that lapsed while the body ran fails
+  the commit.
+- **Conformance kit.** `store/testing/conformance.ts` holds the cases every
+  adapter passes: atomicity, ordering, compare-and-set conflicts, lease epoch
+  fencing and recovery after a writer died inside a transaction.
+- **First consumer.** The secret that signs interaction list cursors: the
+  Node writes it once, from revision 0, when it starts, and carries over the
+  secret an earlier Node kept in `storage_metadata`.
+
+Status: **Source candidate** for the SQLite adapter; a PostgreSQL adapter is
+**Planned**. Writes that commit a receipt move to the port once the port owns
+receipts and the journal.
+
 ## One UI
 
 `apps/web` is the one UI of every client

@@ -19,6 +19,8 @@ export type InteractionResult = Extract<
 >;
 export type InteractionStoreContext = {
   readonly actorId: string;
+  /** Signs list cursors; the coordination store keeps it (see cursor.ts). */
+  readonly cursorSecret: string;
   readonly database: DatabaseSync;
   readonly newInteractionId: () => string;
   readonly now: string;
