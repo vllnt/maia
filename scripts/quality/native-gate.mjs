@@ -16,7 +16,7 @@ import { runCommand } from "../lib/process.mjs";
 
 /**
  * The native gate. `pnpm native:gate --help` says what it checks, and
- * docs/contributing/development.mdx#native-gate why. Dynamic sites and
+ * docs/contributing/development.mdx#native-gate why. Dynamic statements and
  * fences count in the package's own files and no others, so a dependency
  * upgrade cannot move them; a blocker counts wherever the program reaches it.
  */
@@ -30,6 +30,7 @@ export const scriptcFlags = [
   "--fail-on=blockers",
   "--print",
   "diagnostics",
+  "--explain-dynamic",
 ];
 
 const usage = `Usage: pnpm native:gate <package> [--entry <file>] [--write]
@@ -40,13 +41,13 @@ Runs scriptc coverage on <package> (a workspace package name, @maiaos/
 optional) with ${scriptcFlags.join(" ")}
 and checks the report against ${baselinePath}.
 Zero Node islands and zero blockers in everything the program reaches (a
-blocker cannot compile, or behaves unlike Node: a divergence); in
-the package's own files, dynamic sites and fences that only shrink, each
+blocker cannot compile, or behaves unlike Node: a divergence); in the
+package's own files, dynamic statements and fences that only shrink, each
 fence named by a test file, and no scriptc-allow comment.
 
   --all          check every package that has a baseline (check:architecture)
-  --entry <file> the entry file, relative to the package (default: the
-                 baseline's entry, else src/index.ts)
+  --entry <file> the entry file, relative to the package, not with --all
+                 (default: the baseline's entry, else src/index.ts)
   --write        record the current report as the package's baseline. It
                  seeds a package that has none, locks in a shrink, or
                  re-seeds every count after a scriptc upgrade; it refuses
@@ -101,6 +102,10 @@ const canonical = (path) =>
 /** @param {string} file @param {string} directory @returns {boolean} */
 const isInside = (file, directory) => file.startsWith(`${directory}${sep}`);
 
+/** A file of the package, not of a dependency. @param {string} file @param {string} directory */
+const isOwn = (file, directory) =>
+  isInside(file, directory) && !file.includes(`${sep}node_modules${sep}`);
+
 /**
  * @param {unknown} value a diagnostic
  * @param {string} directory the canonical package folder; a relative file
@@ -146,13 +151,10 @@ const isBlocker = ({ code, scope }) =>
  * @param {ReadonlyArray<Site>} sites every diagnostic
  * @param {Readonly<{ directory: string; failed: number }>} input `failed` is
  * the report's count of statements that failed to compile
- * @returns {Pick<Measure, "blockers" | "dynamic" | "fences">}
+ * @returns {Pick<Measure, "blockers" | "fences">}
  */
 const measureSites = (sites, { directory, failed }) => {
-  const own = sites.filter(
-    ({ file }) =>
-      isInside(file, directory) && !file.includes(`${sep}node_modules${sep}`),
-  );
+  const own = sites.filter(({ file }) => isOwn(file, directory));
   const blockers = sites
     .filter(isBlocker)
     .map((found) => `${siteText(found, directory)} [${found.category}]`);
@@ -164,7 +166,6 @@ const measureSites = (sites, { directory, failed }) => {
       blockers.length === 0 && failed > 0
         ? [`${String(failed)} statements failed to compile`]
         : blockers,
-    dynamic: own.filter(({ code }) => code.startsWith("SC61")).length,
     fences: [...new Set(deferred.map(({ group }) => group))].sort(),
   };
 };
@@ -206,13 +207,78 @@ const reportFields = (report) => {
 };
 
 /**
+ * @param {ReadonlyArray<Readonly<{ statements: number }>>} functions
+ * @returns {number} their statements; NaN when one has no count
+ */
+const sum = (functions) =>
+  functions.reduce((all, { statements }) => all + statements, 0);
+
+/**
+ * The dynamic functions --explain-dynamic lists, one per source location,
+ * with the statements of its largest copy: scriptc lists a function once per
+ * specialized copy, so a caller elsewhere cannot move the count. A helper
+ * scriptc adds for an untyped property (named %dyn.…) stays out: the
+ * function that reads the property counts that statement.
+ * @param {ReadonlyArray<unknown>} listed @param {string} directory
+ * @returns {ReadonlyArray<Readonly<{ file: string; statements: number }>>}
+ */
+const sourceFunctions = (listed, directory) =>
+  Object.values(
+    Object.groupBy(
+      listed
+        .map((value) => record(value))
+        .filter(({ name }) => !text(name).startsWith("%dyn.")),
+      ({ column, file, line }) =>
+        `${text(file)}:${String(line)}:${String(column)}`,
+    ),
+  ).map((copies = []) => ({
+    file:
+      text(copies[0]?.file) === ""
+        ? ""
+        : resolve(directory, text(copies[0]?.file)),
+    statements: Math.max(
+      ...copies.map(({ statements }) =>
+        typeof statements === "number" ? statements : Number.NaN,
+      ),
+    ),
+  }));
+
+/**
+ * The package's dynamic statements. scriptc can roll a function's dynamic
+ * statements into one diagnostic, or report none, so the gate counts the
+ * statements of the functions --explain-dynamic lists. Their sum can exceed
+ * scriptc's total, which counts each source statement once, but never falls
+ * below it: a smaller sum means statements the gate cannot place, which
+ * would escape the baseline, so it throws.
+ * @param {unknown} tiers the report's tiers
+ * @param {Readonly<{ directory: string; total: number }>} input `total` is
+ * the report's count of dynamic statements
+ * @returns {number}
+ */
+const ownDynamic = (tiers, { directory, total }) => {
+  const { dynamicFunctions } = record(tiers);
+  if (!Array.isArray(dynamicFunctions))
+    throw new Error(
+      "the report has no tiers.dynamicFunctions; run scriptc coverage with --explain-dynamic",
+    );
+  const functions = sourceFunctions(dynamicFunctions, directory);
+  const listed = sum(functions);
+  if (!(listed >= total))
+    throw new Error(
+      `scriptc reports ${String(total)} dynamic statements; its dynamic functions account for ${String(listed)}`,
+    );
+  return sum(functions.filter(({ file }) => isOwn(file, directory)));
+};
+
+/**
  * Throws unless scriptc compiled the program: a report from an earlier
  * phase, such as preflight on a type error, has no counts to check.
  * @param {Readonly<Record<string, unknown>>} report
  * @param {ReadonlyArray<Site>} sites @param {string} directory
- * @returns {number} the statements that failed to compile
+ * @returns {Readonly<{ dynamic: number; failed: number }>} the statements
+ * that run in the dynamic tier and that failed to compile
  */
-const compiledStatementsFailed = (report, sites, directory) => {
+const compiledStats = (report, sites, directory) => {
   const { entry, phase, stats } = report;
   if (phase !== "compile" && phase !== "complete") {
     const first = sites[0];
@@ -220,14 +286,17 @@ const compiledStatementsFailed = (report, sites, directory) => {
       `scriptc stopped in phase ${String(phase)}${first === undefined ? "" : `: ${siteText(first, directory)}`}`,
     );
   }
-  const failed = record(stats).statementsFailed;
-  if (typeof failed !== "number")
-    throw new Error("the report has no stats.statementsFailed");
+  const { statementsDynamic: dynamic, statementsFailed: failed } =
+    record(stats);
+  if (typeof failed !== "number" || typeof dynamic !== "number")
+    throw new Error(
+      "the report has no stats.statementsFailed and stats.statementsDynamic",
+    );
   if (!isInside(resolve(directory, text(entry)), directory))
     throw new Error(
       `the report's entry ${text(entry) || "(none)"} is outside the package ${directory}`,
     );
-  return failed;
+  return { dynamic, failed };
 };
 
 /**
@@ -240,9 +309,10 @@ export const parseReport = (json, packageDirectory) => {
   const report = record(/** @type {unknown} */ (JSON.parse(json)));
   const { diagnostics, islands, version } = reportFields(report);
   const sites = diagnostics.map((value) => site(value, directory));
-  const failed = compiledStatementsFailed(report, sites, directory);
+  const { dynamic, failed } = compiledStats(report, sites, directory);
   return {
     ...measureSites(sites, { directory, failed }),
+    dynamic: ownDynamic(report.tiers, { directory, total: dynamic }),
     islands,
     version,
   };
@@ -296,7 +366,7 @@ const baselineFindings = ({ baseline, measure, name }) => {
         ]),
     ...(measure.dynamic > baseline.dynamic
       ? [
-          `dynamic sites grew from ${String(baseline.dynamic)} to ${String(measure.dynamic)}; add types until it is back (scriptc coverage --explain-dynamic)`,
+          `dynamic statements grew from ${String(baseline.dynamic)} to ${String(measure.dynamic)}; add types until it is back (scriptc coverage --explain-dynamic)`,
         ]
       : []),
     ...measure.fences
@@ -371,7 +441,7 @@ export const readBaselines = (root) => {
   ];
   if (invalid.length > 0)
     throw new Error(
-      `${baselinePath}: ${invalid.join(", ")} must be {"packages": {name: {dynamic, entry, fences, scriptc}}}; restore it from git or re-seed with --write`,
+      `${baselinePath}: ${invalid.join(", ")} must be {"packages": {name: {dynamic, entry, fences, scriptc}}}; restore it from git, or reset it to {"packages": {}} and re-seed each package with --write`,
     );
   return /** @type {Baselines} */ (parsed);
 };
@@ -475,7 +545,7 @@ const writeBaseline = ({ baselines, entry, measure, name, root }) => {
     `${JSON.stringify({ packages }, undefined, 2)}\n`,
   );
   console.info(
-    `${baselinePath}: ${name} ${String(next.dynamic)} dynamic sites, ${String(next.fences.length)} fences`,
+    `${baselinePath}: ${name} ${String(next.dynamic)} dynamic statements, ${String(next.fences.length)} fences`,
   );
   return [];
 };
@@ -497,7 +567,7 @@ const judge = (input) => {
   const found = [...strict, ...baselineFindings({ baseline, measure, name })];
   if (found.length === 0 && baseline !== undefined)
     console.info(
-      `${name}: 0 Node islands, 0 blockers, ${String(measure.dynamic)} of ${String(baseline.dynamic)} dynamic sites, ${String(measure.fences.length)} of ${String(baseline.fences.length)} fences`,
+      `${name}: 0 Node islands, 0 blockers, ${String(measure.dynamic)} of ${String(baseline.dynamic)} dynamic statements, ${String(measure.fences.length)} of ${String(baseline.fences.length)} fences`,
     );
   return found;
 };
@@ -536,10 +606,15 @@ export const hasBaselinedPackage = (root) =>
  * writes; empty before that script has run.
  * @param {string} scriptc @returns {string}
  */
-const installedVersion = (scriptc) =>
-  existsSync(`${scriptc}.json`)
-    ? text(record(readJson(`${scriptc}.json`)).compiler_version)
-    : "";
+const installedVersion = (scriptc) => {
+  if (!existsSync(scriptc) || !existsSync(`${scriptc}.json`)) return "";
+  try {
+    return text(record(readJson(`${scriptc}.json`)).compiler_version);
+  } catch {
+    // An unreadable manifest means an unfinished install: install again.
+    return "";
+  }
+};
 
 /**
  * The scriptc command at the version tools/native pins, installed from its
@@ -598,6 +673,29 @@ const gateAll = (names, { entry, write }) => {
   return failed.length === 0;
 };
 
+/**
+ * Checks the package names, then gates them; returns the exit code.
+ * @param {ReadonlyArray<string>} names
+ * @param {Readonly<{ entry?: string | undefined; write: boolean }>} options
+ * @returns {number}
+ */
+const runGate = (names, options) => {
+  const unknown = names.filter(
+    (name) => findPackage(repositoryRoot, name) === undefined,
+  );
+  if (unknown.length > 0) {
+    console.error(
+      `FAIL native:gate: ${unknown.join(", ")} is not a workspace package`,
+    );
+    return 1;
+  }
+  if (names.length === 0) {
+    console.info(`native:gate: no package has a baseline in ${baselinePath}.`);
+    return 0;
+  }
+  return gateAll(names, options) ? 0 : 1;
+};
+
 if (isDirectRun(import.meta.url)) {
   const { positionals, values } = parseArgs({
     allowPositionals: true,
@@ -608,23 +706,16 @@ if (isDirectRun(import.meta.url)) {
       write: { default: false, type: "boolean" },
     },
   });
-  const names = values.all
-    ? Object.keys(readBaselines(repositoryRoot).packages)
-    : positionals;
-  const unknown = names.filter(
-    (name) => findPackage(repositoryRoot, name) === undefined,
-  );
-  if (values.help || positionals.length !== (values.all ? 0 : 1)) {
+  const misuse =
+    positionals.length !== (values.all ? 0 : 1) ||
+    (values.all && values.entry !== undefined);
+  if (values.help || misuse) {
     console.info(usage);
     if (!values.help) process.exitCode = 2;
-  } else if (unknown.length > 0) {
-    console.error(
-      `FAIL native:gate: ${unknown.join(", ")} is not a workspace package`,
-    );
-    process.exitCode = 1;
-  } else if (names.length === 0) {
-    console.info(`native:gate: no package has a baseline in ${baselinePath}.`);
-  } else if (!gateAll(names, values)) {
-    process.exitCode = 1;
+  } else {
+    const names = values.all
+      ? Object.keys(readBaselines(repositoryRoot).packages)
+      : positionals;
+    process.exitCode = runGate(names, values);
   }
 }

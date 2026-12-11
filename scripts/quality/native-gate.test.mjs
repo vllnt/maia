@@ -37,6 +37,7 @@ const version = "0.5.2";
  *   fences: ReadonlyArray<string>;
  *   island: boolean;
  *   statementsFailed: number;
+ *   unattributed: number;
  *   version: string;
  * }>>} Fields
  */
@@ -96,9 +97,10 @@ const fenceSite = (directory, group) => ({
  */
 const diagnostics = (directory, fields) => [
   ...(fields.fences ?? []).map((group) => fenceSite(directory, group)),
-  ...sites(directory, fields.dynamic ?? 10, {
+  // scriptc rolls a package's dynamic statements into one summary.
+  ...sites(directory, (fields.dynamic ?? 10) > 0 ? 1 : 0, {
     category: "performance",
-    code: "SC6104",
+    code: "SC6107",
     scope: "reached",
   }),
   ...sites(directory, fields.failed ?? 0, {
@@ -107,6 +109,36 @@ const diagnostics = (directory, fields) => [
     scope: "reached",
   }),
   ...dependencySites(directory, fields.dependencyBlocker ?? false),
+];
+
+/**
+ * What --explain-dynamic lists: the package's dynamic function, a helper
+ * scriptc adds for an untyped property (outside the total) and a
+ * dependency's dynamic function.
+ * @param {string} directory @param {number} dynamic
+ */
+const dynamicFunctions = (directory, dynamic) => [
+  {
+    column: 1,
+    file: join(directory, "src/index.ts"),
+    line: 1,
+    name: "%fn.1",
+    statements: dynamic,
+  },
+  {
+    column: 1,
+    file: join(directory, "src/index.ts"),
+    line: 2,
+    name: "%dyn.class.property.1",
+    statements: 1,
+  },
+  {
+    column: 1,
+    file: join(directory, "node_modules/effect/dist/Hash.js"),
+    line: 3,
+    name: "%fn.2",
+    statements: 4,
+  },
 ];
 
 /**
@@ -128,7 +160,14 @@ const report = (directory, fields = {}) =>
     phase: "compile",
     schema: "scriptc-diagnostics",
     schemaVersion: 1,
-    stats: { statementsFailed: fields.statementsFailed ?? fields.failed ?? 0 },
+    stats: {
+      statementsDynamic:
+        (fields.dynamic ?? 10) + 4 + (fields.unattributed ?? 0),
+      statementsFailed: fields.statementsFailed ?? fields.failed ?? 0,
+    },
+    tiers: {
+      dynamicFunctions: dynamicFunctions(directory, fields.dynamic ?? 10),
+    },
   });
 
 /** What scriptc reports when the source does not typecheck. @param {string} directory */
@@ -183,7 +222,7 @@ void test("a report that matches the baseline passes, and a shrink passes", () =
   assert.deepEqual(check({ dynamic: 9 }), []);
 });
 
-void test("dynamic sites and fences count in the package's own files only", () => {
+void test("dynamic statements and fences count in the package's own files only", () => {
   const { blockers, dynamic, fences } = measure({
     dynamic: 3,
     fences: [fence],
@@ -198,6 +237,45 @@ void test("dynamic sites and fences count in the package's own files only", () =
   );
 });
 
+void test("dynamic statements come from --explain-dynamic, whether scriptc rolls them into one diagnostic or reports none", () => {
+  assert.equal(measure({ dynamic: 3 }).dynamic, 3);
+  const value = /** @type {{ diagnostics: Array<{ code: string }> }} */ (
+    JSON.parse(report("/p", { dynamic: 3 }))
+  );
+  const silent = value.diagnostics.filter(
+    ({ code }) => !code.startsWith("SC61"),
+  );
+  assert.equal(
+    parseReport(JSON.stringify({ ...value, diagnostics: silent }), "/p")
+      .dynamic,
+    3,
+  );
+});
+
+void test("a function listed once per specialized copy counts once, and a list above scriptc's total passes", () => {
+  const value =
+    /** @type {{ tiers: { dynamicFunctions: Array<Record<string, unknown>> } }} */ (
+      JSON.parse(report("/p", { dynamic: 3, unattributed: -2 }))
+    );
+  const [own] = value.tiers.dynamicFunctions;
+  value.tiers.dynamicFunctions.push({ ...own, name: "%m1", statements: 2 });
+  assert.equal(parseReport(JSON.stringify(value), "/p").dynamic, 3);
+});
+
+void test("dynamic statements no function accounts for throw, as does a report without --explain-dynamic", () => {
+  assert.throws(
+    () => measure({ unattributed: 1 }),
+    /scriptc reports 15 dynamic statements; its dynamic functions account for 14/u,
+  );
+  const value = /** @type {Record<string, unknown>} */ (
+    JSON.parse(report("/p"))
+  );
+  assert.throws(
+    () => parseReport(JSON.stringify({ ...value, tiers: undefined }), "/p"),
+    /no tiers\.dynamicFunctions; run scriptc coverage with --explain-dynamic/u,
+  );
+});
+
 void test("a blocker anywhere the program reaches fails, a dependency's too, and names its file", () => {
   assert.match(
     check({ dependencyBlocker: true }).join("\n"),
@@ -209,8 +287,8 @@ void test("a blocker anywhere the program reaches fails, a dependency's too, and
   );
 });
 
-void test("fails closed on growth: more dynamic sites or a new fence", () => {
-  assert.match(check({ dynamic: 11 }).join("\n"), /dynamic sites grew/u);
+void test("fails closed on growth: more dynamic statements or a new fence", () => {
+  assert.match(check({ dynamic: 11 }).join("\n"), /dynamic statements grew/u);
   assert.match(
     check(
       { fences: [fence, "SC2004-1d6621b3"] },
@@ -474,7 +552,7 @@ const gateScratch = (body, options = {}) => {
  * @param {string} json
  */
 const printingJson = (json) =>
-  `[ "$*" = "coverage src/index.ts --strict --node-islands=off --fail-on=blockers --print diagnostics" ] || exit 9\nsed "s#PWD_HERE#$(pwd -P)#g" <<'EOF'\n${json}\nEOF\nexit 1`;
+  `[ "$*" = "coverage src/index.ts --strict --node-islands=off --fail-on=blockers --print diagnostics --explain-dynamic" ] || exit 9\nsed "s#PWD_HERE#$(pwd -P)#g" <<'EOF'\n${json}\nEOF\nexit 1`;
 
 /** @param {Fields} [fields] */
 const printing = (fields) => printingJson(report("PWD_HERE", fields));
@@ -495,7 +573,7 @@ void test("a repository reached through a symbolic link still counts the package
   );
   assert.match(
     gateScratch(printing({ dynamic: 11 }), linked).found.join("\n"),
-    /dynamic sites grew/u,
+    /dynamic statements grew/u,
   );
 });
 
@@ -579,20 +657,29 @@ void test("a malformed baseline file throws before scriptc runs", () => {
       gateScratch("exit 9", {
         packages: { "@maiaos/demo": { entry: "src/index.ts", fences: [] } },
       }),
-    /@maiaos\/demo must be/u,
+    /@maiaos\/demo must be .*reset it to \{"packages": \{\}\} and re-seed/u,
   );
 });
 
 /**
- * Runs the gate's command in a scratch copy of the repository whose pnpm records
- * that it ran and does nothing else.
- * @param {ReadonlyArray<string>} options command-line arguments
- * @param {string} [installed] the version of an installed compiler
+ * @typedef {Readonly<{
+ *   compiler?: boolean;
+ *   manifest?: string;
+ *   packages?: Readonly<Record<string, unknown>>;
+ * }>} CliOptions `compiler` writes an installed compiler that exits 9,
+ * `manifest` the text of its install manifest, and `packages` the baselines
  */
-const cliScratch = (options, installed) => {
+
+/**
+ * Runs the gate's command in a scratch copy of the repository whose pnpm
+ * records that it ran and does nothing else.
+ * @param {ReadonlyArray<string>} options command-line arguments
+ * @param {CliOptions} [setup]
+ */
+const cliScratch = (options, setup = {}) => {
   const root = mkdtempSync(join(tmpdir(), "native-gate-cli-"));
   try {
-    writeScratch(root, "exit 9", {});
+    writeScratch(root, "exit 9", { packages: setup.packages ?? {} });
     [
       "scripts/quality/native-gate.mjs",
       "scripts/dev/environment.mjs",
@@ -607,27 +694,27 @@ const cliScratch = (options, installed) => {
       join(root, "tools/native/package.json"),
       JSON.stringify({ devDependencies: { scriptc: version } }),
     );
-    if (installed !== undefined) writeCompiler(root, installed);
+    writeCompiler(root, setup);
     return runFakeInstall(root, options);
   } finally {
     rmSync(root, { force: true, recursive: true });
   }
 };
 
-/**
- * An installed compiler that exits 9, with its install manifest.
- * @param {string} root @param {string} installed its version
- */
-const writeCompiler = (root, installed) => {
+/** @param {string} root @param {CliOptions} setup */
+const writeCompiler = (root, { compiler = true, manifest }) => {
+  if (manifest === undefined) return;
   const bin = join(root, "tools/native/node_modules/scriptc/bin");
   mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, "scriptc.exe"), "#!/bin/sh\nexit 9\n");
-  chmodSync(join(bin, "scriptc.exe"), 0o755);
-  writeFileSync(
-    join(bin, "scriptc.exe.json"),
-    `{"compiler_version":"${installed}"}`,
-  );
+  if (compiler) {
+    writeFileSync(join(bin, "scriptc.exe"), "#!/bin/sh\nexit 9\n");
+    chmodSync(join(bin, "scriptc.exe"), 0o755);
+  }
+  writeFileSync(join(bin, "scriptc.exe.json"), manifest);
 };
+
+/** @param {string} version_ @returns {string} an install manifest */
+const manifestOf = (version_) => `{"compiler_version":"${version_}"}`;
 
 /** @param {string} root @param {ReadonlyArray<string>} options */
 const runFakeInstall = (root, options) => {
@@ -664,10 +751,33 @@ void test("--all takes no package name", () => {
 });
 
 void test("a compiler other than the pinned one is installed again before it runs", () => {
-  const stale = cliScratch(["demo"], "0.5.0");
+  const stale = cliScratch(["demo"], { manifest: manifestOf("0.5.0") });
   assert.equal(stale.installed, true);
   assert.match(stale.output, /left no scriptc 0\.5\.2/u);
   assert.equal(stale.status, 1);
+});
+
+void test("an unreadable install manifest or a missing compiler is installed again", () => {
+  [
+    { manifest: "{not json" },
+    { compiler: false, manifest: manifestOf(version) },
+  ].forEach((setup) => {
+    const run = cliScratch(["demo"], setup);
+    assert.equal(run.installed, true, run.output);
+    assert.equal(run.status, 1);
+  });
+});
+
+void test("--help and a usage error come before the baseline file is read", () => {
+  const malformed = { packages: { "@maiaos/demo": {} } };
+  const help = cliScratch(["--all", "--help"], malformed);
+  assert.equal(help.status, 0, help.output);
+  assert.match(help.output, /^Usage: pnpm native:gate/u);
+  assert.equal(
+    cliScratch(["--all", "--entry", "src/main.ts"], malformed).status,
+    2,
+  );
+  assert.equal(cliScratch(["--all", "--entry", "src/main.ts"]).status, 2);
 });
 
 void test("pnpm native:gate --help prints the usage and exits 0", () => {
