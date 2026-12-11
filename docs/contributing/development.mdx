@@ -420,9 +420,12 @@ No package has a baseline yet. Effect 4.2.1 builds `FormData` objects, a
 global native code does not provide, and mutates prototypes with
 `Object.setPrototypeOf`, so under scriptc 0.5.2 every program that imports
 `effect` needs a Node island, and every runtime package does. scriptc names
-the first reason it meets. `@maiaos/protocol`, measured on Effect 4.1.7,
-also has 133 blocker sites: 56 statements that cannot compile and 75
-divergences in its own files, and 2 divergences in Effect.
+the first reason it meets. `@maiaos/protocol`, measured on Effect 4.2.1,
+also has 137 blockers: 56 statements that cannot compile and 77
+divergences in its own files, and 4 divergences in Effect
+([the `node` go/no-go](./architecture.mdx#the-node-gono-go)).
+
+`scriptc build`, unlike the gate's `scriptc coverage`, needs `clang` to link.
 
 scriptc stays out of the repository's install: the compiler packages take
 about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
