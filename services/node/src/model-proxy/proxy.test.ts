@@ -56,9 +56,9 @@ const config = (upstream = "https://api.example.com/v1"): ModelProxyConfig => ({
 
 const staticDns = Dns.layerStatic({
   hosts: {
-    ["api.example.com"]: ["203.0.113.10"],
+    ["api.example.com"]: ["93.184.216.34"],
     ["internal.example.com"]: ["10.0.0.5"],
-    ["mixed.example.com"]: ["203.0.113.11", "192.168.1.9"],
+    ["mixed.example.com"]: ["93.184.216.35", "192.168.1.9"],
   },
 }).pipe(Layer.orDie);
 
@@ -82,6 +82,22 @@ const fakeUpstream = (respond: Upstream = () => answer(200)) => {
       }),
   });
   return { layer, sent };
+};
+
+/** A fake upstream whose every response holds a connection its scope releases. */
+const releasingUpstream = (respond: Upstream) => {
+  const events: string[] = [];
+  const layer = Layer.succeed(UpstreamTransport, {
+    send: (sent) =>
+      Effect.acquireRelease(
+        Effect.sync(() => {
+          events.push(`open ${sent.url.pathname}`);
+          return respond(sent);
+        }),
+        () => Effect.sync(() => events.push(`release ${sent.url.pathname}`)),
+      ),
+  });
+  return { events, layer };
 };
 
 /** Every log line the proxy writes, in JSON. */
@@ -130,6 +146,9 @@ const handleWith = (
     Effect.provide(Layer.mergeAll(upstream, options.dns ?? staticDns)),
   );
 
+const isBlocked = (value: string) =>
+  isBlockedAddress(NetAddress.ipFromStringUnsafe(value));
+
 describe("model proxy", () => {
   it.effect(
     "injects the key by reference and keeps it out of logs and errors",
@@ -161,7 +180,7 @@ describe("model proxy", () => {
         expect(sent?.headers).toEqual({ ["content-type"]: "application/json" });
         expect(
           NetAddress.formatIp(sent?.address ?? NetAddress.ipv4Loopback),
-        ).toBe("203.0.113.10");
+        ).toBe("93.184.216.34");
         expect(String(sent?.key)).not.toContain(KEY);
         expect(refused.response.status).toBe(403);
         expect(logs.lines.length).toBeGreaterThan(0);
@@ -246,34 +265,56 @@ describe("model proxy", () => {
     }),
   );
 
-  it("classifies every non-public range as blocked", () => {
+  it("blocks every address the webhook policy does not class public", () => {
     const blocked = [
       "127.0.0.1",
       "10.1.2.3",
       "172.16.0.1",
       "192.168.0.1",
+      "0.0.0.0",
       "169.254.169.254",
       "100.64.0.1",
-      "0.0.0.0",
+      "100.100.100.200",
+      "192.0.0.1",
+      "192.0.2.1",
+      "192.88.99.1",
+      "198.18.0.1",
+      "198.51.100.1",
+      "203.0.113.10",
       "224.0.0.1",
+      "240.0.0.1",
+      "255.255.255.255",
       "::1",
       "::",
       "fe80::1",
       "fd00::1",
+      "fd00:ec2::254",
+      "fec0::1",
       "::ffff:127.0.0.1",
       "::ffff:10.0.0.1",
+      "::ffff:0:a00:1",
+      "::7f00:1",
+      "64:ff9b::a9fe:a9fe",
+      "64:ff9b:1::a00:1",
+      "100::1",
+      "ff02::1",
+      "2001::1",
+      "2001:2::1",
+      "2001:db8::1",
+      "2002:7f00:1::1",
+      "3fff::1",
     ];
-    const open = ["203.0.113.10", "8.8.8.8", "2001:4860:4860::8888"];
-    expect(
-      blocked.filter(
-        (value) => !isBlockedAddress(NetAddress.ipFromStringUnsafe(value)),
-      ),
-    ).toEqual([]);
-    expect(
-      open.filter((value) =>
-        isBlockedAddress(NetAddress.ipFromStringUnsafe(value)),
-      ),
-    ).toEqual([]);
+    const open = [
+      "93.184.216.34",
+      "8.8.8.8",
+      "172.32.0.1",
+      "::ffff:8.8.8.8",
+      "2001:4860:4860::8888",
+      "2606:4700:4700::1111",
+    ];
+
+    expect(blocked.filter((value) => !isBlocked(value))).toEqual([]);
+    expect(open.filter(isBlocked)).toEqual([]);
   });
 
   it.effect(
@@ -288,7 +329,7 @@ describe("model proxy", () => {
               Ref.getAndUpdate(lookups, (count) => count + 1).pipe(
                 Effect.map((count) => [
                   NetAddress.ipFromStringUnsafe(
-                    count === 0 ? "203.0.113.10" : "10.0.0.5",
+                    count === 0 ? "93.184.216.34" : "10.0.0.5",
                   ),
                 ]),
               ),
@@ -322,6 +363,62 @@ describe("model proxy", () => {
       ).toEqual(["POST /v1/chat/completions", "GET /v1/result"]);
       expect(upstream.sent[1]?.body).toHaveLength(0);
     }),
+  );
+
+  it.effect(
+    "releases each redirect's connection before the next hop, the last one with the request",
+    () =>
+      Effect.gen(function* () {
+        const hops: Readonly<Record<string, string>> = {
+          ["/v1/a"]: "/v1/b",
+          ["/v1/chat/completions"]: "/v1/a",
+          ["/v1/loop"]: "/v1/loop",
+          ["/v1/refused"]: "https://elsewhere.example.net/x",
+        };
+        const served = (target: string) => {
+          const upstream = releasingUpstream((sent) => {
+            const location = hops[sent.url.pathname];
+            return location === undefined
+              ? answer(200)
+              : answer(307, { location });
+          });
+          return makeHandler(config()).pipe(
+            Effect.flatMap((handle) => handle(request({ target }))),
+            Effect.flatMap(bodyText),
+            Effect.map((body) => ({ body, during: [...upstream.events] })),
+            Effect.scoped,
+            Effect.provide(Layer.mergeAll(upstream.layer, staticDns)),
+            Effect.map((seen) => ({ ...seen, after: upstream.events })),
+          );
+        };
+
+        const final = yield* served("/chat/completions");
+        expect(final.body).toBe("{}");
+        expect(final.during).toEqual([
+          "open /v1/chat/completions",
+          "release /v1/chat/completions",
+          "open /v1/a",
+          "release /v1/a",
+          "open /v1/b",
+        ]);
+        expect(final.after.at(-1)).toBe("release /v1/b");
+
+        const refused = yield* served("/refused");
+        expect(refused.body).toBe('{"error":"foreign_host"}');
+        expect(refused.during).toEqual([
+          "open /v1/refused",
+          "release /v1/refused",
+        ]);
+
+        const looping = yield* served("/loop");
+        expect(looping.body).toBe('{"error":"too_many_redirects"}');
+        expect(looping.during).toEqual(
+          Array.from({ length: 6 }, () => [
+            "open /v1/loop",
+            "release /v1/loop",
+          ]).flat(),
+        );
+      }),
   );
 
   it.effect("streams SSE chunks in order, each before the next exists", () =>

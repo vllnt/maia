@@ -2,10 +2,11 @@ import {
   Context,
   Data,
   Effect,
+  Exit,
   Option,
   Redacted,
   Result,
-  type Scope,
+  Scope,
   Stream,
 } from "effect";
 import * as Dns from "effect/net/Dns";
@@ -123,38 +124,53 @@ const HOP_BY_HOP = new Set([
   "upgrade",
   "x-api-key",
 ]);
-/** Ranges no predicate of `NetAddress` names: this network, shared (CGNAT), benchmarking and reserved. */
-const OTHER_BLOCKED_V4 = [
+/**
+ * The same destinations the webhook policy refuses: this network, private,
+ * shared (CGNAT, with its metadata address), loopback, link-local metadata,
+ * the IETF and documentation blocks, 6to4 relay, benchmarking, multicast and
+ * reserved.
+ */
+const BLOCKED_V4 = [
   "0.0.0.0/8",
+  "10.0.0.0/8",
   "100.64.0.0/10",
-  "192.0.0.0/24",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.0.0.0/23",
+  "192.0.2.0/24",
+  "192.88.99.0/24",
+  "192.168.0.0/16",
   "198.18.0.0/15",
-  "240.0.0.0/4",
+  "198.51.100.0/24",
+  "203.0.113.0/24",
+  "224.0.0.0/3",
 ].map(IpNetwork.fromStringUnsafe);
+/** Public IPv6 lies inside global unicast and outside its special-purpose blocks. */
+const GLOBAL_UNICAST = IpNetwork.fromStringUnsafe("2000::/3");
+const SPECIAL_V6 = ["2001::/23", "2001:db8::/32", "2002::/16", "3fff::/20"].map(
+  IpNetwork.fromStringUnsafe,
+);
 
 const refuse = (reason: ModelProxyRefusal) =>
   Effect.fail(new ModelProxyError({ reason }));
 
-const isBlockedV4 = (address: NetAddress.Ipv4Address): boolean =>
-  NetAddress.isLoopback(address) ||
-  NetAddress.isPrivate(address) ||
-  NetAddress.isLinkLocal(address) ||
-  NetAddress.isMulticast(address) ||
-  NetAddress.isBroadcast(address) ||
-  OTHER_BLOCKED_V4.some(IpNetwork.contains(address));
+const isPublicV6 = (address: NetAddress.Ipv6Address): boolean =>
+  IpNetwork.contains(GLOBAL_UNICAST, address) &&
+  !SPECIAL_V6.some(IpNetwork.contains(address));
 
-/** Loopback, private, link-local, unique-local, multicast and reserved addresses never serve as an upstream. */
+/**
+ * Blocks every address the webhook address policy does not class public. An
+ * IPv4-mapped address counts as its IPv4 address; the policy blocks any other
+ * IPv6 address outside public global unicast, NAT64, IPv4-compatible and
+ * site-local among them.
+ */
 export const isBlockedAddress = (address: NetAddress.IpAddress): boolean => {
-  if (!NetAddress.isIpv6Address(address)) return isBlockedV4(address);
+  if (!NetAddress.isIpv6Address(address))
+    return BLOCKED_V4.some(IpNetwork.contains(address));
   const mapped = NetAddress.fromIpv4Mapped(address);
-  if (Option.isSome(mapped)) return isBlockedV4(mapped.value);
-  return (
-    NetAddress.isLoopback(address) ||
-    NetAddress.isUnspecified(address) ||
-    NetAddress.isLinkLocal(address) ||
-    NetAddress.isUniqueLocal(address) ||
-    NetAddress.isMulticast(address)
-  );
+  if (Option.isSome(mapped)) return isBlockedAddress(mapped.value);
+  return !isPublicV6(address);
 };
 
 const bareHost = (url: URL) => url.hostname.replaceAll(/^\[|\]$/gu, "");
@@ -250,7 +266,21 @@ const nextHop = (hop: Hop, response: ProxyResponse, upstream: URL) => {
   );
 };
 
-/** Sends one hop to its checked address and follows at most `left` redirects, checking each target again. */
+/** Sends one hop to its checked address in a scope of its own. */
+const sendHop = Effect.fn("ModelProxy.sendHop")(function* (hop: Hop) {
+  const address = yield* checkedAddress(hop.url);
+  const scope = yield* Scope.fork(yield* Effect.scope);
+  const response = yield* UpstreamTransport.use((transport) =>
+    transport.send({ ...hop, address }),
+  ).pipe(Scope.provide(scope));
+  return { response, scope };
+});
+
+/**
+ * Follows at most `left` redirects, checking each target again. A redirect's
+ * scope closes, releasing its connection, before the next hop or a refusal;
+ * the final response alone stays open, bound to the request's scope, to stream.
+ */
 const follow = (
   hop: Hop,
   upstream: URL,
@@ -260,16 +290,19 @@ const follow = (
   ModelProxyError,
   Dns.Dns | Scope.Scope | UpstreamTransport
 > =>
-  checkedAddress(hop.url).pipe(
-    Effect.flatMap((address) =>
-      UpstreamTransport.use((transport) => transport.send({ ...hop, address })),
-    ),
-    Effect.flatMap((response) => {
-      const location = response.headers.location;
-      if (!REDIRECTS.has(response.status) || location === undefined)
+  sendHop(hop).pipe(
+    Effect.flatMap(({ response, scope }) => {
+      if (
+        !REDIRECTS.has(response.status) ||
+        response.headers.location === undefined
+      )
         return Effect.succeed(response);
-      if (left === 0) return refuse("too_many_redirects");
-      return nextHop(hop, response, upstream).pipe(
+      return Scope.close(scope, Exit.void).pipe(
+        Effect.andThen(
+          left === 0
+            ? refuse("too_many_redirects")
+            : nextHop(hop, response, upstream),
+        ),
         Effect.flatMap((next) => follow(next, upstream, left - 1)),
       );
     }),

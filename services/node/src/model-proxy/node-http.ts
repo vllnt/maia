@@ -197,17 +197,29 @@ const requestOptions = (request: UpstreamRequest, signal: AbortSignal) => {
   };
 };
 
-/** Opens the request on the checked address and answers the response head. */
+/**
+ * Opens the request on the checked address and answers the response head.
+ * Interruption aborts the request through `signal` and destroys a response
+ * that lands after it; a synchronous throw, such as an invalid header value,
+ * fails typed.
+ */
 const open = (request: UpstreamRequest) =>
   Effect.callback<IncomingMessage, ModelProxyError>((resume, signal) => {
     const send = request.url.protocol === "http:" ? httpRequest : httpsRequest;
-    const outgoing = send(requestOptions(request, signal), (incoming) => {
-      resume(Effect.succeed(incoming));
-    });
-    outgoing.once("error", () => {
+    const outgoing = Result.try(() =>
+      send(requestOptions(request, signal), (incoming) => {
+        if (signal.aborted) incoming.destroy();
+        else resume(Effect.succeed(incoming));
+      }),
+    );
+    if (Result.isFailure(outgoing)) {
+      resume(Effect.fail(upstreamFailed()));
+      return;
+    }
+    outgoing.success.once("error", () => {
       resume(Effect.fail(upstreamFailed()));
     });
-    outgoing.end(request.body.length === 0 ? undefined : request.body);
+    outgoing.success.end(request.body.length === 0 ? undefined : request.body);
   });
 
 /**
@@ -217,8 +229,10 @@ const open = (request: UpstreamRequest) =>
  */
 export const nodeUpstreamTransport = Layer.succeed(UpstreamTransport, {
   send: (request): Effect.Effect<ProxyResponse, ModelProxyError, Scope.Scope> =>
-    Effect.acquireRelease(open(request), (incoming) =>
-      Effect.sync(() => incoming.destroy()),
+    Effect.acquireRelease(
+      open(request),
+      (incoming) => Effect.sync(() => incoming.destroy()),
+      { interruptible: true },
     ).pipe(
       Effect.map((incoming) => ({
         body: NodeStream.fromReadable({

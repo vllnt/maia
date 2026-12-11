@@ -1,11 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   type Cause,
+  Deferred,
   Effect,
+  Exit,
   Fiber,
   Layer,
   Queue,
   Redacted,
+  Scope,
   Stream,
 } from "effect";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
@@ -39,8 +42,33 @@ const secrets: SecretStoreService = {
 };
 
 const publicDns = Dns.layerStatic({
-  hosts: { ["api.example.com"]: ["203.0.113.10"] },
+  hosts: { ["api.example.com"]: ["93.184.216.34"] },
 }).pipe(Layer.orDie);
+
+/** A loopback upstream that takes each request and never answers its head. */
+const stalledUpstream = Effect.gen(function* () {
+  const arrived = yield* Deferred.make<boolean>();
+  const released = yield* Deferred.make<boolean>();
+  const listener = yield* LoopbackListener;
+  const port = yield* listener.serve(loopback, 0, () =>
+    Deferred.succeed(arrived, true).pipe(
+      Effect.andThen(Effect.never),
+      Effect.onInterrupt(() => Deferred.succeed(released, true)),
+    ),
+  );
+  return { arrived, port, released };
+});
+
+const upstreamRequest = (port: number, key = KEY) => ({
+  address: loopback,
+  body: new Uint8Array(),
+  headers: {},
+  key: Redacted.make(key),
+  method: "GET",
+  url: new URL(`http://upstream.invalid:${String(port)}/v1`),
+});
+
+const realLayers = Layer.mergeAll(nodeLoopbackListener, nodeUpstreamTransport);
 
 describe("model proxy over loopback", () => {
   it.effect(
@@ -133,5 +161,63 @@ describe("model proxy over loopback", () => {
           Layer.mergeAll(nodeLoopbackListener, nodeUpstreamTransport),
         ),
       ),
+  );
+
+  it.effect(
+    "aborts a request still waiting for upstream headers when interrupted",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* stalledUpstream;
+        const transport = yield* UpstreamTransport;
+        const scope = yield* Scope.make();
+        const sending = yield* transport
+          .send(upstreamRequest(upstream.port))
+          .pipe(Scope.provide(scope), Effect.forkChild);
+        yield* Deferred.await(upstream.arrived);
+
+        yield* Fiber.interrupt(sending);
+        yield* Scope.close(scope, Exit.void);
+        expect(yield* Deferred.await(upstream.released)).toBe(true);
+      }).pipe(Effect.scoped, Effect.provide(realLayers)),
+  );
+
+  it.effect(
+    "shuts down while a request waits for upstream headers, closing the upstream",
+    () =>
+      Effect.gen(function* () {
+        const upstream = yield* stalledUpstream;
+        const transport = yield* UpstreamTransport;
+        const listener = yield* LoopbackListener;
+        const proxyScope = yield* Scope.make();
+        const port = yield* listener
+          .serve(loopback, 0, () =>
+            transport.send(upstreamRequest(upstream.port)).pipe(Effect.orDie),
+          )
+          .pipe(Scope.provide(proxyScope));
+        const client = yield* HttpClient.HttpClient;
+        const waiting = yield* client
+          .execute(HttpClientRequest.get(`http://127.0.0.1:${String(port)}/`))
+          .pipe(Effect.forkChild);
+        yield* Deferred.await(upstream.arrived);
+
+        yield* Scope.close(proxyScope, Exit.void);
+        expect(yield* Deferred.await(upstream.released)).toBe(true);
+        expect(Exit.isFailure(yield* Fiber.await(waiting))).toBe(true);
+      }).pipe(
+        Effect.scoped,
+        Effect.provide(Layer.mergeAll(realLayers, FetchHttpClient.layer)),
+      ),
+  );
+
+  it.effect("fails typed when the request cannot even be built", () =>
+    Effect.gen(function* () {
+      const upstream = yield* stalledUpstream;
+      const transport = yield* UpstreamTransport;
+      const refused = yield* transport
+        .send(upstreamRequest(upstream.port, "fake\nkey"))
+        .pipe(Effect.flip);
+
+      expect(refused.reason).toBe("upstream_failed");
+    }).pipe(Effect.scoped, Effect.provide(realLayers)),
   );
 });
