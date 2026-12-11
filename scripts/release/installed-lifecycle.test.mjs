@@ -21,6 +21,7 @@ import test from "node:test";
 import { repositoryRoot } from "../dev/environment.mjs";
 
 import {
+  assertBundledCli,
   assertInstalledAgent,
   assertInstalledProcessHost,
   assertInstalledVersions,
@@ -370,6 +371,88 @@ void test("pins every release package, and their links, to its tarball", (contex
   assert.ok(
     existsSync(join(dirname(installedSdk), "protocol", "package.json")),
   );
+});
+
+void test("installs one package alone with every release package still pinned to its tarball", (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-alone-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const protocol = packFixture(work, "protocol", {});
+  const sdk = packFixture(work, "sdk", { ["@maiaos/protocol"]: "1.0.0" });
+  const root = join(work, "project");
+  writeInstallProject(
+    root,
+    { ["@maiaos/sdk"]: `file:${sdk}` },
+    {
+      ["@maiaos/protocol"]: `file:${protocol}`,
+      ["@maiaos/sdk"]: `file:${sdk}`,
+    },
+  );
+  pnpm(work, root, ["install", "--offline", "--ignore-scripts"]);
+  assert.ok(existsSync(packageFile(root, "sdk", "package.json")));
+  assert.equal(existsSync(packageFile(root, "protocol", ".")), false);
+  const installedSdk = realpathSync(packageFile(root, "sdk", "."));
+  assert.ok(
+    existsSync(join(dirname(installedSdk), "protocol", "package.json")),
+  );
+});
+
+/**
+ * A stand-in for the bundled CLI that answers the three probes as the real
+ * one does with no Node, after `prefix`.
+ */
+const bundledCliSource = (prefix = "", version = "0.1.0-canary.3") => `${prefix}
+const [command, ...rest] = process.argv.slice(2);
+if (command === "--version") {
+  console.log(${JSON.stringify(version)});
+} else if (command === "mcp" && rest.includes("--worker")) {
+  console.error("context.show failed (node_unavailable: no Node)");
+  process.exitCode = 1;
+} else if (command === "mcp") {
+  process.stdin.resume();
+  process.stdin.on("end", () => {
+    process.stdout.write('{"jsonrpc":"2.0","id":1,"result":{}}\\n{"jsonrpc":"2.0","id":2,"result":{"tools":[]}}\\n');
+  });
+}
+`;
+
+void test("runs the Node's bundled CLI: version, MCP handshake and worker MCP up to its Node", (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-bundled-cli-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const cli = join(work, "maia.mjs");
+  const version = "0.1.0-canary.3";
+  writeFileSync(cli, bundledCliSource());
+  assertBundledCli(cli, version, work);
+  writeFileSync(cli, bundledCliSource("", "0.1.0-canary.2"));
+  assert.throws(() => {
+    assertBundledCli(cli, version, work);
+  }, /reported 0\.1\.0-canary\.2, not 0\.1\.0-canary\.3/u);
+  writeFileSync(
+    cli,
+    bundledCliSource().replace('"id":2,"result":{"tools":[]}', ""),
+  );
+  assert.throws(() => {
+    assertBundledCli(cli, version, work);
+  }, /did not complete an MCP handshake/u);
+  writeFileSync(cli, bundledCliSource().replace("process.exitCode = 1;", ""));
+  assert.throws(() => {
+    assertBundledCli(cli, version, work);
+  }, /worker MCP did not reach its Node request/u);
+});
+
+void test("fails a bundled CLI that statically imports a package the Node does not install", (context) => {
+  const work = mkdtempSync(join(tmpdir(), "maia-bundled-cli-"));
+  context.after(() => {
+    rmSync(work, { force: true, recursive: true });
+  });
+  const cli = join(work, "maia.mjs");
+  writeFileSync(cli, bundledCliSource('import "@earendil-works/pi-tui";'));
+  assert.throws(() => {
+    assertBundledCli(cli, "0.1.0-canary.3", work);
+  }, /reported , not 0\.1\.0-canary\.3[^]*Cannot find package '@earendil-works\/pi-tui'/u);
 });
 
 void test("names the release's pnpm in packageManager, so a newer pnpm runs it", (context) => {

@@ -26,13 +26,13 @@ import { makeTestProcessResourceManager } from "../../runtime/process/resource/i
 import { passedVariables } from "../../testing/launcher-environment.js";
 import { skillFolder, syncedSkillAt } from "../../testing/skills-sync.js";
 import { treeBytes } from "../../testing/tree-bytes.js";
+import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import { MAIA_WORKER_SKILL } from "../../worker-skill/index.js";
 import type {
   ActivationPreparation,
   ExecutorRuntimeService,
   ExecutorSessionActivationInput,
 } from "../conversation/index.js";
-import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import {
   claudeCodeRegistration,
@@ -349,7 +349,7 @@ describe("Claude Code host-authority Session", () => {
             Effect.sync(() => credentialCalls.push(sessionId)),
             launchCredential(sessionId),
           ),
-        workerCli: ownWorkerCli(process.execPath),
+        workerCli: workspaceWorkerCli(),
       },
     });
     expect(passedVariables(Object.keys(launch.env))).toEqual(
@@ -728,7 +728,7 @@ describe("Claude Code synced Skills (D-234)", () => {
     const { argv } = await launchHost({
       dependencies: {
         sessionCredential: launchCredential,
-        workerCli: ownWorkerCli(process.execPath),
+        workerCli: workspaceWorkerCli(),
       },
       preparation: await prepared(),
       worker: "read",
@@ -870,7 +870,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
         dependencies: {
           environment,
           sessionCredential: launchCredential,
-          workerCli: ownWorkerCli(process.execPath),
+          workerCli: workspaceWorkerCli(),
         },
         endpoint: recorded,
         initialization: () => Promise.resolve({ account: {} }),
@@ -930,7 +930,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
         hostFiles: cleanHost,
         platform: "linux",
         sessionCredential: launchCredential,
-        workerCli: ownWorkerCli(process.execPath),
+        workerCli: workspaceWorkerCli(),
       },
       endpoint: recorded,
       executableSha256: "a".repeat(64),
@@ -1137,7 +1137,7 @@ describe("Claude Code worker on an account adopted from the CLI's settings", () 
       dependencies: {
         environment,
         sessionCredential: launchCredential,
-        workerCli: ownWorkerCli(process.execPath),
+        workerCli: workspaceWorkerCli(),
         ...dependencies,
       },
     });

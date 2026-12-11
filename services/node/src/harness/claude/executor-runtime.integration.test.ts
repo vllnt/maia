@@ -15,8 +15,8 @@ import { goalDeliveryFor, type GoalRecord } from "../../goal/index.js";
 import { projectInstructionsDeliveryFor } from "../../project-instructions/index.js";
 import { makeTestProcessResourceManager } from "../../runtime/process/resource/index.js";
 import { sdkArguments } from "../../testing/claude-sdk-arguments.js";
+import { workspaceWorkerCli } from "../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../conversation/index.js";
-import { ownWorkerCli } from "../worker-mcp/index.js";
 
 import { makeClaudeExecutorRuntime } from "./executor-runtime.js";
 import type {
@@ -211,7 +211,7 @@ const setup = async (received: string[]) => {
         credentialFile: join(root, "state", sessionId, "credential"),
         origin: "http://127.0.0.1:41999",
       }),
-    workerCli: ownWorkerCli(process.execPath),
+    workerCli: workspaceWorkerCli(),
   };
   return { dependencies, root };
 };

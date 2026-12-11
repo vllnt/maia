@@ -340,21 +340,27 @@ export const emitInstallProject = (root, directory) => {
  * a process host with a second hard link. `packageManager` names the pnpm
  * this check runs. The Node's installer writes this file unchanged, so a
  * newer pnpm (12, installed or through Corepack) runs that exact pnpm
- * instead of failing the Node's version check.
+ * instead of failing the Node's version check. `overrides` pins packages the
+ * project does not depend on directly too, as the release's own tarballs.
  * @param {string} root @param {Record<string, string>} dependencies
+ * @param {Record<string, string>} [overrides]
  */
-export const writeInstallProject = (root, dependencies) => {
+export const writeInstallProject = (
+  root,
+  dependencies,
+  overrides = dependencies,
+) => {
   mkdirSync(root);
   writeFileSync(
     join(root, "package.json"),
     `${JSON.stringify({ dependencies, name: "maia-install-check", packageManager: `pnpm@${REQUIRED_PNPM_VERSION}`, private: true, version: "0.0.0" })}\n`,
   );
-  const overrides = Object.entries(dependencies).map(
+  const pins = Object.entries(overrides).map(
     ([id, spec]) => `  ${JSON.stringify(id)}: ${JSON.stringify(spec)}\n`,
   );
   writeFileSync(
     join(root, "pnpm-workspace.yaml"),
-    `packageImportMethod: clone-or-copy\noverrides:\n${overrides.join("")}`,
+    `packageImportMethod: clone-or-copy\noverrides:\n${pins.join("")}`,
   );
 };
 
@@ -1084,6 +1090,141 @@ export const assertInstalledProcessHost = (paths, runtime) => {
   }
 };
 
+/** What the bundled CLI's MCP server reads: a handshake and its tool list. */
+const mcpHandshake = [
+  {
+    id: 1,
+    jsonrpc: "2.0",
+    method: "initialize",
+    params: {
+      capabilities: {},
+      clientInfo: { name: "maia-release-check", version: "0" },
+      protocolVersion: "2025-06-18",
+    },
+  },
+  { jsonrpc: "2.0", method: "notifications/initialized" },
+  { id: 2, jsonrpc: "2.0", method: "tools/list" },
+]
+  .map((message) => `${JSON.stringify(message)}\n`)
+  .join("");
+
+/**
+ * Runs `cli` on this runtime in `cwd`: the returned function takes the
+ * arguments and what to write on its stdin.
+ * @param {string} cli @param {string} cwd
+ */
+const bundledCliRunner =
+  (cli, cwd) =>
+  (/** @type {readonly string[]} */ arguments_, input = "") =>
+    spawnSync(process.execPath, [cli, ...arguments_], {
+      cwd,
+      encoding: "utf8",
+      env: process.env,
+      input,
+      maxBuffer: 16 * 1024 * 1024,
+      shell: false,
+      timeout: deadlineMilliseconds,
+    });
+
+/**
+ * @param {string} what
+ * @param {import("node:child_process").SpawnSyncReturns<string>} result
+ */
+const bundledCliFailure = (what, result) =>
+  new Error(
+    `The Node's bundled maia ${what}.${describeOutput({ stderr: result.stderr, stdout: result.stdout.slice(0, failureTailCharacters) })}`,
+  );
+
+/**
+ * `mcp --worker` with a private credential file and a closed loopback port:
+ * it loads and stops at its first Node request with `node_unavailable`.
+ * @param {(arguments_: readonly string[], input?: string) => import("node:child_process").SpawnSyncReturns<string>} run
+ * @param {string} cwd
+ */
+const assertWorkerReachesNode = (run, cwd) => {
+  const credential = join(cwd, "worker-credential");
+  writeFileSync(credential, "release-check", { mode: 0o600 });
+  const worker = run(
+    [
+      "mcp",
+      "--worker",
+      "--credential-file",
+      credential,
+      "--origin",
+      "http://127.0.0.1:9",
+    ],
+    mcpHandshake,
+  );
+  if (worker.status === 0 || !worker.stderr.includes("node_unavailable")) {
+    throw bundledCliFailure(
+      "worker MCP did not reach its Node request",
+      worker,
+    );
+  }
+};
+
+/**
+ * Runs the CLI bundle a Node install carries, with no Node to reach: its
+ * `--version` prints `version`; `mcp` answers the handshake, lists its tools
+ * and exits 0 when its input ends; `mcp --worker` loads and stops at its
+ * first Node request. A module the bundle cannot load fails each of them.
+ * @param {string} cli @param {string} version @param {string} cwd
+ */
+export const assertBundledCli = (cli, version, cwd) => {
+  const run = bundledCliRunner(cli, cwd);
+  const reported = run(["--version"]);
+  if (reported.status !== 0 || reported.stdout.trim() !== version) {
+    throw bundledCliFailure(
+      `reported ${reported.stdout.trim()}, not ${version}`,
+      reported,
+    );
+  }
+  const served = run(["mcp"], mcpHandshake);
+  if (
+    served.status !== 0 ||
+    !served.stdout.includes('"id":1,"result":') ||
+    !served.stdout.includes('"id":2,"result":{"tools":[')
+  ) {
+    throw bundledCliFailure("did not complete an MCP handshake", served);
+  }
+  assertWorkerReachesNode(run, cwd);
+};
+
+/** Fails when an install tree in `modules` holds `@maiaos/cli` anywhere. @param {string} modules */
+const assertNoCliInstalled = (modules) => {
+  if (
+    existsSync(join(modules, "@maiaos", "cli")) ||
+    readdirSync(join(modules, ".pnpm")).some((name) =>
+      name.startsWith("@maiaos+cli@"),
+    )
+  ) {
+    throw new Error("Installing @maiaos/node alone installed @maiaos/cli.");
+  }
+};
+
+/**
+ * Installs `@maiaos/node` alone in a project of its own under `home`, as
+ * pnpm 11 gives each global package its own tree, with every release
+ * package pinned as in the full install. The tree must hold no
+ * `@maiaos/cli`, and the CLI bundle the Node carries must run there.
+ * @param {string} home @param {Readonly<{ directory: string | undefined; version: string }>} input
+ */
+export const assertNodeAloneRunsItsCli = async (home, input) => {
+  const root = join(home, "node-alone");
+  const pins = releaseDependencies(input);
+  writeInstallProject(
+    root,
+    { ["@maiaos/node"]: pins["@maiaos/node"] ?? input.version },
+    pins,
+  );
+  if (input.directory !== undefined) stageTarballs(root, input.directory);
+  await pnpmInstall(root, input.directory === undefined ? installRetries : 0);
+  const modules = join(root, "node_modules");
+  assertNoCliInstalled(modules);
+  const cli = join(modules, "@maiaos", "node", "dist", "bin", "maia.mjs");
+  assertBundledCli(cli, input.version, mkdtempSync(join(home, "cli-")));
+};
+
 /** @param {string} root */
 const verifyInstalledLifecycle = async (root) => {
   const paths = installedReleasePaths(root);
@@ -1123,17 +1264,16 @@ const runCliEntry = async () => {
       version: { type: "string" },
     },
   });
-  if (values.version === undefined) throw new Error("Expected --version.");
+  const { directory, lifecycle, version } = values;
+  if (version === undefined) throw new Error("Expected --version.");
   try {
-    const root = await installRelease({
-      directory: values.directory,
-      version: values.version,
-    });
-    assertInstalledVersions(root, values.version);
+    const root = await installRelease({ directory, version });
+    assertInstalledVersions(root, version);
     assertInstalledAgent(root);
     await assertInstalledWorker(root);
-    process.stdout.write(`Installed ${values.version} in ${root}.\n`);
-    if (values.lifecycle !== true) return;
+    await assertNodeAloneRunsItsCli(dirname(root), { directory, version });
+    process.stdout.write(`Installed ${version} in ${root}.\n`);
+    if (lifecycle !== true) return;
     process.stdout.write(
       `${JSON.stringify(await verifyInstalledLifecycle(root))}\n`,
     );

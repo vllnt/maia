@@ -1,5 +1,5 @@
 import console from "node:console";
-import { existsSync } from "node:fs";
+import { copyFileSync, existsSync } from "node:fs";
 import { arch, platform } from "node:os";
 import { basename, resolve } from "node:path";
 import process from "node:process";
@@ -196,6 +196,30 @@ await buildStandaloneExecutable({
   releaseBuild,
   releaseManifestName: "maia-node.release.json",
   repositoryRoot,
+});
+
+/**
+ * The worker MCP server is the CLI's `mcp --worker`, so the package carries
+ * the CLI bundle the same build made, with its notices and SBOM, beside its
+ * own: the Node runs that file and never depends on `@maiaos/cli` at run
+ * time. The bundle needs nothing installed beside it: its two external
+ * imports are dynamic and `mcp --worker` reaches neither.
+ */
+const CLI_BUNDLE_FILES = ["maia.mjs", "maia.NOTICES.txt", "maia.cdx.json"];
+const cliBuild = resolve(repositoryRoot, "apps/cli/dist/bin");
+const missingCliFiles = CLI_BUNDLE_FILES.filter(
+  (name) => !existsSync(resolve(cliBuild, name)),
+);
+if (missingCliFiles.length > 0) {
+  throw new Error(
+    `apps/cli/dist/bin lacks ${missingCliFiles.join(", ")}: build @maiaos/cli first.`,
+  );
+}
+CLI_BUNDLE_FILES.forEach((name) => {
+  copyFileSync(
+    resolve(cliBuild, name),
+    resolve(packageDirectory, "dist/bin", name),
+  );
 });
 
 const missingBundleFiles = Object.values(NODE_BUNDLE_FILES).filter(

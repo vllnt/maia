@@ -5,9 +5,9 @@
 # holds no npm token. Those two jobs only write to npm; every job runs on a
 # GitHub-hosted runner. It publishes without provenance, which npm does not
 # make for a private repository. It publishes canary builds only (D-202):
-# the release scripts refuse every other version. A canary becomes latest in
-# the last job only while the repository variable MAIA_MOVE_LATEST is "true",
-# once it has installed from npm and has its tag and release.
+# the release scripts refuse every other version. Every canary becomes latest
+# in the last job, once it has installed from npm and has its tag and release,
+# and that job fails unless latest then names the newest canary.
 # Only a real run of main publishes, and only a commit main holds that no
 # canary carries yet: main often moves on before CI on a commit finishes, so
 # the green commit need not be the tip, and an older one never takes canary
@@ -703,13 +703,12 @@ jobs:
     name: Move latest to the canary
     needs: [plan, release]
     # latest follows the canary tag: it names the canary of main that just
-    # installed from npm and got its tag and release. It moves only while the
-    # repository variable MAIA_MOVE_LATEST is "true"; otherwise latest stays
-    # where it is and the canary tag alone names the new release. Moving a
-    # dist-tag goes through OIDC too, so this job runs on a GitHub-hosted
-    # runner, in the environment npm trusts, and runs no third-party code
-    # (D-276).
-    if: "!cancelled() && needs.release.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main' && vars.MAIA_MOVE_LATEST == 'true'"
+    # installed from npm and got its tag and release, then checks that latest
+    # names the newest canary of every public package, so a drift fails the
+    # run instead of going unseen. Moving a dist-tag goes through OIDC too, so
+    # this job runs on a GitHub-hosted runner, in the environment npm trusts,
+    # and runs no third-party code (D-276).
+    if: "!cancelled() && needs.release.result == 'success' && inputs.dry-run != true && github.ref == 'refs/heads/main'"
     runs-on: ubuntu-latest
     environment: npm-publish
     timeout-minutes: 30
@@ -734,6 +733,8 @@ jobs:
         run: npm install --global --ignore-scripts npm@11.21.0
       - name: Move latest
         run: node scripts/release/publish-npm.mjs latest --version "$VERSION"
+      - name: Check latest names the newest canary
+        run: node scripts/release/publish-npm.mjs aligned
 
   desktop:
     name: Build and smoke-test the macOS app
