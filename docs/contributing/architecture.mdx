@@ -62,7 +62,10 @@ Status: **Planned**. Today every TypeScript process runs on Node, and the
 process host is native code in `services/node/native`. Throwaway `host` and
 `model-proxy` prototypes on Effect measure the gap: neither passes the
 [native gate](./development.mdx#native-gate) yet, because Effect and its
-Node platform layers need a Node island under scriptc 0.5.2.
+Node platform layers need a Node island under scriptc 0.5.2. They run on
+Effect 4.0.0, whose default scriptc build links a standalone executable,
+and the rest of the repository on its newer Effect
+([native programs](./development.mdx#native-programs)).
 
 ## Effect everywhere, no exception
 

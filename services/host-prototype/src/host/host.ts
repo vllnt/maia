@@ -10,7 +10,7 @@ import {
   Stdio,
   Stream,
 } from "effect";
-import * as Digest from "effect/crypto/Digest";
+import * as Crypto from "effect/Crypto";
 import * as ChildProcess from "effect/process/ChildProcess";
 import {
   type ChildProcessHandle,
@@ -100,7 +100,7 @@ type HostState =
 
 type HostContext = {
   readonly channel: Channel;
-  readonly digest: Digest.Digest["Service"];
+  readonly crypto: Crypto.Crypto;
   readonly spawner: ChildProcessSpawner["Service"];
   readonly state: Ref.Ref<HostState>;
 };
@@ -184,14 +184,16 @@ const decode = (payload: Uint8Array) =>
     try: () => decodeLaunch(payload),
   });
 
-const prepare = ({ channel, digest, state }: HostContext, frame: Frame) =>
+const prepare = ({ channel, crypto, state }: HostContext, frame: Frame) =>
   Effect.gen(function* () {
     const launch = yield* decode(frame.payload);
-    const receipt = yield* digest.digest(
-      Digest.sha256,
-      concatBytes(
-        concatBytes(preparedReceiptDomain, frame.nonce),
-        frame.payload,
+    const receipt = yield* Effect.orDie(
+      crypto.digest(
+        "SHA-256",
+        concatBytes(
+          concatBytes(preparedReceiptDomain, frame.nonce),
+          frame.payload,
+        ),
       ),
     );
     yield* Ref.set(state, { launch, nonce: frame.nonce, phase: "prepared" });
@@ -247,7 +249,7 @@ const serve = (context: HostContext): Effect.Effect<void> =>
 const makeHost = Effect.gen(function* () {
   const context: HostContext = {
     channel: yield* ControlChannel,
-    digest: yield* Digest.Digest,
+    crypto: yield* Crypto.Crypto,
     spawner: yield* ChildProcessSpawner,
     state: yield* Ref.make<HostState>({ phase: "idle" }),
   };

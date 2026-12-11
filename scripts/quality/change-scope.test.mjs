@@ -298,9 +298,12 @@ void test("no package file, task input or script that a package task reaches nam
   });
   assert.notEqual(reach, undefined);
   repositoryFileGlobs.forEach((glob) => {
-    // A script that no package task reaches is tooling; this script lists the files.
+    // A script that no package task reaches is tooling; this script lists the
+    // files. A file inside the glob, such as a native program naming itself,
+    // is not another reader.
     const readers = filesNaming(glob).filter(
       (path) =>
+        !matchesRootInput(path, glob) &&
         !isDocumentationPath(path) &&
         !path.startsWith("scripts/quality/change-scope.") &&
         (!path.startsWith("scripts/") || reach?.(path)?.length !== 0),

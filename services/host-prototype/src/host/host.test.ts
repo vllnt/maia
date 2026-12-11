@@ -30,7 +30,7 @@ const harness = Effect.gen(function* () {
         Layer.provide([
           channel,
           NodeChildProcessSpawner.layer,
-          NodeCrypto.layerDigest,
+          NodeCrypto.layer,
         ]),
         Layer.provide([NodeFileSystem.layer, NodePath.layer]),
       ),

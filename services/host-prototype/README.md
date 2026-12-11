@@ -22,13 +22,19 @@ One launch runs one program, without limits, a terminal, a lease or
 standard input. Closing standard input ends the program.
 
 Effect services: `ControlChannel` (frames over `Stdio`) and `Host` (the
-state machine, a `ChildProcessSpawner` and a `Digest`), each with a `Layer`;
+state machine, a `ChildProcessSpawner` and a `Crypto`), each with a `Layer`;
 typed `FrameError` failures; the program runs in the connection's scope.
 
 ## Checks
 
+The folder is its own install root, outside the repository's workspace, on
+Effect 4.0.0: the only release whose default build scriptc compiles to a
+standalone executable
+([native programs](../../docs/contributing/development.mdx#native-programs)).
+It imports no `@maiaos/*` package, whose Effect is newer.
+
 ```sh
-pnpm --filter @maiaos/host-prototype test
+pnpm native:programs  # install from its own lockfile, then lint, typecheck and test
 pnpm native:gate @maiaos/host-prototype --entry src/bin/main.ts
 ```
 
