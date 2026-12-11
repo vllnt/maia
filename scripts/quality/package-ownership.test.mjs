@@ -206,19 +206,34 @@ void test("workspaces are discovered from pnpm-workspace.yaml", () => {
   assert.ok(workspaceDirectories(repositoryRoot).includes("apps/desktop"));
 });
 
+void test("a `!dir` pattern leaves that one directory out", () => {
+  const root = mkdtempSync(join(tmpdir(), "workspace-patterns-"));
+  ["apps/kept", "apps/left-out"].forEach((directory) => {
+    mkdirSync(join(root, directory), { recursive: true });
+    writeFileSync(join(root, directory, "package.json"), "{}\n");
+  });
+  writeFileSync(
+    join(root, "pnpm-workspace.yaml"),
+    'packages:\n  - apps/*\n  - "!apps/left-out"\n',
+  );
+  assert.deepEqual(workspaceDirectories(root), ["apps/kept"]);
+});
+
 void test("an unsupported workspace pattern is an error that names it", () => {
   const root = mkdtempSync(join(tmpdir(), "workspace-patterns-"));
   mkdirSync(join(root, "apps"), { recursive: true });
-  ["!apps/desktop", "apps/{a,b}", "apps/?", "apps/**"].forEach((pattern) => {
-    writeFileSync(
-      join(root, "pnpm-workspace.yaml"),
-      `packages:\n  - apps/*\n  - "${pattern}"\n`,
-    );
-    assert.throws(
-      () => workspaceDirectories(root),
-      (error) => error instanceof Error && error.message.includes(pattern),
-    );
-  });
+  ["!apps/*", "!!apps/a", "apps/{a,b}", "apps/?", "apps/**"].forEach(
+    (pattern) => {
+      writeFileSync(
+        join(root, "pnpm-workspace.yaml"),
+        `packages:\n  - apps/*\n  - "${pattern}"\n`,
+      );
+      assert.throws(
+        () => workspaceDirectories(root),
+        (error) => error instanceof Error && error.message.includes(pattern),
+      );
+    },
+  );
 });
 
 void test("exports follow Node's subpath rules", () => {

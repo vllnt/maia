@@ -188,37 +188,70 @@ const staleBundles = (used, members) =>
         `${directory}/package.json: the bundled entry for ${name} is stale; it must be a devDependency that production source imports.`,
     );
 
-/** A workspace pattern is an exact directory or `dir/*`; anything else is an error. @param {string} pattern */
+/**
+ * A workspace pattern is an exact directory, `dir/*`, or `!dir` to leave one
+ * directory out; anything else is an error.
+ * @param {string} pattern
+ */
 const checkWorkspacePattern = (pattern) => {
-  if (!/^[^!*{}?[\]]+(?:\/\*)?$/u.test(pattern))
+  if (!/^(?:![^!*{}?[\]]+|[^!*{}?[\]]+(?:\/\*)?)$/u.test(pattern))
     throw new Error(`Unsupported workspace pattern "${pattern}".`);
 };
 
-/** The workspace directories pnpm-workspace.yaml lists, each with a package.json. @param {string} root */
-export const workspaceDirectories = (root) => {
+/** @param {string} root @param {string} pattern @returns {ReadonlyArray<string>} */
+const expandPattern = (root, pattern) =>
+  pattern.endsWith("/*")
+    ? readdirSync(resolve(root, pattern.slice(0, -2)), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => `${pattern.slice(0, -2)}/${entry.name}`)
+    : [pattern];
+
+/**
+ * The package directories pnpm-workspace.yaml names, each with a package.json:
+ * the workspace's members, and the directories a `!dir` pattern leaves out.
+ * @param {string} root
+ */
+const readWorkspace = (root) => {
   /** @type {{ packages?: Array<string> }} */
   const config = parse(
     readFileSync(resolve(root, "pnpm-workspace.yaml"), "utf8"),
   );
-  return (config.packages ?? [])
-    .flatMap((pattern) => {
-      checkWorkspacePattern(pattern);
-      return pattern.endsWith("/*")
-        ? readdirSync(resolve(root, pattern.slice(0, -2)), {
-            withFileTypes: true,
-          })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => `${pattern.slice(0, -2)}/${entry.name}`)
-        : [pattern];
-    })
-    .filter((directory) => existsSync(resolve(root, directory, "package.json")))
-    .sort();
+  const patterns = config.packages ?? [];
+  patterns.forEach(checkWorkspacePattern);
+  /** @param {string} directory */
+  const isPackage = (directory) =>
+    existsSync(resolve(root, directory, "package.json"));
+  const excluded = patterns
+    .filter((pattern) => pattern.startsWith("!"))
+    .map((pattern) => pattern.slice(1));
+  const members = patterns
+    .filter((pattern) => !pattern.startsWith("!"))
+    .flatMap((pattern) => expandPattern(root, pattern))
+    .filter(
+      (directory) => !excluded.includes(directory) && isPackage(directory),
+    );
+  return { excluded: excluded.filter(isPackage), members };
+};
+
+/** The workspace directories pnpm-workspace.yaml lists, each with a package.json. @param {string} root */
+export const workspaceDirectories = (root) =>
+  [...readWorkspace(root).members].sort();
+
+/**
+ * Every package directory whose source the ownership rules hold: the
+ * workspace's members, and each directory the workspace leaves out, which is
+ * its own install root with its own manifest.
+ * @param {string} root
+ */
+const packageDirectories = (root) => {
+  const { excluded, members } = readWorkspace(root);
+  return [...members, ...excluded].sort();
 };
 
 /** @param {string} root @returns {Members} */
 const readMembers = (root) =>
   new Map(
-    workspaceDirectories(root).map((directory) => [
+    packageDirectories(root).map((directory) => [
       directory,
       {
         manifest: /** @type {Manifest} */ (
