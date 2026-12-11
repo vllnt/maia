@@ -65,6 +65,11 @@ export type Goal = {
   /** Every Session that worked on it, oldest first; the current one last. */
   readonly sessionIds: readonly string[];
   readonly state: GoalState;
+  /**
+   * The whole text as the Node holds it, once read: the title cuts its
+   * first line to 120 characters, so an edit starts from this.
+   */
+  readonly text?: string;
   /** False while the description waits for the detail's read at this revision; absent where the text is whole (the sample). */
   readonly textLoaded?: boolean;
   readonly title: string;

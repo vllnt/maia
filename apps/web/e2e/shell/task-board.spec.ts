@@ -1,6 +1,7 @@
 import type { LocalNodeClient } from "@maiaos/sdk";
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
+import { operationOf } from "../faked.ts";
 import type { BareProject } from "../seed.ts";
 import { options } from "../seed-steps.ts";
 import {
@@ -61,7 +62,7 @@ const taskOf = async (stack: Bare, taskId: string) => {
 };
 
 /** One field of the task as the Node holds it now, for `expect.poll`. */
-const fieldOf = async <TKey extends "priority" | "state" | "title">(
+const fieldOf = async <TKey extends "priority" | "state" | "text" | "title">(
   stack: Bare,
   taskId: string,
   key: TKey,
@@ -175,6 +176,67 @@ const changeElsewhere = async (stack: Bare, taskId: string, tag: string) => {
     },
     options(`task_board_${tag}_${taskId}`),
   );
+};
+
+/**
+ * Holds the page's `method` requests until `release`, then lets them reach
+ * the Node: a slow answer, with what the page sent in `seen`.
+ */
+const hold = async (page: Page, method: string) => {
+  const seen: unknown[] = [];
+  const gate: { open?: () => void } = {};
+  const opened = new Promise<void>((resolve) => {
+    gate.open = resolve;
+  });
+  await page.route("**/panel/api/operations", async (route) => {
+    const operation = operationOf(route);
+    if (operation?.method === method) {
+      seen.push(operation.parameters);
+      await opened;
+    }
+    await route.fallback();
+  });
+  return {
+    release: async () => {
+      gate.open?.();
+      await page.unroute("**/panel/api/operations");
+    },
+    seen,
+  };
+};
+
+/** Files a task through the SDK, as another client would, and gives it back. */
+const fileElsewhere = async (
+  stack: Bare,
+  workspaceId: string,
+  {
+    tag,
+    ...fields
+  }: {
+    readonly needs?: readonly string[];
+    readonly tag: string;
+    readonly text: string;
+  },
+) => {
+  const { task } = await stack.node.client.createBoardTask(
+    {
+      commandId: `command_task_board_${tag}`,
+      path: "goals",
+      workspaceId,
+      ...fields,
+    },
+    options(`task_board_${tag}`),
+  );
+  return task;
+};
+
+/** The count of the Workspace's tasks titled `title`. */
+const countOf = async (stack: Bare, workspaceId: string, title: string) => {
+  const { items } = await stack.node.client.listBoardTasks(
+    { limit: 50, workspaceId },
+    options(`task_board_count_${String(Date.now())}`),
+  );
+  return items.filter((task) => task.title === title).length;
 };
 
 test.describe(
@@ -429,6 +491,100 @@ test.describe(
         expect(watched.failed).toHaveLength(1);
         expect(watched.failed[0]).toMatch(/^board\.task\.update \d{3}$/u);
       });
+    });
+
+    // Each step below lost what the person typed before this change; soft
+    // checks let one run show every one of them.
+    test("keeps the person's text through slow answers and task moves", async ({
+      page,
+    }, info) => {
+      test.setTimeout(180_000);
+      const { stack, workspaceId } = stackOf();
+      const watched = watchPage(page);
+      const tag = info.project.name.replaceAll(/[^a-z0-9]/gu, "_");
+      const first = `Reconcile the ${tag} ledger export ${"with every regional total ".repeat(4).trim()}`;
+      const longText = `${first}\n\nKeep the whole first line.`;
+      expect(first.length).toBeGreaterThan(120);
+      const long = await fileElsewhere(stack, workspaceId, {
+        tag: `long_${tag}`,
+        text: longText,
+      });
+      const dependent = await fileElsewhere(stack, workspaceId, {
+        needs: [long.id],
+        tag: `dep_${tag}`,
+        text: `Ship the ${tag} ledger summary`,
+      });
+      await openTasks(page, stack, "light");
+
+      // A second Enter while the first create waits sends nothing, and the
+      // next draft typed meanwhile stays once the first answer comes.
+      const creates = await hold(page, "board.task.create");
+      await page.keyboard.press("c");
+      const create = page.getByRole("textbox", { name: "New task" });
+      const quick = `File the ${tag} audit once`;
+      await create.fill(quick);
+      await create.press("Enter");
+      await create.press("Enter");
+      const next = `The next ${tag} draft`;
+      await create.fill(next);
+      await creates.release();
+      await expect(taskLink(page, quick).first()).toBeVisible();
+      await expect.soft(taskLink(page, quick)).toHaveCount(1);
+      await expect.soft(create).toHaveValue(next);
+      expect.soft(creates.seen).toHaveLength(1);
+      expect.soft(await countOf(stack, workspaceId, quick)).toBe(1);
+      await create.fill("");
+      await create.press("Escape");
+
+      // E opens the exact text, not the title cut to 120 characters.
+      await taskLink(page, long.title).click();
+      const drawer = page.getByRole("dialog", { name: "Task" });
+      const longHeading = drawer.getByRole("heading", { name: long.title });
+      await expect(longHeading).toBeVisible();
+      await expectTextRead(drawer);
+      await page.keyboard.press("e");
+      const text = drawer.getByRole("textbox", { name: "Task text" });
+      await expect(text).toBeFocused();
+      await expect.soft(text).toHaveValue(longText);
+
+      // E with Save focused keeps the open draft.
+      const draft = `${longText}\nA line for the ${tag} review.`;
+      await text.fill(draft);
+      const save = drawer.getByRole("button", { exact: true, name: "Save" });
+      await save.focus();
+      await page.keyboard.press("e");
+      await expect.soft(text).toHaveValue(draft);
+      await text.fill(draft);
+
+      // While a Save waits, the text holds: a key typed then is not lost
+      // when the answer closes the editor.
+      const updates = await hold(page, "board.task.update");
+      await save.click();
+      await expect(
+        drawer.getByRole("button", { name: "Saving…" }),
+      ).toBeVisible();
+      await text.press("End");
+      await page.keyboard.type(" and more");
+      await expect.soft(text).toHaveValue(draft);
+      await updates.release();
+      await expect(text).toHaveCount(0);
+      await expect
+        .poll(async () => fieldOf(stack, long.id, "text"))
+        .toBe(draft);
+
+      // A to B and back to A: the draft left on A does not come back.
+      await expectTextRead(drawer);
+      await page.keyboard.press("e");
+      await expect(text).toBeFocused();
+      await text.fill(`${draft}\nA draft left behind.`);
+      await taskLink(drawer, dependent.title).click();
+      await expect(
+        drawer.getByRole("heading", { name: dependent.title }),
+      ).toBeVisible();
+      await page.goBack();
+      await expect(longHeading).toBeVisible();
+      await expect.soft(text).toHaveCount(0);
+      expectQuiet(watched);
     });
   },
 );

@@ -40,6 +40,8 @@ export const assignGoal = ({
   ).pipe(Effect.map(({ task }) => task));
 
 type NewTask = {
+  /** The create's command id: sent again, the Node answers the task it made and files none. */
+  readonly commandId: string;
   readonly keeper?: Keeper;
   readonly priority: GoalPriority;
   readonly text: string;
@@ -52,24 +54,27 @@ type NewTask = {
  * its priority, in Triage when asked, then kept for its assignee.
  */
 export const createGoal = ({
+  commandId,
   keeper,
   priority,
   text,
   triage,
   workspaceId,
 }: NewTask) =>
-  writeNode((client, { commandId, options }) =>
-    client.createBoardTask(
-      {
-        commandId,
-        path: GOALS_PATH,
-        priority,
-        text,
-        ...(triage ? { triage: true as const } : {}),
-        workspaceId,
-      },
-      options,
-    ),
+  writeNode(
+    (client, call) =>
+      client.createBoardTask(
+        {
+          commandId: call.commandId,
+          path: GOALS_PATH,
+          priority,
+          text,
+          ...(triage ? { triage: true as const } : {}),
+          workspaceId,
+        },
+        call.options,
+      ),
+    commandId,
   ).pipe(
     Effect.flatMap(({ task }) =>
       keeper === undefined

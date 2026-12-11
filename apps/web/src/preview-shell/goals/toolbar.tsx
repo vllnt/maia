@@ -15,6 +15,7 @@ import { Columns3, Inbox, List, Plus } from "lucide-react";
 import { FOCUS, TOUCH_TARGET } from "../../rows";
 import type { WriteOutcome } from "../frame";
 import { type Principal, PrincipalPicker } from "../people";
+import { TONE_TEXT } from "../settings";
 
 import { BOARD_COLUMNS, columnLabelOf } from "./board";
 import { OwnerFace, principalIn } from "./items";
@@ -395,6 +396,8 @@ export const LayoutToggle = ({
   </div>
 );
 
+const EMPTY_DRAFT: Omit<GoalDraft, "triage"> = { priority: "normal", text: "" };
+
 /** The create line's button: the task skips Triage, straight into the Backlog. */
 const BacklogButton = ({
   onPress,
@@ -410,11 +413,44 @@ const BacklogButton = ({
   </button>
 );
 
+type AddTask = (
+  draft: GoalDraft,
+  onOutcome: (outcome: WriteOutcome) => void,
+) => void;
+
+/**
+ * The create line's draft. One task files at a time; the line clears once
+ * the Node took it, unless the person already wrote the next, and keeps its
+ * text on a refusal.
+ */
+const useNewTask = (onAdd: AddTask) => {
+  const [draft, setDraft] = useState(EMPTY_DRAFT);
+  const filing = useRef(false);
+  return {
+    add: (triage: boolean) => (event: { preventDefault: () => void }) => {
+      event.preventDefault();
+      if (draft.text.trim() === "" || filing.current) return;
+      filing.current = true;
+      onAdd({ ...draft, triage }, ({ status }) => {
+        filing.current = false;
+        if (status === "done")
+          setDraft((current) => (current === draft ? EMPTY_DRAFT : current));
+      });
+    },
+    draft,
+    setPriority: (priority: GoalPriority) => {
+      setDraft((current) => ({ ...current, priority }));
+    },
+    setText: (text: string) => {
+      setDraft((current) => ({ ...current, text }));
+    },
+  };
+};
+
 /**
  * The "New task" line (`C`): the title, then its priority; Enter files it
  * in Triage, Mod+Enter or the button straight into the Backlog, Escape
- * leaves it. The line clears once the Node took the task and keeps its
- * text on a refusal, which the page shows under it.
+ * leaves it; a refusal shows under it (`useNewTask`).
  */
 export const QuickAdd = ({
   focusOnMount = false,
@@ -424,25 +460,12 @@ export const QuickAdd = ({
   /** Focus the line once it shows: the person asked for a new task. */
   readonly focusOnMount?: boolean;
   readonly inputRef?: RefObject<HTMLInputElement | null>;
-  readonly onAdd: (
-    draft: GoalDraft,
-    onOutcome: (outcome: WriteOutcome) => void,
-  ) => void;
+  readonly onAdd: AddTask;
 }) => {
-  const [text, setText] = useState("");
-  const [priority, setPriority] = useState<GoalPriority>("normal");
+  const { add, draft, setPriority, setText } = useNewTask(onAdd);
   useEffect(() => {
     if (focusOnMount) inputRef?.current?.focus();
   }, [focusOnMount, inputRef]);
-  const add = (triage: boolean) => (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    if (text.trim() === "") return;
-    onAdd({ priority, text, triage }, ({ status }) => {
-      if (status === "failed") return;
-      setText("");
-      setPriority("normal");
-    });
-  };
   return (
     <form
       className="flex min-h-9 flex-wrap items-center gap-2 rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-composer-border))] px-[var(--shell-thread-row-pad-x)] py-1 focus-within:border-solid focus-within:bg-[oklch(var(--shell-composer-bg))] focus-within:ring-1 focus-within:ring-ring"
@@ -472,12 +495,12 @@ export const QuickAdd = ({
         }}
         placeholder="New task, Enter for Triage"
         ref={inputRef}
-        value={text}
+        value={draft.text}
       />
       <PrioritySelect
         label="New task priority"
         onChange={setPriority}
-        value={priority}
+        value={draft.priority}
       />
       <BacklogButton onPress={add(false)} />
     </form>
@@ -488,7 +511,10 @@ export const QuickAdd = ({
 export const Refusal = ({ text }: { readonly text?: string }) =>
   text === undefined || text === "" ? null : (
     <p
-      className="text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)] text-[oklch(var(--status-failed))]"
+      className={cn(
+        "text-[length:var(--shell-fs-meta)] leading-[var(--shell-lh-meta)]",
+        TONE_TEXT.broken,
+      )}
       role="alert"
     >
       {text}

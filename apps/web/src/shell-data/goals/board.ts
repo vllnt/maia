@@ -203,6 +203,7 @@ export const withThread = (
     description: descriptionOf(task.text),
     ...(task.reason === undefined ? {} : { reason: task.reason }),
     ...(task.result === undefined ? {} : { result: task.result }),
+    text: task.text,
     textLoaded: true,
   };
 };

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { EMPTY_DATA, type PreviewData } from "../../preview-shell";
+import { goalTextOf } from "../../preview-shell/goals";
 import { entryOf } from "../../testing/session-fixtures";
 
 import {
@@ -216,6 +217,20 @@ describe("withThread", () => {
     // Old text under the newer revision would pass the compare-and-set.
     expect(goal).toBe(summary);
     expect(goal.textLoaded).toBe(false);
+  });
+
+  it("keeps the exact text when its first line runs past the 120-character title", () => {
+    const first = `Reconcile the ledger export ${"with every regional total ".repeat(5).trim()}`;
+    const text = `${first}\n\nKeep the whole first line.`;
+    expect(first.length).toBeGreaterThan(120);
+    const goal = withThread(
+      goalOf(boardTaskOf({ title: first.slice(0, 120) }), "project_one"),
+      { activity: [], messages: [], task: { ...boardTaskOf(), text } },
+    );
+    // The editor and Reload open from this text: an edit of the body must
+    // not save the title's cut first line.
+    expect(goalTextOf(goal)).toBe(text);
+    expect(goal.description).toBe("Keep the whole first line.");
   });
 });
 

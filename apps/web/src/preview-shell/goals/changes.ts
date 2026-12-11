@@ -232,21 +232,27 @@ export const changeBoard = (
 /** The protocol's title bound: the first line, at most 120 characters. */
 export const MAX_GOAL_TITLE_LENGTH = 120;
 
-/** The first line as the title (cut to the protocol bound), the rest as the description. */
+/** The first line as the title (cut to the protocol bound), the rest as the description, and the whole text. */
 export const splitGoalText = (text: string) => {
-  const [first = "", ...rest] = text.trim().split("\n");
+  const whole = text.trim();
+  const [first = "", ...rest] = whole.split("\n");
   return {
     description: rest.join("\n").trim(),
+    text: whole,
     title: first.trim().slice(0, MAX_GOAL_TITLE_LENGTH),
   };
 };
 
-/** The full text of a task as the Node takes it: its title, then its description. */
+/** The full text of a task as the Node takes it: the text read whole, else its title, then its description. */
 export const goalTextOf = (goal: {
   readonly description: string;
+  readonly text?: string;
   readonly title: string;
 }) =>
-  goal.description === "" ? goal.title : `${goal.title}\n\n${goal.description}`;
+  goal.text ??
+  (goal.description === ""
+    ? goal.title
+    : `${goal.title}\n\n${goal.description}`);
 
 type NewGoal = {
   /** Who adds it: the first activity line's actor. */
@@ -270,7 +276,7 @@ export const goalPathOf = (projectId?: string) =>
  * protocol bound), the rest its description. Undefined for blank text.
  */
 export const newGoalOf = (input: NewGoal): Goal | undefined => {
-  const { description, title } = splitGoalText(input.text);
+  const { description, text, title } = splitGoalText(input.text);
   if (title === "") return undefined;
   const { actorId, assigneeId, id, now, priority, projectId, triage } = input;
   return {
@@ -286,6 +292,7 @@ export const newGoalOf = (input: NewGoal): Goal | undefined => {
     projectId,
     sessionIds: [],
     state: triage === true ? "triage" : "ready",
+    text,
     title,
     updatedAt: now,
   };

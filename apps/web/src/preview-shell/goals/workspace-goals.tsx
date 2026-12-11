@@ -81,6 +81,20 @@ const Count = ({ value }: { readonly value: number }) => (
 const countedOf = (label: string, count: number) =>
   `${label}, ${String(count)}`;
 
+/** A lane's caps heading with its count. */
+const LaneHeading = ({
+  count,
+  label,
+}: {
+  readonly count: number;
+  readonly label: string;
+}) => (
+  <h2 aria-label={countedOf(label, count)} className={cn(CAPS, HEAD)}>
+    {label}
+    <Count value={count} />
+  </h2>
+);
+
 type ViewProps = {
   readonly columns: readonly GoalColumn[];
   readonly context: GoalItemContext;
@@ -94,13 +108,7 @@ const GoalList = ({ columns, context, links }: ViewProps) =>
     .filter((column) => column.goals.length > 0)
     .map((column) => (
       <section className="pt-[var(--shell-thread-group-gap)]" key={column.id}>
-        <h2
-          aria-label={countedOf(column.label, column.goals.length)}
-          className={cn(CAPS, HEAD)}
-        >
-          {column.label}
-          <Count value={column.goals.length} />
-        </h2>
+        <LaneHeading count={column.goals.length} label={column.label} />
         <ul className="flex flex-col">
           {column.goals.map((goal) => (
             <GoalRow
@@ -129,13 +137,7 @@ const GoalBoard = ({ columns, context, links }: ViewProps) => (
         className="flex w-[min(16rem,85%)] min-w-[min(13rem,85%)] flex-1 shrink-0 snap-start flex-col"
         key={column.id}
       >
-        <h2
-          aria-label={countedOf(column.label, column.goals.length)}
-          className={cn(CAPS, HEAD)}
-        >
-          {column.label}
-          <Count value={column.goals.length} />
-        </h2>
+        <LaneHeading count={column.goals.length} label={column.label} />
         <ul className="flex flex-col gap-y-2">
           {column.goals.map((goal) => (
             <GoalCard
@@ -167,13 +169,7 @@ const GoalBoard = ({ columns, context, links }: ViewProps) => (
  */
 const TriageQueue = ({ context, links, triage }: ViewProps) => (
   <section className="mx-auto w-full max-w-3xl pt-[var(--shell-thread-group-gap)]">
-    <h2
-      aria-label={countedOf("Needs a decision", triage.length)}
-      className={cn(CAPS, HEAD)}
-    >
-      Needs a decision
-      <Count value={triage.length} />
-    </h2>
+    <LaneHeading count={triage.length} label="Needs a decision" />
     <ul className="flex flex-col gap-y-2">
       {triage.map((goal) => (
         <li

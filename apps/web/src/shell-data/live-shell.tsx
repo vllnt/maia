@@ -63,7 +63,11 @@ import {
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
 import { backgroundNotificationWake } from "../preview-shell/attention";
-import type { SendOptions, SendOutcome } from "../preview-shell/conversation";
+import type {
+  SendOptions,
+  SendOutcome,
+  WriteOutcome,
+} from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
   type GoalSource,
@@ -492,7 +496,44 @@ const useGoalThread = (live: LiveSnapshot | undefined, goalId?: string) => {
     : undefined;
 };
 
+/**
+ * Runs one command that tells its caller how the Node took it, then reads
+ * the Node again. The program tells both outcomes itself: `command.run`
+ * answers its last run alone, and a later run must not leave this caller
+ * waiting.
+ */
+const runWithOutcome =
+  ({
+    command,
+    refresh,
+  }: {
+    readonly command: Command<unknown>;
+    readonly refresh: () => void;
+  }) =>
+  <TFailure extends WriteFailure>(
+    program: Effect.Effect<unknown, TFailure, Connection>,
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => {
+    command.run(
+      tellingFailure(
+        program.pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              onOutcome?.({ status: "done" });
+              refresh();
+            }),
+          ),
+        ),
+        ({ text }) => {
+          onOutcome?.({ status: "failed", text });
+        },
+      ),
+    );
+  };
+
 type GoalParts = {
+  /** The create command of each draft the Node has not wholly taken (`GoalContext.attempts`), kept across reads. */
+  readonly attempts: Map<string, string>;
   /** Whether the host sends `board.task.update` (`HostPage.taskUpdates`). */
   readonly canUpdate: boolean;
   readonly command: Command<unknown>;
@@ -509,6 +550,7 @@ type GoalParts = {
  * each add, never a goal the browser keeps alone.
  */
 const goalSourceOf = ({
+  attempts,
   canUpdate,
   command,
   live,
@@ -539,32 +581,16 @@ const goalSourceOf = ({
     change: (workspaceId, change, onOutcome) => {
       const program = goalProgramOf(change, {
         agentIds: new Set((agents ?? []).map(({ id }) => id)),
+        attempts,
         board: boardIn(workspaceId),
         boards,
         ...(executor === undefined ? {} : { executor }),
         start: startGoal,
       });
-      if (onOutcome === undefined) {
-        command.run(program, refresh);
-        return;
-      }
-      // As the queue's change: the program tells both outcomes itself, so
-      // the caller keeps its draft until the Node took it.
-      command.run(
-        tellingFailure(
-          program.pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                onOutcome({ status: "done" });
-                refresh();
-              }),
-            ),
-          ),
-          ({ text }) => {
-            onOutcome({ status: "failed", text });
-          },
-        ),
-      );
+      // A caller that keeps a draft hears the outcome; the rest leave a
+      // refusal to the rail.
+      if (onOutcome === undefined) command.run(program, refresh);
+      else runWithOutcome({ command, refresh })(program, onOutcome);
     },
     projectsOf: (workspaceId) =>
       shellDataOf(live, workspaceId).projects.map(({ id, name }) => ({
@@ -600,25 +626,9 @@ const queuePortOf = ({
   refresh,
 }: Pick<SourceParts, "command" | "refresh">): QueuePort => ({
   change: (_on, { change, queued }, onOutcome) => {
-    // The program tells both outcomes itself: `command.run` answers its
-    // last run alone, and a later run must not leave this row waiting.
-    command.run(
-      tellingFailure(
-        changeQueued(
-          { revision: queued.revision, turnId: queued.id },
-          change,
-        ).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              onOutcome?.({ status: "done" });
-              refresh();
-            }),
-          ),
-        ),
-        ({ text }) => {
-          onOutcome?.({ status: "failed", text });
-        },
-      ),
+    runWithOutcome({ command, refresh })(
+      changeQueued({ revision: queued.revision, turnId: queued.id }, change),
+      onOutcome,
     );
   },
   text: (_on, turnId, onText) => {
@@ -736,18 +746,7 @@ const stopOf =
       onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
       return;
     }
-    command.run(
-      tellingFailure(stopTurn(id, turnId), ({ text }) => {
-        onOutcome?.({ status: "failed", text });
-      }).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            onOutcome?.({ status: "done" });
-            refresh();
-          }),
-        ),
-      ),
-    );
+    runWithOutcome({ command, refresh })(stopTurn(id, turnId), onOutcome);
   };
 
 /** Runs one command; a refusal tells `onFailed` the Node's words, a success `onDone`, and the page reads the Node again either way. */
@@ -1164,6 +1163,7 @@ const LiveSource = memo(function LiveSource({
   const offer = usePickerOffer(signIn === "signed-in");
   const commands = useCommands();
   const { taskUpdates } = useHost();
+  const attempts = useMemo(() => new Map<string, string>(), []);
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const agents =
@@ -1176,6 +1176,7 @@ const LiveSource = memo(function LiveSource({
       : {
           ...(agents === undefined ? {} : { agents }),
           goals: goalSourceOf({
+            attempts,
             canUpdate: taskUpdates !== false,
             command: commands.command,
             live: ready,

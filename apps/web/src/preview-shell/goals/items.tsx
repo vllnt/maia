@@ -8,6 +8,7 @@ import { AsciiSpinner } from "../ascii";
 import { ShellLink as Link } from "../navigation";
 import { type Principal, PrincipalAvatar } from "../people";
 import { agentFaceOf } from "../rail";
+import { TONE_BORDER, TONE_TEXT } from "../settings";
 
 import {
   ACTION_LABELS,
@@ -106,24 +107,22 @@ export const principalIn = (
 const DOT =
   "inline-block h-[var(--shell-thread-dot)] w-[var(--shell-thread-dot)] shrink-0 rounded-full";
 
+/** A ring mark: open work, dashed while no one has taken it on. */
+const RING = cn(DOT, "border-[1.5px] border-[oklch(var(--status-ring))]");
+const DASHED_RING = cn(RING, "border-dashed");
+
 /** Each lane's mark: the shape a task in it shows. */
 const MARK: Readonly<Record<GoalColumnId, string>> = {
-  backlog: cn(
-    DOT,
-    "border-[1.5px] border-dashed border-[oklch(var(--status-ring))]",
-  ),
+  backlog: DASHED_RING,
   cancelled:
     "inline-block h-[1.5px] w-[var(--shell-thread-dot)] shrink-0 bg-[oklch(var(--shell-text-muted))]",
   done: cn(DOT, "bg-[oklch(var(--status-done))]"),
   "in-progress": cn(
-    DOT,
-    "border-[1.5px] border-[oklch(var(--status-ring))] bg-[linear-gradient(90deg,oklch(var(--status-ring))_50%,transparent_50%)]",
+    RING,
+    "bg-[linear-gradient(90deg,oklch(var(--status-ring))_50%,transparent_50%)]",
   ),
-  "in-review": cn(DOT, "border-[1.5px] border-[oklch(var(--status-ring))]"),
-  triage: cn(
-    DOT,
-    "border-[1.5px] border-dashed border-[oklch(var(--status-ring))]",
-  ),
+  "in-review": RING,
+  triage: DASHED_RING,
 };
 
 /** The task's state as a shape: dashed ring (triage, backlog), half ring (in progress; the running motion while its Session runs), full ring (in review), dot (done), triangle (failed), dash (cancelled). */
@@ -173,7 +172,7 @@ export const goalLineOf = (
   if (goal.state === "claimed" && session !== undefined)
     return { text: session.statusLine, tone: SESSION_TONE[session.status] };
   if (goal.state === "failed" && goal.reason !== undefined)
-    return { text: goal.reason, tone: "text-[oklch(var(--status-failed))]" };
+    return { text: goal.reason, tone: SESSION_TONE.failed };
   if (goal.state === "completed" && goal.result !== undefined)
     return { text: goal.result, tone: SESSION_TONE.idle };
   const blocker = startBlockerOf(goal);
@@ -197,10 +196,9 @@ export const LabelChips = ({ goal }: { readonly goal: Goal }) =>
   );
 
 const PRIORITY_STYLE = {
-  high: "text-[oklch(var(--status-needs-you))]",
+  high: TONE_TEXT["needs-you"],
   low: "text-[oklch(var(--shell-text-muted))]",
-  urgent:
-    "bg-[oklch(var(--status-failed)/0.14)] text-[oklch(var(--status-failed))]",
+  urgent: cn("border", TONE_TEXT.broken, TONE_BORDER.broken),
 } as const;
 
 /** The task's priority as a small tag; normal, the default, shows none. */

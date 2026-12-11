@@ -3,11 +3,17 @@ import { describe, expect, it } from "vitest";
 
 import { Connection, makeConnection } from "../../connection";
 import type { Goal, GoalBoardState } from "../../preview-shell/goals";
-import { failedWith, fakePage, refused } from "../../testing/fake-page";
+import {
+  failedWith,
+  fakePage,
+  refused,
+  type Sent,
+  succeeded,
+} from "../../testing/fake-page";
 
 import { goalOf, type ProjectBoard } from "./board";
 import type { GoalStart } from "./commands";
-import { boardTaskOf } from "./fixtures";
+import { boardTaskOf, FIXTURE_AT } from "./fixtures";
 import {
   type GoalContext,
   type GoalProgram,
@@ -34,6 +40,7 @@ const STARTS: GoalStart[] = [];
 
 const CONTEXT: GoalContext = {
   agentIds: new Set(["agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]),
+  attempts: new Map(),
   board: BOARD,
   boards: BOARDS,
   start: (start) => {
@@ -57,6 +64,51 @@ const run = async (program: GoalProgram, answer = refused) => {
     program.pipe(Effect.flip, Effect.provide(layer)),
   );
   return { bodies: page.sent.map(({ body }) => body), failure };
+};
+
+const AGENT = "agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+type Operation = {
+  readonly method: string;
+  readonly parameters: Record<string, unknown>;
+};
+
+/** The operation a request to the Node names, and its parameters. */
+const operationIn = ({ body }: Pick<Sent, "body">) => {
+  const { payload }: { readonly payload: Operation } = JSON.parse(body);
+  return payload;
+};
+
+/** The Node's answer to `board.task.create` under `commandId`: a new ready task. */
+const createdOf = (commandId: string) => ({
+  commandId,
+  delivery: "new",
+  method: "board.task.create",
+  receipt: {
+    actorId: "actor_operator",
+    aggregateRevision: "1",
+    commandId,
+    createdAt: FIXTURE_AT,
+    eventCursor: "2",
+    method: "board.task.create",
+    receiptId: `receipt_${commandId}`,
+    schemaVersion: 1,
+    state: "succeeded",
+    target: { id: "task_new", type: "board_task" },
+    updatedAt: FIXTURE_AT,
+  },
+  task: {
+    ...boardTaskOf({ id: "task_new", title: "Write the docs" }),
+    text: "Write the docs",
+  },
+});
+
+/** A Node that files each task, then refuses its assignment. */
+const assignRefused = (sent: Sent) => {
+  const { method, parameters } = operationIn(sent);
+  return method === "board.task.create"
+    ? succeeded(sent, createdOf(String(parameters.commandId)))
+    : failedWith(sent, { code: "board_unavailable", message: "Busy." });
 };
 
 /** The change that sets a Node task's assignee, or returns it to the pool. */
@@ -236,6 +288,49 @@ describe("goalProgramOf", () => {
     expect(person.bodies[0]).toContain('"personAssignee":"actor_local_user"');
     const pool = await run(assign());
     expect(pool.bodies[0]).toContain('"pool":true');
+  });
+
+  it("retries a filed task's assignment under its first create, so it never files the task twice", async () => {
+    const context = { ...CONTEXT, attempts: new Map<string, string>() };
+    const add = {
+      goal: newGoal({ assigneeId: AGENT, projectId: "project_one" }),
+      kind: "add",
+    } as const;
+    const first = await run(goalProgramOf(add, context), assignRefused);
+    const again = await run(goalProgramOf(add, context), assignRefused);
+    const sent = [...first.bodies, ...again.bodies].map((body) =>
+      operationIn({ body }),
+    );
+    const creates = sent.filter(({ method }) => method === "board.task.create");
+    expect(creates.map(({ parameters }) => parameters.commandId)).toEqual([
+      creates[0]?.parameters.commandId,
+      creates[0]?.parameters.commandId,
+    ]);
+    expect(sent.map(({ method }) => method)).toEqual([
+      "board.task.create",
+      "board.task.assign",
+      "board.task.create",
+      "board.task.assign",
+    ]);
+  });
+
+  it("files the next task of the same text anew once the Node took the first", async () => {
+    const attempts = new Map<string, string>();
+    const add = {
+      goal: newGoal({ projectId: "project_one" }),
+      kind: "add",
+    } as const;
+    const page = fakePage((sent) =>
+      succeeded(
+        sent,
+        createdOf(String(operationIn(sent).parameters.commandId)),
+      ),
+    );
+    const layer = Layer.succeed(Connection, makeConnection(page.platform));
+    await Effect.runPromise(
+      goalProgramOf(add, { ...CONTEXT, attempts }).pipe(Effect.provide(layer)),
+    );
+    expect(attempts.size).toBe(0);
   });
 
   it("refuses Complete without asking the Node: the claimant holds the token", async () => {

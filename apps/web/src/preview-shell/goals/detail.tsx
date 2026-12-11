@@ -24,6 +24,7 @@ import {
   type Roster,
   rosterOf,
 } from "../people";
+import { TONE_TEXT } from "../settings";
 
 import {
   acceptOf,
@@ -463,11 +464,10 @@ const DetailHeader = ({
 };
 
 /**
- * The text in the editor, the task and revision it opened on
- * (compare-and-set), whether a Save waits on the Node, and its refusal.
+ * The text in the editor, the revision it opened on (compare-and-set),
+ * whether a Save waits on the Node, and its refusal.
  */
 type Editing = {
-  readonly goalId: string;
   readonly problem?: string;
   readonly revision?: string;
   readonly saving?: boolean;
@@ -501,12 +501,10 @@ const StaleHint = ({
   readonly onEscape: (event: KeyboardEvent) => void;
 }) => {
   if (editing.revision === goal.revision) return null;
-  const loaded = goal.textLoaded !== false;
+  // Reload waits for the newer text, and for a Save that waits on the Node.
+  const loaded = goal.textLoaded !== false && editing.saving !== true;
   return (
-    <p
-      className={cn(META, "text-[oklch(var(--status-needs-you))]")}
-      role="status"
-    >
+    <p className={cn(META, TONE_TEXT["needs-you"])} role="status">
       This task changed since you started editing, so Save would be refused.{" "}
       <button
         aria-disabled={loaded ? undefined : true}
@@ -518,11 +516,7 @@ const StaleHint = ({
         )}
         onClick={() => {
           if (loaded)
-            onEdit({
-              goalId: goal.id,
-              revision: goal.revision,
-              text: goalTextOf(goal),
-            });
+            onEdit({ revision: goal.revision, text: goalTextOf(goal) });
         }}
         onKeyDown={onEscape}
         title={loaded ? undefined : TEXT_LOADING}
@@ -573,6 +567,7 @@ const EditorButtons = ({
  * `E`: the task's whole text, its first line the title. Save sends it at
  * the revision the editor opened on; when the task changed since, the
  * editor says so and Reload takes the newer text (the Node would refuse).
+ * The text holds while a Save waits, so its answer never drops a key.
  */
 const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
   const field = useRef<HTMLTextAreaElement>(null);
@@ -599,7 +594,8 @@ const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
           FOCUS,
         )}
         onChange={(event) => {
-          onEdit({ ...editing, text: event.target.value });
+          if (editing.saving !== true)
+            onEdit({ ...editing, text: event.target.value });
         }}
         onKeyDown={(event) => {
           handleEscape(event);
@@ -608,6 +604,7 @@ const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
             if (editing.saving !== true) onSave();
           }
         }}
+        readOnly={editing.saving === true}
         ref={field}
         value={editing.text}
       />
@@ -731,48 +728,50 @@ const Description = ({
 };
 
 /**
- * The open editor of the task on show, kept while a Save waits: it closes
- * once the Node took the text, and keeps the text with the refusal when it
- * did not. A move to another task leaves the draft behind. Closing gives
- * the focus back to Edit text, so the drawer's keys still reach the task.
+ * The open editor of the task on show (each task has its own detail), kept
+ * while a Save waits: the answer closes it while it still holds the text it
+ * sent, and a refusal keeps the text with the reason. Closing gives the
+ * focus back to Edit text, so the drawer's keys still reach the task.
  */
 const useEditor = (
   goal: Goal | undefined,
-  goalId: string,
   save: (editing: Editing, onOutcome: (outcome: WriteOutcome) => void) => void,
 ) => {
-  const [opened, setOpened] = useState<Editing>();
-  const editing = opened?.goalId === goalId ? opened : undefined;
+  const [editing, setEditing] = useState<Editing>();
   const editButton = useRef<HTMLButtonElement>(null);
-  const editedId = useRef<string>(undefined);
+  const wasEditing = useRef(false);
   useEffect(() => {
-    if (editing === undefined && editedId.current === goalId)
+    if (editing === undefined && wasEditing.current)
       editButton.current?.focus();
-    editedId.current = editing?.goalId;
-  }, [editing, goalId]);
-  const settle = (outcome: WriteOutcome) => {
-    setOpened((current) => {
-      if (current?.goalId !== goalId) return current;
-      return outcome.status === "done"
-        ? undefined
-        : { ...current, problem: outcome.text, saving: false };
-    });
-  };
+    wasEditing.current = editing !== undefined;
+  }, [editing]);
   return {
     close: () => {
-      setOpened(undefined);
+      setEditing(undefined);
     },
     editButton,
     editing,
     open: () => {
       if (goal !== undefined)
-        setOpened({ goalId, revision: goal.revision, text: goalTextOf(goal) });
+        setEditing(
+          (current) =>
+            current ?? { revision: goal.revision, text: goalTextOf(goal) },
+        );
     },
-    save: (next: Editing) => {
-      setOpened({ ...next, problem: undefined, saving: true });
-      save(next, settle);
+    save: (sent: Editing) => {
+      setEditing({ ...sent, problem: undefined, saving: true });
+      save(sent, (outcome) => {
+        setEditing((current) => {
+          if (current === undefined) return current;
+          if (outcome.status === "failed")
+            return { ...current, problem: outcome.text, saving: false };
+          return current.text === sent.text
+            ? undefined
+            : { ...current, saving: false };
+        });
+      });
     },
-    update: setOpened,
+    update: setEditing,
   };
 };
 
@@ -805,29 +804,22 @@ const GoalText = ({
     />
   );
 
-/** One refusal of the detail, kept with the task it belongs to. */
-type Problem = { readonly goalId: string; readonly text: string };
-
 /**
  * The detail's changes to one task: each goes to the board, and a refusal
  * shows over the text; where the host cannot send `board.task.update`, an
  * update or Accept stops here with the reason.
  */
-const useDetailChanges = (workspaceId: string, goalId: string) => {
+const useDetailChanges = (workspaceId: string) => {
   const { canUpdate = true, change, state } = useGoalBoard(workspaceId);
   const roster = rosterOf(workspaceId, state.agents);
-  const [problem, setProblem] = useState<Problem>();
+  const [problem, setProblem] = useState<string>();
   const report = (outcome: WriteOutcome) => {
-    setProblem(
-      outcome.status === "failed" ? { goalId, text: outcome.text } : undefined,
-    );
+    setProblem(outcome.status === "failed" ? outcome.text : undefined);
   };
   return {
     canUpdate,
-    problem: problem?.goalId === goalId ? problem.text : undefined,
-    refuse: (text: string) => {
-      setProblem({ goalId, text });
-    },
+    problem,
+    refuse: setProblem,
     roster,
     run: (next: GoalChange, onOutcome = report) => {
       if (!canUpdate && (next.kind === "update" || next.kind === "accept"))
@@ -840,11 +832,11 @@ const useDetailChanges = (workspaceId: string, goalId: string) => {
 
 /** The detail's task, its changes, its editor and its keys over `root`. */
 const useGoalDetail = (workspaceId: string, goalId: string) => {
-  const changes = useDetailChanges(workspaceId, goalId);
+  const changes = useDetailChanges(workspaceId);
   const { canUpdate, refuse, roster, run, state } = changes;
   const goal = state.goals.find(({ id }) => id === goalId);
   const actor = roster.viewerId;
-  const editor = useEditor(goal, goalId, ({ revision, text }, onOutcome) => {
+  const editor = useEditor(goal, ({ revision, text }, onOutcome) => {
     run(
       {
         actor,
@@ -938,10 +930,14 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
   );
 };
 
-/** The goal in the frame's drawer (the intercepted `goals/[goalId]` route): the detail with the drawer's padding and scroll. */
+/**
+ * The goal in the frame's drawer (the intercepted `goals/[goalId]` route):
+ * the detail with the drawer's padding and scroll. Each task gets its own
+ * detail (`key`), so a draft or refusal left on one never shows on another.
+ */
 export const GoalDetailPanel = (props: GoalDetailProps) => (
   <div className="h-full overflow-y-auto p-6">
-    <GoalDetail {...props} />
+    <GoalDetail key={props.goalId} {...props} />
   </div>
 );
 
@@ -969,7 +965,7 @@ export const GoalPage = (props: GoalDetailProps) => {
         />
         {projectId === undefined ? "Tasks" : "Project tasks"}
       </Link>
-      <GoalDetail {...props} />
+      <GoalDetail key={props.goalId} {...props} />
     </div>
   );
 };

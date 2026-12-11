@@ -1,3 +1,4 @@
+import { nextCompactId } from "@maiaos/client-core/id-generator";
 import { Effect } from "effect";
 
 import type { Connection, WriteFailure } from "../../connection";
@@ -28,6 +29,12 @@ export type GoalProgram = Effect.Effect<unknown, WriteFailure, Connection>;
  */
 export type GoalContext = {
   readonly agentIds: ReadonlySet<string>;
+  /**
+   * The create command of each draft the Node has not wholly taken, by
+   * draft: a retry sends it again, so the Node answers with the task it
+   * filed before an assignment failed and never files it twice.
+   */
+  readonly attempts: Map<string, string>;
   readonly board: GoalBoardState;
   readonly boards: readonly ProjectBoard[];
   readonly executor?: string;
@@ -78,20 +85,41 @@ const keeperOf = (
  */
 const addProgram = (
   { goal }: Extract<GoalChange, { readonly kind: "add" }>,
-  { agentIds, boards }: GoalContext,
+  { agentIds, attempts, boards }: GoalContext,
 ): GoalProgram => {
   if (goal.projectId === undefined) return refuse(NOT_ON_NODE.organisation);
   const board = boards.find(({ projectId }) => projectId === goal.projectId);
   if (board === undefined) return refuse(NOT_ON_NODE.board(goal.projectId));
   const keeper = keeperOf(goal.assigneeId, agentIds);
-  return createGoal({
+  const task = {
     ...(keeper === undefined ? {} : { keeper }),
     priority: goal.priority,
     text: goalTextOf(goal),
     triage: goal.state === "triage",
     workspaceId: board.workspaceId,
-  });
+  };
+  return underFirstCommand(attempts, JSON.stringify(task), (commandId) =>
+    createGoal({ ...task, commandId }),
+  );
 };
+
+/**
+ * Runs `create` under the command its draft got on its first try, and
+ * forgets that command once the Node took the whole draft.
+ */
+const underFirstCommand = (
+  attempts: Map<string, string>,
+  draft: string,
+  create: (commandId: string) => GoalProgram,
+): GoalProgram =>
+  nextCompactId("command").pipe(
+    Effect.map((fresh) => attempts.get(draft) ?? fresh),
+    Effect.tap((commandId) =>
+      Effect.sync(() => attempts.set(draft, commandId)),
+    ),
+    Effect.flatMap(create),
+    Effect.tap(() => Effect.sync(() => attempts.delete(draft))),
+  );
 
 type TaskAt = { readonly revision: string; readonly taskId: string };
 
