@@ -299,7 +299,10 @@ native compilation adds to the rules above:
   `Object.setPrototypeOf` and uses constructs scriptc does not lower yet
   (46 to 50 reasons in the [prototypes](./development.mdx#native-gate)),
   and `@effect/platform-node-shared` needs one too, so no program that
-  imports `effect` passes the gate yet. Fix such a finding in your own code;
+  imports `effect` passes the gate yet. The native programs stay on Effect
+  4.0.0, whose default scriptc build needs no island
+  ([native programs](./development.mdx#native-programs)). Fix such a
+  finding in your own code;
   Effect's own divergences pass only as
   [accepted blockers](./development.mdx#accepted-blockers).
 - **Fix the key order of hashed values.** scriptc warns (SC6014) when objects

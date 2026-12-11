@@ -302,6 +302,8 @@ void test("the owners file names an owner for each path that gates or ships a ch
       "/scripts/eslint/",
       "/pnpm-workspace.yaml",
       "/tools/native/",
+      "/services/host-prototype/pnpm-workspace.yaml",
+      "/services/model-proxy-prototype/pnpm-workspace.yaml",
       "/SECURITY.md",
       "/packages/protocol/",
     ],
@@ -320,6 +322,8 @@ void test("a new dependency version waits 7 days, and only the approved packages
     "@anthropic-ai/claude-agent-sdk-*",
     "effect",
     "@effect/*",
+    "scriptc",
+    "@scriptc/*",
     "@vllnt/*",
     "@earendil-works/pi-*",
   ]);

@@ -81,6 +81,12 @@ packages:
   - apps/*
   - packages/*
   - services/*
+  # The native programs are their own install roots, on Effect 4.0.0 (owner
+  # decision, 11 Dec 2026): see the native programs in
+  # docs/contributing/development.mdx. The rest of the repository stays on
+  # the catalog's Effect and keeps its updates.
+  - "!services/host-prototype"
+  - "!services/model-proxy-prototype"
 
 catalog:
   "@tamagui/core": 2.7.4
@@ -139,6 +145,10 @@ minimumReleaseAgeExclude:
   # the wait.
   - effect
   - "@effect/*"
+  # Approved by the operator (11 Dec 2026): scriptc releases are taken without
+  # the wait.
+  - scriptc
+  - "@scriptc/*"
   # Approved by the operator (2 Oct 2026): the operator's own packages.
   - "@vllnt/*"
   # Approved by the operator (2 Oct 2026): official Pi packages from Earendil

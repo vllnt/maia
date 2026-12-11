@@ -7,7 +7,7 @@ import { parse } from "yaml";
 
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 
-import { workspaceDirectories } from "./package-ownership.mjs";
+import { packageDirectories } from "./package-ownership.mjs";
 
 /**
  * Lean-development defaults: scripts and workflows keep a shared host's memory
@@ -184,7 +184,7 @@ export const rules = [
 
 /** @param {string} root */
 const packageUnits = (root) =>
-  ["", ...workspaceDirectories(root)].flatMap((directory) => {
+  ["", ...packageDirectories(root)].flatMap((directory) => {
     const file = posix.join(directory, "package.json");
     /** @type {{ scripts?: Record<string, string> }} */
     const manifest = JSON.parse(readFileSync(resolve(root, file), "utf8"));
