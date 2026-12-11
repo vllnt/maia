@@ -333,54 +333,74 @@ pnpm native:gate --all                     # every package with a baseline
 The gate runs `scriptc coverage` on the package's entry, in the package
 folder, with `--strict --node-islands=off --fail-on=blockers` and
 `--print diagnostics`, and reads the JSON report. The entry is `src/index.ts`
-unless the baseline or `--entry` names another. It counts only diagnostics in the package's own files, so a
-dependency upgrade cannot move a count. It fails when:
+unless the baseline or `--entry` names another. Dynamic sites and fences
+count in the package's own files only, so a dependency upgrade cannot move
+them. scriptc reports real paths, so the gate compares the package by its
+real path too: a checkout reached through a symbolic link counts the same.
+It fails when:
 
+- scriptc stops before compiling: the source does not typecheck, and the
+  report's phase is `preflight`. The message names the first diagnostic.
 - The program needs a Node island: an npm package it loads falls outside
   scriptc's native subset.
-- A statement of the package cannot compile (a blocker).
+- The program has a blocker, in the package or in any dependency: a
+  statement that cannot compile (category `unsupported`), a divergence
+  (category `divergence`, where native code behaves unlike Node, such as a
+  conversion that copies an array Node would share), or any other finding
+  that is neither a dynamic site nor a fence. The message names each file,
+  line and category.
 - Dynamic sites grow past the baseline. A dynamic site is an SC61xx finding:
   code that runs in scriptc's slower dynamic tier, usually because a value is
   untyped.
 - A fence appears that the baseline lacks. A fence is a deferred operation: it
   compiles, but throws when it runs. Each fence's id (such as
-  `SC2020-a732e190`) must also appear in a test file of the package, next to
-  the test that reaches it.
+  `SC2020-a732e190`) must also appear in a test file of the package
+  (`*.test.*` or `*.spec.*`), next to the test that reaches it. Fences inside
+  dependencies, Effect's included, are outside the package's own files: the
+  gate does not count them, and only runtime and differential tests cover
+  them.
 - A source file has a `scriptc-allow` comment, which would hide a finding from
   the report. The baseline is the only allowance.
 - scriptc crashes, exits with a code other than 0 or 1, or prints no readable
   report. `--strict` exits 1 whenever it finds anything, so the exit code alone
   is not the verdict.
 
-Baselines live in `scripts/quality/native-gate-baselines.json`, with the
-scriptc version that measured them. A package without one fails, and the
+Baselines live in `scripts/quality/native-gate-baselines.json`, each with
+the scriptc version that measured it. A package without one fails, and the
 message says how to add one. `--write` seeds a package that has none, records
-a shrink, and re-seeds every count in the pull request that upgrades scriptc;
-it refuses growth, a Node island and a blocker, so any other growth is a hand
-edit that review sees.
+a shrink, and re-seeds a package's counts in the pull request that upgrades
+scriptc. It records nothing while any other finding stands, and it refuses
+growth, so any other growth is a hand edit that review sees. The gate checks
+the file's shape before it runs scriptc.
 
 `pnpm check:architecture` runs `--all` once a package has a baseline; until
 then it lists the gate as not run, which is not a pass. No CI job runs the
 gate: a dedicated job comes with the first baseline. A run analyzes every
-dependency the entry reaches: `@maiaos/protocol` takes about 7 minutes and
+dependency the entry reaches: `@maiaos/protocol` takes about 5 minutes and
 1.7 GiB of memory on Linux x64.
 
 No package has a baseline yet. Effect loads the `FormData` global, which
 native code does not provide, so every program that imports `effect` needs a
-Node island, and every runtime package does. `@maiaos/protocol` also has 56
-blocker sites and 8 dynamic sites in its own files (scriptc 0.5.0).
+Node island, and every runtime package does. Under scriptc 0.5.2,
+`@maiaos/protocol` also has 133 blocker sites: 56 statements that cannot
+compile and 75 divergences in its own files, and 2 divergences in Effect.
 
 scriptc stays out of the repository's install: the compiler packages take
 about 0.8 GB on Linux x64. `tools/native` is its own install root, outside the
 pnpm workspace, with `scriptc` pinned exactly in its `package.json` and its own
 lockfile. The first `pnpm native:gate` run installs it with
 `pnpm --dir tools/native install --frozen-lockfile`, says it is a one-time
-download, and no other command installs it. The install script of `scriptc`
+download, and no other command installs it. A run installs again when the
+installed compiler's version differs from the pin, and it checks the package
+names before it installs anything. The install script of `scriptc`
 copies the compiler from the matching `@scriptc/cli-<platform>` optional
 package into its own `bin` folder and downloads nothing; `allowBuilds` in
 `tools/native/pnpm-workspace.yaml` lets it run. An upgrade is a pull request
 that changes that pin and re-seeds the baselines, so its diff shows what
-moved.
+moved. `tools/native` keeps the repository's dependency policy: a code owner
+reviews it, Dependabot proposes its updates, and a version installs 7 days
+after its release, except scriptc and its `@scriptc/*` packages, which the
+operator takes without the wait (approved 11 Dec 2026).
 
 ### Confirmation flags
 

@@ -267,14 +267,17 @@ native compilation adds to the rules above:
   `Map` of one type passed where another is expected does not compile.
 - **Reach the platform through Effect services.** A Node global that native
   code lacks makes the program need a Node island. Effect itself loads
-  `FormData` today (4.1.7 and 4.2.1, scriptc 0.5.0), so no program that
+  `FormData` today (Effect 4.1.7, scriptc 0.5.2), so no program that
   imports `effect` passes the gate yet.
 - **Fix the key order of hashed values.** scriptc warns (SC6014) when objects
   of one type create their keys in different orders. Their JSON, and any hash
   of it, can then differ between Node and native, so code whose bytes are
   hashed or stored builds each object in one order.
 - **Reach every fence from a test.** A fence compiles but throws when it runs.
-  A test reaches it and names its id; the baseline only shrinks.
+  A test reaches it and names its id; the baseline only shrinks. The gate
+  does not count fences inside dependencies, Effect's included
+  ([native gate](./development.mdx#native-gate)); runtime and differential
+  tests cover those.
 - **Tests stay on Node.** Vitest cannot run under scriptc. A Node-versus-native
   differential suite, planned, will check the native executables through
   their public surfaces.
