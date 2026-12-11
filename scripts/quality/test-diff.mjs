@@ -78,6 +78,7 @@ const FIXTURE_EPOCH = "1767225600";
  *   argv?: ReadonlyArray<string>; call?: string;
  *   checks?: ReadonlyArray<string>; credential?: string; expected?: unknown; id: string; ignore?: ReadonlyArray<string>;
  *   method?: string; parameters?: unknown;
+ *   presentOn?: Readonly<Record<string, ReadonlyArray<string>>>;
  *   protocolVersion?: string; save?: Readonly<Record<string, string>>;
  *   stdin?: string; surface: "cli" | "http" | "sdk";
  *   vary?: Readonly<Record<string, string>>;
@@ -86,7 +87,8 @@ const FIXTURE_EPOCH = "1767225600";
  * needs, and its output's `wire` lists every exchange the recorder saw.
  * `checks` names the `caseChecks` its raw output must pass first.
  * `save` keeps values of the raw output, by path, for `${name}` in later
- * cases; `ignore` replaces host-specific paths; `vary` maps a path to the
+ * cases; `ignore` replaces host-specific paths; `presentOn` maps a path
+ * to the platforms whose Node sends that field; `vary` maps a path to the
  * kind of value that differs between runs there: `time`, `time-after
  * <path>` (or `$name`, a value an earlier case saved), `digest`, `token` or
  * `cursor`.
@@ -1039,6 +1041,36 @@ const observe = async (resolved, { recorder, state, surfaces: context }) => {
 };
 
 /**
+ * `value` without the field at a dotted path of object keys.
+ * @param {unknown} value @param {string} path @returns {unknown}
+ */
+const omitPath = (value, path) => {
+  const [head = "", ...rest] = path.split(".");
+  if (!isRecord(value) || !(head in value)) return value;
+  return rest.length === 0
+    ? Object.fromEntries(Object.entries(value).filter(([key]) => key !== head))
+    : { ...value, [head]: omitPath(value[head], rest.join(".")) };
+};
+
+/**
+ * Why a case's output differs from its golden on `platform`, or nothing.
+ * A path of `presentOn` is a field the Node sends on the listed platforms
+ * alone: there the golden's field must be in the output, and on any other
+ * platform the field must be absent, and the comparison drops the golden's.
+ * @param {{ actual: unknown; expected: unknown; platform: NodeJS.Platform; presentOn: Readonly<Record<string, ReadonlyArray<string>>>; raw: unknown }} input
+ * @returns {string | undefined}
+ */
+export const caseFailure = ({ actual, expected, platform, presentOn, raw }) => {
+  const elsewhere = Object.entries(presentOn)
+    .filter(([, platforms]) => !platforms.includes(platform))
+    .map(([path]) => path);
+  const shown = elsewhere.find((path) => at(raw, path) !== undefined);
+  return shown === undefined
+    ? firstDifference(elsewhere.reduce(omitPath, expected), actual)
+    : `${shown}: present on ${platform}, which presentOn does not list`;
+};
+
+/**
  * What a failed case's output says about the failure: its error, a CLI's
  * stdout and stderr, normalized and cut to 400 characters, or nothing.
  * @param {unknown} actual @returns {string}
@@ -1092,7 +1124,13 @@ const runCase = async (
       .at(0) ??
     (testCase.expected === undefined
       ? "no golden; record it with --write"
-      : firstDifference(testCase.expected, actual));
+      : caseFailure({
+          actual,
+          expected: testCase.expected,
+          platform: process.platform,
+          presentOn: resolved.presentOn ?? {},
+          raw,
+        }));
   if (failure === undefined)
     coveredOperations(raw.wire).forEach((operation) =>
       state.covered.add(operation),

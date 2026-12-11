@@ -12,6 +12,7 @@ import { runCommand } from "../lib/process.mjs";
 import {
   canonicalJson,
   caseChecks,
+  caseFailure,
   checkVectors,
   cliOutput,
   connectionFile,
@@ -580,4 +581,97 @@ void test("the suite finds the Node's connection file where the Node's platform 
   // macOS: the system temporary folder, named for the user.
   const darwin = place(join(root, "tmp", `maia-${identity}`));
   assert.equal(connectionFile(environment, "darwin"), darwin);
+});
+
+/**
+ * A node.status output with or without the executor host, as the golden
+ * holds it (`<ignored>`) and as the Node sent it.
+ * @param {boolean} reported
+ */
+const statusOutput = (reported) => {
+  const result = reported
+    ? { executorHost: { sandbox: "bwrap" }, lifecycle: "ready" }
+    : { lifecycle: "ready" };
+  const raw = { payload: { result } };
+  return {
+    actual: ignorePaths(raw, ["payload.result.executorHost"]),
+    raw,
+  };
+};
+const statusGolden = {
+  payload: { result: { executorHost: "<ignored>", lifecycle: "ready" } },
+};
+const linuxOnly = { ["payload.result.executorHost"]: ["linux"] };
+
+void test("a field present on listed platforms fails when it is missing on one of them", () => {
+  const failure = caseFailure({
+    ...statusOutput(false),
+    expected: statusGolden,
+    platform: "linux",
+    presentOn: linuxOnly,
+  });
+  assert.match(String(failure), /payload\.result\.executorHost/u);
+  assert.equal(
+    caseFailure({
+      ...statusOutput(true),
+      expected: statusGolden,
+      platform: "linux",
+      presentOn: linuxOnly,
+    }),
+    undefined,
+  );
+});
+
+void test("a field present on listed platforms may be missing on any other", () => {
+  assert.equal(
+    caseFailure({
+      ...statusOutput(false),
+      expected: statusGolden,
+      platform: "darwin",
+      presentOn: linuxOnly,
+    }),
+    undefined,
+  );
+});
+
+void test("a field present on listed platforms fails when it shows up on another", () => {
+  assert.match(
+    String(
+      caseFailure({
+        ...statusOutput(true),
+        expected: statusGolden,
+        platform: "darwin",
+        presentOn: linuxOnly,
+      }),
+    ),
+    /payload\.result\.executorHost: present on darwin, which presentOn does not list/u,
+  );
+});
+
+void test("the node.status executor host is present on exactly the platforms whose Node sends it", () => {
+  const source = readFileSync(
+    join(repositoryRoot, "services/node/src/application/node-status.ts"),
+    "utf8",
+  );
+  const start = source.indexOf("export const nodeExecutorHost = (");
+  assert.ok(start >= 0, "nodeExecutorHost is gone; follow its rule here");
+  const body = source.slice(
+    start,
+    source.indexOf(": Effect.undefined;", start),
+  );
+  const sending = [...body.matchAll(/process\.platform === "(\w+)"/gu)].map(
+    ([, platform]) => String(platform),
+  );
+  /** @type {{ cases: ReadonlyArray<{ expected?: unknown; id: string; presentOn?: Readonly<Record<string, ReadonlyArray<string>>> }> }} */
+  const fixture = JSON.parse(
+    readFileSync(
+      join(repositoryRoot, "scripts/quality/fixtures/operation-cases.json"),
+      "utf8",
+    ),
+  );
+  const status = fixture.cases.find(({ id }) => id === "node-status");
+  assert.deepEqual(status?.presentOn, {
+    ["payload.result.executorHost"]: sending,
+  });
+  assert.deepEqual(sending, ["linux"]);
 });
