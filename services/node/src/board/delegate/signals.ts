@@ -67,17 +67,25 @@ const heldSchema = Schema.Struct({
 });
 type Held = typeof heldSchema.Type;
 
-/** The tasks a Session holds by a claim with no lease: the ones a delegation made. */
+/** A task a Session holds by a claim with no lease: one a delegation made. */
+const DELEGATED = `claimant IS NOT NULL AND lease_expires_at IS NULL
+  AND state IN ('claimed', 'in_review')`;
+
 const HELD = `SELECT thread_id AS taskId, state, revision, claimant,
     claimant_session_ended AS ended
-  FROM board_tasks
-  WHERE claimant_session_id = ? AND lease_expires_at IS NULL
-    AND state IN ('claimed', 'in_review')`;
+  FROM board_tasks WHERE claimant_session_id = ? AND ${DELEGATED}`;
+
+const HOLDERS = `SELECT DISTINCT claimant_session_id AS sessionId
+  FROM board_tasks WHERE claimant_session_id IS NOT NULL AND ${DELEGATED}
+  ORDER BY claimant_session_id`;
 
 const GOAL =
   "SELECT state FROM session_goals WHERE session_id = ? AND text IS NOT NULL";
 
 const decodeHeld = Schema.decodeUnknownSync(Schema.Array(heldSchema));
+const decodeHolders = Schema.decodeUnknownSync(
+  Schema.Array(Schema.Struct({ sessionId: Schema.String })),
+);
 const decodeGoal = Schema.decodeUnknownSync(
   Schema.UndefinedOr(Schema.Struct({ state: Schema.String })),
 );
@@ -208,31 +216,22 @@ const applyMove = (
     });
 };
 
-/**
- * Settles every task the Session holds by delegation against its work now,
- * in the caller's open transaction: the `github` scope calls it on each
- * link, unlink, reading and goal change, with `followed` reading the
- * Session's pull requests among the ones its poll reads, and the board alone
- * writes `board_tasks`. A task moves when its state changes, never
- * otherwise; an ended Session's task reads `blocked` until a merge or a
- * failed goal settles it. `linked` adds the reply that links a new pull
- * request.
- */
-export const reconcileDelegatedTasks = (
+type Settling = {
+  readonly at: string;
+  readonly followed: (sessionId: string) => readonly FollowedPull[];
+  readonly linked?: Pull & { readonly sessionId: string };
+};
+
+/** Settles the tasks one Session holds by delegation; `linked`, when it names the Session, adds the reply that links its new pull request. */
+const settleSession = (
   database: DatabaseSync,
-  input: {
-    readonly at: string;
-    readonly followed: () => readonly FollowedPull[];
-    readonly linked?: Pull;
-    readonly sessionId: string;
-  },
+  sessionId: string,
+  { at, followed, linked }: Settling,
 ): void => {
-  const { at, linked, sessionId } = input;
   const held = decodeHeld(database.prepare(HELD).all(sessionId));
-  if (held.length === 0) return;
-  const target = targetOf(database, sessionId, input.followed());
+  const target = targetOf(database, sessionId, followed(sessionId));
   held.forEach((task) => {
-    if (linked !== undefined)
+    if (linked?.sessionId === sessionId)
       appendLinkReply(database, {
         at,
         author: parseActor(task.claimant),
@@ -248,12 +247,29 @@ export const reconcileDelegatedTasks = (
 };
 
 /**
+ * Settles every task each Session holds by delegation against its work now,
+ * in the caller's open transaction: the `github` scope calls it on each
+ * link, unlink, watch, reading, poll and goal change, since one Session's
+ * change can push another's pull request out of the poll, with `followed`
+ * reading a Session's pull requests among the ones the poll reads; the board
+ * alone writes `board_tasks`. A task moves when its state changes, never
+ * otherwise; an ended Session's task reads `blocked` until a merge or a
+ * failed goal settles it.
+ */
+export const reconcileDelegatedTasks = (
+  database: DatabaseSync,
+  input: Settling,
+): void => {
+  decodeHolders(database.prepare(HOLDERS).all()).forEach(({ sessionId }) => {
+    settleSession(database, sessionId, input);
+  });
+};
+
+/**
  * The SQL test that a link's Session, `<link>.session_id`, holds a task by
  * delegation: the `github` poll reads that link, within its bounds, without
  * a wake grant.
  */
 export const delegatedSessionSql = (sessionColumn: string): string =>
-  `EXISTS (SELECT 1 FROM board_tasks b
-    WHERE b.claimant_session_id = ${sessionColumn}
-      AND b.claimant IS NOT NULL AND b.lease_expires_at IS NULL
-      AND b.state IN ('claimed', 'in_review'))`;
+  `EXISTS (SELECT 1 FROM board_tasks
+    WHERE claimant_session_id = ${sessionColumn} AND ${DELEGATED})`;

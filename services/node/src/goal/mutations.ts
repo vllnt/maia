@@ -769,10 +769,7 @@ export const mutateGoal = (
       input: journalInput(identity, request.parameters.sessionId, prepared),
       mutate: () => {
         prepared.apply();
-        reconcileBoardOf(context.database, {
-          at: context.now,
-          sessionId: request.parameters.sessionId,
-        });
+        reconcileBoardOf(context.database, { at: context.now });
       },
       recordedAt: context.now,
     }),

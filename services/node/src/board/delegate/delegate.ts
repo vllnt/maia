@@ -100,10 +100,11 @@ const requireGoalWithinLimit = (create: SessionCreateParameters) =>
       )
     : Effect.void;
 
-/** The `session.create` a delegation makes: a worker in the task's Workspace with its goal, labelled with the task. */
+/** The `session.create` a delegation makes: a worker in the task's Workspace with the goal drafted from it, labelled with the task. */
 const sessionCreateOf = (
   parameters: Parameters<"board.task.delegate.preview">,
   task: BoardTask,
+  goal: BoardTaskDelegatePreviewResult["goal"],
 ): SessionCreateParameters => {
   const { commandId, connectionId, executor, model } = parameters;
   return {
@@ -111,7 +112,7 @@ const sessionCreateOf = (
     ...(connectionId === undefined ? {} : { connectionId }),
     ...(executor === undefined ? {} : { executor }),
     expectedRevision: "0",
-    goal: goalDraftOf(task),
+    goal,
     labels: { task: task.id },
     ...(model === undefined ? {} : { model }),
     role: "worker",
@@ -131,11 +132,12 @@ const requireCreatable = (
       requireDelegable(context, parameters),
     ),
     (task) => {
-      const create = sessionCreateOf(parameters, task);
+      const goal = goalDraftOf(task);
+      const create = sessionCreateOf(parameters, task, goal);
       return Effect.andThen(
         requireGoalWithinLimit(create),
         sessionCreateParametersSchema.safeParse(create).success
-          ? Effect.succeed({ create, task })
+          ? Effect.succeed({ create, goal, task })
           : Effect.fail(
               makeNodeRuntimeError(
                 "frame_invalid",
@@ -170,7 +172,7 @@ const previewOf = Effect.fn("Board.previewDelegation")(function* (
   caller: BoardCaller,
   parameters: Parameters<"board.task.delegate.preview">,
 ) {
-  const { create, task } = yield* requireCreatable(
+  const { create, goal, task } = yield* requireCreatable(
     services,
     caller,
     parameters,
@@ -180,7 +182,7 @@ const previewOf = Effect.fn("Board.previewDelegation")(function* (
   return {
     ...parameters,
     claimBinding: "session",
-    goal: goalDraftOf(task),
+    goal,
     inputDigest,
     method: "board.task.delegate.preview",
     proof: services.previewProofs.seal(

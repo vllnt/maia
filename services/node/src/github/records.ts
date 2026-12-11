@@ -387,42 +387,33 @@ export const isPrLinkProjectArchived = (
     )
     .get(linkId) !== undefined;
 
-/** The links a poll reads, through the host or an active Connection: admitted ones first, so the caps cut followed ones first, each oldest first. */
-const listWatchedLinks = (
-  database: DatabaseSync,
-  limit: number,
-): readonly WatchedLink[] =>
+/**
+ * The links one poll reads, through the host or an active Connection:
+ * admitted ones first, then each oldest first. The host `gh`'s cap cuts
+ * host links before the Node's cap cuts the rest, so a host link past its
+ * cap never takes an App link's place; a link watched before a cap existed
+ * waits.
+ */
+export const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
   database
     .prepare(
-      `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
-       FROM pr_links l
-       WHERE ${POLLED_LINK_SQL}
-         AND NOT ${archivedProjectForSessionSql("l.session_id")}
-         AND (connection_id IS NULL OR connection_id IN (
-         SELECT connection_id FROM github_connections WHERE state = 'active'
-       ))
-       ORDER BY ${ADMITTED_SQL} DESC, created_at, link_id LIMIT ?`,
+      `WITH ranked AS (
+         SELECT l.link_id AS ranked_id, ${ADMITTED_SQL} AS admitted,
+           row_number() OVER (PARTITION BY l.connection_id IS NULL
+             ORDER BY ${ADMITTED_SQL} DESC, l.created_at, l.link_id) AS place
+         FROM pr_links l
+         WHERE ${POLLED_LINK_SQL}
+           AND NOT ${archivedProjectForSessionSql("l.session_id")}
+           AND (l.connection_id IS NULL OR l.connection_id IN (
+             SELECT connection_id FROM github_connections
+             WHERE state = 'active')))
+       SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
+       FROM ranked r JOIN pr_links l ON l.link_id = r.ranked_id
+       WHERE l.connection_id IS NOT NULL OR r.place <= ?
+       ORDER BY r.admitted DESC, l.created_at, l.link_id LIMIT ?`,
     )
-    .all(limit)
+    .all(MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS)
     .map(watchedLinkOf);
-
-/** The links in order, with no host link past the first `cap`; a link watched before the cap existed waits. */
-export const withinHostCap = (
-  links: readonly WatchedLink[],
-  cap: number,
-): readonly WatchedLink[] => {
-  const beyond = new Set(
-    links.filter(({ app }) => app === undefined).slice(cap),
-  );
-  return links.filter((link) => !beyond.has(link));
-};
-
-/** The links one poll reads: oldest first, within the Node's cap and the host `gh`'s. */
-export const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
-  withinHostCap(
-    listWatchedLinks(database, MAX_WATCHED_LINKS),
-    MAX_HOST_WATCHED_LINKS,
-  );
 
 const decodePulls = Schema.decodeUnknownSync(
   Schema.Array(
@@ -454,20 +445,25 @@ const followedPullsOf = (
 };
 
 /**
- * Settles the board tasks the Session holds by delegation against the pull
- * requests the Node polls for it and its goal, in the caller's transaction.
+ * Settles the board tasks every Session holds by delegation against the
+ * pull requests the Node polls for it and its goal, in the caller's
+ * transaction: one Session's link, watch or trigger can push another's out
+ * of the poll. `linked` names a Session's new pull request.
  */
 export const reconcileBoardOf = (
   database: DatabaseSync,
   input: {
     readonly at: string;
-    readonly linked?: { readonly number: number; readonly repository: string };
-    readonly sessionId: string;
+    readonly linked?: {
+      readonly number: number;
+      readonly repository: string;
+      readonly sessionId: string;
+    };
   },
 ): void => {
   reconcileDelegatedTasks(database, {
     ...input,
-    followed: () => followedPullsOf(database, input.sessionId),
+    followed: (sessionId) => followedPullsOf(database, sessionId),
   });
 };
 
@@ -592,7 +588,7 @@ export const writeObservation = (
     .run(value, linkId);
   if (sessionId === undefined) return;
   signalPrStatus(database, { linkId, recordedAt, sessionId });
-  if (reads) reconcileBoardOf(database, { at: recordedAt, sessionId });
+  if (reads) reconcileBoardOf(database, { at: recordedAt });
 };
 
 /** Which pull requests of which repository, as the Sessions of which Workspace linked them. */

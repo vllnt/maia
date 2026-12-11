@@ -35,6 +35,7 @@ import {
   type LinkedSessionsQuery,
   listEventKeys,
   polledLinks,
+  reconcileBoardOf,
   type RecordedEvent,
   requireReadableLink,
   signalPrStatus,
@@ -82,6 +83,12 @@ export type GithubDatabaseOperations = PrChecksStore<WatchedLink> & {
   readonly linkedPrSessions: (
     query: LinkedSessionsQuery,
   ) => Effect.Effect<ReadonlyMap<number, string>, NodeRuntimeError>;
+  /**
+   * The links one poll reads, after it settles every delegated task against
+   * them, so a change that moved them outside a link, a watch or a reading
+   * (a trigger, a revoked Connection, an archived Project) settles within a
+   * poll.
+   */
   readonly listWatchedPrLinks: Effect.Effect<
     readonly WatchedLink[],
     NodeRuntimeError
@@ -278,9 +285,10 @@ const watcherOperations = ({
           ...listFiredKeys(database, linkId),
         ]),
     ),
-  listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
-    polledLinks(database),
-  ),
+  listWatchedPrLinks: watcherWrite({ database, semaphore }, (at) => {
+    reconcileBoardOf(database, { at });
+    return polledLinks(database);
+  }),
   recordPrEvents: (linkId, events) =>
     writePollResult({ database, semaphore }, linkId, (now) => {
       insertEvents(database, { events, linkId, now });

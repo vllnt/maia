@@ -44,7 +44,7 @@ const exhaust = (
     }),
     recordedAt,
   });
-  reconcileBoardOf(database, { at: recordedAt, sessionId });
+  reconcileBoardOf(database, { at: recordedAt });
 };
 
 /**

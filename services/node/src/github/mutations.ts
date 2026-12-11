@@ -387,7 +387,7 @@ const newLink = (
     watching: false,
   });
 
-/** A link, unlink or watch change moves what the board's delegated tasks follow; a new link adds its reply. */
+/** A link, unlink or watch change moves what every delegated task follows; a new link adds its reply. */
 const reconcileBoard = (
   context: GithubStoreContext,
   link: PrLink,
@@ -396,7 +396,6 @@ const reconcileBoard = (
   reconcileBoardOf(context.database, {
     at: context.now,
     ...(isNew ? { linked: link } : {}),
-    sessionId: link.sessionId,
   });
 };
 

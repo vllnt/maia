@@ -42,12 +42,17 @@ const delegated = Effect.gen(function* () {
     previewProofs: makePreviewProofs(),
     semaphore: yield* Semaphore.make(1),
   });
-  const link = (number: number, sessionId = "session_d1") =>
+  const link = (
+    number: number,
+    sessionId = "session_d1",
+    connectionId?: string,
+  ) =>
     Effect.map(
       github.executeGithubRequest(OPERATOR_ID, {
         method: "pr.link",
         parameters: {
           commandId: `command_link_${String(number)}`,
+          ...(connectionId === undefined ? {} : { connectionId }),
           number,
           repository: "example/app",
           sessionId,
@@ -274,6 +279,76 @@ describe("a delegated task follows its Session's pull requests and goal", () => 
   );
 
   it.effect(
+    "cuts host links at the host's cap before the Node's, so a link through an App polls after 15 older host links",
+    () =>
+      Effect.gen(function* () {
+        const { database, link, polled, services, store } = yield* delegated;
+        yield* delegateTask(services, yield* createTask(store));
+        yield* delegateTask(services, yield* createTask(store));
+        yield* Effect.forEach(
+          Array.from({ length: 15 }, (_, index) => index + 1),
+          (number) => link(number, `session_d${String(Math.ceil(number / 5))}`),
+        );
+        database
+          .prepare(
+            `INSERT INTO github_connections(connection_id, name, app_id,
+              installation_id, state, revision, created_at, updated_at)
+            VALUES ('githubconn_app', 'example-org', 1, 1, 'active', 1, ?, ?)`,
+          )
+          .run(AT, AT);
+        yield* delegateTask(services, yield* createTask(store));
+        yield* link(16, "session_d4", "githubconn_app");
+        expect(yield* polled).toEqual([1, 2, 3, 4, 16]);
+      }),
+  );
+
+  it.effect(
+    "settles a task whose pull request another Session's watch pushes out of the poll: a done goal completes it",
+    () =>
+      Effect.gen(function* () {
+        const { database, goal, link, show, watch } = yield* delegated;
+        insertSession(database, "session_01");
+        insertSession(database, "session_02");
+        yield* Effect.forEach([21, 22, 23], (number) =>
+          Effect.flatMap(link(number, "session_01"), ({ linkId }) =>
+            watch(linkId),
+          ),
+        );
+        yield* link(7);
+        yield* goal("done");
+        expect((yield* show()).state).toBe("in_review");
+        yield* watch((yield* link(24, "session_02")).linkId);
+        expect(yield* show()).toMatchObject({
+          result: "goal done",
+          state: "completed",
+        });
+      }),
+  );
+
+  it.effect(
+    "a poll settles a task whose pull request a change outside a link, a watch or a reading pushed out",
+    () =>
+      Effect.gen(function* () {
+        const { database, goal, link, polled, show, watch } = yield* delegated;
+        insertSession(database, "session_01");
+        yield* Effect.forEach([21, 22, 23], (number) =>
+          Effect.flatMap(link(number, "session_01"), ({ linkId }) =>
+            watch(linkId),
+          ),
+        );
+        yield* link(7);
+        yield* goal("done");
+        yield* link(24, "session_01");
+        database
+          .prepare("UPDATE pr_links SET watching = 1 WHERE number = 24")
+          .run();
+        expect((yield* show()).state).toBe("in_review");
+        expect(yield* polled).toEqual([21, 22, 23, 24]);
+        expect((yield* show()).state).toBe("completed");
+      }),
+  );
+
+  it.effect(
     "a closed pull request gives up its poll slot, so the replacement is polled, puts the task in review, and its merge completes it",
     () =>
       Effect.gen(function* () {
@@ -310,7 +385,7 @@ describe("a delegated task follows its Session's pull requests and goal", () => 
         yield* claimTask(store, task, { caller: sessionCaller("session_01") });
         yield* link(9, "session_01");
         expect(yield* polled).toEqual([]);
-        reconcileBoardOf(database, { at: AT, sessionId: "session_01" });
+        reconcileBoardOf(database, { at: AT });
         expect((yield* showTask(store, task.id)).state).toBe("claimed");
       }),
   );
