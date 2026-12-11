@@ -18,6 +18,7 @@ import { rawGlobals } from "../raw-globals/index.mjs";
 import { recursiveLoop } from "../recursive-loop/index.mjs";
 import { restrictedImports } from "../restricted-imports/index.mjs";
 import { sqlRowAssertion } from "../sql-row-assertion/index.mjs";
+import { sqliteImport, sqliteTypeImport } from "../sqlite-import/index.mjs";
 
 /**
  * @typedef {import("../../source-organization/plugin/plugin.mjs").Ruleset} Ruleset
@@ -38,6 +39,8 @@ export const effectRules = Object.freeze([
   consoleOutput,
   sqlRowAssertion,
   immediateTransaction,
+  sqliteImport,
+  sqliteTypeImport,
   eventJournalReads,
   harnessLiteral,
 ]);

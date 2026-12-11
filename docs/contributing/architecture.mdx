@@ -115,14 +115,15 @@ Status: **Planned**. Today no check measures this: `pnpm native:gate`
 still runs `scriptc coverage` with Node islands off, and no CI job runs
 it.
 
-Planned alongside it: the native `host` and `model-proxy` builds pin
-Effect 4.0.0 in their own install root, while the rest of the repository
-stays on 4.2.1. With scriptc 0.5.2, Effect 4.0.0 is the only 4.x release
-measured whose default build compiles natively: in
+The native `host` and `model-proxy` programs pin Effect 4.0.0, each in
+its own install root, while the rest of the repository stays on 4.2.1
+([native programs](./development.mdx#native-programs)). With scriptc
+0.5.2, Effect 4.0.0 is the only 4.x release measured whose default
+build compiles natively: in
 [pull request #438](https://github.com/vllnt/maia/pull/438) both
 prototypes built with no libnode pack, linked only libc and libm, and
 matched Node's output, with the start timestamp masked and frame order
-not compared. The native gate moves to outcome
+not compared. Planned: the native gate moves to outcome
 checks: the default build succeeds with no libnode pack and no Node or V8
 linked, fences only shrink, and the Node-versus-native differential suite
 matches Node.
@@ -372,8 +373,16 @@ packages that are not private. It also holds each `AGENTS.md` to a line
 budget that only goes down
 ([instruction budgets](./development.mdx#instruction-budgets)).
 
-Planned guardrails: a resource-kind check for the six nouns, a lint that
-keeps provider names out of core and a store import ratchet.
+The store import ratchet (the `maia-effect` rules `sqlite-import` and
+`sqlite-type-import`, run by `lint-policy`) keeps `node:sqlite` in the store's
+SQLite adapter, the `services/node/src/storage/transaction` helper
+([SQLite imports](./effect.mdx#sqlite-imports)). Today's other non-test Node
+importers, `testing/` helpers included, sit in the baseline in
+`scripts/quality/lint-policy-baseline.json`: a new importer fails, and so
+does an entry whose file no longer imports it.
+
+Planned guardrails: a resource-kind check for the six nouns and a lint that
+keeps provider names out of core.
 
 ## Removal checklist
 

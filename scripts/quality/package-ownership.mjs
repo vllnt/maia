@@ -188,29 +188,50 @@ const staleBundles = (used, members) =>
         `${directory}/package.json: the bundled entry for ${name} is stale; it must be a devDependency that production source imports.`,
     );
 
-/** A workspace pattern is an exact directory or `dir/*`; anything else is an error. @param {string} pattern */
+/**
+ * A workspace pattern is an exact directory, `dir/*`, or `!dir` to leave one
+ * directory out. A directory is relative and spelled one way: no leading or
+ * trailing `/`, and no empty, `.` or `..` segment. Anything else is an error.
+ * @param {string} pattern
+ */
 const checkWorkspacePattern = (pattern) => {
-  if (!/^[^!*{}?[\]]+(?:\/\*)?$/u.test(pattern))
+  const directory = pattern.startsWith("!")
+    ? pattern.slice(1)
+    : pattern.replace(/\/\*$/u, "");
+  const plain = /^[^!*{}?[\]]+$/u.test(directory);
+  if (
+    !plain ||
+    directory.split("/").some((segment) => ["", ".", ".."].includes(segment))
+  )
     throw new Error(`Unsupported workspace pattern "${pattern}".`);
 };
 
-/** The workspace directories pnpm-workspace.yaml lists, each with a package.json. @param {string} root */
-export const workspaceDirectories = (root) => {
+/** @param {string} root @param {string} pattern @returns {ReadonlyArray<string>} */
+const expandPattern = (root, pattern) =>
+  pattern.endsWith("/*")
+    ? readdirSync(resolve(root, pattern.slice(0, -2)), { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => `${pattern.slice(0, -2)}/${entry.name}`)
+    : [pattern];
+
+/**
+ * Every package directory pnpm-workspace.yaml names, once each, with a
+ * package.json: the workspace's members, and each directory a `!dir` pattern
+ * leaves out of the workspace, which is its own install root with its own
+ * manifest and still held to the repository's rules.
+ * @param {string} root
+ */
+export const packageDirectories = (root) => {
   /** @type {{ packages?: Array<string> }} */
   const config = parse(
     readFileSync(resolve(root, "pnpm-workspace.yaml"), "utf8"),
   );
-  return (config.packages ?? [])
-    .flatMap((pattern) => {
-      checkWorkspacePattern(pattern);
-      return pattern.endsWith("/*")
-        ? readdirSync(resolve(root, pattern.slice(0, -2)), {
-            withFileTypes: true,
-          })
-            .filter((entry) => entry.isDirectory())
-            .map((entry) => `${pattern.slice(0, -2)}/${entry.name}`)
-        : [pattern];
-    })
+  const patterns = config.packages ?? [];
+  patterns.forEach(checkWorkspacePattern);
+  const named = patterns.flatMap((pattern) =>
+    pattern.startsWith("!") ? [pattern.slice(1)] : expandPattern(root, pattern),
+  );
+  return [...new Set(named)]
     .filter((directory) => existsSync(resolve(root, directory, "package.json")))
     .sort();
 };
@@ -218,7 +239,7 @@ export const workspaceDirectories = (root) => {
 /** @param {string} root @returns {Members} */
 const readMembers = (root) =>
   new Map(
-    workspaceDirectories(root).map((directory) => [
+    packageDirectories(root).map((directory) => [
       directory,
       {
         manifest: /** @type {Manifest} */ (

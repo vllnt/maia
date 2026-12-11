@@ -11,6 +11,8 @@ import { fetchGitHubJson, repositoryApiUrl } from "../lib/github-api.mjs";
 import { runCommand, runRepositoryGit } from "../lib/process.mjs";
 import { isGreenCiRun } from "../release/release-plan.mjs";
 
+import { nativeProgramRoots } from "./native-programs.mjs";
+
 /**
  * Decides which workspace packages a change can affect, so CI and the local
  * fast gate run Turborepo tasks for those packages and their dependents. A
@@ -128,8 +130,10 @@ export const matchesRootInput = (path, glob) => {
  * Repository files outside the packages that no package task reads: the
  * canary and genericity workflows, the issue forms, the dependency update
  * configuration, the secret scanner's rules, the generated documentation
- * index, and the lists Git and Prettier read. The tooling tests and
- * documentation contract read them, and format runs at every scope. A file
+ * index, the lists Git and Prettier read, and the native programs, which are
+ * their own install roots that the static checks' `pnpm native:programs`
+ * checks on every change. The tooling tests and documentation contract read
+ * them, and format runs at every scope. A file
  * missing here selects every package; a test fails when a package file, a task
  * input or a script that a package task reaches names one, by its last name.
  */
@@ -142,6 +146,7 @@ export const repositoryFileGlobs = [
   ".mailmap",
   ".prettierignore",
   "llms.txt",
+  ...nativeProgramRoots.map((root) => `${root}/**`),
 ];
 
 /** @param {string} path @param {ReadonlyArray<WorkspacePackage>} packages */
