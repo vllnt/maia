@@ -26,6 +26,7 @@
   "packageManager": "pnpm@11.20.0",
   "type": "module",
   "bin": {
+    "maia-model-proxy": "./dist/bin/maia-model-proxy.mjs",
     "maia-node": "./dist/bin/maia-node.mjs"
   },
   "files": [

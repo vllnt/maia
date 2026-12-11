@@ -199,6 +199,13 @@ const boundaryAdapters = [
       "Effect's FetchHttpClient takes a fetch but offers no fixed-address lookup, so one connector on node:http and node:https connects to the validated address while the name stays the Host and TLS server name (D-203).",
   },
   {
+    adapter: "Model proxy listener and pinned upstream",
+    allows: ["restricted-imports/http"],
+    files: ["services/node/src/model-proxy/node-http.ts"],
+    reason:
+      "The model proxy streams each SSE chunk to its loopback client as it arrives and connects to the upstream address it resolved and checked, with the name kept as the Host and TLS server name; Effect's FetchHttpClient offers no fixed-address lookup, and the Node has no Effect HttpServer implementation. Its policy stays in proxy.ts.",
+  },
+  {
     adapter: "Process proxy setting",
     allows: ["restricted-imports/http"],
     files: ["services/node/src/settings/network.ts"],
