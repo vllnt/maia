@@ -522,10 +522,12 @@ gate unchanged:
   off): `effect` (first reason the `FormData` global) and
   `@effect/platform-node-shared` (an `execFile` callback for the host, a
   `readdir` with options for the proxy). Neither has a blocker in its own
-  files. The accepted blockers were recorded on 4.2.1, and their ids move
-  with Effect's files: 1 still matches, and 3 Effect blockers in the host
-  and 4 in the proxy are not on the list. About 120 s and 1 GiB a run.
-- A default `scriptc build src/bin/main.ts` links a standalone executable
+  files. 27 statements fail to compile in the host and 31 in the proxy.
+  The accepted blockers were recorded on 4.2.1, and their ids move with
+  Effect's files: 1 still matches, and 3 Effect blockers in the host and 4
+  in the proxy are not on the list. About 150 s and 1 GiB a run.
+- Before the host drained its output on shutdown, a default
+  `scriptc build src/bin/main.ts` linked a standalone executable
   for each that loads only libc and libm (linked by gcc through a `clang`
   wrapper; the build host had no clang). The host is 32.2 MB, starts and
   exits on empty input in 17 ms (median of 20) and peaks at 25 MB of
