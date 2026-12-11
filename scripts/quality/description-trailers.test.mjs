@@ -87,6 +87,13 @@ void test("a last paragraph with a line that is not a trailer has no trailers", 
   ]);
 });
 
+void test("an instruction budget acceptance in a commit alone fails, as the squash drops it", () => {
+  const budget = "Instruction-Budget-Accepted: AGENTS.md: one rule needs it";
+  const log = logOf(`docs: grow\n\n${budget}`);
+  assert.deepEqual(missingTrailers(log, "Text."), [budget]);
+  assert.deepEqual(missingTrailers(log, `Text.\n\n${budget}`), []);
+});
+
 void test("compares the key ignoring case and the value after collapsing whitespace", () => {
   const log = logOf(
     "feat: a\n\nGrowth-Accepted: a   new\tslice\nMetrics-Accepted: key\n  folded reason",
