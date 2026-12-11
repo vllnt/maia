@@ -229,6 +229,14 @@ const INSTALLATION_COLUMNS = `(SELECT app_id FROM github_connections AS owner
     WHERE owner.connection_id = l.connection_id) AS installationId`;
 
 /**
+ * A link the Node may read: live, through the host's `gh` or an active
+ * Connection. The query uses l for `pr_links`.
+ */
+const READABLE_SQL = `l.unlinked_at IS NULL AND (l.connection_id IS NULL
+  OR l.connection_id IN (
+    SELECT connection_id FROM github_connections WHERE state = 'active'))`;
+
+/**
  * A live link the Node may read now, watched or not, with what reads it: the
  * host's `gh`, or an active Connection's installation. An unknown link, one
  * unlinked and one under a revoked Connection are not found alike.
@@ -240,11 +248,7 @@ export const requireReadableLink = (
   const stored = database
     .prepare(
       `SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
-       FROM pr_links l
-       WHERE link_id = ? AND unlinked_at IS NULL AND (connection_id IS NULL
-         OR connection_id IN (
-           SELECT connection_id FROM github_connections WHERE state = 'active'
-         ))`,
+       FROM pr_links l WHERE l.link_id = ? AND ${READABLE_SQL}`,
     )
     .get(linkId);
   if (stored === undefined)
@@ -270,7 +274,7 @@ const ADMITTED_SQL = `(l.watching = 1
  * a Session that holds a delegated board task, which the poll follows
  * without waking the Session, in the room admitted links leave.
  */
-const POLLED_LINK_SQL = `l.unlinked_at IS NULL AND (${ADMITTED_SQL}
+const POLLED_LINK_SQL = `${READABLE_SQL} AND (${ADMITTED_SQL}
   OR (coalesce(json_extract(l.observation_json, '$.state'), 'open') = 'open'
     AND ${delegatedSessionSql("l.session_id")}))`;
 
@@ -375,14 +379,19 @@ export const requirePullRequestTarget = (
     );
 };
 
-export const isPrLinkProjectArchived = (
+/**
+ * Whether the Node may still record what it read of the link: readable, and
+ * its Project not archived. A read that outlived an unlink, a revoked
+ * Connection or an archive records nothing.
+ */
+export const isPrLinkRecordable = (
   database: DatabaseSync,
   linkId: string,
 ): boolean =>
   database
     .prepare(
-      `SELECT 1 FROM pr_links l WHERE link_id = ?
-      AND ${archivedProjectForSessionSql("l.session_id")}`,
+      `SELECT 1 FROM pr_links l WHERE l.link_id = ? AND ${READABLE_SQL}
+      AND NOT ${archivedProjectForSessionSql("l.session_id")}`,
     )
     .get(linkId) !== undefined;
 
@@ -402,10 +411,7 @@ const polledLinks = (database: DatabaseSync): readonly WatchedLink[] =>
              ORDER BY ${ADMITTED_SQL} DESC, l.created_at, l.link_id) AS place
          FROM pr_links l
          WHERE ${POLLED_LINK_SQL}
-           AND NOT ${archivedProjectForSessionSql("l.session_id")}
-           AND (l.connection_id IS NULL OR l.connection_id IN (
-             SELECT connection_id FROM github_connections
-             WHERE state = 'active')))
+           AND NOT ${archivedProjectForSessionSql("l.session_id")})
        SELECT ${LINK_COLUMNS}, ${INSTALLATION_COLUMNS}
        FROM ranked r JOIN pr_links l ON l.link_id = r.ranked_id
        WHERE l.connection_id IS NOT NULL OR r.place <= ?

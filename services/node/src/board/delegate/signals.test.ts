@@ -24,6 +24,17 @@ import { closeOpened, setup } from "../testing/thread.js";
 
 afterEach(closeOpened);
 
+/** An active GitHub App Connection, `githubconn_app`, at revision 1. */
+const insertApp = (database: DatabaseSync): void => {
+  database
+    .prepare(
+      `INSERT INTO github_connections(connection_id, name, app_id,
+        installation_id, state, revision, created_at, updated_at)
+      VALUES ('githubconn_app', 'example-org', 1, 1, 'active', 1, ?, ?)`,
+    )
+    .run(AT, AT);
+};
+
 /** The Node operator the GitHub and goal operations act for. */
 const OPERATOR_ID = "actor_local_user";
 const url = (number: number) =>
@@ -294,13 +305,7 @@ describe("a delegated task follows its Session's pull requests and goal", () => 
           Array.from({ length: 15 }, (_, index) => index + 1),
           (number) => link(number, `session_d${String(Math.ceil(number / 5))}`),
         );
-        database
-          .prepare(
-            `INSERT INTO github_connections(connection_id, name, app_id,
-              installation_id, state, revision, created_at, updated_at)
-            VALUES ('githubconn_app', 'example-org', 1, 1, 'active', 1, ?, ?)`,
-          )
-          .run(AT, AT);
+        insertApp(database);
         yield* delegateTask(services, yield* createTask(store));
         yield* link(16, "session_d4", "githubconn_app");
         expect(yield* polled).toEqual([1, 2, 3, 4, 16]);
@@ -393,6 +398,68 @@ describe("a delegated task follows its Session's pull requests and goal", () => 
         reconcileBoardOf(database, { at: AT });
         expect((yield* showTask(store, task.id)).state).toBe("claimed");
       }),
+  );
+});
+
+/**
+ * The task delegated to `session_d1` follows #7 through an App Connection;
+ * another task waits on it. `revoke` revokes the Connection as
+ * `connection.github.revoke` stores it.
+ */
+const throughApp = Effect.gen(function* () {
+  const fixture = yield* delegated;
+  const { database, link, store, task } = fixture;
+  insertApp(database);
+  const dependent = yield* createTask(store, { needs: [task.id] });
+  const linked = yield* link(7, "session_d1", "githubconn_app");
+  const revoke = Effect.sync(() =>
+    database
+      .prepare(
+        "UPDATE github_connections SET state = 'revoked', revision = 2 WHERE connection_id = 'githubconn_app'",
+      )
+      .run(),
+  );
+  return {
+    ...fixture,
+    dependent: () => showTask(store, dependent.id),
+    linked,
+    revoke,
+  };
+});
+
+describe("a revoked Connection supplies no reading", () => {
+  it.effect(
+    "discards a merge read before the revocation and delivered after it: the task stays claimed and its dependent waits",
+    () =>
+      Effect.gen(function* () {
+        const { dependent, linked, observe, polled, revoke, show } =
+          yield* throughApp;
+        expect(yield* polled).toEqual([7]);
+        expect((yield* show()).state).toBe("in_review");
+        yield* revoke;
+        expect(yield* polled).toEqual([]);
+        expect((yield* show()).state).toBe("claimed");
+        yield* observe(linked.linkId, "merged");
+        expect((yield* show()).state).toBe("claimed");
+        expect((yield* dependent()).state).toBe("waiting");
+        expect(yield* polled).toEqual([]);
+        expect((yield* show()).state).toBe("claimed");
+      }),
+  );
+
+  it.effect("keeps a merge read while the Connection was active", () =>
+    Effect.gen(function* () {
+      const { dependent, linked, observe, polled, revoke, show } =
+        yield* throughApp;
+      yield* observe(linked.linkId, "merged");
+      yield* revoke;
+      expect(yield* polled).toEqual([]);
+      expect(yield* show()).toMatchObject({
+        result: `pr:${url(7)}`,
+        state: "completed",
+      });
+      expect((yield* dependent()).state).toBe("ready");
+    }),
   );
 });
 

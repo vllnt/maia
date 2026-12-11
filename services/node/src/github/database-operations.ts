@@ -30,7 +30,7 @@ import {
 } from "./events.js";
 import {
   insertEvents,
-  isPrLinkProjectArchived,
+  isPrLinkRecordable,
   linkedSessionsOf,
   type LinkedSessionsQuery,
   listEventKeys,
@@ -142,6 +142,7 @@ export type PrWatcherStore = Pick<
   | "knownPrEvents"
   | "listWatchedPrLinks"
   | "nextPrWakes"
+  | "readableLink"
   | "recordPrEvents"
   | "recordPrObservation"
   | "recordPrWakes"
@@ -178,14 +179,14 @@ const watcherWrite = <TValue>(
     inImmediateTransaction(database, () => write(now)),
   );
 
-/** Check archive state at the writer lock before recording a poll result. */
+/** Records a poll result at the writer lock while the link is still readable and its Project not archived. */
 const writePollResult = (
   input: Omit<GithubDatabaseInput, "makeId">,
   linkId: string,
   write: (now: string) => void,
 ) =>
   watcherWrite(input, (now) => {
-    if (!isPrLinkProjectArchived(input.database, linkId)) write(now);
+    if (isPrLinkRecordable(input.database, linkId)) write(now);
   });
 
 /**
@@ -287,6 +288,8 @@ const watcherOperations = ({
   listWatchedPrLinks: watcherWrite({ database, semaphore }, (at) =>
     reconcileBoardOf(database, { at }),
   ),
+  readableLink: (linkId) =>
+    wrapStoreRead(() => requireReadableLink(database, linkId)),
   recordPrEvents: (linkId, events) =>
     writePollResult({ database, semaphore }, linkId, (now) => {
       insertEvents(database, { events, linkId, now });
@@ -347,8 +350,6 @@ export const makeGithubDatabaseOperations = ({
     ),
   linkedPrSessions: (query) =>
     wrapStoreRead(() => linkedSessionsOf(database, query)),
-  readableLink: (linkId) =>
-    wrapStoreRead(() => requireReadableLink(database, linkId)),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
       replayGithubStoreRequest({ actorId, database }, request),

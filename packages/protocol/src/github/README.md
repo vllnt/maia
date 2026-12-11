@@ -73,7 +73,10 @@ Watching and confirming a rerun stay a person's grant.
 
 - A GitHub Connection names one App installation: `appId`, `installationId`
   and a lower-case `name`. Its first revision is `1`; `revoke` advances it by
-  one and the state becomes `revoked`. A revoked Connection polls nothing.
+  one and the state becomes `revoked`. A revoked Connection polls nothing:
+  the Node checks the link's Connection before each read and again before
+  it records the result, so a read in flight at the revocation records
+  nothing. A reading recorded before then stands.
 - The App's private key travels once, in `connection.github.create`, as a PEM
   block of at most 4096 characters. The Node keeps it in its secret store as
   base64url PKCS#8 (RSA, 2048 bits or more) and never returns, logs or

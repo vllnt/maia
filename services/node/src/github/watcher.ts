@@ -245,8 +245,11 @@ const recordReading = (
   });
 
 /**
- * One link's poll. A refused read becomes the link's state; a custody or
- * storage failure goes to the log. Either way the other links poll on.
+ * One link's poll. It finds the link readable again first, so the poll
+ * never reads a link unlinked, or under a Connection revoked, after it
+ * listed the link. A refused read becomes the link's state; a custody or storage
+ * failure, or a link no longer readable, goes to the log. Either way the
+ * other links poll on.
  */
 const pollLink = (
   input: PrWatcherInput,
@@ -255,8 +258,9 @@ const pollLink = (
 ): Effect.Effect<PollOutcome> => {
   const { link } = watched;
   return Effect.gen(function* () {
-    const reading = yield* readLink(input, watched, due);
-    const readings = yield* recordReading(input, watched, reading);
+    const current = yield* input.store.readableLink(link.linkId);
+    const reading = yield* readLink(input, current, due);
+    const readings = yield* recordReading(input, current, reading);
     yield* actOnEvents(input, link, readings);
     return "read" as const;
   }).pipe(

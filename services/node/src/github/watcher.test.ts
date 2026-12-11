@@ -520,6 +520,45 @@ describe("what a poll polls", () => {
   );
 
   it.effect(
+    "never reads a link whose Connection is revoked after the poll listed it, and records nothing",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* setup;
+        const { appReader, connection, database, host, operations, run } =
+          fixture;
+        const link = yield* watchPull(fixture);
+        const revoke = run({
+          method: "connection.github.revoke",
+          parameters: {
+            commandId: "command_revoke",
+            connectionId: connection.connectionId,
+            expectedRevision: "1",
+          },
+        });
+        const watcher = yield* makePrWatcher({
+          app: appReader,
+          store: {
+            ...operations,
+            listWatchedPrLinks: Effect.tap(
+              operations.listWatchedPrLinks,
+              () => revoke,
+            ),
+          },
+          wake: () => Effect.die("No wake."),
+        });
+        yield* watcher.tick;
+        expect(host.seen).toEqual([]);
+        expect(
+          database
+            .prepare(
+              "SELECT observation_json IS NULL AS unread FROM pr_links WHERE link_id = ?",
+            )
+            .get(link.linkId),
+        ).toEqual({ unread: 1 });
+      }),
+  );
+
+  it.effect(
     "gives `pr.status` the address the host gave: none before a poll, none for a reading stored without one, none the host got wrong",
     () =>
       Effect.gen(function* () {
