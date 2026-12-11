@@ -28,19 +28,17 @@ import {
   wakeLine,
   writtenAtOf,
 } from "./events.js";
-import { MAX_HOST_WATCHED_LINKS, MAX_WATCHED_LINKS } from "./policy.js";
 import {
   insertEvents,
-  isPrLinkProjectArchived,
+  isPrLinkRecordable,
   linkedSessionsOf,
   type LinkedSessionsQuery,
   listEventKeys,
-  listWatchedLinks,
+  reconcileBoardOf,
   type RecordedEvent,
   requireReadableLink,
   signalPrStatus,
   type WatchedLink,
-  withinHostCap,
   writeObservation,
 } from "./records.js";
 import {
@@ -84,6 +82,12 @@ export type GithubDatabaseOperations = PrChecksStore<WatchedLink> & {
   readonly linkedPrSessions: (
     query: LinkedSessionsQuery,
   ) => Effect.Effect<ReadonlyMap<number, string>, NodeRuntimeError>;
+  /**
+   * The links one poll reads, after it settles every delegated task against
+   * them, so a change that moved them outside a link, a watch or a reading
+   * (a trigger, a revoked Connection, an archived Project) settles within a
+   * poll.
+   */
   readonly listWatchedPrLinks: Effect.Effect<
     readonly WatchedLink[],
     NodeRuntimeError
@@ -138,6 +142,7 @@ export type PrWatcherStore = Pick<
   | "knownPrEvents"
   | "listWatchedPrLinks"
   | "nextPrWakes"
+  | "readableLink"
   | "recordPrEvents"
   | "recordPrObservation"
   | "recordPrWakes"
@@ -174,14 +179,14 @@ const watcherWrite = <TValue>(
     inImmediateTransaction(database, () => write(now)),
   );
 
-/** Check archive state at the writer lock before recording a poll result. */
+/** Records a poll result at the writer lock while the link is still readable and its Project not archived. */
 const writePollResult = (
   input: Omit<GithubDatabaseInput, "makeId">,
   linkId: string,
   write: (now: string) => void,
 ) =>
   watcherWrite(input, (now) => {
-    if (!isPrLinkProjectArchived(input.database, linkId)) write(now);
+    if (isPrLinkRecordable(input.database, linkId)) write(now);
   });
 
 /**
@@ -280,12 +285,11 @@ const watcherOperations = ({
           ...listFiredKeys(database, linkId),
         ]),
     ),
-  listWatchedPrLinks: wrapStoreWrite(semaphore, Effect.void, () =>
-    withinHostCap(
-      listWatchedLinks(database, MAX_WATCHED_LINKS),
-      MAX_HOST_WATCHED_LINKS,
-    ),
+  listWatchedPrLinks: watcherWrite({ database, semaphore }, (at) =>
+    reconcileBoardOf(database, { at }),
   ),
+  readableLink: (linkId) =>
+    wrapStoreRead(() => requireReadableLink(database, linkId)),
   recordPrEvents: (linkId, events) =>
     writePollResult({ database, semaphore }, linkId, (now) => {
       insertEvents(database, { events, linkId, now });
@@ -346,8 +350,6 @@ export const makeGithubDatabaseOperations = ({
     ),
   linkedPrSessions: (query) =>
     wrapStoreRead(() => linkedSessionsOf(database, query)),
-  readableLink: (linkId) =>
-    wrapStoreRead(() => requireReadableLink(database, linkId)),
   replayGithubRequest: (actorId, request) =>
     wrapStoreWrite(semaphore, Effect.void, () =>
       replayGithubStoreRequest({ actorId, database }, request),

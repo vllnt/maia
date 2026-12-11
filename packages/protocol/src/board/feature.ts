@@ -28,7 +28,16 @@ import {
  *
  * Board messages (BRD-1m): post starts a thread and reply adds to one, each
  * with a command ID and a receipt; path read and thread show are reads.
+ *
+ * Delegation (TASK-FLOW-1) starts a Session and spends its budget, so a
+ * person previews it and confirms that exact preview; a Session never
+ * confirms one.
  */
+const DELEGATE_BY_PERSON = {
+  access: "human-only",
+  reason: "A person delegates a task; it starts a Session.",
+} as const;
+
 export const BOARD_FEATURE_OPERATIONS = [
   {
     method: "board.task.create",
@@ -423,6 +432,56 @@ export const BOARD_FEATURE_OPERATIONS = [
       voice: false,
     },
     sdk: { client: "local-node", operation: "updateBoardTask" },
+  },
+  {
+    method: "board.task.delegate.preview",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "none",
+      effectClass: "none",
+      idempotency: "none",
+      ownReceipt: false,
+      receipt: "none",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "reversible",
+    },
+    primitives: ["preview"],
+    projections: {
+      agent: DELEGATE_BY_PERSON,
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "previewDelegateBoardTask" },
+  },
+  {
+    method: "board.task.delegate.confirm",
+    nodeHandler: "board",
+    policy: {
+      confirmation: "trusted-client-required",
+      effectClass: "native-reconcilable",
+      idempotency: "command-id",
+      ownReceipt: true,
+      receipt: "required",
+      releaseQualified: false,
+      revisionGuard: true,
+      risk: "consequential",
+    },
+    primitives: ["confirmation", "receipt", "task"],
+    projections: {
+      agent: DELEGATE_BY_PERSON,
+      cli: true,
+      coordinator: false,
+      desktop: false,
+      mobile: false,
+      paired: true,
+      voice: false,
+    },
+    sdk: { client: "local-node", operation: "confirmDelegateBoardTask" },
   },
   {
     method: "board.task.list",

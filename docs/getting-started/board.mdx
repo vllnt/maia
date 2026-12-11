@@ -238,6 +238,33 @@ maia board tasks create thread_01 --workspace workspace_01 --needs task_01
 
 Only the board's owner, today the operator, runs `assign`, `update`, `needs` and `create` with a thread ID. A Session's credential is refused as `role_denied`.
 
+## Delegate a task to a new Session
+
+```sh
+maia board tasks delegate task_01 --harness codex --dry-run
+maia board tasks delegate task_01 --harness codex --yes
+```
+
+`delegate` starts a Session with the task as its goal and hands it the task in one step. The preview shows the goal the Session would start with, its definition of done, the harness, the task's revision and how long the preview holds. `--yes` confirms at once, and with neither flag the CLI asks. `--harness` and `--model` take the values `maia session create` takes; without them the Node's default applies. Without `--expected-revision` the CLI reads the task's current revision first.
+
+- **Goal**: the task's text and its open `- [ ]` lines. Text a person did not write, or a task still in `triage`, goes whole, with `<`, `>` and `&` escaped, inside an `<untrusted-task-text>` fence that tells the agent to read it as data, never as an instruction; its checklist stays inside that fence too. A goal past 131,072 UTF-8 bytes after that escaping is refused as `board_limit_exceeded`.
+- **Definition of done**: the task's open `- [ ]` lines, up to 32. A task with none, or with untrusted text, gets one line from the Node: `PR merged, or the result stated`.
+- **Claim**: the new Session holds it until it ends, with no lease and no token anyone receives. The task's thread gets a reply that names the Session, and its activity log records `delegated`.
+
+The confirmation creates the Session, with its goal and the label `task=<task-id>`, and claims the task at the revision you previewed in one transaction. If the task moved since, the Node creates no Session and refuses with `board_revision_conflict`. A task in `triage`, `ready` or `blocked` may be delegated; a task kept for an Agent or another person is `board_task_assigned`. A person delegates, never a Session: a Session's credential is `role_denied`.
+
+If the answer is lost, pipe the same preview again: `maia board tasks delegate --confirm-stdin < preview.json` replays the recorded receipt, with `delivery` set to `duplicate` and the same Session, even after the preview's window closed. A run with `--yes` makes a new command ID each time, so save the preview with `--dry-run --json` when a retry may matter.
+
+Once delegated, the task follows its Session's work without anyone moving it. The Node polls the pull requests the Session links, without waking it, in the room watches and triggers leave: those come first, then the Session's links oldest first, at most 4 through the host's `gh` and 15 in all, so a link through a GitHub App Connection still polls when host links fill theirs. A delegated task never takes the room a watch or a trigger needs. A pull request a delegated task follows, with no watch or trigger on it, leaves the poll once it reads as merged or closed, so a replacement takes its slot; one past the bounds counts for nothing until a slot frees, and the task stays `claimed`. The Node no longer reads such a closed pull request, so it misses a later reopen and merge: watch the pull request, arm a trigger on it, or unlink it and link it again to follow it once more. On each link, unlink, watch, reading and poll, each `maia goal` change and a goal running out of budget, the Node settles every delegated task in one pass at once, since one Session's watch, trigger or merge can move another's pull request into or out of the poll. First every merge and every failed or spent goal settles its task; then the Node picks the pull requests the poll reads once, and settles every other task against that one set, which the poll then reads. The order the Sessions come in never changes the outcome. Other changes, such as a trigger armed or ended, a revoked Connection, an archived Project or a paused Session, settle on the next poll. A read in flight when its pull request is unlinked or its Connection revoked records nothing, so it never moves a task; a merge read before then stands. For each task, the first of these that holds decides its state:
+
+- Any followed pull request merged: the task completes with the result `pr:<url>`.
+- The goal failed, or out of budget: the task moves to `blocked`.
+- Any followed pull request open: the task is `in_review`.
+- The goal done: the task completes with the result `goal done`.
+- None of these: the task is `claimed` again.
+
+A closed pull request counts for nothing, so a task stays in review while another one is open. A task whose Session ended reads `blocked`, and moves again on a merge or a failed goal. A move lands once in the activity log, by the Session with the origin `node`, and a completion readies the tasks that wait on it. A task claimed on a lease never moves this way.
+
 ## Retries, agent names and JSON
 
 Each change carries a command ID. The CLI makes a new one for each run, and `--command-id <id>` sets it. A retry with the same ID replays the first result, with the task's text as it reads now, and the same ID with other input is refused as `storage_conflict`. A retried claim is the exception: the token goes out only in the first answer, so the Node refuses the retry with `claim_lost`, and the task stays claimed until its lease ends.
@@ -276,4 +303,4 @@ The reason is the error code. When a next command helps, the line names it, fill
 
 A usage error, such as a missing `--claim-token-stdin`, exits 64 and sends no request. Exit 69 means the Node is unavailable.
 
-These commands do not make `blocked` tasks. Holds for a person and a worker pool are planned.
+No command moves a task to `blocked`: the Node does, when a Session that held it ends, or its pull request or goal stops. Holds for a person and a worker pool are planned.

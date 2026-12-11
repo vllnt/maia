@@ -19,3 +19,4 @@ export {
   boardTasksShow,
   boardTasksUpdate,
 } from "./commands.js";
+export { boardTasksDelegate } from "./delegate.js";

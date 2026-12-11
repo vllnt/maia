@@ -93,6 +93,7 @@ const LEAF_VERBS = new Set([
   "codex",
   "complete",
   "create",
+  "delegate",
   "deliveries",
   "deny",
   "detach",

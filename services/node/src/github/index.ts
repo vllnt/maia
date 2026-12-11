@@ -31,5 +31,5 @@ export {
   POLL_INTERVAL_SECONDS,
   REQUEST_DEADLINE,
 } from "./policy.js";
-export { requirePullRequestTarget } from "./records.js";
+export { reconcileBoardOf, requirePullRequestTarget } from "./records.js";
 export { type PrWake, startPrWatcher } from "./watcher.js";

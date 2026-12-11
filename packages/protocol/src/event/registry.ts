@@ -75,6 +75,7 @@ const EXISTING_KINDS: readonly (readonly [string, readonly string[]])[] = [
       "task.claimed",
       "task.completed",
       "task.created",
+      "task.delegated",
       "task.failed",
       "task.needs.replaced",
       "task.planned",

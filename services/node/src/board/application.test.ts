@@ -48,7 +48,11 @@ const recordingStore = () => {
       callers.push(caller);
     }).pipe(Effect.andThen(Effect.die("served")));
   const store: BoardStore = {
+    contextAt: () => {
+      throw new Error("served");
+    },
     heldTasks: () => Effect.die("served"),
+    inspect: answer,
     mutate: answer,
     read: answer,
     thread: answer,

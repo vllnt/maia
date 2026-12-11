@@ -13,6 +13,7 @@ import {
   type BoardCaller,
   type BoardRequest,
   type BoardResult,
+  isBoardDelegateRequest,
   isBoardThreadRequest,
 } from "../contract.js";
 import type { BoardMint } from "../mutations.js";
@@ -203,6 +204,8 @@ export const send = (
   }
 > => {
   if (isBoardThreadRequest(request)) return store.thread(caller, request);
+  if (isBoardDelegateRequest(request))
+    return Effect.die("A delegation goes through executeDelegateRequest.");
   return request.method === "board.task.list" ||
     request.method === "board.task.show"
     ? store.read(caller, request)

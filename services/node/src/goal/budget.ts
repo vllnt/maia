@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { reconcileBoardOf } from "../github/index.js";
 import { appendDerivedEvent } from "../storage/journal/index.js";
 import { inImmediateTransaction } from "../storage/transaction/index.js";
 
@@ -43,6 +44,7 @@ const exhaust = (
     }),
     recordedAt,
   });
+  reconcileBoardOf(database, { at: recordedAt });
 };
 
 /**

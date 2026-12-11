@@ -9,6 +9,10 @@ import {
 import {
   boardTaskAssignParametersEffectSchema,
   boardTaskAssignResultEffectSchema,
+  boardTaskDelegateConfirmParametersEffectSchema,
+  boardTaskDelegateConfirmResultEffectSchema,
+  boardTaskDelegatePreviewParametersEffectSchema,
+  boardTaskDelegatePreviewResultEffectSchema,
   boardTaskNeedsReplaceParametersEffectSchema,
   boardTaskNeedsReplaceResultEffectSchema,
   boardTaskPromoteParametersEffectSchema,
@@ -326,6 +330,32 @@ export type BoardTaskUpdateResult = BoardTaskChange<"board.task.update">;
 export const boardTaskUpdateResultSchema = named<BoardTaskUpdateResult>()(
   make(boardTaskUpdateResultEffectSchema),
 );
+export const boardTaskDelegatePreviewParametersSchema = make(
+  boardTaskDelegatePreviewParametersEffectSchema,
+);
+export type BoardTaskDelegatePreviewParameters = InferRuntimeSchema<
+  typeof boardTaskDelegatePreviewParametersSchema
+>;
+export const boardTaskDelegateConfirmParametersSchema = make(
+  boardTaskDelegateConfirmParametersEffectSchema,
+);
+export type BoardTaskDelegateConfirmParameters = InferRuntimeSchema<
+  typeof boardTaskDelegateConfirmParametersSchema
+>;
+export const boardTaskDelegatePreviewResultSchema = make(
+  boardTaskDelegatePreviewResultEffectSchema,
+);
+export type BoardTaskDelegatePreviewResult = InferRuntimeSchema<
+  typeof boardTaskDelegatePreviewResultSchema
+>;
+export type BoardTaskDelegateConfirmResult =
+  BoardTaskChange<"board.task.delegate.confirm"> & {
+    readonly sessionId: string;
+  };
+export const boardTaskDelegateConfirmResultSchema =
+  named<BoardTaskDelegateConfirmResult>()(
+    make(boardTaskDelegateConfirmResultEffectSchema),
+  );
 export type BoardTaskPriority = BoardTaskSummary["priority"];
 export const boardTaskActivitySchema = make(boardTaskActivityEffectSchema);
 export type BoardTaskActivity = InferRuntimeSchema<

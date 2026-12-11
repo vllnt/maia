@@ -61,6 +61,7 @@ const ACTIVITY_TEXT: Readonly<Record<BoardTaskActivity["kind"], string>> = {
   claimed: "Claimed the task",
   completed: "Completed the task",
   created: "Created the task",
+  delegated: "Delegated the task to a Session",
   failed: "Failed the task",
   "needs.replaced": "Changed what it waits on",
   promoted: "Promoted it to a task",

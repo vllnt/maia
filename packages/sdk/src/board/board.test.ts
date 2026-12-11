@@ -758,6 +758,79 @@ void test("board SDK updates a task and checks each named field and the state it
   );
 });
 
+void test("board SDK previews and confirms a delegation and checks the task lands claimed by the new Session", async () => {
+  const previewInput = {
+    commandId: "command_delegate",
+    expectedRevision: "1",
+    taskId: "task_01",
+  };
+  const sealed = {
+    inputDigest: "a".repeat(64),
+    proof: "b".repeat(43),
+    validUntil: at,
+  };
+  const preview = {
+    ...previewInput,
+    ...sealed,
+    claimBinding: "session",
+    goal: {
+      dod: [{ text: "PR merged, or the result stated" }],
+      text: "Fix the login.",
+    },
+    method: "board.task.delegate.preview",
+    workspaceId: "workspace_01",
+  };
+  const seen: unknown[] = [];
+  assert.deepEqual(
+    await clientFor(preview, seen).previewDelegateBoardTask(
+      previewInput,
+      options,
+    ),
+    preview,
+  );
+  assert.deepEqual(seen, [
+    { method: "board.task.delegate.preview", parameters: previewInput },
+  ]);
+  await assert.rejects(
+    clientFor({ ...preview, expectedRevision: "2" }).previewDelegateBoardTask(
+      previewInput,
+      options,
+    ),
+    isInvalidResponse,
+  );
+  const confirmInput = { ...previewInput, ...sealed };
+  const delegatedTask = {
+    ...readyTask,
+    claim: {
+      binding: "session",
+      claimant: {
+        agent: "worker",
+        kind: "session",
+        sessionId: "session_01",
+        via: operator,
+      },
+      claimedAt: at,
+    },
+    revision: "2",
+    state: "claimed",
+  } as const;
+  const delegated = {
+    ...change("board.task.delegate.confirm", "command_delegate", delegatedTask),
+    sessionId: "session_01",
+  };
+  assert.deepEqual(
+    await clientFor(delegated).confirmDelegateBoardTask(confirmInput, options),
+    delegated,
+  );
+  await assert.rejects(
+    clientFor({
+      ...delegated,
+      sessionId: "session_02",
+    }).confirmDelegateBoardTask(confirmInput, options),
+    isOutcomeUnknown,
+  );
+});
+
 void test("board SDK takes a replay of a create or an update whose text a later update changed", async () => {
   const edited = { ...readyTask, text: "C", title: "C" };
   const replayedCreate = {
