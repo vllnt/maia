@@ -206,5 +206,10 @@ export const messageBridgeOf = (window: object): ShellBridge => {
         settleChannels(state, name, parameters),
       ),
     );
-  return { command, openChannel: state.openChannel, request: command };
+  return {
+    command,
+    openChannel: state.openChannel,
+    projection: "mobile",
+    request: command,
+  };
 };

@@ -36,6 +36,7 @@ import {
   GoalRow,
   GoalRowLink,
   META,
+  NOT_OFFERED_HERE,
 } from "./items";
 import { movedFocusOf } from "./keys";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
@@ -238,6 +239,7 @@ const TriageQueue = ({ context, links, triage, ...lane }: ViewProps) => (
               href={links.goal(goal.id)}
             />
             <GoalActions
+              canUpdate={context.canUpdate}
               goal={goal}
               onAction={(id, kind) => {
                 context.onAction(id, kind);
@@ -313,7 +315,8 @@ const taskActionOf = (
 
 /**
  * The page's changes: each goes to the board as the viewer, and a refusal
- * shows under the create line until the next change.
+ * shows under the create line until the next change; where the host cannot
+ * send `board.task.update`, a priority or Accept stops here with the reason.
  */
 const useTaskChanges = (workspaceId: string) => {
   const items = useGoalItems(workspaceId);
@@ -324,7 +327,12 @@ const useTaskChanges = (workspaceId: string) => {
   };
   const actor = roster.viewerId;
   const run = (next: GoalChange) => {
-    change(next, report);
+    if (
+      !items.context.canUpdate &&
+      (next.kind === "update" || next.kind === "accept")
+    )
+      setProblem(NOT_OFFERED_HERE);
+    else change(next, report);
   };
   const context: GoalItemContext = {
     ...items.context,

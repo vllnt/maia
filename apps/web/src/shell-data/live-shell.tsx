@@ -590,6 +590,8 @@ const runGoal =
   };
 
 type GoalParts = {
+  /** Whether the host sends `board.task.update` (`HostPage.taskUpdates`). */
+  readonly canUpdate: boolean;
   readonly command: Command<unknown>;
   readonly live: LiveSnapshot;
   readonly refresh: () => void;
@@ -606,6 +608,7 @@ type GoalParts = {
  * each add, never a goal the browser keeps alone.
  */
 const goalSourceOf = ({
+  canUpdate,
   command,
   live,
   refresh,
@@ -632,6 +635,7 @@ const goalSourceOf = ({
   return {
     boardOf: (workspaceId, local) =>
       mergeGoalBoards(local, boardIn(workspaceId)),
+    canUpdate,
     change: (workspaceId, change, onOutcome) => {
       const program = goalProgramOf(change, {
         agentIds: new Set((agents ?? []).map(({ id }) => id)),
@@ -1216,6 +1220,7 @@ const LiveSource = memo(function LiveSource({
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const commands = useCommands();
+  const { taskUpdates } = useHost();
   const submissions = useMemo(() => new WeakMap<object, string>(), []);
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
@@ -1229,6 +1234,7 @@ const LiveSource = memo(function LiveSource({
       : {
           ...(agents === undefined ? {} : { agents }),
           goals: goalSourceOf({
+            canUpdate: taskUpdates !== false,
             command: commands.command,
             live: ready,
             refresh: sourceReads.refresh,

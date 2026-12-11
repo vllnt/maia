@@ -42,6 +42,7 @@ import {
   GoalMark,
   LabelChips,
   META,
+  NOT_OFFERED_HERE,
   OwnerFace,
   principalIn,
 } from "./items";
@@ -206,28 +207,56 @@ const AssigneeFact = ({
   );
 };
 
-const Facts = ({
+/** The priority, or where the host cannot send a change, the priority in a disabled control that says why. */
+const PriorityFact = ({
   goal,
-  links,
+  heldBy,
   onPriority,
-  ...people
-}: PeopleProps & {
+}: {
   readonly goal: Goal;
-  readonly links: GoalLinks;
+  /** The id of the line that says why the host cannot change it. */
+  readonly heldBy?: string;
   readonly onPriority: (priority: GoalPriority) => void;
 }) => (
-  <dl className="flex flex-col">
-    <AssigneeFact {...people} goal={goal} links={links} />
-    <Fact
-      label="Priority"
-      value={
+  <Fact
+    label="Priority"
+    value={
+      heldBy === undefined ? (
         <PrioritySelect
           label="Priority"
           onChange={onPriority}
           value={goal.priority}
         />
-      }
-    />
+      ) : (
+        <button
+          aria-describedby={heldBy}
+          aria-disabled="true"
+          aria-label={`Priority: ${goal.priority}`}
+          className={cn(PILL, HELD, "capitalize")}
+          type="button"
+        >
+          {goal.priority}
+        </button>
+      )
+    }
+  />
+);
+
+const Facts = ({
+  goal,
+  heldBy,
+  links,
+  onPriority,
+  ...people
+}: PeopleProps & {
+  readonly goal: Goal;
+  readonly heldBy?: string;
+  readonly links: GoalLinks;
+  readonly onPriority: (priority: GoalPriority) => void;
+}) => (
+  <dl className="flex flex-col">
+    <AssigneeFact {...people} goal={goal} links={links} />
+    <PriorityFact goal={goal} heldBy={heldBy} onPriority={onPriority} />
     <Fact
       label="Labels"
       value={
@@ -393,11 +422,13 @@ const STATE_NOTES: Partial<Record<Goal["state"], string>> = {
 };
 
 const DetailHeader = ({
+  canUpdate,
   goal,
   now,
   onAction,
   sessions,
 }: {
+  readonly canUpdate: boolean;
   readonly goal: Goal;
   readonly now: string;
   readonly onAction: (goalId: string, kind: GoalActionKind) => void;
@@ -421,7 +452,12 @@ const DetailHeader = ({
       {line === undefined ? null : (
         <p className={cn(META, line.tone)}>{line.text}</p>
       )}
-      <GoalActions goal={goal} onAction={onAction} size="md" />
+      <GoalActions
+        canUpdate={canUpdate}
+        goal={goal}
+        onAction={onAction}
+        size="md"
+      />
     </header>
   );
 };
@@ -656,18 +692,22 @@ const useDetailKeys = (
 
 /**
  * The task's description and its Edit button (`E`), disabled while the
- * text loads.
+ * text loads or where the host cannot send the edit (`heldBy` names the
+ * line that says why).
  */
 const Description = ({
   buttonRef,
   goal,
+  heldBy,
   onEdit,
 }: {
   readonly buttonRef: RefObject<HTMLButtonElement | null>;
   readonly goal: Goal;
+  readonly heldBy?: string;
   readonly onEdit: () => void;
 }) => {
   const loaded = goal.textLoaded !== false;
+  const held = heldBy !== undefined || !loaded;
   return (
     <div className="flex flex-col items-start gap-y-2">
       {loaded ? null : <p className={META}>{TEXT_LOADING}</p>}
@@ -677,14 +717,15 @@ const Description = ({
         </p>
       )}
       <button
-        aria-disabled={loaded ? undefined : true}
+        aria-describedby={heldBy}
+        aria-disabled={held ? true : undefined}
         className={cn(
           BUTTON,
           "-ml-3 inline-flex items-center gap-x-2 text-[oklch(var(--shell-text-secondary))] hover:bg-[oklch(var(--shell-row-hover))]",
-          !loaded && HELD,
+          held && HELD,
         )}
         onClick={() => {
-          if (loaded) onEdit();
+          if (!held) onEdit();
         }}
         ref={buttonRef}
         type="button"
@@ -765,12 +806,19 @@ const useEditor = (
 const GoalText = ({
   editor: { close, editButton, editing, open, save, update },
   goal,
+  heldBy,
 }: {
   readonly editor: ReturnType<typeof useEditor>;
   readonly goal: Goal;
+  readonly heldBy?: string;
 }) =>
   editing === undefined ? (
-    <Description buttonRef={editButton} goal={goal} onEdit={open} />
+    <Description
+      buttonRef={editButton}
+      goal={goal}
+      heldBy={heldBy}
+      onEdit={open}
+    />
   ) : (
     <TextEditor
       editing={editing}
@@ -785,21 +833,25 @@ const GoalText = ({
 
 /**
  * The detail's changes to one task: each goes to the board, and a refusal
- * shows over the text.
+ * shows over the text; where the host cannot send `board.task.update`, an
+ * update or Accept stops here with the reason.
  */
 const useDetailChanges = (workspaceId: string) => {
-  const { change, state } = useGoalBoard(workspaceId);
+  const { canUpdate = true, change, state } = useGoalBoard(workspaceId);
   const roster = rosterOf(workspaceId, state.agents);
   const [problem, setProblem] = useState<string>();
   const report = (outcome: GoalOutcome) => {
     setProblem(outcome.status === "failed" ? outcome.text : undefined);
   };
   return {
+    canUpdate,
     problem,
     refuse: setProblem,
     roster,
     run: (next: GoalChange, onOutcome = report) => {
-      change(next, onOutcome);
+      if (!canUpdate && (next.kind === "update" || next.kind === "accept"))
+        onOutcome({ status: "failed", text: NOT_OFFERED_HERE });
+      else change(next, onOutcome);
     },
     state,
   };
@@ -808,7 +860,7 @@ const useDetailChanges = (workspaceId: string) => {
 /** The detail's task, its changes, its editor and its keys over `root`. */
 const useGoalDetail = (workspaceId: string, goalId: string) => {
   const changes = useDetailChanges(workspaceId);
-  const { refuse, roster, run, state } = changes;
+  const { canUpdate, refuse, roster, run, state } = changes;
   const goal = state.goals.find(({ id }) => id === goalId);
   const actor = roster.viewerId;
   const editor = useEditor(
@@ -839,7 +891,8 @@ const useGoalDetail = (workspaceId: string, goalId: string) => {
     },
     onEdit: () => {
       // While the text loads, the detail already says so: E waits.
-      if (goal?.textLoaded !== false) editor.open();
+      if (!canUpdate) refuse(NOT_OFFERED_HERE);
+      else if (goal?.textLoaded !== false) editor.open();
     },
     onPriority: handlePriority,
   });
@@ -851,6 +904,7 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
   const links = previewGoalLinksOf(workspaceId);
   const {
     actor,
+    canUpdate,
     editor,
     goal,
     handlePriority,
@@ -860,11 +914,13 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
     run,
     state,
   } = useGoalDetail(workspaceId, goalId);
+  const heldHint = useId();
   if (goal === undefined)
     return <p className={cn(META, "p-6")}>This task no longer exists.</p>;
   const handleAction = (id: string, kind: GoalActionKind) => {
     run({ actor, goalId: id, kind });
   };
+  const heldBy = canUpdate ? undefined : heldHint;
   return (
     <article
       aria-labelledby={`goal-${goal.id}-title`}
@@ -872,15 +928,22 @@ export const GoalDetail = ({ goalId, workspaceId }: GoalDetailProps) => {
       ref={root}
     >
       <DetailHeader
+        canUpdate={canUpdate}
         goal={goal}
         now={state.now}
         onAction={handleAction}
         sessions={state.sessions}
       />
+      {canUpdate ? null : (
+        <p className={META} id={heldHint}>
+          {NOT_OFFERED_HERE}
+        </p>
+      )}
       <Refusal text={problem} />
-      <GoalText editor={editor} goal={goal} />
+      <GoalText editor={editor} goal={goal} heldBy={heldBy} />
       <Facts
         goal={goal}
+        heldBy={heldBy}
         links={links}
         onAssign={(assigneeId) => {
           run({

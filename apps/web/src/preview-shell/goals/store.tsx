@@ -115,6 +115,8 @@ type ChangeGoals = (
 ) => void;
 
 type GoalBoard = {
+  /** Whether this host may update a task's text, priority or triage (`board.task.update`); absent is yes. */
+  readonly canUpdate?: boolean;
   readonly change: ChangeGoals;
   readonly state: GoalBoardState;
 };
@@ -174,6 +176,8 @@ export type GoalSource = {
     workspaceId: string,
     local: GoalBoardState,
   ) => GoalBoardState;
+  /** Whether the host offers `board.task.update`: a shell's bridge may not (`useHost().shell`); absent is yes. */
+  readonly canUpdate?: boolean;
   /** Runs a change on the Node, which takes it or refuses it with its reason: never a change kept in the browser alone. `onOutcome` hears which. */
   readonly change: (
     workspaceId: string,
@@ -249,6 +253,7 @@ export const useGoalBoard = (
   const source = useContext(GoalSourceContext);
   if (source === undefined) return local;
   return {
+    canUpdate: source.canUpdate,
     change: (next, onOutcome) => {
       source.change(workspaceId, next, onOutcome);
     },
@@ -258,9 +263,10 @@ export const useGoalBoard = (
 
 /** The board plus what every goal item reads, with actions taken as the Workspace's viewer. */
 export const useGoalItems = (workspaceId: string) => {
-  const { change, state } = useGoalBoard(workspaceId);
+  const { canUpdate = true, change, state } = useGoalBoard(workspaceId);
   const roster = rosterOf(workspaceId, state.agents);
   const context: GoalItemContext = {
+    canUpdate,
     goals: state.goals,
     now: state.now,
     onAction: (goalId, kind) => {

@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
 import { goalFilterOf } from "./board";
+import { NOT_OFFERED_HERE } from "./items";
 import type { Goal, GoalLayout } from "./model";
 import { type GoalSource, GoalSourceProvider } from "./store";
 import { WorkspaceGoals } from "./workspace-goals";
@@ -89,6 +90,18 @@ describe("the three views", () => {
     expect(page).toContain('data-goal-action="cancel"');
     // One list, its items the tasks: no list nested in a row.
     expect(page.match(/<ul/gu)).toHaveLength(1);
+  });
+
+  it("keeps Accept in place but disabled, with the reason, where the host cannot send an update", () => {
+    const page = render(undefined, "triage", { ...source, canUpdate: false });
+    const button = (kind: string) =>
+      new RegExp(`<button[^>]*data-goal-action="${kind}"[^>]*>`, "u").exec(
+        page,
+      )?.[0];
+    expect(button("accept")).toContain('aria-disabled="true"');
+    expect(button("accept")).toContain(`title="${NOT_OFFERED_HERE}"`);
+    // Decline is `board.task.cancel`, which every host sends.
+    expect(button("cancel")).not.toContain("aria-disabled");
   });
 });
 

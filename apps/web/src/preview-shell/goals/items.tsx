@@ -25,8 +25,14 @@ import type { Goal, GoalActionKind, GoalColumnId, GoalState } from "./model";
 
 import type { AgentRow, SessionStatus } from "..";
 
+/** Why a host without `board.task.update` shows Accept, priority and Edit text disabled. */
+export const NOT_OFFERED_HERE =
+  "Not available in the desktop and mobile apps yet: change it in the browser or with the CLI.";
+
 /** What every goal item reads beside its goal. */
 export type GoalItemContext = {
+  /** Whether the host sends `board.task.update` (Accept). */
+  readonly canUpdate: boolean;
   readonly goals: readonly Goal[];
   readonly now: string;
   readonly onAction: (goalId: string, kind: GoalActionKind) => void;
@@ -225,42 +231,49 @@ const ACTION_TITLE: Partial<Record<GoalActionKind, string>> = {
   start: "Claim the task and start a Session on it",
 };
 
-/** The goal's allowed actions as small buttons; Start reads as one step (a Session, then the claim). */
+/** The goal's allowed actions as small buttons; Start reads as one step (a Session, then the claim). Accept stays in place, disabled, where the host cannot send it. */
 export const GoalActions = ({
+  canUpdate,
   goal,
   onAction,
   size = "sm",
 }: {
+  readonly canUpdate: boolean;
   readonly goal: Goal;
   readonly onAction: (goalId: string, kind: GoalActionKind) => void;
   readonly size?: "md" | "sm";
 }) => (
   <div className="flex shrink-0 items-center gap-1">
-    {actionsOf(goal).map((kind) => (
-      <button
-        aria-label={`${ACTION_LABELS[kind]} “${goal.title}”`}
-        className={cn(
-          "rounded-[0.4375rem] px-2 font-[var(--shell-fw-medium)] hover:bg-[oklch(var(--shell-row-hover))]",
-          size === "sm"
-            ? "h-6 text-[length:var(--shell-fs-meta)]"
-            : "h-8 text-[length:var(--shell-fs-row)]",
-          TOUCH_TARGET,
-          FOCUS,
-          ACTION_STYLE[kind],
-        )}
-        data-goal-action={kind}
-        key={kind}
-        onClick={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          onAction(goal.id, kind);
-        }}
-        title={ACTION_TITLE[kind]}
-        type="button"
-      >
-        {ACTION_LABELS[kind]}
-      </button>
-    ))}
+    {actionsOf(goal).map((kind) => {
+      const held = kind === "accept" && !canUpdate;
+      return (
+        <button
+          aria-disabled={held ? true : undefined}
+          aria-label={`${ACTION_LABELS[kind]} “${goal.title}”`}
+          className={cn(
+            "rounded-[0.4375rem] px-2 font-[var(--shell-fw-medium)] hover:bg-[oklch(var(--shell-row-hover))]",
+            size === "sm"
+              ? "h-6 text-[length:var(--shell-fs-meta)]"
+              : "h-8 text-[length:var(--shell-fs-row)]",
+            TOUCH_TARGET,
+            FOCUS,
+            ACTION_STYLE[kind],
+            held && "cursor-not-allowed opacity-50",
+          )}
+          data-goal-action={kind}
+          key={kind}
+          onClick={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!held) onAction(goal.id, kind);
+          }}
+          title={held ? NOT_OFFERED_HERE : ACTION_TITLE[kind]}
+          type="button"
+        >
+          {ACTION_LABELS[kind]}
+        </button>
+      );
+    })}
   </div>
 );
 
@@ -351,7 +364,7 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
  */
 const HoverActions = ({
   at,
-  context: { onAction: handleAction },
+  context: { canUpdate, onAction: handleAction },
   goal,
 }: Pick<ItemProps, "context" | "goal"> & { readonly at: string }) => (
   <span
@@ -360,7 +373,7 @@ const HoverActions = ({
       at,
     )}
   >
-    <GoalActions goal={goal} onAction={handleAction} />
+    <GoalActions canUpdate={canUpdate} goal={goal} onAction={handleAction} />
   </span>
 );
 

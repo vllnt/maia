@@ -71,6 +71,7 @@ describe("the bridge over a native message handler", () => {
       value: { state: "detecting" },
     }));
     const bridge = messageBridgeOf(shell.window);
+    expect(bridge.projection).toBe("mobile");
     await expect(bridge.command("node_lifecycle_status")).resolves.toEqual({
       state: "detecting",
     });

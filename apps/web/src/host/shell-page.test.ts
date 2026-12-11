@@ -1,3 +1,4 @@
+import { MAIA_FEATURE_OPERATIONS } from "@maiaos/protocol/feature-registry";
 import { MAIA_PROTOCOL_VERSION } from "@maiaos/sdk";
 import { Effect, Option, SubscriptionRef } from "effect";
 import { describe, expect, it } from "vitest";
@@ -110,6 +111,7 @@ const fakeShell = (
       return Promise.reject(new Error(`command ${command} not found`));
     },
     openChannel: () => ({}),
+    projection: "desktop",
     request: (_command: string, parameters: Record<string, unknown>) =>
       request(parameters),
   };
@@ -138,6 +140,15 @@ const pageOf = (store: ReturnType<typeof makeShellPageStore>) =>
   });
 
 const settle = () => Effect.runPromise(Effect.sleep("20 millis"));
+
+/** Whether the page of a shell carried by `projection` offers a task update. */
+const offeredBy = async (projection: ShellBridge["projection"]) => {
+  const page = await pageOf(
+    makeShellPageStore(Effect.succeed({ ...fakeShell().bridge, projection })),
+  );
+  await page.runtime.dispose();
+  return page.taskUpdates !== false;
+};
 
 describe("the page of a window a shell hosts", () => {
   it("asks the shell once what it offers, and reads a refusal as nothing offered", async () => {
@@ -508,6 +519,19 @@ describe("the page of a window a shell hosts", () => {
     );
     expect(older.secretEntry).toBeUndefined();
     await older.runtime.dispose();
+  });
+
+  it("offers a task update on a shell's pages exactly where the registry projects it to that shell", async () => {
+    const registered = MAIA_FEATURE_OPERATIONS.find(
+      ({ method }) => method === "board.task.update",
+    );
+    expect({
+      desktop: await offeredBy("desktop"),
+      mobile: await offeredBy("mobile"),
+    }).toStrictEqual({
+      desktop: registered?.projections.desktop !== false,
+      mobile: registered?.projections.mobile !== false,
+    });
   });
 
   it("offers no folder chooser when the shell does not, and says so when one is already open", async () => {
