@@ -92,7 +92,7 @@
 ## Components
 
 - [apps/cli](apps/cli/README.md): `@maiaos/cli`: the `maia` command and MCP server
-- [apps/desktop](apps/desktop/README.md): Tauri desktop app hosting the shared client
+- [apps/desktop](apps/desktop/README.md): Tauri desktop shell hosting the web UI's static export
 - [apps/client](apps/client/README.md): The iOS shell: a native host for the web UI's static export
 - [apps/panel](apps/panel/README.md): `@maiaos/panel`: the local web panel a Node serves
 - [apps/web](apps/web/README.md): `@maiaos/web`: the Maia web app

@@ -2,9 +2,9 @@
 
 Maia OS is an AI operating system for organizations: the software core that
 runs a company's agents, workflows, configuration and policy on infrastructure
-it controls. One Maia Node is the single source of truth. The CLI, SDK, MCP
-server and apps are replaceable clients, and Claude Code, Codex and Maia's own
-agent do the work as workers.
+it controls. Each Maia Node is the source of truth for the work on its
+machine. The CLI, SDK, MCP server and apps are replaceable clients. Claude
+Code, Codex and Maia's own agent do the work.
 
 **Primary goal:** give people and agents every primitive they need to work
 together at full speed. Maia runs the work, routes every message, traces
@@ -17,17 +17,71 @@ rules and agents carry them out.
 > ([D-202](https://maia-os.vllnt.com/en/docs/decisions#d-202)). Install a `canary` build, or run Maia from a source
 > checkout.
 
+## What we are building
+
+These are the design rules every change follows. The
+[status](#status) section says how much of each ships today.
+
+- **One authority per machine.** Each Node validates and authorizes
+  operations, stores Session state, issues receipts and orders events.
+  Clients and workers can be replaced without losing that state.
+- **A small set of primitives.** Sessions and their turns, receipts,
+  Routines, Skills, the agent work board, the person inbox and secrets an
+  agent asks for by name. Features compose these primitives instead of
+  adding hidden planners or workflow engines.
+- **One operation contract.** `packages/protocol` is the registry of every
+  operation: its ID, schemas, risk, authorization scope, errors and
+  receipt. The SDK, CLI, Node handlers and MCP and agent tools come from it
+  or are checked against it.
+- **Preview, confirm, receipt.** A consequential change shows a preview,
+  waits for an explicit confirmation, applies once with an idempotency key
+  and leaves a receipt.
+- **One UI.** `apps/web` is the UI of every client. The desktop and mobile
+  apps are native shells that host it; pages and layout do not fork by
+  platform.
+- **Local first, on infrastructure you control.** The Node listens on
+  loopback by default. A private-network listener stays off until a person
+  confirms one private address and port. The Node never binds a wildcard
+  or public address.
+- **Nodes work independently.** Each Node can run on its own. Today,
+  your `maia` command can reach other Nodes over SSH or by pairing and
+  ask each one directly about its Projects and Sessions.
+- **Reuse, don't reinvent.** Each Session works in its own Git worktree.
+  Workers are the official coding-agent CLIs, run with your own login and
+  configuration, and `maia agent` is built on the official Pi packages.
+
+```text
+ maia CLI      web UI         desktop and mobile shells
+ (apps/cli)    (apps/web)     (host apps/web)
+     \             |              /
+      +------- @maiaos/sdk ------+       typed operations only
+                   |
+               Maia Node                 local state, loopback by default
+            (services/node)
+                   |
+            process host                 starts and contains workers
+                   |
+     workers: Claude Code, Codex and maia agent,
+     each Session in its own Git worktree
+```
+
+[`ARCHITECTURE.md`](./ARCHITECTURE.md) explains how these pieces fit
+together and who owns state.
+
 ## Status
 
 | Area                                                                                                    | Status           |
 | ------------------------------------------------------------------------------------------------------- | ---------------- |
 | Maia Node, `maia` CLI, SDK and `maia mcp`: Sessions, turns, receipts, worker accounts, holds and guards | Source candidate |
 | Claude Code and Codex workers in Git worktrees; `maia agent` on the official Pi SDK                     | Source candidate |
-| Remote Nodes over SSH; macOS and Linux process hosts (Windows unsupported)                              | Source candidate |
-| Desktop (Tauri) and shared Expo client: Session list, live Session view, Node status                    | Source candidate |
-| Project Agent definitions and cron, once, interval and event Routines                                   | Source candidate |
+| Project Agent definitions; cron, once, interval and event Routines with signed inbound triggers         | Source candidate |
+| Agent work board, person inbox and secrets an agent asks for by name                                    | Source candidate |
+| Remote Nodes over SSH and paired Nodes; macOS and Linux process hosts                                   | Source candidate |
 | `maia node update`: check, install, pause, resume and roll back a Node's release                        | Source candidate |
+| Web app (`apps/web`) and the Desktop shell (Tauri) that hosts it; the Node's local web panel            | Source candidate |
+| iOS shell (`apps/client`) hosting `apps/web` in the simulator only                                      | Source candidate |
 | Workspace Agents, multi-step Routines, organizations, enterprise controls, installer, `maia update`     | Planned          |
+| Windows                                                                                                 | Unsupported      |
 
 `maia help --json` reports which commands are implemented.
 
@@ -56,13 +110,10 @@ Code or Codex, see the
 
 ## Repository map
 
-[`ARCHITECTURE.md`](./ARCHITECTURE.md) explains how these pieces fit
-together and who owns state.
-
 | Path                                                       | What it is                                                              |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
 | [`apps/cli`](./apps/cli/README.md)                         | `@maiaos/cli`: the `maia` command and MCP server                        |
-| [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop app hosting the shared client                             |
+| [`apps/desktop`](./apps/desktop/README.md)                 | Tauri desktop shell hosting the web UI's static export                  |
 | [`apps/client`](./apps/client/README.md)                   | The iOS shell: a native host for the web UI's static export             |
 | [`apps/panel`](./apps/panel/README.md)                     | `@maiaos/panel`: the local web panel a Node serves                      |
 | [`apps/web`](./apps/web/README.md)                         | `@maiaos/web`: the Maia web app                                         |
@@ -97,6 +148,11 @@ the Maia site per release tag:
 Report vulnerabilities as described in [`SECURITY.md`](./SECURITY.md), which
 also lists the security guarantees and known limits. Workers run as your
 operating-system user: a worktree is not a sandbox.
+
+Remote Node access and enrollment, including pairing, fall outside the
+security policy's supported scope today. The private-network listener
+uses cleartext HTTP. Use it only over an encrypted overlay or on a trusted
+network segment.
 
 ## Contributing
 
