@@ -372,7 +372,7 @@ blocker sites and 8 dynamic sites in its own files (scriptc 0.5.0).
 `scriptc` is an exact root devDependency. Its install script copies the
 compiler from the matching `@scriptc/cli-<platform>` optional package into its
 own `bin` folder and downloads nothing; `allowBuilds` in `pnpm-workspace.yaml`
-lets it run. The compiler packages take about 0.6 GB on Linux x64. An upgrade
+lets it run. The compiler packages add about 0.8 GB to an install on Linux x64. An upgrade
 is a pull request that re-seeds the baselines, so its diff shows what moved.
 
 ### Confirmation flags
