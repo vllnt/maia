@@ -14,13 +14,23 @@ import { parseArgs } from "node:util";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import { runCommand } from "../lib/process.mjs";
 
+import {
+  checkProgram,
+  countNames,
+  fixedRuns,
+  nextProgramBaseline,
+  ratchetFindings,
+} from "./native-outcome.mjs";
+
 /**
  * The native gate. `pnpm native:gate --help` says what it checks, and
  * docs/contributing/development.mdx#native-gate why. Dynamic statements and
  * fences count in the package's own files and no others, so a dependency
  * upgrade cannot move them; a blocker counts wherever the program reaches it,
  * and a dependency's blocker fails unless the reviewed acceptedBlockers list
- * of the baseline file names it.
+ * of the baseline file names it. The native programs pass on outcomes
+ * instead (native-outcome.mjs): their default build stands alone and prints
+ * what Node prints.
  */
 
 export const baselinePath = "scripts/quality/native-gate-baselines.json";
@@ -42,6 +52,11 @@ const usage = `Usage: pnpm native:gate <package> [--entry <file>] [--write]
 Runs scriptc coverage on <package> (a workspace package name, @maiaos/
 optional) with ${scriptcFlags.join(" ")}
 and checks the report against ${baselinePath}.
+A native program (${Object.keys(fixedRuns).join(", ")})
+is gated on outcomes instead: scriptc's default build succeeds with clang and
+no libnode pack, the executable links no Node or V8, prints what Node 24
+prints for a fixed input with PATH="", and its blockers, own fences and Node
+island reasons only shrink.
 Zero Node islands and zero blockers in everything the program reaches (a
 blocker cannot compile, or behaves unlike Node: a divergence), except a
 dependency's blocker that the reviewed acceptedBlockers list names, which
@@ -61,9 +76,11 @@ one-time download of about 0.8 GB; no other command installs it.`;
 
 /**
  * @typedef {Readonly<{ dynamic: number; entry: string; fences: ReadonlyArray<string>; scriptc: string }>} PackageBaseline
+ * @typedef {import("./native-outcome.mjs").ProgramBaseline} ProgramBaseline
  * @typedef {Readonly<{
  *   acceptedBlockers?: Readonly<Record<string, string>>;
  *   packages: Readonly<Record<string, PackageBaseline>>;
+ *   programs?: Readonly<Record<string, ProgramBaseline>>;
  * }>} Baselines
  * @typedef {Readonly<{ id: string; text: string }>} DependencyBlocker
  * @typedef {Readonly<{
@@ -495,6 +512,18 @@ const isBaseline = (value) => {
   );
 };
 
+/** @param {unknown} value @returns {boolean} */
+const isProgramBaseline = (value) => {
+  const fields = record(value);
+  return (
+    text(fields.entry) !== "" &&
+    text(fields.scriptc) !== "" &&
+    countNames.every(
+      (key) => Number.isInteger(fields[key]) && Number(fields[key]) >= 0,
+    )
+  );
+};
+
 /**
  * acceptedBlockers, when present: each id with a non-empty reason.
  * @param {unknown} value @returns {boolean}
@@ -510,19 +539,24 @@ const isAccepted = (value) =>
  */
 export const readBaselines = (root) => {
   const parsed = record(readJson(join(root, baselinePath)));
-  const { acceptedBlockers, packages } = parsed;
+  const { acceptedBlockers, packages, programs = {} } = parsed;
   const invalid = [
     ...Object.keys(parsed).filter(
-      (key) => key !== "packages" && key !== "acceptedBlockers",
+      (key) => !["acceptedBlockers", "packages", "programs"].includes(key),
     ),
     ...(isAccepted(acceptedBlockers) ? [] : ["acceptedBlockers"]),
+    ...(isRecord(programs)
+      ? Object.keys(programs).filter(
+          (name) => !isProgramBaseline(programs[name]),
+        )
+      : ["programs"]),
     ...(isRecord(packages)
       ? Object.keys(packages).filter((name) => !isBaseline(packages[name]))
       : ["packages"]),
   ];
   if (invalid.length > 0)
     throw new Error(
-      `${baselinePath}: ${invalid.join(", ")} must be {"acceptedBlockers": {id: reason}, "packages": {name: {dynamic, entry, fences, scriptc}}}; restore it from git, or reset it to {"packages": {}} and re-seed each package with --write`,
+      `${baselinePath}: ${invalid.join(", ")} must be {"acceptedBlockers": {id: reason}, "packages": {name: {dynamic, entry, fences, scriptc}}, "programs": {name: {blockers, entry, fences, islandReasons, scriptc}}}; restore it from git, or reset it to {"packages": {}} and re-seed each package with --write`,
     );
   return /** @type {Baselines} */ (parsed);
 };
@@ -665,6 +699,59 @@ const judge = (input) => {
 };
 
 /**
+ * Records a native program's counts once every other outcome holds, or
+ * returns why it may not.
+ * @param {Readonly<{ baselines: Baselines; entry: string; name: string; outcome: import("./native-outcome.mjs").ProgramOutcome; root: string }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+const writeProgramBaseline = ({ baselines, entry, name, outcome, root }) => {
+  const { counts, findings: found } = outcome;
+  if (counts === undefined) return found;
+  if (found.length > 0)
+    return [...found, "not written: fix the findings above first"];
+  const baseline = baselines.programs?.[name];
+  const next = nextProgramBaseline({ baseline, counts, entry });
+  if (typeof next === "string") return [`not written: ${next}`];
+  const programs = { ...baselines.programs, [name]: next };
+  writeFileSync(
+    join(root, baselinePath),
+    `${JSON.stringify({ ...baselines, programs }, undefined, 2)}\n`,
+  );
+  console.info(`${baselinePath}: ${name} ${JSON.stringify(next)}`);
+  return [];
+};
+
+/**
+ * Gates one native program on outcomes; with `write`, records its counts
+ * once every other outcome holds.
+ * @param {Readonly<{ baselines: Baselines; directory: string; entry?: string | undefined; name: string; root: string; scriptc: string; write: boolean }>} input
+ * @returns {ReadonlyArray<string>}
+ */
+const gateProgram = (input) => {
+  const { baselines, directory, name, root, scriptc, write } = input;
+  const baseline = baselines.programs?.[name];
+  const entry = input.entry ?? baseline?.entry ?? "src/bin/main.ts";
+  const fixed = fixedRuns[name];
+  if (fixed === undefined) return [`${name} has no fixed run`];
+  const toolsDirectory = join(root, toolsPath);
+  const outcome = checkProgram({
+    directory,
+    entry,
+    fixed,
+    scriptc,
+    toolsDirectory,
+  });
+  outcome.measured.forEach((line) => {
+    console.info(`${name}: ${line}`);
+  });
+  if (write) return writeProgramBaseline({ ...input, entry, outcome });
+  const { counts, findings: found } = outcome;
+  return counts === undefined
+    ? found
+    : [...found, ...ratchetFindings({ baseline, counts, name })];
+};
+
+/**
  * Checks one package; returns its findings. With `write`, records its
  * baseline instead when it has no strict finding.
  * @param {Readonly<{ entry?: string | undefined; name: string; root: string; scriptc: string; write?: boolean }>} options
@@ -674,6 +761,8 @@ export const gatePackage = ({ entry, name, root, scriptc, write = false }) => {
   const found = findPackage(root, name);
   if (found === undefined) return [`${name} is not a workspace package`];
   const baselines = readBaselines(root);
+  if (fixedRuns[found.name] !== undefined)
+    return gateProgram({ ...found, baselines, entry, root, scriptc, write });
   const chosen =
     entry ?? baselines.packages[found.name]?.entry ?? "src/index.ts";
   let measure;

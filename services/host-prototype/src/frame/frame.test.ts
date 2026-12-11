@@ -1,6 +1,11 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
+import { launchPayload } from "../testing/launch.js";
+
 import {
+  concatBytes,
   encodeFrame,
   FrameError,
   frameHeaderBytes,
@@ -45,5 +50,23 @@ describe("frame", () => {
       error: new FrameError({ reason: "frameInvalid" }),
       ok: false,
     });
+  });
+});
+
+// The native gate's fixed input (scripts/quality/native-outcome.mjs): a
+// LAUNCH the host prepares, then a second LAUNCH out of order, which fails
+// the connection. Neither reads a clock, so Node and the executable print the
+// same bytes.
+describe("the native gate's fixed input", () => {
+  it("is two LAUNCH frames for /bin/true", () => {
+    const launch = encodeFrame({
+      nonce,
+      payload: launchPayload("/bin/true", ["true"]),
+      type: messageType.launch,
+    });
+    const fixture = readFileSync(
+      new URL("../../fixtures/outcome/stdin.bin", import.meta.url),
+    );
+    expect([...fixture]).toStrictEqual([...concatBytes(launch, launch)]);
   });
 });

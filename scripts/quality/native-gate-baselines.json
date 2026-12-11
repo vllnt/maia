@@ -11,5 +11,21 @@
     "SC6014-c3540a2c": "effect 4.2.1 dist/Utils.js:58, SC6014 divergence: objects of one type created with keys in more than one order; reached by the host and model-proxy prototypes (scriptc 0.5.2)",
     "SC6014-ff750b86": "effect 4.2.1 dist/crypto/Signature.js:313, SC6014 divergence: objects of one type created with keys in more than one order; reached by the host and model-proxy prototypes (scriptc 0.5.2)"
   },
-  "packages": {}
+  "packages": {},
+  "programs": {
+    "@maiaos/host-prototype": {
+      "blockers": 4,
+      "entry": "src/bin/main.ts",
+      "fences": 0,
+      "islandReasons": 41,
+      "scriptc": "0.5.2"
+    },
+    "@maiaos/model-proxy-prototype": {
+      "blockers": 5,
+      "entry": "src/bin/main.ts",
+      "fences": 0,
+      "islandReasons": 43,
+      "scriptc": "0.5.2"
+    }
+  }
 }

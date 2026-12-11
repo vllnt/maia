@@ -1,0 +1,48 @@
+name: Native canary
+
+# Builds the native programs against the latest Effect 4.x and the latest
+# scriptc, in a scratch install, and runs the outcome gate's checks
+# (docs/contributing/development.mdx#native-canary). It only reports: it runs
+# once a week and when a person starts it, never on a pull request, is no
+# required check, and a failure blocks nothing. The job summary says whether
+# the programs' Effect 4.0.0 pin can move.
+on:
+  schedule:
+    - cron: "41 5 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  cancel-in-progress: false
+  group: native-canary
+
+# The job reads the repository and nothing else: no secret, no write.
+permissions:
+  contents: read
+
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  native-canary:
+    name: Native programs on the latest Effect 4.x and scriptc (report only)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      # The canary's own modules import Node's built-ins alone; pnpm installs
+      # the scratch roots. A failure shows in the summary and as a failed step, and the job still
+      # passes: the canary reports, the pinned build is the gate.
+      - name: Build and check the native programs on the latest releases
+        continue-on-error: true
+        run: node scripts/quality/native-canary.mjs
