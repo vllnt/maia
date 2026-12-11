@@ -158,7 +158,7 @@ export const checks = [
     removal:
       "when the native go/no-go drops the native build, with its target; until then it stays",
     rule: "a native build answers the public surfaces and codec vectors byte for byte like the Node build",
-    runs: "pnpm test:diff --target node by hand; no CI job until a native build exists",
+    runs: "--target node in the web E2E primitives part of CI; --target native once a native build exists",
     skip: NATIVE_UNAVAILABLE,
     source: "scripts/quality/test-diff.mjs",
   }),

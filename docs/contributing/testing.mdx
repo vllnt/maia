@@ -222,7 +222,10 @@ build; review the diff like code. The Node build needs a build first
 (`pnpm turbo run build --filter=@maiaos/node --filter=@maiaos/cli`); a run
 takes about 15 s on a loaded 12-core host. `--target native` fails with
 "native target not built yet; see P0-5/P0-6" until a native build exists,
-and `pnpm check:architecture` lists the suite as not run until then.
+and `pnpm check:architecture` lists the suite as not run until then. CI
+runs `--target node` in the primitives part of the web E2E job, after the
+Node and CLI build it already makes, when the Node, the CLI or the web app
+changes.
 
 ## Fixtures, snapshots and flakes
 

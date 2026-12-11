@@ -1664,6 +1664,23 @@ void test("each web E2E instance runs only its part and names its artifacts", ()
   });
 });
 
+void test("the primitives part runs the differential suite on the Node and CLI it built", () => {
+  // The suite reuses that build: no job, runner or build of its own.
+  const steps = workflowSteps(workflowJob("web-e2e"));
+  const names = steps.map(({ name }) => name);
+  const suite = workflowStep(
+    workflowJob("web-e2e"),
+    "Run the differential suite against the Node build",
+  );
+  assert.equal(suite.if, "${{ matrix.part == 'primitives' }}");
+  assert.equal(suite.run, "pnpm test:diff --target node");
+  assert.equal(suite["continue-on-error"], undefined);
+  assert.ok(
+    names.indexOf("Build and install the browser") <
+      names.indexOf("Run the differential suite against the Node build"),
+  );
+});
+
 void test("test shards together run exactly the pnpm test gate", () => {
   assert.equal(
     rootManifest.scripts.test,

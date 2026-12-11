@@ -262,7 +262,8 @@ The [native gate](./development.mdx#native-gate) is a source candidate:
 `check:architecture` lists it as not run until a package has a baseline, and
 no CI job runs it yet. So is the
 [differential suite](./testing.mdx#differential-suite): `check:architecture`
-lists it as not run until a native build exists.
+lists it as not run until a native build exists, and CI runs it against the
+Node build.
 
 Planned guardrails: a resource-kind check for the six nouns, a lint that keeps provider names out of core, a
 store import ratchet, and a line budget for each `AGENTS.md`.

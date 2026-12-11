@@ -748,6 +748,12 @@ jobs:
           path: .artifacts/playwright/web/**/composer-action-*.png
           if-no-files-found: ignore
           retention-days: 7
+      # The black-box differential suite against the Node and CLI this part
+      # just built (about 15 s): its goldens stay current for the native
+      # build (docs/contributing/testing.mdx#differential-suite).
+      - name: Run the differential suite against the Node build
+        if: ${{ matrix.part == 'primitives' }}
+        run: pnpm test:diff --target node
       - name: Run the agent collaboration primitives
         if: ${{ matrix.part == 'primitives' }}
         run: pnpm --filter @maiaos/web exec playwright test --config playwright.primitives.config.ts
