@@ -16,8 +16,8 @@ import { afterAll, beforeAll } from "vitest";
 import { makeTestProcessResourceManager } from "../../../runtime/process/resource/index.js";
 import { sessionTemporaryRoot } from "../../../runtime/session-temporary/index.js";
 import { sdkArguments } from "../../../testing/claude-sdk-arguments.js";
+import { workspaceWorkerCli } from "../../../testing/worker-cli.js";
 import type { ExecutorSessionActivationInput } from "../../conversation/index.js";
-import { ownWorkerCli } from "../../worker-mcp/index.js";
 import {
   type ClaudeExecutorDependencies,
   type ClaudeQueryFunction,
@@ -379,7 +379,7 @@ export const setup = async (script: Script) => {
         credentialFile: join(root, "state", sessionId, "credential"),
         origin: "http://127.0.0.1:41999",
       }),
-    workerCli: ownWorkerCli(process.execPath),
+    workerCli: workspaceWorkerCli(),
   };
   return { dependencies, limits, log, root };
 };

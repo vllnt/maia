@@ -32,7 +32,7 @@ pnpm add -g @maiaos/node@canary
 maia version    # prints the installed canary version
 ```
 
-`@maiaos/node` carries the `@maiaos/cli` of its own version, and runs Sessions' tools from that copy. The first command still matters: it puts `maia` on your `PATH`.
+`@maiaos/node` carries the CLI bundle of its own version, and runs Sessions' tools from that copy. The first command still matters: it puts `maia` on your `PATH`.
 
 `maia --json version` and `maia-node --json version` also name the `commit` the release was built from, the full Git commit hash; `maia status` prints the name the Node's host goes by, the Node's version and commit, and `maia doctor` the client's. A build from a checkout names no commit. The text of `maia --version` and `maia-node --version` stays the version alone.
 

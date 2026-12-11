@@ -30,7 +30,8 @@ import { channelOf, parseVersion, publishedChannelOf } from "./version.mjs";
  * command has one budget from its start, which bounds every publish, registry
  * read and wait. `publish` never moves `latest`; the separate `latest`
  * command does, once the release has installed from npm and has its tag
- * (D-202). A stable, next or nightly
+ * (D-202), and `aligned` fails unless `latest` then names the newest canary
+ * of every public package. A stable, next or nightly
  * version never gets here: `publishedChannelOf` refuses it. A rerun skips a
  * version npm already holds with the same bytes once its channel tag names it
  * or a newer release, and fails on different bytes. It waits for a version npm
@@ -57,6 +58,7 @@ export const servedBudgetMilliseconds = 2_280_000;
 export const publishCommandMilliseconds = 300_000;
 export const registryReadMilliseconds = 15_000;
 const latestWaitMilliseconds = 180_000;
+export const alignedWaitMilliseconds = 60_000;
 
 /**
  * The publish steps for verified packages, in their publishing order.
@@ -211,6 +213,23 @@ const servedIntegrity = async (
 };
 
 /**
+ * Every dist-tag of one package, from one registry answer; empty when the
+ * registry holds no such package.
+ * @param {string} id @param {number} [timeoutMilliseconds]
+ * @returns {Promise<Readonly<Record<string, unknown>>>}
+ */
+const registryTagsOf = async (
+  id,
+  timeoutMilliseconds = registryReadMilliseconds,
+) => {
+  const tags = await registryJson(
+    `-/package/${packagePath(id)}/dist-tags`,
+    timeoutMilliseconds,
+  );
+  return isRecord(tags) ? tags : {};
+};
+
+/**
  * The version one dist-tag names, or "" when the tag does not exist.
  * @param {string} id @param {string} tag
  * @param {number} [timeoutMilliseconds]
@@ -220,11 +239,8 @@ const taggedVersion = async (
   tag,
   timeoutMilliseconds = registryReadMilliseconds,
 ) => {
-  const tags = await registryJson(
-    `-/package/${packagePath(id)}/dist-tags`,
-    timeoutMilliseconds,
-  );
-  const version = isRecord(tags) ? tags[tag] : undefined;
+  const tags = await registryTagsOf(id, timeoutMilliseconds);
+  const version = tags[tag];
   return typeof version === "string" ? version : "";
 };
 
@@ -588,6 +604,55 @@ export const latestRelease = async (latest) => {
   }, Promise.resolve());
 };
 
+/** @param {unknown} value */
+const tagText = (value) =>
+  typeof value === "string" && value !== "" ? value : "(none)";
+
+/**
+ * The public packages whose `latest` names another version than their
+ * `canary`, the newest canary, each as one line; empty when they agree. Both
+ * tags come from one read of the package's dist-tags, so a tag moving
+ * between two reads never shows as drift. A package with no `canary` tag
+ * drifts too.
+ * @param {(id: string) => Promise<Readonly<Record<string, unknown>>>} readTags
+ * @returns {Promise<ReadonlyArray<string>>}
+ */
+export const latestDrift = async (readTags) => {
+  const tags = await Promise.all(
+    RELEASE_PACKAGES.map(async ({ id }) => ({ id, tags: await readTags(id) })),
+  );
+  return tags
+    .filter(
+      ({ tags: { canary, latest } }) =>
+        tagText(canary) === "(none)" || latest !== canary,
+    )
+    .map(
+      ({ id, tags: { canary, latest } }) =>
+        `${id}: latest ${tagText(latest)}, canary ${tagText(canary)}`,
+    );
+};
+
+/**
+ * Reads the dist-tags until `latest` names the newest canary of every public
+ * package or the deadline passes, every `pollMilliseconds`, so a registry
+ * that answers late or fails once does not fail the run. Returns the drift
+ * left, a failed read included; empty when aligned.
+ * @param {Readonly<{ clock: Clock; deadline: number; readTags: (id: string) => Promise<Readonly<Record<string, unknown>>> }>} wait
+ * @returns {Promise<ReadonlyArray<string>>}
+ */
+export const awaitAligned = async (wait) => {
+  const { clock, deadline, readTags } = wait;
+  const drift = await latestDrift(readTags).catch(
+    (/** @type {unknown} */ error) => [
+      `the registry read failed: ${error instanceof Error ? error.message : String(error)}`,
+    ],
+  );
+  const remaining = deadline - clock.now();
+  if (drift.length === 0 || remaining <= 0) return drift;
+  await clock.sleep(Math.min(pollMilliseconds, remaining));
+  return awaitAligned(wait);
+};
+
 /**
  * The private user config npm runs with: the registry and no provenance, which
  * npm does not make for a private repository. It holds no credential: npm
@@ -657,6 +722,23 @@ const latestCommand = async (version) => {
   );
 };
 
+/** Fails unless `latest` names the newest canary of every public package. */
+const alignedCommand = async () => {
+  const drift = await withSystemClock((clock) =>
+    awaitAligned({
+      clock,
+      deadline: clock.now() + alignedWaitMilliseconds,
+      readTags: (id) => registryTagsOf(id),
+    }),
+  );
+  if (drift.length > 0) {
+    throw new Error(
+      `latest is not the newest canary:\n${drift.join("\n")}\nThe next canary publish moves it.`,
+    );
+  }
+  report("latest names the newest canary of every public package.");
+};
+
 /** @param {string} directory @param {string} version */
 const verifiedSteps = (directory, version) =>
   publishSteps({
@@ -700,12 +782,13 @@ const directoryCommands = new Map([
  * @param {Readonly<{ directory?: string; version?: string }>} values
  */
 const runCommandLine = async (command, { directory, version }) => {
+  if (command === "aligned") return alignedCommand();
   if (version === undefined) throw new Error("Expected --version.");
   if (command === "latest") return latestCommand(version);
   const run = directoryCommands.get(command ?? "");
   if (run === undefined || directory === undefined) {
     throw new Error(
-      "Usage: publish-npm.mjs publish --directory D --version V | served --directory D --version V | latest --version V",
+      "Usage: publish-npm.mjs publish --directory D --version V | served --directory D --version V | latest --version V | aligned",
     );
   }
   return run(directory, version);
