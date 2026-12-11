@@ -252,14 +252,123 @@ void test("dynamic statements come from --explain-dynamic, whether scriptc rolls
   );
 });
 
-void test("a function listed once per specialized copy counts once, and a list above scriptc's total passes", () => {
-  const value =
-    /** @type {{ tiers: { dynamicFunctions: Array<Record<string, unknown>> } }} */ (
-      JSON.parse(report("/p", { dynamic: 3, unattributed: -2 }))
-    );
-  const [own] = value.tiers.dynamicFunctions;
-  value.tiers.dynamicFunctions.push({ ...own, name: "%m1", statements: 2 });
-  assert.equal(parseReport(JSON.stringify(value), "/p").dynamic, 3);
+/**
+ * Parses a report whose --explain-dynamic list is `functions`, in
+ * /p/src/index.ts at 1:1 unless they say otherwise, and whose dynamic total
+ * is `total`.
+ * @param {ReadonlyArray<Readonly<Record<string, unknown>>>} functions
+ * @param {number} total
+ */
+const listing = (functions, total) => {
+  const value = /** @type {{ stats: Record<string, unknown> }} */ (
+    JSON.parse(report("/p", { dynamic: 0 }))
+  );
+  return parseReport(
+    JSON.stringify({
+      ...value,
+      stats: { ...value.stats, statementsDynamic: total },
+      tiers: {
+        dynamicFunctions: functions.map((entry) => ({
+          column: 1,
+          file: "/p/src/index.ts",
+          line: 1,
+          ...entry,
+        })),
+      },
+    }),
+    "/p",
+  );
+};
+
+/** @param {number} dynamic @param {number} before the baseline's count */
+const growth = (dynamic, before) =>
+  findings({
+    baseline: { ...baseline, dynamic: before, fences: [] },
+    measure: { ...measure({ dynamic: 0 }), dynamic },
+    name: "@maiaos/demo",
+    sources: new Map(),
+  });
+
+void test("a function at 1:1 and the module's top-level code in the same file both count", () => {
+  const counted = listing(
+    [
+      { name: "%init.0", statements: 1 },
+      { name: "sum", statements: 2 },
+    ],
+    3,
+  );
+  assert.equal(counted.dynamic, 3);
+});
+
+void test("scriptc's helpers (%dyn.*, %spread.*) are outside the count", () => {
+  const counted = listing(
+    [
+      { name: "%init.0", statements: 1 },
+      { line: 5, name: "%spread.iterable", statements: 1 },
+      { line: 6, name: "%dyn.class.property.1", statements: 1 },
+    ],
+    1,
+  );
+  assert.equal(counted.dynamic, 1);
+});
+
+void test("every specialized copy counts, and copies dynamic on different statements do not throw", () => {
+  const copies = [
+    { name: "%init.0", statements: 2 },
+    { line: 3, name: "work%982468156ad4", statements: 3 },
+    { line: 3, name: "work%439cba0fd021", statements: 1 },
+  ];
+  assert.equal(listing(copies, 6).dynamic, 6);
+});
+
+/**
+ * A file that starts with a function at 1:1 and has `top` dynamic statements
+ * in its top-level code, beside the entry's own top-level code.
+ * @param {number} top
+ */
+const helperFile = (top) => [
+  { file: "/p/src/helper.ts", name: "heavy", statements: 5 },
+  { file: "/p/src/helper.ts", name: "%init.1", statements: top },
+  { name: "%init.0", statements: 1 },
+];
+
+/**
+ * Two specialized copies of one function, the smaller with `smaller` dynamic
+ * statements.
+ * @param {number} smaller
+ */
+const twoCopies = (smaller) => [
+  { name: "%init.0", statements: 2 },
+  { line: 3, name: "work%982468156ad4", statements: 3 },
+  { line: 3, name: "work%439cba0fd021", statements: smaller },
+];
+
+void test("growth in top-level code of a file that starts with a function, or in a smaller copy, fails the gate", () => {
+  assert.match(
+    growth(
+      listing(helperFile(4), 10).dynamic,
+      listing(helperFile(2), 8).dynamic,
+    ).join("\n"),
+    /dynamic statements grew from 8 to 10/u,
+  );
+  assert.match(
+    growth(
+      listing(twoCopies(2), 7).dynamic,
+      listing(twoCopies(1), 6).dynamic,
+    ).join("\n"),
+    /dynamic statements grew from 6 to 7/u,
+  );
+});
+
+void test("a dynamic function without a file or a statement count throws", () => {
+  assert.throws(
+    () => listing([{ file: "", name: "%fn.1", statements: 2 }], 2),
+    /%fn\.1 has 2 dynamic statements and no file/u,
+  );
+  assert.throws(
+    () => listing([{ name: "%fn.1", statements: "2" }], 2),
+    /%fn\.1 has no statement count/u,
+  );
 });
 
 void test("dynamic statements no function accounts for throw, as does a report without --explain-dynamic", () => {
@@ -409,17 +518,23 @@ void test("a report that stopped before compiling throws, naming the phase and t
 });
 
 void test("paths resolve against the package folder; an entry outside it throws", () => {
-  const value = /** @type {{ diagnostics: Array<Record<string, unknown>> }} */ (
-    JSON.parse(report("/p", { dynamic: 2 }))
-  );
-  const relative = value.diagnostics.map((item) =>
-    item.code === "SC6104" ? { ...item, file: "src/index.ts" } : item,
-  );
-  assert.equal(
-    parseReport(JSON.stringify({ ...value, diagnostics: relative }), "/p")
-      .dynamic,
-    2,
-  );
+  const value =
+    /** @type {{ diagnostics: Array<Record<string, unknown>>; tiers: { dynamicFunctions: Array<Record<string, unknown>> } }} */ (
+      JSON.parse(report("/p", { dynamic: 2, fences: [fence] }))
+    );
+  const relative = {
+    ...value,
+    diagnostics: value.diagnostics.map((item) =>
+      item.code === "SC2020" ? { ...item, file: "src/index.ts" } : item,
+    ),
+    tiers: {
+      dynamicFunctions: value.tiers.dynamicFunctions.map((item, index) =>
+        index === 0 ? { ...item, file: "src/index.ts" } : item,
+      ),
+    },
+  };
+  const { dynamic, fences } = parseReport(JSON.stringify(relative), "/p");
+  assert.deepEqual({ dynamic, fences }, { dynamic: 2, fences: [fence] });
   assert.throws(
     () =>
       parseReport(JSON.stringify({ ...value, entry: "/q/src/index.ts" }), "/p"),

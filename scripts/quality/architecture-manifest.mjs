@@ -144,7 +144,7 @@ export const checks = [
     owner: tooling,
     removal:
       "when the native go/no-go drops scriptc, with its pin; a package's baseline goes when it reaches zero",
-    rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic sites and fences only shrink",
+    rule: "a package compiled by scriptc has no Node island or blocker, and its dynamic statements and fences only shrink",
     runs: "pnpm native:gate <package>; no CI job until a package has a baseline",
     skip: "no baselined package yet",
     source: "scripts/quality/native-gate.mjs",

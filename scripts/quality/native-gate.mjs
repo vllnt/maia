@@ -208,48 +208,49 @@ const reportFields = (report) => {
 
 /**
  * @param {ReadonlyArray<Readonly<{ statements: number }>>} functions
- * @returns {number} their statements; NaN when one has no count
+ * @returns {number} their statements
  */
 const sum = (functions) =>
   functions.reduce((all, { statements }) => all + statements, 0);
 
+/** Name prefixes of the functions scriptc generates itself, outside its total. */
+const compilerHelpers = ["%dyn.", "%spread."];
+
 /**
- * The dynamic functions --explain-dynamic lists, one per source location,
- * with the statements of its largest copy: scriptc lists a function once per
- * specialized copy, so a caller elsewhere cannot move the count. A helper
- * scriptc adds for an untyped property (named %dyn.…) stays out: the
- * function that reads the property counts that statement.
+ * The dynamic functions --explain-dynamic lists, without scriptc's own
+ * helpers. Every specialized copy and every module's top-level code (named
+ * %init.…) is an entry of its own. Throws on an entry without a statement
+ * count, or with statements and no file, which no package could claim.
  * @param {ReadonlyArray<unknown>} listed @param {string} directory
  * @returns {ReadonlyArray<Readonly<{ file: string; statements: number }>>}
  */
-const sourceFunctions = (listed, directory) =>
-  Object.values(
-    Object.groupBy(
-      listed
-        .map((value) => record(value))
-        .filter(({ name }) => !text(name).startsWith("%dyn.")),
-      ({ column, file, line }) =>
-        `${text(file)}:${String(line)}:${String(column)}`,
-    ),
-  ).map((copies = []) => ({
-    file:
-      text(copies[0]?.file) === ""
-        ? ""
-        : resolve(directory, text(copies[0]?.file)),
-    statements: Math.max(
-      ...copies.map(({ statements }) =>
-        typeof statements === "number" ? statements : Number.NaN,
-      ),
-    ),
-  }));
+const listedFunctions = (listed, directory) =>
+  listed
+    .map((value) => record(value))
+    .filter(
+      ({ name }) =>
+        !compilerHelpers.some((prefix) => text(name).startsWith(prefix)),
+    )
+    .map(({ file, name, statements }) => {
+      if (typeof statements !== "number")
+        throw new Error(
+          `dynamic function ${text(name)} has no statement count`,
+        );
+      if (text(file) === "" && statements > 0)
+        throw new Error(
+          `dynamic function ${text(name)} has ${String(statements)} dynamic statements and no file`,
+        );
+      return { file: resolve(directory, text(file)), statements };
+    });
 
 /**
  * The package's dynamic statements. scriptc can roll a function's dynamic
- * statements into one diagnostic, or report none, so the gate counts the
- * statements of the functions --explain-dynamic lists. Their sum can exceed
- * scriptc's total, which counts each source statement once, but never falls
- * below it: a smaller sum means statements the gate cannot place, which
- * would escape the baseline, so it throws.
+ * statements into one diagnostic, or report none, so the gate sums the
+ * statements of the functions --explain-dynamic lists in the package's own
+ * files, every specialized copy included. That sum can exceed scriptc's
+ * total, which counts each source statement once, but never falls below it:
+ * a smaller sum means statements the gate cannot place, which would escape
+ * the baseline, so it throws.
  * @param {unknown} tiers the report's tiers
  * @param {Readonly<{ directory: string; total: number }>} input `total` is
  * the report's count of dynamic statements
@@ -261,9 +262,9 @@ const ownDynamic = (tiers, { directory, total }) => {
     throw new Error(
       "the report has no tiers.dynamicFunctions; run scriptc coverage with --explain-dynamic",
     );
-  const functions = sourceFunctions(dynamicFunctions, directory);
+  const functions = listedFunctions(dynamicFunctions, directory);
   const listed = sum(functions);
-  if (!(listed >= total))
+  if (listed < total)
     throw new Error(
       `scriptc reports ${String(total)} dynamic statements; its dynamic functions account for ${String(listed)}`,
     );
