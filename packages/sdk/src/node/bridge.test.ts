@@ -69,6 +69,13 @@ const fakeBridge = (options: FakeOptions) =>
         exitCode === undefined
           ? Effect.never
           : Effect.succeed(Spawner.ExitCode(exitCode)),
+      exitStatus:
+        exitCode === undefined
+          ? Effect.never
+          : Effect.succeed<Spawner.ExitStatus>({
+              _tag: "Exited",
+              code: Spawner.ExitCode(exitCode),
+            }),
       getInputFd: () => Sink.drain,
       getOutputFd: () => Stream.empty,
       isRunning: Effect.succeed(true),

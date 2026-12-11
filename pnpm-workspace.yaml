@@ -85,8 +85,8 @@ packages:
 catalog:
   "@tamagui/core": 2.7.4
   "@types/node": 24.13.3
-  "@effect/platform-node-shared": 4.1.7
-  "@effect/vitest": 4.1.7
+  "@effect/platform-node-shared": 4.2.1
+  "@effect/vitest": 4.2.1
   # Approved by the owner (2 Oct 2026, D-066): coverage for the Vitest suites
   # (protocol, Node). It peers on the exact Vitest version; move them together.
   "@vitest/coverage-v8": 5.0.3
@@ -108,7 +108,7 @@ catalog:
   "@vllnt/eslint-config": 2.3.0
   "@vllnt/typescript": 3.0.1
   eslint: 9.39.5
-  effect: 4.1.7
+  effect: 4.2.1
   prettier: 3.9.6
   turbo: 2.10.8
   typescript: npm:@typescript/typescript6@6.0.2
