@@ -1,5 +1,6 @@
 import {
   ALREADY_ADOPTED_ERROR_CODE,
+  BOARD_ERROR_CODES,
   EXECUTOR_HOST_ERROR_CODES,
   GOAL_BUDGET_EXHAUSTED_ERROR_CODE,
   HOST_AUTHORITY_DISABLED_ERROR_CODE,
@@ -24,6 +25,28 @@ import { Cause, Clock, Effect } from "effect";
 import type { NodeRuntimeError } from "../../errors/index.js";
 
 import type { ParsedRequest } from "./parse.js";
+
+/**
+ * The status of each typed refusal of a board read or change: an answer,
+ * never a server fault. A stale revision, a task in the wrong state, a lost
+ * claim, a task kept for another keeper or a Run ledger's task, and a claim
+ * with nothing ready, answer the board's state (409); a message, plan or
+ * needs change that breaks the board's bounds or graph is input the Node
+ * cannot process (422). A new board code must name its status here.
+ */
+const BOARD_STATUS: Readonly<
+  Record<(typeof BOARD_ERROR_CODES)[number], number>
+> = {
+  ["board_ledger_owned"]: 409,
+  ["board_limit_exceeded"]: 422,
+  ["board_needs_invalid"]: 422,
+  ["board_no_ready_task"]: 409,
+  ["board_plan_invalid"]: 422,
+  ["board_revision_conflict"]: 409,
+  ["board_state_conflict"]: 409,
+  ["board_task_assigned"]: 409,
+  ["claim_lost"]: 409,
+};
 
 /**
  * The status of each typed refusal of a routine create, edit or run: an
@@ -108,6 +131,7 @@ const STATUS_CODES = new Map<NodeRuntimeError["code"], number>([
   [SESSION_SPAWN_CAP_ERROR_CODES.fanOut, 429],
   [SESSION_SPAWN_WIDER_ERROR_CODE, 403],
   [TERMINAL_PROGRAM_NOT_ADMITTED_ERROR_CODE, 403],
+  ...BOARD_ERROR_CODES.map((code) => [code, BOARD_STATUS[code]] as const),
   ...ROUTINE_ERROR_CODES.map((code) => [code, ROUTINE_STATUS[code]] as const),
   // The host lacks what an executor's sandbox needs, as with a browser that
   // is not installed: unavailable until the owner fixes the host.

@@ -17,6 +17,7 @@ import { expect } from "vitest";
 import { NodeApiServer } from "../runtime/node-api/index.js";
 import { makeLocalNodeRequestExecutor } from "../runtime/node-api/request/index.js";
 
+import { createBoardTask } from "./testing/board-session.js";
 import {
   bearer,
   callOverHttp,
@@ -423,5 +424,33 @@ it.effect(
       ]);
       expect(yield* search("deploy", "project_beta")).toEqual(["session_beta"]);
       expect(yield* search("staging", "project_beta")).toEqual([]);
+    }).pipe(Effect.scoped),
+);
+
+it.effect(
+  "answers a board.task.update on a stale revision with 409 and board_revision_conflict, never a server fault",
+  () =>
+    Effect.gen(function* () {
+      const served = yield* serve;
+      const task = yield* createBoardTask(served.fixture, "command_board_new");
+      const update = (commandId: string, priority: "high" | "low") =>
+        postClaiming(served, operatorBearer, {
+          payload: {
+            method: "board.task.update",
+            parameters: {
+              commandId,
+              expectedRevision: task.revision,
+              priority,
+              taskId: task.id,
+            },
+          },
+          protocolVersion: MAIA_PROTOCOL_VERSION,
+        });
+      expect((yield* update("command_board_first", "high")).status).toBe(200);
+      const stale = yield* update("command_board_stale", "low");
+      expect(stale.status).toBe(409);
+      expect(stale.body).toMatchObject({
+        payload: { error: { code: "board_revision_conflict" }, ok: false },
+      });
     }).pipe(Effect.scoped),
 );
