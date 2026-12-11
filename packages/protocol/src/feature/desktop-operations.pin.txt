@@ -11,6 +11,7 @@ board.task.create
 board.task.list
 board.task.reopen
 board.task.show
+board.task.update
 connection.create
 connection.detect
 connection.gateway.create

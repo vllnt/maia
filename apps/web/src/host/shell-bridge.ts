@@ -12,5 +12,6 @@ export const shellBridge: ShellBridge = {
   command: invoke,
   localOperator: true,
   openChannel: (onEvent) => new Channel<StreamRelayEvent>(onEvent),
+  projection: "desktop",
   request: invoke,
 };

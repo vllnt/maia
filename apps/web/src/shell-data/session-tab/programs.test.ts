@@ -392,6 +392,7 @@ describe("readSessionTab", () => {
               openChannel: () => {
                 throw new Error("Unexpected channel.");
               },
+              projection: "desktop",
               request: (command, { envelope }) => {
                 if (command !== "node_request")
                   return Promise.reject(new Error("Unexpected cancel."));

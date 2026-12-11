@@ -1,5 +1,6 @@
 import { CONFIRMATION_DEADLINE_MILLISECONDS } from "@maiaos/client-core/cockpit";
 import { nextCompactId } from "@maiaos/client-core/id-generator";
+import type { MaiaRegisteredFeatureOperation } from "@maiaos/protocol/feature-registry";
 import {
   createLocalNodeClient,
   MaiaClientError,
@@ -70,6 +71,12 @@ export const pairedEntryOf = ({ id, label }: ShellPairedNode): NodeEntry => {
 const relaysChangesOf = (target: ShellNodeTarget) =>
   !target.startsWith("remote:");
 
+/** The registry projections a shell stands for: Desktop's, and the mobile shell's. */
+type ShellProjection = Extract<
+  keyof MaiaRegisteredFeatureOperation["projections"],
+  "desktop" | "mobile"
+>;
+
 /**
  * What a shell hands the page: its command call, twice typed, and the
  * channel its streams send frames on. `request` carries the Node's
@@ -85,6 +92,11 @@ export type ShellBridge = {
   /** This bridge can reach the Node on its own machine as the operator. */
   readonly localOperator?: true;
   readonly openChannel: ShellChannelOpener;
+  /**
+   * The registry projection (`projections.desktop` or `projections.mobile`)
+   * that decides which operations this shell carries.
+   */
+  readonly projection: ShellProjection;
   readonly request: ShellInvoke;
 };
 

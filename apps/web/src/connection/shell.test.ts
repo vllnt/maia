@@ -91,6 +91,7 @@ const fakeShell = (reason = "request_denied") => {
       channels.push(onEvent);
       return { channel: channels.length };
     },
+    projection: "desktop",
     request: (command, parameters) => {
       calls.push({ command, parameters });
       return Promise.reject(Object.assign(new Error("refused"), { reason }));
@@ -266,6 +267,7 @@ const silentShell = () => {
       return Promise.resolve();
     },
     openChannel: () => ({ channel: 1 }),
+    projection: "desktop",
     request: (command, parameters) => {
       calls.push({ command, parameters });
       return Effect.runPromise(Effect.never);
