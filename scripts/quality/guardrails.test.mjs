@@ -300,6 +300,7 @@ void test("the owners file names an owner for each path that gates or ships a ch
       "/scripts/hooks/",
       "/scripts/quality/",
       "/pnpm-workspace.yaml",
+      "/tools/native/",
       "/SECURITY.md",
       "/packages/protocol/",
     ],
@@ -321,4 +322,18 @@ void test("a new dependency version waits 7 days, and only the approved packages
     "@vllnt/*",
     "@earendil-works/pi-*",
   ]);
+});
+
+void test("the native compiler's install root keeps the same policy: 7 days, only scriptc skips the wait, only scriptc builds", () => {
+  const workspace =
+    /** @type {{ allowBuilds: unknown; minimumReleaseAge: number; minimumReleaseAgeExclude: ReadonlyArray<string> }} */ (
+      parse(read("tools/native/pnpm-workspace.yaml"))
+    );
+  assert.equal(workspace.minimumReleaseAge, 7 * 24 * 60, "minutes");
+  // Approved by the operator on 11 Dec 2026, next to the entry in the file.
+  assert.deepEqual(workspace.minimumReleaseAgeExclude, [
+    "scriptc",
+    "@scriptc/*",
+  ]);
+  assert.deepEqual(workspace.allowBuilds, { scriptc: true });
 });

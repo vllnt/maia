@@ -1,7 +1,13 @@
 import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import {
+  existsSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  writeFileSync,
+} from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import process from "node:process";
 import { parseArgs } from "node:util";
 
@@ -10,9 +16,9 @@ import { runCommand } from "../lib/process.mjs";
 
 /**
  * The native gate. `pnpm native:gate --help` says what it checks, and
- * docs/contributing/development.mdx#native-gate why. It counts the
- * diagnostics in the package's own files and no others: scriptc's summary
- * statistics include every dependency, so an upgrade of one would move them.
+ * docs/contributing/development.mdx#native-gate why. Dynamic sites and
+ * fences count in the package's own files and no others, so a dependency
+ * upgrade cannot move them; a blocker counts wherever the program reaches it.
  */
 
 export const baselinePath = "scripts/quality/native-gate-baselines.json";
@@ -33,9 +39,10 @@ const usage = `Usage: pnpm native:gate <package> [--entry <file>] [--write]
 Runs scriptc coverage on <package> (a workspace package name, @maiaos/
 optional) with ${scriptcFlags.join(" ")}
 and checks the report against ${baselinePath}.
-In the package's own files: zero blockers, dynamic sites that only shrink,
-fences that only shrink and that a test file names, and no scriptc-allow
-comment; and zero Node islands.
+Zero Node islands and zero blockers in everything the program reaches (a
+blocker cannot compile, or behaves unlike Node: a divergence); in
+the package's own files, dynamic sites and fences that only shrink, each
+fence named by a test file, and no scriptc-allow comment.
 
   --all          check every package that has a baseline (check:architecture)
   --entry <file> the entry file, relative to the package (default: the
@@ -43,44 +50,80 @@ comment; and zero Node islands.
   --write        record the current report as the package's baseline. It
                  seeds a package that has none, locks in a shrink, or
                  re-seeds every count after a scriptc upgrade; it refuses
-                 growth, a Node island and a blocker.
+                 growth and any failure above.
 
 The first run installs scriptc into ${toolsPath} from its frozen lockfile, a
 one-time download of about 0.8 GB; no other command installs it.`;
 
 /**
- * @typedef {Readonly<{ dynamic: number; entry: string; fences: ReadonlyArray<string> }>} PackageBaseline
- * @typedef {Readonly<{ packages: Readonly<Record<string, PackageBaseline>>; scriptc: string }>} Baselines
+ * @typedef {Readonly<{ dynamic: number; entry: string; fences: ReadonlyArray<string>; scriptc: string }>} PackageBaseline
+ * @typedef {Readonly<{ packages: Readonly<Record<string, PackageBaseline>> }>} Baselines
  * @typedef {Readonly<{
- *   blockers: number;
+ *   blockers: ReadonlyArray<string>;
  *   dynamic: number;
  *   fences: ReadonlyArray<string>;
  *   islands: ReadonlyArray<string>;
  *   version: string;
  * }>} Measure
- * @typedef {Readonly<{ category: string; code: string; file: string; group: string; scope: string }>} Site
+ * @typedef {Readonly<{
+ *   category: string;
+ *   code: string;
+ *   file: string;
+ *   group: string;
+ *   line: number;
+ *   message: string;
+ *   scope: string;
+ * }>} Site
  */
 
+/** @param {unknown} value @returns {value is Readonly<Record<string, unknown>>} */
+const isRecord = (value) =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
 /** @param {unknown} value @returns {Readonly<Record<string, unknown>>} */
-const record = (value) =>
-  typeof value === "object" && value !== null && !Array.isArray(value)
-    ? /** @type {Readonly<Record<string, unknown>>} */ (value)
-    : {};
+const record = (value) => (isRecord(value) ? value : {});
 
 /** @param {unknown} value @returns {string} */
 const text = (value) => (typeof value === "string" ? value : "");
 
-/** @param {unknown} value @returns {Site} */
-const site = (value) => {
+/** @param {string} file @returns {unknown} */
+const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+
+/**
+ * The real path of a folder, or its absolute path when it does not exist.
+ * scriptc reports real paths, so a folder reached through a link must be
+ * compared by its real path.
+ * @param {string} path @returns {string}
+ */
+const canonical = (path) =>
+  existsSync(path) ? realpathSync(path) : resolve(path);
+
+/** @param {string} file @param {string} directory @returns {boolean} */
+const isInside = (file, directory) => file.startsWith(`${directory}${sep}`);
+
+/**
+ * @param {unknown} value a diagnostic
+ * @param {string} directory the canonical package folder; a relative file
+ * path resolves against it
+ * @returns {Site}
+ */
+const site = (value, directory) => {
   const fields = record(value);
+  const file = text(fields.file);
   return {
     category: text(fields.category),
     code: text(fields.code),
-    file: text(fields.file),
+    file: file === "" ? "" : resolve(directory, file),
     group: text(fields.group),
+    line: typeof fields.line === "number" ? fields.line : 0,
+    message: text(fields.message),
     scope: text(fields.scope),
   };
 };
+
+/** @param {Site} found @param {string} directory @returns {string} */
+const siteText = (found, directory) =>
+  `${found.code} ${found.file === "" ? "(no file)" : relative(directory, found.file)}:${String(found.line)} ${found.message}`;
 
 /** @param {unknown} value @returns {string} */
 const islandText = (value) => {
@@ -91,48 +134,55 @@ const islandText = (value) => {
 };
 
 /**
- * The diagnostics in the package's own files.
- * @param {ReadonlyArray<unknown>} diagnostics
- * @param {string} packageDirectory absolute
- * @returns {ReadonlyArray<Site>}
+ * A blocker: any finding but a dynamic site (SC61xx) or a fence. That is a
+ * statement that cannot compile, a divergence, where native code behaves
+ * unlike Node, or a finding of a category the gate does not know.
+ * @param {Site} found @returns {boolean}
  */
-const ownSites = (diagnostics, packageDirectory) => {
-  const own = `${packageDirectory}${sep}`;
-  return diagnostics
-    .map(site)
-    .filter(
-      ({ file }) =>
-        file.startsWith(own) && !file.includes(`${sep}node_modules${sep}`),
-    );
+const isBlocker = ({ code, scope }) =>
+  scope !== "deferred" && !code.startsWith("SC61");
+
+/**
+ * @param {ReadonlyArray<Site>} sites every diagnostic
+ * @param {Readonly<{ directory: string; failed: number }>} input `failed` is
+ * the report's count of statements that failed to compile
+ * @returns {Pick<Measure, "blockers" | "dynamic" | "fences">}
+ */
+const measureSites = (sites, { directory, failed }) => {
+  const own = sites.filter(
+    ({ file }) =>
+      isInside(file, directory) && !file.includes(`${sep}node_modules${sep}`),
+  );
+  const blockers = sites
+    .filter(isBlocker)
+    .map((found) => `${siteText(found, directory)} [${found.category}]`);
+  const deferred = own.filter(({ scope }) => scope === "deferred");
+  if (deferred.some(({ group }) => group === ""))
+    throw new Error("a deferred site without a group id");
+  return {
+    blockers:
+      blockers.length === 0 && failed > 0
+        ? [`${String(failed)} statements failed to compile`]
+        : blockers,
+    dynamic: own.filter(({ code }) => code.startsWith("SC61")).length,
+    fences: [...new Set(deferred.map(({ group }) => group))].sort(),
+  };
 };
 
 /**
- * @param {ReadonlyArray<Site>} sites
- * @returns {Pick<Measure, "blockers" | "dynamic" | "fences">}
+ * The report's fields the gate reads; throws on anything but a scriptc
+ * coverage report.
+ * @param {Readonly<Record<string, unknown>>} report
  */
-const measureSites = (sites) => ({
-  blockers: sites.filter(
-    ({ category, scope }) => category === "unsupported" && scope === "reached",
-  ).length,
-  dynamic: sites.filter(({ code }) => code.startsWith("SC61")).length,
-  fences: [
-    ...new Set(
-      sites
-        .filter(({ scope }) => scope === "deferred")
-        .map(({ group }) => group),
-    ),
-  ].sort(),
-});
-
-/**
- * Reads a scriptc diagnostics report; throws on anything else.
- * @param {string} json @param {string} packageDirectory absolute
- * @returns {Measure}
- */
-export const parseReport = (json, packageDirectory) => {
-  const report = record(/** @type {unknown} */ (JSON.parse(json)));
-  const { compilerVersion, diagnostics, nodeIslands, schema, schemaVersion } =
-    report;
+const reportFields = (report) => {
+  const {
+    command,
+    compilerVersion,
+    diagnostics,
+    nodeIslands,
+    schema,
+    schemaVersion,
+  } = report;
   // scriptc leaves nodeIslands out when the program loads no npm package.
   const { islands, violations } =
     nodeIslands === undefined
@@ -141,6 +191,7 @@ export const parseReport = (json, packageDirectory) => {
   if (
     schema !== "scriptc-diagnostics" ||
     schemaVersion !== 1 ||
+    command !== "coverage" ||
     typeof compilerVersion !== "string" ||
     !Array.isArray(diagnostics) ||
     !Array.isArray(islands) ||
@@ -148,9 +199,52 @@ export const parseReport = (json, packageDirectory) => {
   )
     throw new Error("not a scriptc-diagnostics v1 coverage report");
   return {
-    ...measureSites(ownSites(diagnostics, packageDirectory)),
+    diagnostics: /** @type {ReadonlyArray<unknown>} */ (diagnostics),
     islands: [...islands, ...violations].map(islandText),
     version: compilerVersion,
+  };
+};
+
+/**
+ * Throws unless scriptc compiled the program: a report from an earlier
+ * phase, such as preflight on a type error, has no counts to check.
+ * @param {Readonly<Record<string, unknown>>} report
+ * @param {ReadonlyArray<Site>} sites @param {string} directory
+ * @returns {number} the statements that failed to compile
+ */
+const compiledStatementsFailed = (report, sites, directory) => {
+  const { entry, phase, stats } = report;
+  if (phase !== "compile" && phase !== "complete") {
+    const first = sites[0];
+    throw new Error(
+      `scriptc stopped in phase ${String(phase)}${first === undefined ? "" : `: ${siteText(first, directory)}`}`,
+    );
+  }
+  const failed = record(stats).statementsFailed;
+  if (typeof failed !== "number")
+    throw new Error("the report has no stats.statementsFailed");
+  if (!isInside(resolve(directory, text(entry)), directory))
+    throw new Error(
+      `the report's entry ${text(entry) || "(none)"} is outside the package ${directory}`,
+    );
+  return failed;
+};
+
+/**
+ * Reads a scriptc diagnostics report; throws on anything else.
+ * @param {string} json @param {string} packageDirectory
+ * @returns {Measure}
+ */
+export const parseReport = (json, packageDirectory) => {
+  const directory = canonical(packageDirectory);
+  const report = record(/** @type {unknown} */ (JSON.parse(json)));
+  const { diagnostics, islands, version } = reportFields(report);
+  const sites = diagnostics.map((value) => site(value, directory));
+  const failed = compiledStatementsFailed(report, sites, directory);
+  return {
+    ...measureSites(sites, { directory, failed }),
+    islands,
+    version,
   };
 };
 
@@ -163,16 +257,12 @@ export const parseReport = (json, packageDirectory) => {
 const strictFindings = (measure, sources) => {
   const files = [...sources];
   const tests = files
-    .filter(([path]) => /\.test\.[cm]?[jt]sx?$/u.test(path))
+    .filter(([path]) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path))
     .map(([, body]) => body)
     .join("\n");
   return [
     ...measure.islands.map((island) => `Node island: ${island}`),
-    ...(measure.blockers > 0
-      ? [
-          `${String(measure.blockers)} sites cannot compile (blockers); run scriptc coverage in the package for the reasons`,
-        ]
-      : []),
+    ...measure.blockers.map((blocker) => `blocker: ${blocker}`),
     ...files
       .filter(([, body]) => body.includes("scriptc-allow"))
       .map(
@@ -190,19 +280,19 @@ const strictFindings = (measure, sources) => {
 
 /**
  * Findings against the package's baseline.
- * @param {Readonly<{ baseline: PackageBaseline | undefined; measure: Measure; name: string; version: string }>} input
+ * @param {Readonly<{ baseline: PackageBaseline | undefined; measure: Measure; name: string }>} input
  * @returns {ReadonlyArray<string>}
  */
-const baselineFindings = ({ baseline, measure, name, version }) => {
+const baselineFindings = ({ baseline, measure, name }) => {
   if (baseline === undefined)
     return [
       `${name} has no baseline in ${baselinePath}; once it has no Node island and no blocker, seed it with pnpm native:gate ${name} --write and commit the file`,
     ];
   return [
-    ...(measure.version === version
+    ...(measure.version === baseline.scriptc
       ? []
       : [
-          `the report comes from scriptc ${measure.version}, the baselines from ${version}; re-seed them with --write in the upgrade pull request`,
+          `the report comes from scriptc ${measure.version}, the baseline from ${baseline.scriptc}; re-seed it with --write in the upgrade pull request`,
         ]),
     ...(measure.dynamic > baseline.dynamic
       ? [
@@ -222,7 +312,6 @@ const baselineFindings = ({ baseline, measure, name, version }) => {
  *   measure: Measure;
  *   name: string;
  *   sources: ReadonlyMap<string, string>;
- *   version: string;
  * }>} input `sources` maps the package's source files to their text
  * @returns {ReadonlyArray<string>}
  */
@@ -237,7 +326,7 @@ export const findings = (input) => [
  * @returns {PackageBaseline | string}
  */
 export const nextBaseline = ({ baseline, entry, measure, upgrade }) => {
-  if (measure.islands.length > 0 || measure.blockers > 0)
+  if (measure.islands.length > 0 || measure.blockers.length > 0)
     return "a package with a Node island or a blocker gets no baseline";
   const grew =
     baseline !== undefined &&
@@ -246,7 +335,45 @@ export const nextBaseline = ({ baseline, entry, measure, upgrade }) => {
       measure.fences.some((fence) => !baseline.fences.includes(fence)));
   return grew
     ? "the counts grew; baselines only shrink, outside a scriptc upgrade"
-    : { dynamic: measure.dynamic, entry, fences: measure.fences };
+    : {
+        dynamic: measure.dynamic,
+        entry,
+        fences: measure.fences,
+        scriptc: measure.version,
+      };
+};
+
+/** @param {unknown} value @returns {boolean} */
+const isBaseline = (value) => {
+  const { dynamic, entry, fences, scriptc } = record(value);
+  return (
+    Number.isInteger(dynamic) &&
+    Number(dynamic) >= 0 &&
+    text(entry) !== "" &&
+    text(scriptc) !== "" &&
+    Array.isArray(fences) &&
+    fences.every((fence) => text(fence) !== "")
+  );
+};
+
+/**
+ * The committed baselines; throws when the file does not have their shape.
+ * @param {string} root @returns {Baselines}
+ */
+export const readBaselines = (root) => {
+  const parsed = record(readJson(join(root, baselinePath)));
+  const { packages } = parsed;
+  const invalid = [
+    ...Object.keys(parsed).filter((key) => key !== "packages"),
+    ...(isRecord(packages)
+      ? Object.keys(packages).filter((name) => !isBaseline(packages[name]))
+      : ["packages"]),
+  ];
+  if (invalid.length > 0)
+    throw new Error(
+      `${baselinePath}: ${invalid.join(", ")} must be {"packages": {name: {dynamic, entry, fences, scriptc}}}; restore it from git or re-seed with --write`,
+    );
+  return /** @type {Baselines} */ (parsed);
 };
 
 /** @param {string} root @returns {ReadonlyMap<string, string>} name -> folder */
@@ -261,16 +388,26 @@ const workspacePackages = (root) =>
       )
       .filter((folder) => existsSync(join(folder, "package.json")))
       .map((folder) => [
-        text(
-          record(
-            /** @type {unknown} */ (
-              JSON.parse(readFileSync(join(folder, "package.json"), "utf8"))
-            ),
-          ).name,
-        ),
+        text(record(readJson(join(folder, "package.json"))).name),
         folder,
       ]),
   );
+
+/**
+ * A workspace package by name, `@maiaos/` optional; undefined when none has it.
+ * @param {string} root @param {string} name
+ * @returns {Readonly<{ directory: string; name: string }> | undefined}
+ */
+const findPackage = (root, name) => {
+  const packages = workspacePackages(root);
+  const resolved = packages.has(name) ? name : `@maiaos/${name}`;
+  const directory = packages.get(resolved);
+  return directory === undefined ? undefined : { directory, name: resolved };
+};
+
+/** Folders of build and test output, never source. */
+const outputFolder =
+  /(?:^|[/\\])(?:node_modules|dist|\.test-dist|coverage|\.next|out)[/\\]/u;
 
 /**
  * The package's source files, keyed by path relative to it.
@@ -278,19 +415,18 @@ const workspacePackages = (root) =>
  */
 const packageSources = (directory) =>
   new Map(
-    readdirSync(directory, { recursive: true, withFileTypes: false })
-      .map(String)
+    readdirSync(directory, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(directory, join(entry.parentPath, entry.name)))
       .filter(
-        (path) =>
-          /\.[cm]?[jt]sx?$/u.test(path) &&
-          !/(?:^|[/\\])(?:node_modules|dist)[/\\]/u.test(path),
+        (path) => /\.[cm]?[jt]sx?$/u.test(path) && !outputFolder.test(path),
       )
       .map((path) => [path, readFileSync(join(directory, path), "utf8")]),
   );
 
 /**
  * Runs scriptc in the package folder and returns its measure; throws when
- * scriptc crashes or writes no report.
+ * scriptc crashes or its report is not a compiled program's.
  * @param {Readonly<{ directory: string; entry: string; scriptc: string }>} options
  * @returns {Measure}
  */
@@ -314,28 +450,29 @@ export const measurePackage = ({ directory, entry, scriptc }) => {
     return parseReport(result.stdout, directory);
   } catch (error) {
     throw new Error(
-      `scriptc ${how} without a readable report (${error instanceof Error ? error.message : String(error)}): ${stderr}`,
+      `scriptc ${how} with a report the gate rejects (${error instanceof Error ? error.message : String(error)}): ${stderr}`,
     );
   }
 };
 
 /**
  * Records the package's next baseline, or returns why it may not.
- * @param {Readonly<{ baselines: Baselines; entry: string; file: string; measure: Measure; name: string }>} input
+ * @param {Readonly<{ baselines: Baselines; entry: string; measure: Measure; name: string; root: string }>} input
  * @returns {ReadonlyArray<string>}
  */
-const writeBaseline = ({ baselines, entry, file, measure, name }) => {
+const writeBaseline = ({ baselines, entry, measure, name, root }) => {
+  const baseline = baselines.packages[name];
   const next = nextBaseline({
-    baseline: baselines.packages[name],
+    baseline,
     entry,
     measure,
-    upgrade: measure.version !== baselines.scriptc,
+    upgrade: baseline !== undefined && measure.version !== baseline.scriptc,
   });
   if (typeof next === "string") return [`not written: ${next}`];
   const packages = { ...baselines.packages, [name]: next };
   writeFileSync(
-    file,
-    `${JSON.stringify({ packages, scriptc: measure.version }, undefined, 2)}\n`,
+    join(root, baselinePath),
+    `${JSON.stringify({ packages }, undefined, 2)}\n`,
   );
   console.info(
     `${baselinePath}: ${name} ${String(next.dynamic)} dynamic sites, ${String(next.fences.length)} fences`,
@@ -344,18 +481,20 @@ const writeBaseline = ({ baselines, entry, file, measure, name }) => {
 };
 
 /**
- * Checks a measure against the committed baseline and prints the counts
- * when it passes.
- * @param {Readonly<{ directory: string; file: string; measure: Measure; name: string }>} input
+ * Checks one measured package against its baseline, or with `write` records
+ * it once it has no strict finding.
+ * @param {Readonly<{ baselines: Baselines; directory: string; entry: string; measure: Measure; name: string; root: string; write: boolean }>} input
  * @returns {ReadonlyArray<string>}
  */
-const checkMeasure = ({ directory, file, measure, name }) => {
-  const { packages, scriptc: version } = /** @type {Baselines} */ (
-    JSON.parse(readFileSync(file, "utf8"))
-  );
-  const baseline = packages[name];
-  const sources = packageSources(directory);
-  const found = findings({ baseline, measure, name, sources, version });
+const judge = (input) => {
+  const { baselines, directory, measure, name, write } = input;
+  const strict = strictFindings(measure, packageSources(directory));
+  if (write)
+    return strict.length > 0
+      ? [...strict, "not written: fix the findings above first"]
+      : writeBaseline(input);
+  const baseline = baselines.packages[name];
+  const found = [...strict, ...baselineFindings({ baseline, measure, name })];
   if (found.length === 0 && baseline !== undefined)
     console.info(
       `${name}: 0 Node islands, 0 blockers, ${String(measure.dynamic)} of ${String(baseline.dynamic)} dynamic sites, ${String(measure.fences.length)} of ${String(baseline.fences.length)} fences`,
@@ -365,31 +504,23 @@ const checkMeasure = ({ directory, file, measure, name }) => {
 
 /**
  * Checks one package; returns its findings. With `write`, records its
- * baseline first.
+ * baseline instead when it has no strict finding.
  * @param {Readonly<{ entry?: string | undefined; name: string; root: string; scriptc: string; write?: boolean }>} options
  * @returns {ReadonlyArray<string>}
  */
 export const gatePackage = ({ entry, name, root, scriptc, write = false }) => {
-  const packages = workspacePackages(root);
-  const resolved = packages.has(name) ? name : `@maiaos/${name}`;
-  const directory = packages.get(resolved);
-  if (directory === undefined) return [`${name} is not a workspace package`];
-  const file = join(root, baselinePath);
-  const baselines = /** @type {Baselines} */ (
-    JSON.parse(readFileSync(file, "utf8"))
-  );
-  const chosen = entry ?? baselines.packages[resolved]?.entry ?? "src/index.ts";
+  const found = findPackage(root, name);
+  if (found === undefined) return [`${name} is not a workspace package`];
+  const baselines = readBaselines(root);
+  const chosen =
+    entry ?? baselines.packages[found.name]?.entry ?? "src/index.ts";
   let measure;
   try {
-    measure = measurePackage({ directory, entry: chosen, scriptc });
+    measure = measurePackage({ ...found, entry: chosen, scriptc });
   } catch (error) {
     return [error instanceof Error ? error.message : String(error)];
   }
-  const written = write
-    ? writeBaseline({ baselines, entry: chosen, file, measure, name: resolved })
-    : [];
-  if (written.length > 0) return written;
-  return checkMeasure({ directory, file, measure, name: resolved });
+  return judge({ ...found, baselines, entry: chosen, measure, root, write });
 };
 
 /**
@@ -397,32 +528,74 @@ export const gatePackage = ({ entry, name, root, scriptc, write = false }) => {
  * does not run the gate.
  * @param {string} root @returns {boolean}
  */
-export const hasBaselinedPackage = (root) => {
-  const { packages } = /** @type {Baselines} */ (
-    JSON.parse(readFileSync(join(root, baselinePath), "utf8"))
-  );
-  return Object.keys(packages).length > 0;
-};
+export const hasBaselinedPackage = (root) =>
+  Object.keys(readBaselines(root).packages).length > 0;
 
 /**
- * The scriptc command, installed from tools/native's frozen lockfile on first
- * use; undefined when that install fails.
- * @param {string} root @returns {string | undefined}
+ * The installed compiler's version, from the manifest its install script
+ * writes; empty before that script has run.
+ * @param {string} scriptc @returns {string}
+ */
+const installedVersion = (scriptc) =>
+  existsSync(`${scriptc}.json`)
+    ? text(record(readJson(`${scriptc}.json`)).compiler_version)
+    : "";
+
+/**
+ * The scriptc command at the version tools/native pins, installed from its
+ * frozen lockfile when another version or none is there; undefined when that
+ * install fails.
+ * @param {string} root @returns {Readonly<{ pinned: string; scriptc: string | undefined }>}
  */
 const installedScriptc = (root) => {
+  const pinned = text(
+    record(
+      record(readJson(join(root, toolsPath, "package.json"))).devDependencies,
+    ).scriptc,
+  );
   // The package's own executable: install replaces its placeholder, which
   // exits 1 with a message, with the platform compiler.
   const scriptc = join(root, toolsPath, "node_modules/scriptc/bin/scriptc.exe");
-  if (existsSync(scriptc)) return scriptc;
+  const ready = () => pinned !== "" && installedVersion(scriptc) === pinned;
+  if (ready()) return { pinned, scriptc };
   console.info(
-    `native:gate: installing scriptc into ${toolsPath}, a one-time download of about 0.8 GB`,
+    `native:gate: installing scriptc ${pinned} into ${toolsPath}, a one-time download of about 0.8 GB`,
   );
-  const result = spawnSync(
-    "pnpm",
-    ["--dir", toolsPath, "install", "--frozen-lockfile"],
-    { cwd: root, stdio: "inherit" },
-  );
-  return result.status === 0 && existsSync(scriptc) ? scriptc : undefined;
+  spawnSync("pnpm", ["--dir", toolsPath, "install", "--frozen-lockfile"], {
+    cwd: root,
+    stdio: "inherit",
+  });
+  return { pinned, scriptc: ready() ? scriptc : undefined };
+};
+
+/**
+ * Gates each package after installing scriptc; returns whether all passed.
+ * @param {ReadonlyArray<string>} names
+ * @param {Readonly<{ entry?: string | undefined; write: boolean }>} options
+ * @returns {boolean}
+ */
+const gateAll = (names, { entry, write }) => {
+  const { pinned, scriptc } = installedScriptc(repositoryRoot);
+  if (scriptc === undefined) {
+    console.error(
+      `FAIL native:gate: pnpm --dir ${toolsPath} install --frozen-lockfile left no scriptc ${pinned}; its output is above. Delete ${toolsPath}/node_modules and run the gate again`,
+    );
+    return false;
+  }
+  const failed = names.filter((name) => {
+    const found = gatePackage({
+      entry,
+      name,
+      root: repositoryRoot,
+      scriptc,
+      write,
+    });
+    found.forEach((finding) => {
+      console.error(`FAIL ${name}: ${finding}`);
+    });
+    return found.length > 0;
+  });
+  return failed.length === 0;
 };
 
 if (isDirectRun(import.meta.url)) {
@@ -435,34 +608,23 @@ if (isDirectRun(import.meta.url)) {
       write: { default: false, type: "boolean" },
     },
   });
-  const { packages } = /** @type {Baselines} */ (
-    JSON.parse(readFileSync(join(repositoryRoot, baselinePath), "utf8"))
+  const names = values.all
+    ? Object.keys(readBaselines(repositoryRoot).packages)
+    : positionals;
+  const unknown = names.filter(
+    (name) => findPackage(repositoryRoot, name) === undefined,
   );
-  const names = values.all ? Object.keys(packages) : positionals;
-  if (values.help || (!values.all && names.length !== 1)) {
+  if (values.help || positionals.length !== (values.all ? 0 : 1)) {
     console.info(usage);
     if (!values.help) process.exitCode = 2;
+  } else if (unknown.length > 0) {
+    console.error(
+      `FAIL native:gate: ${unknown.join(", ")} is not a workspace package`,
+    );
+    process.exitCode = 1;
   } else if (names.length === 0) {
     console.info(`native:gate: no package has a baseline in ${baselinePath}.`);
-  } else {
-    const scriptc = installedScriptc(repositoryRoot) ?? "";
-    if (scriptc === "")
-      console.error(
-        `FAIL native:gate: pnpm --dir ${toolsPath} install --frozen-lockfile left no scriptc; its output is above. Delete ${toolsPath}/node_modules and run the gate again`,
-      );
-    const failed = (scriptc === "" ? [] : names).filter((name) => {
-      const found = gatePackage({
-        entry: values.entry,
-        name,
-        root: repositoryRoot,
-        scriptc,
-        write: values.write,
-      });
-      found.forEach((finding) => {
-        console.error(`FAIL ${name}: ${finding}`);
-      });
-      return found.length > 0;
-    });
-    if (scriptc === "" || failed.length > 0) process.exitCode = 1;
+  } else if (!gateAll(names, values)) {
+    process.exitCode = 1;
   }
 }
