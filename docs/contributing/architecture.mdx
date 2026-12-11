@@ -59,10 +59,73 @@ ships on Node.
   bytes. Unit tests stay on Node.
 
 Status: **Planned**. Today every TypeScript process runs on Node, and the
-process host is native code in `services/node/native`. Throwaway `host` and
-`model-proxy` prototypes on Effect measure the gap: neither passes the
-[native gate](./development.mdx#native-gate) yet, because Effect and its
-Node platform layers need a Node island under scriptc 0.5.2.
+process host is native code in `services/node/native`. The `node`
+go/no-go ran on 11 Dec 2026 and came out no-go, as recorded below.
+Throwaway `host` and `model-proxy` prototypes on Effect measure the gap:
+neither passes the [native gate](./development.mdx#native-gate) yet,
+because Effect and its Node platform layers need a Node island under
+scriptc 0.5.2.
+
+### The `node` go/no-go
+
+Result, 11 Dec 2026: **no-go for now**. `node` ships on Node; the CLI,
+`host` and `model-proxy` still go native.
+
+The rules were fixed before the run: `node` stays on Node on any journal
+chain mismatch, any deferred-operation hit, memory that does not flatten,
+or a native p99 above Node's. The first step measures `@maiaos/protocol`
+and `@maiaos/sdk` with scriptc 0.5.2 and Effect 4.2.1 through
+`pnpm native:gate`, which runs `scriptc coverage`, a static check that
+builds no binary. It ended the experiment:
+
+- scriptc cannot compile Effect 4.2.1 without embedding Node. It stops at
+  Effect's use of the `FormData` global, and for a program that only decodes
+  one Schema it lists 44 reasons inside Effect.
+- `@maiaos/protocol`: 19,976 statements, 82 of which fail to compile;
+  137 blockers, 133 in its own files and 4 in Effect. Its own are 56
+  statements that cannot compile (50 of them record shapes in the
+  `feature.ts` files) and 77 divergences, where native code would behave
+  unlike Node. It has 2,911 dynamic statements and 429 type claims, and no
+  deferred-operation fence in its own files.
+- `@maiaos/sdk`: 22,227 statements, 29 of which fail to compile; 12
+  blockers, none in its own files (8 in Effect, 4 in the protocol code it
+  imports); 28 dynamic statements, 7 type claims, and no deferred-operation
+  fence in its own files.
+
+Since the Node's code cannot compile, the slice with Effect, PostgreSQL,
+the soak and the macOS rerun did not run. One cheap check ran instead: the
+slice without Effect (a JSON decode, a `node:sqlite` transaction, a SHA-256
+journal chain and a reply), built natively. For 10,000 operations from each
+of 5 seeds its chain head matched Node's byte for byte. scriptc carries its
+own SQLite, so SQLite needs no C shim.
+
+Host-specific figures, all on one Linux x64 machine: the binary links only
+libc and libm; it ran in 0.10 to 0.14 s with 5.5 MiB of memory, against
+0.37 to 0.42 s and 79 MiB on Node 24, one short run and not the soak or a
+p99; and the coverage measure peaks at 1.7 GiB of memory for
+`@maiaos/protocol` and 1.8 GiB for `@maiaos/sdk`. `scriptc build` links
+through `clang`, which a build machine must provide.
+
+Re-run trigger: a scriptc release whose default build compiles a program
+built against the root workspace's Effect version (4.2.1 today) natively,
+with no libnode pack and no Node or V8 linked. The native `host` and
+`model-proxy` builds cannot show this, because they pin their own Effect
+(below). When it holds, the experiment runs again from the first step.
+Status: **Planned**. Today no check measures this: `pnpm native:gate`
+still runs `scriptc coverage` with Node islands off, and no CI job runs
+it.
+
+Planned alongside it: the native `host` and `model-proxy` builds pin
+Effect 4.0.0 in their own install root, while the rest of the repository
+stays on 4.2.1. With scriptc 0.5.2, Effect 4.0.0 is the only 4.x release
+measured whose default build compiles natively: in
+[pull request #438](https://github.com/vllnt/maia/pull/438) both
+prototypes built with no libnode pack, linked only libc and libm, and
+matched Node's output, with the start timestamp masked and frame order
+not compared. The native gate moves to outcome
+checks: the default build succeeds with no libnode pack and no Node or V8
+linked, fences only shrink, and the Node-versus-native differential suite
+matches Node.
 
 ## Effect everywhere, no exception
 
