@@ -396,6 +396,81 @@ void test("a blocker anywhere the program reaches fails, a dependency's too, and
   );
 });
 
+const dependencyBlocker = "SC1090-087ae45f";
+
+void test("a dependency's blocker passes only when acceptedBlockers names it, and only a dependency's", () => {
+  const blocked = measure({ dependencyBlocker: true });
+  assert.deepEqual(blocked.blockers, []);
+  assert.deepEqual(
+    blocked.dependencyBlockers.map(({ id }) => id),
+    [dependencyBlocker],
+  );
+  /** @param {ReadonlyArray<string>} ids @param {Fields} fields */
+  const accepting = (ids, fields) =>
+    findings({
+      accepted: new Set(ids),
+      baseline,
+      measure: measure(fields),
+      name: "@maiaos/demo",
+      sources: new Map([["src/index.test.ts", `// ${fence}`]]),
+    });
+  assert.deepEqual(
+    accepting([dependencyBlocker], { dependencyBlocker: true }),
+    [],
+  );
+  assert.match(
+    accepting(["SC1090-other"], { dependencyBlocker: true }).join("\n"),
+    /blocker: .*Hash\.js:3 .*\(SC1090-087ae45f\); it passes only once a reviewed pull request lists SC1090-087ae45f/u,
+  );
+  assert.match(
+    accepting(["SC2002-1"], { failed: 1 }).join("\n"),
+    /blocker: SC2002 src\/index\.ts:3/u,
+  );
+});
+
+void test("a dependency's blocker without a group id is named by its package path and line", () => {
+  const value = /** @type {{ diagnostics: Array<Record<string, unknown>> }} */ (
+    JSON.parse(report("/p"))
+  );
+  value.diagnostics.push({
+    category: "divergence",
+    code: "SC6014",
+    file: "/p/node_modules/.pnpm/effect@4.2.1/node_modules/effect/dist/Utils.js",
+    group: "",
+    line: 58,
+    message: "key order",
+    scope: "reached",
+    severity: "error",
+  });
+  assert.deepEqual(
+    parseReport(JSON.stringify(value), "/p").dependencyBlockers.map(
+      ({ id }) => id,
+    ),
+    ["SC6014 effect/dist/Utils.js:58"],
+  );
+});
+
+void test("--write seeds a package whose only blocker is accepted and keeps acceptedBlockers", () => {
+  const accepted = { [dependencyBlocker]: "reviewed: Effect's own site" };
+  const body = printing({ dependencyBlocker: true, dynamic: 7 });
+  assert.match(
+    gateScratch(body, { packages: {}, write: true }).found.join("\n"),
+    /blocker: .*SC1090-087ae45f/u,
+  );
+  const seeded = gateScratch(body, { accepted, packages: {}, write: true });
+  assert.deepEqual(seeded.found, []);
+  assert.deepEqual(seeded.written.acceptedBlockers, accepted);
+  assert.equal(
+    /** @type {{ dynamic: number }} */ (seeded.written.packages["@maiaos/demo"])
+      .dynamic,
+    7,
+  );
+  assert.throws(
+    () => gateScratch("exit 9", { accepted: { [dependencyBlocker]: "" } }),
+    /acceptedBlockers must be/u,
+  );
+});
+
 void test("fails closed on growth: more dynamic statements or a new fence", () => {
   assert.match(check({ dynamic: 11 }).join("\n"), /dynamic statements grew/u);
   assert.match(
@@ -591,6 +666,7 @@ void test("--write refuses growth, a Node island and a blocker", () => {
 
 /**
  * @typedef {Readonly<{
+ *   accepted?: Readonly<Record<string, string>>;
  *   files?: Readonly<Record<string, string>>;
  *   gate?: ReadonlyArray<string>;
  *   link?: boolean;
@@ -598,7 +674,8 @@ void test("--write refuses growth, a Node island and a blocker", () => {
  *   write?: boolean;
  * }>} ScratchOptions `files` adds files to packages/demo (a path ending in
  * "/" is a folder); `gate` names the packages to check, in order; `link`
- * reaches the repository through a symbolic link.
+ * reaches the repository through a symbolic link; `accepted` is the
+ * baseline file's acceptedBlockers.
  */
 
 /**
@@ -607,7 +684,7 @@ void test("--write refuses growth, a Node island and a blocker", () => {
  * @param {string} root @param {string} body shell script body @param {ScratchOptions} options
  * @returns {string} the scriptc path
  */
-const writeScratch = (root, body, { files = {}, packages }) => {
+const writeScratch = (root, body, { accepted, files = {}, packages }) => {
   ["demo", "other"].forEach((name) => {
     const directory = join(root, "packages", name);
     mkdirSync(join(directory, "src"), { recursive: true });
@@ -626,7 +703,10 @@ const writeScratch = (root, body, { files = {}, packages }) => {
   const seeded = { "@maiaos/demo": baseline, "@maiaos/other": baseline };
   writeFileSync(
     join(root, baselinePath),
-    JSON.stringify({ packages: packages ?? seeded }),
+    JSON.stringify({
+      ...(accepted === undefined ? {} : { acceptedBlockers: accepted }),
+      packages: packages ?? seeded,
+    }),
   );
   writeFileSync(join(root, "scriptc"), `#!/bin/sh\n${body}\n`);
   chmodSync(join(root, "scriptc"), 0o755);
@@ -652,9 +732,10 @@ const gateScratch = (body, options = {}) => {
       found: (options.gate ?? ["demo"]).flatMap((name) =>
         gatePackage({ name, root, scriptc, write }),
       ),
-      written: /** @type {{ packages: Record<string, unknown> }} */ (
-        JSON.parse(readFileSync(join(root, baselinePath), "utf8"))
-      ),
+      written:
+        /** @type {{ acceptedBlockers?: unknown; packages: Record<string, unknown> }} */ (
+          JSON.parse(readFileSync(join(root, baselinePath), "utf8"))
+        ),
     };
   } finally {
     rmSync(made, { force: true, recursive: true });

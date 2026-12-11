@@ -18,7 +18,9 @@ import { runCommand } from "../lib/process.mjs";
  * The native gate. `pnpm native:gate --help` says what it checks, and
  * docs/contributing/development.mdx#native-gate why. Dynamic statements and
  * fences count in the package's own files and no others, so a dependency
- * upgrade cannot move them; a blocker counts wherever the program reaches it.
+ * upgrade cannot move them; a blocker counts wherever the program reaches it,
+ * and a dependency's blocker fails unless the reviewed acceptedBlockers list
+ * of the baseline file names it.
  */
 
 export const baselinePath = "scripts/quality/native-gate-baselines.json";
@@ -41,9 +43,10 @@ Runs scriptc coverage on <package> (a workspace package name, @maiaos/
 optional) with ${scriptcFlags.join(" ")}
 and checks the report against ${baselinePath}.
 Zero Node islands and zero blockers in everything the program reaches (a
-blocker cannot compile, or behaves unlike Node: a divergence); in the
-package's own files, dynamic statements and fences that only shrink, each
-fence named by a test file, and no scriptc-allow comment.
+blocker cannot compile, or behaves unlike Node: a divergence), except a
+dependency's blocker that the reviewed acceptedBlockers list names, which
+the run lists; in the package's own files, dynamic statements and fences that
+only shrink, each fence named by a test file, and no scriptc-allow comment.
 
   --all          check every package that has a baseline (check:architecture)
   --entry <file> the entry file, relative to the package, not with --all
@@ -58,9 +61,14 @@ one-time download of about 0.8 GB; no other command installs it.`;
 
 /**
  * @typedef {Readonly<{ dynamic: number; entry: string; fences: ReadonlyArray<string>; scriptc: string }>} PackageBaseline
- * @typedef {Readonly<{ packages: Readonly<Record<string, PackageBaseline>> }>} Baselines
+ * @typedef {Readonly<{
+ *   acceptedBlockers?: Readonly<Record<string, string>>;
+ *   packages: Readonly<Record<string, PackageBaseline>>;
+ * }>} Baselines
+ * @typedef {Readonly<{ id: string; text: string }>} DependencyBlocker
  * @typedef {Readonly<{
  *   blockers: ReadonlyArray<string>;
+ *   dependencyBlockers: ReadonlyArray<DependencyBlocker>;
  *   dynamic: number;
  *   fences: ReadonlyArray<string>;
  *   islands: ReadonlyArray<string>;
@@ -148,24 +156,50 @@ const isBlocker = ({ code, scope }) =>
   scope !== "deferred" && !code.startsWith("SC61");
 
 /**
+ * A dependency's blocker: in a file outside the package's own, reached
+ * through node_modules or another workspace folder.
+ * @param {Site} found @param {string} directory @returns {boolean}
+ */
+const isDependency = ({ file }, directory) =>
+  file !== "" && !isOwn(file, directory);
+
+/**
+ * The id that acceptedBlockers names a dependency's blocker by: scriptc's
+ * group id, which stays the same across folders and line moves, else the
+ * code, the file from its package folder on and the line.
+ * @param {Site} found @returns {string}
+ */
+const blockerId = ({ code, file, group, line }) =>
+  group === ""
+    ? `${code} ${file.split(`${sep}node_modules${sep}`).at(-1) ?? file}:${String(line)}`
+    : group;
+
+/**
  * @param {ReadonlyArray<Site>} sites every diagnostic
  * @param {Readonly<{ directory: string; failed: number }>} input `failed` is
  * the report's count of statements that failed to compile
- * @returns {Pick<Measure, "blockers" | "fences">}
+ * @returns {Pick<Measure, "blockers" | "dependencyBlockers" | "fences">}
  */
 const measureSites = (sites, { directory, failed }) => {
   const own = sites.filter(({ file }) => isOwn(file, directory));
-  const blockers = sites
-    .filter(isBlocker)
-    .map((found) => `${siteText(found, directory)} [${found.category}]`);
+  const all = sites.filter(isBlocker);
+  /** @param {Site} found */
+  const describe = (found) =>
+    `${siteText(found, directory)} [${found.category}]`;
+  const blockers = all
+    .filter((found) => !isDependency(found, directory))
+    .map(describe);
   const deferred = own.filter(({ scope }) => scope === "deferred");
   if (deferred.some(({ group }) => group === ""))
     throw new Error("a deferred site without a group id");
   return {
     blockers:
-      blockers.length === 0 && failed > 0
+      all.length === 0 && failed > 0
         ? [`${String(failed)} statements failed to compile`]
         : blockers,
+    dependencyBlockers: all
+      .filter((found) => isDependency(found, directory))
+      .map((found) => ({ id: blockerId(found), text: describe(found) })),
     fences: [...new Set(deferred.map(({ group }) => group))].sort(),
   };
 };
@@ -320,12 +354,21 @@ export const parseReport = (json, packageDirectory) => {
 };
 
 /**
+ * The dependency blockers acceptedBlockers does not name.
+ * @param {Measure} measure @param {ReadonlySet<string>} accepted
+ * @returns {ReadonlyArray<DependencyBlocker>}
+ */
+const unacceptedBlockers = (measure, accepted) =>
+  measure.dependencyBlockers.filter(({ id }) => !accepted.has(id));
+
+/**
  * Findings that hold with or without a baseline.
  * @param {Measure} measure
  * @param {ReadonlyMap<string, string>} sources the package's files and text
+ * @param {ReadonlySet<string>} accepted the acceptedBlockers ids
  * @returns {ReadonlyArray<string>}
  */
-const strictFindings = (measure, sources) => {
+const strictFindings = (measure, sources, accepted) => {
   const files = [...sources];
   const tests = files
     .filter(([path]) => /\.(?:test|spec)\.[cm]?[jt]sx?$/u.test(path))
@@ -334,6 +377,10 @@ const strictFindings = (measure, sources) => {
   return [
     ...measure.islands.map((island) => `Node island: ${island}`),
     ...measure.blockers.map((blocker) => `blocker: ${blocker}`),
+    ...unacceptedBlockers(measure, accepted).map(
+      ({ id, text }) =>
+        `blocker: ${text}, a dependency's (${id}); it passes only once a reviewed pull request lists ${id} with a reason in acceptedBlockers of ${baselinePath}`,
+    ),
     ...files
       .filter(([, body]) => body.includes("scriptc-allow"))
       .map(
@@ -379,25 +426,37 @@ const baselineFindings = ({ baseline, measure, name }) => {
 /**
  * Every finding that fails the gate; empty means pass.
  * @param {Readonly<{
+ *   accepted?: ReadonlySet<string>;
  *   baseline: PackageBaseline | undefined;
  *   measure: Measure;
  *   name: string;
  *   sources: ReadonlyMap<string, string>;
- * }>} input `sources` maps the package's source files to their text
+ * }>} input `sources` maps the package's source files to their text;
+ * `accepted` holds the acceptedBlockers ids
  * @returns {ReadonlyArray<string>}
  */
 export const findings = (input) => [
-  ...strictFindings(input.measure, input.sources),
+  ...strictFindings(input.measure, input.sources, input.accepted ?? new Set()),
   ...baselineFindings(input),
 ];
 
 /**
  * The baseline `--write` may record, or the reason it refuses.
- * @param {Readonly<{ baseline: PackageBaseline | undefined; entry: string; measure: Measure; upgrade: boolean }>} input
+ * @param {Readonly<{ accepted?: ReadonlySet<string>; baseline: PackageBaseline | undefined; entry: string; measure: Measure; upgrade: boolean }>} input
  * @returns {PackageBaseline | string}
  */
-export const nextBaseline = ({ baseline, entry, measure, upgrade }) => {
-  if (measure.islands.length > 0 || measure.blockers.length > 0)
+export const nextBaseline = ({
+  accepted = new Set(),
+  baseline,
+  entry,
+  measure,
+  upgrade,
+}) => {
+  if (
+    measure.islands.length > 0 ||
+    measure.blockers.length > 0 ||
+    unacceptedBlockers(measure, accepted).length > 0
+  )
     return "a package with a Node island or a blocker gets no baseline";
   const grew =
     baseline !== undefined &&
@@ -428,24 +487,40 @@ const isBaseline = (value) => {
 };
 
 /**
+ * acceptedBlockers, when present: each id with a non-empty reason.
+ * @param {unknown} value @returns {boolean}
+ */
+const isAccepted = (value) =>
+  value === undefined ||
+  (isRecord(value) &&
+    Object.values(value).every((reason) => text(reason) !== ""));
+
+/**
  * The committed baselines; throws when the file does not have their shape.
  * @param {string} root @returns {Baselines}
  */
 export const readBaselines = (root) => {
   const parsed = record(readJson(join(root, baselinePath)));
-  const { packages } = parsed;
+  const { acceptedBlockers, packages } = parsed;
   const invalid = [
-    ...Object.keys(parsed).filter((key) => key !== "packages"),
+    ...Object.keys(parsed).filter(
+      (key) => key !== "packages" && key !== "acceptedBlockers",
+    ),
+    ...(isAccepted(acceptedBlockers) ? [] : ["acceptedBlockers"]),
     ...(isRecord(packages)
       ? Object.keys(packages).filter((name) => !isBaseline(packages[name]))
       : ["packages"]),
   ];
   if (invalid.length > 0)
     throw new Error(
-      `${baselinePath}: ${invalid.join(", ")} must be {"packages": {name: {dynamic, entry, fences, scriptc}}}; restore it from git, or reset it to {"packages": {}} and re-seed each package with --write`,
+      `${baselinePath}: ${invalid.join(", ")} must be {"acceptedBlockers": {id: reason}, "packages": {name: {dynamic, entry, fences, scriptc}}}; restore it from git, or reset it to {"packages": {}} and re-seed each package with --write`,
     );
   return /** @type {Baselines} */ (parsed);
 };
+
+/** @param {Baselines} baselines @returns {ReadonlySet<string>} */
+const acceptedIds = (baselines) =>
+  new Set(Object.keys(baselines.acceptedBlockers ?? {}));
 
 /** @param {string} root @returns {ReadonlyMap<string, string>} name -> folder */
 const workspacePackages = (root) =>
@@ -534,6 +609,7 @@ export const measurePackage = ({ directory, entry, scriptc }) => {
 const writeBaseline = ({ baselines, entry, measure, name, root }) => {
   const baseline = baselines.packages[name];
   const next = nextBaseline({
+    accepted: acceptedIds(baselines),
     baseline,
     entry,
     measure,
@@ -543,7 +619,7 @@ const writeBaseline = ({ baselines, entry, measure, name, root }) => {
   const packages = { ...baselines.packages, [name]: next };
   writeFileSync(
     join(root, baselinePath),
-    `${JSON.stringify({ packages }, undefined, 2)}\n`,
+    `${JSON.stringify({ ...baselines, packages }, undefined, 2)}\n`,
   );
   console.info(
     `${baselinePath}: ${name} ${String(next.dynamic)} dynamic statements, ${String(next.fences.length)} fences`,
@@ -559,7 +635,13 @@ const writeBaseline = ({ baselines, entry, measure, name, root }) => {
  */
 const judge = (input) => {
   const { baselines, directory, measure, name, write } = input;
-  const strict = strictFindings(measure, packageSources(directory));
+  const accepted = acceptedIds(baselines);
+  measure.dependencyBlockers
+    .filter(({ id }) => accepted.has(id))
+    .forEach(({ id, text: blocker }) => {
+      console.info(`${name}: accepted dependency blocker (${id}): ${blocker}`);
+    });
+  const strict = strictFindings(measure, packageSources(directory), accepted);
   if (write)
     return strict.length > 0
       ? [...strict, "not written: fix the findings above first"]

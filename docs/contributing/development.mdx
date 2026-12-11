@@ -348,7 +348,9 @@ It fails when:
   (category `divergence`, where native code behaves unlike Node, such as a
   conversion that copies an array Node would share), or any other finding
   that is neither a dynamic site (SC61xx) nor a fence. The message names
-  each file, line and category.
+  each file, line and category. A dependency's blocker that the reviewed
+  [accepted blockers](#accepted-blockers) list names does not fail the run;
+  the run prints it instead.
 - Dynamic statements grow past the baseline. The unit is a statement that
   runs in scriptc's slower dynamic tier, usually because a value is untyped,
   not a diagnostic: scriptc can roll a function's dynamic statements into one
@@ -383,6 +385,27 @@ growth, so any other growth is a hand edit that review sees. The gate checks
 the file's shape before it runs scriptc; to recover from a broken file,
 restore it from git, or reset it to `{"packages": {}}` and re-seed each
 package with `--write`.
+
+#### Accepted blockers
+
+`acceptedBlockers` in the same file maps the id of a dependency's blocker to
+the reason a reviewer accepted it: `{"SC6014-…": "Effect 4.2.1, Utils.js:58:
+…"}`. The id is scriptc's group id, or, for a finding without one, the code,
+the file from its package folder on and the line
+(`SC6014 effect/dist/Utils.js:58`). A run lists every accepted blocker it
+reaches and fails on any dependency blocker the list lacks, so a new one
+fails until a pull request adds it with a reason. The rules:
+
+- Only a dependency's blocker can be accepted. A blocker in the package's
+  own files, a statement count that failed to compile and a Node island
+  never pass, whatever the list says. Islands have no baseline.
+- `--write` never adds an entry, and keeps the list as it is; a person adds
+  one by hand in a reviewed pull request. The list holds the divergences of
+  Effect's own code that the prototypes reach, recorded on Effect 4.2.1 and
+  scriptc 0.5.2.
+- An Effect or scriptc upgrade re-measures: a moved or new site fails
+  under its new id until the upgrade's pull request records it, and an
+  entry no run reaches any more is deleted by hand.
 
 `pnpm check:architecture` runs `--all` once a package has a baseline; until
 then it lists the gate as not run, which is not a pass. No CI job runs the

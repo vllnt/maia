@@ -1,0 +1,28 @@
+{
+  "name": "@maiaos/host-prototype",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Throwaway native-compilation prototype of the Maia host process: one process launched over the host ABI, measured by pnpm native:gate.",
+  "license": "MIT",
+  "packageManager": "pnpm@11.20.0",
+  "type": "module",
+  "scripts": {
+    "lint": "eslint src --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ --cache-strategy content",
+    "test": "vitest run --maxWorkers=2 src",
+    "typecheck": "tsc --project tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo"
+  },
+  "devDependencies": {
+    "@effect/vitest": "catalog:",
+    "@types/node": "catalog:",
+    "@typescript/native": "catalog:",
+    "@vllnt/typescript": "catalog:",
+    "eslint": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  },
+  "dependencies": {
+    "@effect/platform-node-shared": "catalog:",
+    "effect": "catalog:"
+  }
+}
