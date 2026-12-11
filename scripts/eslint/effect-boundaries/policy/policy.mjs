@@ -57,6 +57,16 @@ const boundaryAdapters = [
       "The one helper that begins, commits and rolls back a synchronous node:sqlite write transaction.",
   },
   {
+    adapter: "Store SQLite adapter",
+    allows: ["sqlite-import/directImport"],
+    files: [
+      "services/node/src/storage/transaction/before-commit.ts",
+      "services/node/src/storage/transaction/transaction.ts",
+    ],
+    reason:
+      "The store's SQLite adapter: the only Node module that imports node:sqlite. Every other importer sits in the lint-policy baseline, which only shrinks.",
+  },
+  {
     adapter: "SDK Promise facade",
     allows: asyncAwait,
     files: ["packages/sdk/src/voice/orchestrator.ts"],

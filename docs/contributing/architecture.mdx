@@ -272,9 +272,15 @@ exactly the workspace packages that are not private. It also holds each
 `AGENTS.md` to a line budget that only goes down
 ([instruction budgets](./development.mdx#instruction-budgets)).
 
+The store import ratchet (`maia-effect/sqlite-import`, run by `lint-policy`)
+keeps `node:sqlite` in the store's SQLite adapter, the
+`services/node/src/storage/transaction` helper. Its baseline holds the 328
+other non-test Node files that import it, `testing/` helpers included, with
+333 imports between them; a new importer fails, and so does an entry whose
+file no longer imports it.
+
 Planned guardrails: a Node-versus-native differential suite, a resource-kind
-check for the six nouns, a lint that keeps provider names out of core and a
-store import ratchet.
+check for the six nouns and a lint that keeps provider names out of core.
 
 ## Removal checklist
 

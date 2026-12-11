@@ -102,6 +102,14 @@ export const checks = [
         source: "scripts/eslint/effect-boundaries/audit/audit.mjs",
       },
       {
+        id: "store-import-ratchet",
+        owner: tooling,
+        removal: atZero,
+        rule: "in the Node, only the store's SQLite adapter imports node:sqlite",
+        source:
+          "scripts/eslint/effect-boundaries/sqlite-import/sqlite-import.mjs",
+      },
+      {
         id: "maia-source-baseline",
         owner: tooling,
         removal: atZero,
