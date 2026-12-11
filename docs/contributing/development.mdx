@@ -845,13 +845,35 @@ refs) and none of your local branches:
 
 ```sh
 git clone --mirror https://github.com/vllnt/maia.git /tmp/maia-mirror.git
-MAIA_GEN_DENYLIST_FILE=<term list> nice -n 10 pnpm public:check \
-  --git-dir /tmp/maia-mirror.git --confirmations <confirmations.json>
+MAIA_GEN_DENYLIST_FILE="$HOME/terms.txt" nice -n 10 pnpm public:check \
+  --git-dir /tmp/maia-mirror.git --confirmations "$HOME/confirmations.json"
 ```
 
 - **Private inputs** stay outside the repository and never print. The term
   list is the one the identifier scan reads (`MAIA_GEN_DENYLIST`, or the file
-  `MAIA_GEN_DENYLIST_FILE` names).
+  `MAIA_GEN_DENYLIST_FILE` names). The paths above are placeholders: write
+  your own path in your shell, never in a document, commit or pull request.
+- **The confirmations file** is the owner's. Every run passes
+  `--confirmations "$HOME/confirmations.json"`, the path of that file outside
+  the repository; without the flag the `confirmations` check fails with
+  "names no file", though nothing is missing.
+- **Reviewed blobs** are the one way past the `addresses` check. A blob that a
+  person read and found to hold no mailbox is exempt by its full 40-character
+  blob ID in `reviewedBlobs` (`scripts/quality/public-check/checks.mjs`). The
+  ID is the hash of the bytes, so an entry exempts those bytes and no other
+  file, path or later change; a blob of the same shape with other bytes still
+  fails, and so does a short or near-miss ID. Today the list holds one entry:
+  a pull request screenshot whose compressed pixel data holds seven random
+  bytes that fit the address pattern. Every other blob, an image or a binary
+  included, is read by the rule of the `addresses` row. Add an entry after
+  reading the blob, with a comment that says what the bytes are.
+- **The secret scan's allowlist** names a made-up value by its file and rule
+  in `.gitleaks.toml`. A file the history alone holds, such as a removed test,
+  gets its entry in the block for those files; no pattern widens it. A value
+  that sits in known commits of the history gets an entry of its own that
+  needs both the exact path and one of those commit IDs
+  (`condition = "AND"`), so the same file or value in a later commit or a
+  staged change is still scanned.
 - **The work list** (`--list`) has one line per hit, tab-separated: the kind
   (`commit`, `tag`, `blob`, `tree` for a file name, `ref`), the full object id
   (for a ref, its place in the ref list), the lines, and a path that holds the

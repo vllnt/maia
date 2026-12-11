@@ -117,20 +117,41 @@ const testPath =
   /(?:^|\/)(?:__fixtures__|fixtures|test)\/|\.(?:spec|test)\.[^/]+$/u;
 
 /**
- * Check 2: no address outside placeholder domains in any blob or message.
- * A test or fixture file may hold made-up addresses; one there fails when an
- * author, committer, tagger or trailer of the history carries it, as the
- * objects hold it (before `.mailmap`).
- * @param {History} history @param {Namer} namer @param {(path: string) => string} safePath
+ * Blobs a person read and found to hold no mailbox, by full blob ID. An ID is
+ * the hash of the bytes, so an entry exempts these bytes and no other file,
+ * path or later change. Read the blob before you add one.
  */
-export const addressCheck = (history, namer, safePath) => {
+export const reviewedBlobs = new Set([
+  // A pull request screenshot (a PNG of 34,331 bytes): seven random bytes of
+  // its compressed pixel data fit the address pattern, with a one-character
+  // local part and label and no real top-level domain. It has no text chunk.
+  "108f572fbd53b6989c2c71a8fef7f393ee0331e4",
+]);
+
+/**
+ * The address hits to judge: those outside the `reviewed` blobs, and in a
+ * test or fixture file those that an author, committer, tagger or trailer of
+ * the history carries, as the objects hold it (before `.mailmap`).
+ * @param {History} history @param {ReadonlySet<string>} reviewed
+ */
+const judgedHits = (history, reviewed) => {
   const people = new Set(
     history.identities.map(({ address }) => address.toLowerCase()),
   );
-  const addressHits = history.addressHits.filter(
-    ({ address, path }) =>
-      !testPath.test(path) || people.has(address.toLowerCase()),
+  return history.addressHits.filter(
+    ({ address, object, path }) =>
+      !reviewed.has(object) &&
+      (!testPath.test(path) || people.has(address.toLowerCase())),
   );
+};
+
+/**
+ * Check 2 with the `reviewed` blobs exempt.
+ * @param {ReadonlySet<string>} reviewed
+ * @returns {(history: History, namer: Namer, safePath: (path: string) => string) => CheckResult}
+ */
+export const addressCheckExcept = (reviewed) => (history, namer, safePath) => {
+  const addressHits = judgedHits(history, reviewed);
   const name = namer(
     addressHits.filter(({ path }) => path === "").map(({ object }) => object),
   );
@@ -149,6 +170,13 @@ export const addressCheck = (history, namer, safePath) => {
     { hits: addressHits.length },
   );
 };
+
+/**
+ * Check 2: no address outside placeholder domains in any blob or message,
+ * except in a blob of `reviewedBlobs`. A test or fixture file may hold
+ * made-up addresses; one there fails when the history carries it.
+ */
+export const addressCheck = addressCheckExcept(reviewedBlobs);
 
 /**
  * The term hits as one entry per object, the lines of every term merged.

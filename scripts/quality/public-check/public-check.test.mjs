@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { spawnSync } from "node:child_process";
 import {
   mkdirSync,
@@ -19,6 +20,8 @@ import {
   runIsolatedGit,
 } from "../../lib/process.mjs";
 
+import { addressCheckExcept, reviewedBlobs } from "./checks.mjs";
+import { scanHistory } from "./history.mjs";
 import {
   dependencyBotSignOff,
   isPlaceholderAddress,
@@ -90,7 +93,7 @@ const cleanFiles = {
 /**
  * Commits `files` with `message`; `extra` holds more `git commit` arguments.
  * @param {string} root
- * @param {Readonly<{ extra?: ReadonlyArray<string>; files: Readonly<Record<string, string>>; message: string }>} change
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; files: Readonly<Record<string, string | Uint8Array>>; message: string }>} change
  */
 const commit = (root, { extra = [], files, message }) => {
   Object.entries(files).forEach(([name, content]) => {
@@ -108,7 +111,7 @@ const commit = (root, { extra = [], files, message }) => {
  * A repository whose main branch passes every check; `side` puts one more
  * commit on a branch of its own, so the history alone holds it.
  * @param {import("node:test").TestContext} context
- * @param {Readonly<{ extra?: ReadonlyArray<string>; files?: Readonly<Record<string, string>>; message?: string }>} [side]
+ * @param {Readonly<{ extra?: ReadonlyArray<string>; files?: Readonly<Record<string, string | Uint8Array>>; message?: string }>} [side]
  */
 const fixture = (context, side) => {
   const root = temporaryDirectory(context);
@@ -637,6 +640,137 @@ void test("a real address stays flagged next to a path, a version-like label or 
       "blob (docs/path.md) line 1",
       "blob (docs/upper.md) line 1",
     ],
+  );
+});
+
+/**
+ * A PNG-like blob: the signature, NUL filler, then `inside`, as the
+ * compressed pixels of an image hold their bytes.
+ * @param {string} inside
+ */
+const pngLike = (inside) =>
+  Buffer.concat([
+    Buffer.from("\u0089PNG\r\n\u001A\n", "latin1"),
+    Buffer.alloc(16),
+    Buffer.from(inside, "latin1"),
+    Buffer.alloc(16),
+  ]);
+
+void test("a real-looking address inside a binary blob still fails, and prints masked", async (context) => {
+  const root = fixture(context, {
+    files: { [".pr-shots/1/screen.png"]: pngLike(`Author ${personal} `) },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["addresses"]);
+  assert.match(
+    printed(report),
+    /addresses: blob [0-9a-f]{12} \(\.pr-shots\/1\/screen\.png\) line \d+: holds the address j\*\*\*@c\*\*\*\.com\. Fix: /u,
+  );
+  assert.ok(!printed(report).includes(personal), "the address never prints");
+});
+
+/** The domain of a random-looking run, as the reviewed screenshot holds one. */
+const lookalikeDomain = "Z.qdX";
+
+void test("short and odd addresses inside a binary blob still fail, as in text", async (context) => {
+  // A one-character local part, a one-character label, the shape of the
+  // random run in the reviewed screenshot, and a top-level domain that no
+  // list holds: the pattern reads each one, with no filter.
+  const shapes = [
+    ["k", "corp-mail.com"].join("@"),
+    ["jane.doe", "z.com"].join("@"),
+    ["k", lookalikeDomain].join("@"),
+    ["jane.doe", "corp-mail.qdx"].join("@"),
+  ];
+  const root = fixture(context, {
+    files: { ["shots/screen.png"]: pngLike(shapes.join("\0")) },
+  });
+  const report = await run(context, root);
+  assert.deepEqual(failedIds(report), ["addresses"]);
+  assert.equal(result(report, "addresses").counts.hits, shapes.length);
+});
+
+/** @param {string} root @param {string} path */
+const blobAt = (root, path) =>
+  runIsolatedGit({
+    arguments: ["rev-parse", `side:${path}`],
+    cwd: root,
+  }).trim();
+
+/**
+ * Two PNG-like blobs of one shape and different bytes, on a branch of a
+ * fixture repository: the repository, and each blob's ID.
+ * @param {import("node:test").TestContext} context
+ */
+const lookalikePair = (context) => {
+  const lookalike = ["k", lookalikeDomain].join("@");
+  const root = fixture(context, {
+    files: {
+      ["shots/one.png"]: pngLike(lookalike),
+      ["shots/two.png"]: pngLike(`${lookalike} `),
+    },
+  });
+  return {
+    one: blobAt(root, "shots/one.png"),
+    root,
+    two: blobAt(root, "shots/two.png"),
+  };
+};
+
+/** A term finder that finds none: these tests read addresses. */
+const noTerms = () => [];
+
+const noName = () => "";
+
+/** A namer that names no commit: the lookalike blobs sit in the tree. */
+const noNames = () => noName;
+
+/** @param {string} path */
+const pathAsIs = (path) => path;
+
+/**
+ * What the address check names, in sorted order and without line numbers,
+ * when `reviewed` holds these blob IDs.
+ * @param {string} root @param {ReadonlyArray<string>} reviewed
+ */
+const namedWhen = async (root, reviewed) => {
+  const history = await scanHistory({
+    findTerms: noTerms,
+    gitDirectory: root,
+    skipTermsAt: "",
+  });
+  return addressCheckExcept(new Set(reviewed))(history, noNames, pathAsIs)
+    .findings.map(({ where }) => where.replace(/ line \d+$/u, ""))
+    .toSorted((left, right) => left.localeCompare(right));
+};
+
+/** How the check names a lookalike blob. @param {string} id @param {string} path */
+const named = (id, path) => `blob ${id.slice(0, 12)} (${path})`;
+
+void test("a blob reviewed by its full ID passes; a blob of the same shape and other bytes still fails", async (context) => {
+  const { one, root, two } = lookalikePair(context);
+  assert.deepEqual(await namedWhen(root, [one]), [named(two, "shots/two.png")]);
+});
+
+void test("with no blob reviewed, both blobs of that shape fail", async (context) => {
+  const { one, root, two } = lookalikePair(context);
+  assert.deepEqual(
+    await namedWhen(root, []),
+    [named(one, "shots/one.png"), named(two, "shots/two.png")].toSorted(),
+  );
+});
+
+void test("a short or near-miss blob ID exempts nothing", async (context) => {
+  const { one, root } = lookalikePair(context);
+  const nearMiss = `${one.slice(0, 39)}${one.endsWith("0") ? "1" : "0"}`;
+  const findings = await namedWhen(root, [one.slice(0, 12), nearMiss]);
+  assert.equal(findings.length, 2);
+});
+
+void test("the shipped list holds the one reviewed screenshot, by full blob ID", () => {
+  assert.deepEqual(
+    [...reviewedBlobs],
+    ["108f572fbd53b6989c2c71a8fef7f393ee0331e4"],
   );
 });
 
