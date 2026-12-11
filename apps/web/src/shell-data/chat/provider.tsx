@@ -13,7 +13,6 @@ import {
 import { Clock, Effect } from "effect";
 
 import type { Connection, Fault, WriteFailure } from "../../connection";
-import { GoalChip } from "../../goal";
 import {
   type ConfirmLatch,
   countedOf,
@@ -37,6 +36,7 @@ import {
   type GoalDraft,
   SessionChipsProvider,
 } from "../../preview-shell/conversation";
+import { ShellSlot } from "../../slots";
 import { makeReadingSessions } from "../review";
 import { useSessionCommands } from "../session-commands";
 
@@ -59,8 +59,12 @@ import {
 type Files = ReadonlyMap<string, readonly string[]>;
 
 /** The chips over a Session's composer that read the Node: its goal, opened on a `/goal` draft. */
-const goalChipOf = (sessionId: string, draft?: GoalDraft) => (
-  <GoalChip {...(draft === undefined ? {} : { draft })} sessionId={sessionId} />
+/** The composer's chips of a Session: the features the `composer.chip` slot holds. */
+const chipsOf = (sessionId: string, draft?: GoalDraft) => (
+  <ShellSlot
+    id="composer.chip"
+    props={{ ...(draft === undefined ? {} : { draft }), sessionId }}
+  />
 );
 
 /** How often a shown Session's changed files read again. */
@@ -461,7 +465,7 @@ export const LiveChatTools = ({
         <ToolsSource onTools={setTools} />
       </HostProvider>
       <ChatToolsProvider {...(tools === undefined ? {} : { tools })}>
-        <SessionChipsProvider chipsOf={goalChipOf}>
+        <SessionChipsProvider chipsOf={chipsOf}>
           {children}
         </SessionChipsProvider>
       </ChatToolsProvider>

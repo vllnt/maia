@@ -11,23 +11,9 @@ import { pathOf, type Route, routeOfSegments } from "../preview-shell/frame";
 import { shellSegmentsOf } from "../preview-shell/navigation";
 import {
   movedOf,
-  type MovedTo,
-  type SectionId,
   sectionOf,
+  type SettingsScreen,
 } from "../preview-shell/settings";
-
-/**
- * A page of Settings: a section, the Machines list, one machine, the old
- * address of a section that moved (it opens the new home), or an address
- * that names none.
- */
-export type SettingsScreen =
-  | { readonly id: SectionId; readonly kind: "section"; readonly title: string }
-  | { readonly id: string; readonly kind: "machine" }
-  | { readonly kind: "default" }
-  | { readonly kind: "machines" }
-  | { readonly kind: "missing" }
-  | { readonly kind: "moved"; readonly to: MovedTo };
 
 export type Screen =
   | {

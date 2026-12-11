@@ -309,8 +309,16 @@ The spec contract is a **Source candidate** in `@maiaos/protocol`
   malformed key is refused without being echoed. No component takes HTML
   or text to show, and confirmations stay in the shell, never in a spec.
 
-The renderers, the shell built from slots and the layout operations are
-**Planned**.
+The `apps/web` shell takes its slots from that list (**Source
+candidate**): it places every protocol slot, renders each one through a
+typed registry keyed by the slot ids, and a test fails when a protocol
+slot has no placement, when the shell names a slot the list does not
+hold, or when two features claim a slot that holds one. Today's features
+fill six slots: the screen in `navigation.page`, the Settings section in
+`settings.page`, the Session pane in `panel.session`, the Task drawer in
+`panel.task`, the launcher in `palette.command` and the goal chip in
+`composer.chip`. The other four stay empty until a feature or a spec
+fills them. The renderers and the layout operations are **Planned**.
 
 ## Terminals
 
