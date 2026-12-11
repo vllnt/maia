@@ -241,8 +241,8 @@ Only the board's owner, today the operator, runs `assign`, `update`, `needs` and
 ## Delegate a task to a new Session
 
 ```sh
-maia board tasks delegate task_01 --harness codex --dry-run
-maia board tasks delegate task_01 --harness codex --yes
+maia board tasks delegate task_01 --harness codex-cli --dry-run
+maia board tasks delegate task_01 --harness codex-cli --yes
 ```
 
 `delegate` starts a Session with the task as its goal and hands it the task in one step. The preview shows the goal the Session would start with, its definition of done, the harness, the task's revision and how long the preview holds. `--yes` confirms at once, and with neither flag the CLI asks. `--harness` and `--model` take the values `maia session create` takes; without them the Node's default applies. Without `--expected-revision` the CLI reads the task's current revision first.
