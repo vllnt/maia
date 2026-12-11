@@ -13,6 +13,7 @@ import {
   useSessionFiles,
 } from "../chat-tools";
 import {
+  commandSessionOf,
   Conversation,
   type ConversationProps,
   conversationSessionOf,
@@ -119,12 +120,15 @@ const ShowPanel = ({
  * at the file, Fork on the newest reply opens the fork's confirmation,
  * "New Session with…" in the picker opens the switch's, and its executor's
  * commands join the composer's menu. A Project's or an Agent's chat gets
- * none of them.
+ * none of them, nor does a Session without an executor (`commandSessionOf`).
  */
 const useSessionTools = (sessionId?: string) => {
   const tools = useChatTools();
+  const { data } = usePreviewStore();
   const files = useSessionFiles(sessionId);
-  const harness = useHarnessCommands(sessionId);
+  const harness = useHarnessCommands(
+    commandSessionOf(conversationDataOf(data), sessionId),
+  );
   const { openAt } = useDock();
   return {
     ...(harness === undefined ? {} : { harness }),

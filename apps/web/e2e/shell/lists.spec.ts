@@ -1,4 +1,4 @@
-import { expect, type Locator, test } from "@playwright/test";
+import { expect, type Locator, type Request, test } from "@playwright/test";
 
 import {
   GOAL_TITLE_LENGTH,
@@ -47,6 +47,16 @@ const tally = (texts: readonly string[], names: readonly string[]) => {
     missing: names.filter((name) => countOf(name) === 0),
     twice: names.filter((name) => countOf(name) > 1),
   };
+};
+
+/** Whether `request` asks the Node for `method` on the Session `sessionId`. */
+const asksAbout = (request: Request, method: string, sessionId: string) => {
+  const body = request.postData() ?? "";
+  return (
+    request.url().endsWith("/panel/api/operations") &&
+    body.includes(`"${method}"`) &&
+    body.includes(`"${sessionId}"`)
+  );
 };
 
 /** The text of every link `scope` holds, as a person reads it. */
@@ -129,9 +139,10 @@ test.describe(
       const watched = watchPage(page);
       await openIn(page, await projectUrl("load"));
       await showPanel(page);
-      const sessions = rightPanel(page).getByRole("region", {
-        name: "Sessions",
-      });
+      // The Home lists the Sessions alone while it reads its page, then mounts them anew in the page's block; the walk reads that one.
+      const sessions = rightPanel(page)
+        .getByRole("article")
+        .getByRole("region", { name: "Sessions" });
       await expect(sessions.getByRole("link").first()).toBeVisible();
       await expectEachOnce(sessions, loadNames("Session", LONG_TITLE), true);
       expectQuiet(watched);
@@ -198,11 +209,34 @@ test.describe(
       const href = await link.getAttribute("href");
       expect(href, "the Session's row links to it").not.toBeNull();
       // The row links by path; the address resolves against the page's.
-      await page.goto(new URL(href ?? "", page.url()).toString());
+      const address = new URL(href ?? "", page.url());
+      const sessionId = address.pathname.split("/").at(-1) ?? "";
+      // The Load Project's Sessions are records with no executor, so the chat reads no command list for one.
+      const listed: string[] = [];
+      page.on("request", (request) => {
+        if (asksAbout(request, "session.command.list", sessionId))
+          listed.push(sessionId);
+      });
+      // The chat reads the Session as it opens; a command list read would leave within a moment of it.
+      const opened = page.waitForResponse((response) =>
+        asksAbout(response.request(), "session.show", sessionId),
+      );
+      await page.goto(address.toString());
       await expect(page.getByText(/^Nothing here/u)).toHaveCount(0);
       await expect(
         page.getByRole("main").getByText(LONG_TITLE.slice(0, 40)).first(),
       ).toBeVisible();
+      await opened;
+      await page
+        .waitForRequest(
+          (request) => asksAbout(request, "session.command.list", sessionId),
+          { timeout: 1000 },
+        )
+        .catch(() => false);
+      expect(
+        listed,
+        "command lists read for a Session without an executor",
+      ).toEqual([]);
       expectQuiet(watched);
     });
 
