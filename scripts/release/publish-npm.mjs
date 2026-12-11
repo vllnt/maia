@@ -58,6 +58,7 @@ export const servedBudgetMilliseconds = 2_280_000;
 export const publishCommandMilliseconds = 300_000;
 export const registryReadMilliseconds = 15_000;
 const latestWaitMilliseconds = 180_000;
+export const alignedWaitMilliseconds = 60_000;
 
 /**
  * The publish steps for verified packages, in their publishing order.
@@ -212,6 +213,23 @@ const servedIntegrity = async (
 };
 
 /**
+ * Every dist-tag of one package, from one registry answer; empty when the
+ * registry holds no such package.
+ * @param {string} id @param {number} [timeoutMilliseconds]
+ * @returns {Promise<Readonly<Record<string, unknown>>>}
+ */
+const registryTagsOf = async (
+  id,
+  timeoutMilliseconds = registryReadMilliseconds,
+) => {
+  const tags = await registryJson(
+    `-/package/${packagePath(id)}/dist-tags`,
+    timeoutMilliseconds,
+  );
+  return isRecord(tags) ? tags : {};
+};
+
+/**
  * The version one dist-tag names, or "" when the tag does not exist.
  * @param {string} id @param {string} tag
  * @param {number} [timeoutMilliseconds]
@@ -221,11 +239,8 @@ const taggedVersion = async (
   tag,
   timeoutMilliseconds = registryReadMilliseconds,
 ) => {
-  const tags = await registryJson(
-    `-/package/${packagePath(id)}/dist-tags`,
-    timeoutMilliseconds,
-  );
-  const version = isRecord(tags) ? tags[tag] : undefined;
+  const tags = await registryTagsOf(id, timeoutMilliseconds);
+  const version = tags[tag];
   return typeof version === "string" ? version : "";
 };
 
@@ -589,27 +604,53 @@ export const latestRelease = async (latest) => {
   }, Promise.resolve());
 };
 
+/** @param {unknown} value */
+const tagText = (value) =>
+  typeof value === "string" && value !== "" ? value : "(none)";
+
 /**
  * The public packages whose `latest` names another version than their
- * `canary`, the newest canary, each as one line; empty when they agree. A
- * package with no `canary` tag drifts too.
- * @param {Pick<Lookups, "tagged">} lookups
+ * `canary`, the newest canary, each as one line; empty when they agree. Both
+ * tags come from one read of the package's dist-tags, so a tag moving
+ * between two reads never shows as drift. A package with no `canary` tag
+ * drifts too.
+ * @param {(id: string) => Promise<Readonly<Record<string, unknown>>>} readTags
  * @returns {Promise<ReadonlyArray<string>>}
  */
-export const latestDrift = async (lookups) => {
+export const latestDrift = async (readTags) => {
   const tags = await Promise.all(
-    RELEASE_PACKAGES.map(async ({ id }) => ({
-      canary: await lookups.tagged(id, "canary", registryReadMilliseconds),
-      id,
-      latest: await lookups.tagged(id, "latest", registryReadMilliseconds),
-    })),
+    RELEASE_PACKAGES.map(async ({ id }) => ({ id, tags: await readTags(id) })),
   );
   return tags
-    .filter(({ canary, latest }) => canary === "" || latest !== canary)
+    .filter(
+      ({ tags: { canary, latest } }) =>
+        tagText(canary) === "(none)" || latest !== canary,
+    )
     .map(
-      ({ canary, id, latest }) =>
-        `${id}: latest ${latest || "(none)"}, canary ${canary || "(none)"}`,
+      ({ id, tags: { canary, latest } }) =>
+        `${id}: latest ${tagText(latest)}, canary ${tagText(canary)}`,
     );
+};
+
+/**
+ * Reads the dist-tags until `latest` names the newest canary of every public
+ * package or the deadline passes, every `pollMilliseconds`, so a registry
+ * that answers late or fails once does not fail the run. Returns the drift
+ * left, a failed read included; empty when aligned.
+ * @param {Readonly<{ clock: Clock; deadline: number; readTags: (id: string) => Promise<Readonly<Record<string, unknown>>> }>} wait
+ * @returns {Promise<ReadonlyArray<string>>}
+ */
+export const awaitAligned = async (wait) => {
+  const { clock, deadline, readTags } = wait;
+  const drift = await latestDrift(readTags).catch(
+    (/** @type {unknown} */ error) => [
+      `the registry read failed: ${error instanceof Error ? error.message : String(error)}`,
+    ],
+  );
+  const remaining = deadline - clock.now();
+  if (drift.length === 0 || remaining <= 0) return drift;
+  await clock.sleep(Math.min(pollMilliseconds, remaining));
+  return awaitAligned(wait);
 };
 
 /**
@@ -683,7 +724,13 @@ const latestCommand = async (version) => {
 
 /** Fails unless `latest` names the newest canary of every public package. */
 const alignedCommand = async () => {
-  const drift = await latestDrift(npmLookups);
+  const drift = await withSystemClock((clock) =>
+    awaitAligned({
+      clock,
+      deadline: clock.now() + alignedWaitMilliseconds,
+      readTags: (id) => registryTagsOf(id),
+    }),
+  );
   if (drift.length > 0) {
     throw new Error(
       `latest is not the newest canary:\n${drift.join("\n")}\nThe next canary publish moves it.`,

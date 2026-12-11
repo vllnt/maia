@@ -17,6 +17,8 @@ import { fileURLToPath, URL } from "node:url";
 
 import { ambientCredentials, RELEASE_PACKAGES } from "./npm-packages.mjs";
 import {
+  alignedWaitMilliseconds,
+  awaitAligned,
   awaitServed,
   latestDrift,
   latestPackages,
@@ -103,40 +105,84 @@ void test("moves latest forward from nothing, another channel or an older canary
 });
 
 /**
- * Registry reads that answer each package's `canary` and `latest` from
- * `tags`, and the newest canary for any package `tags` leaves out.
+ * A dist-tags read that answers each package's tags from `tags`, and the
+ * newest canary on both tags for any package `tags` leaves out.
  * @param {Readonly<Record<string, Readonly<Record<string, string>>>>} tags
  */
-const tagReads = (tags) => ({
-  /** @param {string} id @param {string} tag */
-  tagged: (id, tag) =>
-    Promise.resolve(
-      tags[id]?.[tag] ??
-        { canary: "0.1.0-canary.302", latest: "0.1.0-canary.302" }[tag] ??
-        "",
-    ),
-});
+const tagReads = (tags) => (/** @type {string} */ id) =>
+  Promise.resolve(
+    tags[id] ?? { canary: "0.1.0-canary.302", latest: "0.1.0-canary.302" },
+  );
+
+const drifted = {
+  ["@maiaos/cli"]: { canary: "0.1.0-canary.302", latest: "0.1.0-canary.64" },
+  ["@maiaos/node"]: { latest: "0.1.0-canary.64" },
+  ["@maiaos/sdk"]: { canary: "0.1.0-canary.302" },
+};
 
 void test("finds no drift when latest names the newest canary of every package", async () => {
   assert.deepEqual(await latestDrift(tagReads({})), []);
 });
 
 void test("names each package whose latest lags its canary or has no canary", async () => {
-  const drift = await latestDrift(
-    tagReads({
-      ["@maiaos/cli"]: {
-        canary: "0.1.0-canary.302",
-        latest: "0.1.0-canary.64",
-      },
-      ["@maiaos/node"]: { canary: "", latest: "0.1.0-canary.64" },
-      ["@maiaos/sdk"]: { canary: "0.1.0-canary.302", latest: "" },
-    }),
-  );
-  assert.deepEqual(drift, [
+  assert.deepEqual(await latestDrift(tagReads(drifted)), [
     "@maiaos/sdk: latest (none), canary 0.1.0-canary.302",
     "@maiaos/cli: latest 0.1.0-canary.64, canary 0.1.0-canary.302",
     "@maiaos/node: latest 0.1.0-canary.64, canary (none)",
   ]);
+});
+
+void test("reads each package's dist-tags once per attempt", async () => {
+  /** @type {string[]} */
+  const read = [];
+  await latestDrift((id) => {
+    read.push(id);
+    return tagReads({})(id);
+  });
+  assert.deepEqual(
+    read,
+    RELEASE_PACKAGES.map(({ id }) => id),
+  );
+});
+
+void test("retries a failed registry read, then passes once latest is aligned", async () => {
+  const { clock, state } = fakeClock();
+  let attempts = 0;
+  const drift = await awaitAligned({
+    clock,
+    deadline: alignedWaitMilliseconds,
+    readTags: (id) => {
+      if (id === "@maiaos/cli") attempts += 1;
+      return attempts === 1 && id === "@maiaos/cli"
+        ? Promise.reject(new Error("npm answered 503"))
+        : tagReads({})(id);
+    },
+  });
+  assert.deepEqual(drift, []);
+  assert.deepEqual(state.sleeps, [pollMilliseconds]);
+});
+
+void test("still fails on drift that lasts past the wait, and on a read that keeps failing", async () => {
+  const lasting = fakeClock();
+  const drift = await awaitAligned({
+    clock: lasting.clock,
+    deadline: alignedWaitMilliseconds,
+    readTags: tagReads(drifted),
+  });
+  assert.equal(drift.length, 3);
+  assert.equal(
+    lasting.state.sleeps.reduce((sum, sleep) => sum + sleep, 0),
+    alignedWaitMilliseconds,
+  );
+  const failing = fakeClock();
+  assert.deepEqual(
+    await awaitAligned({
+      clock: failing.clock,
+      deadline: alignedWaitMilliseconds,
+      readTags: () => Promise.reject(new Error("npm answered 503")),
+    }),
+    ["the registry read failed: npm answered 503"],
+  );
 });
 
 void test("writes no credential into the private config", () => {
