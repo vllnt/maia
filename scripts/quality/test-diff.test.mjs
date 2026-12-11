@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
@@ -13,6 +14,7 @@ import {
   caseChecks,
   checkVectors,
   cliOutput,
+  connectionFile,
   coveredOperations,
   detailOf,
   firstDifference,
@@ -552,4 +554,30 @@ void test("the native target fails with its reason, not a pass", () => {
   });
   assert.equal(unnamed.status, 2);
   assert.match(unnamed.stderr, /--target node\|native/u);
+});
+
+void test("the suite finds the Node's connection file where the Node's platform puts it", (context) => {
+  const root = join(tmpdir(), `test-diff-connection-${String(process.pid)}`);
+  context.after(() => {
+    rmSync(root, { force: true, recursive: true });
+  });
+  const environment = {
+    ["TMPDIR"]: join(root, "tmp"),
+    ["XDG_RUNTIME_DIR"]: join(root, "xdg"),
+  };
+  const identity = String(process.getuid?.() ?? "");
+  /** @param {string} runtimeRoot */
+  const place = (runtimeRoot) => {
+    rmSync(root, { force: true, recursive: true });
+    const file = join(runtimeRoot, "0123456789abcdef", "connection.json");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, "{}");
+    return file;
+  };
+  // Linux: the runtime folder under XDG_RUNTIME_DIR.
+  const linux = place(join(root, "xdg", "maia"));
+  assert.equal(connectionFile(environment, "linux"), linux);
+  // macOS: the system temporary folder, named for the user.
+  const darwin = place(join(root, "tmp", `maia-${identity}`));
+  assert.equal(connectionFile(environment, "darwin"), darwin);
 });

@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
@@ -18,6 +19,7 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
 
+import { resolveLocalNodeProfileLocation } from "../../packages/protocol/src/local-node/profile-location.ts";
 import { isDirectRun, repositoryRoot } from "../dev/environment.mjs";
 import {
   initializeFixtureRepository,
@@ -843,9 +845,24 @@ const surfaces = {
   },
 };
 
-/** @param {string} root */
-const connectionFile = (root) => {
-  const folder = join(root, "xdg", "maia");
+/**
+ * The Node's connection descriptor: in the folder that holds one runtime
+ * folder per profile, which the Node's own rule places by platform and by
+ * the suite's environment (XDG_RUNTIME_DIR on Linux, the temporary folder
+ * named for the user on macOS). Every profile shares that folder, whatever
+ * profile the call names.
+ * @param {NodeJS.ProcessEnv} environment @param {NodeJS.Platform} [platform]
+ */
+export const connectionFile = (environment, platform = process.platform) => {
+  const folder = resolveLocalNodeProfileLocation({
+    effectiveUserIdentity: String(process.getuid?.() ?? userInfo().username),
+    platform,
+    profile: "default",
+    systemTemporaryDirectory: environment.TMPDIR ?? tmpdir(),
+    ...(environment.XDG_RUNTIME_DIR === undefined
+      ? {}
+      : { xdgRuntimeDirectory: environment.XDG_RUNTIME_DIR }),
+  }).runtimeRoot;
   const profile = readdirSync(folder).find((name) =>
     existsSync(join(folder, name, "connection.json")),
   );
@@ -861,7 +878,7 @@ const connectionFile = (root) => {
  * @returns {Promise<Surfaces>}
  */
 const connect = async ({ environment, ready, recorder, root, target }) => {
-  const descriptorPath = connectionFile(root);
+  const descriptorPath = connectionFile(environment);
   /** @type {{ credentialPath: string; endpoint: Record<string, unknown> }} */
   const descriptor = JSON.parse(readFileSync(descriptorPath, "utf8"));
   const credential = readFileSync(descriptor.credentialPath, "utf8").trim();

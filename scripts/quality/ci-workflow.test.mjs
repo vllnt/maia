@@ -2335,11 +2335,11 @@ void test("every run keeps its metrics report, and the root scripts run the coll
   );
 });
 
-/** The CLI differential suite's cells: the targets the JavaScript build ships to besides Linux x64. */
-const cliDiffCells = [
-  { runner: "ubuntu-24.04-arm", target: "linux-arm64" },
-  { runner: "macos-15", target: "darwin-arm64" },
-];
+/**
+ * The CLI differential suite's cells: the targets the JavaScript build ships
+ * to besides Linux x64. arm64 Linux waits for a linux-arm64 process host.
+ */
+const cliDiffCells = [{ runner: "macos-15", target: "darwin-arm64" }];
 const canaryWorkflow = requireRecord(
   parse(
     readFileSync(
@@ -2349,7 +2349,7 @@ const canaryWorkflow = requireRecord(
   ),
 );
 
-void test("the CLI differential suite runs the Node build's suite on arm64 Linux and macOS, without sudo", () => {
+void test("the CLI differential suite runs the Node build's suite on macOS, without sudo", () => {
   const job = workflowJob("cli-diff");
   assert.equal(job.name, "CLI differential suite (${{ matrix.target }})");
   assert.equal(job["runs-on"], matrixRunner);

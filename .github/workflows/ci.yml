@@ -937,15 +937,14 @@ jobs:
         run: pnpm --filter @maiaos/node exec vitest run --maxWorkers=2 --testTimeout=30000 src/runtime/process/resource src/harness/acp/seatbelt.integration.test.ts src/secret-store
 
   # The differential suite (docs/contributing/testing.mdx#differential-suite)
-  # against the JavaScript Node and CLI build, the build that ships, on the
-  # two other targets it ships to: arm64 Linux and macOS on Apple silicon.
-  # Linux x64 runs it in the primitives part of the web E2E job. Neither
-  # target needs a delegated cgroup: no linux-arm64 process host ships, and
-  # the macOS one contains no tree in the kernel. So no step uses sudo, and a
-  # pull request from a fork runs it too. It runs when the CLI, the suite's
-  # runner, goldens, probe or tooling, or this file change. The daily canary
-  # workflow runs the same steps on both targets whatever changed (a test
-  # keeps them equal).
+  # against the JavaScript Node and CLI build, the build that ships, on macOS
+  # on Apple silicon. Linux x64 runs it in the primitives part of the web E2E
+  # job. arm64 Linux is not covered yet because no linux-arm64 process host
+  # ships. The macOS process host contains no tree in the kernel, so it needs
+  # no delegated cgroup: no step uses sudo, and a pull request from a fork
+  # runs it too. It runs when the CLI, the suite's runner, goldens, probe or
+  # tooling, or this file change. The daily canary workflow runs the same
+  # steps whatever changed (a test keeps them equal).
   cli-diff:
     name: CLI differential suite (${{ matrix.target }})
     needs: scope
@@ -956,8 +955,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - target: linux-arm64
-            runner: ubuntu-24.04-arm
           - target: darwin-arm64
             runner: macos-15
     steps:
