@@ -6,6 +6,8 @@ name: Canary update
 # updates both to the canary in one updater run. It runs once a day and when a
 # person starts it, never on a pull request: runner time is the scarce
 # resource, and pull request CI keeps the in-process case of the same suite.
+# The same schedule runs the CLI differential suite on arm64 Linux and macOS
+# whatever changed; pull request CI runs it only for a change that can affect it.
 on:
   schedule:
     - cron: "23 4 * * *"
@@ -232,3 +234,41 @@ jobs:
           echo "Lingering after the run: ${lingering:-off, the login manager does not know the account}"
           echo "The account's service manager after the run: $(systemctl is-active "user@$(id -u).service" || true)"
           exit "$status"
+
+  # The cli-diff job of ci.yml with every change in scope: the same runners
+  # and the same steps but the scope notice (a test keeps them equal). It holds
+  # no token scope beyond the workflow's and uses no sudo.
+  cli-diff:
+    name: CLI differential suite (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: darwin-arm64
+            runner: macos-15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          set-safe-directory: false
+      - name: Install pnpm
+        uses: ./.github/actions/install-pnpm
+      - name: Install Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+          node-version-file: .node-version
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --filter . --filter "@maiaos/node..." --filter "@maiaos/cli..."
+      - name: Build the Node and the CLI
+        run: pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli
+      - name: Run the differential suite against the Node build
+        run: |
+          umask 022
+          node scripts/quality/test-diff.mjs --target node

@@ -261,6 +261,16 @@ Node and CLI build it already makes, when the Node, the CLI, the web app or
 the suite's runner, goldens or probe change. A pull request from a fork
 gets no sudo for that unit, so the merge group runs the suite for it.
 
+The `cli-diff` job of CI runs the same `--target node` suite against the
+Node and CLI build on the two other targets the CLI ships to: arm64 Linux
+(`ubuntu-24.04-arm`) and macOS on Apple silicon (`macos-15`). Neither needs
+a delegated cgroup, since no linux-arm64 process host ships and the macOS one
+contains no tree in the kernel, so it uses no sudo and a pull request from a
+fork runs it too. A pull request runs it when the CLI, the suite's runner,
+goldens, probe or the scripts it imports, or `ci.yml` change; the daily
+canary workflow (`canary-update.yml`) runs it on both targets whatever
+changed.
+
 ## Fixtures, snapshots and flakes
 
 Third-party fixtures are recorded from the real API, redacted, committed with

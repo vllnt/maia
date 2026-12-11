@@ -78,6 +78,7 @@ const workflowJobs = [
   "web-e2e",
   "native-host-linux",
   "native-host-macos",
+  "cli-diff",
   "release-tarballs",
   "metrics",
 ];
@@ -109,6 +110,7 @@ const testJobs = ["test", "test-node", "test-web"];
  * @type {Readonly<Record<string, string>>}
  */
 const gatedJobs = {
+  ["cli-diff"]: "cli",
   ["native-host-linux"]: "native",
   ["native-host-macos"]: "node",
   ["release-tarballs"]: "node",
@@ -508,6 +510,7 @@ void test("a pull request run cancels at its first failed gate and a push never 
     "cancel-after-web-e2e",
     "cancel-after-native-host-linux",
     "cancel-after-native-host-macos",
+    "cancel-after-cli-diff",
     "cancel-after-release-tarballs",
   ]);
   watchedGates.forEach((gate, index) => {
@@ -528,19 +531,36 @@ void test("a pull request run cancels at its first failed gate and a push never 
   });
 });
 
-/** A label of a runner GitHub hosts. */
-const hostedRunner = /^(?:macos|ubuntu|windows)-latest$/u;
+/** A label of a runner GitHub hosts: the latest images, and the pinned arm64 Linux and macOS ones. */
+const hostedRunner =
+  /^(?:(?:macos|ubuntu|windows)-latest|ubuntu-24\.04-arm|macos-15)$/u;
+/** The one expression a job's runner may be: a literal of its own matrix. */
+const matrixRunner = "${{ matrix.runner }}";
+
+/**
+ * The runner labels a job may land on: its own label, or each `runner` its
+ * matrix lists when it names `matrix.runner`.
+ * @param {Record<string, unknown>} job
+ */
+const runnerLabels = (job) => {
+  if (job["runs-on"] !== matrixRunner) return [String(job["runs-on"])];
+  const matrix = requireRecord(requireRecord(job.strategy).matrix);
+  assert.deepEqual(Object.keys(matrix), ["include"], "a literal list alone");
+  assert.ok(Array.isArray(matrix.include));
+  return matrix.include.map((entry) => String(requireRecord(entry).runner));
+};
 
 // The repository is public: every job of every workflow runs on a plain
-// GitHub-hosted label, never an expression that could pick another runner.
+// GitHub-hosted label, never an expression that could pick another runner;
+// a matrix runner is a literal label of that matrix.
 void test("every job of every workflow runs on a GitHub-hosted runner", () => {
   workflowFiles().forEach(({ file, parsed }) => {
     Object.entries(requireRecord(parsed.jobs)).forEach(([name, job]) => {
-      assert.match(
-        String(requireRecord(job)["runs-on"]),
-        hostedRunner,
-        `${file}: ${name}`,
-      );
+      const labels = runnerLabels(requireRecord(job));
+      assert.ok(labels.length > 0, `${file}: ${name}`);
+      labels.forEach((label) => {
+        assert.match(label, hostedRunner, `${file}: ${name}`);
+      });
     });
   });
   assert.equal(workflowJob("native-host-macos")["runs-on"], "macos-latest");
@@ -602,6 +622,7 @@ void test("every gate runs unless cancelled, so a failed scope job cannot skip i
     "web-e2e",
     "native-host-linux",
     "native-host-macos",
+    "cli-diff",
     "release-tarballs",
     "metrics",
   ]);
@@ -734,6 +755,7 @@ void test("the unknown-scope action warns and writes the summary on an unknown s
 
 /** Every output of the scope job but the base. */
 const scopeOutputs = [
+  "cli",
   "client",
   "journey",
   "native",
@@ -1540,6 +1562,7 @@ void test("each gated job starts on exactly the scope output it needs", () => {
     `${scopeScript} --include @maiaos/node --github-output node plan`,
     `${scopeScript} --include @maiaos/web --github-output web plan`,
     `${scopeScript} --include @maiaos/web --include @maiaos/node --include @maiaos/cli --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --github-output journey plan`,
+    `${scopeScript} --path 'apps/cli/**' --path 'scripts/quality/test-diff.mjs' --path 'scripts/quality/fixtures/**' --path services/node/scripts/test-diff-probe.mjs --path scripts/dev/environment.mjs --path scripts/lib/process.mjs --path scripts/lib/temporary-directory.mjs --path .github/workflows/ci.yml --github-output cli plan`,
     `${scopeScript} --path 'Cargo.toml' --path 'Cargo.lock' --path 'rust-toolchain.toml' --path 'crates/**' --path 'services/node/native/**' --path 'services/node/src/agents/skills-*' --path 'services/node/src/runtime/process/resource/skills-*' --path 'services/node/src/runtime/process/resource/launch/skills-package.ts' --path 'services/node/src/runtime/process/resource/launch/darwin-vouch-policy.ts' --path 'services/node/src/runtime/process/resource/launch/index.ts' --path 'services/node/src/runtime/process/resource/contract/contract.ts' --path 'services/node/src/runtime/process/resource/index.ts' --path 'services/node/src/agents/testing/**' --path services/node/package.json --path 'services/node/src/runtime/process/resource/launch/skills-package.test.ts' --path 'services/node/src/runtime/process/resource/contract/policy.ts' --path 'services/node/src/runtime/process/resource/posix-source-candidate-layer.ts' --path 'services/node/src/runtime/process/resource/native-host/cgroup-delegation.ts' --path 'services/node/src/runtime/process/resource/native-host/landlock-abi*' --path pnpm-lock.yaml --path 'services/node/src/runtime/process/resource/native-manager.ts' --path 'services/node/src/runtime/process/resource/native-host/posix-bootstrap.ts' --path services/node/src/runtime/process/resource/native-host/artifact/platform.ts --path 'services/node/src/runtime/process/resource/native-host/lease/**' --path 'services/node/src/runtime/process/resource/native-host/adapter.ts' --path 'services/node/src/runtime/process/resource/native-host/connection.ts' --path 'services/node/src/runtime/process/resource/native-host/protocol/**' --path services/node/src/testing/linux-native-host.ts --path services/node/src/runtime/process/resource/node-start-layer.ts --path 'services/node/src/terminal/kept/**' --path 'services/node/src/terminal/live/**' --path 'services/node/src/terminal/screen/**' --path services/node/src/testing/kept-terminal.ts --path services/node/src/testing/live-terminal-workspace.ts --path scripts/update/dummy-session.mjs --path services/node/src/application/run-desktop-node.ts --path services/node/src/testing/restart-session.integration.test.ts --path services/node/src/testing/dummy-session-reader.ts --path services/node/src/testing/fake-executor-node.ts --path services/node/src/testing/restart-session.ts --path 'services/node/src/session/**' --path 'services/node/src/approval/**' --path 'services/node/src/storage/**' --path .github/workflows/ci.yml --path .github/actions/install-pnpm/action.yml --github-output native plan`,
   ]);
 });
@@ -1565,6 +1588,7 @@ void test("the scope job says whether a pushed tree was already tested", () => {
 void test("exactly the test jobs carry the tested-tree condition", () => {
   const skipped = Object.keys(gatedJobs).toSorted();
   assert.deepEqual(skipped, [
+    "cli-diff",
     "native-host-linux",
     "native-host-macos",
     "release-tarballs",
@@ -2308,5 +2332,92 @@ void test("every run keeps its metrics report, and the root scripts run the coll
   assert.equal(
     rootManifest.scripts["metrics:compare"],
     "node scripts/metrics/compare/compare.mjs",
+  );
+});
+
+/** The CLI differential suite's cells: the targets the JavaScript build ships to besides Linux x64. */
+const cliDiffCells = [
+  { runner: "ubuntu-24.04-arm", target: "linux-arm64" },
+  { runner: "macos-15", target: "darwin-arm64" },
+];
+const canaryWorkflow = requireRecord(
+  parse(
+    readFileSync(
+      `${repositoryRoot}/.github/workflows/canary-update.yml`,
+      "utf8",
+    ),
+  ),
+);
+
+void test("the CLI differential suite runs the Node build's suite on arm64 Linux and macOS, without sudo", () => {
+  const job = workflowJob("cli-diff");
+  assert.equal(job.name, "CLI differential suite (${{ matrix.target }})");
+  assert.equal(job["runs-on"], matrixRunner);
+  assert.deepEqual(
+    requireRecord(requireRecord(job.strategy).matrix).include,
+    cliDiffCells,
+  );
+  assert.equal(requireRecord(job.strategy)["fail-fast"], false);
+  const run = workflowStep(
+    job,
+    "Run the differential suite against the Node build",
+  );
+  assert.equal(run.if, undefined);
+  assert.equal(
+    run.run,
+    "umask 022\nnode scripts/quality/test-diff.mjs --target node\n",
+  );
+  assert.equal(
+    workflowStep(job, "Build the Node and the CLI").run,
+    "pnpm exec turbo run build --filter=@maiaos/node --filter=@maiaos/cli",
+  );
+  // A pull request from a fork runs it too: no step needs a privilege.
+  assert.doesNotMatch(jobCommands("cli-diff").join("\n"), /\bsudo\b/u);
+});
+
+void test("a pull request runs the CLI differential suite only for a change to the CLI, the suite or this workflow", () => {
+  const line = scopeStepLines().find((candidate) =>
+    candidate.endsWith("--github-output cli plan"),
+  );
+  const globs = [...String(line).matchAll(/--path '?([^ ']+)'?/gu)].map(
+    ([, glob]) => String(glob),
+  );
+  const runs = (/** @type {ReadonlyArray<string>} */ paths) =>
+    planForPaths({ paths: [...paths] }, globs).run;
+  [
+    "apps/cli/src/main.ts",
+    "scripts/quality/test-diff.mjs",
+    "scripts/quality/fixtures/operation-cases.json",
+    "services/node/scripts/test-diff-probe.mjs",
+    "scripts/lib/temporary-directory.mjs",
+    ".github/workflows/ci.yml",
+  ].forEach((path) => {
+    assert.equal(runs([path]), true, path);
+  });
+  [
+    "apps/web/src/main.ts",
+    "services/node/src/main.ts",
+    "apps/cli/README.md",
+    "docs/contributing/testing.mdx",
+  ].forEach((path) => {
+    assert.equal(runs([path]), false, path);
+  });
+});
+
+void test("the daily workflow runs the same CLI differential suite on every cell, whatever changed", () => {
+  const triggers = requireRecord(canaryWorkflow.on);
+  assert.ok("schedule" in triggers);
+  const nightly = requireRecord(requireRecord(canaryWorkflow.jobs)["cli-diff"]);
+  const job = workflowJob("cli-diff");
+  // No scope, no condition: every scheduled run runs every cell.
+  assert.equal(nightly.needs, undefined);
+  assert.equal(nightly.if, undefined);
+  const { steps: nightlySteps, ...nightlyRest } = nightly;
+  const { if: _if, needs: _needs, steps, ...rest } = job;
+  assert.deepEqual(nightlyRest, rest);
+  // The same steps but the scope notice, which needs the scope job.
+  assert.deepEqual(
+    nightlySteps,
+    workflowSteps({ steps }).filter(({ uses }) => uses !== unknownScopeAction),
   );
 });

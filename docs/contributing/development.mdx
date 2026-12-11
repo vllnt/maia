@@ -2334,6 +2334,7 @@ node scripts/metrics/dx/dx.mjs target --runs ci-runs.json
  changed)        + primitives    sources, CI)    changed)         no test switch)
 
  metrics: size, health, startup (tooling or any package)
+ CLI differential suite: arm64 Linux and macOS (CLI or the suite changed)
  growth: budget, secrets, file size, subject (no scope, no install)
  secret scan: the commits of the change (no scope, no install)
 
@@ -2385,7 +2386,7 @@ group's run is never cancelled or replaced. Publishing ships the newest
 passing commit that main holds, so a replaced run delays a canary.
 
 A push to main skips the test jobs (`test`, `test-node`, `test-web`,
-`client-e2e` and the two process host jobs) when earlier runs already tested every commit it lands.
+`client-e2e`, `cli-diff` and the two process host jobs) when earlier runs already tested every commit it lands.
 A pull request run tests the merge of its head with its base, and a merge group
 run tests the commit that lands on main, so the push would repeat them. The
 scope job
