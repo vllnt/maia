@@ -933,7 +933,10 @@ export const expectedPackedEntryPoints = (id) => {
   // The Node package ships its executable and no library export.
   if (id === "@maiaos/node") {
     return {
-      bin: Object.fromEntries([["maia-node", "./dist/bin/maia-node.mjs"]]),
+      bin: Object.fromEntries([
+        ["maia-model-proxy", "./dist/bin/maia-model-proxy.mjs"],
+        ["maia-node", "./dist/bin/maia-node.mjs"],
+      ]),
     };
   }
   let bin;

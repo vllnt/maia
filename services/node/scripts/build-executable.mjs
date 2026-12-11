@@ -199,6 +199,24 @@ await buildStandaloneExecutable({
 });
 
 /**
+ * The model proxy, a separate executable with its own notices and SBOM. The
+ * Node does not start it yet; an operator runs it with explicit arguments.
+ */
+await buildStandaloneExecutable({
+  artifactName: "maia-model-proxy",
+  commonJsRequireCompatibility: true,
+  displayName: "Maia model proxy",
+  embeddedVersionIdentifier: "MAIA_MODEL_PROXY_VERSION",
+  entryPoint: "src/bin/maia-model-proxy.ts",
+  generatorPath: "services/node/scripts/build-executable.mjs",
+  legacyArtifacts: ["maia-model-proxy.js", "maia-model-proxy.js.map"],
+  packageDirectory,
+  packageVersionOverride,
+  releaseBuild,
+  repositoryRoot,
+});
+
+/**
  * The worker MCP server is the CLI's `mcp --worker`, so the package carries
  * the CLI bundle the same build made, with its notices and SBOM, beside its
  * own: the Node runs that file and never depends on `@maiaos/cli` at run
