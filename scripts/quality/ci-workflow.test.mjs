@@ -1664,6 +1664,25 @@ void test("each web E2E instance runs only its part and names its artifacts", ()
   });
 });
 
+/**
+ * A step's delegated-cgroup wrapper, from its user-or-system unit choice to
+ * its `DelegateSubgroup`. @param {{ run?: unknown }} step
+ */
+const delegation = (step) => {
+  const run = String(step.run);
+  const end = "-p DelegateSubgroup=driver";
+  return run.slice(
+    run.indexOf("if systemctl --user"),
+    run.indexOf(end) + end.length,
+  );
+};
+
+const linuxHostSuites = () =>
+  workflowStep(
+    workflowJob("native-host-linux"),
+    "Run the Skills listing, the lease re-attach, the Terminal restart, the Project setup and the upgrade suite through the real process host",
+  );
+
 void test("the primitives part runs the differential suite on the Node and CLI it built", () => {
   // The suite reuses that build: no job, runner or build of its own.
   const steps = workflowSteps(workflowJob("web-e2e"));
@@ -1672,9 +1691,19 @@ void test("the primitives part runs the differential suite on the Node and CLI i
     workflowJob("web-e2e"),
     "Run the differential suite against the Node build",
   );
-  assert.equal(suite.if, "${{ matrix.part == 'primitives' }}");
-  assert.equal(suite.run, "pnpm test:diff --target node");
+  assert.equal(
+    suite.if,
+    `\${{ matrix.part == 'primitives' && (${sameRepository}) }}`,
+  );
   assert.equal(suite["continue-on-error"], undefined);
+  // Its production Node runs Git through the native process host, so it
+  // starts in the delegated cgroup the Linux process host job uses.
+  assert.match(delegation(suite), /Delegate=yes/u);
+  assert.equal(delegation(suite), delegation(linuxHostSuites()));
+  assert.match(
+    String(suite.run),
+    /-- "\$\(command -v node\)" scripts\/quality\/test-diff\.mjs --target node\n$/u,
+  );
   assert.ok(
     names.indexOf("Build and install the browser") <
       names.indexOf("Run the differential suite against the Node build"),
@@ -1908,17 +1937,21 @@ void test("a pull request from a fork skips the three steps that can use sudo; e
   });
 });
 
-void test("no job but the Linux process host calls sudo, except the Node tests dropping write access from /usr/local/bin", () => {
+void test("no job but the Linux process host calls sudo, except the Node tests dropping write access from /usr/local/bin and the differential suite's delegated cgroup", () => {
   // The scope job's notice prints the word, and a line that prints calls nothing.
   // The Node tests take a permission away and grant none: Worker MCP refuses
-  // the hosted image's world-writable /usr/local/bin.
+  // the hosted image's world-writable /usr/local/bin. The differential suite
+  // starts its Node in the Linux process host's delegated cgroup unit.
   const removesWrite = "sudo chmod -R o-w /usr/local/bin";
+  const systemUnit =
+    'delegate=(sudo systemd-run --quiet --wait --collect --pipe "--uid=$(id -u)" "--gid=$(id -g)")';
   workflowJobs.forEach((name) => {
     const called = jobCommands(name)
       .flatMap((command) => command.split("\n"))
       .map((line) => line.trim())
       .filter((line) => !line.startsWith("echo "))
-      .filter((line) => name !== "test-node" || line !== removesWrite);
+      .filter((line) => name !== "test-node" || line !== removesWrite)
+      .filter((line) => name !== "web-e2e" || line !== systemUnit);
     assert.ok(
       name === "native-host-linux" || !/\bsudo\b/u.test(called.join("\n")),
       name,

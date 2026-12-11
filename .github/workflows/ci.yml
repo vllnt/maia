@@ -119,8 +119,8 @@ jobs:
       - name: Say what a pull request from a fork does not run
         if: ${{ always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
-          echo "::warning title=Pull request from a fork::not run: the Linux process host steps that can use sudo; the merge group runs them"
-          echo "**Not run for a pull request from a fork: the Linux process host steps that can use sudo.** They are skipped, not passed; the merge group runs them." >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning title=Pull request from a fork::not run: the Linux process host steps and the differential suite, which can use sudo; the merge group runs them"
+          echo "**Not run for a pull request from a fork: the Linux process host steps and the differential suite, which can use sudo.** They are skipped, not passed; the merge group runs them." >> "$GITHUB_STEP_SUMMARY"
 
   # The checks of `pnpm check:quality` run in three jobs at once, so the
   # slowest of them, not their sum, sets the pace: the static checks, the
@@ -752,10 +752,25 @@ jobs:
           retention-days: 7
       # The black-box differential suite against the Node and CLI this part
       # just built (about 15 s): its goldens stay current for the native
-      # build (docs/contributing/testing.mdx#differential-suite).
+      # build (docs/contributing/testing.mdx#differential-suite). Its Node
+      # runs as in production, so it runs Git through the native process
+      # host, which needs the delegated cgroup the Linux process host job
+      # starts its suites in. A pull request from a fork gets no sudo: the
+      # merge group runs the suite for it.
       - name: Run the differential suite against the Node build
-        if: ${{ matrix.part == 'primitives' }}
-        run: pnpm test:diff --target node
+        if: ${{ matrix.part == 'primitives' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) }}
+        run: |
+          umask 022
+          if systemctl --user show-environment > /dev/null 2>&1; then
+            delegate=(systemd-run --user --quiet --wait --collect --pipe)
+          else
+            delegate=(sudo systemd-run --quiet --wait --collect --pipe "--uid=$(id -u)" "--gid=$(id -g)")
+          fi
+          # The binary runs directly: pnpm's dependency check aborts without CI=true.
+          "${delegate[@]}" -p Delegate=yes -p DelegateSubgroup=driver \
+            "--working-directory=$PWD" "--setenv=PATH=$PATH" \
+            "--setenv=HOME=$HOME" "--setenv=RUNNER_TEMP=$RUNNER_TEMP" \
+            -- "$(command -v node)" scripts/quality/test-diff.mjs --target node
       - name: Run the agent collaboration primitives
         if: ${{ matrix.part == 'primitives' }}
         run: pnpm --filter @maiaos/web exec playwright test --config playwright.primitives.config.ts

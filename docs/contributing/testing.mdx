@@ -200,18 +200,25 @@ golden:
   error; a test reads the opcodes from the Node source and fails when one
   has no such round trip.
 - **Operation cases.** The suite starts the build's Node on loopback with
-  every folder in a throwaway directory and host headroom off
-  (`headroom_enabled = false`, so a busy host refuses no Session), and runs
-  the cases of
+  every folder in a throwaway directory, host headroom off
+  (`headroom_enabled = false`, so a busy host refuses no Session) and a
+  PATH of the Node's folder, `/usr/bin` and `/bin`. The Node runs as in
+  production, with no test hook: on Linux it runs Git through its native
+  process host, which needs a delegated cgroup v2, so CI starts the suite in
+  the same `systemd-run -p Delegate=yes` unit as the Linux process host
+  job. It runs the cases of
   `scripts/quality/fixtures/operation-cases.json` in order over the Node API
   (HTTP), the CLI and the SDK. A recording proxy in front of the Node,
   which passes the Node's own Content-Type through, lists each exchange of
   a case (operation, status, error code) in its output, so the golden pins
   what the case sent and what came back. The HTTP output holds the whole
   envelope and its Content-Type, the CLI output holds stderr whenever the
-  CLI writes any. An operation counts toward the minimum of 50 only in a
-  passing case, answered with a success or a domain error; an envelope,
-  credential, protocol-version or missing-handler refusal never counts.
+  CLI writes any; a failed case reports its error, stdout and stderr. The
+  proxy records an answer before it passes it on. An operation counts
+  toward the minimum of 50 only in a passing case, answered with a status
+  from 200 to 499 and a success or a domain error; an unanswered exchange,
+  a server error, `internal_error` and an envelope, credential,
+  protocol-version or missing-handler refusal never count.
   The envelope errors (unknown method, wrong credential, unsupported
   protocol version) have cases of their own.
 
@@ -222,13 +229,19 @@ Session across cases, and the run's folder becomes `<root>`. Any other value
 that differs between runs is named by its path in the case's `vary`:
 
 - `time` becomes the case it falls in and its precision, as
-  `<time:ms@session-create>`; a time outside every case, or of another
-  precision, stays and fails.
+  `<time:ms@session-create>`; a case starts after the millisecond the one
+  before it ended, so no two cases share one. A time outside every case, in
+  two, or of another precision, stays and fails.
 - `time-after <path>` (or `$name`, a value an earlier case saved) becomes
   its exact distance from that time, so a lease's expiry is checked to the
   millisecond.
 - `digest`, `token` and `cursor` become numbered placeholders that keep
   their format (`sha256:<digest:1>` differs from `<hex64:1>`).
+
+Every `vary` path must exist in the golden. A case may also name `checks`
+its raw output must pass first: `event-ids` wants the events of an
+`events.read` page in ascending event ID order, each ID's ULID time equal
+to the event's `ts`, which both `events.read` cases name.
 
 A digest of fixed input, such as the presentation catalog's or a goal's,
 stays exact. A case names any host-specific field it ignores. The fixture
@@ -245,7 +258,8 @@ takes 15 to 19 s on a loaded 12-core host. `--target native` fails with
 and `pnpm check:architecture` lists the suite as not run until then. CI
 runs `--target node` in the primitives part of the web E2E job, after the
 Node and CLI build it already makes, when the Node, the CLI, the web app or
-the suite's runner, goldens or probe change.
+the suite's runner, goldens or probe change. A pull request from a fork
+gets no sudo for that unit, so the merge group runs the suite for it.
 
 ## Fixtures, snapshots and flakes
 

@@ -208,6 +208,7 @@
       "id": "events-read-start",
       "surface": "http",
       "method": "events.read",
+      "checks": ["event-ids"],
       "parameters": {},
       "save": { "eventsCursor": "payload.result.next" },
       "vary": {
@@ -3047,13 +3048,13 @@
       "id": "events-read-after",
       "surface": "http",
       "method": "events.read",
+      "checks": ["event-ids"],
       "parameters": { "since": "${eventsCursor}" },
       "vary": {
         "payload.result.events.0.ts": "time",
         "payload.result.events.1.ts": "time",
         "payload.result.events.2.ts": "time",
         "payload.result.events.3.ts": "time",
-        "payload.result.events.4.ts": "time",
         "payload.result.next": "cursor"
       },
       "expected": {

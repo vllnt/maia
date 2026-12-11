@@ -11,7 +11,7 @@ import {
 } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
 import { clearTimeout, setTimeout } from "node:timers";
@@ -59,6 +59,12 @@ const FIXTURES = {
   operations: "scripts/quality/fixtures/operation-cases.json",
 };
 const HANG_GUARD_MS = 60_000;
+/**
+ * The programs every executable may look up: this Node's folder and the
+ * system's, never a folder of the caller's PATH, which a hosted runner
+ * leaves writable by every user.
+ */
+const SEARCH_PATH = [dirname(process.execPath), "/usr/bin", "/bin"].join(":");
 /** The fixture commit's date, 2026-01-01T00:00:00Z, so its SHA never changes. */
 const FIXTURE_EPOCH = "1767225600";
 
@@ -67,8 +73,8 @@ const FIXTURE_EPOCH = "1767225600";
  * The command line of each executable a build provides.
  * @typedef {{ expected?: unknown; id: string; input: unknown; kind: string }} Vector
  * @typedef {{
- *   argv?: ReadonlyArray<string>; call?: string; credential?: string;
- *   expected?: unknown; id: string; ignore?: ReadonlyArray<string>;
+ *   argv?: ReadonlyArray<string>; call?: string;
+ *   checks?: ReadonlyArray<string>; credential?: string; expected?: unknown; id: string; ignore?: ReadonlyArray<string>;
  *   method?: string; parameters?: unknown;
  *   protocolVersion?: string; save?: Readonly<Record<string, string>>;
  *   stdin?: string; surface: "cli" | "http" | "sdk";
@@ -76,6 +82,7 @@ const FIXTURE_EPOCH = "1767225600";
  * }} OperationCase
  * An HTTP case sends `method`; a CLI or SDK case sends what its command
  * needs, and its output's `wire` lists every exchange the recorder saw.
+ * `checks` names the `caseChecks` its raw output must pass first.
  * `save` keeps values of the raw output, by path, for `${name}` in later
  * cases; `ignore` replaces host-specific paths; `vary` maps a path to the
  * kind of value that differs between runs there: `time`, `time-after
@@ -206,13 +213,13 @@ const varyKinds = {
   },
   time: (value, context) => {
     const time = timeOf(value);
-    const window = context.windows.find(
+    const windows = context.windows.filter(
       ({ end, start }) =>
         time !== undefined && start <= time.at && time.at <= end,
     );
-    return time === undefined || window === undefined
+    return time === undefined || windows.length !== 1
       ? value
-      : `<time:${time.precision}@${window.id}>`;
+      : `<time:${time.precision}@${windows[0]?.id ?? ""}>`;
   },
   ["time-after"]: (value, context, from) => {
     const time = timeOf(value);
@@ -494,7 +501,7 @@ const writeFixture = async (path, value) => {
  */
 export const probeResults = async (target, vectors) => {
   const probe = await run(target.probe, {
-    environment: { ["LANG"]: "C.UTF-8", ["PATH"]: process.env.PATH ?? "" },
+    environment: { ["LANG"]: "C.UTF-8", ["PATH"]: SEARCH_PATH },
     input: JSON.stringify({
       vectors: vectors.map(({ id, input, kind }) => ({ id, input, kind })),
     }),
@@ -559,7 +566,9 @@ const createFixtureRepository = (repository) => {
  * The run's folders, a fixture repository, and the environment that points
  * every executable at them alone. Its Maia home turns host headroom off: the
  * host's load must not decide a case, and a busy host or CI runner would
- * see Sessions refused as saturated.
+ * see Sessions refused as saturated. The Node runs as in production: on
+ * Linux it runs Git through its native process host, which needs a delegated
+ * cgroup (CI starts the suite in one).
  */
 const prepareRoot = () => {
   const folder = makeTemporaryDirectory(
@@ -574,7 +583,7 @@ const prepareRoot = () => {
     ["HOME"]: join(root, "home"),
     ["LANG"]: "C.UTF-8",
     ["MAIA_HOME"]: join(root, "home"),
-    ["PATH"]: process.env.PATH ?? "",
+    ["PATH"]: SEARCH_PATH,
     ["TMPDIR"]: join(root, "tmp"),
     ["XDG_CONFIG_HOME"]: join(root, "config"),
     ["XDG_RUNTIME_DIR"]: join(root, "xdg"),
@@ -655,12 +664,13 @@ export const startNode = (target, environment) => {
 };
 
 /**
- * Forwards one request to `origin`, writes the answer back with its own
- * Content-Type, and resolves the exchange to record.
- * @param {{ body: string; origin: string; request: import("node:http").IncomingMessage; response: import("node:http").ServerResponse }} exchange
- * @returns {Promise<Exchange>}
+ * Forwards one request to `origin`, records the answer's status and error
+ * code in `exchange`, then writes the answer back with its own Content-Type:
+ * a client that has its answer finds the exchange recorded.
+ * @param {{ body: string; exchange: Exchange; origin: string; request: import("node:http").IncomingMessage; response: import("node:http").ServerResponse }} input
+ * @returns {Promise<void>}
  */
-const forward = async ({ body, origin, request, response }) => {
+const forward = async ({ body, exchange, origin, request, response }) => {
   const { authorization, ["content-type"]: contentType } = request.headers;
   const answer = await globalThis.fetch(`${origin}${request.url ?? ""}`, {
     body: body === "" ? undefined : body,
@@ -671,17 +681,17 @@ const forward = async ({ body, origin, request, response }) => {
     method: request.method,
   });
   const text = await answer.text();
+  const code = at(parsed(text), "payload.error.code");
+  Object.assign(exchange, {
+    status: answer.status,
+    ...(typeof code === "string" ? { code } : {}),
+  });
   const answerType = answer.headers.get("content-type");
   response.writeHead(
     answer.status,
     answerType === null ? {} : { ["content-type"]: answerType },
   );
   response.end(text);
-  const code = at(parsed(text), "payload.error.code");
-  return {
-    status: answer.status,
-    ...(typeof code === "string" ? { code } : {}),
-  };
 };
 
 /**
@@ -709,13 +719,10 @@ const recordInto = (exchanges, origin) => (request, response) => {
     const body = Buffer.concat(chunks).toString("utf8");
     const exchange = { ...requestOf(request, body), status: 0 };
     exchanges.push(exchange);
-    forward({ body, origin, request, response }).then(
-      (answer) => Object.assign(exchange, answer),
-      () => {
-        Object.assign(exchange, { code: "proxy_failed", status: 502 });
-        response.writeHead(502).end();
-      },
-    );
+    forward({ body, exchange, origin, request, response }).catch(() => {
+      Object.assign(exchange, { code: "proxy_failed", status: 502 });
+      response.writeHead(502).end();
+    });
   });
 };
 
@@ -898,18 +905,21 @@ const save = (raw, paths, values) => {
 
 /**
  * Error codes that prove nothing about the operation: the envelope, the
- * credential, the protocol version or a missing handler refused it first.
+ * credential, the protocol version or a missing handler refused it first,
+ * or the Node failed inside.
  */
 export const UNCOVERED_ERRORS = new Set([
   "authentication_failed",
   "command_not_implemented",
   "frame_invalid",
+  "internal_error",
   "protocol_incompatible",
 ]);
 
 /**
  * The registry operations a passing case exercised: each exchange answered
- * with a success or a domain error, which its golden pins.
+ * with a success or a domain error (a status from 200 to 499), which its
+ * golden pins; an unanswered exchange (status 0) or a server error is none.
  * @param {unknown} wire @returns {Array<string>}
  */
 export const coveredOperations = (wire) =>
@@ -917,14 +927,76 @@ export const coveredOperations = (wire) =>
     (/** @type {unknown} */ exchange) => {
       const operation = at(exchange, "operation");
       const code = at(exchange, "code");
-      const answered = at(exchange, "status") !== 502;
+      const status = Number(at(exchange, "status"));
       return typeof operation === "string" &&
-        answered &&
+        status >= 200 &&
+        status < 500 &&
         !(typeof code === "string" && UNCOVERED_ERRORS.has(code))
         ? [operation]
         : [];
     },
   );
+
+/**
+ * The first millisecond after the last window, so adjacent windows never
+ * share one and a time belongs to one case alone.
+ * @param {ReadonlyArray<Window>} windows @returns {Promise<number>}
+ */
+export const startAfter = async (windows) => {
+  const now = Date.now();
+  if (now > (windows.at(-1)?.end ?? Number.NEGATIVE_INFINITY)) return now;
+  await new Promise((resolve) => {
+    setTimeout(resolve, 1);
+  });
+  return startAfter(windows);
+};
+
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const EVENT_ULID = /^event_([0-7][0-9A-HJKMNP-TV-Z]{25})$/u;
+
+/**
+ * What is wrong with one event of a page: an ID that is no ULID, a ULID
+ * time other than its `ts`, or an ID no later than the one before it.
+ * @param {unknown} event @param {number} index @param {ReadonlyArray<unknown>} events
+ * @returns {Array<string>}
+ */
+const eventIdProblems = (event, index, events) => {
+  const ulid = EVENT_ULID.exec(String(at(event, "id")))?.[1];
+  if (ulid === undefined)
+    return [`events.${String(index)}.id is no event ULID`];
+  const time = Array.from({ length: 10 }, (_, digit) =>
+    CROCKFORD.indexOf(ulid.charAt(digit)),
+  ).reduce((sum, value) => sum * 32 + value, 0);
+  const ts = Date.parse(String(at(event, "ts")));
+  const previous = String(at(events[index - 1], "id") ?? "");
+  return [
+    ...(time === ts
+      ? []
+      : [
+          `events.${String(index)}.id time ${String(time)} is not its ts ${String(ts)}`,
+        ]),
+    ...(index === 0 || previous < `event_${ulid}`
+      ? []
+      : [
+          `events.${String(index)}.id does not follow events.${String(index - 1)}.id`,
+        ]),
+  ];
+};
+
+/**
+ * The checks a case names in `checks`, each listing what is wrong with its
+ * raw output: `event-ids` wants the events of an `events.read` page in
+ * ascending ULID order, each ULID's time equal to the event's `ts`.
+ * @type {Readonly<Record<string, (raw: unknown) => Array<string>>>}
+ */
+export const caseChecks = {
+  ["event-ids"]: (raw) => {
+    const events = at(raw, "payload.result.events");
+    return Array.isArray(events) && events.length > 0
+      ? events.flatMap(eventIdProblems)
+      : ["payload.result.events holds no event"];
+  },
+};
 
 /**
  * A case's raw output with the exchanges it caused, timed in `state.windows`.
@@ -939,7 +1011,7 @@ const observe = async (resolved, { recorder, state, surfaces: context }) => {
     throw new Error(
       `${String(stray.length)} exchange(s) of an earlier case arrived`,
     );
-  const start = Date.now();
+  const start = await startAfter(state.windows);
   try {
     const output = await surfaces[resolved.surface](resolved, context);
     return { ...output, wire: recorder.take() };
@@ -947,6 +1019,21 @@ const observe = async (resolved, { recorder, state, surfaces: context }) => {
     state.windows.push({ end: Date.now(), id: resolved.id, start });
     recorder.take();
   }
+};
+
+/**
+ * What a failed case's output says about the failure: its error, a CLI's
+ * stdout and stderr, normalized and cut to 400 characters, or nothing.
+ * @param {unknown} actual @returns {string}
+ */
+export const detailOf = (actual) => {
+  const said = ["error", "payload.error", "stdout", "stderr"].flatMap(
+    (path) => {
+      const value = at(actual, path);
+      return value === undefined ? [] : [`${path} ${canonicalJson(value)}`];
+    },
+  );
+  return said.length === 0 ? "" : `; ${said.join("; ").slice(0, 400)}`;
 };
 
 /**
@@ -983,14 +1070,17 @@ const runCase = async (
   save(raw, resolved.save ?? {}, state.values);
   if (write) testCase.expected = actual;
   const failure =
-    testCase.expected === undefined
+    (resolved.checks ?? [])
+      .flatMap((name) => caseChecks[name]?.(raw) ?? [`unknown check ${name}`])
+      .at(0) ??
+    (testCase.expected === undefined
       ? "no golden; record it with --write"
-      : firstDifference(testCase.expected, actual);
+      : firstDifference(testCase.expected, actual));
   if (failure === undefined)
     coveredOperations(raw.wire).forEach((operation) =>
       state.covered.add(operation),
     );
-  else state.failures.push(`${testCase.id}: ${failure}`);
+  else state.failures.push(`${testCase.id}: ${failure}${detailOf(actual)}`);
 };
 
 /**

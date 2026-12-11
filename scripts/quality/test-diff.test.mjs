@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import process from "node:process";
 import test from "node:test";
 
@@ -10,9 +10,11 @@ import { runCommand } from "../lib/process.mjs";
 
 import {
   canonicalJson,
+  caseChecks,
   checkVectors,
   cliOutput,
   coveredOperations,
+  detailOf,
   firstDifference,
   HOST_ABI_OPCODES,
   httpOutput,
@@ -22,6 +24,7 @@ import {
   NATIVE_UNAVAILABLE,
   normalize,
   probeResults,
+  startAfter,
   startNode,
   startRecorder,
   substitute,
@@ -149,6 +152,56 @@ void test("a varying time names the case it falls in and keeps its precision", (
     seconds: "<time:s@session-create>",
     tomorrow: "2026-12-12T12:00:00.500Z",
   });
+});
+
+void test("a time two case windows hold stays raw, so the comparison fails", () => {
+  const time = Date.parse("2026-12-11T12:00:00.500Z");
+  const raw = { ts: "2026-12-11T12:00:00.500Z" };
+  const windows = [
+    { end: time, id: "task-create", start: time - 2 },
+    { end: time + 1, id: "task-claim", start: time },
+  ];
+  assert.deepEqual(
+    varyPaths(raw, { ts: "time" }, { ...varyContext(raw), windows }),
+    raw,
+  );
+});
+
+void test("a case starts after the millisecond the case before it ended", async () => {
+  const end = Date.now() + 5;
+  const start = await startAfter([{ end, id: "task-create", start: end - 9 }]);
+  assert.ok(start > end, `${String(start)} > ${String(end)}`);
+  assert.ok((await startAfter([])) > 0);
+});
+
+const CROCKFORD = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+/** An event ID whose ULID time is `ms`. @param {number} ms @param {string} [tail] */
+const eventId = (ms, tail = "0".repeat(16)) =>
+  `event_${Array.from(
+    { length: 10 },
+    (_, index) => CROCKFORD[Math.floor(ms / 32 ** (9 - index)) % 32],
+  ).join("")}${tail}`;
+
+/** @param {Array<{ id: string; ts: string }>} events */
+const page = (events) => ({ payload: { result: { events } } });
+
+void test("an events page needs ascending event ULIDs whose time is the event's ts", () => {
+  const check = caseChecks["event-ids"] ?? (() => ["missing"]);
+  const ts = "2026-12-11T12:00:00.500Z";
+  const ms = Date.parse(ts);
+  const first = { id: eventId(ms), ts };
+  const second = { id: eventId(ms, `${"0".repeat(15)}1`), ts };
+  assert.deepEqual(check(page([first, second])), []);
+  assert.deepEqual(check(page([second, first])), [
+    "events.1.id does not follow events.0.id",
+  ]);
+  assert.deepEqual(check(page([{ id: eventId(0), ts }])), [
+    `events.0.id time 0 is not its ts ${String(ms)}`,
+  ]);
+  assert.deepEqual(check(page([{ id: "event_1", ts }])), [
+    "events.0.id is no event ULID",
+  ]);
+  assert.deepEqual(check(page([])), ["payload.result.events holds no event"]);
 });
 
 void test("an expiry is its exact distance from the time it counts from", () => {
@@ -323,10 +376,15 @@ void test("each operation case has a golden that holds what it sent and got back
     operations.size >= MINIMUM_OPERATIONS,
     `${String(operations.size)} operations`,
   );
-  cases.forEach(({ id, vary = {} }) => {
-    Object.values(vary).forEach((kind) => {
+  cases.forEach(({ checks = [], expected, id, method, vary = {} }) => {
+    Object.entries(vary).forEach(([path, kind]) => {
       assert.match(kind, /^(?:cursor|digest|time|time-after \S+|token)$/u, id);
+      assert.notEqual(at(expected, path), undefined, `${id} ${path}`);
     });
+    checks.forEach((name) => {
+      assert.ok(Object.hasOwn(caseChecks, name), `${id} ${name}`);
+    });
+    if (method === "events.read") assert.deepEqual(checks, ["event-ids"], id);
   });
 });
 
@@ -349,6 +407,10 @@ void test("an operation refused before its handler ran never counts as covered",
       { code: "command_not_implemented", operation: "a.b", status: 404 },
       { code: "frame_invalid", operation: "c.d", status: 400 },
       { code: "proxy_failed", operation: "e.f", status: 502 },
+      { operation: "g.h", status: 0 },
+      { code: "internal_error", operation: "i.j", status: 500 },
+      { code: "internal_error", operation: "k.l", status: 409 },
+      { operation: "m.n", status: 503 },
       { code: "resource_not_found", operation: "goal.show", status: 404 },
       { operation: "session.list", status: 200 },
       { request: "GET /health", status: 200 },
@@ -402,11 +464,12 @@ void test("the recorder forwards the Node's Content-Type and records each answer
       body: '{"payload":{"method":"goal.show"}}',
       method: "POST",
     });
+    // The exchange holds its answer before the answer reaches the client.
     assert.equal(answer.headers.get("content-type"), "text/x-node");
-    await answer.text();
     assert.deepEqual(recorder.take(), [
       { code: "resource_not_found", operation: "goal.show", status: 404 },
     ]);
+    await answer.text();
   } finally {
     upstream.server.close();
     await recorder.close();
@@ -443,12 +506,34 @@ void test("the probe never sees the caller's environment", async () => {
       probe: [
         process.execPath,
         "-e",
-        'process.stdout.write(JSON.stringify({ results: [{ id: "env", output: Object.keys(process.env).sort() }] }))',
+        'process.stdout.write(JSON.stringify({ results: [{ id: "env", output: [Object.keys(process.env).sort(), process.env.PATH] }] }))',
       ],
     },
     [],
   );
-  assert.deepEqual(results, [{ id: "env", output: ["LANG", "PATH"] }]);
+  assert.deepEqual(results, [
+    {
+      id: "env",
+      output: [["LANG", "PATH"], `${dirname(process.execPath)}:/usr/bin:/bin`],
+    },
+  ]);
+});
+
+void test("a failed case says what its output reported", () => {
+  assert.equal(detailOf({ exit: 0, status: 200 }), "");
+  assert.equal(
+    detailOf({ exit: 70, stdout: "node unavailable\n" }),
+    '; stdout "node unavailable\\n"',
+  );
+  assert.equal(
+    detailOf({
+      exit: 70,
+      stderr: "boom",
+      stdout: { error: { code: "repository_invalid" } },
+    }),
+    '; stdout {"error":{"code":"repository_invalid"}}; stderr "boom"',
+  );
+  assert.equal(detailOf({ stderr: "x".repeat(900) }).length, 402);
 });
 
 void test("the native target fails with its reason, not a pass", () => {
