@@ -853,6 +853,26 @@ describe("Send while the executor's commands are not settled", () => {
       started: [],
     });
   });
+  it("sends a /path line as text in a Session chat with no executor commands to read", () => {
+    const html = markup(SESSION_REF, {}, "/etc/hosts is wrong");
+    expect(html).not.toContain("Checking this Session");
+    expect(html).not.toMatch(/aria-label="Send message"[^>]*disabled=""/u);
+    const sent: string[] = [];
+    const props: Partial<ConversationViewProps> = {
+      draft: "/etc/hosts is wrong",
+      onDraftChange: ignore,
+      onSend: (text: string) => {
+        sent.push(text);
+      },
+      subject: sendSubject(),
+    };
+    sendOf(props as ConversationViewProps, {
+      command: true,
+      goal: true,
+      panel: true,
+    })("/etc/hosts is wrong");
+    expect(sent).toEqual(["/etc/hosts is wrong"]);
+  });
   it("settles the draft as it read at Send: a picked /clear clears a draft of /cl", () => {
     const clear = harnessWith({
       ...LIST,

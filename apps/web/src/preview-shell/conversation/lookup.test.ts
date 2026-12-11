@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_AGENT_NAME, PREVIEW_DATA } from "../testing/workspace";
 
 import {
+  commandSessionOf,
   type ConversationRef,
   conversationSessionOf,
   MANAGER_LINE,
@@ -20,6 +21,31 @@ const AGENTS = [PREVIEW_DATA.assistant, ...(PREVIEW_DATA.agents ?? [])].flatMap(
 const CHILDREN = (PREVIEW_DATA.conversations.pantry ?? []).flatMap((message) =>
   message.kind === "child-session" ? [message.session.id] : [],
 );
+
+describe("commandSessionOf", () => {
+  it("names a shown Session whose executor the data names", () => {
+    expect(commandSessionOf(PREVIEW_DATA, "pantry-barcode")).toBe(
+      "pantry-barcode",
+    );
+  });
+
+  it("names none for a Session without an executor, an unknown one or none", () => {
+    const data: PreviewData = {
+      ...PREVIEW_DATA,
+      projects: PREVIEW_DATA.projects.map((project) => ({
+        ...project,
+        sessions: project.sessions.map((session) => {
+          if (session.id !== "pantry-barcode") return session;
+          const { executorId: _executorId, ...recordOnly } = session;
+          return recordOnly;
+        }),
+      })),
+    };
+    expect(commandSessionOf(data, "pantry-barcode")).toBeUndefined();
+    expect(commandSessionOf(PREVIEW_DATA, "session_none")).toBeUndefined();
+    expect(commandSessionOf(PREVIEW_DATA)).toBeUndefined();
+  });
+});
 
 describe("conversationSessionOf", () => {
   it("names the Session each chat shows: its own, an Agent's home, a Project's manager", () => {
