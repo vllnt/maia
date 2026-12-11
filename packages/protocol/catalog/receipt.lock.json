@@ -1,0 +1,560 @@
+{
+  "domain": "receipt",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "receipt.get",
+      "input": "sha256:653dac879b1d4a4ddadcd1ff2e2c42e93ce0150dbae865bd3dd4fcb2b198721a",
+      "output": "sha256:ec2bfcb31eafc738ade1aa123bdf0107e8dca7ebc16d3c7ca161b3e1e29188d0",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "receipt.list",
+      "input": "sha256:95f3687152f596efbee052eb4589b8f1e6def232312b35ac36acd54458c0bf8d",
+      "output": "sha256:4f5981c6d8ebdffe5d5aa88624238703941696ee6cdbf5c48765b9abc377fba0",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:4f5981c6d8ebdffe5d5aa88624238703941696ee6cdbf5c48765b9abc377fba0": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "commandId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "type": "string"
+              },
+              "createdAt": {
+                "maxLength": 64,
+                "minLength": 10,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                "type": "string"
+              },
+              "method": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "type": "string"
+              },
+              "receiptId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "succeeded"
+                ],
+                "type": "string"
+              },
+              "target": {
+                "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+              }
+            },
+            "required": [
+              "commandId",
+              "createdAt",
+              "method",
+              "receiptId",
+              "state",
+              "target"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "receipt.list"
+          ],
+          "type": "string"
+        },
+        "nextCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:653dac879b1d4a4ddadcd1ff2e2c42e93ce0150dbae865bd3dd4fcb2b198721a": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId"
+      ],
+      "type": "object"
+    },
+    "sha256:95f3687152f596efbee052eb4589b8f1e6def232312b35ac36acd54458c0bf8d": {
+      "additionalProperties": false,
+      "properties": {
+        "actor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "afterCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 32,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "agents.change.confirm",
+            "approval.respond",
+            "board.message.post",
+            "board.message.reply",
+            "board.task.assign",
+            "board.task.cancel",
+            "board.task.claim",
+            "board.task.complete",
+            "board.task.create",
+            "board.task.delegate.confirm",
+            "board.task.fail",
+            "board.task.needs.replace",
+            "board.task.plan",
+            "board.task.promote",
+            "board.task.release",
+            "board.task.renew",
+            "board.task.reopen",
+            "board.task.update",
+            "browser.act",
+            "browser.close",
+            "browser.navigate",
+            "browser.open",
+            "browser.screenshot",
+            "connection.capacity.set",
+            "connection.create",
+            "connection.gateway.create",
+            "connection.github.create",
+            "connection.github.revoke",
+            "connection.grant.set.confirm",
+            "connection.login.complete",
+            "connection.login.start",
+            "connection.pool.set.confirm",
+            "connection.state.set",
+            "connection.upkeep.confirm",
+            "container.create.confirm",
+            "container.rename.confirm",
+            "editor.open",
+            "execution.checkpoint.create",
+            "execution.command.run",
+            "execution.file.read",
+            "execution.placement.create",
+            "execution.relocation.apply",
+            "execution.relocation.reconcile",
+            "execution.worktree.create",
+            "execution.worktree.import",
+            "execution.worktree.reconcile",
+            "execution.worktree.remove.apply",
+            "goal.clear",
+            "goal.mark",
+            "goal.set",
+            "goal.transition",
+            "goal.update",
+            "harness.install.confirm",
+            "harness.update.confirm",
+            "hold.place.confirm",
+            "hold.release.confirm",
+            "inbox.post",
+            "inbox.respond",
+            "inbox.settle",
+            "inbox.snooze",
+            "integration.apply.antigravity",
+            "integration.apply.claude-code",
+            "integration.apply.codex",
+            "integration.apply.grok-cli",
+            "integration.apply.maia-agent",
+            "integration.apply.pi",
+            "integration.apply.pi-rpc",
+            "integration.remove.antigravity",
+            "integration.remove.claude-code",
+            "integration.remove.codex",
+            "integration.remove.grok-cli",
+            "integration.remove.maia-agent",
+            "integration.remove.pi",
+            "integration.remove.pi-rpc",
+            "interaction.cancel",
+            "interaction.create",
+            "interaction.respond",
+            "mcp.servers.change.confirm",
+            "node.pairing.confirm",
+            "node.pairing.redeem",
+            "node.principal.confirm",
+            "node.reach.confirm",
+            "node.remote.install.confirm",
+            "node.remote.register.confirm",
+            "node.remote.remove.confirm",
+            "node.snapshot.restore.confirm",
+            "node.update.apply.confirm",
+            "node.update.pause",
+            "node.update.policy.set",
+            "node.update.resume",
+            "node.update.rollback.confirm",
+            "port.lease.acquire",
+            "port.lease.release",
+            "port.lease.renew",
+            "pr.checks.rerun.confirm",
+            "pr.link",
+            "pr.merge.confirm",
+            "pr.unlink",
+            "pr.watch",
+            "project.archive.confirm",
+            "project.context.record",
+            "project.create.confirm",
+            "project.guard.confirm",
+            "project.instructions.change.confirm",
+            "project.knowledge.add.commit",
+            "project.knowledge.remove.confirm",
+            "project.links.change.confirm",
+            "project.page.archive",
+            "project.page.create",
+            "project.page.move",
+            "project.page.patch",
+            "project.page.restore",
+            "project.register",
+            "project.rename.confirm",
+            "project.restore.confirm",
+            "routine.create.confirm",
+            "routine.disable.confirm",
+            "routine.move.confirm",
+            "routine.pause",
+            "routine.resume",
+            "routine.run.confirm",
+            "routine.trigger.create.confirm",
+            "routine.trigger.disable",
+            "routine.update.confirm",
+            "run.create",
+            "run.dispatch.settle-terminal",
+            "run.inbox.ack",
+            "run.ledger.create",
+            "run.ledger.task.dispatch",
+            "run.ledger.task.settle",
+            "run.question.cancel",
+            "run.question.open",
+            "run.question.reply",
+            "secret.http",
+            "secret.request",
+            "secret.set.confirm",
+            "session.adopt.confirm",
+            "session.agent-permission.confirm",
+            "session.archive",
+            "session.background.cancel.confirm",
+            "session.background.mark",
+            "session.create",
+            "session.detach.confirm",
+            "session.git.ship.confirm",
+            "session.inbox.ack",
+            "session.message.send",
+            "session.pause.confirm",
+            "session.pin",
+            "session.read.mark",
+            "session.rename",
+            "session.resume",
+            "session.settings.set",
+            "session.setup.confirm",
+            "session.snooze.clear",
+            "session.snooze.set",
+            "session.spawn-caps.confirm",
+            "session.spawn.record",
+            "session.start",
+            "session.stop",
+            "session.switch.confirm",
+            "session.tools.set.confirm",
+            "session.unarchive",
+            "session.usage-limit.set",
+            "skills.sync.confirm",
+            "team-workspace.bootstrap.apply",
+            "terminal.controller.acquire",
+            "terminal.controller.release",
+            "terminal.controller.renew",
+            "terminal.controller.request",
+            "terminal.create",
+            "terminal.input.write",
+            "terminal.mutation.reconcile",
+            "terminal.observer.attach",
+            "terminal.observer.detach",
+            "terminal.session.close",
+            "terminal.session.delete",
+            "terminal.session.resize",
+            "terminal.session.restart",
+            "terminal.session.signal",
+            "trigger.cancel",
+            "trigger.create",
+            "turn.cancel",
+            "turn.interrupt",
+            "turn.queue.edit",
+            "turn.queue.promote",
+            "turn.send",
+            "voice.pi.relay",
+            "webhooks.change.confirm",
+            "workspace.execution.configure",
+            "workspace.membership.attach",
+            "workspace.repository.attach",
+            "workspace.select"
+          ],
+          "type": "string"
+        },
+        "since": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "until": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".since: a valid UTC calendar timestamp",
+        ".until: a valid UTC calendar timestamp",
+        ": an inclusive since/until recorded-at range"
+      ]
+    },
+    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "sha256:ec2bfcb31eafc738ade1aa123bdf0107e8dca7ebc16d3c7ca161b3e1e29188d0": {
+      "additionalProperties": false,
+      "properties": {
+        "eventsPruned": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        },
+        "method": {
+          "enum": [
+            "receipt.get"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "aggregateRevision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "eventCursor": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "method": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "proposedBy": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "receiptId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "enum": [
+                1
+              ],
+              "type": "number"
+            },
+            "state": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+            },
+            "updatedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "aggregateRevision",
+            "commandId",
+            "createdAt",
+            "eventCursor",
+            "method",
+            "receiptId",
+            "schemaVersion",
+            "state",
+            "target",
+            "updatedAt"
+          ],
+          "type": "object"
+        },
+        "result": {}
+      },
+      "required": [
+        "method",
+        "receipt",
+        "result"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

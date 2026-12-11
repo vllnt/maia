@@ -1,0 +1,254 @@
+{
+  "domain": "session-tool",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "session.tools.show",
+      "input": "sha256:4eac2592615f9a8148db4478d869ef3e790944fb3fbfa2fc0bf2e2682609abc8",
+      "output": "sha256:53add980d72955e8d29646621422531a1d8518310616aea1ddcc62c270080137",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk",
+        "session"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:4eac2592615f9a8148db4478d869ef3e790944fb3fbfa2fc0bf2e2682609abc8": {
+      "additionalProperties": false,
+      "properties": {
+        "load": {
+          "items": {
+            "enum": [
+              "board",
+              "browser",
+              "children",
+              "core",
+              "fork",
+              "goals",
+              "inbox",
+              "mailbox",
+              "pages",
+              "project",
+              "pulls",
+              "queue",
+              "routines",
+              "runtime",
+              "secrets",
+              "spawn",
+              "triggers"
+            ],
+            "type": "string"
+          },
+          "maxItems": 17,
+          "type": "array"
+        },
+        "sessionId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "sha256:53add980d72955e8d29646621422531a1d8518310616aea1ddcc62c270080137": {
+      "additionalProperties": false,
+      "properties": {
+        "loaded": {
+          "items": {
+            "enum": [
+              "board",
+              "browser",
+              "children",
+              "core",
+              "fork",
+              "goals",
+              "inbox",
+              "mailbox",
+              "pages",
+              "project",
+              "pulls",
+              "queue",
+              "routines",
+              "runtime",
+              "secrets",
+              "spawn",
+              "triggers"
+            ],
+            "type": "string"
+          },
+          "maxItems": 17,
+          "type": "array"
+        },
+        "mcpServers": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+            "type": "string"
+          },
+          "maxItems": 8,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "session.tools.show"
+          ],
+          "type": "string"
+        },
+        "offered": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "group": {
+                "enum": [
+                  "board",
+                  "browser",
+                  "children",
+                  "core",
+                  "fork",
+                  "goals",
+                  "inbox",
+                  "mailbox",
+                  "pages",
+                  "project",
+                  "pulls",
+                  "queue",
+                  "routines",
+                  "runtime",
+                  "secrets",
+                  "spawn",
+                  "triggers"
+                ],
+                "type": "string"
+              },
+              "summary": {
+                "maxLength": 160,
+                "minLength": 1,
+                "type": "string"
+              },
+              "tools": {
+                "items": {
+                  "pattern": "^[a-z][a-z0-9_]{0,63}$",
+                  "type": "string"
+                },
+                "maxItems": 256,
+                "type": "array"
+              }
+            },
+            "required": [
+              "group",
+              "summary",
+              "tools"
+            ],
+            "type": "object"
+          },
+          "maxItems": 17,
+          "type": "array"
+        },
+        "source": {
+          "enum": [
+            "node-defaults",
+            "saved"
+          ],
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{0,63}$",
+            "type": "string"
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "unavailable": {
+          "items": {
+            "enum": [
+              "board",
+              "browser",
+              "children",
+              "core",
+              "fork",
+              "goals",
+              "inbox",
+              "mailbox",
+              "pages",
+              "project",
+              "pulls",
+              "queue",
+              "routines",
+              "runtime",
+              "secrets",
+              "spawn",
+              "triggers"
+            ],
+            "type": "string"
+          },
+          "maxItems": 17,
+          "type": "array"
+        }
+      },
+      "required": [
+        "loaded",
+        "method",
+        "offered",
+        "tools",
+        "unavailable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".mcpServers: distinct server names",
+        ".mcpServers[]: a name that does not start with maia"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

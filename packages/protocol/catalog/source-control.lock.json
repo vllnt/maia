@@ -1,0 +1,357 @@
+{
+  "domain": "source-control",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "source-control.status",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:723c323d97438d510d09610e42ab355c85fab680e494b6b924d3a57657ad52ab",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "source-control.repositories.list",
+      "input": "sha256:fd94f4bf7676434cd0c5e80f5cf0c10706c998c18f6d8e007170aeb637c02572",
+      "output": "sha256:a8991c0d2670135604e63be4bf7d92425d691fbc9e0603e7d121cd245d469aa2",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:723c323d97438d510d09610e42ab355c85fab680e494b6b924d3a57657ad52ab": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "source-control.status"
+          ],
+          "type": "string"
+        },
+        "observedAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "providers": {
+          "items": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "accounts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "host": {
+                          "type": "string"
+                        },
+                        "login": {
+                          "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,62}(?:\\[bot\\])?$",
+                          "type": "string"
+                        },
+                        "scopes": {
+                          "items": {
+                            "pattern": "^[a-z0-9:_-]{1,64}$",
+                            "type": "string"
+                          },
+                          "maxItems": 64,
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "active",
+                        "host",
+                        "login",
+                        "scopes"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 16,
+                    "type": "array"
+                  },
+                  "command": {
+                    "type": "string"
+                  },
+                  "id": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "github"
+                        ],
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "type": "string"
+                  },
+                  "state": {
+                    "enum": [
+                      "ready",
+                      "tool_missing",
+                      "signed_out",
+                      "host_authority_off",
+                      "tool_outdated",
+                      "unavailable"
+                    ],
+                    "type": "string"
+                  },
+                  "support": {
+                    "enum": [
+                      "supported"
+                    ],
+                    "type": "string"
+                  },
+                  "tool": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "command": {
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "type": "string"
+                      },
+                      "version": {
+                        "pattern": "^[0-9][0-9A-Za-z.+-]{0,63}$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "command"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "accounts",
+                  "state",
+                  "support",
+                  "tool"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "anyOf": [
+                      {
+                        "enum": [
+                          "github"
+                        ],
+                        "type": "string"
+                      }
+                    ]
+                  },
+                  "label": {
+                    "type": "string"
+                  },
+                  "support": {
+                    "enum": [
+                      "not_supported"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "support"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "maxItems": 16,
+          "type": "array"
+        }
+      },
+      "required": [
+        "method",
+        "observedAt",
+        "providers"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".observedAt: a valid UTC calendar timestamp",
+        ".providers[].accounts[].host: a host name of up to 255 bytes",
+        ".providers[].command: a command of up to 255 bytes",
+        ".providers[].label: a label of up to 64 bytes",
+        ".providers[].label: a label of up to 64 bytes",
+        ".providers[].reason: a sentence of up to 1024 bytes"
+      ]
+    },
+    "sha256:a8991c0d2670135604e63be4bf7d92425d691fbc9e0603e7d121cd245d469aa2": {
+      "additionalProperties": false,
+      "properties": {
+        "limited": {
+          "type": "boolean"
+        },
+        "method": {
+          "enum": [
+            "source-control.repositories.list"
+          ],
+          "type": "string"
+        },
+        "provider": {
+          "anyOf": [
+            {
+              "enum": [
+                "github"
+              ],
+              "type": "string"
+            }
+          ]
+        },
+        "repositories": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "description": {
+                "type": "string"
+              },
+              "host": {
+                "type": "string"
+              },
+              "name": {
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9-]{0,38}\\/[A-Za-z0-9._-]{1,100}$",
+                "type": "string"
+              },
+              "private": {
+                "type": "boolean"
+              },
+              "pushedAt": {
+                "maxLength": 64,
+                "minLength": 10,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "host",
+              "name",
+              "private"
+            ],
+            "type": "object"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "state": {
+          "enum": [
+            "ready",
+            "tool_missing",
+            "signed_out",
+            "host_authority_off",
+            "rate_limited",
+            "unavailable"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "limited",
+        "method",
+        "provider",
+        "repositories",
+        "state"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".repositories[].description: a description of up to 1024 bytes",
+        ".repositories[].host: a host name of up to 255 bytes",
+        ".repositories[].pushedAt: a valid UTC calendar timestamp",
+        ": no repositories unless the list is ready"
+      ]
+    },
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "sha256:fd94f4bf7676434cd0c5e80f5cf0c10706c998c18f6d8e007170aeb637c02572": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "type": "string"
+        }
+      },
+      "type": "object",
+      "x-maia-opaque": [
+        ".query: search text of up to 256 bytes"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

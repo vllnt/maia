@@ -1,0 +1,5327 @@
+{
+  "domain": "integration-authorization",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.claude-code",
+      "input": "sha256:c16340367b0d074012c2d8b1c06c587ccad110040774f7359de26337b861d88a",
+      "output": "sha256:e97d574bed00cd814ed6e6e8920b8a2fa29df91b7c3cc15e0a73a667c951de82",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.codex",
+      "input": "sha256:1607c816293c91687cf7d02b2917475c1d633676aa10d3bd85d273a0bf5cc467",
+      "output": "sha256:d2b51e46db1ee87e803b57624dd259a1502389c31b6f8779c372b36812a8ec10",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.pi-rpc",
+      "input": "sha256:5236f0c9280a664f2b5a02a1fc688c02112ee346b601091ec9624cc8aa4936bd",
+      "output": "sha256:6a3ef895b4c7a3f5c6dde81c5fee52cefd1f0ea3a73421d2cd7d7e382efda7c0",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.claude-code",
+      "input": "sha256:a64cb684aec437b530466146057406218116e67d7b030f7fe745c3f889ae4b14",
+      "output": "sha256:88d282bd2d4ea27045c7ac3b1f9c58cf7b529267e001ba05adcc36dedd1b7fec",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.codex",
+      "input": "sha256:4ba91688d30fbf55d0eb9603ca9875fb615d0e4db42ae5313ce3d54cd715b810",
+      "output": "sha256:17c2399a84c0d36cfea24ebeb08020bd2df8fb9d0ffe082b0662270c5fd9f7fa",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.pi-rpc",
+      "input": "sha256:8db3b9fb5279984aeea4130e1a4d25364269a1f97197c61e3a30d4d957f5d44d",
+      "output": "sha256:998d5d7367141388ac100bbdec7a1bed508bacc788519eda32e0363d85c0ae7b",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.claude-code",
+      "input": "sha256:c16340367b0d074012c2d8b1c06c587ccad110040774f7359de26337b861d88a",
+      "output": "sha256:fb0b65d220d9aecd5c1779742bf334ba1ad7f1f7cf97a55f69e9b4194e8c8d4f",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.codex",
+      "input": "sha256:1607c816293c91687cf7d02b2917475c1d633676aa10d3bd85d273a0bf5cc467",
+      "output": "sha256:9003cc647aef061c4884e65daeb73a78e4f4341a352b20dc43bf559cdfa0c6bb",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.pi-rpc",
+      "input": "sha256:5236f0c9280a664f2b5a02a1fc688c02112ee346b601091ec9624cc8aa4936bd",
+      "output": "sha256:61398e32d5c778327d3745741262544777d2739cb4163c426385d38066e985a3",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.claude-code",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:40b13b17e83260bf9cdf9cbe4eaac9c31217a1bc6b1c3fdfa2aa2676d8c52002",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.codex",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:629b38f9c8de7bc2e919b992a8e8b846249c569c803f5979720a3f62ebe52f03",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.pi-rpc",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:ce9691fe78faa37e18f4c8917c07d0f258c16bee52c865b6f43f46f65683e2ec",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.maia-agent",
+      "input": "sha256:ec1abdc7319bd5152a1ccde6509ef7076a04d8ea9208543183e729facfe3ec82",
+      "output": "sha256:92a87cb806ba1da4dd6d090b945f7b4a9494e290bd57eaeb8c4f9027cbd1d002",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.maia-agent",
+      "input": "sha256:ec1abdc7319bd5152a1ccde6509ef7076a04d8ea9208543183e729facfe3ec82",
+      "output": "sha256:6fed9ae59b83e9ca7816ac7b666646f2743b0191db63eada9722b0d8326aec0a",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.maia-agent",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:27963165865647743afbe0f6b74c64af7e68c7fbce34aa2e7e23148f1a5fa6dd",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.maia-agent",
+      "input": "sha256:70814155e75f8dc2a3c514bfa04f1a4573b6dd7f966029eadfbd4571d88b6a57",
+      "output": "sha256:029dc3b548eb6ea744454643ee9a019fe06c65dc56a3a8afb02dbcc8f97bd453",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.pi",
+      "input": "sha256:47920dea3e816e40667461f9a9b72096b115cf7ade668e78319984693af7b402",
+      "output": "sha256:5f9f5fa3e9b8a7af40012c547c888b75f1e1d27ca1367a6a5537583465276838",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.pi",
+      "input": "sha256:47920dea3e816e40667461f9a9b72096b115cf7ade668e78319984693af7b402",
+      "output": "sha256:c805a196ef8e14bafd0621e9c316a30064f874000af732f7a7b9bcaadcc6918b",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.pi",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:d9f999916e9f05d9db727313b7a79f8a2b44cc5a9faab76ca8e1d0e535bc09cd",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.pi",
+      "input": "sha256:281244f0af791fd9d2cb0515f042655db1468f8bba7c57ce838bff7282ea5bb6",
+      "output": "sha256:42dcc758a4ffd7967c98f81fd41ce68c3bdf94ebf57ebd5212b1605eb1153def",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.antigravity",
+      "input": "sha256:543380823cf07256ad5225778b18c2a79c0cb0485d764f5621fe0975db786f0f",
+      "output": "sha256:8ddacea9d20bedd08fea17d9ef8a3b3a4d1f1feeff7ce666fc54c776d8dc477b",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.antigravity",
+      "input": "sha256:543380823cf07256ad5225778b18c2a79c0cb0485d764f5621fe0975db786f0f",
+      "output": "sha256:65ecf6bd3856ce81e0c8df45e71f66c61872eb8a031330cff8ea6bd44aff3f72",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.antigravity",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:933d9d1cf229a51fe33c13c4b9baa2808bcfac809907b70b5bdc503d12cf2a92",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.antigravity",
+      "input": "sha256:eb964d98547c37264314aab5af19b87995a0ad8a02009285b88f181e38287e88",
+      "output": "sha256:77a9f9d3f33c33e59ec6e78f1515f15dd86abb1c46eaf8d24394047cab8bffff",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.plan.grok-cli",
+      "input": "sha256:fa3bb6d5a5ead55c581a50269148f87adb286e7b168d91ab32c4bfa5060c7629",
+      "output": "sha256:535315880d830d664ed922265153042d7b038dfba7020f867dff5720bf5d0b16",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.status.grok-cli",
+      "input": "sha256:fa3bb6d5a5ead55c581a50269148f87adb286e7b168d91ab32c4bfa5060c7629",
+      "output": "sha256:c50c19adb18e375b4e4efe9ebf622f0315a7ae92f1c63595583d2831eedb5fe5",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.apply.grok-cli",
+      "input": "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76",
+      "output": "sha256:424fe86405966b8aa9a419ec13e9c6e608849b5c3518514396ddd96a202a13b3",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "integration.remove.grok-cli",
+      "input": "sha256:06e71c7e7229d0d7bfdb505ec06bb85e3e3437f04fa82edc04ec232f8379fd4b",
+      "output": "sha256:b4c320a43d595a65bda3bc75cf5cc87993d3881b0173787b9a119b5cbc7141f7",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:029dc3b548eb6ea744454643ee9a019fe06c65dc56a3a8afb02dbcc8f97bd453": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:c186a57baec8b76ef2e5e1d6127806a9ec2fa753a039af60df42cc91580d3940"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "maia-agent"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.maia-agent"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:06e71c7e7229d0d7bfdb505ec06bb85e3e3437f04fa82edc04ec232f8379fd4b": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "grok-cli"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:08a51cf9f97808bfc7361f81336e3e98b1181c94a2a5a2e555c0cb3b20a7a38c": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:3bb5aa21a10bb6019b3ed02b4ad528cfa2a1a8fe51a47a90c233b8c33fc71ef5"
+      },
+      "required": [
+        "adapterVersion",
+        "executableSha256",
+        "ownerKinds",
+        "planDigest",
+        "planId",
+        "revision",
+        "sandboxPolicyRevision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:1607c816293c91687cf7d02b2917475c1d633676aa10d3bd85d273a0bf5cc467": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:17c2399a84c0d36cfea24ebeb08020bd2df8fb9d0ffe082b0662270c5fd9f7fa": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:a4d2e9763c498ff383889eb4ccda0161611347d57cf20d55956ae932b588355c"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.codex"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:27963165865647743afbe0f6b74c64af7e68c7fbce34aa2e7e23148f1a5fa6dd": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executableSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "ownerKinds": {
+              "items": [
+                {
+                  "enum": [
+                    "maia-agent-session"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "maxItems": 1,
+              "minItems": 1,
+              "type": "array"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "sandboxPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "executableSha256",
+            "ownerKinds",
+            "planDigest",
+            "planId",
+            "revision",
+            "sandboxPolicyRevision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "maia-agent"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.maia-agent"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:281244f0af791fd9d2cb0515f042655db1468f8bba7c57ce838bff7282ea5bb6": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "pi"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:28d42c895259bd31fd087f86ba82f25c60faf53a297c6f01964131fc25e476a3": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:d2c1d86e94f3fa1b1f430701192f3c5e656ee1b59e31aa71a67fd857bc970819"
+      },
+      "required": [
+        "adapterVersion",
+        "executableSha256",
+        "ownerKinds",
+        "planDigest",
+        "planId",
+        "revision",
+        "sandboxPolicyRevision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:3bb5aa21a10bb6019b3ed02b4ad528cfa2a1a8fe51a47a90c233b8c33fc71ef5": {
+      "adapterVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executableSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "ownerKinds": {
+        "items": [
+          {
+            "enum": [
+              "antigravity-session"
+            ],
+            "type": "string"
+          }
+        ],
+        "maxItems": 1,
+        "minItems": 1,
+        "type": "array"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "sandboxPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:40b13b17e83260bf9cdf9cbe4eaac9c31217a1bc6b1c3fdfa2aa2676d8c52002": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executableSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "ownerKinds": {
+              "$ref": "#/schemas/sha256:9704bab5714895e92a9f8ad48a5c432b06f5e52b156d050993f0e6490991ac97"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "sandboxPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "executableSha256",
+            "ownerKinds",
+            "planDigest",
+            "planId",
+            "revision",
+            "sandboxPolicyRevision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "claude-code"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.claude-code"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:424fe86405966b8aa9a419ec13e9c6e608849b5c3518514396ddd96a202a13b3": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executableSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "ownerKinds": {
+              "items": [
+                {
+                  "enum": [
+                    "grok-cli-session"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "maxItems": 1,
+              "minItems": 1,
+              "type": "array"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "sandboxPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "executableSha256",
+            "ownerKinds",
+            "planDigest",
+            "planId",
+            "revision",
+            "sandboxPolicyRevision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "grok-cli"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.grok-cli"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:42dcc758a4ffd7967c98f81fd41ce68c3bdf94ebf57ebd5212b1605eb1153def": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:d83abfbd30f74451c8fad5142f9c8820422c09f1b9f43a23e6fc4da8d7b9107d"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "pi"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.pi"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:47920dea3e816e40667461f9a9b72096b115cf7ade668e78319984693af7b402": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "pi"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:4afa67f2e3a2a67ff703bcae23b1c381f5e55dc79c3e91a00a208780406a819b": {
+      "adapterVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executableSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "ownerKinds": {
+        "items": [
+          {
+            "enum": [
+              "maia-agent-session"
+            ],
+            "type": "string"
+          }
+        ],
+        "maxItems": 1,
+        "minItems": 1,
+        "type": "array"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "sandboxPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:4ba91688d30fbf55d0eb9603ca9875fb615d0e4db42ae5313ce3d54cd715b810": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:5236f0c9280a664f2b5a02a1fc688c02112ee346b601091ec9624cc8aa4936bd": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "pi-rpc"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:535315880d830d664ed922265153042d7b038dfba7020f867dff5720bf5d0b16": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "grok-cli"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.grok-cli"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "grok-cli"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "grok-cli"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "executableIdentity": {
+                  "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                },
+                "executablePath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^\\/[^\\0]*$",
+                  "type": "string"
+                },
+                "executableSha256": {
+                  "maxLength": 64,
+                  "minLength": 32,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "ownerKinds": {
+                  "items": [
+                    {
+                      "enum": [
+                        "grok-cli-session"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "maxItems": 1,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "sandboxPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "executableIdentity",
+                "executablePath",
+                "executableSha256",
+                "ownerKinds",
+                "sandboxPolicyRevision",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.executablePath: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.executablePath: a normalized absolute executable path without dot segments",
+        ".plan.target.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes"
+      ]
+    },
+    "sha256:53ea83079765e52981623ac3611a0845b0f7624b9dc6e27c642c4e4c9d18be76": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "planId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "planId"
+      ],
+      "type": "object"
+    },
+    "sha256:543380823cf07256ad5225778b18c2a79c0cb0485d764f5621fe0975db786f0f": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "antigravity"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:5f9f5fa3e9b8a7af40012c547c888b75f1e1d27ca1367a6a5537583465276838": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "pi"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.pi"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "pi"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "pi"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "executableIdentity": {
+                  "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                },
+                "executablePath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^\\/[^\\0]*$",
+                  "type": "string"
+                },
+                "executableSha256": {
+                  "maxLength": 64,
+                  "minLength": 32,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "ownerKinds": {
+                  "items": [
+                    {
+                      "enum": [
+                        "pi-session"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "maxItems": 1,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "sandboxPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "executableIdentity",
+                "executablePath",
+                "executableSha256",
+                "ownerKinds",
+                "sandboxPolicyRevision",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.executablePath: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.executablePath: a normalized absolute executable path without dot segments",
+        ".plan.target.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes"
+      ]
+    },
+    "sha256:61398e32d5c778327d3745741262544777d2739cb4163c426385d38066e985a3": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "pi-rpc"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:add05c45967c51182ca886ce3d71dc3e416e8d5662ed7bb9980a28b2d804a145"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.pi-rpc"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".items[].authorization.conversationPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".items[].authorization.entryFileIdentity.device: an unsigned 64-bit decimal value",
+        ".items[].authorization.entryFileIdentity.inode: an unsigned 64-bit decimal value",
+        ".items[].authorization.entryFileIdentity.sizeBytes: an unsigned 64-bit decimal value",
+        ".items[].authorization.interpreterFileIdentity.device: an unsigned 64-bit decimal value",
+        ".items[].authorization.interpreterFileIdentity.inode: an unsigned 64-bit decimal value",
+        ".items[].authorization.interpreterFileIdentity.sizeBytes: an unsigned 64-bit decimal value",
+        ".items[].authorization.packageClosureBytes: an unsigned 64-bit decimal value",
+        ".items[].authorization.packageName: a Pi package name of at most 214 UTF-8 bytes",
+        ".items[].authorization.packageVersion: a Pi package version of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.vouchPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": a Pi RPC integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:629b38f9c8de7bc2e919b992a8e8b846249c569c803f5979720a3f62ebe52f03": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executableSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "ownerKinds": {
+              "$ref": "#/schemas/sha256:aea4528807dc56609d3887744f806657d27baa06247f0cd035dcbf6ace030424"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "sandboxPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "executableSha256",
+            "ownerKinds",
+            "planDigest",
+            "planId",
+            "revision",
+            "sandboxPolicyRevision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.codex"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:65ecf6bd3856ce81e0c8df45e71f66c61872eb8a031330cff8ea6bd44aff3f72": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "antigravity"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:08a51cf9f97808bfc7361f81336e3e98b1181c94a2a5a2e555c0cb3b20a7a38c"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.antigravity"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": an antigravity integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:6a3ef895b4c7a3f5c6dde81c5fee52cefd1f0ea3a73421d2cd7d7e382efda7c0": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "pi-rpc"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.pi-rpc"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "pi-rpc"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "pi-rpc"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 96,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "conversationPolicyRevision": {
+                  "maxLength": 96,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "entry": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "identity": {
+                      "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                    },
+                    "path": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "pattern": "^\\/[^\\0]*$",
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "maxLength": 64,
+                      "minLength": 32,
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "identity",
+                    "path",
+                    "sha256"
+                  ],
+                  "type": "object"
+                },
+                "interpreter": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "architecture": {
+                      "enum": [
+                        "arm64",
+                        "x64"
+                      ],
+                      "type": "string"
+                    },
+                    "identity": {
+                      "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                    },
+                    "path": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "pattern": "^\\/[^\\0]*$",
+                      "type": "string"
+                    },
+                    "sha256": {
+                      "maxLength": 64,
+                      "minLength": 32,
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "version": {
+                      "enum": [
+                        "24.22.1"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "architecture",
+                    "identity",
+                    "path",
+                    "sha256",
+                    "version"
+                  ],
+                  "type": "object"
+                },
+                "ownerKinds": {
+                  "anyOf": [
+                    {
+                      "items": [
+                        {
+                          "enum": [
+                            "pi-rpc-probe"
+                          ],
+                          "type": "string"
+                        }
+                      ],
+                      "maxItems": 1,
+                      "minItems": 1,
+                      "type": "array"
+                    },
+                    {
+                      "items": [
+                        {
+                          "enum": [
+                            "pi-rpc-probe"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "enum": [
+                            "pi-rpc-session"
+                          ],
+                          "type": "string"
+                        }
+                      ],
+                      "maxItems": 2,
+                      "minItems": 2,
+                      "type": "array"
+                    }
+                  ]
+                },
+                "packageClosure": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "closureSha256": {
+                      "maxLength": 64,
+                      "minLength": 32,
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "entryCount": {
+                      "maximum": 16384,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "manifestFormat": {
+                      "enum": [
+                        "maia.pi-package-closure/v1"
+                      ],
+                      "type": "string"
+                    },
+                    "manifestSha256": {
+                      "maxLength": 64,
+                      "minLength": 32,
+                      "pattern": "^[0-9a-f]{64}$",
+                      "type": "string"
+                    },
+                    "packageName": {
+                      "maxLength": 214,
+                      "minLength": 1,
+                      "pattern": "^(?:@[a-z0-9._-]+\\/)?[a-z0-9._-]+$",
+                      "type": "string"
+                    },
+                    "packageRoot": {
+                      "maxLength": 4096,
+                      "minLength": 1,
+                      "pattern": "^\\/[^\\0]*$",
+                      "type": "string"
+                    },
+                    "packageVersion": {
+                      "maxLength": 128,
+                      "minLength": 1,
+                      "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+                      "type": "string"
+                    },
+                    "totalBytes": {
+                      "maxLength": 20,
+                      "minLength": 1,
+                      "pattern": "^[0-9]+$",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "closureSha256",
+                    "entryCount",
+                    "manifestFormat",
+                    "manifestSha256",
+                    "packageName",
+                    "packageRoot",
+                    "packageVersion",
+                    "totalBytes"
+                  ],
+                  "type": "object"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 96,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "conversationPolicyRevision",
+                "entry",
+                "interpreter",
+                "ownerKinds",
+                "packageClosure",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".plan.target.conversationPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".plan.target.entry.identity.device: an unsigned 64-bit decimal value",
+        ".plan.target.entry.identity.inode: an unsigned 64-bit decimal value",
+        ".plan.target.entry.identity.sizeBytes: an unsigned 64-bit decimal value",
+        ".plan.target.entry.path: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.entry.path: a non-root normalized absolute Pi RPC path",
+        ".plan.target.entry.path: a normalized absolute executable path without dot segments",
+        ".plan.target.interpreter.identity.device: an unsigned 64-bit decimal value",
+        ".plan.target.interpreter.identity.inode: an unsigned 64-bit decimal value",
+        ".plan.target.interpreter.identity.sizeBytes: an unsigned 64-bit decimal value",
+        ".plan.target.interpreter.path: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.interpreter.path: a non-root normalized absolute Pi RPC path",
+        ".plan.target.interpreter.path: a normalized absolute executable path without dot segments",
+        ".plan.target.packageClosure.packageName: a Pi package name of at most 214 UTF-8 bytes",
+        ".plan.target.packageClosure.packageRoot: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.packageClosure.packageRoot: a non-root normalized absolute Pi RPC path",
+        ".plan.target.packageClosure.packageRoot: a normalized absolute executable path without dot segments",
+        ".plan.target.packageClosure.packageVersion: a Pi package version of at most 128 UTF-8 bytes",
+        ".plan.target.packageClosure.totalBytes: an unsigned 64-bit decimal value",
+        ".plan.target.vouchPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes"
+      ]
+    },
+    "sha256:6fed9ae59b83e9ca7816ac7b666646f2743b0191db63eada9722b0d8326aec0a": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "maia-agent"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:c186a57baec8b76ef2e5e1d6127806a9ec2fa753a039af60df42cc91580d3940"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.maia-agent"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": a maia-agent integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:70814155e75f8dc2a3c514bfa04f1a4573b6dd7f966029eadfbd4571d88b6a57": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "maia-agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:77a9f9d3f33c33e59ec6e78f1515f15dd86abb1c46eaf8d24394047cab8bffff": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:08a51cf9f97808bfc7361f81336e3e98b1181c94a2a5a2e555c0cb3b20a7a38c"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "antigravity"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.antigravity"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:7874ab5273d3001c5da4fc14c04adc5035197584967ed3e407ee03548c87c06e": {
+      "adapterVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executableSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "ownerKinds": {
+        "$ref": "#/schemas/sha256:aea4528807dc56609d3887744f806657d27baa06247f0cd035dcbf6ace030424"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "sandboxPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:88d282bd2d4ea27045c7ac3b1f9c58cf7b529267e001ba05adcc36dedd1b7fec": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:ed097ffbb13a414e18bc62b1063f7c78573e32c3f56cd3537b528fa6bd46fe1a"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "claude-code"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.claude-code"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:8db3b9fb5279984aeea4130e1a4d25364269a1f97197c61e3a30d4d957f5d44d": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "pi-rpc"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:8ddacea9d20bedd08fea17d9ef8a3b3a4d1f1feeff7ce666fc54c776d8dc477b": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "antigravity"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.antigravity"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "antigravity"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "antigravity"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "executableIdentity": {
+                  "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                },
+                "executablePath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^\\/[^\\0]*$",
+                  "type": "string"
+                },
+                "executableSha256": {
+                  "maxLength": 64,
+                  "minLength": 32,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "ownerKinds": {
+                  "items": [
+                    {
+                      "enum": [
+                        "antigravity-session"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "maxItems": 1,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "sandboxPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "executableIdentity",
+                "executablePath",
+                "executableSha256",
+                "ownerKinds",
+                "sandboxPolicyRevision",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.executablePath: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.executablePath: a normalized absolute executable path without dot segments",
+        ".plan.target.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes"
+      ]
+    },
+    "sha256:9003cc647aef061c4884e65daeb73a78e4f4341a352b20dc43bf559cdfa0c6bb": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:a4d2e9763c498ff383889eb4ccda0161611347d57cf20d55956ae932b588355c"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.codex"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": an integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:921688266e2e3cf52e2872d4b442a08b2b97979603d4834d3b227e7d50d4e359": {
+      "adapterVersion": {
+        "maxLength": 96,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "conversationPolicyRevision": {
+        "maxLength": 96,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "entryFileIdentity": {
+        "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+      },
+      "entrySha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "interpreterArchitecture": {
+        "enum": [
+          "arm64",
+          "x64"
+        ],
+        "type": "string"
+      },
+      "interpreterFileIdentity": {
+        "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+      },
+      "interpreterSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "interpreterVersion": {
+        "enum": [
+          "24.22.1"
+        ],
+        "type": "string"
+      },
+      "ownerKinds": {
+        "anyOf": [
+          {
+            "items": [
+              {
+                "enum": [
+                  "pi-rpc-probe"
+                ],
+                "type": "string"
+              }
+            ],
+            "maxItems": 1,
+            "minItems": 1,
+            "type": "array"
+          },
+          {
+            "items": [
+              {
+                "enum": [
+                  "pi-rpc-probe"
+                ],
+                "type": "string"
+              },
+              {
+                "enum": [
+                  "pi-rpc-session"
+                ],
+                "type": "string"
+              }
+            ],
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          }
+        ]
+      },
+      "packageClosureBytes": {
+        "maxLength": 20,
+        "minLength": 1,
+        "pattern": "^[0-9]+$",
+        "type": "string"
+      },
+      "packageClosureEntries": {
+        "maximum": 16384,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "packageClosureSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "packageManifestSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "packageName": {
+        "maxLength": 214,
+        "minLength": 1,
+        "pattern": "^(?:@[a-z0-9._-]+\\/)?[a-z0-9._-]+$",
+        "type": "string"
+      },
+      "packageVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+        "type": "string"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 96,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:92a87cb806ba1da4dd6d090b945f7b4a9494e290bd57eaeb8c4f9027cbd1d002": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "maia-agent"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.maia-agent"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "maia-agent"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "maia-agent"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "executableIdentity": {
+                  "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                },
+                "executablePath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^\\/[^\\0]*$",
+                  "type": "string"
+                },
+                "executableSha256": {
+                  "maxLength": 64,
+                  "minLength": 32,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "ownerKinds": {
+                  "items": [
+                    {
+                      "enum": [
+                        "maia-agent-session"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "maxItems": 1,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                "sandboxPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "executableIdentity",
+                "executablePath",
+                "executableSha256",
+                "ownerKinds",
+                "sandboxPolicyRevision",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.executablePath: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.executablePath: a normalized absolute executable path without dot segments",
+        ".plan.target.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes"
+      ]
+    },
+    "sha256:933d9d1cf229a51fe33c13c4b9baa2808bcfac809907b70b5bdc503d12cf2a92": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executableSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "ownerKinds": {
+              "items": [
+                {
+                  "enum": [
+                    "antigravity-session"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "maxItems": 1,
+              "minItems": 1,
+              "type": "array"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "sandboxPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "executableSha256",
+            "ownerKinds",
+            "planDigest",
+            "planId",
+            "revision",
+            "sandboxPolicyRevision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "antigravity"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.antigravity"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "aggregateRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "commandId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "eventCursor": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "method": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "proposedBy": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "receiptId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          1
+        ],
+        "type": "number"
+      },
+      "state": {
+        "enum": [
+          "succeeded"
+        ],
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:9704bab5714895e92a9f8ad48a5c432b06f5e52b156d050993f0e6490991ac97": {
+      "anyOf": [
+        {
+          "items": [
+            {
+              "enum": [
+                "claude-code-session"
+              ],
+              "type": "string"
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "items": [
+            {
+              "enum": [
+                "claude-code-login"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                "claude-code-session"
+              ],
+              "type": "string"
+            }
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      ]
+    },
+    "sha256:998d5d7367141388ac100bbdec7a1bed508bacc788519eda32e0363d85c0ae7b": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:add05c45967c51182ca886ce3d71dc3e416e8d5662ed7bb9980a28b2d804a145"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "pi-rpc"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.pi-rpc"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".authorization.conversationPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".authorization.entryFileIdentity.device: an unsigned 64-bit decimal value",
+        ".authorization.entryFileIdentity.inode: an unsigned 64-bit decimal value",
+        ".authorization.entryFileIdentity.sizeBytes: an unsigned 64-bit decimal value",
+        ".authorization.interpreterFileIdentity.device: an unsigned 64-bit decimal value",
+        ".authorization.interpreterFileIdentity.inode: an unsigned 64-bit decimal value",
+        ".authorization.interpreterFileIdentity.sizeBytes: an unsigned 64-bit decimal value",
+        ".authorization.packageClosureBytes: an unsigned 64-bit decimal value",
+        ".authorization.packageName: a Pi package name of at most 214 UTF-8 bytes",
+        ".authorization.packageVersion: a Pi package version of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.vouchPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:a4d2e9763c498ff383889eb4ccda0161611347d57cf20d55956ae932b588355c": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:7874ab5273d3001c5da4fc14c04adc5035197584967ed3e407ee03548c87c06e"
+      },
+      "required": [
+        "adapterVersion",
+        "executableSha256",
+        "ownerKinds",
+        "planDigest",
+        "planId",
+        "revision",
+        "sandboxPolicyRevision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:a64cb684aec437b530466146057406218116e67d7b030f7fe745c3f889ae4b14": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "claude-code"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:add05c45967c51182ca886ce3d71dc3e416e8d5662ed7bb9980a28b2d804a145": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:921688266e2e3cf52e2872d4b442a08b2b97979603d4834d3b227e7d50d4e359"
+      },
+      "required": [
+        "adapterVersion",
+        "conversationPolicyRevision",
+        "entryFileIdentity",
+        "entrySha256",
+        "interpreterArchitecture",
+        "interpreterFileIdentity",
+        "interpreterSha256",
+        "interpreterVersion",
+        "ownerKinds",
+        "packageClosureBytes",
+        "packageClosureEntries",
+        "packageClosureSha256",
+        "packageManifestSha256",
+        "packageName",
+        "packageVersion",
+        "planDigest",
+        "planId",
+        "revision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:aea4528807dc56609d3887744f806657d27baa06247f0cd035dcbf6ace030424": {
+      "anyOf": [
+        {
+          "items": [
+            {
+              "enum": [
+                "codex-probe"
+              ],
+              "type": "string"
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "items": [
+            {
+              "enum": [
+                "codex-session"
+              ],
+              "type": "string"
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        {
+          "items": [
+            {
+              "enum": [
+                "codex-probe"
+              ],
+              "type": "string"
+            },
+            {
+              "enum": [
+                "codex-session"
+              ],
+              "type": "string"
+            }
+          ],
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        }
+      ]
+    },
+    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
+      },
+      "required": [
+        "actorId",
+        "aggregateRevision",
+        "commandId",
+        "createdAt",
+        "eventCursor",
+        "method",
+        "receiptId",
+        "schemaVersion",
+        "state",
+        "target",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:b4c320a43d595a65bda3bc75cf5cc87993d3881b0173787b9a119b5cbc7141f7": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "$ref": "#/schemas/sha256:28d42c895259bd31fd087f86ba82f25c60faf53a297c6f01964131fc25e476a3"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "grok-cli"
+          ],
+          "type": "string"
+        },
+        "invalidatedIssuedPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "enum": [
+            "integration.remove.grok-cli"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "cleanup_unknown",
+            "revoked"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "remainingUnsettledPermits": {
+          "maximum": 16,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "invalidatedIssuedPermits",
+        "method",
+        "outcome",
+        "receipt",
+        "remainingUnsettledPermits"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization: an integration authorization state",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a remove outcome consistent with its authorization state"
+      ]
+    },
+    "sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957": {
+      "additionalProperties": false,
+      "properties": {
+        "authorizationAvailable": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "nextAction": {
+          "enum": [
+            "plan_and_apply"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "no_authorization"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "authorizationAvailable",
+        "nextAction",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "sha256:c16340367b0d074012c2d8b1c06c587ccad110040774f7359de26337b861d88a": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "claude-code"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:c186a57baec8b76ef2e5e1d6127806a9ec2fa753a039af60df42cc91580d3940": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:4afa67f2e3a2a67ff703bcae23b1c381f5e55dc79c3e91a00a208780406a819b"
+      },
+      "required": [
+        "adapterVersion",
+        "executableSha256",
+        "ownerKinds",
+        "planDigest",
+        "planId",
+        "revision",
+        "sandboxPolicyRevision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:c50c19adb18e375b4e4efe9ebf622f0315a7ae92f1c63595583d2831eedb5fe5": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "grok-cli"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:28d42c895259bd31fd087f86ba82f25c60faf53a297c6f01964131fc25e476a3"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.grok-cli"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": a grok-cli integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:c805a196ef8e14bafd0621e9c316a30064f874000af732f7a7b9bcaadcc6918b": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "pi"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:d83abfbd30f74451c8fad5142f9c8820422c09f1b9f43a23e6fc4da8d7b9107d"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.pi"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": a pi integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:ce9691fe78faa37e18f4c8917c07d0f258c16bee52c865b6f43f46f65683e2ec": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "conversationPolicyRevision": {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "entryFileIdentity": {
+              "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+            },
+            "entrySha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "interpreterArchitecture": {
+              "enum": [
+                "arm64",
+                "x64"
+              ],
+              "type": "string"
+            },
+            "interpreterFileIdentity": {
+              "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+            },
+            "interpreterSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "interpreterVersion": {
+              "enum": [
+                "24.22.1"
+              ],
+              "type": "string"
+            },
+            "ownerKinds": {
+              "anyOf": [
+                {
+                  "items": [
+                    {
+                      "enum": [
+                        "pi-rpc-probe"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "maxItems": 1,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "items": [
+                    {
+                      "enum": [
+                        "pi-rpc-probe"
+                      ],
+                      "type": "string"
+                    },
+                    {
+                      "enum": [
+                        "pi-rpc-session"
+                      ],
+                      "type": "string"
+                    }
+                  ],
+                  "maxItems": 2,
+                  "minItems": 2,
+                  "type": "array"
+                }
+              ]
+            },
+            "packageClosureBytes": {
+              "maxLength": 20,
+              "minLength": 1,
+              "pattern": "^[0-9]+$",
+              "type": "string"
+            },
+            "packageClosureEntries": {
+              "maximum": 16384,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "packageClosureSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "packageManifestSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "packageName": {
+              "maxLength": 214,
+              "minLength": 1,
+              "pattern": "^(?:@[a-z0-9._-]+\\/)?[a-z0-9._-]+$",
+              "type": "string"
+            },
+            "packageVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$",
+              "type": "string"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 96,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "conversationPolicyRevision",
+            "entryFileIdentity",
+            "entrySha256",
+            "interpreterArchitecture",
+            "interpreterFileIdentity",
+            "interpreterSha256",
+            "interpreterVersion",
+            "ownerKinds",
+            "packageClosureBytes",
+            "packageClosureEntries",
+            "packageClosureSha256",
+            "packageManifestSha256",
+            "packageName",
+            "packageVersion",
+            "planDigest",
+            "planId",
+            "revision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "pi-rpc"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.pi-rpc"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".authorization.conversationPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".authorization.entryFileIdentity.device: an unsigned 64-bit decimal value",
+        ".authorization.entryFileIdentity.inode: an unsigned 64-bit decimal value",
+        ".authorization.entryFileIdentity.sizeBytes: an unsigned 64-bit decimal value",
+        ".authorization.interpreterFileIdentity.device: an unsigned 64-bit decimal value",
+        ".authorization.interpreterFileIdentity.inode: an unsigned 64-bit decimal value",
+        ".authorization.interpreterFileIdentity.sizeBytes: an unsigned 64-bit decimal value",
+        ".authorization.packageClosureBytes: an unsigned 64-bit decimal value",
+        ".authorization.packageName: a Pi package name of at most 214 UTF-8 bytes",
+        ".authorization.packageVersion: a Pi package version of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.vouchPolicyRevision: a non-empty Pi RPC revision of at most 96 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:d2b51e46db1ee87e803b57624dd259a1502389c31b6f8779c372b36812a8ec10": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "codex"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.codex"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "codex"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "codex"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "executableIdentity": {
+                  "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                },
+                "executablePath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^\\/[^\\0]*$",
+                  "type": "string"
+                },
+                "executableSha256": {
+                  "maxLength": 64,
+                  "minLength": 32,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "ownerKinds": {
+                  "$ref": "#/schemas/sha256:aea4528807dc56609d3887744f806657d27baa06247f0cd035dcbf6ace030424"
+                },
+                "sandboxPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "executableIdentity",
+                "executablePath",
+                "executableSha256",
+                "ownerKinds",
+                "sandboxPolicyRevision",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.executablePath: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.executablePath: a normalized absolute executable path without dot segments",
+        ".plan.target.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes"
+      ]
+    },
+    "sha256:d2c1d86e94f3fa1b1f430701192f3c5e656ee1b59e31aa71a67fd857bc970819": {
+      "adapterVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executableSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "ownerKinds": {
+        "items": [
+          {
+            "enum": [
+              "grok-cli-session"
+            ],
+            "type": "string"
+          }
+        ],
+        "maxItems": 1,
+        "minItems": 1,
+        "type": "array"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "sandboxPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:d83abfbd30f74451c8fad5142f9c8820422c09f1b9f43a23e6fc4da8d7b9107d": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:fdf1219e32c6ab696bb2eb7261889b7b354805dc5cdd4a13e29d2d06aa6de0a8"
+      },
+      "required": [
+        "adapterVersion",
+        "executableSha256",
+        "ownerKinds",
+        "planDigest",
+        "planId",
+        "revision",
+        "sandboxPolicyRevision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:d9f999916e9f05d9db727313b7a79f8a2b44cc5a9faab76ca8e1d0e535bc09cd": {
+      "additionalProperties": false,
+      "properties": {
+        "authorization": {
+          "additionalProperties": false,
+          "properties": {
+            "adapterVersion": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executableSha256": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "ownerKinds": {
+              "items": [
+                {
+                  "enum": [
+                    "pi-session"
+                  ],
+                  "type": "string"
+                }
+              ],
+              "maxItems": 1,
+              "minItems": 1,
+              "type": "array"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "revision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^[1-9]\\d*$",
+              "type": "string"
+            },
+            "sandboxPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "active"
+              ],
+              "type": "string"
+            },
+            "vouchPolicyRevision": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "adapterVersion",
+            "executableSha256",
+            "ownerKinds",
+            "planDigest",
+            "planId",
+            "revision",
+            "sandboxPolicyRevision",
+            "vouchPolicyRevision",
+            "state"
+          ],
+          "type": "object"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "pi"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.apply.pi"
+          ],
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "applied"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "authorization",
+        "delivery",
+        "method",
+        "outcome",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.revision: a positive signed 64-bit authorization revision",
+        ".authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a": {
+      "additionalProperties": false,
+      "properties": {
+        "device": {
+          "maxLength": 20,
+          "minLength": 1,
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "inode": {
+          "maxLength": 20,
+          "minLength": 1,
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        },
+        "sizeBytes": {
+          "maxLength": 20,
+          "minLength": 1,
+          "pattern": "^[0-9]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "device",
+        "inode",
+        "sizeBytes"
+      ],
+      "type": "object"
+    },
+    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "sha256:e97d574bed00cd814ed6e6e8920b8a2fa29df91b7c3cc15e0a73a667c951de82": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "claude-code"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "integration.plan.claude-code"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "integration": {
+              "enum": [
+                "claude-code"
+              ],
+              "type": "string"
+            },
+            "planBytes": {
+              "maximum": 8192,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "planDigest": {
+              "maxLength": 64,
+              "minLength": 32,
+              "pattern": "^[0-9a-f]{64}$",
+              "type": "string"
+            },
+            "planId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "adapter": {
+                  "enum": [
+                    "claude-code"
+                  ],
+                  "type": "string"
+                },
+                "adapterVersion": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "executableIdentity": {
+                  "$ref": "#/schemas/sha256:de13e0397ea6774d8977d6a9e6a476c607dc5ab059243f1e07935c970098b35a"
+                },
+                "executablePath": {
+                  "maxLength": 4096,
+                  "minLength": 1,
+                  "pattern": "^\\/[^\\0]*$",
+                  "type": "string"
+                },
+                "executableSha256": {
+                  "maxLength": 64,
+                  "minLength": 32,
+                  "pattern": "^[0-9a-f]{64}$",
+                  "type": "string"
+                },
+                "ownerKinds": {
+                  "$ref": "#/schemas/sha256:9704bab5714895e92a9f8ad48a5c432b06f5e52b156d050993f0e6490991ac97"
+                },
+                "sandboxPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "vouchPolicyRevision": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "adapter",
+                "adapterVersion",
+                "executableIdentity",
+                "executablePath",
+                "executableSha256",
+                "ownerKinds",
+                "sandboxPolicyRevision",
+                "vouchPolicyRevision"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "createdAt",
+            "expiresAt",
+            "integration",
+            "planBytes",
+            "planDigest",
+            "planId",
+            "target"
+          ],
+          "type": "object"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".plan.createdAt: a valid UTC calendar timestamp",
+        ".plan.expiresAt: a valid UTC calendar timestamp",
+        ".plan.target.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.executablePath: a non-empty absolute executable path of at most 4096 UTF-8 bytes",
+        ".plan.target.executablePath: a normalized absolute executable path without dot segments",
+        ".plan.target.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".plan.target.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes"
+      ]
+    },
+    "sha256:eb964d98547c37264314aab5af19b87995a0ad8a02009285b88f181e38287e88": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "integration": {
+          "enum": [
+            "antigravity"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:ec1abdc7319bd5152a1ccde6509ef7076a04d8ea9208543183e729facfe3ec82": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "maia-agent"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:ed097ffbb13a414e18bc62b1063f7c78573e32c3f56cd3537b528fa6bd46fe1a": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:faedacb5f39217c8331c63ca063e6c6d225f045b9ba9644d468b0036813e8da8"
+      },
+      "required": [
+        "adapterVersion",
+        "executableSha256",
+        "ownerKinds",
+        "planDigest",
+        "planId",
+        "revision",
+        "sandboxPolicyRevision",
+        "vouchPolicyRevision",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:fa3bb6d5a5ead55c581a50269148f87adb286e7b168d91ab32c4bfa5060c7629": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "grok-cli"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "integration"
+      ],
+      "type": "object"
+    },
+    "sha256:faedacb5f39217c8331c63ca063e6c6d225f045b9ba9644d468b0036813e8da8": {
+      "adapterVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executableSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "ownerKinds": {
+        "$ref": "#/schemas/sha256:9704bab5714895e92a9f8ad48a5c432b06f5e52b156d050993f0e6490991ac97"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "sandboxPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:fb0b65d220d9aecd5c1779742bf334ba1ad7f1f7cf97a55f69e9b4194e8c8d4f": {
+      "additionalProperties": false,
+      "properties": {
+        "integration": {
+          "enum": [
+            "claude-code"
+          ],
+          "type": "string"
+        },
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "activeUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "authorization": {
+                      "$ref": "#/schemas/sha256:ed097ffbb13a414e18bc62b1063f7c78573e32c3f56cd3537b528fa6bd46fe1a"
+                    },
+                    "authorizationAvailable": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "nextAction": {
+                      "enum": [
+                        "inspect_cleanup_unknown",
+                        "none",
+                        "plan_and_apply",
+                        "wait_for_revocation"
+                      ],
+                      "type": "string"
+                    },
+                    "revokingUnsettledPermits": {
+                      "maximum": 16,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "activeUnsettledPermits",
+                    "authorization",
+                    "authorizationAvailable",
+                    "nextAction",
+                    "revokingUnsettledPermits"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "$ref": "#/schemas/sha256:ba783b564c6e716d2364dde8b463d7ae5fddafa0b5938a525f952e071f642957"
+                }
+              ]
+            }
+          ],
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "integration.status.claude-code"
+          ],
+          "type": "string"
+        },
+        "releaseQualified": {
+          "enum": [
+            false
+          ],
+          "type": "boolean"
+        },
+        "schemaVersion": {
+          "enum": [
+            1
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "integration",
+        "releaseQualified",
+        "schemaVersion",
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].authorization.adapterVersion: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.revision: a positive signed 64-bit authorization revision",
+        ".items[].authorization.sandboxPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization.vouchPolicyRevision: a non-empty integration revision of at most 128 UTF-8 bytes",
+        ".items[].authorization: an integration authorization state",
+        ".items[]: a status item consistent with its authorization state",
+        ": a Claude Code integration authorization status result of at most 2048 UTF-8 bytes"
+      ]
+    },
+    "sha256:fdf1219e32c6ab696bb2eb7261889b7b354805dc5cdd4a13e29d2d06aa6de0a8": {
+      "adapterVersion": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executableSha256": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "ownerKinds": {
+        "items": [
+          {
+            "enum": [
+              "pi-session"
+            ],
+            "type": "string"
+          }
+        ],
+        "maxItems": 1,
+        "minItems": 1,
+        "type": "array"
+      },
+      "planDigest": {
+        "maxLength": 64,
+        "minLength": 32,
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      },
+      "planId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^[1-9]\\d*$",
+        "type": "string"
+      },
+      "sandboxPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "revoking",
+          "revoked",
+          "replaced",
+          "cleanup_unknown"
+        ],
+        "type": "string"
+      },
+      "vouchPolicyRevision": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

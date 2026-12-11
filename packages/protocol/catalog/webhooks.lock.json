@@ -1,0 +1,1019 @@
+{
+  "domain": "webhooks",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "webhooks.list",
+      "input": "sha256:1b7db892cf46f315db24a7898db053637fa3fbde1180ff1218aa7c3254c11590",
+      "output": "sha256:a2489971c23f7ab8c2b7bf7532923e2551d2c559f8bedc69d30faab590be19f1",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "webhooks.deliveries",
+      "input": "sha256:45a35931ce81143c0f6c97762416dc3b72beeea018bdb3db4f50fd7461a31ee0",
+      "output": "sha256:b797863d0e1eaf2e77cbad838bedba5dd41793f38cbad1d208c6c3d8c54ff300",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "webhooks.change.preview",
+      "input": "sha256:dbf03a638a0b7fb0310274c87023faa44a685fb46fdb03880b410dbb0bcb9316",
+      "output": "sha256:ef949a0d37364571f209fbe26bb1fe79837ed9a164e683051f6332f0ae218d80",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "webhooks.change.confirm",
+      "input": "sha256:a5c06f4f72ede4e172cbab79822998f1f38734b4ab9a9229f06cf26fc555d3e9",
+      "output": "sha256:02cc035071144a6623ad76524049f3ebd8ff717956040261f2e3481640525b1b",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:02cc035071144a6623ad76524049f3ebd8ff717956040261f2e3481640525b1b": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "deliveryId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "add",
+            "redeliver",
+            "remove",
+            "test"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "webhooks.change.confirm"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "aggregateRevision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "eventCursor": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "method": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "proposedBy": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "receiptId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "enum": [
+                1
+              ],
+              "type": "number"
+            },
+            "state": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "type": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "updatedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "aggregateRevision",
+            "commandId",
+            "createdAt",
+            "eventCursor",
+            "method",
+            "receiptId",
+            "schemaVersion",
+            "state",
+            "target",
+            "updatedAt"
+          ],
+          "type": "object"
+        },
+        "webhook": {
+          "$ref": "#/schemas/sha256:59e5cb6e1947f9ee0e1b2888d9748e4bb68c2c4291bbaa8ee18e90ad2d1adf93"
+        }
+      },
+      "required": [
+        "actorId",
+        "commandId",
+        "delivery",
+        "inputDigest",
+        "kind",
+        "method",
+        "receipt",
+        "webhook"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ".webhook.createdAt: a valid UTC calendar timestamp",
+        ".webhook.revision: a signed 64-bit non-negative revision",
+        ".webhook.spec.events: an unnamed filter",
+        ".webhook.spec.filters: an unnamed filter",
+        ".webhook.spec.url: an http(s) URL without credentials",
+        ".webhook.updatedAt: a valid UTC calendar timestamp",
+        ": a confirmed change bound to its webhook and receipt"
+      ]
+    },
+    "sha256:10dd61210eb29242b3230d6eb0ca4b6c165c485e9db4e59b405c5d88545ddb2e": {
+      "kind": {
+        "enum": [
+          "add"
+        ],
+        "type": "string"
+      },
+      "spec": {
+        "$ref": "#/schemas/sha256:129f10de6163d642c977ac4958b6744b4b608943e666360b8071c7317a0018df"
+      }
+    },
+    "sha256:129f10de6163d642c977ac4958b6744b4b608943e666360b8071c7317a0018df": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:a6415280dbd014584337ef3b9fdac4b8ec358ee76f7e00bd5252810368a2a254"
+      },
+      "required": [
+        "allowPrivate",
+        "events",
+        "filters",
+        "url",
+        "secretEnv"
+      ],
+      "type": "object"
+    },
+    "sha256:1b24cfdc74994d7f9417eae894503c1fcf2b83225350799233d7e518ea3c2679": {
+      "items": {
+        "$ref": "#/schemas/sha256:db612a847ff70c528079ef22336ceeb833683d646fc50ac5d8f6605334f8f0b1"
+      },
+      "maxItems": 21,
+      "minItems": 1,
+      "type": "array"
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:1b7db892cf46f315db24a7898db053637fa3fbde1180ff1218aa7c3254c11590": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "sha256:32ac83a56abffb317402b7f3163318f9b936771470d2715dc369d54146d7de73": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:d6d917a1fc9554fa63c2270d4290d76b11a62db117bf61efe4a71f11ab18ed96"
+      },
+      "required": [
+        "deliveryId",
+        "expectedRevision",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "sha256:45a35931ce81143c0f6c97762416dc3b72beeea018bdb3db4f50fd7461a31ee0": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "failedOnly": {
+          "type": "boolean"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "webhookId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "sha256:59e5cb6e1947f9ee0e1b2888d9748e4bb68c2c4291bbaa8ee18e90ad2d1adf93": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:b786450a9581e95e00042115770d2d1103971a7a3eedfdebd7e17c9abf08381f"
+      },
+      "required": [
+        "actorId",
+        "createdAt",
+        "droppedParked",
+        "gapResets",
+        "id",
+        "revision",
+        "schemaVersion",
+        "spec",
+        "state",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:641d4f09ad82d281ef1ce10e16ab18ddf8837f6ac19e86bd52e532ac20006095": {
+      "allowPrivate": {
+        "type": "boolean"
+      },
+      "events": {
+        "$ref": "#/schemas/sha256:1b24cfdc74994d7f9417eae894503c1fcf2b83225350799233d7e518ea3c2679"
+      },
+      "filters": {
+        "$ref": "#/schemas/sha256:b49c28da0b1507ba044642c2f2e6792b295e578b1f6501063d2276efd8fe1538"
+      },
+      "secretEnv": {
+        "pattern": "^[A-Z][A-Z0-9_]{0,63}$",
+        "type": "string"
+      },
+      "url": {
+        "maxLength": 2048,
+        "minLength": 4,
+        "type": "string"
+      }
+    },
+    "sha256:6a4a61cb46799ec49f98f832268ce957c8e53e733fe7510e4644b819bdad298d": {
+      "expectedRevision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "test"
+        ],
+        "type": "string"
+      },
+      "webhookId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:879c45f90a27be0086bef4f832b623bcdad855743228ce186c6c556c08e24577": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:6a4a61cb46799ec49f98f832268ce957c8e53e733fe7510e4644b819bdad298d"
+      },
+      "required": [
+        "expectedRevision",
+        "webhookId",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "sha256:89e856b7aac3f36a199883411220ef17dad996b1e34acba8e60b3a720aad9d74": {
+      "expectedRevision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "remove"
+        ],
+        "type": "string"
+      },
+      "webhookId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:95136c64935ba8b8e9a3e4e7b2627e868c2b968065e7ca1d461623cbccd2fb2d": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:641d4f09ad82d281ef1ce10e16ab18ddf8837f6ac19e86bd52e532ac20006095"
+      },
+      "required": [
+        "allowPrivate",
+        "events",
+        "filters",
+        "url",
+        "secretEnv"
+      ],
+      "type": "object"
+    },
+    "sha256:963e1adf363deeb97a3c1ba24452036968465ac17a890236125bb6c19f21d8dd": {
+      "additionalProperties": false,
+      "properties": {
+        "key": {
+          "pattern": "^(label\\.[a-z0-9][a-z0-9_.-]{0,31}|project|node)$",
+          "type": "string"
+        },
+        "value": {
+          "maxLength": 256,
+          "minLength": 1,
+          "pattern": "^[^\\p{Cc}]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "value"
+      ],
+      "type": "object"
+    },
+    "sha256:96aa70b802788156793fb1ecfe548ad90277e3c067de67ded137e4469c8420e2": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:89e856b7aac3f36a199883411220ef17dad996b1e34acba8e60b3a720aad9d74"
+      },
+      "required": [
+        "expectedRevision",
+        "webhookId",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "sha256:a2489971c23f7ab8c2b7bf7532923e2551d2c559f8bedc69d30faab590be19f1": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:59e5cb6e1947f9ee0e1b2888d9748e4bb68c2c4291bbaa8ee18e90ad2d1adf93"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "webhooks.list"
+          ],
+          "type": "string"
+        },
+        "nextCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].revision: a signed 64-bit non-negative revision",
+        ".items[].spec.events: an unnamed filter",
+        ".items[].spec.filters: an unnamed filter",
+        ".items[].spec.url: an http(s) URL without credentials",
+        ".items[].updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:a5c06f4f72ede4e172cbab79822998f1f38734b4ab9a9229f06cf26fc555d3e9": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:e0c0575a3aa001546e055d972560071fbdff1ff4dc46837a0b193c0be37c4837"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.spec.events: an unnamed filter",
+        ".change.spec.filters: an unnamed filter",
+        ".change.spec.url: an http(s) URL without credentials"
+      ]
+    },
+    "sha256:a6415280dbd014584337ef3b9fdac4b8ec358ee76f7e00bd5252810368a2a254": {
+      "allowPrivate": {
+        "type": "boolean"
+      },
+      "events": {
+        "$ref": "#/schemas/sha256:1b24cfdc74994d7f9417eae894503c1fcf2b83225350799233d7e518ea3c2679"
+      },
+      "filters": {
+        "$ref": "#/schemas/sha256:b49c28da0b1507ba044642c2f2e6792b295e578b1f6501063d2276efd8fe1538"
+      },
+      "secretEnv": {
+        "pattern": "^MAIA_WEBHOOK_SECRET_[A-Z0-9_]{1,43}$",
+        "type": "string"
+      },
+      "url": {
+        "maxLength": 2048,
+        "minLength": 4,
+        "type": "string"
+      }
+    },
+    "sha256:b49c28da0b1507ba044642c2f2e6792b295e578b1f6501063d2276efd8fe1538": {
+      "items": {
+        "$ref": "#/schemas/sha256:963e1adf363deeb97a3c1ba24452036968465ac17a890236125bb6c19f21d8dd"
+      },
+      "maxItems": 8,
+      "type": "array"
+    },
+    "sha256:b786450a9581e95e00042115770d2d1103971a7a3eedfdebd7e17c9abf08381f": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "droppedParked": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "gapOldest": {
+        "type": "string"
+      },
+      "gapResets": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "lastErrorClass": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[a-z][a-z0-9_.-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.webhook/v1"
+        ],
+        "type": "string"
+      },
+      "spec": {
+        "$ref": "#/schemas/sha256:95136c64935ba8b8e9a3e4e7b2627e868c2b968065e7ca1d461623cbccd2fb2d"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "removed"
+        ],
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:b797863d0e1eaf2e77cbad838bedba5dd41793f38cbad1d208c6c3d8c54ff300": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "attempts": {
+                "maximum": 10,
+                "minimum": 0,
+                "type": "integer"
+              },
+              "createdAt": {
+                "maxLength": 64,
+                "minLength": 10,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                "type": "string"
+              },
+              "errorClass": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[a-z][a-z0-9_.-]*$",
+                "type": "string"
+              },
+              "eventId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "type": "string"
+              },
+              "id": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "type": "string"
+              },
+              "kind": {
+                "$ref": "#/schemas/sha256:db612a847ff70c528079ef22336ceeb833683d646fc50ac5d8f6605334f8f0b1"
+              },
+              "nextAttemptAt": {
+                "maxLength": 64,
+                "minLength": 10,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "dead",
+                  "delivered",
+                  "denied",
+                  "expired",
+                  "in_flight",
+                  "pending",
+                  "retry"
+                ],
+                "type": "string"
+              },
+              "updatedAt": {
+                "maxLength": 64,
+                "minLength": 10,
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                "type": "string"
+              },
+              "webhookId": {
+                "maxLength": 128,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                "type": "string"
+              }
+            },
+            "required": [
+              "attempts",
+              "createdAt",
+              "eventId",
+              "id",
+              "kind",
+              "state",
+              "updatedAt",
+              "webhookId"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "webhooks.deliveries"
+          ],
+          "type": "string"
+        },
+        "nextCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].nextAttemptAt: a valid UTC calendar timestamp",
+        ".items[].updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:d63dfa836d4813a9aafc56add81206c9f892e22d6ceac30ae7df0e2d902f0df2": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:10dd61210eb29242b3230d6eb0ca4b6c165c485e9db4e59b405c5d88545ddb2e"
+      },
+      "required": [
+        "kind",
+        "spec"
+      ],
+      "type": "object"
+    },
+    "sha256:d6d917a1fc9554fa63c2270d4290d76b11a62db117bf61efe4a71f11ab18ed96": {
+      "deliveryId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "expectedRevision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "redeliver"
+        ],
+        "type": "string"
+      }
+    },
+    "sha256:db612a847ff70c528079ef22336ceeb833683d646fc50ac5d8f6605334f8f0b1": {
+      "enum": [
+        "admission.refused",
+        "approval.requested",
+        "approval.resolved",
+        "drift.raised",
+        "drift.settled",
+        "inbox.item.created",
+        "inbox.item.settled",
+        "node.health.changed",
+        "node.started",
+        "node.stopping",
+        "session.adopted",
+        "session.blocked",
+        "session.ended",
+        "session.idle",
+        "session.runtime.failed",
+        "session.started",
+        "session.turn.completed",
+        "session.turn.failed",
+        "session.working",
+        "update.done",
+        "webhook.test"
+      ],
+      "type": "string"
+    },
+    "sha256:dbf03a638a0b7fb0310274c87023faa44a685fb46fdb03880b410dbb0bcb9316": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:e0c0575a3aa001546e055d972560071fbdff1ff4dc46837a0b193c0be37c4837"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.spec.events: an unnamed filter",
+        ".change.spec.filters: an unnamed filter",
+        ".change.spec.url: an http(s) URL without credentials"
+      ]
+    },
+    "sha256:e0c0575a3aa001546e055d972560071fbdff1ff4dc46837a0b193c0be37c4837": {
+      "anyOf": [
+        {
+          "$ref": "#/schemas/sha256:d63dfa836d4813a9aafc56add81206c9f892e22d6ceac30ae7df0e2d902f0df2"
+        },
+        {
+          "$ref": "#/schemas/sha256:96aa70b802788156793fb1ecfe548ad90277e3c067de67ded137e4469c8420e2"
+        },
+        {
+          "$ref": "#/schemas/sha256:879c45f90a27be0086bef4f832b623bcdad855743228ce186c6c556c08e24577"
+        },
+        {
+          "$ref": "#/schemas/sha256:32ac83a56abffb317402b7f3163318f9b936771470d2715dc369d54146d7de73"
+        }
+      ]
+    },
+    "sha256:ef949a0d37364571f209fbe26bb1fe79837ed9a164e683051f6332f0ae218d80": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/schemas/sha256:e0c0575a3aa001546e055d972560071fbdff1ff4dc46837a0b193c0be37c4837"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "current": {
+          "$ref": "#/schemas/sha256:59e5cb6e1947f9ee0e1b2888d9748e4bb68c2c4291bbaa8ee18e90ad2d1adf93"
+        },
+        "deletesDeliveries": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "expiresAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "issuedAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "webhooks.change.preview"
+          ],
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "webhookId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof",
+        "actorId",
+        "expiresAt",
+        "issuedAt",
+        "method",
+        "webhookId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.spec.events: an unnamed filter",
+        ".change.spec.filters: an unnamed filter",
+        ".change.spec.url: an http(s) URL without credentials",
+        ".current.createdAt: a valid UTC calendar timestamp",
+        ".current.revision: a signed 64-bit non-negative revision",
+        ".current.spec.events: an unnamed filter",
+        ".current.spec.filters: an unnamed filter",
+        ".current.spec.url: an http(s) URL without credentials",
+        ".current.updatedAt: a valid UTC calendar timestamp",
+        ".expiresAt: a valid UTC calendar timestamp",
+        ".issuedAt: a valid UTC calendar timestamp",
+        ": a forward-timed preview of the webhook a change names"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

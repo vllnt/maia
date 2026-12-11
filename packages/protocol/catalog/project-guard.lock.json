@@ -1,0 +1,645 @@
+{
+  "domain": "project-guard",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "project.guard.show",
+      "input": "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825",
+      "output": "sha256:6230f2d70e0856cee778645c31bf9db71dc630899f1b2d2d2645903bec25518a",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "project.guard.preview",
+      "input": "sha256:467a838c8028f52e90a24701ba3f06395ba0784a92820650e8ef19670e27c488",
+      "output": "sha256:254ffdb8e8d257184d0e06363680a0f107939e3995e7424914f8d53f26d1892a",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "project.guard.confirm",
+      "input": "sha256:93020b47d59748f84f00851567d4da6d0bd06be358ab5adfa5fac91074568c60",
+      "output": "sha256:7c153e3d7398f9df021223f9eaec983a708e5c8bc310cd3bb5d1248e54697dfe",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:00ebb5b264332e394c18c46d76a9ffef47b651c0a175061ff56885ee5569a8d7": {
+      "approvalGrants": {
+        "additionalProperties": false,
+        "properties": {
+          "coordinator": {
+            "enum": [
+              "none",
+              "answer",
+              "decide"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "coordinator"
+        ],
+        "type": "object"
+      },
+      "browserNetwork": {
+        "enum": [
+          "public",
+          "private"
+        ],
+        "type": "string"
+      },
+      "limits": {
+        "$ref": "#/schemas/sha256:0c4ced159291ad7759bd310424c82029317a1f7b1e075839a4445a6ec2c6d805"
+      },
+      "projectId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.session-guard/v1"
+        ],
+        "type": "string"
+      },
+      "source": {
+        "enum": [
+          "default",
+          "project"
+        ],
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:0c4ced159291ad7759bd310424c82029317a1f7b1e075839a4445a6ec2c6d805": {
+      "additionalProperties": false,
+      "properties": {
+        "maxDepth": {
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxLeasesPerSession": {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxLiveChildren": {
+          "maximum": 64,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "maxMessagesPerMinute": {
+          "maximum": 600,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "maxDepth",
+        "maxLeasesPerSession",
+        "maxLiveChildren",
+        "maxMessagesPerMinute"
+      ],
+      "type": "object"
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:254ffdb8e8d257184d0e06363680a0f107939e3995e7424914f8d53f26d1892a": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "approvalGrants": {
+          "additionalProperties": false,
+          "properties": {
+            "coordinator": {
+              "enum": [
+                "none",
+                "answer",
+                "decide"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        "browserNetwork": {
+          "enum": [
+            "public",
+            "private"
+          ],
+          "type": "string"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "current": {
+          "$ref": "#/schemas/sha256:b76e1d5e23e024433b5a9695e7e94585e5217ad1388776572147503fedf12d96"
+        },
+        "expectedRevision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "expiresAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "issuedAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/schemas/sha256:0c4ced159291ad7759bd310424c82029317a1f7b1e075839a4445a6ec2c6d805"
+        },
+        "method": {
+          "enum": [
+            "project.guard.preview"
+          ],
+          "type": "string"
+        },
+        "projectId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "inputDigest",
+        "proof",
+        "actorId",
+        "approvalGrants",
+        "browserNetwork",
+        "commandId",
+        "current",
+        "expectedRevision",
+        "expiresAt",
+        "issuedAt",
+        "limits",
+        "method",
+        "projectId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".current.revision: a signed 64-bit non-negative revision",
+        ".current.updatedAt: a valid UTC calendar timestamp",
+        ".current: Project guards at revision 0 without updatedAt, or set guards with both",
+        ".expectedRevision: a signed 64-bit non-negative revision",
+        ".expiresAt: a valid UTC calendar timestamp",
+        ".issuedAt: a valid UTC calendar timestamp",
+        ": a preview of the Project's current guard, before it expires"
+      ]
+    },
+    "sha256:467a838c8028f52e90a24701ba3f06395ba0784a92820650e8ef19670e27c488": {
+      "additionalProperties": false,
+      "properties": {
+        "approvalGrants": {
+          "additionalProperties": false,
+          "properties": {
+            "coordinator": {
+              "enum": [
+                "none",
+                "answer",
+                "decide"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "browserNetwork": {
+          "enum": [
+            "public",
+            "private"
+          ],
+          "type": "string"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "expectedRevision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/schemas/sha256:0c4ced159291ad7759bd310424c82029317a1f7b1e075839a4445a6ec2c6d805"
+        },
+        "projectId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "expectedRevision",
+        "limits",
+        "projectId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:6230f2d70e0856cee778645c31bf9db71dc630899f1b2d2d2645903bec25518a": {
+      "additionalProperties": false,
+      "properties": {
+        "guard": {
+          "$ref": "#/schemas/sha256:b76e1d5e23e024433b5a9695e7e94585e5217ad1388776572147503fedf12d96"
+        },
+        "method": {
+          "enum": [
+            "project.guard.show"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "guard",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".guard.revision: a signed 64-bit non-negative revision",
+        ".guard.updatedAt: a valid UTC calendar timestamp",
+        ".guard: Project guards at revision 0 without updatedAt, or set guards with both"
+      ]
+    },
+    "sha256:7c153e3d7398f9df021223f9eaec983a708e5c8bc310cd3bb5d1248e54697dfe": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "expectedRevision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "guard": {
+          "$ref": "#/schemas/sha256:b76e1d5e23e024433b5a9695e7e94585e5217ad1388776572147503fedf12d96"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "project.guard.confirm"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "aggregateRevision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "eventCursor": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "method": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "proposedBy": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "receiptId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "enum": [
+                1
+              ],
+              "type": "number"
+            },
+            "state": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "type": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "updatedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "aggregateRevision",
+            "commandId",
+            "createdAt",
+            "eventCursor",
+            "method",
+            "receiptId",
+            "schemaVersion",
+            "state",
+            "target",
+            "updatedAt"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "expectedRevision",
+        "guard",
+        "inputDigest",
+        "method",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision",
+        ".guard.revision: a signed 64-bit non-negative revision",
+        ".guard.updatedAt: a valid UTC calendar timestamp",
+        ".guard: Project guards at revision 0 without updatedAt, or set guards with both",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": confirmed Project guards advanced by one revision and bound to their receipt"
+      ]
+    },
+    "sha256:93020b47d59748f84f00851567d4da6d0bd06be358ab5adfa5fac91074568c60": {
+      "additionalProperties": false,
+      "properties": {
+        "approvalGrants": {
+          "additionalProperties": false,
+          "properties": {
+            "coordinator": {
+              "enum": [
+                "none",
+                "answer",
+                "decide"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "browserNetwork": {
+          "enum": [
+            "public",
+            "private"
+          ],
+          "type": "string"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "expectedRevision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "limits": {
+          "$ref": "#/schemas/sha256:0c4ced159291ad7759bd310424c82029317a1f7b1e075839a4445a6ec2c6d805"
+        },
+        "projectId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "expectedRevision",
+        "limits",
+        "projectId",
+        "inputDigest",
+        "proof"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:b76e1d5e23e024433b5a9695e7e94585e5217ad1388776572147503fedf12d96": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:00ebb5b264332e394c18c46d76a9ffef47b651c0a175061ff56885ee5569a8d7"
+      },
+      "required": [
+        "approvalGrants",
+        "browserNetwork",
+        "limits",
+        "projectId",
+        "revision",
+        "schemaVersion",
+        "source"
+      ],
+      "type": "object"
+    },
+    "sha256:ce78ccbb3c1c950306af6594ed72571b865de323cea480c0cd21b8e19821a825": {
+      "additionalProperties": false,
+      "properties": {
+        "projectId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "projectId"
+      ],
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

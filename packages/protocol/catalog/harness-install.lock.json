@@ -1,0 +1,798 @@
+{
+  "domain": "harness-install",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "harness.install.preview",
+      "input": "sha256:4c0ad18e6a5c4a4bb55d913eef791c3a0d9f3a75c34fbffa057a79d1b58fec30",
+      "output": "sha256:7aa6d0098b296700a2f281e9b825c4677910421fac1ccf823fca03eb214d9047",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "harness.install.confirm",
+      "input": "sha256:9c1c17bcfdfd3de2dd44e01c4901272ae5951ba1aa985f502ee176bcefeecc60",
+      "output": "sha256:bac79d924e6bbffe6e730e8041c9896feb219adfcbafc392d3d7bb2000afa798",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "harness.update.preview",
+      "input": "sha256:4c0ad18e6a5c4a4bb55d913eef791c3a0d9f3a75c34fbffa057a79d1b58fec30",
+      "output": "sha256:8a4af5443f969ad57ca0f58f2fcb910d90567e80aa07941cb609b85eb19dc91f",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "harness.update.confirm",
+      "input": "sha256:9c1c17bcfdfd3de2dd44e01c4901272ae5951ba1aa985f502ee176bcefeecc60",
+      "output": "sha256:924f5d9fa744564d2fb350dfc0bee9df7290728d1dcda55b03cfe9573673f02b",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:2d80ec1690b667bc48ae003bfb2239dad6ee39ab8b5de91b04788dbd97973d50": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:5b367f9ce451e3a0a0c56167dba15422b6f58257137e52566b768aa785c814e9"
+      },
+      "required": [
+        "command",
+        "package",
+        "prefix",
+        "publishedAt",
+        "version"
+      ],
+      "type": "object"
+    },
+    "sha256:4c0ad18e6a5c4a4bb55d913eef791c3a0d9f3a75c34fbffa057a79d1b58fec30": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "executor": {
+          "enum": [
+            "claude-code",
+            "codex-cli"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "executor"
+      ],
+      "type": "object"
+    },
+    "sha256:5b367f9ce451e3a0a0c56167dba15422b6f58257137e52566b768aa785c814e9": {
+      "command": {
+        "maxLength": 600,
+        "minLength": 1,
+        "pattern": "^[ -~]+$",
+        "type": "string"
+      },
+      "from": {
+        "pattern": "^\\d[0-9A-Za-z.+-]{0,63}$",
+        "type": "string"
+      },
+      "package": {
+        "pattern": "^@?[a-z0-9][a-z0-9._-]*(\\/[a-z0-9][a-z0-9._-]*)?$",
+        "type": "string"
+      },
+      "prefix": {
+        "maxLength": 4096,
+        "minLength": 1,
+        "type": "string"
+      },
+      "publishedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "version": {
+        "pattern": "^\\d[0-9A-Za-z.+-]{0,63}$",
+        "type": "string"
+      }
+    },
+    "sha256:7aa6d0098b296700a2f281e9b825c4677910421fac1ccf823fca03eb214d9047": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executor": {
+              "enum": [
+                "claude-code",
+                "codex-cli"
+              ],
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "inputDigest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "issuedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "harness.install.preview"
+              ],
+              "type": "string"
+            },
+            "plan": {
+              "$ref": "#/schemas/sha256:2d80ec1690b667bc48ae003bfb2239dad6ee39ab8b5de91b04788dbd97973d50"
+            },
+            "proof": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "ready"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "commandId",
+            "executor",
+            "expiresAt",
+            "inputDigest",
+            "issuedAt",
+            "method",
+            "plan",
+            "proof",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executor": {
+              "enum": [
+                "claude-code",
+                "codex-cli"
+              ],
+              "type": "string"
+            },
+            "hint": {
+              "maxLength": 600,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "harness.install.preview"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "enum": [
+                "already-installed",
+                "installed-another-way",
+                "no-eligible-version",
+                "not-installed",
+                "not-on-node-path",
+                "npm-missing"
+              ],
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "blocked"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "commandId",
+            "executor",
+            "method",
+            "reason",
+            "state"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-maia-opaque": [
+        ".expiresAt: a valid UTC calendar timestamp",
+        ".issuedAt: a valid UTC calendar timestamp",
+        ".plan.prefix: an unnamed filter",
+        ".plan.publishedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:8a4af5443f969ad57ca0f58f2fcb910d90567e80aa07941cb609b85eb19dc91f": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executor": {
+              "enum": [
+                "claude-code",
+                "codex-cli"
+              ],
+              "type": "string"
+            },
+            "expiresAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "inputDigest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "issuedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "harness.update.preview"
+              ],
+              "type": "string"
+            },
+            "plan": {
+              "$ref": "#/schemas/sha256:2d80ec1690b667bc48ae003bfb2239dad6ee39ab8b5de91b04788dbd97973d50"
+            },
+            "proof": {
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "ready"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "commandId",
+            "executor",
+            "expiresAt",
+            "inputDigest",
+            "issuedAt",
+            "method",
+            "plan",
+            "proof",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "executor": {
+              "enum": [
+                "claude-code",
+                "codex-cli"
+              ],
+              "type": "string"
+            },
+            "hint": {
+              "maxLength": 600,
+              "minLength": 1,
+              "pattern": "^[ -~]+$",
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "harness.update.preview"
+              ],
+              "type": "string"
+            },
+            "reason": {
+              "enum": [
+                "already-installed",
+                "installed-another-way",
+                "no-eligible-version",
+                "not-installed",
+                "not-on-node-path",
+                "npm-missing"
+              ],
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "blocked"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "commandId",
+            "executor",
+            "method",
+            "reason",
+            "state"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-maia-opaque": [
+        ".expiresAt: a valid UTC calendar timestamp",
+        ".issuedAt: a valid UTC calendar timestamp",
+        ".plan.prefix: an unnamed filter",
+        ".plan.publishedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:924f5d9fa744564d2fb350dfc0bee9df7290728d1dcda55b03cfe9573673f02b": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "approval": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "executor": {
+          "enum": [
+            "claude-code",
+            "codex-cli"
+          ],
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "installed": {
+          "additionalProperties": false,
+          "properties": {
+            "binary": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^\\d[0-9A-Za-z.+-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "binary",
+            "version"
+          ],
+          "type": "object"
+        },
+        "method": {
+          "enum": [
+            "harness.update.confirm"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "actorId",
+        "approval",
+        "commandId",
+        "delivery",
+        "executor",
+        "inputDigest",
+        "installed",
+        "method",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".approval.aggregateRevision: a signed 64-bit non-negative revision",
+        ".approval.createdAt: a valid UTC calendar timestamp",
+        ".approval.eventCursor: a signed 64-bit non-negative revision",
+        ".approval.updatedAt: a valid UTC calendar timestamp",
+        ".installed.binary: an unnamed filter",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "aggregateRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "commandId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "eventCursor": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "method": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "proposedBy": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "receiptId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          1
+        ],
+        "type": "number"
+      },
+      "state": {
+        "enum": [
+          "succeeded"
+        ],
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:9c1c17bcfdfd3de2dd44e01c4901272ae5951ba1aa985f502ee176bcefeecc60": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "executor": {
+          "enum": [
+            "claude-code",
+            "codex-cli"
+          ],
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "executor",
+        "inputDigest",
+        "proof"
+      ],
+      "type": "object"
+    },
+    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
+      },
+      "required": [
+        "actorId",
+        "aggregateRevision",
+        "commandId",
+        "createdAt",
+        "eventCursor",
+        "method",
+        "receiptId",
+        "schemaVersion",
+        "state",
+        "target",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:bac79d924e6bbffe6e730e8041c9896feb219adfcbafc392d3d7bb2000afa798": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "approval": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "executor": {
+          "enum": [
+            "claude-code",
+            "codex-cli"
+          ],
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "installed": {
+          "additionalProperties": false,
+          "properties": {
+            "binary": {
+              "maxLength": 4096,
+              "minLength": 1,
+              "type": "string"
+            },
+            "version": {
+              "pattern": "^\\d[0-9A-Za-z.+-]{0,63}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "binary",
+            "version"
+          ],
+          "type": "object"
+        },
+        "method": {
+          "enum": [
+            "harness.install.confirm"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "actorId",
+        "approval",
+        "commandId",
+        "delivery",
+        "executor",
+        "inputDigest",
+        "installed",
+        "method",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".approval.aggregateRevision: a signed 64-bit non-negative revision",
+        ".approval.createdAt: a valid UTC calendar timestamp",
+        ".approval.eventCursor: a signed 64-bit non-negative revision",
+        ".approval.updatedAt: a valid UTC calendar timestamp",
+        ".installed.binary: an unnamed filter",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

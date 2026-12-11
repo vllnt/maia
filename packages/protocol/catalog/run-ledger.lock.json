@@ -1,0 +1,2103 @@
+{
+  "domain": "run-ledger",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "run.ledger.create",
+      "input": "sha256:c79e2832ea59bdf84dd9f667b34af40adea126fae98a25b465417f01a666e532",
+      "output": "sha256:27f2807fc729c9899cd82e0c9cc179281a805f46d7da8684d4caa615fdbfeec3",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "run.ledger.list",
+      "input": "sha256:3d575f5163aee2a52f5420db615adee740ede55cfa3ee5e205c1595754e2cfce",
+      "output": "sha256:9004d4bc356c6e1ca87266f74cbd5321ad40ce860cb53afbca5e7b572ecb6ad7",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "run.ledger.task.list",
+      "input": "sha256:c1b1b550b3fe84b2ef7af871a0216f1e55cd2e92825af26cd41ff8ebcab912df",
+      "output": "sha256:9d3b6edd20c63a7fd5d27c0c816b6f01dfc949e2f8a72c0867dbfeb983afa5b1",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "run.ledger.task.show",
+      "input": "sha256:fd34a3d4fc6d2c5f2178a29baed5ee7974d000320e1e26d17dcb0d3d9839e369",
+      "output": "sha256:6164bd742da82cef2aa84275f764d2cf88cafa2388a4b139166f5d7802cb8332",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "run.ledger.task.dispatch",
+      "input": "sha256:1b78e3dba7f28d56b0a24bba527834b430b53b2d5b0716e1b1e17ebfacf731bf",
+      "output": "sha256:f42133a6a0807c8a232460b82d799f02f9c25b48c9a3aee151617f0dc891f4d7",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "run.ledger.task.settle",
+      "input": "sha256:d1ff0bc90ea7abc196bffb24e4f03ab9266fceae3780d41e7831891682bd6cae",
+      "output": "sha256:50e76a018f054324c604f4724997761da71f51fe7f8c351cc957b20d0ac34633",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:0194b3169178f48525f9d78d498723de297e2bed5e7438956905703f1186a386": {
+      "items": {
+        "$ref": "#/schemas/sha256:9f9cfa0d53a0a7e0ea939453d7e75167807c54ccf93e233dc90a07732481ad88"
+      },
+      "maxItems": 3,
+      "type": "array"
+    },
+    "sha256:05fae13a37988da20b0c8c58237eae5a75d3e2af94348ebbb570ded22741b052": {
+      "clientKey": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "dependencyTaskIds": {
+        "items": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "maxItems": 8,
+        "type": "array"
+      },
+      "dispatches": {
+        "$ref": "#/schemas/sha256:0194b3169178f48525f9d78d498723de297e2bed5e7438956905703f1186a386"
+      },
+      "failedDispatches": {
+        "maximum": 3,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "objective": {
+        "type": "string"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "runId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.run-ledger/v1"
+        ],
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "blocked",
+          "ready",
+          "active",
+          "succeeded",
+          "stopped"
+        ],
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:17633afb0c8cfaeb8c2255fe262b5ec881fd896911232b2e1a39a537643674ba": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:1e281cbc28207b0e0bab5fd725cc71fb6f7b219bd33deaedb9ab100489226eca"
+      },
+      "required": [
+        "createdAt",
+        "id",
+        "schemaVersion",
+        "state",
+        "taskCounts",
+        "workspaceId"
+      ],
+      "type": "object"
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:1b78e3dba7f28d56b0a24bba527834b430b53b2d5b0716e1b1e17ebfacf731bf": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "expectedSessionRevision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "expectedTaskRevision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "runId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "sessionId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "expectedSessionRevision",
+        "expectedTaskRevision",
+        "runId",
+        "sessionId",
+        "taskId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedSessionRevision: a signed 64-bit non-negative revision",
+        ".expectedTaskRevision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:1e281cbc28207b0e0bab5fd725cc71fb6f7b219bd33deaedb9ab100489226eca": {
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.run-ledger/v1"
+        ],
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "open",
+          "blocked",
+          "succeeded"
+        ],
+        "type": "string"
+      },
+      "taskCounts": {
+        "$ref": "#/schemas/sha256:b75792d1d48ddac7cafd213096d9b1b2ab9e5c6fdfb7247d290cbf3c2071dabe"
+      },
+      "workspaceId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:27f2807fc729c9899cd82e0c9cc179281a805f46d7da8684d4caa615fdbfeec3": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "run.ledger.create"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "run": {
+          "$ref": "#/schemas/sha256:17633afb0c8cfaeb8c2255fe262b5ec881fd896911232b2e1a39a537643674ba"
+        },
+        "tasks": {
+          "items": {
+            "$ref": "#/schemas/sha256:53d892ef3943783eae8d3e0c1a21f3971d3a47cb314743d066e6816845e6fccd"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "receipt",
+        "method",
+        "run",
+        "tasks"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ".run.createdAt: a valid UTC calendar timestamp",
+        ".run: a Run state that matches its Task counts",
+        ".tasks[].createdAt: a valid UTC calendar timestamp",
+        ".tasks[].dispatches[].createdAt: a valid UTC calendar timestamp",
+        ".tasks[].dispatches[].updatedAt: a valid UTC calendar timestamp",
+        ".tasks[].dispatches[]: a settled dispatch that names its settled turn",
+        ".tasks[].revision: a signed 64-bit non-negative revision",
+        ".tasks[].updatedAt: a valid UTC calendar timestamp",
+        ".tasks[]: a Task whose state matches its dispatches",
+        ": a new Run with undispatched Tasks bound to its receipt"
+      ]
+    },
+    "sha256:3d575f5163aee2a52f5420db615adee740ede55cfa3ee5e205c1595754e2cfce": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "workspaceId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "workspaceId"
+      ],
+      "type": "object"
+    },
+    "sha256:50e76a018f054324c604f4724997761da71f51fe7f8c351cc957b20d0ac34633": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "run.ledger.task.settle"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "task": {
+          "$ref": "#/schemas/sha256:d3ea6c5b8b8825fd353577b5425d326ad7a97393b71bdcdf6bbf6a9e9d2f0468"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "receipt",
+        "method",
+        "task"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ".task.createdAt: a valid UTC calendar timestamp",
+        ".task.dispatches[].createdAt: a valid UTC calendar timestamp",
+        ".task.dispatches[].evidence: evidence encoded as 1 to 8192 UTF-8 bytes without NUL",
+        ".task.dispatches[].updatedAt: a valid UTC calendar timestamp",
+        ".task.dispatches[]: a settled dispatch with its turn and evidence",
+        ".task.objective: a Task objective encoded as 1 to 4096 UTF-8 bytes",
+        ".task.revision: a signed 64-bit non-negative revision",
+        ".task.updatedAt: a valid UTC calendar timestamp",
+        ".task: a Task whose state matches its dispatches",
+        ": a settled dispatch bound to its Task receipt"
+      ]
+    },
+    "sha256:53d892ef3943783eae8d3e0c1a21f3971d3a47cb314743d066e6816845e6fccd": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:acc8a989704115af49426841aa7797756f723dcc750f73a6706c5372157d5a73"
+      },
+      "required": [
+        "clientKey",
+        "createdAt",
+        "dependencyTaskIds",
+        "failedDispatches",
+        "id",
+        "revision",
+        "runId",
+        "schemaVersion",
+        "state",
+        "updatedAt",
+        "dispatches"
+      ],
+      "type": "object"
+    },
+    "sha256:6164bd742da82cef2aa84275f764d2cf88cafa2388a4b139166f5d7802cb8332": {
+      "additionalProperties": false,
+      "properties": {
+        "method": {
+          "enum": [
+            "run.ledger.task.show"
+          ],
+          "type": "string"
+        },
+        "task": {
+          "$ref": "#/schemas/sha256:d3ea6c5b8b8825fd353577b5425d326ad7a97393b71bdcdf6bbf6a9e9d2f0468"
+        }
+      },
+      "required": [
+        "method",
+        "task"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".task.createdAt: a valid UTC calendar timestamp",
+        ".task.dispatches[].createdAt: a valid UTC calendar timestamp",
+        ".task.dispatches[].evidence: evidence encoded as 1 to 8192 UTF-8 bytes without NUL",
+        ".task.dispatches[].updatedAt: a valid UTC calendar timestamp",
+        ".task.dispatches[]: a settled dispatch with its turn and evidence",
+        ".task.objective: a Task objective encoded as 1 to 4096 UTF-8 bytes",
+        ".task.revision: a signed 64-bit non-negative revision",
+        ".task.updatedAt: a valid UTC calendar timestamp",
+        ".task: a Task whose state matches its dispatches"
+      ]
+    },
+    "sha256:694166dc143e8b06425fff923cbd9e2c323c11b28afe93a0d7f254c3a1c56bcf": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:b4a7eac1a5adea51dfa1972e177c29fbc278b6bf58ee4136d3a5bed201d927b2"
+      },
+      "required": [
+        "createdAt",
+        "id",
+        "ordinal",
+        "sessionId",
+        "state",
+        "turnId",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:7a41a1fe6650c4afd04e928465a313306375a5bc3cc2c6c667b98e3b1c831d7c": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:f25ab2b036d1a40a49a499c851cc8b972903934f5c24802bdc1f87826f4b3e3c"
+      },
+      "required": [
+        "byteLength",
+        "mediaType",
+        "name",
+        "sha256"
+      ],
+      "type": "object"
+    },
+    "sha256:804af0bae57b71e04bdd8e52d473d37a79f3dcc8402ece09e6bb56e500fef625": {
+      "items": {
+        "$ref": "#/schemas/sha256:694166dc143e8b06425fff923cbd9e2c323c11b28afe93a0d7f254c3a1c56bcf"
+      },
+      "maxItems": 3,
+      "type": "array"
+    },
+    "sha256:81e77499201439be7be2507b7f22cdf68d9f17f82814455029743d07cb7f77e0": {
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "evidence": {
+        "type": "string"
+      },
+      "id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "ordinal": {
+        "maximum": 3,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "sessionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "settledTurnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "succeeded",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "turnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:9004d4bc356c6e1ca87266f74cbd5321ad40ce860cb53afbca5e7b572ecb6ad7": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:17633afb0c8cfaeb8c2255fe262b5ec881fd896911232b2e1a39a537643674ba"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "run.ledger.list"
+          ],
+          "type": "string"
+        },
+        "nextCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[]: a Run state that matches its Task counts",
+        ": Runs of one Workspace and a cursor only after items"
+      ]
+    },
+    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "aggregateRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "commandId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "eventCursor": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "method": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "proposedBy": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "receiptId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          1
+        ],
+        "type": "number"
+      },
+      "state": {
+        "enum": [
+          "succeeded"
+        ],
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:9d3b6edd20c63a7fd5d27c0c816b6f01dfc949e2f8a72c0867dbfeb983afa5b1": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:53d892ef3943783eae8d3e0c1a21f3971d3a47cb314743d066e6816845e6fccd"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "run.ledger.task.list"
+          ],
+          "type": "string"
+        },
+        "run": {
+          "$ref": "#/schemas/sha256:17633afb0c8cfaeb8c2255fe262b5ec881fd896911232b2e1a39a537643674ba"
+        }
+      },
+      "required": [
+        "items",
+        "method",
+        "run"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].dispatches[].createdAt: a valid UTC calendar timestamp",
+        ".items[].dispatches[].updatedAt: a valid UTC calendar timestamp",
+        ".items[].dispatches[]: a settled dispatch that names its settled turn",
+        ".items[].revision: a signed 64-bit non-negative revision",
+        ".items[].updatedAt: a valid UTC calendar timestamp",
+        ".items[]: a Task whose state matches its dispatches",
+        ".run.createdAt: a valid UTC calendar timestamp",
+        ".run: a Run state that matches its Task counts",
+        ": Tasks of the listed Run"
+      ]
+    },
+    "sha256:9f9cfa0d53a0a7e0ea939453d7e75167807c54ccf93e233dc90a07732481ad88": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:81e77499201439be7be2507b7f22cdf68d9f17f82814455029743d07cb7f77e0"
+      },
+      "required": [
+        "createdAt",
+        "id",
+        "ordinal",
+        "sessionId",
+        "state",
+        "turnId",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:acc8a989704115af49426841aa7797756f723dcc750f73a6706c5372157d5a73": {
+      "clientKey": {
+        "maxLength": 64,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "dependencyTaskIds": {
+        "items": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "maxItems": 8,
+        "type": "array"
+      },
+      "dispatches": {
+        "$ref": "#/schemas/sha256:804af0bae57b71e04bdd8e52d473d37a79f3dcc8402ece09e6bb56e500fef625"
+      },
+      "failedDispatches": {
+        "maximum": 3,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "runId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.run-ledger/v1"
+        ],
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "blocked",
+          "ready",
+          "active",
+          "succeeded",
+          "stopped"
+        ],
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
+      },
+      "required": [
+        "actorId",
+        "aggregateRevision",
+        "commandId",
+        "createdAt",
+        "eventCursor",
+        "method",
+        "receiptId",
+        "schemaVersion",
+        "state",
+        "target",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:b4a7eac1a5adea51dfa1972e177c29fbc278b6bf58ee4136d3a5bed201d927b2": {
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "id": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "ordinal": {
+        "maximum": 3,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "sessionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "settledTurnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "succeeded",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "turnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff": {
+      "items": {
+        "$ref": "#/schemas/sha256:7a41a1fe6650c4afd04e928465a313306375a5bc3cc2c6c667b98e3b1c831d7c"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "type": "array"
+    },
+    "sha256:b75792d1d48ddac7cafd213096d9b1b2ab9e5c6fdfb7247d290cbf3c2071dabe": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:d8185b372a0b471a66f04ed68553f513a8488f5c4d5243972ef56285e21ad5d2"
+      },
+      "required": [
+        "active",
+        "blocked",
+        "ready",
+        "stopped",
+        "succeeded"
+      ],
+      "type": "object"
+    },
+    "sha256:c1b1b550b3fe84b2ef7af871a0216f1e55cd2e92825af26cd41ff8ebcab912df": {
+      "additionalProperties": false,
+      "properties": {
+        "ready": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        },
+        "runId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId"
+      ],
+      "type": "object"
+    },
+    "sha256:c79e2832ea59bdf84dd9f667b34af40adea126fae98a25b465417f01a666e532": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "tasks": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "clientKey": {
+                "maxLength": 64,
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+                "type": "string"
+              },
+              "dependsOn": {
+                "items": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$",
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "objective": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "clientKey",
+              "dependsOn",
+              "objective"
+            ],
+            "type": "object"
+          },
+          "maxItems": 32,
+          "minItems": 1,
+          "type": "array"
+        },
+        "workspaceId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "tasks",
+        "workspaceId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".tasks: an acyclic Task graph of unique keys within the orchestration bounds",
+        ".tasks[].objective: a Task objective encoded as 1 to 4096 UTF-8 bytes"
+      ]
+    },
+    "sha256:d1ff0bc90ea7abc196bffb24e4f03ab9266fceae3780d41e7831891682bd6cae": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "evidence": {
+          "type": "string"
+        },
+        "expectedTaskRevision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "succeeded",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "runId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "sessionId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "turnId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "evidence",
+        "expectedTaskRevision",
+        "outcome",
+        "runId",
+        "sessionId",
+        "taskId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".evidence: evidence encoded as 1 to 8192 UTF-8 bytes without NUL",
+        ".expectedTaskRevision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:d3ea6c5b8b8825fd353577b5425d326ad7a97393b71bdcdf6bbf6a9e9d2f0468": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:05fae13a37988da20b0c8c58237eae5a75d3e2af94348ebbb570ded22741b052"
+      },
+      "required": [
+        "clientKey",
+        "createdAt",
+        "dependencyTaskIds",
+        "failedDispatches",
+        "id",
+        "revision",
+        "runId",
+        "schemaVersion",
+        "state",
+        "updatedAt",
+        "dispatches",
+        "objective"
+      ],
+      "type": "object"
+    },
+    "sha256:d8185b372a0b471a66f04ed68553f513a8488f5c4d5243972ef56285e21ad5d2": {
+      "active": {
+        "maximum": 32,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "blocked": {
+        "maximum": 32,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "ready": {
+        "maximum": 32,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "stopped": {
+        "maximum": 32,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "succeeded": {
+        "maximum": 32,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "sha256:f25ab2b036d1a40a49a499c851cc8b972903934f5c24802bdc1f87826f4b3e3c": {
+      "byteLength": {
+        "maximum": 524288,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "mediaType": {
+        "enum": [
+          "image/gif",
+          "image/jpeg",
+          "image/png",
+          "image/svg+xml",
+          "image/webp",
+          "text/html"
+        ],
+        "type": "string"
+      },
+      "name": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      },
+      "sha256": {
+        "pattern": "^[0-9a-f]{64}$",
+        "type": "string"
+      }
+    },
+    "sha256:f42133a6a0807c8a232460b82d799f02f9c25b48c9a3aee151617f0dc891f4d7": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "dispatch": {
+          "$ref": "#/schemas/sha256:694166dc143e8b06425fff923cbd9e2c323c11b28afe93a0d7f254c3a1c56bcf"
+        },
+        "method": {
+          "enum": [
+            "run.ledger.task.dispatch"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        },
+        "task": {
+          "$ref": "#/schemas/sha256:53d892ef3943783eae8d3e0c1a21f3971d3a47cb314743d066e6816845e6fccd"
+        },
+        "turn": {
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "queued"
+                  ],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "dispatching"
+                  ],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "running"
+                  ],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "harness": {
+                  "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "model": {
+                  "maxLength": 256,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
+                  "type": "string"
+                },
+                "reportedCostUsd": {
+                  "minimum": 0,
+                  "type": "number"
+                },
+                "responseText": {
+                  "type": "string"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "completed"
+                  ],
+                  "type": "string"
+                },
+                "tokenUsage": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "cacheWriteTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "cachedInputTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "contextTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "contextWindow": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "inputTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "modelCallCount": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "outputTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "reasoningOutputTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "totalTokens": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "cachedInputTokens",
+                    "inputTokens",
+                    "outputTokens",
+                    "reasoningOutputTokens",
+                    "totalTokens"
+                  ],
+                  "type": "object"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "responseText",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "failure": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+                      "type": "string"
+                    },
+                    "message": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "failureReason": {
+                  "enum": [
+                    "approval_required",
+                    "repository_changed",
+                    "runtime_failed",
+                    "turn_rejected"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "failureReason",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "failure": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "code": {
+                      "maxLength": 64,
+                      "minLength": 1,
+                      "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+                      "type": "string"
+                    },
+                    "message": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "code",
+                    "message"
+                  ],
+                  "type": "object"
+                },
+                "failureReason": {
+                  "enum": [
+                    "output_limit_exceeded",
+                    "protocol_invalid",
+                    "runtime_exited",
+                    "turn_deadline_exceeded"
+                  ],
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "outcome-unknown"
+                  ],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "failureReason",
+                "state"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "attachments": {
+                  "$ref": "#/schemas/sha256:b5f505b334fb270c2a28e46a3c9f799bddc018eb5aa9014744fa552ee61d45ff"
+                },
+                "createdAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                },
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "input": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "text": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "type": {
+                      "enum": [
+                        "text"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text",
+                    "type"
+                  ],
+                  "type": "object"
+                },
+                "revision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "schemaVersion": {
+                  "enum": [
+                    1
+                  ],
+                  "type": "number"
+                },
+                "sessionId": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "sessionRevision": {
+                  "maxLength": 19,
+                  "minLength": 1,
+                  "pattern": "^(?:0|[1-9]\\d*)$",
+                  "type": "string"
+                },
+                "state": {
+                  "enum": [
+                    "interrupted"
+                  ],
+                  "type": "string"
+                },
+                "updatedAt": {
+                  "maxLength": 64,
+                  "minLength": 10,
+                  "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "createdAt",
+                "id",
+                "input",
+                "revision",
+                "schemaVersion",
+                "sessionId",
+                "sessionRevision",
+                "updatedAt",
+                "state"
+              ],
+              "type": "object"
+            }
+          ]
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "receipt",
+        "dispatch",
+        "method",
+        "task",
+        "turn"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".dispatch.createdAt: a valid UTC calendar timestamp",
+        ".dispatch.updatedAt: a valid UTC calendar timestamp",
+        ".dispatch: a settled dispatch that names its settled turn",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ".task.createdAt: a valid UTC calendar timestamp",
+        ".task.dispatches[].createdAt: a valid UTC calendar timestamp",
+        ".task.dispatches[].updatedAt: a valid UTC calendar timestamp",
+        ".task.dispatches[]: a settled dispatch that names its settled turn",
+        ".task.revision: a signed 64-bit non-negative revision",
+        ".task.updatedAt: a valid UTC calendar timestamp",
+        ".task: a Task whose state matches its dispatches",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.attachments[].name: a file name with no path separator or control character",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.createdAt: a valid UTC calendar timestamp",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.input.text: turn input encoded as at most 16384 UTF-8 bytes",
+        ".turn.responseText: turn response encoded as at most 32768 UTF-8 bytes",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.revision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.sessionRevision: a signed 64-bit non-negative revision",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ".turn.updatedAt: a valid UTC calendar timestamp",
+        ": an active dispatch whose turn and receipt match its Task"
+      ]
+    },
+    "sha256:fd34a3d4fc6d2c5f2178a29baed5ee7974d000320e1e26d17dcb0d3d9839e369": {
+      "additionalProperties": false,
+      "properties": {
+        "runId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "taskId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "runId",
+        "taskId"
+      ],
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

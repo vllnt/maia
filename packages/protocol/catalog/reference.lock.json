@@ -1,0 +1,234 @@
+{
+  "domain": "reference",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "reference.resolve",
+      "input": "sha256:35ace6896bbe34f3726f60c1f33c52f3db9775d2f18821652cb52608f3402274",
+      "output": "sha256:469b16062d98e344b39c6d8fe7317991eb95e678aedc7e969709e3df9b335908",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:35ace6896bbe34f3726f60c1f33c52f3db9775d2f18821652cb52608f3402274": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "connection",
+            "container",
+            "project",
+            "session",
+            "workspace"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "projectId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "reference": {
+          "maxLength": 256,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".path: an absolute path of at most 4096 bytes",
+        ".reference: a one-line reference",
+        ": a reference (narrowed to a Project only for a session or workspace), or no reference and an optional path for a project or workspace"
+      ]
+    },
+    "sha256:469b16062d98e344b39c6d8fe7317991eb95e678aedc7e969709e3df9b335908": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "connection",
+                "container",
+                "project",
+                "session",
+                "workspace"
+              ],
+              "type": "string"
+            },
+            "label": {
+              "maxLength": 256,
+              "minLength": 1,
+              "type": "string"
+            },
+            "match": {
+              "enum": [
+                "id",
+                "prefix",
+                "name",
+                "path",
+                "selection"
+              ],
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "reference.resolve"
+              ],
+              "type": "string"
+            },
+            "outcome": {
+              "enum": [
+                "resolved"
+              ],
+              "type": "string"
+            },
+            "projectId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "kind",
+            "match",
+            "method",
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidates": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "label": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              "maxItems": 8,
+              "minItems": 2,
+              "type": "array"
+            },
+            "kind": {
+              "enum": [
+                "connection",
+                "container",
+                "project",
+                "session",
+                "workspace"
+              ],
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "reference.resolve"
+              ],
+              "type": "string"
+            },
+            "outcome": {
+              "enum": [
+                "ambiguous"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "candidates",
+            "kind",
+            "method",
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

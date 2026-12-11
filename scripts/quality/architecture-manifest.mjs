@@ -130,6 +130,16 @@ export const checks = [
     source: "scripts/quality/registry-parity.mjs",
   }),
   solo({
+    ci: "static checks job",
+    command: ["scripts/quality/catalog-lock.mjs", "--check"],
+    id: "catalog-lock",
+    owner: "protocol maintainers",
+    removal: "never: the lock records the contract the published clients read",
+    rule: "a breaking operation contract change updates the catalog lock",
+    runs: "pre-push; CI static checks",
+    source: "scripts/quality/catalog-lock.mjs",
+  }),
+  solo({
     ci: "test job",
     command: [
       "--import",

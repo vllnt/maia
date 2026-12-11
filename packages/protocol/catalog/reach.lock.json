@@ -1,0 +1,388 @@
+{
+  "domain": "reach",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.reach.show",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:04069b11494219d8f3a044ac41db9c572cb02042f867e7b4640d23abc42298d1",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.reach.preview",
+      "input": "sha256:d270ab08004e8e79fdb232014630b4274ee5ec04a888dd7066f5ff40a07a7396",
+      "output": "sha256:014ce15bbc870f8689f7533cdf51486a1ec444b4673252275f7d946bf3860fe8",
+      "risk": "reversible",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.reach.confirm",
+      "input": "sha256:566a35a12f8c81b7464dd7fc4bec831a5aff40c5e9552c11d4e7eb7ac986967b",
+      "output": "sha256:ecc4f8cb57c78a49b8f09358993f9b3db05a63ec2bd78f76b59d3a5a2606bea9",
+      "risk": "consequential",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:014ce15bbc870f8689f7533cdf51486a1ec444b4673252275f7d946bf3860fe8": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:db5ba0bcf9a315bb0b94ce6c9428f8f5f2bd5dde0e339cf88e2e9db9bf330443"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "node.reach.preview"
+          ],
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "transport": {
+          "enum": [
+            "cleartext-http"
+          ],
+          "type": "string"
+        },
+        "validUntil": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof",
+        "revision",
+        "validUntil",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision",
+        ".validUntil: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:04069b11494219d8f3a044ac41db9c572cb02042f867e7b4640d23abc42298d1": {
+      "additionalProperties": false,
+      "properties": {
+        "bind": {
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "pattern": "^\\d{1,3}(?:\\.\\d{1,3}){3}$",
+              "type": "string"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "address",
+            "port"
+          ],
+          "type": "object"
+        },
+        "code": {
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "node.reach.show"
+          ],
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "failed",
+            "listening",
+            "off"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "method",
+        "revision"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:566a35a12f8c81b7464dd7fc4bec831a5aff40c5e9552c11d4e7eb7ac986967b": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:db5ba0bcf9a315bb0b94ce6c9428f8f5f2bd5dde0e339cf88e2e9db9bf330443"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "validUntil": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof",
+        "revision",
+        "validUntil"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision",
+        ".validUntil: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "sha256:d270ab08004e8e79fdb232014630b4274ee5ec04a888dd7066f5ff40a07a7396": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:db5ba0bcf9a315bb0b94ce6c9428f8f5f2bd5dde0e339cf88e2e9db9bf330443"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId"
+      ],
+      "type": "object"
+    },
+    "sha256:db5ba0bcf9a315bb0b94ce6c9428f8f5f2bd5dde0e339cf88e2e9db9bf330443": {
+      "additionalProperties": false,
+      "properties": {
+        "bind": {
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "pattern": "^\\d{1,3}(?:\\.\\d{1,3}){3}$",
+              "type": "string"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "address",
+            "port"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "sha256:ecc4f8cb57c78a49b8f09358993f9b3db05a63ec2bd78f76b59d3a5a2606bea9": {
+      "additionalProperties": false,
+      "properties": {
+        "applied": {
+          "additionalProperties": false,
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "state": {
+              "enum": [
+                "failed",
+                "listening",
+                "off"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "state"
+          ],
+          "type": "object"
+        },
+        "bind": {
+          "additionalProperties": false,
+          "properties": {
+            "address": {
+              "pattern": "^\\d{1,3}(?:\\.\\d{1,3}){3}$",
+              "type": "string"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "address",
+            "port"
+          ],
+          "type": "object"
+        },
+        "method": {
+          "enum": [
+            "node.reach.confirm"
+          ],
+          "type": "string"
+        },
+        "receiptId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "replayed": {
+          "type": "boolean"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "applied",
+        "method",
+        "receiptId",
+        "replayed",
+        "revision"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

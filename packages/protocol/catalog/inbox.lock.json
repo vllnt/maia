@@ -1,0 +1,1439 @@
+{
+  "domain": "inbox",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "inbox.list",
+      "input": "sha256:497478fce848d4c5c16d7ad8c0e4fa70e1860f4e4151352eb36e0080ea329f9d",
+      "output": "sha256:e13b097ae18f15fda5cbc4d6eac6db59d7d18e860c39ef49aea29dadb5089bce",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "inbox.post",
+      "input": "sha256:7b7eb8ee92bf9c07640f8e3251b8457ca19ee6814d7350e80a6526b748dc7238",
+      "output": "sha256:cfc3e5d20cec0b738007f29f7fe10e82e9d21b8db16bf2a3f22aeb3e01fb1090",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "inbox.show",
+      "input": "sha256:e33600f294b25edb6d624bc6fd1a9bcc50b88debf4de5eb3541c6c46f5c6d014",
+      "output": "sha256:3406c9b3bd13271238a5c69ad00142b6b3c241d92606f8c1d0d2ed686313b7a0",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "inbox.respond",
+      "input": "sha256:047435ac789c0dead8fd1181e828385e686c82cf89caecade66b834623971c83",
+      "output": "sha256:130adf23a879e7b30844a992eef956193edb7cfd16fc2b2c866a6aa964c12a10",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "inbox.settle",
+      "input": "sha256:6658f42ea3b4791c7e836308aa31e2f93751c3fa476e72a84a1181497cef80ef",
+      "output": "sha256:3f3b5319989b035e333f7e49e9829f7511a9840c9e1607aa633b2662917013a7",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "inbox.snooze",
+      "input": "sha256:9edace08594a245a1dfea8c6809570064d2957f8fad93bc0d4bc8adc67504854",
+      "output": "sha256:a8459cfdb0774ce35e8f7e1edc79bb467a7f4bcecc357dcdd9e6353f883d0911",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:047435ac789c0dead8fd1181e828385e686c82cf89caecade66b834623971c83": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "answers": {
+          "items": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "answer",
+            "approve",
+            "approve_for_session",
+            "deny"
+          ],
+          "type": "string"
+        },
+        "itemId": {
+          "allOf": [
+            {
+              "pattern": "^inbox_[a-f0-9]{32}$"
+            }
+          ],
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "requestDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId",
+        "commandId",
+        "decision",
+        "requestDigest"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".answer: text of at most 4096 UTF-8 bytes",
+        ".answers[][]: text of at most 1024 UTF-8 bytes",
+        ".reason: text of at most 1024 UTF-8 bytes",
+        ": an answer only to answer, a reason only to deny"
+      ]
+    },
+    "sha256:130adf23a879e7b30844a992eef956193edb7cfd16fc2b2c866a6aa964c12a10": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "approval": {
+              "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "delivery": {
+              "enum": [
+                "duplicate",
+                "new"
+              ],
+              "type": "string"
+            },
+            "item": {
+              "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+            },
+            "method": {
+              "enum": [
+                "inbox.respond"
+              ],
+              "type": "string"
+            },
+            "receipt": {
+              "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+            }
+          },
+          "required": [
+            "commandId",
+            "delivery",
+            "item",
+            "receipt",
+            "approval",
+            "method"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "confirmation": {
+              "$ref": "#/schemas/sha256:957230369d7c8b0ddba1980a5e6a0e808c720fd6b3aecc626765be6480beb329"
+            },
+            "delivery": {
+              "enum": [
+                "duplicate",
+                "new"
+              ],
+              "type": "string"
+            },
+            "executed": {
+              "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+            },
+            "item": {
+              "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+            },
+            "method": {
+              "enum": [
+                "inbox.respond"
+              ],
+              "type": "string"
+            },
+            "receipt": {
+              "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+            }
+          },
+          "required": [
+            "commandId",
+            "delivery",
+            "item",
+            "receipt",
+            "confirmation",
+            "method"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-maia-opaque": [
+        ".approval.createdAt: a valid UTC calendar timestamp",
+        ".approval.expiresAt: a valid UTC calendar timestamp",
+        ".approval.options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].header: text of at most 8192 UTF-8 bytes",
+        ".approval.questions[].options: the recommended option first, and no other",
+        ".approval.questions[].options[].description: text of at most 1024 UTF-8 bytes",
+        ".approval.questions[].options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].question: text of at most 8192 UTF-8 bytes",
+        ".approval.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.answer: text of at most 4096 UTF-8 bytes",
+        ".approval.resolution.answers[][]: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.guardRevision: a signed 64-bit non-negative revision",
+        ".approval.resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".approval.revision: a signed 64-bit non-negative revision",
+        ".approval.summary: text of at most 8192 UTF-8 bytes",
+        ".approval: a consistent approval lifecycle",
+        ".confirmation.createdAt: a valid UTC calendar timestamp",
+        ".confirmation.expiresAt: a valid UTC calendar timestamp",
+        ".confirmation.resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".confirmation.resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".confirmation.revision: a signed 64-bit non-negative revision",
+        ".confirmation: a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone",
+        ".executed.aggregateRevision: a signed 64-bit non-negative revision",
+        ".executed.createdAt: a valid UTC calendar timestamp",
+        ".executed.eventCursor: a signed 64-bit non-negative revision",
+        ".executed.updatedAt: a valid UTC calendar timestamp",
+        ".item.createdAt: a valid UTC calendar timestamp",
+        ".item.createdAt: a valid UTC calendar timestamp",
+        ".item.revision: a signed 64-bit non-negative revision",
+        ".item.revision: a signed 64-bit non-negative revision",
+        ".item.snoozedUntil: a valid UTC calendar timestamp",
+        ".item.snoozedUntil: a valid UTC calendar timestamp",
+        ".item.updatedAt: a valid UTC calendar timestamp",
+        ".item.updatedAt: a valid UTC calendar timestamp",
+        ".item: a consistent inbox item",
+        ".item: a consistent inbox item",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a decided proposal bound to the person's receipt",
+        ": a resolved approval bound to its receipt"
+      ]
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:550a5aa04d7b748af3c64125a990123c3cf224129772c9537adc8f12cf50769d"
+      },
+      "required": [
+        "createdAt",
+        "itemId",
+        "kind",
+        "principalId",
+        "revision",
+        "schemaVersion",
+        "state",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:2f2e5f431ba2119137f0bb0292d590aec1b2bd2c8a1244bafba80a3cb4235b07": {
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "expiresAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "input": {
+        "type": "object"
+      },
+      "inputDigest": {
+        "pattern": "^[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "itemId": {
+        "allOf": [
+          {
+            "pattern": "^inbox_[a-f0-9]{32}$"
+          }
+        ],
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "operation": {
+        "maxLength": 128,
+        "minLength": 1,
+        "type": "string"
+      },
+      "principalId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "principalName": {
+        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+        "type": "string"
+      },
+      "requestDigest": {
+        "pattern": "^sha256:[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "resolution": {
+        "$ref": "#/schemas/sha256:32355aab18866970219565d098be396660a36c581ea15ade6960058c645e7a3d"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "confirmed",
+          "denied",
+          "expired",
+          "pending"
+        ],
+        "type": "string"
+      },
+      "targets": {
+        "$ref": "#/schemas/sha256:c5b4885902ba48d830301fc87e68ce6c5b9ab665b14362e12a13357370bd3e5d"
+      }
+    },
+    "sha256:32355aab18866970219565d098be396660a36c581ea15ade6960058c645e7a3d": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:fc100def652dc27365fd25cca373d34f11a401dea011708bb7b6a65b5fa4410b"
+      },
+      "required": [
+        "actorId",
+        "resolvedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:3406c9b3bd13271238a5c69ad00142b6b3c241d92606f8c1d0d2ed686313b7a0": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
+        },
+        "confirmation": {
+          "$ref": "#/schemas/sha256:957230369d7c8b0ddba1980a5e6a0e808c720fd6b3aecc626765be6480beb329"
+        },
+        "item": {
+          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+        },
+        "markdown": {
+          "maxLength": 65536,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "inbox.show"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "item",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".approval.createdAt: a valid UTC calendar timestamp",
+        ".approval.expiresAt: a valid UTC calendar timestamp",
+        ".approval.options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].header: text of at most 8192 UTF-8 bytes",
+        ".approval.questions[].options: the recommended option first, and no other",
+        ".approval.questions[].options[].description: text of at most 1024 UTF-8 bytes",
+        ".approval.questions[].options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].question: text of at most 8192 UTF-8 bytes",
+        ".approval.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.answer: text of at most 4096 UTF-8 bytes",
+        ".approval.resolution.answers[][]: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.guardRevision: a signed 64-bit non-negative revision",
+        ".approval.resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".approval.revision: a signed 64-bit non-negative revision",
+        ".approval.summary: text of at most 8192 UTF-8 bytes",
+        ".approval: a consistent approval lifecycle",
+        ".confirmation.createdAt: a valid UTC calendar timestamp",
+        ".confirmation.expiresAt: a valid UTC calendar timestamp",
+        ".confirmation.resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".confirmation.resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".confirmation.revision: a signed 64-bit non-negative revision",
+        ".confirmation: a proposal with a later expiry, resolved by a person other than the bot exactly when confirmed or denied, with a reason for a denial alone",
+        ".item.createdAt: a valid UTC calendar timestamp",
+        ".item.revision: a signed 64-bit non-negative revision",
+        ".item.snoozedUntil: a valid UTC calendar timestamp",
+        ".item.updatedAt: a valid UTC calendar timestamp",
+        ".item: a consistent inbox item",
+        ".markdown: Markdown of at most 65536 UTF-8 bytes",
+        ".markdown: Markdown with no control character but tabs and line breaks, and no bidirectional override",
+        ": the approval, the proposal or the text the item names"
+      ]
+    },
+    "sha256:3f3b5319989b035e333f7e49e9829f7511a9840c9e1607aa633b2662917013a7": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+        },
+        "method": {
+          "enum": [
+            "inbox.settle"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "item",
+        "receipt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".item.createdAt: a valid UTC calendar timestamp",
+        ".item.revision: a signed 64-bit non-negative revision",
+        ".item.snoozedUntil: a valid UTC calendar timestamp",
+        ".item.updatedAt: a valid UTC calendar timestamp",
+        ".item: a consistent inbox item",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": an inbox item bound to its receipt"
+      ]
+    },
+    "sha256:497478fce848d4c5c16d7ad8c0e4fa70e1860f4e4151352eb36e0080ea329f9d": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 50,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "state": {
+          "enum": [
+            "open",
+            "settled",
+            "snoozed"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "sha256:550a5aa04d7b748af3c64125a990123c3cf224129772c9537adc8f12cf50769d": {
+      "approvalId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "botName": {
+        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "itemId": {
+        "allOf": [
+          {
+            "pattern": "^inbox_[a-f0-9]{32}$"
+          }
+        ],
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "approval",
+          "confirmation",
+          "failed_turn",
+          "finished_session",
+          "goal_drift",
+          "must_read",
+          "question",
+          "secret_request"
+        ],
+        "type": "string"
+      },
+      "principalId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.inbox/v1"
+        ],
+        "type": "string"
+      },
+      "secretName": {
+        "pattern": "^[A-Za-z][A-Za-z0-9_.-]{0,63}$",
+        "type": "string"
+      },
+      "sessionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "snoozedUntil": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "open",
+          "settled",
+          "snoozed"
+        ],
+        "type": "string"
+      },
+      "title": {
+        "allOf": [
+          {
+            "pattern": "\\S"
+          }
+        ],
+        "maxLength": 120,
+        "minLength": 1,
+        "pattern": "^[^\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]*$",
+        "type": "string"
+      },
+      "turnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:6658f42ea3b4791c7e836308aa31e2f93751c3fa476e72a84a1181497cef80ef": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "expectedRevision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "itemId": {
+          "allOf": [
+            {
+              "pattern": "^inbox_[a-f0-9]{32}$"
+            }
+          ],
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "expectedRevision",
+        "itemId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:6cef9dfc650f99737c4fc524a991fb2c8ea2174644b774cf89fd6bbeefe82e9a": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "answer": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "answers": {
+        "items": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "maxItems": 4,
+        "minItems": 1,
+        "type": "array"
+      },
+      "forSession": {
+        "enum": [
+          true
+        ],
+        "type": "boolean"
+      },
+      "guardRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "resolvedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:77ed32c7863ea5c2014b1701c18821a75321ee76483409fcc950e0ead1e9ef3a": {
+      "items": {
+        "$ref": "#/schemas/sha256:d121468de09910026cda8439b14d98466cbe31a9c189a4d3ec787090ab51a8a8"
+      },
+      "maxItems": 8,
+      "minItems": 2,
+      "type": "array"
+    },
+    "sha256:7b7eb8ee92bf9c07640f8e3251b8457ca19ee6814d7350e80a6526b748dc7238": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "markdown": {
+          "maxLength": 65536,
+          "minLength": 1,
+          "pattern": "\\S",
+          "type": "string"
+        },
+        "title": {
+          "allOf": [
+            {
+              "pattern": "\\S"
+            }
+          ],
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "^[^\\p{Cc}\\u202A-\\u202E\\u2066-\\u2069]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "markdown",
+        "title"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".markdown: Markdown of at most 65536 UTF-8 bytes",
+        ".markdown: Markdown with no control character but tabs and line breaks, and no bidirectional override"
+      ]
+    },
+    "sha256:83089edd7505430f5e40153b8e20179140287974ddecd2b60b6780eac18ec1da": {
+      "header": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "multiSelect": {
+        "enum": [
+          true
+        ],
+        "type": "boolean"
+      },
+      "options": {
+        "$ref": "#/schemas/sha256:77ed32c7863ea5c2014b1701c18821a75321ee76483409fcc950e0ead1e9ef3a"
+      },
+      "question": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "sha256:9192d67c386aaba9de07cdbe0a9ad038559f3bfdefe109fe80e67d9c468a9f83": {
+      "approvalId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "executor": {
+        "enum": [
+          "claude-code",
+          "codex-cli",
+          "antigravity",
+          "grok-cli",
+          "maia-agent",
+          "pi"
+        ],
+        "type": "string"
+      },
+      "expiresAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "forSessionOffered": {
+        "type": "boolean"
+      },
+      "kind": {
+        "enum": [
+          "command",
+          "file_change",
+          "question",
+          "tool"
+        ],
+        "type": "string"
+      },
+      "options": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "optionId": {
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "optionId"
+          ],
+          "type": "object"
+        },
+        "maxItems": 8,
+        "minItems": 2,
+        "type": "array"
+      },
+      "questions": {
+        "$ref": "#/schemas/sha256:ea95d493ad597f2569eb8def6a00fdd773e191a242b009f3e2ef03e856e03a93"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "requestDigest": {
+        "pattern": "^sha256:[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "resolution": {
+        "$ref": "#/schemas/sha256:bca728992bc11aac2266b31788ca5df6a831e957fac2dd8c6d32f66d69238d4a"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[12]$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.approval/v1"
+        ],
+        "type": "string"
+      },
+      "sessionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "approved",
+          "answered",
+          "cancelled",
+          "denied",
+          "expired",
+          "pending"
+        ],
+        "type": "string"
+      },
+      "summary": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "turnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "workspaceId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:957230369d7c8b0ddba1980a5e6a0e808c720fd6b3aecc626765be6480beb329": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:2f2e5f431ba2119137f0bb0292d590aec1b2bd2c8a1244bafba80a3cb4235b07"
+      },
+      "required": [
+        "expiresAt",
+        "input",
+        "inputDigest",
+        "requestDigest",
+        "targets",
+        "createdAt",
+        "itemId",
+        "operation",
+        "principalId",
+        "status"
+      ],
+      "type": "object"
+    },
+    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "aggregateRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "commandId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "eventCursor": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "method": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "proposedBy": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "receiptId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          1
+        ],
+        "type": "number"
+      },
+      "state": {
+        "enum": [
+          "succeeded"
+        ],
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:9edace08594a245a1dfea8c6809570064d2957f8fad93bc0d4bc8adc67504854": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "expectedRevision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "itemId": {
+          "allOf": [
+            {
+              "pattern": "^inbox_[a-f0-9]{32}$"
+            }
+          ],
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "until": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "expectedRevision",
+        "itemId",
+        "until"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision",
+        ".until: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:a8459cfdb0774ce35e8f7e1edc79bb467a7f4bcecc357dcdd9e6353f883d0911": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+        },
+        "method": {
+          "enum": [
+            "inbox.snooze"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "item",
+        "receipt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".item.createdAt: a valid UTC calendar timestamp",
+        ".item.revision: a signed 64-bit non-negative revision",
+        ".item.snoozedUntil: a valid UTC calendar timestamp",
+        ".item.updatedAt: a valid UTC calendar timestamp",
+        ".item: a consistent inbox item",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": an inbox item bound to its receipt"
+      ]
+    },
+    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
+      },
+      "required": [
+        "actorId",
+        "aggregateRevision",
+        "commandId",
+        "createdAt",
+        "eventCursor",
+        "method",
+        "receiptId",
+        "schemaVersion",
+        "state",
+        "target",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:b77818a1439d577e5764b51f8a8833569292c31001a99bd33a1675e8dc17d857": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:83089edd7505430f5e40153b8e20179140287974ddecd2b60b6780eac18ec1da"
+      },
+      "required": [
+        "question"
+      ],
+      "type": "object"
+    },
+    "sha256:bca728992bc11aac2266b31788ca5df6a831e957fac2dd8c6d32f66d69238d4a": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:6cef9dfc650f99737c4fc524a991fb2c8ea2174644b774cf89fd6bbeefe82e9a"
+      },
+      "required": [
+        "actorId",
+        "resolvedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:c5b4885902ba48d830301fc87e68ce6c5b9ab665b14362e12a13357370bd3e5d": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "type": "string"
+          },
+          "type": {
+            "pattern": "^[a-z][a-z_]{0,31}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "type"
+        ],
+        "type": "object"
+      },
+      "maxItems": 16,
+      "type": "array"
+    },
+    "sha256:cfc3e5d20cec0b738007f29f7fe10e82e9d21b8db16bf2a3f22aeb3e01fb1090": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "item": {
+          "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+        },
+        "method": {
+          "enum": [
+            "inbox.post"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "item",
+        "receipt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".item.createdAt: a valid UTC calendar timestamp",
+        ".item.revision: a signed 64-bit non-negative revision",
+        ".item.snoozedUntil: a valid UTC calendar timestamp",
+        ".item.updatedAt: a valid UTC calendar timestamp",
+        ".item: a consistent inbox item",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a must-read item",
+        ": an inbox item bound to its receipt"
+      ]
+    },
+    "sha256:d121468de09910026cda8439b14d98466cbe31a9c189a4d3ec787090ab51a8a8": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "optionId": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "recommended": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "optionId"
+      ],
+      "type": "object"
+    },
+    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "sha256:e13b097ae18f15fda5cbc4d6eac6db59d7d18e860c39ef49aea29dadb5089bce": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:22402c6b5ea37167c9577388ce670c753262f4db2e645dff5ac36179c33cb846"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "inbox.list"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].revision: a signed 64-bit non-negative revision",
+        ".items[].snoozedUntil: a valid UTC calendar timestamp",
+        ".items[].updatedAt: a valid UTC calendar timestamp",
+        ".items[]: a consistent inbox item",
+        ": unique inbox items"
+      ]
+    },
+    "sha256:e33600f294b25edb6d624bc6fd1a9bcc50b88debf4de5eb3541c6c46f5c6d014": {
+      "additionalProperties": false,
+      "properties": {
+        "itemId": {
+          "allOf": [
+            {
+              "pattern": "^inbox_[a-f0-9]{32}$"
+            }
+          ],
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "itemId"
+      ],
+      "type": "object"
+    },
+    "sha256:ea95d493ad597f2569eb8def6a00fdd773e191a242b009f3e2ef03e856e03a93": {
+      "items": {
+        "$ref": "#/schemas/sha256:b77818a1439d577e5764b51f8a8833569292c31001a99bd33a1675e8dc17d857"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "type": "array"
+    },
+    "sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9192d67c386aaba9de07cdbe0a9ad038559f3bfdefe109fe80e67d9c468a9f83"
+      },
+      "required": [
+        "approvalId",
+        "createdAt",
+        "executor",
+        "expiresAt",
+        "forSessionOffered",
+        "kind",
+        "requestDigest",
+        "revision",
+        "schemaVersion",
+        "sessionId",
+        "status",
+        "summary",
+        "turnId",
+        "workspaceId"
+      ],
+      "type": "object"
+    },
+    "sha256:fc100def652dc27365fd25cca373d34f11a401dea011708bb7b6a65b5fa4410b": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "executedReceiptId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "resolvedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

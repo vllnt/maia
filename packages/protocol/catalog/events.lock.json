@@ -1,0 +1,355 @@
+{
+  "domain": "events",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "events.read",
+      "input": "sha256:81c85dea75c02532f7457f1d0589caac020a1cb618f5626628a42503696cc24f",
+      "output": "sha256:d77aaa27c433ea70fe6138f00331fb4abfe807b450bbbcbd4a38f361f3ef0fc9",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:81c85dea75c02532f7457f1d0589caac020a1cb618f5626628a42503696cc24f": {
+      "additionalProperties": false,
+      "properties": {
+        "kinds": {
+          "items": {
+            "maxLength": 128,
+            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*){1,4}$",
+            "type": "string"
+          },
+          "maxItems": 16,
+          "minItems": 1,
+          "type": "array"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "pattern": "^ev1\\.[A-Za-z0-9_-]{16,2048}$",
+              "type": "string"
+            },
+            {
+              "pattern": "^event_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+              "type": "string"
+            },
+            {
+              "pattern": "^[1-9][0-9]{0,18}$",
+              "type": "string"
+            }
+          ]
+        },
+        "subject": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "type": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "type"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "object",
+      "x-maia-opaque": [
+        ".since: a 64-bit sequence"
+      ]
+    },
+    "sha256:d77aaa27c433ea70fe6138f00331fb4abfe807b450bbbcbd4a38f361f3ef0fc9": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "events": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "command": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "id": {
+                    "pattern": "^event_[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+                    "type": "string"
+                  },
+                  "kind": {
+                    "maxLength": 128,
+                    "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*){1,4}$",
+                    "type": "string"
+                  },
+                  "node": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "payload": {},
+                  "schemaVersion": {
+                    "enum": [
+                      "maia.event.v2"
+                    ],
+                    "type": "string"
+                  },
+                  "seq": {
+                    "pattern": "^[1-9][0-9]{0,18}$",
+                    "type": "string"
+                  },
+                  "source": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "subject": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "id": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      },
+                      "seq": {
+                        "pattern": "^[1-9][0-9]{0,18}$",
+                        "type": "string"
+                      },
+                      "type": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "seq",
+                      "type"
+                    ],
+                    "type": "object"
+                  },
+                  "ts": {
+                    "allOf": [
+                      {
+                        "pattern": "\\.[0-9]{3}Z$"
+                      }
+                    ],
+                    "maxLength": 64,
+                    "minLength": 10,
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                    "type": "string"
+                  },
+                  "v": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "id",
+                  "kind",
+                  "node",
+                  "payload",
+                  "schemaVersion",
+                  "seq",
+                  "source",
+                  "subject",
+                  "ts",
+                  "v"
+                ],
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "head": {
+              "pattern": "^(?:0|[1-9][0-9]{0,18})$",
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "events.read"
+              ],
+              "type": "string"
+            },
+            "next": {
+              "pattern": "^ev1\\.[A-Za-z0-9_-]{16,2048}$",
+              "type": "string"
+            },
+            "oldest": {
+              "pattern": "^(?:0|[1-9][0-9]{0,18})$",
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "ok"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "head",
+            "method",
+            "oldest",
+            "events",
+            "next",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "head": {
+              "pattern": "^(?:0|[1-9][0-9]{0,18})$",
+              "type": "string"
+            },
+            "method": {
+              "enum": [
+                "events.read"
+              ],
+              "type": "string"
+            },
+            "next": {
+              "pattern": "^ev1\\.[A-Za-z0-9_-]{16,2048}$",
+              "type": "string"
+            },
+            "oldest": {
+              "pattern": "^(?:0|[1-9][0-9]{0,18})$",
+              "type": "string"
+            },
+            "reason": {
+              "enum": [
+                "cursor_expired",
+                "epoch_changed",
+                "position_ahead",
+                "position_pruned"
+              ],
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "cursor_reset_required"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "head",
+            "method",
+            "oldest",
+            "next",
+            "reason",
+            "status"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "method": {
+              "enum": [
+                "events.read"
+              ],
+              "type": "string"
+            },
+            "status": {
+              "enum": [
+                "invalid_cursor"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "method",
+            "status"
+          ],
+          "type": "object"
+        }
+      ],
+      "x-maia-opaque": [
+        ".events[].seq: a 64-bit sequence",
+        ".events[].subject.seq: a 64-bit sequence",
+        ".events[].ts: a valid UTC calendar timestamp",
+        ".events[]: a source equal to the first segment of the kind",
+        ".head: a 64-bit sequence",
+        ".head: a 64-bit sequence",
+        ".oldest: a 64-bit sequence",
+        ".oldest: a 64-bit sequence"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

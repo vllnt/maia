@@ -1,0 +1,862 @@
+{
+  "domain": "skills-sync",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "skills.sync.show",
+      "input": "sha256:80ce467411cde8996d7a926b3942d045ec4b322574fd93c3aed1c09f0921f6ca",
+      "output": "sha256:034ea9383cfbe41159f48ae4a4345cbef43e48ced6f1d3a79224609e3d68947b",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "skills.sync.preview",
+      "input": "sha256:fb7256181840052a3ca475630c4bfc6871631d195ba42baa8b7af4872deeb6bc",
+      "output": "sha256:bdf71c533b38a707d2b3de8f7d71f553958bcbb5199dcbd41d49dbea64fc3f05",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "skills.sync.confirm",
+      "input": "sha256:b3c8cc9aa2af33e54193c15bee35b9bc80fa2244658f4cd2ce8df55f33ef9765",
+      "output": "sha256:2f0acfd88bf6cd0a12652b2c31c0ca64789a204f274f8989b0bd77595de740d4",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:034ea9383cfbe41159f48ae4a4345cbef43e48ced6f1d3a79224609e3d68947b": {
+      "additionalProperties": false,
+      "properties": {
+        "maiaSkills": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "digest": {
+                "pattern": "^sha256:[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "harnesses": {
+                "items": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "id": {
+                          "enum": [
+                            "claude-code",
+                            "codex-cli"
+                          ],
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "missing",
+                            "unreadable"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "digest": {
+                          "pattern": "^sha256:[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "enum": [
+                            "claude-code",
+                            "codex-cli"
+                          ],
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "edited"
+                          ],
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "digest",
+                        "id",
+                        "state"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "digest": {
+                          "pattern": "^sha256:[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "enum": [
+                            "claude-code",
+                            "codex-cli"
+                          ],
+                          "type": "string"
+                        },
+                        "state": {
+                          "enum": [
+                            "installed",
+                            "outdated"
+                          ],
+                          "type": "string"
+                        },
+                        "version": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "digest",
+                        "id",
+                        "state",
+                        "version"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "maxItems": 2,
+                "type": "array"
+              },
+              "name": {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "version": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "digest",
+              "harnesses",
+              "name",
+              "version"
+            ],
+            "type": "object"
+          },
+          "maxItems": 16,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "skills.sync.show"
+          ],
+          "type": "string"
+        },
+        "pin": {
+          "additionalProperties": false,
+          "properties": {
+            "digest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "previousDigest": {
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "type": "string"
+            },
+            "skills": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "digest": {
+                    "pattern": "^sha256:[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "files": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "digest": {
+                          "pattern": "^sha256:[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "path": {
+                          "maxLength": 96,
+                          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "digest",
+                        "path"
+                      ],
+                      "type": "object"
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "name": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "digest",
+                  "files",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "maxItems": 64,
+              "type": "array"
+            },
+            "source": {
+              "additionalProperties": false,
+              "properties": {
+                "commit": {
+                  "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "commit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "digest",
+            "skills",
+            "source"
+          ],
+          "type": "object"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "skills": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "localDigest": {
+                "pattern": "^sha256:[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "name": {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              "pinnedDigest": {
+                "pattern": "^sha256:[a-f0-9]{64}$",
+                "type": "string"
+              },
+              "state": {
+                "enum": [
+                  "added",
+                  "edited",
+                  "in_sync",
+                  "missing"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "state"
+            ],
+            "type": "object"
+          },
+          "maxItems": 128,
+          "type": "array"
+        },
+        "state": {
+          "enum": [
+            "drift",
+            "in_sync",
+            "unpinned"
+          ],
+          "type": "string"
+        },
+        "tampered": {
+          "type": "boolean"
+        },
+        "workspace": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace",
+        "method",
+        "revision",
+        "skills",
+        "state",
+        "tampered"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".maiaSkills[].harnesses: one entry per harness",
+        ".revision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:04099d88cd3d33d4213f78b23675d25424d4cc7652ef7b725a816a899d7968c6": {
+      "digest": {
+        "pattern": "^sha256:[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "files": {
+        "$ref": "#/schemas/sha256:1de30bb3659ad71782424e279bc76edacbca7b522baddb82c06159c228b49079"
+      },
+      "name": {
+        "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+        "type": "string"
+      }
+    },
+    "sha256:147870ccd0a6bb49d5fc83d893e60e83f6f86e3e169dd8f427f2b468fa857891": {
+      "items": {
+        "$ref": "#/schemas/sha256:44088d10ab094f8df6bb9fede69c3437be4a9c02c1f4e84864b41aadf4061c4c"
+      },
+      "maxItems": 64,
+      "type": "array"
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:1de30bb3659ad71782424e279bc76edacbca7b522baddb82c06159c228b49079": {
+      "items": {
+        "$ref": "#/schemas/sha256:f44a616f5d19fb886da9dbb5668a6a263c11e2fe36e5436e167449a5565fdb31"
+      },
+      "maxItems": 32,
+      "minItems": 1,
+      "type": "array"
+    },
+    "sha256:255fc6085a69c4b6e499e1a713dcc3c5e6b0c85f13a562df573966dfed14273f": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9982adfe289fddfbaaea3777ff9fe6fbf1c558986e03aca8714bb49109cb81c4"
+      },
+      "required": [
+        "kind",
+        "set"
+      ],
+      "type": "object"
+    },
+    "sha256:2f0acfd88bf6cd0a12652b2c31c0ca64789a204f274f8989b0bd77595de740d4": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "apply",
+            "rollback"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "skills.sync.confirm"
+          ],
+          "type": "string"
+        },
+        "previousDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "receiptId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "replayed": {
+          "type": "boolean"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "source": {
+          "additionalProperties": false,
+          "properties": {
+            "commit": {
+              "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "commit"
+          ],
+          "type": "object"
+        },
+        "workspace": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "kind",
+        "method",
+        "receiptId",
+        "replayed",
+        "revision",
+        "source",
+        "workspace"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:44088d10ab094f8df6bb9fede69c3437be4a9c02c1f4e84864b41aadf4061c4c": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:04099d88cd3d33d4213f78b23675d25424d4cc7652ef7b725a816a899d7968c6"
+      },
+      "required": [
+        "digest",
+        "files",
+        "name"
+      ],
+      "type": "object"
+    },
+    "sha256:7d486a9cbfe5605e15bd24c773478bfcc8de04629e1028f19f972af23d9b2b1a": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:dce549ff0af4e729c11673589cc6dfe1022561a74536b15cc0abda2cfa296149"
+      },
+      "required": [
+        "digest",
+        "skills",
+        "source"
+      ],
+      "type": "object"
+    },
+    "sha256:80ce467411cde8996d7a926b3942d045ec4b322574fd93c3aed1c09f0921f6ca": {
+      "additionalProperties": false,
+      "properties": {
+        "workspace": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "workspace"
+      ],
+      "type": "object"
+    },
+    "sha256:9982adfe289fddfbaaea3777ff9fe6fbf1c558986e03aca8714bb49109cb81c4": {
+      "kind": {
+        "enum": [
+          "apply"
+        ],
+        "type": "string"
+      },
+      "set": {
+        "$ref": "#/schemas/sha256:7d486a9cbfe5605e15bd24c773478bfcc8de04629e1028f19f972af23d9b2b1a"
+      }
+    },
+    "sha256:b3c8cc9aa2af33e54193c15bee35b9bc80fa2244658f4cd2ce8df55f33ef9765": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:c2aa76f3291ca07d3fe5433d72315792840a5e8c719f3c3fef1386c79f214bb7"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "validUntil": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "workspace": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "inputDigest",
+        "proof",
+        "revision",
+        "validUntil",
+        "workspace",
+        "change"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.set: a set with unique skill names and file paths within the file and size limits",
+        ".revision: a signed 64-bit non-negative revision",
+        ".validUntil: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:bdf71c533b38a707d2b3de8f7d71f553958bcbb5199dcbd41d49dbea64fc3f05": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "apply",
+            "rollback"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "skills.sync.preview"
+          ],
+          "type": "string"
+        },
+        "plan": {
+          "additionalProperties": false,
+          "properties": {
+            "changes": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "enum": [
+                      "add",
+                      "remove",
+                      "update"
+                    ],
+                    "type": "string"
+                  },
+                  "name": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "action",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "maxItems": 128,
+              "type": "array"
+            },
+            "conflicts": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "incomingDigest": {
+                    "pattern": "^sha256:[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "localDigest": {
+                    "pattern": "^sha256:[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "name": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "type": "string"
+                  },
+                  "reason": {
+                    "enum": [
+                      "added",
+                      "edited",
+                      "missing"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "reason"
+                ],
+                "type": "object"
+              },
+              "maxItems": 128,
+              "type": "array"
+            },
+            "proposals": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "kind": {
+                    "enum": [
+                      "added",
+                      "edited"
+                    ],
+                    "type": "string"
+                  },
+                  "localDigest": {
+                    "pattern": "^sha256:[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "name": {
+                    "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "localDigest",
+                  "name"
+                ],
+                "type": "object"
+              },
+              "maxItems": 128,
+              "type": "array"
+            }
+          },
+          "required": [
+            "changes",
+            "conflicts",
+            "proposals"
+          ],
+          "type": "object"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "validUntil": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "workspace": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "inputDigest",
+        "proof",
+        "revision",
+        "validUntil",
+        "workspace",
+        "digest",
+        "kind",
+        "method",
+        "plan"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision",
+        ".validUntil: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:c2aa76f3291ca07d3fe5433d72315792840a5e8c719f3c3fef1386c79f214bb7": {
+      "anyOf": [
+        {
+          "$ref": "#/schemas/sha256:255fc6085a69c4b6e499e1a713dcc3c5e6b0c85f13a562df573966dfed14273f"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "rollback"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "sha256:dce549ff0af4e729c11673589cc6dfe1022561a74536b15cc0abda2cfa296149": {
+      "digest": {
+        "pattern": "^sha256:[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "skills": {
+        "$ref": "#/schemas/sha256:147870ccd0a6bb49d5fc83d893e60e83f6f86e3e169dd8f427f2b468fa857891"
+      },
+      "source": {
+        "additionalProperties": false,
+        "properties": {
+          "commit": {
+            "pattern": "^(?:[a-f0-9]{40}|[a-f0-9]{64})$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "commit"
+        ],
+        "type": "object"
+      }
+    },
+    "sha256:f44a616f5d19fb886da9dbb5668a6a263c11e2fe36e5436e167449a5565fdb31": {
+      "additionalProperties": false,
+      "properties": {
+        "content": {
+          "maxLength": 174764,
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 96,
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9._-]*(?:\\/[A-Za-z0-9_-][A-Za-z0-9._-]*){0,3}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "path",
+        "content"
+      ],
+      "type": "object"
+    },
+    "sha256:fb7256181840052a3ca475630c4bfc6871631d195ba42baa8b7af4872deeb6bc": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:c2aa76f3291ca07d3fe5433d72315792840a5e8c719f3c3fef1386c79f214bb7"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "workspace": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "workspace"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.set: a set with unique skill names and file paths within the file and size limits"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

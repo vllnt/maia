@@ -1,0 +1,501 @@
+{
+  "domain": "node-snapshot",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.snapshot.create",
+      "input": "sha256:869f6af1d0e19c75f6393393fc702269fa09c99f311f5d41a9870a5b4092a6cd",
+      "output": "sha256:d824ebfd4a2a278b9f5b027fec27e7b6bf561403531576e8bf5af7789eecb7f9",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.snapshot.restore.preview",
+      "input": "sha256:4e222544ddcbc5c1c8d8dc935198c232987678098f3d118ca86204e035b61be4",
+      "output": "sha256:ae29aa52db6e360ecb1be1564f529de4026b535fae74a6c23cd4667b4846066d",
+      "risk": "read",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.snapshot.restore.confirm",
+      "input": "sha256:a12dd7c380a8f0e63213734605c38f599a53b27186b6117c1a72b4ce950e1762",
+      "output": "sha256:d13e4c39ee689fdf0d84e8866a27cd71b80ac21cd22243e22945d56d9cc1a9b5",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:01f4ca5815d7469d8133964cbc1e945b5e3eef51a4664565124f70c22c77fe8e": {
+      "counts": {
+        "additionalProperties": false,
+        "patternProperties": {
+          "^[a-z][a-z0-9_]{0,127}$": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "excluded": {
+        "items": {
+          "enum": [
+            "secret-values"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "format": {
+        "enum": [
+          "maia.node-snapshot/v1"
+        ],
+        "type": "string"
+      },
+      "nodeVersion": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$",
+        "type": "string"
+      },
+      "payload": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "digest": {
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "bytes",
+          "digest"
+        ],
+        "type": "object"
+      },
+      "schemaVersion": {
+        "maximum": 9007199254740991,
+        "minimum": 1,
+        "type": "integer"
+      }
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:4e222544ddcbc5c1c8d8dc935198c232987678098f3d118ca86204e035b61be4": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "path"
+      ],
+      "type": "object"
+    },
+    "sha256:869f6af1d0e19c75f6393393fc702269fa09c99f311f5d41a9870a5b4092a6cd": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "sha256:8ba00d499078e8ea0747ad1b597480d92c20511339f6ac84d8731b7c6896ece1": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:01f4ca5815d7469d8133964cbc1e945b5e3eef51a4664565124f70c22c77fe8e"
+      },
+      "required": [
+        "counts",
+        "createdAt",
+        "excluded",
+        "format",
+        "nodeVersion",
+        "payload",
+        "schemaVersion"
+      ],
+      "type": "object"
+    },
+    "sha256:a12dd7c380a8f0e63213734605c38f599a53b27186b6117c1a72b4ce950e1762": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "validUntil": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "digest",
+        "inputDigest",
+        "proof",
+        "revision",
+        "validUntil",
+        "path"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision",
+        ".validUntil: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:ae29aa52db6e360ecb1be1564f529de4026b535fae74a6c23cd4667b4846066d": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "current": {
+          "additionalProperties": false,
+          "properties": {
+            "counts": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-z][a-z0-9_]{0,127}$": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "type": "object"
+            },
+            "nodeVersion": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9.+-]{0,63}$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "counts",
+            "nodeVersion",
+            "schemaVersion"
+          ],
+          "type": "object"
+        },
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "liveSessions": {
+          "items": {
+            "maxLength": 128,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+            "type": "string"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "manifest": {
+          "$ref": "#/schemas/sha256:8ba00d499078e8ea0747ad1b597480d92c20511339f6ac84d8731b7c6896ece1"
+        },
+        "method": {
+          "enum": [
+            "node.snapshot.restore.preview"
+          ],
+          "type": "string"
+        },
+        "migrates": {
+          "type": "boolean"
+        },
+        "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        },
+        "revision": {
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "validUntil": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "digest",
+        "inputDigest",
+        "proof",
+        "revision",
+        "validUntil",
+        "current",
+        "liveSessions",
+        "manifest",
+        "method",
+        "migrates",
+        "path"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".current.counts: at most 1024 entities",
+        ".manifest.counts: at most 1024 entities",
+        ".manifest.createdAt: a valid UTC calendar timestamp",
+        ".revision: a signed 64-bit non-negative revision",
+        ".validUntil: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:d13e4c39ee689fdf0d84e8866a27cd71b80ac21cd22243e22945d56d9cc1a9b5": {
+      "additionalProperties": false,
+      "properties": {
+        "digest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "node.snapshot.restore.confirm"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        },
+        "receiptId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "replaced": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        },
+        "replayed": {
+          "type": "boolean"
+        },
+        "secretsToReEnter": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              "name": {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "scope": {
+                "enum": [
+                  "connection",
+                  "named",
+                  "trigger"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "scope"
+            ],
+            "type": "object"
+          },
+          "maxItems": 4096,
+          "type": "array"
+        },
+        "state": {
+          "enum": [
+            "staged",
+            "applied"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "digest",
+        "method",
+        "path",
+        "receiptId",
+        "replayed",
+        "secretsToReEnter",
+        "state"
+      ],
+      "type": "object"
+    },
+    "sha256:d824ebfd4a2a278b9f5b027fec27e7b6bf561403531576e8bf5af7789eecb7f9": {
+      "additionalProperties": false,
+      "properties": {
+        "bytes": {
+          "maximum": 9007199254740991,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "manifest": {
+          "$ref": "#/schemas/sha256:8ba00d499078e8ea0747ad1b597480d92c20511339f6ac84d8731b7c6896ece1"
+        },
+        "method": {
+          "enum": [
+            "node.snapshot.create"
+          ],
+          "type": "string"
+        },
+        "path": {
+          "maxLength": 4096,
+          "minLength": 1,
+          "pattern": "^\\/[^\\0]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "bytes",
+        "manifest",
+        "method",
+        "path"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".manifest.counts: at most 1024 entities",
+        ".manifest.createdAt: a valid UTC calendar timestamp"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

@@ -1,0 +1,1078 @@
+{
+  "domain": "node-status",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.status",
+      "input": "sha256:81e553bd502af55d67e77e5cabdcf5fceb8acaa3a3f29a3989e2cf5f56bac8ba",
+      "output": "sha256:2724cdaad3f5ec20bd14e2d633ed7d21f8f7c830a46415af2cff7ab8e4acaf6f",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "agent",
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "monitor.bootstrap.create",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:25d69959dfed5c12e3f6d4d67d3cc6f01116e53b425b9d2b4f9da9b75ac0792a",
+      "risk": "reversible",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "node.shutdown",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:126467db29908f4e13d095978c6b7554464169803bf3762cb4d8433330d9ec17",
+      "risk": "consequential",
+      "scope": [],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:26c614141439dfe16b222a3ebec19f8ad63e76bcfbdfaa2e6a380319acc54f14"
+      },
+      "required": [
+        "availableTrees",
+        "budget",
+        "state",
+        "unavailableTrees",
+        "warningTrees"
+      ],
+      "type": "object"
+    },
+    "sha256:126467db29908f4e13d095978c6b7554464169803bf3762cb4d8433330d9ec17": {
+      "additionalProperties": false,
+      "properties": {
+        "accepted": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        },
+        "method": {
+          "enum": [
+            "node.shutdown"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "accepted",
+        "method"
+      ],
+      "type": "object"
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:25d69959dfed5c12e3f6d4d67d3cc6f01116e53b425b9d2b4f9da9b75ac0792a": {
+      "additionalProperties": false,
+      "properties": {
+        "expiresAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "type": "string"
+        },
+        "instanceId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "monitor.bootstrap.create"
+          ],
+          "type": "string"
+        },
+        "url": {
+          "pattern": "^http:\\/\\/127\\.0\\.0\\.1:[1-9][0-9]{0,4}\\/#bootstrap=[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expiresAt",
+        "instanceId",
+        "method",
+        "url"
+      ],
+      "type": "object"
+    },
+    "sha256:26c614141439dfe16b222a3ebec19f8ad63e76bcfbdfaa2e6a380319acc54f14": {
+      "availableTrees": {
+        "maximum": 128,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "budget": {
+        "enum": [
+          "declared_per_tree_limit",
+          "unavailable_not_declared"
+        ],
+        "type": "string"
+      },
+      "maximumValue": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "state": {
+        "enum": [
+          "available",
+          "partial",
+          "unavailable"
+        ],
+        "type": "string"
+      },
+      "unavailableTrees": {
+        "maximum": 128,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "warningTrees": {
+        "maximum": 128,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "sha256:2724cdaad3f5ec20bd14e2d633ed7d21f8f7c830a46415af2cff7ab8e4acaf6f": {
+      "additionalProperties": false,
+      "properties": {
+        "admissionCaps": {
+          "additionalProperties": false,
+          "properties": {
+            "defaultAccountSessions": {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "maximumActiveSessions": {
+              "maximum": 64,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "defaultAccountSessions",
+            "maximumActiveSessions"
+          ],
+          "type": "object"
+        },
+        "checkout": {
+          "additionalProperties": false,
+          "properties": {
+            "branch": {
+              "pattern": "^[\\w./+-]{1,255}$",
+              "type": "string"
+            },
+            "commit": {
+              "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "commit"
+          ],
+          "type": "object"
+        },
+        "commit": {
+          "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+          "type": "string"
+        },
+        "executorHost": {
+          "additionalProperties": false,
+          "properties": {
+            "bubblewrap": {
+              "enum": [
+                "found",
+                "missing"
+              ],
+              "type": "string"
+            },
+            "procEnvironMitigation": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "state": {
+                      "enum": [
+                        "gateway_only"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "state"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "reason": {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "state": {
+                      "enum": [
+                        "withheld"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason",
+                    "state"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "readDenials": {
+              "enum": [
+                "inside_tmp",
+                "outside_tmp",
+                "unreadable"
+              ],
+              "type": "string"
+            },
+            "socat": {
+              "enum": [
+                "found",
+                "missing"
+              ],
+              "type": "string"
+            },
+            "userNamespaces": {
+              "enum": [
+                "allowed",
+                "no_nesting",
+                "restricted"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "bubblewrap",
+            "socat",
+            "userNamespaces"
+          ],
+          "type": "object"
+        },
+        "headlessApprovals": {
+          "enum": [
+            "off",
+            "on"
+          ],
+          "type": "string"
+        },
+        "host": {
+          "additionalProperties": false,
+          "properties": {
+            "diskFreePercent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "loadPerCpu": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "memoryAvailablePercent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "observedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "type": "string"
+            }
+          },
+          "required": [
+            "diskFreePercent",
+            "loadPerCpu",
+            "memoryAvailablePercent",
+            "observedAt"
+          ],
+          "type": "object"
+        },
+        "hostAuthority": {
+          "enum": [
+            "disabled",
+            "enabled"
+          ],
+          "type": "string"
+        },
+        "hostHealth": {
+          "additionalProperties": false,
+          "properties": {
+            "contributors": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "containment": {
+                    "enum": [
+                      "none"
+                    ],
+                    "type": "string"
+                  },
+                  "cpuPercent": {
+                    "minimum": 0,
+                    "type": "number"
+                  },
+                  "projectId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "rssBytes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sampleWindowMs": {
+                    "maximum": 30000,
+                    "minimum": 1000,
+                    "type": "integer"
+                  },
+                  "sessionId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "title": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "projectId",
+                  "sessionId"
+                ],
+                "type": "object"
+              },
+              "maxItems": 5,
+              "minItems": 1,
+              "type": "array"
+            },
+            "cpuCores": {
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991,
+              "type": "integer"
+            },
+            "cpuUsedPercent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "diskFreeGib": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "diskFreePercent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "diskPressure": {
+              "enum": [
+                "ok",
+                "warn",
+                "overloaded"
+              ],
+              "type": "string"
+            },
+            "diskTotalGib": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "loadPerCpu": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "memoryAvailableGib": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "memoryAvailablePercent": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "enum": [
+                    "Infinity",
+                    "-Infinity",
+                    "NaN"
+                  ],
+                  "type": "string"
+                }
+              ]
+            },
+            "memoryTotalGib": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "observedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "type": "string"
+            },
+            "pressure": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "level": {
+                      "enum": [
+                        "ok"
+                      ],
+                      "type": "string"
+                    },
+                    "resources": {
+                      "items": false,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "level",
+                    "resources"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "level": {
+                      "enum": [
+                        "busy",
+                        "warn",
+                        "overloaded"
+                      ],
+                      "type": "string"
+                    },
+                    "resources": {
+                      "additionalItems": {
+                        "enum": [
+                          "cpu",
+                          "memory",
+                          "disk"
+                        ],
+                        "type": "string"
+                      },
+                      "items": [
+                        {
+                          "enum": [
+                            "cpu",
+                            "memory",
+                            "disk"
+                          ],
+                          "type": "string"
+                        }
+                      ],
+                      "minItems": 1,
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "level",
+                    "resources"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "observedAt"
+          ],
+          "type": "object"
+        },
+        "hostName": {
+          "pattern": "^\\P{Cc}{1,253}$",
+          "type": "string"
+        },
+        "instanceId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "lifecycle": {
+          "enum": [
+            "starting",
+            "ready",
+            "draining",
+            "stopped",
+            "failed"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "node.status"
+          ],
+          "type": "string"
+        },
+        "pid": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "processResources": {
+          "additionalProperties": false,
+          "properties": {
+            "activeTrees": {
+              "maximum": 128,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "admission": {
+              "additionalProperties": false,
+              "properties": {
+                "availableTrees": {
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "capacity": {
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "queuedSpawns": {
+                  "enum": [
+                    0
+                  ],
+                  "type": "number"
+                },
+                "state": {
+                  "enum": [
+                    "available",
+                    "degraded",
+                    "pressured",
+                    "saturated",
+                    "unavailable"
+                  ],
+                  "type": "string"
+                },
+                "usedTrees": {
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "availableTrees",
+                "capacity",
+                "queuedSpawns",
+                "state",
+                "usedTrees"
+              ],
+              "type": "object"
+            },
+            "capability": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hardLimitEnforcement": {
+                      "enum": [
+                        "enforced"
+                      ],
+                      "type": "string"
+                    },
+                    "metricSampling": {
+                      "enum": [
+                        "host_sampled"
+                      ],
+                      "type": "string"
+                    },
+                    "mode": {
+                      "enum": [
+                        "hard_containment"
+                      ],
+                      "type": "string"
+                    },
+                    "observedPressureTermination": {
+                      "enum": [
+                        "disabled"
+                      ],
+                      "type": "string"
+                    },
+                    "releaseQualified": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "sourceCandidate": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "hardLimitEnforcement",
+                    "metricSampling",
+                    "mode",
+                    "observedPressureTermination",
+                    "releaseQualified",
+                    "sourceCandidate"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hardLimitEnforcement": {
+                      "enum": [
+                        "unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "metricSampling": {
+                      "enum": [
+                        "host_sampled"
+                      ],
+                      "type": "string"
+                    },
+                    "mode": {
+                      "enum": [
+                        "macos_cooperative"
+                      ],
+                      "type": "string"
+                    },
+                    "observedPressureTermination": {
+                      "enum": [
+                        "disabled"
+                      ],
+                      "type": "string"
+                    },
+                    "releaseQualified": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "sourceCandidate": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "hardLimitEnforcement",
+                    "metricSampling",
+                    "mode",
+                    "observedPressureTermination",
+                    "releaseQualified",
+                    "sourceCandidate"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hardLimitEnforcement": {
+                      "enum": [
+                        "unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "metricSampling": {
+                      "enum": [
+                        "unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "mode": {
+                      "enum": [
+                        "unavailable"
+                      ],
+                      "type": "string"
+                    },
+                    "observedPressureTermination": {
+                      "enum": [
+                        "disabled"
+                      ],
+                      "type": "string"
+                    },
+                    "releaseQualified": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "sourceCandidate": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "hardLimitEnforcement",
+                    "metricSampling",
+                    "mode",
+                    "observedPressureTermination",
+                    "releaseQualified",
+                    "sourceCandidate"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            "cleanupUnknownTrees": {
+              "maximum": 128,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "fencedTrees": {
+              "maximum": 128,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "nextStep": {
+              "enum": [
+                "close_idle_terminal",
+                "inspect_cleanup_unknown",
+                "inspect_observed_pressure",
+                "none",
+                "run_node_in_delegated_cgroup",
+                "upgrade_kernel",
+                "verify_native_host"
+              ],
+              "type": "string"
+            },
+            "observations": {
+              "additionalProperties": false,
+              "properties": {
+                "cpuTimeMilliseconds": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "fileDescriptorCount": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "ioReadBytes": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "ioWriteBytes": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "observedPeakRssBytes": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "processCount": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "rssBytes": {
+                  "$ref": "#/schemas/sha256:08fafba4c626dd7e934313292e1be11e75fc95d657a91c632bc973cf27b64b58"
+                },
+                "treeCount": {
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "cpuTimeMilliseconds",
+                "fileDescriptorCount",
+                "ioReadBytes",
+                "ioWriteBytes",
+                "observedPeakRssBytes",
+                "processCount",
+                "rssBytes",
+                "treeCount"
+              ],
+              "type": "object"
+            },
+            "pressure": {
+              "enum": [
+                "admission_degraded",
+                "cgroup_delegation_unavailable",
+                "cleanup_unknown",
+                "healthy",
+                "landlock_scoped_unavailable",
+                "observed_pressure",
+                "warning"
+              ],
+              "type": "string"
+            },
+            "supervision": {
+              "additionalProperties": false,
+              "properties": {
+                "trackedTrees": {
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "watcherFibers": {
+                  "maximum": 128,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "trackedTrees",
+                "watcherFibers"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "activeTrees",
+            "admission",
+            "capability",
+            "cleanupUnknownTrees",
+            "fencedTrees",
+            "nextStep",
+            "observations",
+            "pressure",
+            "supervision"
+          ],
+          "type": "object"
+        },
+        "profile": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "startedAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "type": "string"
+        },
+        "storage": {
+          "additionalProperties": false,
+          "properties": {
+            "events": {
+              "additionalProperties": false,
+              "properties": {
+                "checkpointBlocked": {
+                  "type": "boolean"
+                },
+                "excessBytes": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "oldestAgeMs": {
+                  "maximum": 9007199254740991,
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "excessBytes"
+              ],
+              "type": "object"
+            },
+            "integrity": {
+              "enum": [
+                "ok",
+                "unavailable"
+              ],
+              "type": "string"
+            },
+            "journalMode": {
+              "enum": [
+                "wal"
+              ],
+              "type": "string"
+            },
+            "schemaTag": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^maia\\.node-storage\\/v[1-9]\\d*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "exclusiveMinimum": 0,
+              "maximum": 65535,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "integrity",
+            "journalMode",
+            "schemaTag",
+            "schemaVersion"
+          ],
+          "type": "object"
+        },
+        "version": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "instanceId",
+        "lifecycle",
+        "pid",
+        "profile",
+        "startedAt",
+        "method",
+        "processResources",
+        "storage"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".hostHealth.contributors[].title: a one-line title of 1 to 80 characters without surrounding spaces",
+        ".processResources: a consistent bounded process-resource health projection"
+      ]
+    },
+    "sha256:81e553bd502af55d67e77e5cabdcf5fceb8acaa3a3f29a3989e2cf5f56bac8ba": {
+      "additionalProperties": false,
+      "properties": {
+        "hostHealth": {
+          "anyOf": [
+            {
+              "enum": [
+                true
+              ],
+              "type": "boolean"
+            },
+            {
+              "enum": [
+                "pressure"
+              ],
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

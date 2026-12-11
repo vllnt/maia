@@ -1,0 +1,504 @@
+{
+  "domain": "migration",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "migration.plan.check",
+      "input": "sha256:00a6cfbe7ec9e1b8d88d7c652ea3efd3b127e371708d82b68da10996fbd335c9",
+      "output": "sha256:d8b0947de4e85bf65bc3f77f7f1327e3283c75ffc31b08d7cfe79d95ae56b2c9",
+      "risk": "read",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:00a6cfbe7ec9e1b8d88d7c652ea3efd3b127e371708d82b68da10996fbd335c9": {
+      "additionalProperties": false,
+      "properties": {
+        "accountableActorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "class": {
+                    "enum": [
+                      "projects"
+                    ],
+                    "type": "string"
+                  },
+                  "commandId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "rootPath": {
+                    "maxLength": 4096,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "class",
+                  "commandId",
+                  "rootPath"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "class": {
+                    "enum": [
+                      "agents"
+                    ],
+                    "type": "string"
+                  },
+                  "connectionId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "effort": {
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high",
+                      "xhigh",
+                      "max",
+                      "ultra"
+                    ],
+                    "type": "string"
+                  },
+                  "harness": {
+                    "enum": [
+                      "claude-code",
+                      "codex-cli",
+                      "maia-agent",
+                      "pi"
+                    ],
+                    "type": "string"
+                  },
+                  "instruction": {
+                    "maxLength": 16384,
+                    "minLength": 1,
+                    "pattern": "^[^\\0]*$",
+                    "type": "string"
+                  },
+                  "model": {
+                    "maxLength": 256,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "class",
+                  "harness",
+                  "instruction",
+                  "name"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "class": {
+                    "enum": [
+                      "routines"
+                    ],
+                    "type": "string"
+                  },
+                  "schedule": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "expression": {
+                            "pattern": "^[0-9A-Za-z*/,-]{1,64}(?: [0-9A-Za-z*/,-]{1,64}){4}$",
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "maxLength": 64,
+                            "pattern": "^[A-Za-z][A-Za-z0-9_+-]*(?:\\/[A-Za-z0-9_+-]+){0,2}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "expression",
+                          "timezone"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "event": {
+                            "maxLength": 128,
+                            "pattern": "^[a-z][a-z0-9_-]*(?:\\.[a-z][a-z0-9_-]*){1,4}$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "event"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "allOf": [
+                              {
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+                              }
+                            ],
+                            "maxLength": 64,
+                            "minLength": 10,
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "at"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "everyMinutes": {
+                            "maximum": 527040,
+                            "minimum": 1,
+                            "type": "integer"
+                          },
+                          "startsAt": {
+                            "allOf": [
+                              {
+                                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+                              }
+                            ],
+                            "maxLength": 64,
+                            "minLength": 10,
+                            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "everyMinutes",
+                          "startsAt"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "template": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "agentId": {
+                        "allOf": [
+                          {
+                            "pattern": "^agent_[a-f0-9]{32}$"
+                          }
+                        ],
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      },
+                      "connectionId": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      },
+                      "executor": {
+                        "pattern": "^[a-z][a-z0-9-]{0,62}$",
+                        "type": "string"
+                      },
+                      "mode": {
+                        "enum": [
+                          "new",
+                          "continue"
+                        ],
+                        "type": "string"
+                      },
+                      "model": {
+                        "maxLength": 256,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
+                        "type": "string"
+                      },
+                      "projectId": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      },
+                      "prompt": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "sessionId": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "projectId",
+                      "prompt"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "class",
+                  "schedule"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "class": {
+                    "enum": [
+                      "sessions"
+                    ],
+                    "type": "string"
+                  },
+                  "executor": {
+                    "enum": [
+                      "claude-code",
+                      "codex-cli"
+                    ],
+                    "type": "string"
+                  },
+                  "projectId": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "class",
+                  "executor"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "maxItems": 256,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].instruction: an unnamed filter",
+        ".items[].name: a display name without terminal or line controls",
+        ".items[].schedule.at: a valid UTC calendar timestamp",
+        ".items[].schedule.startsAt: a valid UTC calendar timestamp",
+        ".items[].template.prompt: turn input encoded as at most 16384 UTF-8 bytes",
+        ".items[].template: an Agent alone, or an executor or a Connection for the Session, a model only with a Connection, the continue mode only with an Agent or a target Session, and a target Session only in the continue mode with no route of its own"
+      ]
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:d8b0947de4e85bf65bc3f77f7f1327e3283c75ffc31b08d7cfe79d95ae56b2c9": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "anyOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "forecast": {
+                    "enum": [
+                      "create"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "forecast"
+                ],
+                "type": "object"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "maxLength": 128,
+                    "minLength": 1,
+                    "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                    "type": "string"
+                  },
+                  "fix": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "forecast": {
+                    "enum": [
+                      "refuse"
+                    ],
+                    "type": "string"
+                  },
+                  "needs": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "accountableActorId": {
+                        "maxLength": 128,
+                        "minLength": 1,
+                        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                        "type": "string"
+                      },
+                      "connection": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "executor": {
+                            "enum": [
+                              "claude-code",
+                              "codex-cli"
+                            ],
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "executor"
+                        ],
+                        "type": "object"
+                      },
+                      "grant": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "connectionId": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                            "type": "string"
+                          },
+                          "projectId": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "connectionId"
+                        ],
+                        "type": "object"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  "reason": {
+                    "maxLength": 2048,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "code",
+                  "fix",
+                  "forecast",
+                  "reason"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "maxItems": 256,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "migration.plan.check"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

@@ -1,0 +1,667 @@
+{
+  "domain": "mcp-servers",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "mcp.servers.list",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:282b39ebe05bfd928d9df08efc42430de545797357782dc7a89480f0426c6a46",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "mcp.servers.change.preview",
+      "input": "sha256:2978c22c0988e3e5845dfadae9222d653c513c4bfe7735d8ab58824c1f2882b3",
+      "output": "sha256:edac8f70e3aecb617156999511ab1af8e1963aa28e41a17fb08555f7183450e8",
+      "risk": "reversible",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "mcp.servers.change.confirm",
+      "input": "sha256:362ca8f687a77b8ef871c9e1408dc64a25eada9a98564875f224b2320f9948ed",
+      "output": "sha256:26dbe3afd75fffea1359e600df6a58f30edd746718ed8070a7de03f7ebf781ae",
+      "risk": "consequential",
+      "scope": [
+        "loopback-only"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:176fdc3fa28d2519a706ebcae0b6516e523be9c88bca3105572db1e8097c016b": {
+      "anyOf": [
+        {
+          "$ref": "#/schemas/sha256:bbac6d04ed59b60f2fab75bfe545bde4d841774e47687d8a62af8073289740b6"
+        },
+        {
+          "$ref": "#/schemas/sha256:23b7046ac09530ebb785906665976e1baba67769009fa6cecdf2eb6bd0ac933d"
+        }
+      ]
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:1ed521f643344d15eef6e2fb0aa0e5752e7043ac16a6515080378d0d38d756c1": {
+      "name": {
+        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+        "type": "string"
+      },
+      "transport": {
+        "$ref": "#/schemas/sha256:a09c0527e6588c9f365eb52843f096e197d7779bf16570baafb8f331d57c8dfa"
+      }
+    },
+    "sha256:23b7046ac09530ebb785906665976e1baba67769009fa6cecdf2eb6bd0ac933d": {
+      "additionalProperties": false,
+      "properties": {
+        "expectedRevision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "remove"
+          ],
+          "type": "string"
+        },
+        "name": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "expectedRevision",
+        "kind",
+        "name"
+      ],
+      "type": "object"
+    },
+    "sha256:26dbe3afd75fffea1359e600df6a58f30edd746718ed8070a7de03f7ebf781ae": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "add",
+            "remove"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "mcp.servers.change.confirm"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "aggregateRevision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "eventCursor": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "method": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "proposedBy": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "receiptId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "enum": [
+                1
+              ],
+              "type": "number"
+            },
+            "state": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "type": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "updatedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "aggregateRevision",
+            "commandId",
+            "createdAt",
+            "eventCursor",
+            "method",
+            "receiptId",
+            "schemaVersion",
+            "state",
+            "target",
+            "updatedAt"
+          ],
+          "type": "object"
+        },
+        "server": {
+          "$ref": "#/schemas/sha256:a9db537b2ce0e56641009386d5818699d2a022e4b9c1779d62a96ab95923eb6c"
+        }
+      },
+      "required": [
+        "actorId",
+        "commandId",
+        "delivery",
+        "inputDigest",
+        "kind",
+        "method",
+        "receipt",
+        "server"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ".server.createdAt: a valid UTC calendar timestamp",
+        ".server.name: a name that does not start with maia",
+        ".server.revision: a signed 64-bit non-negative revision",
+        ".server.transport.args[]: an argument without control characters",
+        ".server.transport.command: an absolute path without control characters",
+        ".server.transport.url: an https URL, or http to a loopback host, without credentials, query or fragment",
+        ".server.updatedAt: a valid UTC calendar timestamp",
+        ": a confirmed change bound to its server and receipt"
+      ]
+    },
+    "sha256:282b39ebe05bfd928d9df08efc42430de545797357782dc7a89480f0426c6a46": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:a9db537b2ce0e56641009386d5818699d2a022e4b9c1779d62a96ab95923eb6c"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "mcp.servers.list"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].name: a name that does not start with maia",
+        ".items[].revision: a signed 64-bit non-negative revision",
+        ".items[].transport.args[]: an argument without control characters",
+        ".items[].transport.command: an absolute path without control characters",
+        ".items[].transport.url: an https URL, or http to a loopback host, without credentials, query or fragment",
+        ".items[].updatedAt: a valid UTC calendar timestamp"
+      ]
+    },
+    "sha256:2978c22c0988e3e5845dfadae9222d653c513c4bfe7735d8ab58824c1f2882b3": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:176fdc3fa28d2519a706ebcae0b6516e523be9c88bca3105572db1e8097c016b"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.name: a name that does not start with maia",
+        ".change.server.name: a name that does not start with maia",
+        ".change.server.transport.args[]: an argument without control characters",
+        ".change.server.transport.command: an absolute path without control characters",
+        ".change.server.transport.url: an https URL, or http to a loopback host, without credentials, query or fragment"
+      ]
+    },
+    "sha256:362ca8f687a77b8ef871c9e1408dc64a25eada9a98564875f224b2320f9948ed": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:176fdc3fa28d2519a706ebcae0b6516e523be9c88bca3105572db1e8097c016b"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.name: a name that does not start with maia",
+        ".change.server.name: a name that does not start with maia",
+        ".change.server.transport.args[]: an argument without control characters",
+        ".change.server.transport.command: an absolute path without control characters",
+        ".change.server.transport.url: an https URL, or http to a loopback host, without credentials, query or fragment"
+      ]
+    },
+    "sha256:94c83702e299bf6aa53cd26db4f9c9503bbe9877479cfb59b1d6a5efb8d6a73d": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:1ed521f643344d15eef6e2fb0aa0e5752e7043ac16a6515080378d0d38d756c1"
+      },
+      "required": [
+        "name",
+        "transport"
+      ],
+      "type": "object"
+    },
+    "sha256:991e2291f4938357a8461f0094981b763084b40e7581a14f1a049731c1450dad": {
+      "additionalProperties": false,
+      "properties": {
+        "args": {
+          "items": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "command": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "pattern": "^\\/",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "stdio"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "args",
+        "command",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "sha256:a09c0527e6588c9f365eb52843f096e197d7779bf16570baafb8f331d57c8dfa": {
+      "anyOf": [
+        {
+          "$ref": "#/schemas/sha256:991e2291f4938357a8461f0094981b763084b40e7581a14f1a049731c1450dad"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "http"
+              ],
+              "type": "string"
+            },
+            "url": {
+              "maxLength": 2048,
+              "minLength": 4,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "url"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "sha256:a9db537b2ce0e56641009386d5818699d2a022e4b9c1779d62a96ab95923eb6c": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:f6c526130c5f0b00afe7a62cecbe1283b9a1b14bf2dffb15ab2f59d6249e69c2"
+      },
+      "required": [
+        "actorId",
+        "createdAt",
+        "name",
+        "revision",
+        "schemaVersion",
+        "state",
+        "transport",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:bbac6d04ed59b60f2fab75bfe545bde4d841774e47687d8a62af8073289740b6": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:be9c568de56ffc27fcb27078b3d0bc2e6557560f2e9afab1e65bf9aa62431338"
+      },
+      "required": [
+        "kind",
+        "server"
+      ],
+      "type": "object"
+    },
+    "sha256:be9c568de56ffc27fcb27078b3d0bc2e6557560f2e9afab1e65bf9aa62431338": {
+      "kind": {
+        "enum": [
+          "add"
+        ],
+        "type": "string"
+      },
+      "server": {
+        "$ref": "#/schemas/sha256:94c83702e299bf6aa53cd26db4f9c9503bbe9877479cfb59b1d6a5efb8d6a73d"
+      }
+    },
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "sha256:edac8f70e3aecb617156999511ab1af8e1963aa28e41a17fb08555f7183450e8": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/schemas/sha256:176fdc3fa28d2519a706ebcae0b6516e523be9c88bca3105572db1e8097c016b"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "current": {
+          "$ref": "#/schemas/sha256:a9db537b2ce0e56641009386d5818699d2a022e4b9c1779d62a96ab95923eb6c"
+        },
+        "expiresAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "issuedAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "mcp.servers.change.preview"
+          ],
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof",
+        "actorId",
+        "expiresAt",
+        "issuedAt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.name: a name that does not start with maia",
+        ".change.server.name: a name that does not start with maia",
+        ".change.server.transport.args[]: an argument without control characters",
+        ".change.server.transport.command: an absolute path without control characters",
+        ".change.server.transport.url: an https URL, or http to a loopback host, without credentials, query or fragment",
+        ".current.createdAt: a valid UTC calendar timestamp",
+        ".current.name: a name that does not start with maia",
+        ".current.revision: a signed 64-bit non-negative revision",
+        ".current.transport.args[]: an argument without control characters",
+        ".current.transport.command: an absolute path without control characters",
+        ".current.transport.url: an https URL, or http to a loopback host, without credentials, query or fragment",
+        ".current.updatedAt: a valid UTC calendar timestamp",
+        ".expiresAt: a valid UTC calendar timestamp",
+        ".issuedAt: a valid UTC calendar timestamp",
+        ": a forward-timed preview of the server a change names"
+      ]
+    },
+    "sha256:f6c526130c5f0b00afe7a62cecbe1283b9a1b14bf2dffb15ab2f59d6249e69c2": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "name": {
+        "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+        "type": "string"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.mcp-server/v1"
+        ],
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "removed"
+        ],
+        "type": "string"
+      },
+      "transport": {
+        "$ref": "#/schemas/sha256:a09c0527e6588c9f365eb52843f096e197d7779bf16570baafb8f331d57c8dfa"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

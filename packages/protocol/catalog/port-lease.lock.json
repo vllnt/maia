@@ -1,0 +1,759 @@
+{
+  "domain": "port-lease",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "port.lease.acquire",
+      "input": "sha256:7ec3f4303df5117bfd8529a0416ed8f286600585d6adb5dfd0611f590ad6a183",
+      "output": "sha256:a55b6f433a6dac7f34857c1d14afa2857d6709ad4be117460f907d453dd2e3a4",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "port.lease.renew",
+      "input": "sha256:49d3c44b2432653624792131013544ac0026b41e700d51b01780687a3c77daa9",
+      "output": "sha256:c165dfbf70a9c3df48348b8b74619b5bd211c61a0f542ee9b125f581d8e4b1b3",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "port.lease.release",
+      "input": "sha256:34436d6e73928ad8fc8a8b78c442171b0430a361afdb65ab626c5b2f93c5e90f",
+      "output": "sha256:d9308b2f6bb361f52725851ff6383a73b0c428136973f10e835dbd24db05160b",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "port.lease.list",
+      "input": "sha256:ca5385ecbfa01bcebfc24d4389f6eb2f39ca1de60ffbd9451d48a62d707e1680",
+      "output": "sha256:dff0b335b0f57f3032f4b58cf72f1e091b896011b52c24680dd828937eb20509",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "sdk",
+        "session"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:34436d6e73928ad8fc8a8b78c442171b0430a361afdb65ab626c5b2f93c5e90f": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "leaseId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "leaseId"
+      ],
+      "type": "object"
+    },
+    "sha256:49d3c44b2432653624792131013544ac0026b41e700d51b01780687a3c77daa9": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "expectedRevision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "leaseId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "expectedRevision",
+        "leaseId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:5bd820e4ed1de64f097331dda37bc8b9a4a38583b26d5665810da0c70d2dcc15": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "session"
+              ],
+              "type": "string"
+            },
+            "sessionId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "sessionId"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "enum": [
+                "principal"
+              ],
+              "type": "string"
+            },
+            "principalId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "principalId"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "sha256:7ec3f4303df5117bfd8529a0416ed8f286600585d6adb5dfd0611f590ad6a183": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "count": {
+          "maximum": 8,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "preferred": {
+          "maximum": 65535,
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "purpose": {
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+          "type": "string"
+        },
+        "sessionId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "commandId",
+        "purpose"
+      ],
+      "type": "object"
+    },
+    "sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "aggregateRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "commandId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "eventCursor": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "method": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "proposedBy": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "receiptId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          1
+        ],
+        "type": "number"
+      },
+      "state": {
+        "enum": [
+          "succeeded"
+        ],
+        "type": "string"
+      },
+      "target": {
+        "$ref": "#/schemas/sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:a55b6f433a6dac7f34857c1d14afa2857d6709ad4be117460f907d453dd2e3a4": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "lease": {
+          "$ref": "#/schemas/sha256:bd1405d310f7b94d9dd4cb0f1d6c68bd7bbe5b1081dfc7ae38ec892c0f59a992"
+        },
+        "method": {
+          "enum": [
+            "port.lease.acquire"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "lease",
+        "receipt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".lease.expiresAt: a valid UTC calendar timestamp",
+        ".lease.grantedAt: a valid UTC calendar timestamp",
+        ".lease.ports: unique ports",
+        ".lease.revision: a signed 64-bit non-negative revision",
+        ".lease.updatedAt: a valid UTC calendar timestamp",
+        ".lease: a consistent port lease lifecycle",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a new active lease bound to its receipt"
+      ]
+    },
+    "sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9578777125f2f3f51b0726d060f451b2e9a65027455349a1885f31bf8b8e7cb2"
+      },
+      "required": [
+        "actorId",
+        "aggregateRevision",
+        "commandId",
+        "createdAt",
+        "eventCursor",
+        "method",
+        "receiptId",
+        "schemaVersion",
+        "state",
+        "target",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:bd1405d310f7b94d9dd4cb0f1d6c68bd7bbe5b1081dfc7ae38ec892c0f59a992": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:f507d51c68be7323ffe674c37bdf71f6692fc4be35c5093676b0874221719e24"
+      },
+      "required": [
+        "expiresAt",
+        "grantedAt",
+        "leaseId",
+        "owner",
+        "ports",
+        "purpose",
+        "revision",
+        "schemaVersion",
+        "state",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:c165dfbf70a9c3df48348b8b74619b5bd211c61a0f542ee9b125f581d8e4b1b3": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "expectedRevision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        },
+        "lease": {
+          "$ref": "#/schemas/sha256:bd1405d310f7b94d9dd4cb0f1d6c68bd7bbe5b1081dfc7ae38ec892c0f59a992"
+        },
+        "method": {
+          "enum": [
+            "port.lease.renew"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "lease",
+        "receipt",
+        "expectedRevision",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".expectedRevision: a signed 64-bit non-negative revision",
+        ".lease.expiresAt: a valid UTC calendar timestamp",
+        ".lease.grantedAt: a valid UTC calendar timestamp",
+        ".lease.ports: unique ports",
+        ".lease.revision: a signed 64-bit non-negative revision",
+        ".lease.updatedAt: a valid UTC calendar timestamp",
+        ".lease: a consistent port lease lifecycle",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": an active lease advanced by one revision"
+      ]
+    },
+    "sha256:ca5385ecbfa01bcebfc24d4389f6eb2f39ca1de60ffbd9451d48a62d707e1680": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "sessionId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "sha256:d9308b2f6bb361f52725851ff6383a73b0c428136973f10e835dbd24db05160b": {
+      "additionalProperties": false,
+      "properties": {
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "lease": {
+          "$ref": "#/schemas/sha256:bd1405d310f7b94d9dd4cb0f1d6c68bd7bbe5b1081dfc7ae38ec892c0f59a992"
+        },
+        "method": {
+          "enum": [
+            "port.lease.release"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "$ref": "#/schemas/sha256:b0d466b0bf09d243aea4b23e6d44bc152c1eef65cd7f47592e163b7cad7d12de"
+        }
+      },
+      "required": [
+        "commandId",
+        "delivery",
+        "lease",
+        "receipt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".lease.expiresAt: a valid UTC calendar timestamp",
+        ".lease.grantedAt: a valid UTC calendar timestamp",
+        ".lease.ports: unique ports",
+        ".lease.revision: a signed 64-bit non-negative revision",
+        ".lease.updatedAt: a valid UTC calendar timestamp",
+        ".lease: a consistent port lease lifecycle",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": an ended lease bound to its receipt"
+      ]
+    },
+    "sha256:dff0b335b0f57f3032f4b58cf72f1e091b896011b52c24680dd828937eb20509": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "lease": {
+                "$ref": "#/schemas/sha256:bd1405d310f7b94d9dd4cb0f1d6c68bd7bbe5b1081dfc7ae38ec892c0f59a992"
+              },
+              "probes": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "inUse": {
+                      "type": "boolean"
+                    },
+                    "port": {
+                      "maximum": 65535,
+                      "minimum": 1024,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "inUse",
+                    "port"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "lease",
+              "probes"
+            ],
+            "type": "object"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "port.lease.list"
+          ],
+          "type": "string"
+        },
+        "nextCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "range": {
+          "additionalProperties": false,
+          "properties": {
+            "end": {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            },
+            "start": {
+              "maximum": 65535,
+              "minimum": 1024,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "end",
+            "start"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "items",
+        "method",
+        "range"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].lease.expiresAt: a valid UTC calendar timestamp",
+        ".items[].lease.grantedAt: a valid UTC calendar timestamp",
+        ".items[].lease.ports: unique ports",
+        ".items[].lease.revision: a signed 64-bit non-negative revision",
+        ".items[].lease.updatedAt: a valid UTC calendar timestamp",
+        ".items[].lease: a consistent port lease lifecycle",
+        ".items[]: one probe per port of an active lease",
+        ".range: an ascending port range",
+        ": unique leases and a cursor only after items"
+      ]
+    },
+    "sha256:e083ba0649b030c1659413aa425913691f84c643705be3280c5bbb4a6ce96fbf": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "type": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "type"
+      ],
+      "type": "object"
+    },
+    "sha256:f507d51c68be7323ffe674c37bdf71f6692fc4be35c5093676b0874221719e24": {
+      "endReason": {
+        "enum": [
+          "owner_missing",
+          "owner_released",
+          "session_ended",
+          "ttl_expired"
+        ],
+        "type": "string"
+      },
+      "expiresAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "grantedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "leaseId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "owner": {
+        "$ref": "#/schemas/sha256:5bd820e4ed1de64f097331dda37bc8b9a4a38583b26d5665810da0c70d2dcc15"
+      },
+      "ports": {
+        "items": {
+          "maximum": 65535,
+          "minimum": 1024,
+          "type": "integer"
+        },
+        "maxItems": 8,
+        "minItems": 1,
+        "type": "array"
+      },
+      "purpose": {
+        "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$",
+        "type": "string"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.port-lease/v1"
+        ],
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "expired",
+          "released"
+        ],
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

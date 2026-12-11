@@ -280,15 +280,43 @@ changed. The
 [harness README](https://github.com/vllnt/maia/blob/main/services/node/src/harness/README.md)
 describes the format.
 
-A list that a test pins, such as the protocol's operations, the
-Desktop operations, the CLI's usage lines and leaves or the coordinator's
-MCP tools, lives in a `*.pin.txt` file next to its test: the entries sorted,
-one per line. Two changes that add different entries touch different lines,
-so they merge without a conflict, where a count or a digest made every
-change edit the same line. After a change to one of those lists, run
-`pnpm pins:write`: it reruns only the pinning tests, which rewrite their
-files, and the diff shows what changed. A test whose list no longer matches
-its file fails with a message that names that command.
+A list that a test pins, such as the CLI's usage lines and leaves or the
+coordinator's MCP tools, lives in a `*.pin.txt` file next to its test: the
+entries sorted, one per line. Two changes that add different entries touch
+different lines, so they merge without a conflict, where a count or a digest
+made every change edit the same line. After a change to one of those lists,
+run `pnpm pins:write`: it reruns only the pinning tests, which rewrite their
+files, rewrites the catalog lock, and the diff shows what changed. A test
+whose list no longer matches its file fails with a message that names that
+command.
+
+## Catalog lock
+
+Status: Source candidate. The protocol's operations are locked in
+`packages/protocol/catalog/<domain>.lock.json`, one file per registry
+feature. Each entry holds an operation's ID, risk, scope (`loopback-only`,
+`paired-operator`, `paired-reader`), surfaces, the protocol version it entered
+the lock under (`since`), and the digests of its input, output and error JSON
+Schema, which the protocol's own exporter writes from Effect Schema. The file
+keeps those schemas too, each repeated subtree once, so a check can compare
+their structure.
+
+`node scripts/quality/catalog-lock.mjs --check` runs in `pnpm check:static`
+and the pre-push checks. It exits 1 on a breaking change: a removed
+operation, field or union member, an added required field, a field that
+turns required or optional, a narrowed literal set, a changed risk or scope,
+a dropped surface, or any other schema difference it cannot prove additive.
+An added operation, optional field, literal, union member or surface passes,
+with a notice. `--write` (or `pnpm pins:write`) records the current catalog;
+an intended break updates the lock in the same pull request, which says why.
+
+JSON Schema cannot express a custom filter or a declaration, and the exporter
+drops both silently. Each exported schema lists them under `x-maia-opaque` by
+path and label (`.text: text of at most 8192 UTF-8 bytes`), and the check
+fails on any label that goes, changes or appears on a field that was there
+before. A change to a predicate that keeps its label stays out of sight; give
+such a check a new label. A schema the exporter cannot write at all fails the
+check.
 
 ## Flaky tests
 

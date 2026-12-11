@@ -1,0 +1,1100 @@
+{
+  "domain": "agents",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "agents.detect",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:504b2afe4f10941263ca9b8e531cb8278244ac573c10ebed6ddf047b8c4523f3",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "agents.list",
+      "input": "sha256:abeb7875ec520d57fa6bab648fc5ca2917863fb864da5c4c7e8d7885b1a8cd69",
+      "output": "sha256:78dfdbc171bd1813b40d71a4a4c0b2d751b6c7dc76ead54819175369f5d3a02c",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "agents.show",
+      "input": "sha256:62d6391f7e6d56699e7562f02c9be7e835cdf238f8c1cf7a099f2c2472d68f9c",
+      "output": "sha256:a8b40793d235cb7cc1e92b90417f0606d7e1c59225b027741f79e488cff69f19",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "agents.change.preview",
+      "input": "sha256:fb55fee934f5bd29dac7e0672d3c9e67162e2e7f6161bee14e46c8dd69539e86",
+      "output": "sha256:c8fb8982b376c6fb8e91b8302724dafbbc4d68eb1be3aabb1d85eb123deca6dc",
+      "risk": "reversible",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "agents.change.confirm",
+      "input": "sha256:8538582428f1172327e660160df1ee432b89993c77efe64935854e46508eed19",
+      "output": "sha256:7be14e82ee73443e6985de835b2ad4a60f57093e2a6439dfddc05826a061c7dd",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:140ce7578607933ba88d1fe717bd3e6c53b7bb5da578ecb41501d2dd271ddade": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:1e3aad311af2ffe136f6237240f78672c0d356fbb6e9557be9f1d2d47ad7f4b1"
+      },
+      "required": [
+        "agentId",
+        "expectedRevision",
+        "kind",
+        "spec"
+      ],
+      "type": "object"
+    },
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:1e3aad311af2ffe136f6237240f78672c0d356fbb6e9557be9f1d2d47ad7f4b1": {
+      "agentId": {
+        "allOf": [
+          {
+            "pattern": "^agent_[a-f0-9]{32}$"
+          }
+        ],
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "expectedRevision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "revise"
+        ],
+        "type": "string"
+      },
+      "spec": {
+        "$ref": "#/schemas/sha256:bca0ca74bcd6e980c20e25b843473913f607a79ff31a7ee09815214bdadfb8d8"
+      }
+    },
+    "sha256:504b2afe4f10941263ca9b8e531cb8278244ac573c10ebed6ddf047b8c4523f3": {
+      "additionalProperties": false,
+      "properties": {
+        "harnesses": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "folders": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "path": {
+                      "maxLength": 512,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "scope": {
+                      "enum": [
+                        "user"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "scope"
+                  ],
+                  "type": "object"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              "found": {
+                "type": "boolean"
+              },
+              "id": {
+                "enum": [
+                  "claude-code",
+                  "codex-cli"
+                ],
+                "type": "string"
+              },
+              "version": {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "folders",
+              "found",
+              "id"
+            ],
+            "type": "object"
+          },
+          "maxItems": 2,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "agents.detect"
+          ],
+          "type": "string"
+        },
+        "scopes": {
+          "additionalProperties": false,
+          "properties": {
+            "user": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "ok"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "failed",
+                        "invalid_output",
+                        "output_too_large",
+                        "timeout",
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "status": {
+                      "enum": [
+                        "unavailable"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          },
+          "required": [
+            "user"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "harnesses",
+        "method",
+        "scopes"
+      ],
+      "type": "object"
+    },
+    "sha256:5357d3941388b2f65968edfe65037802324bceb3dc5e59e47e6d3579545625c8": {
+      "kind": {
+        "enum": [
+          "create"
+        ],
+        "type": "string"
+      },
+      "projectId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "spec": {
+        "$ref": "#/schemas/sha256:bca0ca74bcd6e980c20e25b843473913f607a79ff31a7ee09815214bdadfb8d8"
+      }
+    },
+    "sha256:62d6391f7e6d56699e7562f02c9be7e835cdf238f8c1cf7a099f2c2472d68f9c": {
+      "additionalProperties": false,
+      "properties": {
+        "agentId": {
+          "allOf": [
+            {
+              "pattern": "^agent_[a-f0-9]{32}$"
+            }
+          ],
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "revision": {
+          "allOf": [
+            {
+              "pattern": "^[1-9]\\d*$"
+            }
+          ],
+          "maxLength": 19,
+          "minLength": 1,
+          "pattern": "^(?:0|[1-9]\\d*)$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "agentId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".revision: a signed 64-bit non-negative revision"
+      ]
+    },
+    "sha256:78dfdbc171bd1813b40d71a4a4c0b2d751b6c7dc76ead54819175369f5d3a02c": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:b1a9c45818717ab9b89a6cda61ddedc43cefd484874da70c9b726cc81fc55083"
+          },
+          "maxItems": 100,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "agents.list"
+          ],
+          "type": "string"
+        },
+        "nextCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].revision: a signed 64-bit non-negative revision",
+        ".items[].spec.instruction: an unnamed filter",
+        ".items[].spec.mcpServers: distinct server names",
+        ".items[].spec.mcpServers[]: a name that does not start with maia",
+        ".items[].spec.name: a display name without terminal or line controls",
+        ".items[].spec.tools: distinct tool groups",
+        ".items[].spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".items[].updatedAt: a valid UTC calendar timestamp",
+        ".items[]: an unnamed filter",
+        ": an unnamed filter"
+      ]
+    },
+    "sha256:7be14e82ee73443e6985de835b2ad4a60f57093e2a6439dfddc05826a061c7dd": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "agent": {
+          "$ref": "#/schemas/sha256:b1a9c45818717ab9b89a6cda61ddedc43cefd484874da70c9b726cc81fc55083"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "new",
+            "duplicate"
+          ],
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "create",
+            "disable",
+            "revise"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "agents.change.confirm"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "aggregateRevision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "eventCursor": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "method": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "proposedBy": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "receiptId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "enum": [
+                1
+              ],
+              "type": "number"
+            },
+            "state": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "type": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "updatedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "aggregateRevision",
+            "commandId",
+            "createdAt",
+            "eventCursor",
+            "method",
+            "receiptId",
+            "schemaVersion",
+            "state",
+            "target",
+            "updatedAt"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "actorId",
+        "agent",
+        "commandId",
+        "delivery",
+        "inputDigest",
+        "kind",
+        "method",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".agent.createdAt: a valid UTC calendar timestamp",
+        ".agent.revision: a signed 64-bit non-negative revision",
+        ".agent.spec.instruction: an unnamed filter",
+        ".agent.spec.mcpServers: distinct server names",
+        ".agent.spec.mcpServers[]: a name that does not start with maia",
+        ".agent.spec.name: a display name without terminal or line controls",
+        ".agent.spec.tools: distinct tool groups",
+        ".agent.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".agent.updatedAt: a valid UTC calendar timestamp",
+        ".agent: an unnamed filter",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a confirmed change bound to its Agent and receipt"
+      ]
+    },
+    "sha256:80cc79851d3a7b82259ec7f580e82f534ab7ced2c3bf379e75be5dae0b2fe46c": {
+      "accountableActorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "connectionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "effort": {
+        "enum": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "ultra"
+        ],
+        "type": "string"
+      },
+      "harness": {
+        "enum": [
+          "claude-code",
+          "codex-cli",
+          "maia-agent",
+          "pi"
+        ],
+        "type": "string"
+      },
+      "homeSessionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "instruction": {
+        "maxLength": 16384,
+        "minLength": 1,
+        "pattern": "^[^\\0]*$",
+        "type": "string"
+      },
+      "managerAgentId": {
+        "allOf": [
+          {
+            "pattern": "^agent_[a-f0-9]{32}$"
+          }
+        ],
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "mcpServers": {
+        "items": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "maxItems": 8,
+        "type": "array"
+      },
+      "model": {
+        "maxLength": 256,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/@-]*$",
+        "type": "string"
+      },
+      "name": {
+        "type": "string"
+      },
+      "placement": {
+        "enum": [
+          "local"
+        ],
+        "type": "string"
+      },
+      "tools": {
+        "items": {
+          "enum": [
+            "board",
+            "browser",
+            "children",
+            "core",
+            "fork",
+            "goals",
+            "inbox",
+            "mailbox",
+            "pages",
+            "project",
+            "pulls",
+            "queue",
+            "routines",
+            "runtime",
+            "secrets",
+            "spawn",
+            "triggers"
+          ],
+          "type": "string"
+        },
+        "maxItems": 17,
+        "type": "array"
+      }
+    },
+    "sha256:8538582428f1172327e660160df1ee432b89993c77efe64935854e46508eed19": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:9a13df787217e590d2ec16b8a53bff76a42efc621e11e1c6988e086da05eb76c"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.spec.instruction: an unnamed filter",
+        ".change.spec.instruction: an unnamed filter",
+        ".change.spec.mcpServers: distinct server names",
+        ".change.spec.mcpServers: distinct server names",
+        ".change.spec.mcpServers[]: a name that does not start with maia",
+        ".change.spec.mcpServers[]: a name that does not start with maia",
+        ".change.spec.name: a display name without terminal or line controls",
+        ".change.spec.name: a display name without terminal or line controls",
+        ".change.spec.tools: distinct tool groups",
+        ".change.spec.tools: distinct tool groups",
+        ".change.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".change.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex"
+      ]
+    },
+    "sha256:893d872fbda07db561724919d29517a9ff4c533d12b34e728678a57200e45776": {
+      "contentDigest": {
+        "pattern": "^sha256:[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "id": {
+        "allOf": [
+          {
+            "pattern": "^agent_[a-f0-9]{32}$"
+          }
+        ],
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "projectId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.agent/v1"
+        ],
+        "type": "string"
+      },
+      "spec": {
+        "$ref": "#/schemas/sha256:bca0ca74bcd6e980c20e25b843473913f607a79ff31a7ee09815214bdadfb8d8"
+      },
+      "state": {
+        "enum": [
+          "active",
+          "disabled"
+        ],
+        "type": "string"
+      },
+      "updatedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:9a13df787217e590d2ec16b8a53bff76a42efc621e11e1c6988e086da05eb76c": {
+      "anyOf": [
+        {
+          "$ref": "#/schemas/sha256:f2de868dbbbea5bfe3ce754c0000aed33694f269d1a14d534521f925ccda883d"
+        },
+        {
+          "$ref": "#/schemas/sha256:140ce7578607933ba88d1fe717bd3e6c53b7bb5da578ecb41501d2dd271ddade"
+        },
+        {
+          "$ref": "#/schemas/sha256:f90aaa450972f8a30043d5413121264531ceeafdf77ab74af2ed90ee479220e6"
+        }
+      ]
+    },
+    "sha256:a203fd04afa4b432899e645509142c51280b13ff473ff7b5a8384fae0dc5bb19": {
+      "agentId": {
+        "allOf": [
+          {
+            "pattern": "^agent_[a-f0-9]{32}$"
+          }
+        ],
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "expectedRevision": {
+        "allOf": [
+          {
+            "pattern": "^[1-9]\\d*$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "disable"
+        ],
+        "type": "string"
+      }
+    },
+    "sha256:a8b40793d235cb7cc1e92b90417f0606d7e1c59225b027741f79e488cff69f19": {
+      "additionalProperties": false,
+      "properties": {
+        "agent": {
+          "$ref": "#/schemas/sha256:b1a9c45818717ab9b89a6cda61ddedc43cefd484874da70c9b726cc81fc55083"
+        },
+        "method": {
+          "enum": [
+            "agents.show"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".agent.createdAt: a valid UTC calendar timestamp",
+        ".agent.revision: a signed 64-bit non-negative revision",
+        ".agent.spec.instruction: an unnamed filter",
+        ".agent.spec.mcpServers: distinct server names",
+        ".agent.spec.mcpServers[]: a name that does not start with maia",
+        ".agent.spec.name: a display name without terminal or line controls",
+        ".agent.spec.tools: distinct tool groups",
+        ".agent.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".agent.updatedAt: a valid UTC calendar timestamp",
+        ".agent: an unnamed filter"
+      ]
+    },
+    "sha256:abeb7875ec520d57fa6bab648fc5ca2917863fb864da5c4c7e8d7885b1a8cd69": {
+      "additionalProperties": false,
+      "properties": {
+        "afterCursor": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "limit": {
+          "maximum": 100,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "projectId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "active",
+            "disabled"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit",
+        "projectId"
+      ],
+      "type": "object"
+    },
+    "sha256:b1a9c45818717ab9b89a6cda61ddedc43cefd484874da70c9b726cc81fc55083": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:893d872fbda07db561724919d29517a9ff4c533d12b34e728678a57200e45776"
+      },
+      "required": [
+        "contentDigest",
+        "createdAt",
+        "id",
+        "projectId",
+        "revision",
+        "schemaVersion",
+        "spec",
+        "state",
+        "updatedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:bca0ca74bcd6e980c20e25b843473913f607a79ff31a7ee09815214bdadfb8d8": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:80cc79851d3a7b82259ec7f580e82f534ab7ced2c3bf379e75be5dae0b2fe46c"
+      },
+      "required": [
+        "accountableActorId",
+        "harness",
+        "instruction",
+        "name",
+        "placement"
+      ],
+      "type": "object"
+    },
+    "sha256:c8fb8982b376c6fb8e91b8302724dafbbc4d68eb1be3aabb1d85eb123deca6dc": {
+      "additionalProperties": false,
+      "properties": {
+        "actorId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "agentId": {
+          "allOf": [
+            {
+              "pattern": "^agent_[a-f0-9]{32}$"
+            }
+          ],
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "change": {
+          "$ref": "#/schemas/sha256:9a13df787217e590d2ec16b8a53bff76a42efc621e11e1c6988e086da05eb76c"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "current": {
+          "$ref": "#/schemas/sha256:b1a9c45818717ab9b89a6cda61ddedc43cefd484874da70c9b726cc81fc55083"
+        },
+        "expiresAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "inputDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        },
+        "issuedAt": {
+          "maxLength": 64,
+          "minLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "agents.change.preview"
+          ],
+          "type": "string"
+        },
+        "proof": {
+          "pattern": "^[A-Za-z0-9_-]{43}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId",
+        "inputDigest",
+        "proof",
+        "actorId",
+        "agentId",
+        "expiresAt",
+        "issuedAt",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.spec.instruction: an unnamed filter",
+        ".change.spec.instruction: an unnamed filter",
+        ".change.spec.mcpServers: distinct server names",
+        ".change.spec.mcpServers: distinct server names",
+        ".change.spec.mcpServers[]: a name that does not start with maia",
+        ".change.spec.mcpServers[]: a name that does not start with maia",
+        ".change.spec.name: a display name without terminal or line controls",
+        ".change.spec.name: a display name without terminal or line controls",
+        ".change.spec.tools: distinct tool groups",
+        ".change.spec.tools: distinct tool groups",
+        ".change.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".change.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".current.createdAt: a valid UTC calendar timestamp",
+        ".current.revision: a signed 64-bit non-negative revision",
+        ".current.spec.instruction: an unnamed filter",
+        ".current.spec.mcpServers: distinct server names",
+        ".current.spec.mcpServers[]: a name that does not start with maia",
+        ".current.spec.name: a display name without terminal or line controls",
+        ".current.spec.tools: distinct tool groups",
+        ".current.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".current.updatedAt: a valid UTC calendar timestamp",
+        ".current: an unnamed filter",
+        ".expiresAt: a valid UTC calendar timestamp",
+        ".issuedAt: a valid UTC calendar timestamp",
+        ": a forward-timed preview of the Agent a change names"
+      ]
+    },
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "sha256:f2de868dbbbea5bfe3ce754c0000aed33694f269d1a14d534521f925ccda883d": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:5357d3941388b2f65968edfe65037802324bceb3dc5e59e47e6d3579545625c8"
+      },
+      "required": [
+        "kind",
+        "projectId",
+        "spec"
+      ],
+      "type": "object"
+    },
+    "sha256:f90aaa450972f8a30043d5413121264531ceeafdf77ab74af2ed90ee479220e6": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:a203fd04afa4b432899e645509142c51280b13ff473ff7b5a8384fae0dc5bb19"
+      },
+      "required": [
+        "agentId",
+        "expectedRevision",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "sha256:fb55fee934f5bd29dac7e0672d3c9e67162e2e7f6161bee14e46c8dd69539e86": {
+      "additionalProperties": false,
+      "properties": {
+        "change": {
+          "$ref": "#/schemas/sha256:9a13df787217e590d2ec16b8a53bff76a42efc621e11e1c6988e086da05eb76c"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "change",
+        "commandId"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.expectedRevision: a signed 64-bit non-negative revision",
+        ".change.spec.instruction: an unnamed filter",
+        ".change.spec.instruction: an unnamed filter",
+        ".change.spec.mcpServers: distinct server names",
+        ".change.spec.mcpServers: distinct server names",
+        ".change.spec.mcpServers[]: a name that does not start with maia",
+        ".change.spec.mcpServers[]: a name that does not start with maia",
+        ".change.spec.name: a display name without terminal or line controls",
+        ".change.spec.name: a display name without terminal or line controls",
+        ".change.spec.tools: distinct tool groups",
+        ".change.spec.tools: distinct tool groups",
+        ".change.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex",
+        ".change.spec: a model only with a Connection; an effort only for a vendor executor, at a level it supports; MCP servers only for Claude Code or Codex"
+      ]
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

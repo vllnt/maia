@@ -1,0 +1,1245 @@
+{
+  "domain": "harness-installed",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "harness.installed.list",
+      "input": "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e",
+      "output": "sha256:ccc4aee1e11e9039c6578f444c76c6db18bbe0d1dc2dada3fed2f565d1c4ccda",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "desktop",
+        "sdk"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:ccc4aee1e11e9039c6578f444c76c6db18bbe0d1dc2dada3fed2f565d1c4ccda": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": [
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Codex"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Codex"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "executable_not_found"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "not_detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Codex"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "platform_unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Codex"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "codex"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "deadline_exceeded",
+                        "path_invalid",
+                        "path_unsafe",
+                        "permission_denied"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "indeterminate"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "executable_not_found"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "not_detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "platform_unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "cursor"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "deadline_exceeded",
+                        "path_invalid",
+                        "path_unsafe",
+                        "permission_denied"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "indeterminate"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Grok"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "grok"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Grok"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "grok"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "executable_not_found"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "not_detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Grok"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "grok"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "platform_unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Grok"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "grok"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "deadline_exceeded",
+                        "path_invalid",
+                        "path_unsafe",
+                        "permission_denied"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "indeterminate"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Mistral Vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "mistral-vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Mistral Vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "mistral-vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "executable_not_found"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "not_detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Mistral Vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "mistral-vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "platform_unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Mistral Vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "mistral-vibe"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "deadline_exceeded",
+                        "path_invalid",
+                        "path_unsafe",
+                        "permission_denied"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "indeterminate"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            },
+            {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        true
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Pi"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "pi"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Pi"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "pi"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "executable_not_found"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "not_detected"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Pi"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "pi"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "platform_unsupported"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "unsupported"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "authorized": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "detected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "displayName": {
+                      "enum": [
+                        "Pi"
+                      ],
+                      "type": "string"
+                    },
+                    "harnessId": {
+                      "enum": [
+                        "pi"
+                      ],
+                      "type": "string"
+                    },
+                    "reason": {
+                      "enum": [
+                        "deadline_exceeded",
+                        "path_invalid",
+                        "path_unsafe",
+                        "permission_denied"
+                      ],
+                      "type": "string"
+                    },
+                    "selected": {
+                      "enum": [
+                        false
+                      ],
+                      "type": "boolean"
+                    },
+                    "status": {
+                      "enum": [
+                        "indeterminate"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "authorized",
+                    "selected",
+                    "displayName",
+                    "harnessId",
+                    "detected",
+                    "reason",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              ]
+            }
+          ],
+          "maxItems": 5,
+          "minItems": 5,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "harness.installed.list"
+          ],
+          "type": "string"
+        },
+        "schemaVersion": {
+          "enum": [
+            2
+          ],
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "method",
+        "schemaVersion"
+      ],
+      "type": "object"
+    },
+    "sha256:cd1a463c46d6264134447db17a8c3c7abe5b9a2488c6d759fea66da1f96b133e": {
+      "additionalProperties": false,
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}

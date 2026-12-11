@@ -1,0 +1,745 @@
+{
+  "domain": "approval",
+  "operations": [
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "approval.list",
+      "input": "sha256:754b8b0a056277619f190c693fc95c4806aa83e9bcc3b8a8360405db04625bc9",
+      "output": "sha256:5314d6362d1a1632d37dce88facb65f14998f96e7ad496c9c7fda5b11f08ba2b",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "approval.show",
+      "input": "sha256:2b4e371d35e103d8be0c26b3467b9abba80c1d06fa069cbe3fc1787105fdc8a4",
+      "output": "sha256:57fd3e1790b0f80b3ec4a8c7a1509b6b0adc9e5060f35c4e13c8e4aa026a08d3",
+      "risk": "read",
+      "scope": [
+        "paired-operator",
+        "paired-reader"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    },
+    {
+      "error": "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493",
+      "id": "approval.respond",
+      "input": "sha256:d9c769e0def7a6d06df2b16bd61cafb4ec99f3cbb0781648598a4bf15d04df6a",
+      "output": "sha256:94c312223389b491cbe2e41e80cfe3959e062ac95fac076d14add7c9a1eff1a4",
+      "risk": "consequential",
+      "scope": [
+        "paired-operator"
+      ],
+      "since": "maia.protocol/v1alpha1",
+      "surfaces": [
+        "cli",
+        "coordinator",
+        "desktop",
+        "sdk",
+        "session"
+      ]
+    }
+  ],
+  "schemas": {
+    "sha256:1b4bb3068914912f5d823023bd511d9b471c9b1130e97720e654f851647e2493": {
+      "additionalProperties": false,
+      "properties": {
+        "code": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9]*(?:[._-][a-z0-9]+)*$",
+          "type": "string"
+        },
+        "message": {
+          "maxLength": 1024,
+          "minLength": 1,
+          "type": "string"
+        },
+        "resource": {
+          "enum": [
+            "cpu",
+            "disk",
+            "memory"
+          ],
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "saturation": {
+          "enum": [
+            "admission",
+            "account",
+            "host"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ": a resource on every host saturation",
+        ": a resource only on a host saturation",
+        ": a saturation kind only on a saturated error"
+      ]
+    },
+    "sha256:2b4e371d35e103d8be0c26b3467b9abba80c1d06fa069cbe3fc1787105fdc8a4": {
+      "additionalProperties": false,
+      "properties": {
+        "approvalId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approvalId"
+      ],
+      "type": "object"
+    },
+    "sha256:5314d6362d1a1632d37dce88facb65f14998f96e7ad496c9c7fda5b11f08ba2b": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
+          },
+          "maxItems": 50,
+          "type": "array"
+        },
+        "method": {
+          "enum": [
+            "approval.list"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "items",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".items[].createdAt: a valid UTC calendar timestamp",
+        ".items[].expiresAt: a valid UTC calendar timestamp",
+        ".items[].options[].label: text of at most 240 UTF-8 bytes",
+        ".items[].questions[].header: text of at most 8192 UTF-8 bytes",
+        ".items[].questions[].options: the recommended option first, and no other",
+        ".items[].questions[].options[].description: text of at most 1024 UTF-8 bytes",
+        ".items[].questions[].options[].label: text of at most 240 UTF-8 bytes",
+        ".items[].questions[].question: text of at most 8192 UTF-8 bytes",
+        ".items[].reason: text of at most 1024 UTF-8 bytes",
+        ".items[].resolution.answer: text of at most 4096 UTF-8 bytes",
+        ".items[].resolution.answers[][]: text of at most 1024 UTF-8 bytes",
+        ".items[].resolution.guardRevision: a signed 64-bit non-negative revision",
+        ".items[].resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".items[].resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".items[].revision: a signed 64-bit non-negative revision",
+        ".items[].summary: text of at most 8192 UTF-8 bytes",
+        ".items[]: a consistent approval lifecycle",
+        ": unique approvals"
+      ]
+    },
+    "sha256:57fd3e1790b0f80b3ec4a8c7a1509b6b0adc9e5060f35c4e13c8e4aa026a08d3": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
+        },
+        "method": {
+          "enum": [
+            "approval.show"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "approval",
+        "method"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".approval.createdAt: a valid UTC calendar timestamp",
+        ".approval.expiresAt: a valid UTC calendar timestamp",
+        ".approval.options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].header: text of at most 8192 UTF-8 bytes",
+        ".approval.questions[].options: the recommended option first, and no other",
+        ".approval.questions[].options[].description: text of at most 1024 UTF-8 bytes",
+        ".approval.questions[].options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].question: text of at most 8192 UTF-8 bytes",
+        ".approval.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.answer: text of at most 4096 UTF-8 bytes",
+        ".approval.resolution.answers[][]: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.guardRevision: a signed 64-bit non-negative revision",
+        ".approval.resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".approval.revision: a signed 64-bit non-negative revision",
+        ".approval.summary: text of at most 8192 UTF-8 bytes",
+        ".approval: a consistent approval lifecycle"
+      ]
+    },
+    "sha256:6cef9dfc650f99737c4fc524a991fb2c8ea2174644b774cf89fd6bbeefe82e9a": {
+      "actorId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "answer": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "answers": {
+        "items": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        },
+        "maxItems": 4,
+        "minItems": 1,
+        "type": "array"
+      },
+      "forSession": {
+        "enum": [
+          true
+        ],
+        "type": "boolean"
+      },
+      "guardRevision": {
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "resolvedAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      }
+    },
+    "sha256:754b8b0a056277619f190c693fc95c4806aa83e9bcc3b8a8360405db04625bc9": {
+      "additionalProperties": false,
+      "properties": {
+        "limit": {
+          "maximum": 50,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "pendingOnly": {
+          "type": "boolean"
+        },
+        "sessionId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "limit"
+      ],
+      "type": "object"
+    },
+    "sha256:77ed32c7863ea5c2014b1701c18821a75321ee76483409fcc950e0ead1e9ef3a": {
+      "items": {
+        "$ref": "#/schemas/sha256:d121468de09910026cda8439b14d98466cbe31a9c189a4d3ec787090ab51a8a8"
+      },
+      "maxItems": 8,
+      "minItems": 2,
+      "type": "array"
+    },
+    "sha256:83089edd7505430f5e40153b8e20179140287974ddecd2b60b6780eac18ec1da": {
+      "header": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "multiSelect": {
+        "enum": [
+          true
+        ],
+        "type": "boolean"
+      },
+      "options": {
+        "$ref": "#/schemas/sha256:77ed32c7863ea5c2014b1701c18821a75321ee76483409fcc950e0ead1e9ef3a"
+      },
+      "question": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "sha256:9192d67c386aaba9de07cdbe0a9ad038559f3bfdefe109fe80e67d9c468a9f83": {
+      "approvalId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "createdAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "executor": {
+        "enum": [
+          "claude-code",
+          "codex-cli",
+          "antigravity",
+          "grok-cli",
+          "maia-agent",
+          "pi"
+        ],
+        "type": "string"
+      },
+      "expiresAt": {
+        "maxLength": 64,
+        "minLength": 10,
+        "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+        "type": "string"
+      },
+      "forSessionOffered": {
+        "type": "boolean"
+      },
+      "kind": {
+        "enum": [
+          "command",
+          "file_change",
+          "question",
+          "tool"
+        ],
+        "type": "string"
+      },
+      "options": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "label": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "optionId": {
+              "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "label",
+            "optionId"
+          ],
+          "type": "object"
+        },
+        "maxItems": 8,
+        "minItems": 2,
+        "type": "array"
+      },
+      "questions": {
+        "$ref": "#/schemas/sha256:ea95d493ad597f2569eb8def6a00fdd773e191a242b009f3e2ef03e856e03a93"
+      },
+      "reason": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "requestDigest": {
+        "pattern": "^sha256:[a-f0-9]{64}$",
+        "type": "string"
+      },
+      "resolution": {
+        "$ref": "#/schemas/sha256:bca728992bc11aac2266b31788ca5df6a831e957fac2dd8c6d32f66d69238d4a"
+      },
+      "revision": {
+        "allOf": [
+          {
+            "pattern": "^[12]$"
+          }
+        ],
+        "maxLength": 19,
+        "minLength": 1,
+        "pattern": "^(?:0|[1-9]\\d*)$",
+        "type": "string"
+      },
+      "schemaVersion": {
+        "enum": [
+          "maia.approval/v1"
+        ],
+        "type": "string"
+      },
+      "sessionId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "status": {
+        "enum": [
+          "approved",
+          "answered",
+          "cancelled",
+          "denied",
+          "expired",
+          "pending"
+        ],
+        "type": "string"
+      },
+      "summary": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "turnId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      },
+      "workspaceId": {
+        "maxLength": 128,
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+        "type": "string"
+      }
+    },
+    "sha256:94c312223389b491cbe2e41e80cfe3959e062ac95fac076d14add7c9a1eff1a4": {
+      "additionalProperties": false,
+      "properties": {
+        "approval": {
+          "$ref": "#/schemas/sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "delivery": {
+          "enum": [
+            "duplicate",
+            "new"
+          ],
+          "type": "string"
+        },
+        "method": {
+          "enum": [
+            "approval.respond"
+          ],
+          "type": "string"
+        },
+        "receipt": {
+          "additionalProperties": false,
+          "properties": {
+            "actorId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "aggregateRevision": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "commandId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "createdAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            },
+            "eventCursor": {
+              "maxLength": 19,
+              "minLength": 1,
+              "pattern": "^(?:0|[1-9]\\d*)$",
+              "type": "string"
+            },
+            "method": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "proposedBy": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "receiptId": {
+              "maxLength": 128,
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+              "type": "string"
+            },
+            "schemaVersion": {
+              "enum": [
+                1
+              ],
+              "type": "number"
+            },
+            "state": {
+              "enum": [
+                "succeeded"
+              ],
+              "type": "string"
+            },
+            "target": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                },
+                "type": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "type"
+              ],
+              "type": "object"
+            },
+            "updatedAt": {
+              "maxLength": 64,
+              "minLength": 10,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,9})?Z$",
+              "type": "string"
+            }
+          },
+          "required": [
+            "actorId",
+            "aggregateRevision",
+            "commandId",
+            "createdAt",
+            "eventCursor",
+            "method",
+            "receiptId",
+            "schemaVersion",
+            "state",
+            "target",
+            "updatedAt"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "approval",
+        "commandId",
+        "delivery",
+        "method",
+        "receipt"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".approval.createdAt: a valid UTC calendar timestamp",
+        ".approval.expiresAt: a valid UTC calendar timestamp",
+        ".approval.options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].header: text of at most 8192 UTF-8 bytes",
+        ".approval.questions[].options: the recommended option first, and no other",
+        ".approval.questions[].options[].description: text of at most 1024 UTF-8 bytes",
+        ".approval.questions[].options[].label: text of at most 240 UTF-8 bytes",
+        ".approval.questions[].question: text of at most 8192 UTF-8 bytes",
+        ".approval.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.answer: text of at most 4096 UTF-8 bytes",
+        ".approval.resolution.answers[][]: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.guardRevision: a signed 64-bit non-negative revision",
+        ".approval.resolution.reason: text of at most 1024 UTF-8 bytes",
+        ".approval.resolution.resolvedAt: a valid UTC calendar timestamp",
+        ".approval.revision: a signed 64-bit non-negative revision",
+        ".approval.summary: text of at most 8192 UTF-8 bytes",
+        ".approval: a consistent approval lifecycle",
+        ".receipt.aggregateRevision: a signed 64-bit non-negative revision",
+        ".receipt.createdAt: a valid UTC calendar timestamp",
+        ".receipt.eventCursor: a signed 64-bit non-negative revision",
+        ".receipt.updatedAt: a valid UTC calendar timestamp",
+        ": a resolved approval bound to its receipt"
+      ]
+    },
+    "sha256:b77818a1439d577e5764b51f8a8833569292c31001a99bd33a1675e8dc17d857": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:83089edd7505430f5e40153b8e20179140287974ddecd2b60b6780eac18ec1da"
+      },
+      "required": [
+        "question"
+      ],
+      "type": "object"
+    },
+    "sha256:bca728992bc11aac2266b31788ca5df6a831e957fac2dd8c6d32f66d69238d4a": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:6cef9dfc650f99737c4fc524a991fb2c8ea2174644b774cf89fd6bbeefe82e9a"
+      },
+      "required": [
+        "actorId",
+        "resolvedAt"
+      ],
+      "type": "object"
+    },
+    "sha256:d121468de09910026cda8439b14d98466cbe31a9c189a4d3ec787090ab51a8a8": {
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "label": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "optionId": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "type": "string"
+        },
+        "recommended": {
+          "enum": [
+            true
+          ],
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "label",
+        "optionId"
+      ],
+      "type": "object"
+    },
+    "sha256:d9c769e0def7a6d06df2b16bd61cafb4ec99f3cbb0781648598a4bf15d04df6a": {
+      "additionalProperties": false,
+      "properties": {
+        "answer": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "answers": {
+          "items": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "type": "array"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": "array"
+        },
+        "approvalId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "commandId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+          "type": "string"
+        },
+        "decision": {
+          "enum": [
+            "answer",
+            "approve",
+            "approve_for_session",
+            "deny"
+          ],
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "requestDigest": {
+          "pattern": "^sha256:[a-f0-9]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "approvalId",
+        "commandId",
+        "decision",
+        "requestDigest"
+      ],
+      "type": "object",
+      "x-maia-opaque": [
+        ".answer: text of at most 4096 UTF-8 bytes",
+        ".answers[][]: text of at most 1024 UTF-8 bytes",
+        ".reason: text of at most 1024 UTF-8 bytes",
+        ": an answer only to answer, a reason only to deny"
+      ]
+    },
+    "sha256:ea95d493ad597f2569eb8def6a00fdd773e191a242b009f3e2ef03e856e03a93": {
+      "items": {
+        "$ref": "#/schemas/sha256:b77818a1439d577e5764b51f8a8833569292c31001a99bd33a1675e8dc17d857"
+      },
+      "maxItems": 4,
+      "minItems": 1,
+      "type": "array"
+    },
+    "sha256:ededb7e62a8e326e9bf8fecb95d08dd262f5f7e285019b8c5cb6dee4d7d6391f": {
+      "additionalProperties": false,
+      "properties": {
+        "$ref": "#/schemas/sha256:9192d67c386aaba9de07cdbe0a9ad038559f3bfdefe109fe80e67d9c468a9f83"
+      },
+      "required": [
+        "approvalId",
+        "createdAt",
+        "executor",
+        "expiresAt",
+        "forSessionOffered",
+        "kind",
+        "requestDigest",
+        "revision",
+        "schemaVersion",
+        "sessionId",
+        "status",
+        "summary",
+        "turnId",
+        "workspaceId"
+      ],
+      "type": "object"
+    }
+  },
+  "schemaVersion": "maia.catalog-lock/v1"
+}
