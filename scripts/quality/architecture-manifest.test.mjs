@@ -186,3 +186,23 @@ void test("pnpm check:architecture --list prints the manifest and runs nothing",
     /^public-check: .*skipped by check:architecture/mu,
   );
 });
+
+void test("a skipped check with its own reason says it was not run, and why", () => {
+  const list = [
+    check("native", { local: false, skip: "no baselined package yet" }),
+  ];
+  const { results } = checkArchitecture({
+    base: "b",
+    exists: () => true,
+    list,
+    run: () => assert.fail("a skipped check never runs"),
+  });
+  assert.equal(
+    reportLines(results)[0],
+    "SKIP native: not run: no baselined package yet",
+  );
+  assert.match(
+    listChecks(list),
+    /skipped by check:architecture: no baselined package yet/u,
+  );
+});
