@@ -150,7 +150,7 @@ export const BOARD_TREE = {
       ["board.task.delegate.preview", "board.task.delegate.confirm"],
       "Start a Session with the task as its goal and hand it the task.",
       {
-        example: "maia board tasks delegate task_1 --harness codex --yes",
+        example: "maia board tasks delegate task_1 --harness codex-cli --yes",
         kind: "two-phase",
         run: [board, "boardTasksDelegate"],
       },

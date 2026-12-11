@@ -29,7 +29,7 @@ impl DesktopRisk {
     }
 }
 
-const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 206] = [
+const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 207] = [
     ("agents.change.confirm", DesktopRisk::Consequential),
     ("agents.change.preview", DesktopRisk::Reversible),
     ("agents.list", DesktopRisk::Read),
@@ -43,6 +43,7 @@ const DESKTOP_NODE_METHODS: [(&str, DesktopRisk); 206] = [
     ("board.task.list", DesktopRisk::Read),
     ("board.task.reopen", DesktopRisk::Reversible),
     ("board.task.show", DesktopRisk::Read),
+    ("board.task.update", DesktopRisk::Reversible),
     ("connection.create", DesktopRisk::Reversible),
     ("connection.detect", DesktopRisk::Read),
     ("connection.gateway.create", DesktopRisk::Consequential),
@@ -589,6 +590,7 @@ pub(crate) mod tests {
             "board.task.cancel",
             "board.task.create",
             "board.task.reopen",
+            "board.task.update",
             "container.create.preview",
             "goal.clear",
             "goal.set",

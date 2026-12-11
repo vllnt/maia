@@ -3831,6 +3831,26 @@ mod tests {
                 "{accepted}"
             );
         }
+        for change in [
+            json!({ "text": "Ship the notes\n\nAll of them" }),
+            json!({ "priority": "high" }),
+            json!({ "state": "accepted" }),
+        ] {
+            let mut update = json!({
+                "commandId": "command_1",
+                "expectedRevision": "3",
+                "taskId": "task_1"
+            });
+            update
+                .as_object_mut()
+                .expect("update parameters")
+                .extend(change.as_object().expect("one change").clone());
+            assert_eq!(
+                validate_envelope(&request_envelope("board.task.update", update)).ok(),
+                Some(DesktopRisk::Reversible),
+                "the page's own task update goes through without a sheet"
+            );
+        }
         for denied in [
             "node.shutdown",
             "terminal.controller.renew",

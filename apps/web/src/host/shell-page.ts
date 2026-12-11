@@ -120,9 +120,9 @@ export type HostPage = PageConnection & {
   readonly secretEntry?: true;
   readonly shell?: ShellParts;
   /**
-   * False where the host's bridge does not carry `board.task.update` (a
-   * task's text, priority or Accept): the registry projects it to no shell
-   * yet. Absent: the browser, which sends it.
+   * False where the shell's registry projection leaves out
+   * `board.task.update` (a task's text, priority or Accept). Absent: the
+   * browser, which sends it, and a shell that projects it.
    */
   readonly taskUpdates?: false;
 };
@@ -361,6 +361,16 @@ const choicesOf = (
 };
 
 /**
+ * Whether each shell's registry projection carries `board.task.update`. The
+ * page reads the registry's answer here because the registry itself would
+ * add its whole descriptor graph to the export; `shell-page.test.ts` holds
+ * this table to the registry, so a projection that changes fails there.
+ */
+const TASK_UPDATE_PROJECTED: Readonly<
+  Record<ShellBridge["projection"], boolean>
+> = { desktop: true, mobile: false };
+
+/**
  * One page per Node over the shell's bridge: the local Node's page holds
  * `local`, every other Node's page its own connection and runtime. Every
  * page shares the shell's parts; a paired Node's sign-out forgets it.
@@ -386,7 +396,9 @@ const shellPagesOf = (
         nodes: choiceOf(nodes, entry, pairing),
         ...(own ? ownPartsOf(bridge, shell) : {}),
         shell,
-        taskUpdates: false,
+        ...(TASK_UPDATE_PROJECTED[bridge.projection]
+          ? {}
+          : { taskUpdates: false as const }),
       };
     },
   );

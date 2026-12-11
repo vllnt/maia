@@ -158,7 +158,7 @@ maia board tasks update task_02 --state accepted --expected-revision 1
 maia board tasks update task_01 --state in_review --expected-revision 3
 ```
 
-`update` changes a task's `--text` (its title is the first line), `--label`, `--path` or `--priority`, or moves its `--state`; give at least one. `--state accepted` takes a `triage` or `blocked` task to the backlog, `ready` or `waiting` on a need, and clears any claim. `--state in_review` moves a claimed task to review, and `--state claimed` moves it back, with a fresh lease when its lease ended during review. A task in review keeps its claim and token, so its holder still completes or fails it, but it never lapses to `ready` and no claim takes it. When the Session that holds it ends, the task reads `blocked` until a person accepts it. A move from another state is `board_state_conflict`. Only the board's owner, today the operator, runs `update`.
+`update` changes a task's `--text` (its title is the first line), `--label`, `--path` or `--priority`, or moves its `--state`; give at least one. `--state accepted` takes a `triage` or `blocked` task to the backlog, `ready` or `waiting` on a need, and clears any claim. `--state in_review` moves a claimed task to review, and `--state claimed` moves it back, with a fresh lease when its lease ended during review. A task in review keeps its claim and token, so its holder still completes or fails it, but it never lapses to `ready` and no claim takes it. When the Session that holds it ends, the task reads `blocked` until a person accepts it. A move from another state is `board_state_conflict`. Only the board's owner, today the operator, runs `update`. The Tasks page makes the same edits (a task's text and priority, and Accept from triage) in the browser and in Desktop; the iOS app does not offer them yet.
 
 A `--result` or `--reason` holds up to 8 KiB. A worker Session cannot cancel or reopen. A Run ledger task, at the path `runs`, reads on the board. Every change to it is refused as `board_ledger_owned`.
 
@@ -241,8 +241,8 @@ Only the board's owner, today the operator, runs `assign`, `update`, `needs` and
 ## Delegate a task to a new Session
 
 ```sh
-maia board tasks delegate task_01 --harness codex --dry-run
-maia board tasks delegate task_01 --harness codex --yes
+maia board tasks delegate task_01 --harness codex-cli --dry-run
+maia board tasks delegate task_01 --harness codex-cli --yes
 ```
 
 `delegate` starts a Session with the task as its goal and hands it the task in one step. The preview shows the goal the Session would start with, its definition of done, the harness, the task's revision and how long the preview holds. `--yes` confirms at once, and with neither flag the CLI asks. `--harness` and `--model` take the values `maia session create` takes; without them the Node's default applies. Without `--expected-revision` the CLI reads the task's current revision first.

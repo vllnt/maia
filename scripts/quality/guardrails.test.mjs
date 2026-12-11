@@ -299,6 +299,7 @@ void test("the owners file names an owner for each path that gates or ships a ch
       "/scripts/release/",
       "/scripts/hooks/",
       "/scripts/quality/",
+      "/scripts/eslint/",
       "/pnpm-workspace.yaml",
       "/tools/native/",
       "/services/host-prototype/pnpm-workspace.yaml",
