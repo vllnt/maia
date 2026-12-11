@@ -22,10 +22,26 @@ import type { GoalPriority } from "./model";
 
 import { DEFAULT_WORKSPACE_ID } from "..";
 
-/** Runs a change; `onOutcome` hears that the board took it, or its refusal in words. */
+/**
+ * How the board took a change: done, refused in words, or `filed`, a new
+ * task the Node filed whose assignment failed. `again`, when present, sends
+ * that assignment once more under its first command id, since the Node
+ * never answered it; absent, a retry assigns the task again at its current
+ * revision.
+ */
+export type GoalOutcome =
+  | WriteOutcome
+  | {
+      readonly again?: (onOutcome: (outcome: GoalOutcome) => void) => void;
+      readonly goalId: string;
+      readonly status: "filed";
+      readonly text: string;
+    };
+
+/** Runs a change; `onOutcome` hears how the board took it (`GoalOutcome`). */
 type ChangeGoals = (
   change: GoalChange,
-  onOutcome?: (outcome: WriteOutcome) => void,
+  onOutcome?: (outcome: GoalOutcome) => void,
 ) => void;
 
 type GoalBoard = {
@@ -96,7 +112,7 @@ export type GoalSource = {
   readonly change: (
     workspaceId: string,
     change: GoalChange,
-    onOutcome?: (outcome: WriteOutcome) => void,
+    onOutcome?: (outcome: GoalOutcome) => void,
   ) => void;
   /** A Workspace's Projects for the scope filter: the Node's where it has them, else `given`. */
   readonly projectsOf: (
@@ -192,9 +208,14 @@ export const useGoalItems = (workspaceId: string) => {
   return { change, context, roster, state };
 };
 
-/** What the create line gives: the text, its priority, and whether it goes to Triage. */
+/**
+ * What the create line gives: the text, its priority, whether it goes to
+ * Triage, and the draft's own submission, the same object on each retry
+ * of it (`GoalChange` "add").
+ */
 export type GoalDraft = {
   readonly priority: GoalPriority;
+  readonly submission: object;
   readonly text: string;
   readonly triage: boolean;
 };
@@ -209,7 +230,10 @@ export const addGoalTo =
       readonly projectId?: string;
     },
   ) =>
-  (draft: GoalDraft, onOutcome?: (outcome: WriteOutcome) => void) => {
+  (
+    { submission, ...draft }: GoalDraft,
+    onOutcome?: (outcome: GoalOutcome) => void,
+  ) => {
     const goal = newGoalOf({
       ...where,
       ...draft,
@@ -220,5 +244,5 @@ export const addGoalTo =
       onOutcome?.({ status: "failed", text: "Write what the task is first." });
       return;
     }
-    change({ goal, kind: "add" }, onOutcome);
+    change({ goal, kind: "add", submission }, onOutcome);
   };

@@ -14,7 +14,6 @@ import { cn } from "@vllnt/ui";
 import { ArrowLeft, MessageSquare } from "lucide-react";
 
 import { FOCUS, ListRowBody, listRowClass, TOUCH_TARGET } from "../../rows";
-import type { WriteOutcome } from "../frame";
 import { ShellLink as Link } from "../navigation";
 import {
   type Principal,
@@ -50,7 +49,7 @@ import {
 import { type GoalKey, takesKeys } from "./keys";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
 import type { Goal, GoalActionKind, GoalPriority } from "./model";
-import { useGoalBoard } from "./store";
+import { type GoalOutcome, useGoalBoard } from "./store";
 import {
   focusFirstAction,
   goalPressOf,
@@ -528,11 +527,18 @@ const StaleHint = ({
   );
 };
 
+/**
+ * Save and Cancel, then a line that says what the keys do; while a Save
+ * waits, the line says why the text holds still, and Cancel reads Close:
+ * it leaves the editor and the save runs on.
+ */
 const EditorButtons = ({
+  noteId,
   onDone,
   onEscape,
   saving,
 }: Pick<EditorProps, "onDone"> & {
+  readonly noteId: string;
   readonly onEscape: (event: KeyboardEvent) => void;
   readonly saving: boolean;
 }) => (
@@ -555,10 +561,16 @@ const EditorButtons = ({
       onKeyDown={onEscape}
       type="button"
     >
-      Cancel
+      {saving ? "Close" : "Cancel"}
     </button>
-    <span className={cn(META, "text-[oklch(var(--shell-text-muted))]")}>
-      Mod+Enter saves, Esc cancels
+    <span
+      className={cn(META, "text-[oklch(var(--shell-text-muted))]")}
+      id={noteId}
+      role="status"
+    >
+      {saving
+        ? "Saving… editing unlocks when the Node answers. Close leaves the save running."
+        : "Mod+Enter saves, Esc cancels"}
     </span>
   </div>
 );
@@ -571,6 +583,8 @@ const EditorButtons = ({
  */
 const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
   const field = useRef<HTMLTextAreaElement>(null);
+  const noteId = useId();
+  const saving = editing.saving === true;
   useEffect(() => {
     field.current?.focus();
   }, []);
@@ -583,10 +597,11 @@ const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
       className="flex flex-col gap-y-2"
       onSubmit={(event) => {
         event.preventDefault();
-        if (editing.saving !== true) onSave();
+        if (!saving) onSave();
       }}
     >
       <textarea
+        aria-describedby={saving ? noteId : undefined}
         aria-label="Task text"
         className={cn(
           BODY,
@@ -594,17 +609,16 @@ const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
           FOCUS,
         )}
         onChange={(event) => {
-          if (editing.saving !== true)
-            onEdit({ ...editing, text: event.target.value });
+          if (!saving) onEdit({ ...editing, text: event.target.value });
         }}
         onKeyDown={(event) => {
           handleEscape(event);
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
-            if (editing.saving !== true) onSave();
+            if (!saving) onSave();
           }
         }}
-        readOnly={editing.saving === true}
+        readOnly={saving}
         ref={field}
         value={editing.text}
       />
@@ -619,9 +633,10 @@ const TextEditor = ({ editing, goal, onDone, onEdit, onSave }: EditorProps) => {
       />
       <Refusal text={editing.problem} />
       <EditorButtons
+        noteId={noteId}
         onDone={onDone}
         onEscape={handleEscape}
-        saving={editing.saving === true}
+        saving={saving}
       />
     </form>
   );
@@ -729,17 +744,23 @@ const Description = ({
 
 /**
  * The open editor of the task on show (each task has its own detail), kept
- * while a Save waits: the answer closes it while it still holds the text it
- * sent, and a refusal keeps the text with the reason. Closing gives the
- * focus back to Edit text, so the drawer's keys still reach the task.
+ * while a Save waits. Each Save is one attempt of one open editor: its
+ * answer closes that editor, or keeps the text with the reason, and an
+ * answer to an attempt the editor no longer waits on (it closed, or opened
+ * again since) leaves the open editor alone and hands a refusal to `onLate`.
+ * Closing gives the focus back to Edit text, so the drawer's keys still
+ * reach the task.
  */
 const useEditor = (
   goal: Goal | undefined,
-  save: (editing: Editing, onOutcome: (outcome: WriteOutcome) => void) => void,
+  save: (editing: Editing, onOutcome: (outcome: GoalOutcome) => void) => void,
+  onLate: (text: string) => void,
 ) => {
   const [editing, setEditing] = useState<Editing>();
   const editButton = useRef<HTMLButtonElement>(null);
   const wasEditing = useRef(false);
+  const attempts = useRef(0);
+  const awaited = useRef<number>(undefined);
   useEffect(() => {
     if (editing === undefined && wasEditing.current)
       editButton.current?.focus();
@@ -747,6 +768,7 @@ const useEditor = (
   }, [editing]);
   return {
     close: () => {
+      awaited.current = undefined;
       setEditing(undefined);
     },
     editButton,
@@ -759,16 +781,21 @@ const useEditor = (
         );
     },
     save: (sent: Editing) => {
+      attempts.current += 1;
+      const attempt = attempts.current;
+      awaited.current = attempt;
       setEditing({ ...sent, problem: undefined, saving: true });
       save(sent, (outcome) => {
-        setEditing((current) => {
-          if (current === undefined) return current;
-          if (outcome.status === "failed")
-            return { ...current, problem: outcome.text, saving: false };
-          return current.text === sent.text
-            ? undefined
-            : { ...current, saving: false };
-        });
+        if (awaited.current !== attempt) {
+          if (outcome.status === "failed") onLate(outcome.text);
+          return;
+        }
+        awaited.current = undefined;
+        setEditing(
+          outcome.status === "failed"
+            ? { ...sent, problem: outcome.text, saving: false }
+            : undefined,
+        );
       });
     },
     update: setEditing,
@@ -813,7 +840,7 @@ const useDetailChanges = (workspaceId: string) => {
   const { canUpdate = true, change, state } = useGoalBoard(workspaceId);
   const roster = rosterOf(workspaceId, state.agents);
   const [problem, setProblem] = useState<string>();
-  const report = (outcome: WriteOutcome) => {
+  const report = (outcome: GoalOutcome) => {
     setProblem(outcome.status === "failed" ? outcome.text : undefined);
   };
   return {
@@ -836,18 +863,24 @@ const useGoalDetail = (workspaceId: string, goalId: string) => {
   const { canUpdate, refuse, roster, run, state } = changes;
   const goal = state.goals.find(({ id }) => id === goalId);
   const actor = roster.viewerId;
-  const editor = useEditor(goal, ({ revision, text }, onOutcome) => {
-    run(
-      {
-        actor,
-        goalId,
-        kind: "update",
-        text,
-        ...(revision === undefined ? {} : { revision }),
-      },
-      onOutcome,
-    );
-  });
+  const editor = useEditor(
+    goal,
+    ({ revision, text }, onOutcome) => {
+      run(
+        {
+          actor,
+          goalId,
+          kind: "update",
+          text,
+          ...(revision === undefined ? {} : { revision }),
+        },
+        onOutcome,
+      );
+    },
+    (text) => {
+      refuse(`Your earlier save was refused: ${text}`);
+    },
+  );
   const root = useRef<HTMLElement>(null);
   const handlePriority = (priority: GoalPriority) => {
     run({ actor, goalId, kind: "update", priority });

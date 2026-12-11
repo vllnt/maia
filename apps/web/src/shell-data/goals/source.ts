@@ -1,7 +1,7 @@
 import { nextCompactId } from "@maiaos/client-core/id-generator";
 import { Effect } from "effect";
 
-import type { Connection, WriteFailure } from "../../connection";
+import type { Connection } from "../../connection";
 import {
   type GoalBoardState,
   type GoalChange,
@@ -13,6 +13,7 @@ import {
   assignGoal,
   cancelGoal,
   createGoal,
+  type GoalFailure,
   type GoalStart,
   type Keeper,
   reopenGoal,
@@ -20,7 +21,7 @@ import {
 } from "./commands";
 
 /** A goal change as one command to the Node. */
-export type GoalProgram = Effect.Effect<unknown, WriteFailure, Connection>;
+export type GoalProgram = Effect.Effect<unknown, GoalFailure, Connection>;
 
 /**
  * What a change on the Node's goals reads: the boards, the goals as shown,
@@ -29,16 +30,16 @@ export type GoalProgram = Effect.Effect<unknown, WriteFailure, Connection>;
  */
 export type GoalContext = {
   readonly agentIds: ReadonlySet<string>;
-  /**
-   * The create command of each draft the Node has not wholly taken, by
-   * draft: a retry sends it again, so the Node answers with the task it
-   * filed before an assignment failed and never files it twice.
-   */
-  readonly attempts: Map<string, string>;
   readonly board: GoalBoardState;
   readonly boards: readonly ProjectBoard[];
   readonly executor?: string;
   readonly start: (start: GoalStart) => GoalProgram;
+  /**
+   * The command id each create line draft's create went out under, by the
+   * draft's submission (`GoalChange` "add"): a retry of the draft sends it
+   * again, a new draft gets its own, and a dropped draft's entry goes.
+   */
+  readonly submissions: WeakMap<object, string>;
 };
 
 /** The CLI line that files a task on a Workspace's board today. */
@@ -79,13 +80,15 @@ const keeperOf = (
     : { id, kind: agentIds.has(id) ? "agent" : "person" };
 
 /**
- * A new task on its Project's board. The page refuses a task of no Project,
- * or of a Project the Node holds no board for, with the CLI line: the page
- * never keeps a task the Node does not hold.
+ * A new task on its Project's board, under its draft's command id: a
+ * retry of the same draft is the same create, so the Node answers with the
+ * task it filed and never files it twice. The page refuses a task of no
+ * Project, or of a Project the Node holds no board for, with the CLI line:
+ * the page never keeps a task the Node does not hold.
  */
 const addProgram = (
-  { goal }: Extract<GoalChange, { readonly kind: "add" }>,
-  { agentIds, attempts, boards }: GoalContext,
+  { goal, submission }: Extract<GoalChange, { readonly kind: "add" }>,
+  { agentIds, boards, submissions }: GoalContext,
 ): GoalProgram => {
   if (goal.projectId === undefined) return refuse(NOT_ON_NODE.organisation);
   const board = boards.find(({ projectId }) => projectId === goal.projectId);
@@ -98,27 +101,23 @@ const addProgram = (
     triage: goal.state === "triage",
     workspaceId: board.workspaceId,
   };
-  return underFirstCommand(attempts, JSON.stringify(task), (commandId) =>
-    createGoal({ ...task, commandId }),
+  return commandOf(submissions, submission).pipe(
+    Effect.flatMap((commandId) => createGoal({ ...task, commandId })),
   );
 };
 
-/**
- * Runs `create` under the command its draft got on its first try, and
- * forgets that command once the Node took the whole draft.
- */
-const underFirstCommand = (
-  attempts: Map<string, string>,
-  draft: string,
-  create: (commandId: string) => GoalProgram,
-): GoalProgram =>
+/** The command id of a draft's create: the one its first try got, else a new one. */
+const commandOf = (
+  submissions: WeakMap<object, string>,
+  submission?: object,
+): Effect.Effect<string> =>
   nextCompactId("command").pipe(
-    Effect.map((fresh) => attempts.get(draft) ?? fresh),
-    Effect.tap((commandId) =>
-      Effect.sync(() => attempts.set(draft, commandId)),
-    ),
-    Effect.flatMap(create),
-    Effect.tap(() => Effect.sync(() => attempts.delete(draft))),
+    Effect.map((fresh) => {
+      if (submission === undefined) return fresh;
+      const kept = submissions.get(submission) ?? fresh;
+      submissions.set(submission, kept);
+      return kept;
+    }),
   );
 
 type TaskAt = { readonly revision: string; readonly taskId: string };

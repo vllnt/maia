@@ -40,13 +40,13 @@ const STARTS: GoalStart[] = [];
 
 const CONTEXT: GoalContext = {
   agentIds: new Set(["agent_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]),
-  attempts: new Map(),
   board: BOARD,
   boards: BOARDS,
   start: (start) => {
     STARTS.push(start);
     return Effect.fail({ text: "stub start" });
   },
+  submissions: new WeakMap(),
 };
 
 const ACTOR = "person-operator";
@@ -109,6 +109,33 @@ const assignRefused = (sent: Sent) => {
   return method === "board.task.create"
     ? succeeded(sent, createdOf(String(parameters.commandId)))
     : failedWith(sent, { code: "board_unavailable", message: "Busy." });
+};
+
+/** A Node that files each task, then never answers its assignment, which it may have made. */
+const assignLost = (sent: Sent) => {
+  const { method, parameters } = operationIn(sent);
+  return method === "board.task.create"
+    ? succeeded(sent, createdOf(String(parameters.commandId)))
+    : failedWith(sent, { code: "outcome_unknown", message: "No answer." }, 503);
+};
+
+/** A new task from the create line's draft `submission`, for `assigneeId`. */
+const addFor = (submission: object, assigneeId: string) =>
+  goalProgramOf(
+    {
+      goal: newGoal({ assigneeId, projectId: "project_one" }),
+      kind: "add",
+      submission,
+    },
+    CONTEXT,
+  );
+
+/** The command id the Node's create got, the assignment after it refused. */
+const createIdOf = async (program: GoalProgram) => {
+  const { bodies } = await run(program, assignRefused);
+  return bodies
+    .map((body) => operationIn({ body }))
+    .find(({ method }) => method === "board.task.create")?.parameters.commandId;
 };
 
 /** The change that sets a Node task's assignee, or returns it to the pool. */
@@ -290,47 +317,28 @@ describe("goalProgramOf", () => {
     expect(pool.bodies[0]).toContain('"pool":true');
   });
 
-  it("retries a filed task's assignment under its first create, so it never files the task twice", async () => {
-    const context = { ...CONTEXT, attempts: new Map<string, string>() };
-    const add = {
-      goal: newGoal({ assigneeId: AGENT, projectId: "project_one" }),
-      kind: "add",
-    } as const;
-    const first = await run(goalProgramOf(add, context), assignRefused);
-    const again = await run(goalProgramOf(add, context), assignRefused);
-    const sent = [...first.bodies, ...again.bodies].map((body) =>
-      operationIn({ body }),
-    );
-    const creates = sent.filter(({ method }) => method === "board.task.create");
-    expect(creates.map(({ parameters }) => parameters.commandId)).toEqual([
-      creates[0]?.parameters.commandId,
-      creates[0]?.parameters.commandId,
-    ]);
-    expect(sent.map(({ method }) => method)).toEqual([
-      "board.task.create",
-      "board.task.assign",
-      "board.task.create",
-      "board.task.assign",
-    ]);
+  it("creates under the draft's own command id whoever the filter assigns it to, and a new draft of the same words under another", async () => {
+    const draft = {};
+    const first = await createIdOf(addFor(draft, AGENT));
+    const retried = await createIdOf(addFor(draft, "actor_local_user"));
+    const next = await createIdOf(addFor({}, AGENT));
+    expect(first).toMatch(/^command_/u);
+    expect(retried).toBe(first);
+    expect(next).not.toBe(first);
   });
 
-  it("files the next task of the same text anew once the Node took the first", async () => {
-    const attempts = new Map<string, string>();
-    const add = {
-      goal: newGoal({ projectId: "project_one" }),
-      kind: "add",
-    } as const;
-    const page = fakePage((sent) =>
-      succeeded(
-        sent,
-        createdOf(String(operationIn(sent).parameters.commandId)),
-      ),
-    );
-    const layer = Layer.succeed(Connection, makeConnection(page.platform));
-    await Effect.runPromise(
-      goalProgramOf(add, { ...CONTEXT, attempts }).pipe(Effect.provide(layer)),
-    );
-    expect(attempts.size).toBe(0);
+  it("names the filed task when its assignment goes unanswered, and sends that assignment again under its first command id", async () => {
+    const { bodies, failure } = await run(addFor({}, AGENT), assignLost);
+    expect(failure).toMatchObject({ filed: "task_new", unanswered: true });
+    if (failure.again === undefined) throw new Error("No retry came back.");
+    const retried = await run(failure.again, assignLost);
+    const assigns = [...bodies, ...retried.bodies]
+      .map((body) => operationIn({ body }))
+      .filter(({ method }) => method === "board.task.assign")
+      .map(({ parameters }) => parameters);
+    expect(assigns).toHaveLength(2);
+    expect(assigns[1]).toEqual(assigns[0]);
+    expect(retried.bodies.join("\n")).not.toContain("board.task.create");
   });
 
   it("refuses Complete without asking the Node: the claimant holds the token", async () => {

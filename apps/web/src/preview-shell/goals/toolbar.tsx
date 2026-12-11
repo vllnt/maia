@@ -13,13 +13,12 @@ import {
 import { Columns3, Inbox, List, Plus } from "lucide-react";
 
 import { FOCUS, TOUCH_TARGET } from "../../rows";
-import type { WriteOutcome } from "../frame";
 import { type Principal, PrincipalPicker } from "../people";
 import { TONE_TEXT } from "../settings";
 
 import { BOARD_COLUMNS, columnLabelOf } from "./board";
 import { OwnerFace, principalIn } from "./items";
-import { goalKeyOf, movedFocusOf, priorityOfDigit, takesKeys } from "./keys";
+import { goalKeyOf, priorityOfDigit, takesKeys } from "./keys";
 import {
   GOAL_PRIORITIES,
   type GoalColumnId,
@@ -28,7 +27,7 @@ import {
   type GoalPriority,
   WORKSPACE_SCOPE,
 } from "./model";
-import type { GoalDraft } from "./store";
+import type { GoalDraft, GoalOutcome } from "./store";
 
 const ALL = "all";
 const CONTROL = `h-7 rounded-[0.4375rem] border border-[oklch(var(--shell-divider))] bg-transparent px-2 text-[length:var(--shell-fs-meta)] text-[oklch(var(--shell-text-secondary))] ${TOUCH_TARGET}`;
@@ -396,7 +395,9 @@ export const LayoutToggle = ({
   </div>
 );
 
-const EMPTY_DRAFT: Omit<GoalDraft, "triage"> = { priority: "normal", text: "" };
+type LineDraft = Pick<GoalDraft, "priority" | "text">;
+
+const EMPTY_DRAFT: LineDraft = { priority: "normal", text: "" };
 
 /** The create line's button: the task skips Triage, straight into the Backlog. */
 const BacklogButton = ({
@@ -415,26 +416,40 @@ const BacklogButton = ({
 
 type AddTask = (
   draft: GoalDraft,
-  onOutcome: (outcome: WriteOutcome) => void,
+  onOutcome: (outcome: GoalOutcome) => void,
 ) => void;
+
+/** The draft the last create went out for, with its submission. */
+type Submitted = {
+  readonly draft: LineDraft;
+  readonly submission: object;
+  readonly triage: boolean;
+};
 
 /**
  * The create line's draft. One task files at a time; the line clears once
- * the Node took it, unless the person already wrote the next, and keeps its
- * text on a refusal.
+ * the Node filed it, unless the person already wrote the next, and keeps
+ * its text on a refusal. A draft keeps its submission across its retries;
+ * an edit, or a new draft of the same words, gets a new one.
  */
 const useNewTask = (onAdd: AddTask) => {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const filing = useRef(false);
+  const submitted = useRef<Submitted>(undefined);
   return {
     add: (triage: boolean) => (event: { preventDefault: () => void }) => {
       event.preventDefault();
       if (draft.text.trim() === "" || filing.current) return;
       filing.current = true;
-      onAdd({ ...draft, triage }, ({ status }) => {
+      const kept = submitted.current;
+      const submission =
+        kept?.draft === draft && kept.triage === triage ? kept.submission : {};
+      submitted.current = { draft, submission, triage };
+      onAdd({ ...draft, submission, triage }, ({ status }) => {
         filing.current = false;
-        if (status === "done")
-          setDraft((current) => (current === draft ? EMPTY_DRAFT : current));
+        if (status === "failed") return;
+        submitted.current = undefined;
+        setDraft((current) => (current === draft ? EMPTY_DRAFT : current));
       });
     },
     draft,
@@ -589,19 +604,10 @@ export const useGoalKeys = (
   }, []);
 };
 
-/** J and K: the focus moves to the next or previous goal link inside `list`. */
-const moveFocus = (list: HTMLElement, key: "next" | "previous") => {
-  const items = [...list.querySelectorAll<HTMLElement>("[data-goal-id]")];
-  const next = movedFocusOf(
-    items.map((item) => item.dataset.goalId ?? ""),
-    focusedGoalIdOf(),
-    key,
-  );
-  items.find((item) => item.dataset.goalId === next)?.focus();
-};
-
 type PageKeys = {
   readonly listRef: RefObject<HTMLElement | null>;
+  /** J or K from the focused task, or from none: the page moves over the view's order, rendered or not. */
+  readonly onMove: (key: "next" | "previous", focused?: string) => void;
   readonly onTask: (goalId: string, act: GoalKeyAct) => void;
   readonly onView: () => void;
 };
@@ -647,7 +653,12 @@ const taskKey = (
  * focuses its actions, Y and X accept or decline it, P then 1 to 4 set its
  * priority. No key fires while the person types or a drawer has the focus.
  */
-export const useGoalKeyboard = ({ listRef, onTask, onView }: PageKeys) => {
+export const useGoalKeyboard = ({
+  listRef,
+  onMove,
+  onTask,
+  onView,
+}: PageKeys) => {
   const addRef = useRef<HTMLInputElement>(null);
   const filtersRef = useRef<HTMLDivElement>(null);
   useGoalKeys((event, { priority }) => {
@@ -681,7 +692,7 @@ export const useGoalKeyboard = ({ listRef, onTask, onView }: PageKeys) => {
 
       case "next":
       case "previous":
-        moveFocus(list, key);
+        onMove(key, goalId);
         break;
 
       case "accept":

@@ -1,7 +1,13 @@
 import type { LocalNodeClient } from "@maiaos/sdk";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import {
+  expect,
+  type Locator,
+  type Page,
+  type Route,
+  test,
+} from "@playwright/test";
 
-import { operationOf } from "../faked.ts";
+import { operationOf, refuse } from "../faked.ts";
 import type { BareProject } from "../seed.ts";
 import { options } from "../seed-steps.ts";
 import {
@@ -62,7 +68,9 @@ const taskOf = async (stack: Bare, taskId: string) => {
 };
 
 /** One field of the task as the Node holds it now, for `expect.poll`. */
-const fieldOf = async <TKey extends "priority" | "state" | "text" | "title">(
+const fieldOf = async <
+  TKey extends "personAssignee" | "priority" | "state" | "text" | "title",
+>(
   stack: Bare,
   taskId: string,
   key: TKey,
@@ -584,6 +592,207 @@ test.describe(
       await page.goBack();
       await expect(longHeading).toBeVisible();
       await expect.soft(text).toHaveCount(0);
+      expectQuiet(watched);
+    });
+
+    // Before this change the first Save's refusal landed in the second
+    // editor; soft checks let one run show each step.
+    test("a late answer to an earlier Save never settles the next one", async ({
+      page,
+    }, info) => {
+      test.setTimeout(180_000);
+      const { stack, workspaceId } = stackOf();
+      const watched = watchPage(page);
+      const tag = info.project.name.replaceAll(/[^a-z0-9]/gu, "_");
+      const task = await fileElsewhere(stack, workspaceId, {
+        tag: `late_${tag}`,
+        text: `Tidy the ${tag} release checklist`,
+      });
+      const updates: Route[] = [];
+      await page.route("**/panel/api/operations", async (route) => {
+        if (operationOf(route)?.method === "board.task.update")
+          updates.push(route);
+        else await route.fallback();
+      });
+      await openTasks(page, stack, "light");
+      await taskLink(page, task.title).click();
+      const drawer = page.getByRole("dialog", { name: "Task" });
+      await expect(
+        drawer.getByRole("heading", { name: task.title }),
+      ).toBeVisible();
+      await expectTextRead(drawer);
+      await page.keyboard.press("e");
+      const text = drawer.getByRole("textbox", { name: "Task text" });
+      await expect(text).toBeFocused();
+      await text.fill(`${task.title}\n\nThe first save.`);
+      const save = drawer.getByRole("button", { exact: true, name: "Save" });
+      await save.click();
+
+      // While it waits, the editor says why the text holds and what Close does.
+      await expect
+        .soft(drawer.getByRole("status").filter({ hasText: "Saving…" }))
+        .toContainText("Close leaves the save running");
+      await page.keyboard.press("Escape");
+      await expect(text).toHaveCount(0);
+
+      // The same task again, a second Save, then the first one's refusal.
+      await page.keyboard.press("e");
+      await expect(text).toBeFocused();
+      const second = `${task.title}\n\nThe second save.`;
+      await text.fill(second);
+      await save.click();
+      await expect.poll(() => updates.length).toBe(2);
+      const [first, next] = updates;
+      if (first === undefined || next === undefined)
+        throw new Error("The page sent no second Save.");
+      await refuse(first, operationOf(first)?.messageId, {
+        code: "board_revision_conflict",
+        message: "The task moved.",
+        status: 409,
+      });
+      await expect
+        .soft(
+          drawer
+            .getByRole("alert")
+            .filter({ hasText: "Your earlier save was refused" }),
+        )
+        .toBeVisible();
+      await expect
+        .soft(drawer.getByRole("button", { name: "Saving…" }))
+        .toBeVisible();
+      await expect.soft(text).toHaveValue(second);
+      await expect.soft(text).toHaveJSProperty("readOnly", true);
+
+      // The second Save's own answer closes its editor.
+      await next.fallback();
+      await expect(text).toHaveCount(0);
+      await expect
+        .poll(async () => fieldOf(stack, task.id, "text"))
+        .toBe(second);
+      expect(
+        watched.errors.filter(
+          (error) => !error.includes("Failed to load resource"),
+        ),
+      ).toEqual([]);
+      expect(watched.failed).toEqual(["board.task.update 409"]);
+    });
+
+    // The Node commits the assignment but its answer never reaches the page.
+    test("a filed task whose assignment went unanswered keeps its link and retries the same assignment", async ({
+      page,
+    }, info) => {
+      test.setTimeout(180_000);
+      const { stack, workspaceId } = stackOf();
+      const watched = watchPage(page);
+      const tag = info.project.name.replaceAll(/[^a-z0-9]/gu, "_");
+      const title = `Rotate the ${tag} signing keys`;
+      const assigns: unknown[] = [];
+      const answers = { lost: true };
+      await page.route("**/panel/api/operations", async (route) => {
+        const operation = operationOf(route);
+        if (operation?.method !== "board.task.assign") {
+          await route.fallback();
+          return;
+        }
+        assigns.push(operation.parameters);
+        if (!answers.lost) {
+          await route.fallback();
+          return;
+        }
+        await route.fetch();
+        await route.abort();
+      });
+      await openTasks(page, stack, "light");
+      // The picker's search takes the focus with its first option
+      // highlighted; Enter picks it, at every width.
+      await page.getByRole("button", { name: "Assignee: any" }).click();
+      await expect(
+        page
+          .getByRole("listbox", { name: "Assignee" })
+          .getByRole("option")
+          .first(),
+      ).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Enter");
+      await expect(
+        page.getByRole("button", { name: /^Assignee: (?!any)/u }),
+      ).toBeVisible();
+
+      const create = page.getByRole("textbox", { name: "New task" });
+      await create.fill(title);
+      await create.press("Enter");
+      const notice = page
+        .getByRole("alert")
+        .filter({ hasText: "its assignment" });
+      await expect(notice.getByRole("link", { name: title })).toBeVisible();
+      await expect(create).toHaveValue("");
+
+      // Retry sends the same assignment under its first command id.
+      answers.lost = false;
+      await notice
+        .getByRole("button", { name: "Retry the assignment" })
+        .click();
+      await expect(notice).toHaveCount(0);
+      expect(assigns).toHaveLength(2);
+      expect(assigns[1]).toEqual(assigns[0]);
+      expect(await countOf(stack, workspaceId, title)).toBe(1);
+      const taskId = await filedIdOf(stack, workspaceId, title);
+      expect(await fieldOf(stack, taskId, "personAssignee")).toBe(
+        "actor_local_user",
+      );
+      expect(
+        watched.errors.filter(
+          (error) => !error.includes("Failed to load resource"),
+        ),
+      ).toEqual([]);
+      expect(watched.failed).toEqual([]);
+    });
+
+    // A lane past the window holds the rows near the viewport, never the
+    // whole lane, and J walks every task in order across the window's edge.
+    test("J and K walk a lane longer than the window", async ({
+      page,
+    }, info) => {
+      test.setTimeout(180_000);
+      const { stack } = stackOf();
+      const watched = watchPage(page);
+      const tag = info.project.name.replaceAll(/[^a-z0-9]/gu, "_");
+      const { docs } = stack.seeded;
+      const shelves = await workspaceOf(stack.node.client, docs.projectId);
+      const total = 60;
+      // One at a time: the Node's API takes a bounded number at once.
+      await Array.from({ length: total }).reduce<Promise<unknown>>(
+        async (previous, _, index) => {
+          await previous;
+          return fileElsewhere(stack, shelves, {
+            tag: `shelf_${tag}_${String(index)}`,
+            text: `Check the ${tag} archive shelf ${String(index)}`,
+          });
+        },
+        Promise.resolve(),
+      );
+      await openTasks(page, stack, "light");
+      await page.goto(
+        workspaceUrl(stack, docs.home, `/tasks?project=${docs.projectId}`),
+      );
+      await whenHydrated(page);
+      const lane = laneOf(page, "Backlog");
+      await expect(
+        page.getByRole("heading", { name: `Backlog, ${String(total)}` }),
+      ).toBeVisible();
+      await expect
+        .poll(() => lane.locator("[data-goal-id]").count())
+        .toBeLessThan(total);
+
+      const walked: (string | undefined)[] = [];
+      await Array.from({ length: total }).reduce(async (previous) => {
+        await previous;
+        await page.keyboard.press("j");
+        walked.push(await focusedTaskOf(page));
+      }, Promise.resolve());
+      expect(new Set(walked).size).toBe(total);
+      await expect(page.locator(":focus")).toBeInViewport();
+      await page.keyboard.press("k");
+      await expect.poll(() => focusedTaskOf(page)).toBe(walked.at(-2));
       expectQuiet(watched);
     });
   },

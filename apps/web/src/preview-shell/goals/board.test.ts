@@ -14,8 +14,10 @@ import {
   labelOptionsOf,
   runningOf,
   startBlockerOf,
+  taskOrderOf,
   triageQueueOf,
 } from "./board";
+import { movedFocusOf } from "./keys";
 import { type Goal, type GoalState, WORKSPACE_SCOPE } from "./model";
 
 const NOW = "2026-11-25T22:00:00.000Z";
@@ -122,6 +124,28 @@ describe("triageQueueOf", () => {
         ]),
       ),
     ).toEqual(["asked", "held", "broke"]);
+  });
+});
+
+describe("taskOrderOf", () => {
+  it("walks every task of the view in order, past what a window renders", () => {
+    const backlog = Array.from({ length: 60 }, (_, index) =>
+      goal(`ready-${String(index)}`, "ready"),
+    );
+    const goals = [
+      goal("new", "triage"),
+      ...backlog,
+      goal("done", "completed"),
+    ];
+    const order = taskOrderOf("list", columnsOf(goals), triageQueueOf(goals));
+    expect(order).toHaveLength(62);
+    expect(order.slice(0, 2)).toEqual(["new", "ready-0"]);
+    expect(order.at(-1)).toBe("done");
+    expect(movedFocusOf(order, "ready-58", "next")).toBe("ready-59");
+    expect(movedFocusOf(order, "ready-59", "next")).toBe("done");
+    expect(
+      taskOrderOf("triage", columnsOf(goals), triageQueueOf(goals)),
+    ).toEqual(["new"]);
   });
 });
 

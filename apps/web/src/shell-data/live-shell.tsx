@@ -26,6 +26,7 @@ import {
   followChanges,
   followSession,
   LOCAL_SHELL_NODE,
+  type Retriable,
   type WriteFailure,
 } from "../connection";
 import {
@@ -70,6 +71,7 @@ import type {
 } from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
+  type GoalOutcome,
   type GoalSource,
   GoalSourceProvider,
   mergeGoalBoards,
@@ -137,7 +139,13 @@ import { readConfirmation, respondToConfirmation } from "./confirmations";
 import { controlPortOf, type Fork } from "./control";
 import { historyFindOf } from "./conversation";
 import { type EditorHost, editorPortOf } from "./editor";
-import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
+import {
+  goalBoardOf,
+  type GoalProgram,
+  goalProgramOf,
+  type GoalThread,
+  taskOf,
+} from "./goals";
 import {
   applyFleetUpdate,
   EMPTY_FLEET,
@@ -161,7 +169,6 @@ import {
   changeQueued,
   messageTo,
   queuedText,
-  type Retriable,
   type Sent,
   tellingFailure,
 } from "./send";
@@ -531,14 +538,65 @@ const runWithOutcome =
     );
   };
 
+/**
+ * Runs a goal change and tells `onOutcome` how the Node took it, then reads
+ * the Node again. A new task filed whose assignment failed comes back
+ * `filed`; when the Node never answered that assignment, `again` sends it
+ * once more under its first command id.
+ */
+const runGoal =
+  (parts: {
+    readonly command: Command<unknown>;
+    readonly refresh: () => void;
+  }) =>
+  (program: GoalProgram, onOutcome: (outcome: GoalOutcome) => void): void => {
+    parts.command.run(
+      tellingFailure(
+        program.pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              onOutcome({ status: "done" });
+              parts.refresh();
+            }),
+          ),
+        ),
+        ({ again, filed, text, unanswered }) => {
+          if (filed === undefined) {
+            onOutcome({ status: "failed", text });
+            return;
+          }
+          parts.refresh();
+          const retry =
+            unanswered === true && again !== undefined
+              ? again.pipe(
+                  Effect.mapError((failure) => ({ ...failure, filed })),
+                )
+              : undefined;
+          onOutcome({
+            goalId: filed,
+            status: "filed",
+            text,
+            ...(retry === undefined
+              ? {}
+              : {
+                  again: (next: (outcome: GoalOutcome) => void) => {
+                    runGoal(parts)(retry, next);
+                  },
+                }),
+          });
+        },
+      ),
+    );
+  };
+
 type GoalParts = {
-  /** The create command of each draft the Node has not wholly taken (`GoalContext.attempts`), kept across reads. */
-  readonly attempts: Map<string, string>;
   /** Whether the host sends `board.task.update` (`HostPage.taskUpdates`). */
   readonly canUpdate: boolean;
   readonly command: Command<unknown>;
   readonly live: LiveSnapshot;
   readonly refresh: () => void;
+  /** Each create line draft's command id (`GoalContext.submissions`), kept across reads. */
+  readonly submissions: WeakMap<object, string>;
   readonly thread?: GoalThread;
   readonly transcripts: readonly LiveTranscript[];
 };
@@ -550,11 +608,11 @@ type GoalParts = {
  * each add, never a goal the browser keeps alone.
  */
 const goalSourceOf = ({
-  attempts,
   canUpdate,
   command,
   live,
   refresh,
+  submissions,
   thread,
   transcripts,
 }: GoalParts): GoalSource => {
@@ -581,16 +639,16 @@ const goalSourceOf = ({
     change: (workspaceId, change, onOutcome) => {
       const program = goalProgramOf(change, {
         agentIds: new Set((agents ?? []).map(({ id }) => id)),
-        attempts,
         board: boardIn(workspaceId),
         boards,
         ...(executor === undefined ? {} : { executor }),
         start: startGoal,
+        submissions,
       });
       // A caller that keeps a draft hears the outcome; the rest leave a
       // refusal to the rail.
       if (onOutcome === undefined) command.run(program, refresh);
-      else runWithOutcome({ command, refresh })(program, onOutcome);
+      else runGoal({ command, refresh })(program, onOutcome);
     },
     projectsOf: (workspaceId) =>
       shellDataOf(live, workspaceId).projects.map(({ id, name }) => ({
@@ -1163,7 +1221,7 @@ const LiveSource = memo(function LiveSource({
   const offer = usePickerOffer(signIn === "signed-in");
   const commands = useCommands();
   const { taskUpdates } = useHost();
-  const attempts = useMemo(() => new Map<string, string>(), []);
+  const submissions = useMemo(() => new WeakMap<object, string>(), []);
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const agents =
@@ -1176,11 +1234,11 @@ const LiveSource = memo(function LiveSource({
       : {
           ...(agents === undefined ? {} : { agents }),
           goals: goalSourceOf({
-            attempts,
             canUpdate: taskUpdates !== false,
             command: commands.command,
             live: ready,
             refresh: sourceReads.refresh,
+            submissions,
             ...(thread === undefined ? {} : { thread }),
             transcripts: sourceReads.transcripts,
           }),

@@ -10,6 +10,7 @@ import type {
   GoalColumnId,
   GoalFilter,
   GoalLabel,
+  GoalLayout,
   GoalPriority,
   GoalState,
 } from "./model";
@@ -179,6 +180,20 @@ export const triageQueueOf = (
   sessions: SessionStatuses = {},
 ): readonly Goal[] =>
   byPriority(filterGoals(goals, filter, sessions).filter(inTriageOf));
+
+/**
+ * The task ids J and K walk, in the order `layout` shows them: the Triage
+ * queue, else lane by lane. The order holds the tasks a windowed lane has
+ * not rendered, so the walk crosses the viewport's edges.
+ */
+export const taskOrderOf = (
+  layout: GoalLayout,
+  columns: readonly GoalColumn[],
+  triage: readonly Goal[],
+): readonly string[] =>
+  (layout === "triage" ? triage : columns.flatMap(({ goals }) => goals)).map(
+    ({ id }) => id,
+  );
 
 /** What a card says about the goals it waits on; undefined when it waits on none. */
 export const dependencyHintOf = (

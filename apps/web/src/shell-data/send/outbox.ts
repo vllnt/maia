@@ -1,4 +1,3 @@
-import { nextCompactId } from "@maiaos/client-core/id-generator";
 import type { Session } from "@maiaos/sdk";
 import { Effect } from "effect";
 
@@ -10,7 +9,9 @@ import {
 } from "../../composer";
 import {
   Connection,
+  keepingCommand,
   readNode,
+  type Retriable,
   type WriteFailure,
   writeNode,
 } from "../../connection";
@@ -24,15 +25,6 @@ import {
   startManager,
   type Target,
 } from "..";
-
-/**
- * A write that failed, with the same write again under the same command id:
- * Retry runs `again`, so the Node reconciles it with the first attempt's
- * receipt instead of doing the work twice.
- */
-export type Retriable<TValue> = WriteFailure & {
-  readonly again: Effect.Effect<TValue, Retriable<TValue>, Connection>;
-};
 
 /**
  * Tells `onFailure` of a refusal, with the Node's words. The view that hears
@@ -51,26 +43,6 @@ export const tellingFailure = <TValue, TFailure extends WriteFailure>(
     ),
     Effect.mapError((): WriteFailure => ({ text: "" })),
   );
-
-/**
- * Runs `attempt` under one command id minted here. A failure carries the
- * same attempt again, under that id, with `retry` set.
- */
-export const keepingCommand = <TValue>(
-  attempt: (
-    commandId: string,
-    retry: boolean,
-  ) => Effect.Effect<TValue, WriteFailure, Connection>,
-): Effect.Effect<TValue, Retriable<TValue>, Connection> =>
-  Effect.flatMap(nextCompactId("command"), (commandId) => {
-    const run = (
-      retry: boolean,
-    ): Effect.Effect<TValue, Retriable<TValue>, Connection> =>
-      Effect.suspend(() => attempt(commandId, retry)).pipe(
-        Effect.mapError((failure) => ({ ...failure, again: run(true) })),
-      );
-    return run(false);
-  });
 
 /** How a message reaches a Session whose turn runs: behind the turn (the default), or into it. */
 export type SendMode = "queue" | "steer";

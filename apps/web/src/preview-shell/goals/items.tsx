@@ -299,13 +299,13 @@ const CardHint = ({ hint }: { readonly hint?: string }) =>
     </span>
   );
 
-/** A board card: title, labels, the dependency hint, the Session's status, the assignee and the age. */
+/** A board card: title, labels, the dependency hint, the Session's status, the assignee and the age; the lane draws the list item around it. */
 export const GoalCard = ({ context, goal, href }: ItemProps) => {
   const owner = principalIn(context.principals, goal.assigneeId);
   const line = goalLineOf(goal, context.sessions);
   const hint = dependencyHintOf(goal, context.goals);
   return (
-    <li className="group/row relative">
+    <div className="group/row relative">
       <Link
         className={cn(
           "flex flex-col gap-y-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] bg-[oklch(var(--shell-canvas))] p-3 hover:bg-[oklch(var(--shell-row-hover))]",
@@ -353,7 +353,7 @@ export const GoalCard = ({ context, goal, href }: ItemProps) => {
         </span>
       </Link>
       <HoverActions at="right-2 top-2" context={context} goal={goal} />
-    </li>
+    </div>
   );
 };
 
@@ -435,14 +435,14 @@ export const GoalRowLink = ({
   );
 };
 
-/** A list row with its actions over its age on hover or focus. */
+/** A list row with its actions over its age on hover or focus; the list (`WindowedList`) draws the list item around it. */
 export const GoalRow = (props: ItemProps) => (
-  <li className="group/row relative">
+  <div className="group/row relative">
     <GoalRowLink {...props} actions />
     <HoverActions
       at="right-[calc(var(--shell-thread-row-pad-x)-0.25rem)] top-1/2 -translate-y-1/2"
       context={props.context}
       goal={props.goal}
     />
-  </li>
+  </div>
 );

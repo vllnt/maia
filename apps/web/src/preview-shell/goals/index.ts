@@ -34,7 +34,7 @@ export type {
 export { WORKSPACE_SCOPE } from "./model";
 export { ProjectGoalsLine } from "./project-goals";
 export { goalSessionsOf } from "./sessions";
-export type { GoalProject, GoalSource } from "./store";
+export type { GoalOutcome, GoalProject, GoalSource } from "./store";
 export {
   EMPTY_GOALS,
   GoalBoardProvider,

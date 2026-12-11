@@ -1,10 +1,20 @@
 "use client";
 
-import { type ReactNode, useMemo, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { cn } from "@vllnt/ui";
 
-import type { WriteOutcome } from "../frame";
+import { FOCUS, TOUCH_TARGET } from "../../rows";
+import { WindowedList } from "../../windowed-list";
+import { ShellLink as Link } from "../navigation";
+import { TONE_TEXT } from "../settings";
 
 import {
   acceptOf,
@@ -14,6 +24,7 @@ import {
   filterGoals,
   goalFilterOf,
   labelOptionsOf,
+  taskOrderOf,
   triageQueueOf,
 } from "./board";
 import type { GoalChange } from "./changes";
@@ -27,6 +38,7 @@ import {
   META,
   NOT_OFFERED_HERE,
 } from "./items";
+import { movedFocusOf } from "./keys";
 import { type GoalLinks, previewGoalLinksOf } from "./links";
 import {
   type Goal,
@@ -39,6 +51,7 @@ import {
 import {
   addGoalTo,
   type GoalDraft,
+  type GoalOutcome,
   useGoalItems,
   useGoalProjects,
 } from "./store";
@@ -99,26 +112,58 @@ type ViewProps = {
   readonly columns: readonly GoalColumn[];
   readonly context: GoalItemContext;
   readonly links: GoalLinks;
+  /** The element that scrolls the views up and down. */
+  readonly scroller: RefObject<HTMLElement | null>;
+  /** The task J or K moved to, kept in the DOM wherever its lane scrolls. */
+  readonly selected?: string;
   readonly triage: readonly Goal[];
 };
 
+/**
+ * A row's height before it renders, in px, which each lane measures once
+ * the row shows: a list row (`--shell-thread-row-h`), a Board card and a
+ * Triage row, each with the gap under it.
+ */
+const ESTIMATE = { card: 120, row: 54, triage: 72 } as const;
+
+/** One lane's tasks: the rows near the viewport render (`WindowedList`). */
+const Lane = ({
+  estimate,
+  goals,
+  renderItem,
+  scroller,
+  selected,
+}: Pick<ViewProps, "scroller" | "selected"> & {
+  readonly estimate: number;
+  readonly goals: readonly Goal[];
+  readonly renderItem: (goal: Goal) => ReactNode;
+}) => (
+  <WindowedList
+    as="ul"
+    estimate={estimate}
+    items={goals}
+    {...(selected === undefined ? {} : { keep: selected })}
+    keyOf={({ id }) => id}
+    renderItem={renderItem}
+    scroller={scroller}
+  />
+);
+
 /** The list: one caps section per non-empty column, 54 px rows. */
-const GoalList = ({ columns, context, links }: ViewProps) =>
+const GoalList = ({ columns, context, links, ...lane }: ViewProps) =>
   columns
     .filter((column) => column.goals.length > 0)
     .map((column) => (
       <section className="pt-[var(--shell-thread-group-gap)]" key={column.id}>
         <LaneHeading count={column.goals.length} label={column.label} />
-        <ul className="flex flex-col">
-          {column.goals.map((goal) => (
-            <GoalRow
-              context={context}
-              goal={goal}
-              href={links.goal(goal.id)}
-              key={goal.id}
-            />
-          ))}
-        </ul>
+        <Lane
+          {...lane}
+          estimate={ESTIMATE.row}
+          goals={column.goals}
+          renderItem={(goal) => (
+            <GoalRow context={context} goal={goal} href={links.goal(goal.id)} />
+          )}
+        />
       </section>
     ));
 
@@ -126,7 +171,7 @@ const GoalList = ({ columns, context, links }: ViewProps) =>
  * The board: the six lanes side by side, sharing the width when it fits
  * them; on a narrower centre the lanes scroll sideways, one snap per lane.
  */
-const GoalBoard = ({ columns, context, links }: ViewProps) => (
+const GoalBoard = ({ columns, context, links, ...lane }: ViewProps) => (
   <div
     aria-label="Task board"
     className="flex snap-x snap-mandatory gap-x-3 overflow-x-auto overscroll-x-contain pt-[var(--shell-thread-group-gap)]"
@@ -138,26 +183,31 @@ const GoalBoard = ({ columns, context, links }: ViewProps) => (
         key={column.id}
       >
         <LaneHeading count={column.goals.length} label={column.label} />
-        <ul className="flex flex-col gap-y-2">
-          {column.goals.map((goal) => (
-            <GoalCard
-              context={context}
-              goal={goal}
-              href={links.goal(goal.id)}
-              key={goal.id}
-            />
-          ))}
-          {column.goals.length === 0 ? (
-            <li
-              className={cn(
-                META,
-                "rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-divider))] p-3 text-[oklch(var(--shell-text-muted))]",
-              )}
-            >
-              Nothing here
-            </li>
-          ) : null}
-        </ul>
+        {column.goals.length === 0 ? (
+          <p
+            className={cn(
+              META,
+              "rounded-[var(--shell-rail-row-radius)] border border-dashed border-[oklch(var(--shell-divider))] p-3 text-[oklch(var(--shell-text-muted))]",
+            )}
+          >
+            Nothing here
+          </p>
+        ) : (
+          <Lane
+            {...lane}
+            estimate={ESTIMATE.card}
+            goals={column.goals}
+            renderItem={(goal) => (
+              <div className="pb-2">
+                <GoalCard
+                  context={context}
+                  goal={goal}
+                  href={links.goal(goal.id)}
+                />
+              </div>
+            )}
+          />
+        )}
       </section>
     ))}
   </div>
@@ -167,32 +217,34 @@ const GoalBoard = ({ columns, context, links }: ViewProps) => (
  * The Triage view: one column of the tasks that wait on a person (triage,
  * held, failed), each with its Accept (`Y`) and Decline (`X`) at hand.
  */
-const TriageQueue = ({ context, links, triage }: ViewProps) => (
+const TriageQueue = ({ context, links, triage, ...lane }: ViewProps) => (
   <section className="mx-auto w-full max-w-3xl pt-[var(--shell-thread-group-gap)]">
     <LaneHeading count={triage.length} label="Needs a decision" />
-    <ul className="flex flex-col gap-y-2">
-      {triage.map((goal) => (
-        <li
-          className="flex flex-col gap-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] p-2 sm:flex-row sm:items-center"
-          key={goal.id}
-        >
-          <GoalRowLink
-            className="sm:w-auto sm:flex-1 sm:shrink"
-            context={context}
-            goal={goal}
-            href={links.goal(goal.id)}
-          />
-          <GoalActions
-            canUpdate={context.canUpdate}
-            goal={goal}
-            onAction={(id, kind) => {
-              context.onAction(id, kind);
-            }}
-            size="md"
-          />
-        </li>
-      ))}
-    </ul>
+    <Lane
+      {...lane}
+      estimate={ESTIMATE.triage}
+      goals={triage}
+      renderItem={(goal) => (
+        <div className="pb-2">
+          <div className="flex flex-col gap-2 rounded-[var(--shell-rail-row-radius)] border border-[oklch(var(--shell-divider))] p-2 sm:flex-row sm:items-center">
+            <GoalRowLink
+              className="sm:w-auto sm:flex-1 sm:shrink"
+              context={context}
+              goal={goal}
+              href={links.goal(goal.id)}
+            />
+            <GoalActions
+              canUpdate={context.canUpdate}
+              goal={goal}
+              onAction={(id, kind) => {
+                context.onAction(id, kind);
+              }}
+              size="md"
+            />
+          </div>
+        </div>
+      )}
+    />
     {triage.length === 0 ? (
       <p className={cn(META, "py-10 text-center")}>
         Nothing waits on a decision. New tasks land here first.
@@ -265,7 +317,7 @@ const useTaskChanges = (workspaceId: string) => {
   const items = useGoalItems(workspaceId);
   const { change, roster, state } = items;
   const [problem, setProblem] = useState<string>();
-  const report = (outcome: WriteOutcome) => {
+  const report = (outcome: GoalOutcome) => {
     setProblem(outcome.status === "failed" ? outcome.text : undefined);
   };
   const actor = roster.viewerId;
@@ -295,26 +347,184 @@ const useTaskChanges = (workspaceId: string) => {
   return { change, context, onTask, problem, report, roster, state };
 };
 
+/** A new task the Node filed whose assignment failed, with its title and the assignee the page asked for. */
+type Filed = Extract<GoalOutcome, { readonly status: "filed" }> & {
+  readonly assigneeId?: string;
+  readonly title: string;
+};
+
+/**
+ * The filed task whose assignment failed, and its Retry: the same
+ * assignment under its first command id when the Node never answered it,
+ * else the assignment again at the task's current revision.
+ */
+const useFiled = (
+  change: (
+    next: GoalChange,
+    onOutcome?: (outcome: GoalOutcome) => void,
+  ) => void,
+  actor: string,
+) => {
+  const [filed, setFiled] = useState<Filed>();
+  const retry = () => {
+    if (filed === undefined) return;
+    const { again, ...kept } = filed;
+    const settle = (outcome: GoalOutcome) => {
+      if (outcome.status === "done") setFiled(undefined);
+      else if (outcome.status === "failed")
+        setFiled({ ...kept, text: outcome.text });
+      else setFiled({ ...kept, ...outcome });
+    };
+    if (again === undefined)
+      change(
+        {
+          actor,
+          goalId: filed.goalId,
+          kind: "assign",
+          ...(filed.assigneeId === undefined
+            ? {}
+            : { assigneeId: filed.assigneeId }),
+        },
+        settle,
+      );
+    else again(settle);
+  };
+  return { filed, retry, setFiled };
+};
+
+/**
+ * Says the Node filed a new task but its assignment failed: the task's
+ * link, whose detail changes the assignee, the reason, and Retry.
+ */
+const FiledNotice = ({
+  filed,
+  links,
+  onRetry,
+}: {
+  readonly filed?: Filed;
+  readonly links: GoalLinks;
+  readonly onRetry: () => void;
+}) =>
+  filed === undefined ? null : (
+    <div
+      className={cn(
+        META,
+        TONE_TEXT.broken,
+        "flex flex-wrap items-center gap-x-2",
+      )}
+      role="alert"
+    >
+      <span>
+        Filed{" "}
+        <Link
+          className={cn("underline underline-offset-2", FOCUS)}
+          href={links.goal(filed.goalId)}
+          scroll={false}
+        >
+          {filed.title}
+        </Link>
+        , but its assignment failed: {filed.text}
+      </span>
+      <button
+        className={cn(
+          "rounded-[0.3125rem] underline underline-offset-2",
+          TOUCH_TARGET,
+          FOCUS,
+        )}
+        onClick={onRetry}
+        type="button"
+      >
+        Retry the assignment
+      </button>
+    </div>
+  );
+
+/**
+ * J and K over the view's order: the task moved to stays in the DOM
+ * (`selected`, which each lane keeps) and takes the focus once it renders,
+ * wherever the lanes have scrolled.
+ */
+const useTaskWalk = (
+  listRef: RefObject<HTMLElement | null>,
+  order: readonly string[],
+) => {
+  const [walk, setWalk] = useState<{
+    readonly id: string;
+    readonly step: number;
+  }>();
+  useEffect(() => {
+    if (walk === undefined) return;
+    listRef.current
+      ?.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(walk.id)}"]`)
+      ?.focus();
+  }, [listRef, walk]);
+  return {
+    onMove: (key: "next" | "previous", focused?: string) => {
+      const id = movedFocusOf(order, focused, key);
+      if (id !== undefined)
+        setWalk((last) => ({ id, step: (last?.step ?? 0) + 1 }));
+    },
+    selected: walk?.id,
+  };
+};
+
+/**
+ * The create line's adds, to the scope and assignee the filters name. A
+ * task the Node filed whose assignment failed shows with its Retry
+ * (`useFiled`); `report` hears every outcome.
+ */
+const useTaskAdd = (
+  {
+    change,
+    report,
+    roster,
+    state,
+  }: Pick<
+    ReturnType<typeof useTaskChanges>,
+    "change" | "report" | "roster" | "state"
+  >,
+  filter: GoalFilter,
+) => {
+  const { filed, retry, setFiled } = useFiled(change, roster.viewerId);
+  const { assigneeId, project } = filter;
+  const add = addGoalTo(
+    { change, state },
+    {
+      actorId: roster.viewerId,
+      assigneeId,
+      projectId: project === WORKSPACE_SCOPE ? undefined : project,
+    },
+  );
+  const handleAdd = (
+    draft: GoalDraft,
+    onOutcome: (outcome: GoalOutcome) => void,
+  ) => {
+    add(draft, (outcome) => {
+      report(outcome);
+      if (outcome.status === "filed")
+        setFiled({
+          ...outcome,
+          ...(assigneeId === undefined ? {} : { assigneeId }),
+          title: draft.text,
+        });
+      onOutcome(outcome);
+    });
+  };
+  return { filed, handleAdd, handleRetry: retry };
+};
+
 /** The Workspace goals page's state: layout, filters, keys and quick add. */
 const useWorkspaceGoals = (
   workspaceId: string,
   initialLayout: GoalLayout,
   initialProject: string | undefined,
 ) => {
-  const { change, context, onTask, problem, report, roster, state } =
-    useTaskChanges(workspaceId);
+  const changes = useTaskChanges(workspaceId);
+  const { context, onTask, problem, roster, state } = changes;
   const [layout, setLayout] = useState<GoalLayout>(initialLayout);
   const [filter, setFilter] = useState<GoalFilter>(() =>
     goalFilterOf(initialProject),
   );
-  const listRef = useRef<HTMLDivElement>(null);
-  const { addRef, filtersRef } = useGoalKeyboard({
-    listRef,
-    onTask,
-    onView: () => {
-      setLayout(nextLayoutOf);
-    },
-  });
   const columns = useMemo(
     () => columnsOf(state.goals, filter, state.sessions),
     [state.goals, filter, state.sessions],
@@ -323,42 +533,38 @@ const useWorkspaceGoals = (
     () => triageQueueOf(state.goals, filter, state.sessions),
     [state.goals, filter, state.sessions],
   );
+  const listRef = useRef<HTMLDivElement>(null);
+  const { onMove, selected } = useTaskWalk(
+    listRef,
+    taskOrderOf(layout, columns, triage),
+  );
+  const { addRef, filtersRef } = useGoalKeyboard({
+    listRef,
+    onMove,
+    onTask,
+    onView: () => {
+      setLayout(nextLayoutOf);
+    },
+  });
   const total = columns.reduce((sum, column) => sum + column.goals.length, 0);
   const needsYouCount = filterGoals(
     state.goals,
     { ...filter, needsYou: true },
     state.sessions,
   ).length;
-  const add = addGoalTo(
-    { change, state },
-    {
-      actorId: roster.viewerId,
-      assigneeId: filter.assigneeId,
-      projectId:
-        filter.project === WORKSPACE_SCOPE ? undefined : filter.project,
-    },
-  );
-  const handleAdd = (
-    draft: GoalDraft,
-    onOutcome: (outcome: WriteOutcome) => void,
-  ) => {
-    add(draft, (outcome) => {
-      report(outcome);
-      onOutcome(outcome);
-    });
-  };
+  const adding = useTaskAdd(changes, filter);
   return {
+    adding: { ...adding, problem },
     addRef,
     columns,
     context,
     filter,
     filtersRef,
-    handleAdd,
     layout,
     listRef,
     mineIds: assignedToMeOf(roster.principals, roster.viewerId),
     needsYouCount,
-    problem,
+    selected,
     setFilter,
     setLayout,
     state,
@@ -366,6 +572,33 @@ const useWorkspaceGoals = (
     triage,
   };
 };
+
+/** The create line, with a refusal or a filed task's failed assignment under it. */
+const CreateLine = ({
+  adding,
+  creating,
+  inputRef,
+  links,
+}: {
+  readonly adding: ReturnType<typeof useWorkspaceGoals>["adding"];
+  readonly creating: boolean;
+  readonly inputRef: RefObject<HTMLInputElement | null>;
+  readonly links: GoalLinks;
+}) => (
+  <>
+    <QuickAdd
+      focusOnMount={creating}
+      inputRef={inputRef}
+      onAdd={adding.handleAdd}
+    />
+    <Refusal text={adding.problem} />
+    <FiledNotice
+      filed={adding.filed}
+      links={links}
+      onRetry={adding.handleRetry}
+    />
+  </>
+);
 
 /**
  * The Workspace's tasks: a List grouped by lane, a Board of six lanes or a
@@ -382,58 +615,48 @@ export const WorkspaceGoals = ({
   workspaceId,
 }: WorkspaceGoalsProps) => {
   const projects = useGoalProjects(workspaceId, given);
-  const {
-    addRef,
-    columns,
-    context,
-    filter,
-    filtersRef,
-    handleAdd,
-    layout,
-    listRef,
-    mineIds,
-    needsYouCount,
-    problem,
-    setFilter,
-    setLayout,
-    state,
-    total,
-    triage,
-  } = useWorkspaceGoals(workspaceId, initialLayout, initialProject);
+  const { addRef, filtersRef, listRef, setFilter, setLayout, ...page } =
+    useWorkspaceGoals(workspaceId, initialLayout, initialProject);
   const links = previewGoalLinksOf(workspaceId);
   return (
     <div className="flex h-full min-h-0 flex-col bg-[oklch(var(--shell-canvas))]">
       <GoalsHeader
         headerStart={headerStart}
-        layout={layout}
+        layout={page.layout}
         onLayout={setLayout}
-        total={total}
+        total={page.total}
       />
       <div className="flex shrink-0 flex-col gap-y-3 px-3 pt-3 md:px-[var(--shell-thread-pad-x)]">
         <GoalFilters
-          filter={filter}
+          filter={page.filter}
           filtersRef={filtersRef}
-          labels={labelOptionsOf(state.goals)}
-          mineIds={mineIds}
-          needsYouCount={needsYouCount}
+          labels={labelOptionsOf(page.state.goals)}
+          mineIds={page.mineIds}
+          needsYouCount={page.needsYouCount}
           onChange={setFilter}
-          principals={context.principals}
+          principals={page.context.principals}
           projects={projects}
         />
-        <QuickAdd focusOnMount={creating} inputRef={addRef} onAdd={handleAdd} />
-        <Refusal text={problem} />
+        <CreateLine
+          adding={page.adding}
+          creating={creating}
+          inputRef={addRef}
+          links={links}
+        />
       </div>
       <div
         className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-3 pb-6 md:px-[var(--shell-thread-pad-x)]"
         ref={listRef}
       >
         <GoalsBody
-          columns={columns}
-          context={context}
-          layout={layout}
+          columns={page.columns}
+          context={page.context}
+          layout={page.layout}
           links={links}
-          total={total}
-          triage={triage}
+          scroller={listRef}
+          {...(page.selected === undefined ? {} : { selected: page.selected })}
+          total={page.total}
+          triage={page.triage}
         />
       </div>
     </div>

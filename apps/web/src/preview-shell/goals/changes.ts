@@ -55,7 +55,16 @@ export type GoalChange =
       readonly goalId: string;
       readonly kind: "assign";
     }
-  | { readonly goal: Goal; readonly kind: "add" };
+  | {
+      readonly goal: Goal;
+      readonly kind: "add";
+      /**
+       * The create line's draft: the same object on each retry of it, a new
+       * one for each new draft, so the create keeps one command id per
+       * draft; absent, the create mints one.
+       */
+      readonly submission?: object;
+    };
 
 type Stamp = {
   readonly actor: string;

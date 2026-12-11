@@ -1,6 +1,11 @@
 import { Effect } from "effect";
 
-import { writeNode } from "../../connection";
+import {
+  type Connection,
+  keepingCommand,
+  type WriteFailure,
+  writeNode,
+} from "../../connection";
 import type { GoalPriority } from "../../preview-shell/goals";
 
 import { GOALS_PATH } from "./board";
@@ -21,22 +26,38 @@ const keeperFieldOf = (keeper?: Keeper) => {
     : { personAssignee: keeper.id };
 };
 
-/** Keeps a task for its keeper, or returns it to the pool when there is none. */
+/**
+ * A goal change the Node refused or never answered. A new task's carries
+ * `filed`, the task the Node filed before its assignment failed, and
+ * `again`, that assignment once more under its first command id.
+ */
+export type GoalFailure = WriteFailure & {
+  readonly again?: Effect.Effect<unknown, GoalFailure, Connection>;
+  readonly filed?: string;
+};
+
+/**
+ * Keeps a task for its keeper, or returns it to the pool when there is
+ * none; under `commandId` when given, so a retry is the same command.
+ */
 export const assignGoal = ({
+  commandId,
   keeper,
   revision,
   taskId,
-}: TaskAt & { readonly keeper?: Keeper }) =>
-  writeNode((client, { commandId, options }) =>
-    client.assignBoardTask(
-      {
-        ...keeperFieldOf(keeper),
-        commandId,
-        expectedRevision: revision,
-        taskId,
-      },
-      options,
-    ),
+}: TaskAt & { readonly commandId?: string; readonly keeper?: Keeper }) =>
+  writeNode(
+    (client, call) =>
+      client.assignBoardTask(
+        {
+          ...keeperFieldOf(keeper),
+          commandId: call.commandId,
+          expectedRevision: revision,
+          taskId,
+        },
+        call.options,
+      ),
+    commandId,
   ).pipe(Effect.map(({ task }) => task));
 
 type NewTask = {
@@ -50,8 +71,23 @@ type NewTask = {
 };
 
 /**
+ * A new task's assignment, under one command id its retries keep; its
+ * failure names the filed task.
+ */
+const assignFiled = (filed: TaskAt, keeper: Keeper) =>
+  keepingCommand((commandId) =>
+    assignGoal({ ...filed, commandId, keeper }),
+  ).pipe(
+    Effect.mapError((failure): GoalFailure => ({
+      ...failure,
+      filed: filed.taskId,
+    })),
+  );
+
+/**
  * Adds a task to a Project's board (`board.task.create` under `goals`) at
- * its priority, in Triage when asked, then kept for its assignee.
+ * its priority, in Triage when asked, then kept for its assignee. When the
+ * assignment fails, the failure names the filed task (`GoalFailure`).
  */
 export const createGoal = ({
   commandId,
@@ -60,7 +96,7 @@ export const createGoal = ({
   text,
   triage,
   workspaceId,
-}: NewTask) =>
+}: NewTask): Effect.Effect<unknown, GoalFailure, Connection> =>
   writeNode(
     (client, call) =>
       client.createBoardTask(
@@ -79,7 +115,7 @@ export const createGoal = ({
     Effect.flatMap(({ task }) =>
       keeper === undefined
         ? Effect.succeed(task)
-        : assignGoal({ keeper, revision: task.revision, taskId: task.id }),
+        : assignFiled({ revision: task.revision, taskId: task.id }, keeper),
     ),
   );
 
