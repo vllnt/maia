@@ -58,13 +58,13 @@ const boundaryAdapters = [
   },
   {
     adapter: "Store SQLite adapter",
-    allows: ["sqlite-import/directImport"],
+    allows: ["sqlite-type-import/typeImport"],
     files: [
       "services/node/src/storage/transaction/before-commit.ts",
       "services/node/src/storage/transaction/transaction.ts",
     ],
     reason:
-      "The store's SQLite adapter: the only Node module that imports node:sqlite. Every other importer sits in the lint-policy baseline, which only shrinks.",
+      "The store's SQLite adapter: the one Node module that imports node:sqlite, today its types alone. Every other importer sits in the lint-policy baseline, which never grows; a test pins these two files.",
   },
   {
     adapter: "SDK Promise facade",
@@ -245,6 +245,7 @@ export const effectBoundariesPolicy = Object.freeze({
     loops: "long-lived-loops",
     moduleState: "module-state",
     promises: "promise-orchestration",
+    sqliteImports: "sqlite-imports",
     sqlRows: "sql-row-assertion",
     transactions: "immediate-transactions",
   }),
@@ -254,7 +255,7 @@ export const effectBoundariesPolicy = Object.freeze({
 
 /**
  * @typedef {"adapters" | "ambientReads" | "baseline" | "console" | "errors"
- *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "transactions"} EffectAnchor
+ *   | "globals" | "harness" | "imports" | "journal" | "loops" | "moduleState" | "promises" | "sqlRows" | "sqliteImports" | "transactions"} EffectAnchor
  */
 
 /** @param {EffectAnchor} anchor */

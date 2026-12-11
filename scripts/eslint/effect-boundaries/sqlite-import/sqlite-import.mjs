@@ -2,15 +2,16 @@ import ts from "typescript";
 
 import { effectLink, isAllowedCapability } from "../policy/index.mjs";
 import {
-  isIdentifierNamed,
+  isTypeOnlyClause,
   nodesOf,
   reportAt,
   syntaxRule,
 } from "../syntax/index.mjs";
 
 /**
- * @typedef {import("../syntax/syntax-rule.mjs").SyntaxInput} SyntaxInput
+ * @typedef {import("../syntax/syntax-rule.mjs").SyntaxRule} SyntaxRule
  * @typedef {import("../../source-organization/source-file/source-file.mjs").SourceFile} SourceFile
+ * @typedef {"type" | "value"} LoadKind
  */
 
 const sqliteModule = "node:sqlite";
@@ -26,55 +27,94 @@ const isNodeSource = (source) =>
   !source.name.declaration &&
   !source.name.test;
 
-/** `import(...)` or `require(...)`. @param {ts.Node | undefined} node */
-const isLoadCall = (node) =>
-  node !== undefined &&
-  ts.isCallExpression(node) &&
-  (node.expression.kind === ts.SyntaxKind.ImportKeyword ||
-    isIdentifierNamed(node.expression, "require"));
+/** @param {ReadonlyArray<ts.ImportSpecifier | ts.ExportSpecifier>} elements */
+const allTypes = (elements) =>
+  elements.length > 0 && elements.every((element) => element.isTypeOnly);
+
+/** `import type …`, or named imports that are each `type`. @param {ts.ImportDeclaration} node */
+const importsTypes = ({ importClause: clause }) =>
+  clause !== undefined &&
+  (isTypeOnlyClause(clause) ||
+    (clause.name === undefined &&
+      clause.namedBindings !== undefined &&
+      ts.isNamedImports(clause.namedBindings) &&
+      allTypes(clause.namedBindings.elements)));
+
+/** `export type … from`, or named re-exports that are each `type`. @param {ts.ExportDeclaration} node */
+const exportsTypes = (node) =>
+  node.isTypeOnly ||
+  (node.exportClause !== undefined &&
+    ts.isNamedExports(node.exportClause) &&
+    allTypes(node.exportClause.elements));
+
+/** The literal with any parentheses around it. @param {ts.Node} node @returns {ts.Node} */
+const outermost = (node) =>
+  ts.isParenthesizedExpression(node.parent) ? outermost(node.parent) : node;
 
 /**
- * The literal names the module that an import, a re-export, `import x =
- * require(...)`, `import(...)`, `require(...)` or a type query of
- * `import(...)` loads, type imports and re-exports included.
- * @param {ts.Node} node @returns {node is ts.StringLiteralLike}
+ * What a `node:sqlite` literal loads: a value for a runtime import, re-export
+ * or any call that takes it (`import()`, `require`, a `createRequire`
+ * result, `process.getBuiltinModule`), a type for an import or re-export
+ * of types and a type query of `import(...)`; nothing for other text.
+ * @param {ts.Node} node @returns {LoadKind | undefined}
  */
-const isSqliteSpecifier = (node) => {
-  if (!ts.isStringLiteralLike(node) || node.text !== sqliteModule) return false;
-  const { parent } = node;
-  return (
-    ts.isImportDeclaration(parent) ||
-    ts.isExportDeclaration(parent) ||
-    ts.isExternalModuleReference(parent) ||
-    (ts.isLiteralTypeNode(parent) && ts.isImportTypeNode(parent.parent)) ||
-    (isLoadCall(parent) &&
-      /** @type {ts.CallExpression} */ (parent).arguments[0] === node)
-  );
+const loadKind = (node) => {
+  if (!ts.isStringLiteralLike(node) || node.text !== sqliteModule) return;
+  const argument = outermost(node);
+  const site = argument.parent;
+  if (ts.isCallExpression(site))
+    return site.arguments.includes(/** @type {ts.Expression} */ (argument))
+      ? "value"
+      : undefined;
+  if (ts.isImportDeclaration(site))
+    return importsTypes(site) ? "type" : "value";
+  if (ts.isExportDeclaration(site))
+    return exportsTypes(site) ? "type" : "value";
+  if (ts.isExternalModuleReference(site))
+    return ts.isImportEqualsDeclaration(site.parent) && site.parent.isTypeOnly
+      ? "type"
+      : "value";
+  return ts.isLiteralTypeNode(site) && ts.isImportTypeNode(site.parent)
+    ? "type"
+    : undefined;
 };
 
-/** @param {SyntaxInput} input */
-const inspect = ({ tree }) =>
-  nodesOf(tree)
-    .filter(isSqliteSpecifier)
-    .map((specifier) => reportAt(tree, specifier, "directImport"));
-
-const name = "sqlite-import";
-
 /**
- * The store import ratchet: in the Node, the store's SQLite adapter (the
- * allow-listed storage/transaction helper) is the one module that imports
- * node:sqlite; the lint-policy baseline holds today's other importers and
- * never grows.
+ * One rule per load kind, so each keeps its own baseline: a file the ledger
+ * holds for a type import fails when it starts loading values.
+ * @param {Readonly<{ description: string; kind: LoadKind; message: string; messageId: string; name: string }>} definition
+ * @returns {SyntaxRule}
  */
-export const sqliteImport = syntaxRule({
-  applies: isNodeSource,
-  description:
-    "In services/node/src, only the store's SQLite adapter imports node:sqlite; other modules and testing helpers reach the database through the store. It counts every import, re-export, import() and require() of node:sqlite, type-only ones included; test files are out of scope.",
-  exempts: (file, messageId) =>
-    isAllowedCapability(file, `${name}/${messageId}`),
-  inspect,
-  messages: {
-    directImport: `Do not import node:sqlite here: take the database from the store (the NodeDatabase service in storage/database) and write through inImmediateTransaction in storage/transaction, the store's SQLite adapter (${effectLink("transactions")}).`,
-  },
-  name,
+const sqliteRule = ({ description, kind, message, messageId, name }) =>
+  syntaxRule({
+    applies: isNodeSource,
+    description,
+    exempts: (file, id) => isAllowedCapability(file, `${name}/${id}`),
+    inspect: ({ tree }) =>
+      nodesOf(tree)
+        .filter((node) => loadKind(node) === kind)
+        .map((specifier) => reportAt(tree, specifier, messageId)),
+    messages: { [messageId]: message },
+    name,
+  });
+
+const scope =
+  "In services/node/src, testing/ helpers included and test files out of scope";
+
+/** Runtime loads of node:sqlite outside the store's SQLite adapter. */
+export const sqliteImport = sqliteRule({
+  description: `${scope}, the store's SQLite adapter is the one module that loads node:sqlite: an import or re-export of a value, and any call that takes the literal, such as import(), require(), a createRequire result or process.getBuiltinModule.`,
+  kind: "value",
+  message: `Do not load node:sqlite here: take the database from the NodeDatabase service in storage/database and write through inImmediateTransaction in storage/transaction, the store's SQLite adapter (${effectLink("sqliteImports")}).`,
+  messageId: "directImport",
+  name: "sqlite-import",
+});
+
+/** Imports of node:sqlite types outside the store's SQLite adapter. */
+export const sqliteTypeImport = sqliteRule({
+  description: `${scope}, the store's SQLite adapter is the one module that imports node:sqlite types: an import type, a re-export of types and a type query of import("node:sqlite").`,
+  kind: "type",
+  message: `Do not import node:sqlite types here: type what the store hands you, NodeDatabaseResource from storage/database or a narrower operations type, instead of the raw connection (${effectLink("sqliteImports")}).`,
+  messageId: "typeImport",
+  name: "sqlite-type-import",
 });

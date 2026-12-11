@@ -1,1 +1,1 @@
-export { sqliteImport } from "./sqlite-import.mjs";
+export { sqliteImport, sqliteTypeImport } from "./sqlite-import.mjs";
