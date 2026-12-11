@@ -117,32 +117,51 @@ const requireOrderedList = (migrations: readonly StoreMigration[]): void => {
   });
 };
 
-const requireKnownHistory = (
-  database: StoreConnection,
+/**
+ * Where a database's store ledger stands against this executable's steps:
+ * `newer` holds a step it does not know, `diverged` a step that differs from
+ * its own, and `migrates` lacks steps it would apply.
+ */
+export type StoreHistory = "current" | "diverged" | "migrates" | "newer";
+
+const readLedger = (database: StoreConnection) =>
+  database
+    .prepare(
+      "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'coordination_store_migrations'",
+    )
+    .get() === undefined
+    ? []
+    : decodeLedgerRows(
+        database
+          .prepare(
+            "SELECT version, name, checksum FROM coordination_store_migrations ORDER BY version",
+          )
+          .all(),
+      );
+
+const classify = (
+  applied: ReturnType<typeof readLedger>,
   migrations: readonly StoreMigration[],
-): number => {
-  const applied = decodeLedgerRows(
-    database
-      .prepare(
-        "SELECT version, name, checksum FROM coordination_store_migrations ORDER BY version",
-      )
-      .all(),
-  );
-  applied.forEach((row, index) => {
+): StoreHistory => {
+  if (applied.length > migrations.length) return "newer";
+  const differs = applied.some((row, index) => {
     const known = migrations[index];
-    if (
+    return (
       known === undefined ||
       row.version !== BigInt(known.version) ||
       row.name !== known.name ||
       row.checksum !== checksumOf(known.sql)
-    )
-      throw refuse(
-        Number(row.version),
-        "The store's migration history does not match this executable.",
-      );
+    );
   });
-  return applied.length;
+  if (differs) return "diverged";
+  return applied.length < migrations.length ? "migrates" : "current";
 };
+
+/** The store ledger's standing, from reads alone; a connection that cannot write suffices. */
+export const coordinationStoreHistory = (
+  database: StoreConnection,
+  migrations: readonly StoreMigration[] = coordinationStoreMigrations,
+): StoreHistory => classify(readLedger(database), migrations);
 
 const applyExpanding = (
   database: StoreConnection,
@@ -184,8 +203,14 @@ export const applyStoreMigrations = (
   requireOrderedList(migrations);
   database.inImmediateTransaction(() => {
     database.exec(LEDGER_SQL);
-    const appliedCount = requireKnownHistory(database, migrations);
-    migrations.slice(appliedCount).forEach((migration) => {
+    const applied = readLedger(database);
+    const history = classify(applied, migrations);
+    if (history === "newer" || history === "diverged")
+      throw refuse(
+        applied.length,
+        "The store's migration history does not match this executable.",
+      );
+    migrations.slice(applied.length).forEach((migration) => {
       applyExpanding(database, migration, appliedAt);
     });
   });

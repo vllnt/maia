@@ -1,5 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 
+import { coordinationStoreHistory } from "../../store/index.js";
+import { storeConnection } from "../transaction/index.js";
+
 import {
   LATEST_SCHEMA_VERSION,
   migrationHistoryMatches,
@@ -16,9 +19,9 @@ import { sqlitePolicy } from "./policy.js";
  * `absent` (no file), `readable` (this build's schema and migration history),
  * `migrates` (an older schema of this build's history: a migration is
  * required, which does not promise it succeeds), `newer` (a later schema, or
- * migrations this build does not know), `diverged` (known migration versions
- * with another name or checksum, or a different history at the same schema
- * number) and `unreadable` (SQLite fails to open it, another application
+ * migrations this build does not know, the coordination store's included),
+ * `diverged` (known migration versions with another name or checksum, or a
+ * different history at the same schema number) and `unreadable` (SQLite fails to open it, another application
  * owns it, or its schema tag disagrees with its schema number). `readable`
  * covers the schema and the history, not the file: it runs no integrity check
  * and no file-ownership check, which the start of the Node performs.
@@ -87,10 +90,13 @@ const inspect = (
     hasTable(database, "schema_migrations") ? readMigrationRows(database) : [],
     supportedVersion,
   );
-  const usable =
-    verdict.verdict === "migrates" || verdict.verdict === "readable";
-  return usable && !schemaTagMatches(database, schemaVersion)
-    ? { verdict: "unreadable" }
+  if (verdict.verdict !== "migrates" && verdict.verdict !== "readable")
+    return verdict;
+  if (!schemaTagMatches(database, schemaVersion))
+    return { verdict: "unreadable" };
+  const store = coordinationStoreHistory(storeConnection(database));
+  return store === "newer" || store === "diverged"
+    ? { schemaVersion, verdict: store }
     : verdict;
 };
 

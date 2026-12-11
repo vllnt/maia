@@ -169,6 +169,7 @@ import {
 import {
   ensureInteractionCursorSecret,
   type InteractionDatabaseOperations,
+  keepMetadataCursorSecret,
   makeInteractionDatabaseOperations,
 } from "../../interaction/index.js";
 import {
@@ -422,7 +423,10 @@ import {
   makeSkillsSyncDatabaseOperations,
   type SkillsSyncDatabaseOperations,
 } from "../../skills-sync/index.js";
-import { sqliteCoordinationStoreLayer } from "../../store/index.js";
+import {
+  coordinationStoreHistory,
+  sqliteCoordinationStoreLayer,
+} from "../../store/index.js";
 import {
   makeTeamWorkspaceDatabaseOperations,
   type TeamWorkspaceDatabaseOperations,
@@ -1264,11 +1268,28 @@ type MigrationBackupInput = {
   readonly currentVersion: number;
   readonly database: DatabaseSync;
   readonly paths: ResolvedProfilePaths;
+  /** The coordination store has migrations to apply at this start. */
+  readonly storeMigrates: boolean;
   readonly targetVersion: number;
 };
 
+/** A Node opens and migrates the coordination store at the latest schema alone. */
+const storeMigrates = (database: DatabaseSync, targetVersion: number) =>
+  Effect.try({
+    catch: (error) =>
+      asNodeRuntimeError(
+        error,
+        "storage_corrupt",
+        "The coordination store's migration history could not be read.",
+      ),
+    try: () =>
+      targetVersion === LATEST_SCHEMA_VERSION &&
+      coordinationStoreHistory(storeConnection(database)) === "migrates",
+  });
+
 const backUpIfRequired = (input: MigrationBackupInput) =>
-  input.currentVersion > 0 && input.currentVersion < input.targetVersion
+  input.currentVersion > 0 &&
+  (input.currentVersion < input.targetVersion || input.storeMigrates)
     ? Effect.tryPromise({
         catch: (error) =>
           asNodeRuntimeError(
@@ -3106,24 +3127,39 @@ const loadCursorKey = (paths: ResolvedProfilePaths) =>
     Effect.map(Effect.provide(NodeFileSystem.layer)),
   );
 
-/** The coordination store, on this connection and its write lock, keeps the secret. */
-const keepInteractionCursorSecret = (
+/**
+ * At the latest schema the coordination store, on this connection and its
+ * write lock, records the secret; an older schema has no store and keeps it in
+ * `storage_metadata` alone.
+ */
+const keepCursorSecret = (
   database: DatabaseSync,
   semaphore: Semaphore.Semaphore,
+  schemaVersion: number,
 ) =>
-  ensureInteractionCursorSecret(database).pipe(
-    Effect.provide(
-      sqliteCoordinationStoreLayer({
-        database: storeConnection(database),
-        writeLock: semaphore,
-      }),
-    ),
+  (schemaVersion === LATEST_SCHEMA_VERSION
+    ? ensureInteractionCursorSecret(database, semaphore).pipe(
+        Effect.provide(
+          sqliteCoordinationStoreLayer({
+            database: storeConnection(database),
+            writeLock: semaphore,
+          }),
+        ),
+      )
+    : keepMetadataCursorSecret(database, semaphore)
+  ).pipe(
     Effect.mapError((error) =>
-      asNodeRuntimeError(
-        error,
-        "storage_failed",
-        "The coordination store could not keep the interaction cursor secret.",
-      ),
+      error._tag === "MigrationRefused"
+        ? asNodeRuntimeError(
+            error,
+            "storage_incompatible",
+            "The coordination store's migration history does not match this Node.",
+          )
+        : asNodeRuntimeError(
+            error,
+            "storage_failed",
+            "The coordination store could not keep the interaction cursor secret.",
+          ),
     ),
   );
 
@@ -3138,8 +3174,8 @@ const makeResource = Effect.fn("NodeDatabase.makeResource")(function* (
   yield* recoverNodeRuntimeStorage(database, schemaVersion, paths);
   guardJournal(database);
   const cursorKey = yield* loadCursorKey(paths);
-  const cursorSecret = yield* keepInteractionCursorSecret(database, semaphore);
-  const configuration = { ...settings, cursorSecret, paths };
+  const secret = yield* keepCursorSecret(database, semaphore, schemaVersion);
+  const configuration = { ...settings, cursorSecret: secret, paths };
   const observation = yield* acquireObservationCommits(database);
   const eventStatus = makeEventJournalStatus(database);
   return {
@@ -3189,6 +3225,7 @@ const initializeDatabase = Effect.fn("NodeDatabase.initialize")(function* (
     currentVersion,
     database,
     paths,
+    storeMigrates: yield* storeMigrates(database, targetVersion),
     targetVersion,
   });
   yield* migrateAndVerify(database, targetVersion, appliedAt);

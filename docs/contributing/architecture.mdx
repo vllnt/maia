@@ -293,12 +293,24 @@ back, and a history this executable does not know fails closed.
   `BEGIN IMMEDIATE` … `COMMIT` after the body ends. The commit checks every
   revision and fence again, so a lease that lapsed while the body ran fails
   the commit.
+- **Its own ledger, inside the Node's checks.** The store records its steps
+  in `coordination_store_migrations`, apart from the Node's schema number, so
+  an earlier Node still opens the database after a rollback. The Node's
+  compatibility check reads that ledger too: a step this build does not know
+  is `newer`, an edited one `diverged`, and the open refuses either as
+  `storage_incompatible` before it writes. A start that will apply a pending
+  step to an existing database backs it up first, as a schema migration does.
+  A database opened below the latest schema gets no store.
 - **Conformance kit.** `store/testing/conformance.ts` holds the cases every
   adapter passes: atomicity, ordering, compare-and-set conflicts, lease epoch
-  fencing and recovery after a writer died inside a transaction.
-- **First consumer.** The secret that signs interaction list cursors: the
-  Node writes it once, from revision 0, when it starts, and carries over the
-  secret an earlier Node kept in `storage_metadata`.
+  fencing, lease durations, interruption, retry after a refusal and recovery
+  after a writer died inside a transaction.
+- **First consumer.** The secret that signs interaction list cursors. At each
+  start the Node keeps it in `storage_metadata` first, where every Node
+  version reads it, carrying over the secret an earlier Node made; the store
+  then records it once, from revision 0. A rollback to an earlier Node and a
+  later upgrade keep the same secret, so cursors stay valid, and two copies
+  that differ fail the start closed.
 
 Status: **Source candidate** for the SQLite adapter; a PostgreSQL adapter is
 **Planned**. Writes that commit a receipt move to the port once the port owns

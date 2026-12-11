@@ -5,7 +5,12 @@ import { Effect, Option, Schema, type Semaphore } from "effect";
 
 import type { NodeRuntimeError } from "../runtime/errors/index.js";
 import { wrapStoreWrite } from "../storage/journal/index.js";
-import { CoordinationStore, StoreFailure } from "../store/index.js";
+import { inImmediateTransaction } from "../storage/transaction/index.js";
+import {
+  CoordinationStore,
+  StoreFailure,
+  type StoreTransaction,
+} from "../store/index.js";
 
 import type { InteractionRequest, InteractionResult } from "./contract.js";
 import { executeInteractionStoreRequest } from "./store.js";
@@ -42,49 +47,92 @@ const SECRET_RECORD = {
   key: "cursor-secret",
   namespace: "interaction",
 } as const;
+const SECRET_OPERATION = "interaction.cursor-secret";
 const secretSchema = Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/u));
 const decodeSecret = Schema.decodeUnknownSync(secretSchema);
 const decodeLegacyRow = Schema.decodeUnknownSync(
   Schema.Struct({ value: secretSchema }),
 );
 
-/** The secret an earlier Node kept beside the schema tag, if it made one. */
-const readLegacySecret = (database: DatabaseSync): string | undefined => {
-  const row = database
-    .prepare("SELECT value FROM storage_metadata WHERE key = ?")
-    .get(LEGACY_SECRET_KEY);
-  return row === undefined ? undefined : decodeLegacyRow(row).value;
-};
-
-const attemptSecret = (read: () => string) =>
+const attemptSecret = <TValue>(read: () => TValue) =>
   Effect.try({
-    catch: (cause) =>
-      new StoreFailure({ cause, operation: "interaction.cursor-secret" }),
+    catch: (cause) => new StoreFailure({ cause, operation: SECRET_OPERATION }),
     try: read,
   });
 
 /**
- * The secret that signs interaction list cursors. The first start writes it to
- * the coordination store once, from revision 0, carrying over the secret an
- * earlier Node kept in `storage_metadata` so its cursors stay valid; every
- * later start reads it back.
+ * Keeps the secret in `storage_metadata`, where every Node version reads it:
+ * an existing value wins over `candidate`, and a malformed one fails. It
+ * takes the Node's write lock, as every other write on the connection does.
  */
-export const ensureInteractionCursorSecret = (database: DatabaseSync) =>
-  Effect.flatMap(Effect.service(CoordinationStore), (store) =>
-    store.transaction((transaction) =>
-      Effect.gen(function* () {
-        const stored = yield* transaction.read(SECRET_RECORD);
-        if (Option.isSome(stored))
-          return yield* attemptSecret(() => decodeSecret(stored.value.value));
-        const secret = yield* attemptSecret(
-          () => readLegacySecret(database) ?? randomBytes(32).toString("hex"),
-        );
-        yield* transaction.compareAndSet({
-          expectedRevision: 0n,
-          key: SECRET_RECORD,
-          value: secret,
-        });
-        return secret;
+const keepMetadataSecret = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+  candidate: string,
+) =>
+  semaphore.withPermit(
+    attemptSecret(() =>
+      inImmediateTransaction(database, () => {
+        database
+          .prepare(
+            "INSERT INTO storage_metadata(key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+          )
+          .run(LEGACY_SECRET_KEY, candidate);
+        return decodeLegacyRow(
+          database
+            .prepare("SELECT value FROM storage_metadata WHERE key = ?")
+            .get(LEGACY_SECRET_KEY),
+        ).value;
       }),
     ),
   );
+
+const newSecret = () => randomBytes(32).toString("hex");
+
+/**
+ * The secret on a database opened below the latest schema, which has no
+ * coordination store: `storage_metadata` alone keeps it.
+ */
+export const keepMetadataCursorSecret = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) => keepMetadataSecret(database, semaphore, newSecret());
+
+/** Records `secret` from revision 0, or checks the store already holds it. */
+const recordSecret = (transaction: StoreTransaction, secret: string) =>
+  Effect.gen(function* () {
+    const stored = yield* transaction.read(SECRET_RECORD);
+    if (Option.isNone(stored))
+      return yield* transaction.compareAndSet({
+        expectedRevision: 0n,
+        key: SECRET_RECORD,
+        value: secret,
+      });
+    const value = yield* attemptSecret(() => decodeSecret(stored.value.value));
+    if (value === secret) return stored.value;
+    return yield* new StoreFailure({
+      cause:
+        "The coordination store and storage_metadata hold different interaction cursor secrets.",
+      operation: SECRET_OPERATION,
+    });
+  });
+
+/**
+ * The secret that signs interaction list cursors. `storage_metadata` keeps it
+ * first, carrying over the secret an earlier Node made, so a Node rolled back
+ * to an earlier version reads the same secret and its cursors stay valid. The
+ * coordination store then records it once, from revision 0. Two copies that
+ * disagree fail closed.
+ */
+export const ensureInteractionCursorSecret = (
+  database: DatabaseSync,
+  semaphore: Semaphore.Semaphore,
+) =>
+  Effect.gen(function* () {
+    const store = yield* CoordinationStore;
+    const secret = yield* keepMetadataCursorSecret(database, semaphore);
+    yield* store.transaction((transaction) =>
+      recordSecret(transaction, secret),
+    );
+    return secret;
+  });

@@ -1,2 +1,7 @@
 export { sqliteCoordinationStoreLayer } from "./sqlite.js";
-export { CoordinationStore, StoreFailure } from "./store.js";
+export { coordinationStoreHistory } from "./sqlite-migrations.js";
+export {
+  CoordinationStore,
+  StoreFailure,
+  type StoreTransaction,
+} from "./store.js";

@@ -58,6 +58,8 @@ const changed = (result: { readonly changes: bigint | number }): boolean =>
 const recordId = ({ key, namespace }: RecordKey): string =>
   JSON.stringify([namespace, key]);
 
+type Fence = { readonly epoch: bigint; readonly name: string };
+
 /** A staged record write; `from` is the revision the database must still hold. */
 type StagedRecord = { readonly from: bigint; readonly record: StoredRecord };
 type StagedSequence = { readonly from: bigint; readonly value: bigint };
@@ -65,21 +67,22 @@ type StagedLease = { readonly from: bigint; readonly lease: Lease };
 
 /** What a transaction body wrote. Nothing reaches SQLite until the commit. */
 type Stage = {
-  readonly fences: Map<string, bigint>;
+  /** Every fence the body took; two on one lease both have to hold. */
+  readonly fences: Fence[];
   readonly leases: Map<string, StagedLease>;
   readonly records: Map<string, StagedRecord>;
   readonly sequences: Map<string, StagedSequence>;
 };
 
 const emptyStage = (): Stage => ({
-  fences: new Map(),
+  fences: [],
   leases: new Map(),
   records: new Map(),
   sequences: new Map(),
 });
 
 const isEmpty = (stage: Stage): boolean =>
-  stage.fences.size +
+  stage.fences.length +
     stage.leases.size +
     stage.records.size +
     stage.sequences.size ===
@@ -176,10 +179,22 @@ type Staging = { readonly database: StoreConnection; readonly stage: Stage };
 const revisionOf = (record: Option.Option<StoredRecord>): bigint =>
   Option.match(record, { onNone: () => 0n, onSome: (value) => value.revision });
 
+/** A lease lasts a positive whole number of milliseconds. */
+const requireDuration = (ttlMilliseconds: number) =>
+  Number.isSafeInteger(ttlMilliseconds) && ttlMilliseconds > 0
+    ? Effect.void
+    : Effect.fail(
+        new StoreFailure({
+          cause: "A lease lasts a positive whole number of milliseconds.",
+          operation: "lease.acquire",
+        }),
+      );
+
 const acquireLease =
   ({ database, stage }: Staging): StoreTransaction["acquireLease"] =>
   (input) =>
     Effect.gen(function* () {
+      yield* requireDuration(input.ttlMilliseconds);
       const now = yield* Clock.currentTimeMillis;
       const current = yield* attempt("lease.read", () =>
         currentLease(database, stage, input.name),
@@ -250,7 +265,7 @@ const fence =
           epoch: input.epoch,
           lease: input.name,
         });
-      stage.fences.set(input.name, input.epoch);
+      stage.fences.push(input);
     });
 
 const nextSequence =
@@ -305,7 +320,7 @@ const writeLease = (
 
 const checkFence = (
   database: StoreConnection,
-  { epoch, name }: { readonly epoch: bigint; readonly name: string },
+  { epoch, name }: Fence,
   now: number,
 ) => {
   const current = readLease(database, name);
@@ -391,8 +406,8 @@ const commit = (
         stage.leases.forEach((staged) => {
           writeLease(database, staged);
         });
-        stage.fences.forEach((epoch, name) => {
-          checkFence(database, { epoch, name }, now);
+        stage.fences.forEach((staged) => {
+          checkFence(database, staged, now);
         });
         stage.records.forEach((staged) => {
           writeRecord(database, staged);

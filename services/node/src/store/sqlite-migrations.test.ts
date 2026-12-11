@@ -6,6 +6,7 @@ import { storeConnection } from "../storage/transaction/index.js";
 
 import {
   applyStoreMigrations,
+  coordinationStoreHistory,
   coordinationStoreMigrations,
   type StoreMigration,
 } from "./sqlite-migrations.js";
@@ -124,6 +125,26 @@ describe("store migrations on SQLite", () => {
     expect(() => {
       applyStoreMigrations(storeConnection(database), edited, appliedAt);
     }).toThrow(/does not match this executable/u);
+  });
+
+  it("reports where the ledger stands without writing", () => {
+    using database = new DatabaseSync(":memory:");
+    const store = storeConnection(database);
+    expect(coordinationStoreHistory(store)).toBe("migrates");
+    expect(tables(database)).toEqual([]);
+    applyStoreMigrations(store, coordinationStoreMigrations, appliedAt);
+    expect(coordinationStoreHistory(store)).toBe("current");
+    const later = withExtra("CREATE TABLE coordination_newer (id TEXT) STRICT");
+    expect(coordinationStoreHistory(store, later)).toBe("migrates");
+    applyStoreMigrations(store, later, appliedAt);
+    expect(coordinationStoreHistory(store)).toBe("newer");
+    database
+      .prepare("DELETE FROM coordination_store_migrations WHERE version = 2")
+      .run();
+    database
+      .prepare("UPDATE coordination_store_migrations SET checksum = 'edited'")
+      .run();
+    expect(coordinationStoreHistory(store)).toBe("diverged");
   });
 
   it("refuses a migration list that does not count up from 1", () => {

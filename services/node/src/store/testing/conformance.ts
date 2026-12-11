@@ -1,4 +1,12 @@
-import { Effect, Exit, Fiber, type Layer, Option, type Scope } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  type Layer,
+  Option,
+  type Scope,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { expect } from "vitest";
 
@@ -314,6 +322,130 @@ const leaseFencing: ConformanceCase = {
     ).pipe(Effect.asVoid),
 };
 
+/** Two fences on one lease both hold at commit, so a lapsed first epoch fails it. */
+const fenceEveryEpoch = (store: Store) =>
+  store.transaction((transaction) =>
+    Effect.gen(function* () {
+      const first = yield* transaction.acquireLease({
+        holder: "first",
+        name: LEASE,
+        ttlMilliseconds: TTL_MILLISECONDS,
+      });
+      yield* transaction.fence({ epoch: first.epoch, name: LEASE });
+      yield* Effect.sleep(TTL_MILLISECONDS * 2);
+      const second = yield* transaction.acquireLease({
+        holder: "second",
+        name: LEASE,
+        ttlMilliseconds: TTL_MILLISECONDS,
+      });
+      yield* transaction.fence({ epoch: second.epoch, name: LEASE });
+    }),
+  );
+
+const leaseRequests: ConformanceCase = {
+  name: "refuses a lease without a positive whole duration and checks every fence",
+  run: (harness) =>
+    onNewStore(harness, (store) =>
+      Effect.gen(function* () {
+        const refusals = yield* Effect.forEach(
+          [0, -1, 1.5, Number.NaN],
+          (ttlMilliseconds) =>
+            Effect.flip(
+              store.transaction((transaction) =>
+                transaction.acquireLease({
+                  holder: "a",
+                  name: LEASE,
+                  ttlMilliseconds,
+                }),
+              ),
+            ),
+        );
+        refusals.forEach((refused) => {
+          expect(refused).toMatchObject({ _tag: "StoreFailure" });
+        });
+        const fenced = yield* Effect.forkChild(fenceEveryEpoch(store));
+        yield* TestClock.adjust(TTL_MILLISECONDS * 2);
+        expect(yield* Effect.flip(Fiber.join(fenced))).toMatchObject({
+          _tag: "LeaseFenced",
+          epoch: 1n,
+        });
+        expect((yield* acquire(store, "other")).epoch).toBe(1n);
+      }),
+    ).pipe(Effect.asVoid),
+};
+
+/** Stages a write of each kind, signals `staged`, then waits forever. */
+const stalledBody =
+  (staged: Deferred.Deferred<boolean>) => (transaction: StoreTransaction) =>
+    Effect.gen(function* () {
+      yield* transaction.compareAndSet({
+        expectedRevision: 0n,
+        key: key("a"),
+        value: "lost",
+      });
+      yield* transaction.nextSequence("owner");
+      yield* transaction.acquireLease({
+        holder: "writer",
+        name: LEASE,
+        ttlMilliseconds: TTL_MILLISECONDS,
+      });
+      yield* Deferred.succeed(staged, true);
+      return yield* Effect.never;
+    });
+
+const interruption: ConformanceCase = {
+  name: "drops an interrupted transaction's writes and lets the next one commit",
+  run: (harness) =>
+    onNewStore(harness, (store) =>
+      Effect.gen(function* () {
+        const staged = yield* Deferred.make<boolean>();
+        const stalled = yield* Effect.forkChild(
+          store.transaction(stalledBody(staged)),
+        );
+        yield* Deferred.await(staged);
+        yield* Fiber.interrupt(stalled);
+        yield* expectNothingCommitted(store);
+      }),
+    ).pipe(Effect.asVoid),
+};
+
+/** Takes a sequence value, then writes the record from `expectedRevision`. */
+const sequencedWrite = (store: Store, expectedRevision: bigint) =>
+  store.transaction((transaction) =>
+    Effect.gen(function* () {
+      const sequence = yield* transaction.nextSequence("owner");
+      yield* transaction.compareAndSet({
+        expectedRevision,
+        key: key("record"),
+        value: String(sequence),
+      });
+      return sequence;
+    }),
+  );
+
+const retry: ConformanceCase = {
+  name: "retries a refused transaction from a clean stage",
+  run: (harness) =>
+    onNewStore(harness, (store) =>
+      Effect.gen(function* () {
+        expect(yield* sequencedWrite(store, 0n)).toBe(1n);
+        const refused = yield* Effect.flip(sequencedWrite(store, 0n));
+        expect(refused).toMatchObject({ _tag: "RevisionConflict", actual: 1n });
+        expect(yield* sequencedWrite(store, 1n)).toBe(2n);
+        const lease = yield* acquire(store, "first");
+        const fenced = yield* Effect.flip(
+          fencedWrite(store, { epoch: lease.epoch + 1n, value: "stale" }),
+        );
+        expect(fenced._tag).toBe("LeaseFenced");
+        yield* fencedWrite(store, { epoch: lease.epoch, value: "current" });
+        expect(yield* readValue(store, "record")).toEqual(Option.some("2"));
+        expect(yield* readValue(store, "fenced")).toEqual(
+          Option.some("current"),
+        );
+      }),
+    ).pipe(Effect.asVoid),
+};
+
 const commitBeforeCrash = (store: Store) =>
   store.transaction((transaction) =>
     Effect.gen(function* () {
@@ -371,5 +503,8 @@ export const coordinationStoreConformance: readonly ConformanceCase[] = [
   ordering,
   compareAndSet,
   leaseFencing,
+  leaseRequests,
+  interruption,
+  retry,
   crashRecovery,
 ];
