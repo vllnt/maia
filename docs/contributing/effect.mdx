@@ -279,9 +279,9 @@ native compilation adds to the rules above:
   does not count fences inside dependencies, Effect's included
   ([native gate](./development.mdx#native-gate)); runtime and differential
   tests cover those.
-- **Tests stay on Node.** Vitest cannot run under scriptc. A Node-versus-native
-  differential suite, planned, will check the native executables through
-  their public surfaces.
+- **Tests stay on Node.** Vitest cannot run under scriptc. The
+  [differential suite](./testing.mdx#differential-suite) checks a native
+  build through its public surfaces instead.
 
 ## Baseline
 

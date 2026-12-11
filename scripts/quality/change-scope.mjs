@@ -91,7 +91,7 @@ const turboExecutable = join(repositoryRoot, "node_modules", ".bin", "turbo");
 const usage = `Usage:
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... turbo <turbo arguments>
   change-scope.mjs [--base <ref>] [--include <package>]... [--exclude <package>]... [--github-output <name>] plan
-  change-scope.mjs [--base <ref>] --path <glob>... [--github-output <name>] plan
+  change-scope.mjs [--base <ref>] [--include <package>]... --path <glob>... [--github-output <name>] plan
   change-scope.mjs [--github-output <name>] base
   change-scope.mjs [--github-output <name>] tested`;
 
@@ -350,7 +350,7 @@ const validateCombination = (options) => {
   const pathPlan = options.paths.length > 0;
   const lookup = options.mode === "base" || options.mode === "tested";
   const invalid =
-    (pathPlan && (options.mode !== "plan" || packageFilters > 0)) ||
+    (pathPlan && (options.mode !== "plan" || options.exclude.length > 0)) ||
     (lookup && (packageFilters > 0 || options.base !== undefined)) ||
     (options.mode === "turbo" && options.githubOutput !== undefined);
   if (invalid) throw new Error(usage);
@@ -910,18 +910,24 @@ const describeSelection = (selection, toolingOnly) => {
 
 /**
  * A plan with no package filter also runs for a change to the tooling alone,
- * because the tooling tests share a job with the package tests.
+ * because the tooling tests share a job with the package tests. A plan with
+ * `--include` and `--path` runs when either one selects the change.
  * @param {Readonly<{ options: ScopeOptions; root: string; scope: ChangeScope }>} input
- * @param {Readonly<NodeJS.ProcessEnv>} environment
+ * @param {Readonly<{ changes: ChangedPaths; environment: Readonly<NodeJS.ProcessEnv> }>} context
  */
-const reportPlan = (input, environment) => {
+const reportPlan = (input, { changes, environment }) => {
   const selection = selectionFor(input);
-  const { exclude, githubOutput, include } = input.options;
+  const { exclude, githubOutput, include, paths } = input.options;
   const toolingOnly =
     input.scope.kind === "tooling" && include.length + exclude.length === 0;
-  const run = selection.all || selection.names.length > 0 || toolingOnly;
+  const byPath = paths.length === 0 ? undefined : planForPaths(changes, paths);
+  const run =
+    selection.all ||
+    selection.names.length > 0 ||
+    toolingOnly ||
+    byPath?.run === true;
   console.info(
-    `${githubOutput ?? "plan"}: ${run ? "runs" : "skips"} (${describeSelection(selection, toolingOnly)})`,
+    `${githubOutput ?? "plan"}: ${run ? "runs" : "skips"} (${describeSelection(selection, toolingOnly)}${byPath === undefined ? "" : `; ${byPath.reason}`})`,
   );
   writeGithubOutput({
     environment,
@@ -1006,7 +1012,7 @@ export const runChangeScope = ({ arguments_, environment, root }) => {
     environment,
     root,
   });
-  if (options.paths.length > 0) {
+  if (options.paths.length > 0 && options.include.length === 0) {
     return reportPathPlan({ changes, environment, options });
   }
   const scope = mainBackstop(
@@ -1018,7 +1024,7 @@ export const runChangeScope = ({ arguments_, environment, root }) => {
   const input = { options, root, scope };
   return options.mode === "turbo"
     ? runScopedTurbo(input)
-    : reportPlan(input, environment);
+    : reportPlan(input, { changes, environment });
 };
 
 /** @param {Readonly<NodeJS.ProcessEnv>} environment */

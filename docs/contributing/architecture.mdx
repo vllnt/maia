@@ -349,23 +349,26 @@ Where each check runs in CI:
   `documentation-policy`
 - growth job: `growth`, `change-guard`
 - test job: `protocol-public-exports`
+- web E2E job: `test-diff`, against the Node build in the primitives part
 - genericity workflow: `genericity`
 - no CI job: `public-check` and `native-gate`
 
 So `check:architecture` adds no CI job. A person runs `pnpm public:check` on
 a mirror clone before a visibility change; the
 [native gate](./development.mdx#native-gate) is a source candidate that
-`check:architecture` lists as not run until a package has a baseline. The
-documentation policy keeps this page true: each job above names exactly the
-checks whose `ci` field in the manifest names that job, and the
-published package names in [processes and packages](#processes-and-packages)
-exactly the workspace packages that are not private. It also holds each
-`AGENTS.md` to a line budget that only goes down
+`check:architecture` lists as not run until a package has a baseline. So is
+the [differential suite](./testing.mdx#differential-suite):
+`check:architecture` lists it as not run until a native build exists, and CI
+runs it against the Node build. The documentation policy keeps this page
+true: each job above names exactly the checks whose `ci` field in the
+manifest names that job, and the published package names in
+[processes and packages](#processes-and-packages) exactly the workspace
+packages that are not private. It also holds each `AGENTS.md` to a line
+budget that only goes down
 ([instruction budgets](./development.mdx#instruction-budgets)).
 
-Planned guardrails: a Node-versus-native differential suite, a resource-kind
-check for the six nouns, a lint that keeps provider names out of core and a
-store import ratchet.
+Planned guardrails: a resource-kind check for the six nouns, a lint that
+keeps provider names out of core and a store import ratchet.
 
 ## Removal checklist
 
