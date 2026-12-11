@@ -1,7 +1,7 @@
 /**
- * Prototype goals. Board fields follow the protocol; `projectId`,
- * `priority`, `progress` and `due` are fake (no protocol field yet).
- * Sessions reuse the shell mock's ids so a goal links to a real row.
+ * Sample tasks. Every field follows the protocol; `projectId` names the
+ * Project whose board holds one. Sessions reuse the shell mock's ids so a
+ * task links to a real row.
  */
 
 import {
@@ -23,19 +23,13 @@ const ago = (minutes: number) =>
 const H = 60;
 const D = 24 * H;
 
-type LogRow = readonly [
-  minutesAgo: number,
-  actorId: string,
-  text: string,
-  onBehalfOfId?: string,
-];
+type LogRow = readonly [minutesAgo: number, actorId: string, text: string];
 
 const log = (id: string, rows: readonly LogRow[]): readonly GoalActivity[] =>
-  rows.map(([minutes, actorId, text, onBehalfOfId], index) => ({
+  rows.map(([minutes, actorId, text], index) => ({
     actorId,
     at: ago(minutes),
     id: `${id}-a${String(index + 1)}`,
-    ...(onBehalfOfId === undefined ? {} : { onBehalfOfId }),
     text,
   }));
 
@@ -47,7 +41,7 @@ type Seed = Partial<Goal> &
   };
 
 const goal = ({ age, by = SAMPLE_VIEWER_ID, ...seed }: Seed): Goal => ({
-  activity: log(seed.id, [[age, by, "Created the goal"]]),
+  activity: log(seed.id, [[age, by, "Created the task"]]),
   createdAt: ago(age),
   description: "",
   labels: [],
@@ -55,57 +49,51 @@ const goal = ({ age, by = SAMPLE_VIEWER_ID, ...seed }: Seed): Goal => ({
   path:
     seed.projectId === undefined ? "goals" : `projects/${seed.projectId}/goals`,
   priority: "normal",
-  reviewerIds: [],
   sessionIds: seed.sessionId === undefined ? [] : [seed.sessionId],
   updatedAt: ago(Math.max(0, age - 30)),
-  watcherIds: [],
   ...seed,
 });
 
 export const GOALS_MOCK: readonly Goal[] = [
   goal({
     activity: log("g-launch", [
-      [6 * D, "person-noor", "Created the goal"],
-      [
-        5 * D,
-        "agent-release",
-        "Split it into four Project goals",
-        "person-noor",
-      ],
-      [5 * D - 20, "person-noor", "Added Alex Rivera as reviewer"],
-      [
-        2 * H,
-        "agent-release",
-        "Started a Session and claimed the goal",
-        "person-alex",
-      ],
+      [6 * D, "person-noor", "Created the task"],
+      [5 * D, "agent-release", "Split it into four Project tasks"],
+      [5 * D - 20, "person-noor", "Updated the task: priority"],
+      [2 * H, "agent-release", "Started a Session and claimed the task"],
     ]),
     age: 6 * D,
     assigneeId: "agent-release",
     description:
       "Ship the tablet release of Pantry and Sample app together: store text, builds, release notes and the support page.",
-    due: "2026-12-05",
     id: "g-launch",
-    labels: [{ key: "release", value: "tablet" }, { key: "priority" }],
-    priority: "high",
-    progress: 45,
-    reviewerIds: ["person-alex"],
+    labels: [{ key: "release", value: "tablet" }],
+    priority: "urgent",
     sessionId: "pantry-store-text",
     state: "claimed",
     title: "Launch the tablet release",
-    watcherIds: ["team-mobile", "person-sam"],
   }),
   goal({
     age: 4 * D,
     assigneeId: "agent-triage",
     description:
-      "Every piece of feedback older than two days gets an answer or a goal.",
+      "Every piece of feedback older than two days gets an answer or a task.",
     id: "g-feedback-zero",
     labels: [{ key: "support" }],
-    progress: 70,
     sessionId: "sample-app-config",
-    state: "claimed",
+    state: "in_review",
     title: "Answer every open feedback thread",
+  }),
+  goal({
+    age: 30,
+    by: "person-sam",
+    description:
+      "A customer reports the export button does nothing on tablets.",
+    id: "g-export-report",
+    labels: [{ key: "bug" }],
+    priority: "high",
+    state: "triage",
+    title: "Export does nothing on tablets",
   }),
   goal({
     age: 3 * D,
@@ -124,10 +112,8 @@ export const GOALS_MOCK: readonly Goal[] = [
       "Compare the last three months of spend with the plan and flag what grew.",
     id: "g-quarter-budget",
     labels: [{ key: "finance" }],
-    reviewerIds: ["person-noor"],
     state: "ready",
     title: "Review the quarter's budget",
-    watcherIds: ["team-finance"],
   }),
   goal({
     age: 20 * H,
@@ -168,7 +154,6 @@ export const GOALS_MOCK: readonly Goal[] = [
     id: "p-store-text",
     labels: [{ key: "release", value: "tablet" }],
     needs: [],
-    progress: 60,
     projectId: "pantry",
     sessionId: "pantry-store-text",
     state: "claimed",
@@ -179,7 +164,7 @@ export const GOALS_MOCK: readonly Goal[] = [
     assigneeId: "agent-release",
     id: "p-sync",
     labels: [{ key: "bug" }],
-    progress: 30,
+    priority: "high",
     projectId: "pantry",
     sessionId: "pantry-sync",
     state: "claimed",
@@ -251,7 +236,6 @@ export const GOALS_MOCK: readonly Goal[] = [
     assigneeId: "agent-release",
     id: "h-deps",
     labels: [{ key: "dependencies" }],
-    progress: 50,
     projectId: "harbor",
     sessionId: "harbor-deps",
     state: "claimed",
@@ -280,7 +264,6 @@ export const GOALS_MOCK: readonly Goal[] = [
   goal({
     age: 2 * H,
     id: "t-focus",
-    progress: 20,
     projectId: "sample-app",
     sessionId: "sample-app-time-line",
     state: "claimed",

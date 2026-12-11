@@ -91,12 +91,16 @@ const DESKTOP_ONLY = new Map<string, string>(
  * Node updater confirmations that can target a remote machine (D-387), pause
  * confirmations until the native sheet binds `validUntil` and shows stop
  * scope, skill sync confirmations whose base64 payload exceeds the native
- * sheet, and queued turn edits until the native sheet shows full escaped text
- * up to the 16 KiB limit.
+ * sheet, queued turn edits until the native sheet shows full escaped text
+ * up to the 16 KiB limit, and task updates (text, priority, Accept) until
+ * the registry projects `board.task.update` to Desktop and its bridge lists
+ * it; until then a shell's page says so (`HostPage.taskUpdates`) and shows
+ * those controls disabled.
  */
 const DESKTOP_HELD: ReadonlySet<string> = new Set([
   "board.task.claim",
   "board.task.release",
+  "board.task.update",
   "node.update.apply.confirm",
   "node.update.rollback.confirm",
   "session.pause.confirm",

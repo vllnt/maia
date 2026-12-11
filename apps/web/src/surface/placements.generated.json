@@ -21,6 +21,7 @@
     "board.task.release": ["shell-data/commands.ts"],
     "board.task.reopen": ["shell-data/goals/commands.ts"],
     "board.task.show": ["shell-data/read.ts"],
+    "board.task.update": ["shell-data/goals/commands.ts"],
     "connection.create": ["shell-data/cli-sign-in/commands.ts"],
     "connection.detect": [
       "shell-data/onboarding/reads.ts",

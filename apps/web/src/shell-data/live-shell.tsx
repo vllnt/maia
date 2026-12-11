@@ -26,6 +26,7 @@ import {
   followChanges,
   followSession,
   LOCAL_SHELL_NODE,
+  type Retriable,
   type WriteFailure,
 } from "../connection";
 import {
@@ -63,9 +64,14 @@ import {
 } from "../preview-shell";
 import { type AgentEntry, AgentListProvider } from "../preview-shell/agents";
 import { backgroundNotificationWake } from "../preview-shell/attention";
-import type { SendOptions, SendOutcome } from "../preview-shell/conversation";
+import type {
+  SendOptions,
+  SendOutcome,
+  WriteOutcome,
+} from "../preview-shell/conversation";
 import type { PickerOffer } from "../preview-shell/conversation/picker";
 import {
+  type GoalOutcome,
   type GoalSource,
   GoalSourceProvider,
   mergeGoalBoards,
@@ -133,7 +139,13 @@ import { readConfirmation, respondToConfirmation } from "./confirmations";
 import { controlPortOf, type Fork } from "./control";
 import { historyFindOf } from "./conversation";
 import { type EditorHost, editorPortOf } from "./editor";
-import { goalBoardOf, goalProgramOf, type GoalThread, taskOf } from "./goals";
+import {
+  goalBoardOf,
+  type GoalProgram,
+  goalProgramOf,
+  type GoalThread,
+  taskOf,
+} from "./goals";
 import {
   applyFleetUpdate,
   EMPTY_FLEET,
@@ -157,7 +169,6 @@ import {
   changeQueued,
   messageTo,
   queuedText,
-  type Retriable,
   type Sent,
   tellingFailure,
 } from "./send";
@@ -492,10 +503,100 @@ const useGoalThread = (live: LiveSnapshot | undefined, goalId?: string) => {
     : undefined;
 };
 
+/**
+ * Runs one command that tells its caller how the Node took it, then reads
+ * the Node again. The program tells both outcomes itself: `command.run`
+ * answers its last run alone, and a later run must not leave this caller
+ * waiting.
+ */
+const runWithOutcome =
+  ({
+    command,
+    refresh,
+  }: {
+    readonly command: Command<unknown>;
+    readonly refresh: () => void;
+  }) =>
+  <TFailure extends WriteFailure>(
+    program: Effect.Effect<unknown, TFailure, Connection>,
+    onOutcome?: (outcome: WriteOutcome) => void,
+  ) => {
+    command.run(
+      tellingFailure(
+        program.pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              onOutcome?.({ status: "done" });
+              refresh();
+            }),
+          ),
+        ),
+        ({ text }) => {
+          onOutcome?.({ status: "failed", text });
+        },
+      ),
+    );
+  };
+
+/**
+ * Runs a goal change and tells `onOutcome` how the Node took it, then reads
+ * the Node again. A new task filed whose assignment failed comes back
+ * `filed`; when the Node never answered that assignment, `again` sends it
+ * once more under its first command id.
+ */
+const runGoal =
+  (parts: {
+    readonly command: Command<unknown>;
+    readonly refresh: () => void;
+  }) =>
+  (program: GoalProgram, onOutcome: (outcome: GoalOutcome) => void): void => {
+    parts.command.run(
+      tellingFailure(
+        program.pipe(
+          Effect.tap(() =>
+            Effect.sync(() => {
+              onOutcome({ status: "done" });
+              parts.refresh();
+            }),
+          ),
+        ),
+        ({ again, filed, text, unanswered }) => {
+          if (filed === undefined) {
+            onOutcome({ status: "failed", text });
+            return;
+          }
+          parts.refresh();
+          const retry =
+            unanswered === true && again !== undefined
+              ? again.pipe(
+                  Effect.mapError((failure) => ({ ...failure, filed })),
+                )
+              : undefined;
+          onOutcome({
+            goalId: filed,
+            status: "filed",
+            text,
+            ...(retry === undefined
+              ? {}
+              : {
+                  again: (next: (outcome: GoalOutcome) => void) => {
+                    runGoal(parts)(retry, next);
+                  },
+                }),
+          });
+        },
+      ),
+    );
+  };
+
 type GoalParts = {
+  /** Whether the host sends `board.task.update` (`HostPage.taskUpdates`). */
+  readonly canUpdate: boolean;
   readonly command: Command<unknown>;
   readonly live: LiveSnapshot;
   readonly refresh: () => void;
+  /** Each create line draft's command id (`GoalContext.submissions`), kept across reads. */
+  readonly submissions: WeakMap<object, string>;
   readonly thread?: GoalThread;
   readonly transcripts: readonly LiveTranscript[];
 };
@@ -507,9 +608,11 @@ type GoalParts = {
  * each add, never a goal the browser keeps alone.
  */
 const goalSourceOf = ({
+  canUpdate,
   command,
   live,
   refresh,
+  submissions,
   thread,
   transcripts,
 }: GoalParts): GoalSource => {
@@ -532,15 +635,20 @@ const goalSourceOf = ({
   return {
     boardOf: (workspaceId, local) =>
       mergeGoalBoards(local, boardIn(workspaceId)),
-    change: (workspaceId, change) => {
+    canUpdate,
+    change: (workspaceId, change, onOutcome) => {
       const program = goalProgramOf(change, {
         agentIds: new Set((agents ?? []).map(({ id }) => id)),
         board: boardIn(workspaceId),
         boards,
         ...(executor === undefined ? {} : { executor }),
         start: startGoal,
+        submissions,
       });
-      command.run(program, refresh);
+      // A caller that keeps a draft hears the outcome; the rest leave a
+      // refusal to the rail.
+      if (onOutcome === undefined) command.run(program, refresh);
+      else runGoal({ command, refresh })(program, onOutcome);
     },
     projectsOf: (workspaceId) =>
       shellDataOf(live, workspaceId).projects.map(({ id, name }) => ({
@@ -576,25 +684,9 @@ const queuePortOf = ({
   refresh,
 }: Pick<SourceParts, "command" | "refresh">): QueuePort => ({
   change: (_on, { change, queued }, onOutcome) => {
-    // The program tells both outcomes itself: `command.run` answers its
-    // last run alone, and a later run must not leave this row waiting.
-    command.run(
-      tellingFailure(
-        changeQueued(
-          { revision: queued.revision, turnId: queued.id },
-          change,
-        ).pipe(
-          Effect.tap(() =>
-            Effect.sync(() => {
-              onOutcome?.({ status: "done" });
-              refresh();
-            }),
-          ),
-        ),
-        ({ text }) => {
-          onOutcome?.({ status: "failed", text });
-        },
-      ),
+    runWithOutcome({ command, refresh })(
+      changeQueued({ revision: queued.revision, turnId: queued.id }, change),
+      onOutcome,
     );
   },
   text: (_on, turnId, onText) => {
@@ -712,18 +804,7 @@ const stopOf =
       onOutcome?.({ status: "failed", text: "Nothing runs here to stop." });
       return;
     }
-    command.run(
-      tellingFailure(stopTurn(id, turnId), ({ text }) => {
-        onOutcome?.({ status: "failed", text });
-      }).pipe(
-        Effect.tap(() =>
-          Effect.sync(() => {
-            onOutcome?.({ status: "done" });
-            refresh();
-          }),
-        ),
-      ),
-    );
+    runWithOutcome({ command, refresh })(stopTurn(id, turnId), onOutcome);
   };
 
 /** Runs one command; a refusal tells `onFailed` the Node's words, a success `onDone`, and the page reads the Node again either way. */
@@ -1139,6 +1220,8 @@ const LiveSource = memo(function LiveSource({
   const reading = useSettingsReads(route?.kind === "settings");
   const offer = usePickerOffer(signIn === "signed-in");
   const commands = useCommands();
+  const { taskUpdates } = useHost();
+  const submissions = useMemo(() => new WeakMap<object, string>(), []);
   const started = useStarted();
   const workspaceId = ready === undefined ? "" : workspaceIn(route, ready);
   const agents =
@@ -1151,9 +1234,11 @@ const LiveSource = memo(function LiveSource({
       : {
           ...(agents === undefined ? {} : { agents }),
           goals: goalSourceOf({
+            canUpdate: taskUpdates !== false,
             command: commands.command,
             live: ready,
             refresh: sourceReads.refresh,
+            submissions,
             ...(thread === undefined ? {} : { thread }),
             transcripts: sourceReads.transcripts,
           }),

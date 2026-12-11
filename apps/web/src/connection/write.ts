@@ -134,3 +134,32 @@ export const writeNode = <TResult>(
       Effect.ensuring(forgetReads),
     );
   });
+
+/**
+ * A write that failed, with the same write again under the same command id:
+ * Retry runs `again`, so the Node reconciles it with the first attempt's
+ * receipt instead of doing the work twice.
+ */
+export type Retriable<TValue> = WriteFailure & {
+  readonly again: Effect.Effect<TValue, Retriable<TValue>, Connection>;
+};
+
+/**
+ * Runs `attempt` under one command id minted here. A failure carries the
+ * same attempt again, under that id, with `retry` set.
+ */
+export const keepingCommand = <TValue>(
+  attempt: (
+    commandId: string,
+    retry: boolean,
+  ) => Effect.Effect<TValue, WriteFailure, Connection>,
+): Effect.Effect<TValue, Retriable<TValue>, Connection> =>
+  Effect.flatMap(nextCompactId("command"), (commandId) => {
+    const run = (
+      retry: boolean,
+    ): Effect.Effect<TValue, Retriable<TValue>, Connection> =>
+      Effect.suspend(() => attempt(commandId, retry)).pipe(
+        Effect.mapError((failure) => ({ ...failure, again: run(true) })),
+      );
+    return run(false);
+  });

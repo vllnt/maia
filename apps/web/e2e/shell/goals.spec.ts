@@ -44,16 +44,16 @@ test.describe(
           await expect(goalLink(page, title), title).toHaveCount(1);
         }),
       );
-      const layout = page.getByRole("radiogroup", { name: "Layout" });
-      const list = layout.getByRole("radio", { name: "List" });
-      const board = layout.getByRole("radio", { name: "Board" });
-      await expect(list).toBeChecked();
+      const layout = page.getByRole("group", { name: "Layout" });
+      const list = layout.getByRole("button", { name: "List" });
+      const board = layout.getByRole("button", { name: "Board" });
+      await expect(list).toHaveAttribute("aria-pressed", "true");
       await board.click();
-      await expect(board).toBeChecked();
+      await expect(board).toHaveAttribute("aria-pressed", "true");
       await expect(goalLink(page, GOALS.started)).toBeVisible();
       await expectLayoutHolds(page);
       await list.click();
-      await expect(list).toBeChecked();
+      await expect(list).toHaveAttribute("aria-pressed", "true");
       expectQuiet(watched);
     });
 
@@ -110,9 +110,7 @@ test.describe(
       await page.keyboard.press("Escape");
       await expect(drawer).toBeHidden();
       await expect(page).toHaveURL(await inProject("web", "/tasks"));
-      await expect(
-        page.getByRole("radiogroup", { name: "Layout" }),
-      ).toBeVisible();
+      await expect(page.getByRole("group", { name: "Layout" })).toBeVisible();
     });
 
     test("a task's own address opens its full page with a link back to its Project's tasks", async ({

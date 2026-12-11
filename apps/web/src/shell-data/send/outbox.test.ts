@@ -1,7 +1,7 @@
 import { Effect, Layer } from "effect";
 import { describe, expect, it } from "vitest";
 
-import { Connection, makeConnection } from "../../connection";
+import { Connection, makeConnection, type Retriable } from "../../connection";
 import {
   failedWith,
   fakePage,
@@ -17,7 +17,6 @@ import {
   deliver,
   messageTo,
   queuedText,
-  type Retriable,
   tellingFailure,
 } from "./outbox";
 

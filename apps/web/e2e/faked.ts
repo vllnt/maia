@@ -380,7 +380,7 @@ export type Refusal = {
 };
 
 /** The Node's refusal envelope to a request. */
-const refuse = (
+export const refuse = (
   route: Route,
   messageId: unknown,
   { code, message, status }: Refusal,
