@@ -3,19 +3,11 @@ import * as Schema from "effect/Schema";
 import { UI_SPEC_CATALOG } from "./catalog.js";
 
 const { components, limits, slots, version } = UI_SPEC_CATALOG;
-const [board, lane] = components;
+const board = components.TaskBoard;
+const lane = components.TaskLane;
 
 /** An element key: lower-case words, at most 64 characters. */
 const KEY = /^[a-z][a-z0-9_-]{0,63}$/u;
-/** The Tasks board lanes, in display order. */
-const TASK_LANES = [
-  "triage",
-  "backlog",
-  "in-progress",
-  "in-review",
-  "done",
-  "cancelled",
-] as const;
 
 const key = Schema.String.check(Schema.isPattern(KEY));
 const empty = Schema.Record(Schema.String, Schema.Never);
@@ -32,13 +24,13 @@ const element = Schema.Union([
     children: Schema.Array(key).check(Schema.isMaxLength(limits.maxChildren)),
     props: empty,
     query: Schema.Literals(board.queries),
-    type: Schema.Literal(board.name),
+    type: Schema.Literal("TaskBoard"),
   }),
   Schema.Struct({
     actions: actionsOf(lane.actions),
     children: Schema.Tuple([]),
-    props: Schema.Struct({ lane: Schema.Literals(TASK_LANES) }),
-    type: Schema.Literal(lane.name),
+    props: Schema.Struct({ lane: Schema.Literals(lane.props.lane) }),
+    type: Schema.Literal("TaskLane"),
   }),
 ]);
 
@@ -46,11 +38,12 @@ type Element = typeof element.Type;
 type Spec = {
   readonly elements: Readonly<Record<string, Element>>;
   readonly root: string;
+  readonly slot: (typeof slots)[number];
 };
 
-const CHILD_TYPES: ReadonlyMap<string, readonly string[]> = new Map(
-  components.map(({ children, name }) => [name, children]),
-);
+/** The element under `name`, read as an own property, never an inherited one. */
+const elementOf = (spec: Spec, name: string): Element | undefined =>
+  Object.hasOwn(spec.elements, name) ? spec.elements[name] : undefined;
 
 /** The walk from the root: the spec and every element key reached so far. */
 type Walk = { readonly seen: Set<string>; readonly spec: Spec };
@@ -68,7 +61,7 @@ const shapeProblemOf = (
     return `A spec nests at most ${String(limits.maxDepth)} levels; "${key}" is at level ${String(depth)}.`;
   if (walk.seen.has(key))
     return `Element "${key}" is used twice; each element has one parent.`;
-  const current = walk.spec.elements[key];
+  const current = elementOf(walk.spec, key);
   if (current === undefined)
     return `Element "${key}" is named but not defined.`;
   walk.seen.add(key);
@@ -83,8 +76,8 @@ const elementProblemOf = (
   name: string,
   current: Element,
 ): string | undefined => {
-  const allowed = CHILD_TYPES.get(current.type) ?? [];
-  const held = current.children.map((child) => spec.elements[child]);
+  const allowed: readonly string[] = components[current.type].children;
+  const held = current.children.map((child) => elementOf(spec, child));
   const refused = held.find(
     (child) => child !== undefined && !allowed.includes(child.type),
   );
@@ -93,11 +86,21 @@ const elementProblemOf = (
   if (new Set(current.actions).size !== current.actions.length)
     return `Element "${name}" names an action twice.`;
   const lanes = held.flatMap((child) =>
-    child?.type === lane.name ? [child.props.lane] : [],
+    child?.type === "TaskLane" ? [child.props.lane] : [],
   );
   if (new Set(lanes).size !== lanes.length)
     return `${current.type} "${name}" shows a lane twice.`;
   return undefined;
+};
+
+/** Returns the slot problem of the root's component, if any. */
+const slotProblemOf = (spec: Spec): string | undefined => {
+  const root = elementOf(spec, spec.root);
+  if (root === undefined) return undefined;
+  const fills: readonly string[] = components[root.type].slots;
+  return fills.includes(spec.slot)
+    ? undefined
+    : `${root.type} cannot fill the ${spec.slot} slot.`;
 };
 
 /** Returns why the decoded spec fails a bound or rule; undefined when none fails. */
@@ -105,26 +108,29 @@ const specProblemOf = (spec: Spec): string | undefined => {
   const keys = Object.keys(spec.elements);
   if (keys.length > limits.maxElements)
     return `A spec holds at most ${String(limits.maxElements)} elements; this one holds ${String(keys.length)}.`;
-  const badKey = keys.find((name) => !KEY.test(name));
-  if (badKey !== undefined)
-    return `Element key "${badKey}" must match ${KEY.source}.`;
+  if (!keys.every((name) => KEY.test(name)))
+    return `Every element key must match ${KEY.source}.`;
   const walk: Walk = { seen: new Set<string>(), spec };
   const shape = shapeProblemOf(walk, spec.root, 1);
   if (shape !== undefined) return shape;
   const orphan = keys.find((name) => !walk.seen.has(name));
   if (orphan !== undefined)
     return `Element "${orphan}" is not reachable from the root.`;
-  return Object.entries(spec.elements)
-    .map(([name, current]) => elementProblemOf(spec, name, current))
-    .find((problem) => problem !== undefined);
+  return (
+    slotProblemOf(spec) ??
+    Object.entries(spec.elements)
+      .map(([name, current]) => elementProblemOf(spec, name, current))
+      .find((problem) => problem !== undefined)
+  );
 };
 
 /**
  * A UI spec: one slot, a root element and a flat map of elements by key.
  * Each element names a catalog component, its exact props, its child keys,
  * the read operation its query binds (input comes from the slot's context)
- * and the operations its actions may run. Unknown components, slots, props
- * or operations, and specs over the catalog bounds, fail decode.
+ * and the operations its actions may run. The root's component must allow
+ * the slot. Unknown components, slots, props or operations, and specs over
+ * the catalog bounds, fail decode.
  */
 export const uiSpecEffectSchema = Schema.Struct({
   catalog: Schema.Literal(version),

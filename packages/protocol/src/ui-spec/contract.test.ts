@@ -158,9 +158,79 @@ describe("UI spec", () => {
         root: "outer",
       }),
     ).toMatch(/cannot hold a TaskBoard/u);
-    expect(messageOf(withElement("Bad Key", lane("done")))).toMatch(
-      /Element key "Bad Key"/u,
+  });
+
+  it("refuses a bad element key without echoing it", () => {
+    const message = messageOf(withElement("SECRET_PAYLOAD", lane("done")));
+    expect(message).toMatch(/Every element key must match/u);
+    expect(message).not.toContain("SECRET_PAYLOAD");
+  });
+
+  it("reads elements as own properties, so prototype names fail decode", () => {
+    expect(messageOf({ ...board, root: "constructor" })).toMatch(
+      /"constructor" is named but not defined/u,
     );
+    expect(
+      messageOf(
+        withElement("board", {
+          ...board.elements.board,
+          children: ["triage", "tostring"],
+        }),
+      ),
+    ).toMatch(/"tostring" is named/u);
+    expect(
+      messageOf(
+        withElement("board", {
+          ...board.elements.board,
+          children: ["triage", "constructor"],
+        }),
+      ),
+    ).toMatch(/"constructor" is named but not defined/u);
+    expect(
+      uiSpecSchema.safeParse(
+        JSON.parse(
+          JSON.stringify(board).replace('"backlog":{', '"__proto__":{'),
+        ),
+      ).success,
+    ).toBe(false);
+  });
+
+  it("lets the root fill only the slots its component allows", () => {
+    expect(
+      messageOf({
+        ...board,
+        elements: { lane: lane("done") },
+        root: "lane",
+      }),
+    ).toMatch(/TaskLane cannot fill the page\.section slot/u);
+    expect(messageOf({ ...board, slot: "composer.chip" })).toMatch(
+      /TaskBoard cannot fill the composer\.chip slot/u,
+    );
+    expect(uiSpecSchema.parse({ ...board, slot: "navigation.page" })).toEqual({
+      ...board,
+      slot: "navigation.page",
+    });
+  });
+
+  it("takes exactly the catalog's lanes and covers every catalog component", () => {
+    const lanes = UI_SPEC_CATALOG.components.TaskLane.props.lane;
+    const elements = Object.fromEntries(
+      lanes.map((name) => [name, lane(name)]),
+    );
+    const every = {
+      ...board,
+      elements: {
+        ...elements,
+        board: { ...board.elements.board, children: [...lanes] },
+      },
+    };
+    expect(uiSpecSchema.parse(every)).toEqual(every);
+    expect(messageOf(withElement("triage", lane("blocked")))).toMatch(
+      /triage/u,
+    );
+    expect(
+      new Set(Object.values(board.elements).map(({ type }) => type)),
+    ).toEqual(new Set(Object.keys(UI_SPEC_CATALOG.components)));
   });
 
   it("refuses a spec over the element bound", () => {
