@@ -215,8 +215,38 @@ Status: **Planned**. Today's extensions are data only.
 the phone and tablet shells host it. The target builds every screen as a
 spec over one component catalog, with a fixed frame and a short list of
 customization points. Status: `apps/web` as the one UI is a **Source
-candidate**, and so are the Desktop and the phone and tablet shells; specs and
-the catalog are **Planned**.
+candidate**, and so are the Desktop and the phone and tablet shells.
+
+The spec contract is a **Source candidate** in `@maiaos/protocol`
+(`ui-spec`); no client renders it yet:
+
+- `UI_SPEC_CATALOG` (`maia.ui-spec.catalog/v1`) is the static list of shell
+  slots (navigation pages, page sections, Session and task panels, home
+  widgets, inline previews, palette commands, Session row actions, composer
+  chips and settings pages), the components a spec may name and the bounds:
+  at most 64 elements, 16 children per element and 8 levels. Each component
+  lists its children, the values of each prop, its query, its actions and
+  the slots it may fill as a spec's root. `UI_SPEC_CATALOG_DIGEST` is the
+  SHA-256 of that catalog; any change to it bumps the version.
+- Version 1 holds the Tasks board components alone: `TaskBoard`, which
+  fills a navigation page or a page section, whose query binds
+  `board.task.list` and whose action may run `board.task.create`; and
+  `TaskLane`, one of the six board lanes inside a board, whose actions may
+  run `board.task.assign`, `cancel`, `reopen` and `update`. Every bound
+  operation is a read or a reversible change with no confirmation. The
+  catalog grows by named request.
+- `uiSpecSchema` decodes a spec: the catalog version, one slot, a root key
+  and a flat map of elements. Each element names a component, its exact
+  props, its child keys, the read operation its query binds (its input
+  comes from the slot's context) and the operations its actions may run.
+  Unknown components, slots, props or operations, a root whose component
+  cannot fill the slot, a missing or repeated child, an unreachable element
+  and a spec over a bound fail decode with a message naming the element; a
+  malformed key is refused without being echoed. No component takes HTML
+  or text to show, and confirmations stay in the shell, never in a spec.
+
+The renderers, the shell built from slots and the layout operations are
+**Planned**.
 
 ## Terminals
 
@@ -243,7 +273,8 @@ a lint whose error names the fix, or a CI check, in that order. Every ratchet
 has a baseline that only shrinks.
 
 `pnpm check:architecture` runs each local check once and exits 1 when one
-fails or a file the list names is missing. Its exit 0 covers the local checks
+fails, a file the list names is missing or an entry does not name its owner
+and removal condition. Its exit 0 covers the local checks
 only: the genericity scan and `pnpm public:check` need private input (the
 term list, the owner's confirmations), so it skips them, and a skipped check
 is not a pass. `pnpm check:architecture --list` prints each check with the
@@ -253,21 +284,30 @@ list lives in
 [`scripts/quality/architecture-manifest.mjs`](https://github.com/vllnt/maia/blob/main/scripts/quality/architecture-manifest.mjs);
 a check that is added, merged or deleted updates it in the same pull request.
 
-Where CI runs them: the static checks job runs lint policy, registry parity,
-headless surface, environment variables, test quarantine, documentation
-contract and documentation policy; the growth job runs the growth budget and
-the change guard; the test job runs the protocol export snapshot test; the
-genericity workflow runs the genericity scan. `pnpm public:check` runs in no
-CI job: a person runs it on a mirror clone before a visibility change. So
-`check:architecture` adds no CI job.
+Where each check runs in CI:
 
-The [native gate](./development.mdx#native-gate) is a source candidate:
-`check:architecture` lists it as not run until a package has a baseline, and
-no CI job runs it yet.
+- static checks job: `lint-policy`, `registry-parity`, `headless-surface`,
+  `environment-variables`, `test-quarantine`, `documentation-contract`,
+  `documentation-policy`
+- growth job: `growth`, `change-guard`
+- test job: `protocol-public-exports`
+- genericity workflow: `genericity`
+- no CI job: `public-check` and `native-gate`
+
+So `check:architecture` adds no CI job. A person runs `pnpm public:check` on
+a mirror clone before a visibility change; the
+[native gate](./development.mdx#native-gate) is a source candidate that
+`check:architecture` lists as not run until a package has a baseline. The
+documentation policy keeps this page true: each job above names exactly the
+checks whose `ci` field in the manifest names that job, and the
+published package names in [processes and packages](#processes-and-packages)
+exactly the workspace packages that are not private. It also holds each
+`AGENTS.md` to a line budget that only goes down
+([instruction budgets](./development.mdx#instruction-budgets)).
 
 Planned guardrails: a Node-versus-native differential suite, a resource-kind
-check for the six nouns, a lint that keeps provider names out of core, a
-store import ratchet, and a line budget for each `AGENTS.md`.
+check for the six nouns, a lint that keeps provider names out of core and a
+store import ratchet.
 
 ## Removal checklist
 

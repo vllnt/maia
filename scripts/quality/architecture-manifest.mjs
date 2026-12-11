@@ -16,7 +16,8 @@ import { hasBaselinedPackage } from "./native-gate.mjs";
  * its source file, owner and the condition that retires it.
  *
  * `pnpm check:architecture` runs every local check once and exits 1 when a
- * check fails or a file the list names is missing. Its exit 0 covers no
+ * check fails, a file the list names is missing or an entry leaves a field
+ * (its owner or removal condition, say) empty. Its exit 0 covers no
  * more than the local checks: this command skips a check that needs private
  * input (a term list, the owner's confirmations), and a skip is not a pass.
  * `--list` prints the list and runs nothing. `--base <ref>` sets the base of
@@ -32,6 +33,7 @@ import { hasBaselinedPackage } from "./native-gate.mjs";
  *   source: string;
  * }>} Rule
  * @typedef {Readonly<{
+ *   ci: string;
  *   command: ReadonlyArray<string>;
  *   id: string;
  *   local: boolean;
@@ -40,6 +42,7 @@ import { hasBaselinedPackage } from "./native-gate.mjs";
  *   script: string;
  *   skip?: string;
  * }>} Check
+ * `ci` is the CI job that runs it, as the architecture page's list names it;
  * `command` is the arguments of `node`, with `{base}` for the base ref;
  * `script` is the file it executes; `runs` says where else it runs; `skip`
  * says why a check that is not `local` is not run (default: it needs
@@ -55,10 +58,11 @@ const atZero =
 
 /**
  * A check that guards one rule, named like it; its command runs its source.
- * @param {Rule & Partial<Pick<Check, "command" | "local" | "script" | "skip">> & Pick<Check, "runs">} fields
+ * @param {Rule & Partial<Pick<Check, "command" | "local" | "script" | "skip">> & Pick<Check, "ci" | "runs">} fields
  * @returns {Check}
  */
-const solo = ({ command, local = true, runs, script, skip, ...rule }) => ({
+const solo = ({ ci, command, local = true, runs, script, skip, ...rule }) => ({
+  ci,
   command: command ?? [rule.source],
   id: rule.id,
   local,
@@ -71,6 +75,7 @@ const solo = ({ command, local = true, runs, script, skip, ...rule }) => ({
 /** @type {ReadonlyArray<Check>} */
 export const checks = [
   {
+    ci: "static checks job",
     command: ["scripts/quality/lint-policy.mjs"],
     id: "lint-policy",
     local: true,
@@ -115,6 +120,7 @@ export const checks = [
     script: "scripts/quality/lint-policy.mjs",
   },
   solo({
+    ci: "static checks job",
     id: "registry-parity",
     owner: "protocol maintainers",
     removal: "when a catalog lock generates every surface and a diff checks it",
@@ -123,6 +129,7 @@ export const checks = [
     source: "scripts/quality/registry-parity.mjs",
   }),
   solo({
+    ci: "test job",
     command: [
       "--import",
       "./scripts/lib/test-environment.mjs",
@@ -138,6 +145,7 @@ export const checks = [
     source: "scripts/quality/protocol-public-exports.mjs",
   }),
   solo({
+    ci: "no CI job",
     command: ["scripts/quality/native-gate.mjs", "--all"],
     id: "native-gate",
     local: hasBaselinedPackage(repositoryRoot),
@@ -150,6 +158,7 @@ export const checks = [
     source: "scripts/quality/native-gate.mjs",
   }),
   solo({
+    ci: "static checks job",
     id: "headless-surface",
     owner: "CLI maintainers",
     removal: "its gap list is deleted at zero gaps; the check stays strict",
@@ -158,6 +167,7 @@ export const checks = [
     source: "scripts/quality/headless-surface.mjs",
   }),
   solo({
+    ci: "static checks job",
     id: "environment-variables",
     owner: tooling,
     removal: "never: settings move to config files, and the list only shrinks",
@@ -166,6 +176,7 @@ export const checks = [
     source: "scripts/quality/environment-variables.mjs",
   }),
   solo({
+    ci: "static checks job",
     id: "test-quarantine",
     owner: tooling,
     removal: "when one expiry list covers every kind of temporary code",
@@ -174,6 +185,7 @@ export const checks = [
     source: "scripts/quality/test-quarantine.mjs",
   }),
   solo({
+    ci: "growth job",
     command: ["scripts/quality/growth.mjs", "--base", "{base}"],
     id: "growth",
     owner: tooling,
@@ -183,6 +195,7 @@ export const checks = [
     source: "scripts/quality/growth.mjs",
   }),
   solo({
+    ci: "growth job",
     command: [
       "scripts/quality/change-guard.mjs",
       "content",
@@ -197,6 +210,7 @@ export const checks = [
     source: "scripts/quality/change-guard.mjs",
   }),
   solo({
+    ci: "static checks job",
     id: "documentation-contract",
     owner: documentation,
     removal: "when the docs site no longer imports docs/ from this repository",
@@ -205,6 +219,7 @@ export const checks = [
     source: "scripts/quality/documentation-contract.mjs",
   }),
   {
+    ci: "static checks job",
     command: ["scripts/quality/documentation-policy.mjs"],
     id: "documentation-policy",
     local: true,
@@ -213,14 +228,22 @@ export const checks = [
         id: "documentation-drift",
         owner: documentation,
         removal: "never: extend it to AGENTS.md",
-        rule: "counts and lists in docs match the code",
+        rule: "counts and lists in docs match the code; the architecture page names the published packages and the checks below",
         source: "scripts/quality/documentation-drift.mjs",
+      },
+      {
+        id: "instruction-budget",
+        owner: documentation,
+        removal: "never: budgets only go down",
+        rule: "each AGENTS.md stays within its line budget",
+        source: "scripts/quality/instruction-budget.mjs",
       },
     ],
     runs: "pnpm lint:documentation; CI static checks",
     script: "scripts/quality/documentation-policy.mjs",
   },
   solo({
+    ci: "genericity workflow",
     id: "genericity",
     local: false,
     owner: release,
@@ -230,6 +253,7 @@ export const checks = [
     source: "scripts/quality/genericity.mjs",
   }),
   solo({
+    ci: "no CI job",
     id: "public-check",
     local: false,
     owner: release,
@@ -239,6 +263,57 @@ export const checks = [
     source: "scripts/quality/public-check/public-check.mjs",
   }),
 ];
+
+const checkFields = /** @type {const} */ (["ci", "id", "runs", "script"]);
+const ruleFields = /** @type {ReadonlyArray<keyof Rule>} */ (
+  "id owner removal rule source".split(" ")
+);
+
+const manifestFix = "fill it in scripts/quality/architecture-manifest.mjs";
+
+/** @param {Check} check @returns {ReadonlyArray<string>} */
+const entryFindings = (check) => [
+  ...checkFields
+    .filter((field) => check[field].trim() === "")
+    .map(
+      (field) =>
+        `${check.id.trim() || "a check"}: names no ${field}; ${manifestFix}`,
+    ),
+  ...(check.rules.length === 0
+    ? [`${check.id}: guards no rule; ${manifestFix}`]
+    : []),
+  ...(check.command.length === 0 ||
+  check.command.some((part) => part.trim() === "")
+    ? [`${check.id}: has an empty command; ${manifestFix}`]
+    : []),
+  ...check.rules.flatMap((entry) =>
+    ruleFields
+      .filter((field) => entry[field].trim() === "")
+      .map(
+        (field) =>
+          `${check.id}/${entry.id || "a rule"}: names no ${field}; ${manifestFix}`,
+      ),
+  ),
+];
+
+/**
+ * Findings for manifest entries that leave a field empty, guard no rule or
+ * reuse an id. Every rule names its owner and the condition that removes it.
+ * @param {ReadonlyArray<Check>} list
+ * @returns {ReadonlyArray<string>}
+ */
+export const manifestFindings = (list) => {
+  const ids = list.flatMap(({ id, rules }) => [
+    id.trim(),
+    ...rules.map((entry) => `${id.trim()}/${entry.id.trim()}`),
+  ]);
+  return [
+    ...list.flatMap((check) => entryFindings(check)),
+    ...ids
+      .filter((id, index) => ids.indexOf(id) !== index)
+      .map((id) => `${id}: the id is used twice; rename one`),
+  ];
+};
 
 /** @param {Check} check @returns {string} */
 const describe = ({ command, id, local, rules, runs, skip }) =>
@@ -301,23 +376,32 @@ const resultFor = (check, { base, exists, run }) => {
 };
 
 /**
- * Runs each local check once. `ok` holds when no check failed and no named
- * file is missing; skipped checks do not count as passed.
+ * Runs each local check once. `ok` holds when every entry names its fields,
+ * no check failed and no named file is missing; skipped checks do not count
+ * as passed.
  * @param {Context} context
- * @returns {Readonly<{ ok: boolean; results: ReadonlyArray<Result> }>}
+ * @returns {Readonly<{ findings: ReadonlyArray<string>; ok: boolean; results: ReadonlyArray<Result> }>}
  */
 export const checkArchitecture = (context) => {
+  const findings = manifestFindings(context.list);
   const results = context.list.map((check) => resultFor(check, context));
   return {
-    ok: results.every(
-      ({ outcome }) => outcome === "passed" || outcome === "skipped",
-    ),
+    findings,
+    ok:
+      findings.length === 0 &&
+      results.every(
+        ({ outcome }) => outcome === "passed" || outcome === "skipped",
+      ),
     results,
   };
 };
 
-/** @param {ReadonlyArray<Result>} results @returns {ReadonlyArray<string>} */
-export const reportLines = (results) => {
+/**
+ * @param {ReadonlyArray<Result>} results
+ * @param {ReadonlyArray<string>} [findings] manifest findings
+ * @returns {ReadonlyArray<string>}
+ */
+export const reportLines = (results, findings = []) => {
   /** @param {Outcome} outcome */
   const ids = (outcome) =>
     results
@@ -327,12 +411,13 @@ export const reportLines = (results) => {
   const skipped = ids("skipped");
   const failed = [...ids("failed"), ...ids("missing")];
   return [
+    ...findings.map((finding) => `FAIL manifest: ${finding}`),
     ...results.map(({ check, detail, outcome }) =>
       outcome === "passed"
         ? `pass ${check.id}`
         : `${outcome === "skipped" ? "SKIP" : "FAIL"} ${check.id}: ${detail}`,
     ),
-    `check:architecture: ${String(passed.length)} of ${String(results.length - skipped.length)} local checks passed${failed.length > 0 ? `; failed: ${failed.join(", ")}` : ""}.`,
+    `check:architecture: ${String(passed.length)} of ${String(results.length - skipped.length)} local checks passed${failed.length > 0 ? `; failed: ${failed.join(", ")}` : ""}${findings.length > 0 ? `; the manifest has ${String(findings.length)} incomplete entries` : ""}.`,
     skipped.length > 0
       ? `Not run, and not passes: ${skipped.join(", ")}. Exit 0 covers the local checks only.`
       : "Every listed check ran.",
@@ -360,13 +445,13 @@ if (isDirectRun(import.meta.url)) {
   if (values.list) {
     console.info(listChecks(checks));
   } else {
-    const { ok, results } = checkArchitecture({
+    const { findings, ok, results } = checkArchitecture({
       base: values.base,
       exists: (path) => existsSync(join(repositoryRoot, path)),
       list: checks,
       run: runNode,
     });
-    reportLines(results).forEach((line) => {
+    reportLines(results, findings).forEach((line) => {
       console.info(line);
     });
     if (!ok) process.exitCode = 1;

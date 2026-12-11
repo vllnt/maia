@@ -196,6 +196,32 @@ the file, the line and the rule, and the comment at the top of the script
 states the whole contract. The genericity check scans `docs/` for
 deployment-specific and third-party names.
 
+### Instruction budgets
+
+Every tracked `AGENTS.md` has a line budget in
+`scripts/quality/instruction-budget.json` equal to its length, counted like
+`wc -l`. `pnpm lint:documentation` (so `pnpm check:changed`,
+`pnpm check:architecture` and the CI static checks) fails when a file grows
+past its budget, when it is shorter than its budget (lower the budget to the
+new length), when an `AGENTS.md` has no budget or a budget has no file. Budgets
+only go down: a budget above the base's fails, a renamed file's included,
+the base being the one `KNOWN_FAILURES_BASE` names in CI and `origin/main`
+locally, unless a commit since the base carries an
+`Instruction-Budget-Accepted: <path>: <reason>` trailer with a reason. Repeat
+it in the last paragraph of the pull request description, which the squash
+keeps; the `growth` job fails a pull request whose description lacks it
+([merge queue](#merge-queue)). The static checks job fetches the whole
+history, and the check fails in a shallow clone rather than read trailers
+from commits the change does not own. A rule that needs more words belongs
+in the docs page the instruction points at.
+
+The same command fails when the
+[architecture page](./architecture.mdx#guardrails) drifts: each CI job in its
+list must name exactly the checks whose `ci` field in
+`scripts/quality/architecture-manifest.mjs` names that job, once each, and its
+published package names must be exactly the workspace packages that are not
+private, matching the count it states.
+
 ### CLI grammar
 
 `pnpm check:static` (so CI too) and `pnpm check:changed` run
@@ -1172,8 +1198,9 @@ leaves off. Three things follow:
    both workflows report on merge groups.
 2. The squash message comes from the pull request: the queue writes the title
    and the description, not a message given at merge time. The
-   `Growth-Accepted` and `Metrics-Accepted` trailers therefore sit in the last
-   paragraph of the pull request description. The `growth` job runs
+   `Growth-Accepted`, `Instruction-Budget-Accepted` and `Metrics-Accepted`
+   trailers therefore sit in the last paragraph of the pull request
+   description. The `growth` job runs
    `scripts/quality/description-trailers.mjs` on each pull request and fails it
    when a commit carries one of these trailers that the last paragraph of the
    description lacks (the key ignores case, and the value is compared after
@@ -1181,7 +1208,8 @@ leaves off. Three things follow:
    description and rerun the job. Before that,
    `node scripts/quality/description-trailers.mjs --print --base origin/main`
    prints the whole paragraph the check expects through the same parser:
-   every `Growth-Accepted` line first, then every `Metrics-Accepted` line,
+   every `Growth-Accepted` line first, then every
+   `Instruction-Budget-Accepted` line, then every `Metrics-Accepted` line,
    each value once and in commit order, and nothing for a change without
    one; the pre-push hook prints it as a note when the branch carries such a
    trailer, and never fails on it. It reads the description from the GitHub API,
